@@ -24,7 +24,9 @@ import {
   getDefaultDbPath,
   getPostgresDatabaseUrl,
   loadEnvironment,
-  applyRuntimeEnv
+  applyRuntimeEnv,
+  oauthGrantMaxAgeMs,
+  withheldServerCredentials
 } from "@nodetool-ai/config";
 import {
   bootstrapNodeRegistry,
@@ -46,12 +48,27 @@ import {
   denyUnauthorized,
   denyDraining
 } from "./lib/ws-upgrade.js";
+import { enforceAccountStatus } from "./lib/user-directory.js";
+import { installQuotaLedger } from "./quota-gate.js";
 import { getInstanceId } from "./lib/instance-id.js";
 import {
   resourceChangeBus,
   startResourceChangeFeeds,
   stopResourceChangeFeeds
 } from "./lib/resource-change-bus.js";
+import {
+  reconcileLibraryIndex,
+  setLibraryIndexMaintained,
+  startLibraryIndexWrites
+} from "@nodetool-ai/search-services";
+import {
+  isSearchIndexerProcess,
+  runSearchIndexerProcess,
+  installLibraryQueryEmbedder,
+  searchIndexerMode,
+  superviseSearchIndexer,
+  type SearchIndexerSupervisor
+} from "./search-indexer.js";
 import { isDraining, startDrain, onDrain } from "./drain.js";
 import { chatTurnRegistry } from "./chat-turn-registry.js";
 import { jobRunRegistry } from "./job-run-registry.js";
@@ -81,6 +98,15 @@ import {
 } from "@nodetool-ai/runtime";
 import { deriveKey, getMasterKey, initMasterKey } from "@nodetool-ai/security";
 import { setDefaultModelInterfaces } from "@nodetool-ai/runtime";
+import { startProjectFolderMigration } from "@nodetool-ai/project-services/project-folder-migration";
+import { setWorkflowFileNodeRegistry } from "@nodetool-ai/project-services/workflow-file";
+// Install the file sync of each document kind.
+import "@nodetool-ai/project-services/timeline-file";
+import "@nodetool-ai/project-services/storyboard-file";
+import "@nodetool-ai/project-services/script-file";
+import "@nodetool-ai/project-services/app-file";
+import "@nodetool-ai/project-services/js-script-file";
+import "@nodetool-ai/project-services/sketch-file";
 import { serverModelInterfaces } from "./websocket-client-session.js";
 import {
   WorkerManager,
@@ -98,19 +124,31 @@ import {
   openResourceChangeChannelWithFallback,
   isAccessToken,
   McpOauthClient,
-  MCP_OAUTH_ACCESS_TOKEN_PREFIX,
   migrateSqliteDb,
-  runSeeds
+  runSeeds,
+  parseStorageAllowance,
+  setDocumentRetentionDays,
+  setStorageAllowanceBytes
 } from "@nodetool-ai/models";
+import { cleanupBlobs } from "@nodetool-ai/asset-services/blob-store";
+import { startTransferPlacementSweeper } from "@nodetool-ai/project-services/transfer-files";
 import {
+  DELETED_DOCUMENT_RETENTION_DAYS,
+  purgeDueDeletedDocuments
+} from "./lib/deleted-documents.js";
+import { isCloudProfile } from "./lib/cloud-profile.js";
+import {
+  applyHfEndpointSetting,
   applyTransformersJsCacheSetting,
   resolveWorkerSettingsEnv
 } from "./worker-settings-env.js";
-import { isMcpHttpEnabled, MCP_ENABLE_FLAG } from "./lib/mcp-mount.js";
 import {
-  authenticateMcpAccessToken,
-  mcpBearerChallenge
-} from "./oauth/gate.js";
+  isLocalMcpSession,
+  isMcpHttpEnabled,
+  MCP_ENABLE_FLAG
+} from "./lib/mcp-mount.js";
+import { mcpBearerChallenge } from "./oauth/gate.js";
+import { decideOauthBearer } from "./oauth/bearer.js";
 import { registerPythonProviders, relayWorkerDownload } from "./models-api.js";
 import { createProviderRegistrar } from "./python-bridge-gate.js";
 import { syncCustomProviderRegistry } from "./custom-providers.js";
@@ -140,6 +178,10 @@ import {
   isDelegatedToken,
   AppSessionTokenProvider,
   isAppSessionToken,
+  OidcSessionTokenProvider,
+  OidcClient,
+  isOidcSessionToken,
+  readOidcConfig,
   FileUserManager
 } from "@nodetool-ai/auth";
 import {
@@ -164,13 +206,18 @@ import {
 import websocketPlugin from "./plugins/websocket.js";
 import healthRoute, { getVersion } from "./routes/health.js";
 import configRoute, { describeMissingAnonKey } from "./routes/config.js";
+import syncCapabilitiesRoute from "./routes/sync-capabilities.js";
+import oidcAuthRoutes from "./routes/oidc-auth.js";
 import { createAnalyticsRoute } from "./routes/analytics.js";
 import assetsRoutes from "./routes/assets.js";
 import timelineFontRoutes from "./routes/timeline-fonts.js";
 import sdkV1Routes from "./routes/sdk-v1.js";
 import workflowsRoutes from "./routes/workflows.js";
+import presetRoutes from "./routes/presets.js";
 import nodesRoutes from "./routes/nodes.js";
 import storageRoutes from "./routes/storage.js";
+import transferRoutes from "./routes/transfers.js";
+import receiveRoutes from "./routes/receive.js";
 import openaiRoutes from "./routes/openai.js";
 import oauthRoutes from "./routes/oauth.js";
 import { oauthAsRoutes } from "./routes/oauth-as.js";
@@ -192,7 +239,7 @@ import { SdkLiveRunnerRegistry } from "./sdk/sdk-live-runner-registry.js";
 import { createSdkV1Service } from "./sdk/sdk-v1-service.js";
 import { createSdkV1ImplementationBoundary } from "./sdk/sdk-v1-handler-map.js";
 import { createSdkV1TemporaryAssetService } from "./sdk/sdk-temporary-asset-service.js";
-import { getTempAdapter } from "./lib/storage.js";
+import { getAssetAdapter, getTempAdapter } from "./lib/storage.js";
 import { FrontendRendererRegistry } from "./frontend-renderer-registry.js";
 import workspaceRoutes from "./routes/workspace.js";
 import {
@@ -278,6 +325,11 @@ loadEnvironment(resolve(dirname(fileURLToPath(import.meta.url)), "../../.."));
 process.env["NODETOOL_HOST"] ??= "source";
 process.env["NODETOOL_SERVER_PROCESS"] = "1";
 applyRuntimeEnv();
+if (isSearchIndexerProcess()) {
+  // A forked library indexer (D13): it serves no requests and loads no packs.
+  configureLogging();
+  return runSearchIndexerProcess();
+}
 const packSource = options.packSource ?? await loadBundledPackSource();
 setDefaultPackSource(packSource);
 const isProduction = process.env["NODETOOL_ENV"] === "production";
@@ -302,6 +354,8 @@ const startupT0 = performance.now();
 const PROCESS_STARTED_AT = new Date().toISOString();
 let stopGenerationReconcileWorker: (() => void) | null = null;
 let stopErrorTraceMaintenance: (() => void) | null = null;
+let stopPlacementSweeper: (() => void) | null = null;
+let searchIndexer: SearchIndexerSupervisor | null = null;
 function startupMs(): string {
   return `${(performance.now() - startupT0).toFixed(0)}ms`;
 }
@@ -361,6 +415,11 @@ try {
   }
 
   startResourceChangeFeeds();
+  // Library search (docs/plans/library-search.md, D4): index assets and
+  // documents as they are written. The reconcile below repairs what a raw
+  // update or a stopped server missed, so searches never reconcile.
+  startLibraryIndexWrites();
+  setLibraryIndexMaintained(true);
 
   // Initialize master key from keychain before any secret access. Callers
   // that need provider credentials bind their own `(key) => getSecret(key,
@@ -396,6 +455,22 @@ try {
     });
   }
 
+  // A Hugging Face mirror saved in Settings reaches the in-process Hub calls
+  // that read the environment, such as Transformers.js models a workflow
+  // fetches on first run. The cloud keeps the operator's environment.
+  if (!isCloudProfile()) {
+    try {
+      const hfEndpoint = await applyHfEndpointSetting(LOCAL_USER_ID);
+      if (hfEndpoint) {
+        log.info("Hugging Face Hub host from Settings", { endpoint: hfEndpoint });
+      }
+    } catch (err) {
+      log.warn("Could not read HF_ENDPOINT from Settings", {
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+
   // Bookkeeping for media generations: close the rows a restart orphaned, and
   // keep refining estimates into billed amounts while the server runs.
   void sweepInterruptedGenerations(PROCESS_STARTED_AT).catch((err: unknown) => {
@@ -414,6 +489,14 @@ try {
     resolveSecret: (key, userId) => getSecret(key, userId)
   });
   stopErrorTraceMaintenance = startErrorTraceMaintenance();
+  // Files a transfer commit recorded and no placement wrote, after a crash
+  // (WP2.4). Only a production server takes transfers.
+  if (isProduction) stopPlacementSweeper = startTransferPlacementSweeper(getAssetAdapter());
+  // A production server keeps a deleted workflow, timeline or project for 30
+  // days so its owner can restore it (PRD D4). A desktop server deletes at once.
+  if (isProduction) setDocumentRetentionDays(DELETED_DOCUMENT_RETENTION_DAYS);
+  // One allowance for every owner (PRD D5). Unset means unlimited.
+  setStorageAllowanceBytes(parseStorageAllowance(process.env["NODETOOL_STORAGE_ALLOWANCE_BYTES"]));
 
   const runHistoryCleanup = (): void => {
     void runScheduledStorageCleanup(LOCAL_USER_ID)
@@ -425,6 +508,32 @@ try {
       .catch((error) => {
         log.warn(
           "Automatic history cleanup failed",
+          error instanceof Error ? error : new Error(String(error))
+        );
+      });
+    // Cloud project files: staged rows past seven days and objects no row
+    // names (WP2.1). Only a production server holds them.
+    if (isProduction) {
+      void cleanupBlobs(getAssetAdapter())
+        .then((result) => {
+          if (result.stagedRowsDeleted > 0 || result.objectsDeleted > 0) {
+            log.info("Blob store cleanup", { ...result });
+          }
+        })
+        .catch((error) => {
+          log.warn(
+            "Blob store cleanup failed",
+            error instanceof Error ? error : new Error(String(error))
+          );
+        });
+    }
+    void purgeDueDeletedDocuments()
+      .then((purged) => {
+        if (purged > 0) log.info("Purged deleted documents past their restore period", { purged });
+      })
+      .catch((error) => {
+        log.warn(
+          "Deleted document purge failed",
           error instanceof Error ? error : new Error(String(error))
         );
       });
@@ -450,6 +559,34 @@ try {
     6 * 60 * 60 * 1000
   );
   historyCleanupTimer.unref?.();
+
+  // Backfill, repair and content extraction for the library index run in
+  // the indexer process (D13). Searches never wait for it: they read the
+  // index as the inline writes and this reconcile left it.
+  const indexerMode = searchIndexerMode();
+  if (indexerMode === "child") {
+    searchIndexer = superviseSearchIndexer();
+  }
+  installLibraryQueryEmbedder(searchIndexer);
+  if (indexerMode === "off") {
+    // No indexer: keep metadata current here. File content is not indexed.
+    const runLibraryReconcile = (): void => {
+      void reconcileLibraryIndex()
+        .then((result) => {
+          if (result.indexed + result.removed > 0) {
+            log.info("Library index reconciled", { ...result });
+          }
+        })
+        .catch((error) => {
+          log.warn(
+            "Library index reconcile failed",
+            error instanceof Error ? error : new Error(String(error))
+          );
+        });
+    };
+    setTimeout(runLibraryReconcile, 5_000).unref?.();
+    setInterval(runLibraryReconcile, 15 * 60 * 1000).unref?.();
+  }
 } catch (err) {
   log.error(
     "Database setup failed",
@@ -910,7 +1047,52 @@ const supabaseProvider = supabaseMode
       supabaseKey: supabaseKey!
     })
   : null;
-const localProvider = supabaseProvider ? null : new LocalAuthProvider();
+
+// OpenID Connect single sign-on: the self-hosted alternative to Supabase.
+// readOidcConfig throws on a partial or invalid configuration, so a server
+// meant to enforce SSO never comes up open.
+const oidcConfig = readOidcConfig(process.env);
+if (oidcConfig && supabaseMode) {
+  throw new Error(
+    "Both Supabase auth (SUPABASE_URL + SUPABASE_KEY) and SSO (OIDC_ISSUER + " +
+      "OIDC_CLIENT_ID) are configured. Configure one identity provider."
+  );
+}
+const oidcMode = oidcConfig !== null;
+// Desktop sign-ins and MCP grants end at this age, however often they
+// refresh. Read once here so an invalid value stops the server at boot
+// rather than failing each refresh.
+const oauthGrantMaxAge = oauthGrantMaxAgeMs(process.env);
+if (oauthGrantMaxAge !== null) {
+  log.info("Desktop sign-ins and MCP grants have a maximum age", {
+    days: oauthGrantMaxAge / 86_400_000
+  });
+}
+const oidcClient = oidcConfig ? new OidcClient(oidcConfig) : null;
+
+// SSO session tokens are signed with a key derived from the master key, so
+// rotating the master key signs everyone out.
+let cachedOidcSessionKey: Buffer | null = null;
+const oidcSessionSigningKey = (): Buffer =>
+  (cachedOidcSessionKey ??= deriveKey(getMasterKey(), "nodetool-oidc-session"));
+let cachedOidcLoginStateKey: Buffer | null = null;
+const oidcLoginStateKey = (): Buffer =>
+  (cachedOidcLoginStateKey ??= deriveKey(
+    getMasterKey(),
+    "nodetool-oidc-login-state"
+  ));
+const oidcSessionProvider = oidcMode
+  ? new OidcSessionTokenProvider(oidcSessionSigningKey)
+  : null;
+if (oidcConfig) {
+  log.info("SSO enabled", {
+    issuer: oidcConfig.issuer,
+    redirectUri: oidcConfig.redirectUri
+  });
+}
+
+const localProvider =
+  supabaseProvider || oidcSessionProvider ? null : new LocalAuthProvider();
 
 // A server that enforces auth but never got an anon key serves a healthy
 // /health and a well-formed /api/config while no user can log in. Say so at
@@ -921,7 +1103,7 @@ if (missingAnonKey) {
 }
 
 // Auth is enforced whenever a remote identity provider is configured.
-const enforceAuth = supabaseMode;
+const enforceAuth = supabaseMode || oidcMode;
 
 // Whether loopback connections may bypass auth as user "1". Explicit
 // NODETOOL_TRUST_LOCALHOST wins; otherwise this defaults off when auth is
@@ -961,7 +1143,7 @@ const localClientToken = resolveServerAuthToken(
 let warnedForeignOrigin = false;
 
 // The bearer token `nodetool deploy` starts a container with. Local mode only,
-// like the trusted networks above: Supabase mode needs a real login.
+// like the trusted networks above: Supabase and SSO modes need a real login.
 const serverAuthToken = enforceAuth
   ? null
   : resolveServerAuthToken(process.env["SERVER_AUTH_TOKEN"]);
@@ -972,7 +1154,7 @@ const apiUsers = enforceAuth ? null : new FileUserManager();
 
 if (enforceAuth && process.env["SERVER_AUTH_TOKEN"]) {
   log.warn(
-    "SERVER_AUTH_TOKEN is set while auth is enforced (Supabase mode); it is " +
+    "SERVER_AUTH_TOKEN is set while auth is enforced (Supabase or SSO mode); it is " +
       "ignored. Clients must sign in."
   );
 }
@@ -980,7 +1162,7 @@ if (enforceAuth && process.env["SERVER_AUTH_TOKEN"]) {
 if (enforceAuth && process.env["NODETOOL_TRUST_LOCAL_NETWORKS"]) {
   log.warn(
     "NODETOOL_TRUST_LOCAL_NETWORKS is set while auth is enforced (Supabase " +
-      "mode); it is ignored so every request must present a valid token."
+      "or SSO mode); it is ignored so every request must present a valid token."
   );
 } else if (trustLocalNetworks.length > 0) {
   log.warn(
@@ -1033,6 +1215,9 @@ const appSessionProvider = new AppSessionTokenProvider(appSessionSigningKey);
 
 app.decorateRequest("userId", null);
 app.decorateRequest("authToken", null);
+app.decorateRequest("nativeSessionId", null);
+app.decorateRequest("authKind", null);
+app.decorateRequest("nativeTokenExpiresAt", null);
 app.decorateRequest("appSession", null);
 
 // Global @fastify/rate-limit (registered above) runs before this hook on every
@@ -1097,6 +1282,7 @@ app.addHook("onRequest", async (req, reply) => {
     const localHost = isLocalHostHeader(req.headers.host, allowedHosts);
     if (localHost && fromLocalClient) {
       req.userId = "1";
+      req.authKind = "local";
       return;
     }
     if (localHost && !warnedForeignOrigin) {
@@ -1120,7 +1306,7 @@ app.addHook("onRequest", async (req, reply) => {
   // Extract token from the appropriate source
   const isWs = isWebSocketUpgrade(req);
   const searchParams = new URLSearchParams(req.url.split("?")[1] ?? "");
-  const provider = supabaseProvider ?? localProvider!;
+  const provider = supabaseProvider ?? oidcSessionProvider ?? localProvider!;
   const token = isWs
     ? provider.extractTokenFromWs(
         req.headers as Record<string, string>,
@@ -1128,31 +1314,36 @@ app.addHook("onRequest", async (req, reply) => {
       )
     : provider.extractTokenFromHeaders(req.headers as Record<string, string>);
 
-  // MCP OAuth access tokens (`nta_`) authorize `/mcp` ONLY — the audience
-  // binding is structural, not claim-parsing (docs/mcp-oauth-design.md §
-  // "Token model and storage"). A valid token whose stored `resource` no
-  // longer matches this deployment's canonical `/mcp` URI (the server was
-  // rehosted since it was minted) or that is presented outside `/mcp` is
-  // denied with `invalid_token`, never silently ignored — falling through to
-  // the `ntk_`/session checks below would let an audience-scoped credential
-  // be probed against the rest of the API.
-  if (token && token.startsWith(MCP_OAUTH_ACCESS_TOKEN_PREFIX)) {
-    const decision = await authenticateMcpAccessToken(
-      token,
-      req.url.split("?")[0] ?? "/"
-    );
-    if (decision.ok) {
+  // Bearer credentials of this server's OAuth flow, decided by prefix
+  // (`oauth/bearer.ts`). MCP access tokens (`nta_`) authorize `/mcp` ONLY —
+  // the audience binding is structural, not claim-parsing
+  // (docs/mcp-oauth-design.md § "Token model and storage"). Native device
+  // session tokens (`ntd_`) authorize every route except `/mcp`, and mark the
+  // request with `nativeSessionId` so procedures that create credentials can
+  // refuse it. Refresh tokens and revocation handles are never bearer
+  // credentials. A denied one is never passed to the checks below: that
+  // would let an audience-scoped credential be probed against the API.
+  if (token) {
+    // The method decides whether a native token may be answered from the
+    // cache: a write never is.
+    const decision = await decideOauthBearer(token, pathname ?? "/", req.method);
+    if (decision.kind === "grant") {
       req.userId = decision.userId;
+      req.authKind = decision.nativeSessionId ? "native" : "mcp";
       req.authToken = token;
+      req.nativeSessionId = decision.nativeSessionId;
+      req.nativeTokenExpiresAt = decision.nativeTokenExpiresAt;
       return;
     }
-    denyUnauthorized(
-      req,
-      reply,
-      { error: "invalid_token" },
-      decision.challenge
-    );
-    return;
+    if (decision.kind === "deny") {
+      denyUnauthorized(
+        req,
+        reply,
+        { error: "invalid_token" },
+        decision.challenge
+      );
+      return;
+    }
   }
 
   // Access tokens (`ntk_`) are the credential a person mints in the app and
@@ -1165,6 +1356,7 @@ app.addHook("onRequest", async (req, reply) => {
     const accessToken = await AccessToken.verify(token);
     if (accessToken) {
       req.userId = accessToken.user_id;
+      req.authKind = "access_token";
       req.authToken = token;
       void accessToken.touch().catch(() => {
         // last_used_at is a convenience for the revoke UI; a failed write
@@ -1199,6 +1391,7 @@ app.addHook("onRequest", async (req, reply) => {
       pathname === "/ws"
     ) {
       req.userId = session.userId;
+      req.authKind = "app_session";
       req.authToken = token;
       req.appSession = {
         applicationId: session.applicationId,
@@ -1218,6 +1411,7 @@ app.addHook("onRequest", async (req, reply) => {
     const delegated = await delegatedProvider.verifyToken(token);
     if (delegated.ok) {
       req.userId = delegated.userId ?? null;
+      req.authKind = "delegated";
       req.authToken = token;
       return;
     }
@@ -1246,12 +1440,35 @@ app.addHook("onRequest", async (req, reply) => {
       return;
     }
     req.userId = result.userId ?? null;
+    req.authKind = "session";
+    req.authToken = token;
+    return;
+  }
+
+  if (oidcMode) {
+    if (!token || !isOidcSessionToken(token)) {
+      denyUnauthorized(req, reply, { error: "Unauthorized" }, challenge);
+      return;
+    }
+    const result = await oidcSessionProvider!.verifyToken(token);
+    if (!result.ok) {
+      denyUnauthorized(
+        req,
+        reply,
+        { error: result.error ?? "Unauthorized" },
+        challenge
+      );
+      return;
+    }
+    req.userId = result.userId ?? null;
+    req.authKind = "session";
     req.authToken = token;
     return;
   }
 
   if (matchesServerAuthToken(token, serverAuthToken)) {
     req.userId = "1";
+    req.authKind = "server_token";
     req.authToken = token;
     return;
   }
@@ -1260,6 +1477,7 @@ app.addHook("onRequest", async (req, reply) => {
     token && apiUsers ? await apiUsers.verifyToken(token) : null;
   if (apiUser) {
     req.userId = apiUser.id;
+    req.authKind = "api_user";
     req.authToken = token;
     return;
   }
@@ -1271,6 +1489,24 @@ app.addHook("onRequest", async (req, reply) => {
     challenge
   );
 });
+
+// An admin can disable an account in the user directory. Sessions are signed
+// tokens that outlive that change, so every request the auth hook above
+// resolved to a user is checked here.
+app.addHook("onRequest", enforceAccountStatus);
+
+// Every prediction row records whose provider key paid, so a user's quota
+// leaves out spend on keys they saved themselves.
+installQuotaLedger();
+
+// On the cloud profile, provider keys in the environment are not served to
+// users. Name any that are set, so a key left in .env shows in the deploy log.
+const withheldCredentials = withheldServerCredentials();
+if (withheldCredentials.length > 0) {
+  log.warn("Provider keys set in the environment are withheld from users on the cloud profile", {
+    keys: withheldCredentials
+  });
+}
 
 registerHttpTracing(app, {
   async authorizeTraceParent(request, parent) {
@@ -1693,6 +1929,14 @@ app.get("/api/server/features", {
 
 await app.register(healthRoute);
 await app.register(configRoute);
+await app.register(syncCapabilitiesRoute);
+if (oidcClient) {
+  await app.register(oidcAuthRoutes, {
+    client: oidcClient,
+    loginStateKey: oidcLoginStateKey,
+    sessionKey: oidcSessionSigningKey
+  });
+}
 // Anonymous product analytics: validate, then relay or ingest. Auth-exempt.
 await app.register(createAnalyticsRoute());
 
@@ -1704,7 +1948,10 @@ await app.register(assetsRoutes, routeOpts);
 await app.register(timelineFontRoutes, routeOpts);
 await app.register(workflowsRoutes, routeOpts);
 await app.register(nodesRoutes, routeOpts);
+await app.register(presetRoutes);
 await app.register(storageRoutes, routeOpts);
+await app.register(transferRoutes, routeOpts);
+await app.register(receiveRoutes, routeOpts);
 await app.register(openaiRoutes, routeOpts);
 await app.register(oauthRoutes, routeOpts);
 // MCP OAuth 2.1 AS + well-known discovery routes (docs/mcp-oauth-design.md).
@@ -1718,6 +1965,19 @@ await app.register(workspaceRoutes, routeOpts);
 // A cloud deployment keeps workspaces in the asset bucket rather than on the
 // machine's disk, which it would lose on every replacement. No-op locally.
 initWorkspaceStorage();
+// A workflow file edited in a project folder is checked against this registry,
+// as `update_workflow` checks a graph.
+setWorkflowFileNodeRegistry(() => registry);
+// Projects from before project folders get folders, document files and their
+// asset bytes moved in. On a local install the user confirms that first
+// (docs/project-folders/migration-ux.md). Every step is idempotent, so a
+// restart mid-way continues where it stopped.
+void startProjectFolderMigration().catch((error: unknown) => {
+  log.warn(
+    "Project folder migration failed",
+    error instanceof Error ? error : new Error(String(error))
+  );
+});
 // The Workspace Explorer has no other way to hear about a file a run wrote:
 // workspace files are not database rows.
 initWorkspaceChangeEvents();
@@ -1798,9 +2058,16 @@ if (mcpHttpEnabled) {
               ? Buffer.alloc(0)
               : JSON.stringify(req.body);
 
+    // Abort the request when the client goes away before its response is
+    // written, so the MCP mount cancels the tool calls it carried.
+    const disconnect = new AbortController();
+    reply.raw.on("close", () => {
+      if (!reply.raw.writableFinished) disconnect.abort();
+    });
     const request = new Request(url, {
       method: req.method,
       headers,
+      signal: disconnect.signal,
       body: Buffer.isBuffer(requestBody)
         ? new Uint8Array(requestBody)
         : requestBody,
@@ -1817,7 +2084,12 @@ if (mcpHttpEnabled) {
       registry,
       examplesDir: apiOptions.examplesDir,
       frontendRendererRegistry,
-      allowLocalFilePaths: !isProduction && isLoopbackAddress(req.ip),
+      allowLocalFilePaths: isLocalMcpSession({
+        isProduction,
+        enforceAuth,
+        userId: req.userId,
+        fromLoopback: isLoopbackAddress(req.ip)
+      }),
       agentToolsScope: req.userId
         ? {
             userId: req.userId,
@@ -2074,6 +2346,8 @@ async function shutdown(signal: string): Promise<void> {
   stopJobCancelPoller();
   stopGenerationReconcileWorker?.();
   stopErrorTraceMaintenance?.();
+  stopPlacementSweeper?.();
+  searchIndexer?.stop();
   try {
     await triggerServices.stop();
   } catch (err) {

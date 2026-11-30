@@ -26,11 +26,19 @@ ASan and UBSan share one build. TSan requires its own build. UBSan cannot
 recover. The presets set runtime options with absolute suppression paths,
 so CTest's working directory does not affect them. Reports return non-zero.
 CTest also rejects sanitizer report text if a wrapper exits zero.
+The sanitize test preset sets `QV4_GC_TIMELIMIT=0`, so the QML garbage
+collector runs each cycle to completion. With incremental collection, a cycle
+can still be in progress when a QML test engine shuts down. LSan then reports
+the reference counts of QObject wrappers that were never swept, with no
+project frame. `tst_keyframesui` reported this after an unrelated
+`Tooltip.qml` change shifted the collector's timing.
 
 The TSan preset includes source pool, FFmpeg source, CPU usage, audio engine,
 easing, frame ring, retire queue and frame cache. The last three currently
 exercise their containers synchronously, but remain selected for future
-threaded coverage. Fixture setup is selected automatically by CTest.
+threaded coverage. Fixture setup is selected automatically by CTest. The
+`tsan` build preset builds only these test executables, so keep its `targets`
+list equal to the test preset's name filter.
 Qt and system FFmpeg are uninstrumented. Qt suppressions use `race_top`
 to avoid hiding project accesses merely because Qt appears deeper in a stack.
 The measured exemptions are libdbus teardown, NVIDIA VAAPI list storage,
@@ -124,8 +132,11 @@ node tools/sanitizers/clang-tidy-baseline.mjs --self-test
 ```
 
 The script uses `/usr/bin/run-clang-tidy` with three low-priority workers
-and a Clang compilation database. Only `src/` and `tests/` translation units
-are selected. Only diagnostics in those directories are compared. Third-party
+and a Clang compilation database. Only the translation units in `src/` and
+`tests/` of this project and of the
+[timeline player module](../../../timeline-player/README.md) are selected.
+Only diagnostics in those directories are compared. Module files appear as
+`../timeline-player/src/...`, relative to `native/timeline`. Third-party
 and build-generated files are excluded. Compiler errors fail the run.
 Diagnostics are unique `file | check | message` strings without line or column.
 A new string fails the command and is printed. Removed diagnostics are allowed.

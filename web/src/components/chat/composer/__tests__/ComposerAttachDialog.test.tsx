@@ -62,14 +62,17 @@ jest.mock("../../../../serverState/useEntities", () => ({
 
 const useIndexQuery = asMock(trpc.documents.index.useQuery);
 
-const renderDialog = () => {
+const renderDialog = (
+  overrides: Partial<React.ComponentProps<typeof ComposerAttachDialog>> = {}
+) => {
   const props = {
     open: true,
     onClose: jest.fn(),
     onSelectAsset: jest.fn(),
     onSelectEntity: jest.fn(),
     onSelectDocument: jest.fn(),
-    onUploadFiles: jest.fn()
+    onUploadFiles: jest.fn(),
+    ...overrides
   };
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -104,9 +107,18 @@ describe("ComposerAttachDialog", () => {
   it("shows one tab per kind of reference", () => {
     renderDialog();
 
-    for (const name of ["Assets", "Entities", "Documents", "Upload"]) {
+    for (const name of ["Assets", "References", "Documents", "Upload"]) {
       expect(screen.getByRole("tab", { name })).toBeInTheDocument();
     }
+  });
+
+  it("leaves out the tabs its caller cannot take", () => {
+    renderDialog({ onSelectEntity: undefined, onSelectDocument: undefined });
+
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Assets",
+      "Upload"
+    ]);
   });
 
   it("hands a picked asset to the composer and closes", async () => {
@@ -123,9 +135,9 @@ describe("ComposerAttachDialog", () => {
     const user = userEvent.setup();
     const props = renderDialog();
 
-    await user.click(screen.getByRole("tab", { name: "Entities" }));
+    await user.click(screen.getByRole("tab", { name: "References" }));
     await user.type(
-      screen.getByRole("textbox", { name: "Search entities" }),
+      screen.getByRole("textbox", { name: "Search references" }),
       "mar"
     );
     await user.click(screen.getByRole("button", { name: "Mara" }));

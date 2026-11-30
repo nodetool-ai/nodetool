@@ -7,11 +7,14 @@
 // Cases copied from the web tests in web/src/components/timeline/Tracks/__tests__/:
 // TracksRegionWheelZoom, TracksRegionHorizontalVirtualization,
 // TracksRegionVirtualization, TimelineScrollbar and timelineWheel.
+#include "TestAssetCacheRoot.h"
 #include "model/LaneClipModel.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "model/TrackWindowModel.h"
 #include "preview/FfmpegSource.h"
+#include <QSemaphore>
+#include <QThreadPool>
 #include "edit/ClipGestureController.h"
 #include "app/EditRegistry.h"
 #include <QScopeGuard>
@@ -67,13 +70,25 @@
 #include <csignal>
 #include <cstdio>
 #include <condition_variable>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #endif
 
 #include <atomic>
 #include <thread>
+#include <QTemporaryDir>
+#include "account/CloudTimelineSaver.h"
+#include "nodetool/account/account_session.h"
+#include "nodetool/account/cloud_drafts.h"
+#include "nodetool/account/crypto.h"
+#include "nodetool/account/http_transport.h"
+#include "nodetool/account/storage.h"
+#include "test_support.h"
+#include "nodetool/account/qt/AccountServers.h"
+#include "nodetool/account/qt/CloudDocument.h"
 
 #include <cmath>
 #include <functional>
@@ -87,7 +102,7 @@ constexpr int kRegionWidth = 1600;
 constexpr int kRegionHeight = 600;
 constexpr double kHeaderWidth = 320;
 constexpr double kToolbar = 36;
-constexpr double kRuler = 28;
+constexpr double kRuler = 40;  // TimelineMetrics.rulerHeight
 
 struct Layout {
     int tracks = 0;
@@ -96,6 +111,17 @@ struct Layout {
     double clipDurationMs = 800;
     double clipStart(int k) const { return k * clipStepMs; }
 };
+
+bool writeSourceVideo(const QString& path, int frames) {
+    QFile video(path);
+    if (!video.open(QIODevice::WriteOnly)) { return false; }
+    const QByteArray header("YUV4MPEG2 W2 H2 F1:1 Ip A1:1 C420jpeg\n");
+    if (video.write(header) != header.size()) { return false; }
+    for (int i = 0; i < frames; ++i) {
+        if (video.write("FRAME\n") != 6 || video.write(QByteArray(6, '\x7f')) != 6) { return false; }
+    }
+    return video.flush();
+}
 
 // The fixture as the document JSON the server sends, parsed the way a load
 // parses it, so the raw JSON the edits work on is there (D4).
@@ -140,6 +166,135 @@ nt::Timeline makeTimeline(const Layout& layout) {
     return parseTimeline(makeTimelineJson(layout));
 }
 
+// A signed-in account, a cloud server that holds one timeline and refuses
+// nothing, and the local drafts in memory, for CloudTimelineSaver.
+constexpr const char* kCloud = "https://nt.example";
+
+// One draft row per document, as the local server keeps them. Thread-safe:
+// `mutex_` guards the rows.
+class MemoryDrafts final : public nodetool::account::DraftStore {
+public:
+    std::optional<std::string> put(const nodetool::account::CloudDocumentKey& key,
+                                   const nodetool::account::CloudBase& base, const std::string& draft) override {
+        const std::lock_guard lock(mutex_);
+        rows_[key.documentId] = {key, "d" + std::to_string(++next_), base, draft, {}, {}};
+        return rows_[key.documentId].draftId;
+    }
+    std::optional<nodetool::account::AcceptOutcome> accept(const nodetool::account::CloudDocumentKey& key,
+                                                           const std::string& draftId,
+                                                           const nodetool::account::CloudBase&,
+                                                           const nodetool::account::CloudBase& base, const std::string&,
+                                                           const nodetool::account::CloudDocumentOptions&) override {
+        const std::lock_guard lock(mutex_);
+        const auto it = rows_.find(key.documentId);
+        if (it == rows_.end()) return nodetool::account::AcceptOutcome::NoDraft;
+        if (it->second.draftId == draftId) {
+            rows_.erase(it);
+            return nodetool::account::AcceptOutcome::Deleted;
+        }
+        it->second.base = base;
+        return nodetool::account::AcceptOutcome::Rebased;
+    }
+    bool markUnsent(const nodetool::account::CloudDocumentKey&, const std::string&, const std::string&) override {
+        return true;
+    }
+    nodetool::account::DraftLoad load(const nodetool::account::CloudDocumentKey& key) override {
+        const std::lock_guard lock(mutex_);
+        const auto it = rows_.find(key.documentId);
+        return {true, it == rows_.end() ? std::nullopt : std::optional<nodetool::account::StoredDraft>(it->second)};
+    }
+    nodetool::account::DraftList list(const std::string&, const std::string&) override {
+        const std::lock_guard lock(mutex_);
+        nodetool::account::DraftList out{true, {}};
+        for (const auto& [id, row] : rows_) out.drafts.push_back(row);
+        return out;
+    }
+
+private:
+    std::mutex mutex_;
+    std::map<std::string, nodetool::account::StoredDraft> rows_;
+    int next_ = 0;
+};
+
+// Forwards to the rig's drafts, which outlive every saver of a test.
+// Thread-safe: the target is.
+class RigDrafts final : public nodetool::account::DraftStore {
+public:
+    explicit RigDrafts(DraftStore& target) : t_(target) {}
+    std::optional<std::string> put(const nodetool::account::CloudDocumentKey& k, const nodetool::account::CloudBase& b,
+                                   const std::string& d) override { return t_.put(k, b, d); }
+    std::optional<nodetool::account::AcceptOutcome> accept(const nodetool::account::CloudDocumentKey& k,
+                                                           const std::string& id, const nodetool::account::CloudBase& s,
+                                                           const nodetool::account::CloudBase& b, const std::string& r,
+                                                           const nodetool::account::CloudDocumentOptions& o) override {
+        return t_.accept(k, id, s, b, r, o);
+    }
+    bool markUnsent(const nodetool::account::CloudDocumentKey& k, const std::string& id, const std::string& r) override {
+        return t_.markUnsent(k, id, r);
+    }
+    nodetool::account::DraftLoad load(const nodetool::account::CloudDocumentKey& k) override { return t_.load(k); }
+    nodetool::account::DraftList list(const std::string& s, const std::string& a) override { return t_.list(s, a); }
+
+private:
+    DraftStore& t_;
+};
+
+// The cloud: the capabilities, the timeline, and an update that is offline,
+// so every edit stays in the local drafts. Thread-safe: it holds no state.
+class OfflineCloud final : public nodetool::account::HttpTransport {
+public:
+    nodetool::account::HttpResponse send(const nodetool::account::HttpRequest& request) override {
+        if (request.url.find("/api/sync/capabilities") != std::string::npos) {
+            return {200, R"({"protocol_version":1,"min_client_protocol_version":1,"kinds":{)"
+                         R"("timeline":{"read":[1],"write":[1],"modes":["whole"]}}})"};
+        }
+        if (request.url.find("timeline.get") != std::string::npos) {
+            return {200, R"({"result":{"data":{"id":"t1","name":"Cut","updatedAt":"r1"}}})"};
+        }
+        return {503, "{}"};
+    }
+};
+
+// Thread affinity: the test thread. Owns the session, shared with the
+// savers' documents as the app shares it.
+struct CloudSaverRig {
+    account_test::TempDir data;
+    nodetool::account::MemorySecretStore keychain;
+    account_test::FakeClock clock;
+    account_test::FakeTokenServer server{clock};
+    std::shared_ptr<nodetool::account::AccountSession> session;
+    MemoryDrafts drafts;
+
+    CloudSaverRig() {
+        nodetool::account::AccountSessionOptions options;
+        options.dataDir = data.path();
+        options.serverOrigin = kCloud;
+        options.userId = "u1";
+        options.nowMs = clock.fn();
+        server.addCode("code", "u1", "Ada");
+        const auto tokens = server.exchangeCode({"code", "v", "http://127.0.0.1/callback", kCloud});
+        nodetool::account::recordSignIn(keychain, options, tokens.tokens);
+        // Shared with each CloudDocument the savers open, as the app shares it.
+        session = std::make_shared<nodetool::account::AccountSession>(keychain, server, options);
+    }
+
+    // Leaves `draft` in the local drafts, as a window closed with edits unsent.
+    void keep(const std::string& draft) {
+        drafts.put({nodetool::account::serverKey(kCloud), session->accountId(), "timeline", "t1"}, {"r1", "h1"}, draft);
+    }
+
+    nt::account::CloudTimelineOptions options() {
+        nt::account::CloudTimelineOptions options;
+        options.origin = QUrl(kCloud);
+        options.timelineId = "t1";
+        options.role = "owner";
+        options.localServer = QUrl("http://127.0.0.1:1");
+        options.draftStore = [this] { return std::make_unique<RigDrafts>(drafts); };
+        options.transport = [] { return std::make_unique<OfflineCloud>(); };
+        return options;
+    }
+};
+
 void collect(QQuickItem* item, const std::function<void(QQuickItem*)>& fn) {
     fn(item);
     for (QQuickItem* child : item->childItems()) collect(child, fn);
@@ -157,6 +312,7 @@ class StalledLocalIo {
         bool released = false;
         std::atomic<int> entered{0};
     };
+    // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
     std::shared_ptr<State> m_state = std::make_shared<State>();
 
 public:
@@ -247,6 +403,7 @@ private:
 
 class TestTracksUi : public QObject {
     Q_OBJECT
+    TestAssetCacheRoot m_testCache;
 
     TimelineModel* model = nullptr;
     PlaybackClock* clock = nullptr;
@@ -256,7 +413,7 @@ class TestTracksUi : public QObject {
     TrackWindowModel* rows = nullptr;
     Layout layout;
 
-    void load(const Layout& l) {
+    void load(const Layout& l, double initialMsPerPx = 0, double initialScroll = 0) {
         unload();
         layout = l;
         model = new TimelineModel(this);
@@ -264,24 +421,38 @@ class TestTracksUi : public QObject {
         model->setTimeline(makeTimeline(l));
         clock->setDurationMs(model->contentEndMs());
         view = std::make_unique<QQuickView>();
+        m_testCache.install(*view->engine());
         view->setInitialProperties({{QStringLiteral("timeline"), QVariant::fromValue(model)},
                                     {QStringLiteral("clock"), QVariant::fromValue(clock)}});
         view->loadFromModule("NodeTool.Timeline", "TracksRegion");
         QVERIFY2(view->status() == QQuickView::Ready, qPrintable(view->errors().isEmpty() ? QString() : view->errors().first().toString()));
         view->setResizeMode(QQuickView::SizeRootObjectToView);
         view->resize(kRegionWidth, kRegionHeight);
-        view->show();
-        QVERIFY(QTest::qWaitForWindowExposed(view.get()));
         region = view->rootObject();
         vs = region->findChild<TimelineViewState*>(QStringLiteral("timelineViewState"));
         rows = region->findChild<TrackWindowModel*>(QStringLiteral("trackWindowModel"));
         QVERIFY(vs && rows);
+        // Seed before exposure so setup does not render the entire fitted timeline first.
+        if (initialMsPerPx > 0) {
+            vs->setViewportWidthPx(kRegionWidth - kHeaderWidth);
+            vs->zoomTo(initialMsPerPx, 0);
+            vs->setScrollLeftPx(initialScroll);
+            vs->flush();
+        }
+        view->show();
+        QVERIFY(QTest::qWaitForWindowExposed(view.get()));
         frame();
+        if (initialMsPerPx > 0) {
+            QCOMPARE(vs->msPerPx(), initialMsPerPx);
+            QCOMPARE(vs->scrollLeftPx(), initialScroll);
+        }
     }
 
     void unload() {
         view.reset();
+        // native-rules #2: naked delete of an object that has the parent this
         delete model;
+        // native-rules #2: naked delete of an object that has the parent this
         delete clock;
         model = nullptr;
         clock = nullptr;
@@ -319,7 +490,9 @@ class TestTracksUi : public QObject {
     }
 
     void pinch(QPointF pos, double value) {
+        // native-rules #14: test-only static
         static const QPointingDevice* touchpad = [] {
+            // native-rules #2: naked new, never freed after registerInputDevice
             auto* d = new QPointingDevice(QStringLiteral("test touchpad"), 4242, QInputDevice::DeviceType::TouchPad,
                                           QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 2,
                                           0);
@@ -379,7 +552,9 @@ class TestTracksUi : public QObject {
     void drag(QPoint from, QPoint to, int steps, Qt::KeyboardModifiers pressMods = {},
               Qt::KeyboardModifiers releaseMods = {}) {
         QTest::mousePress(view.get(), Qt::LeftButton, pressMods, from);
-        for (int i = 1; i <= steps; ++i) QTest::mouseMove(view.get(), from + (to - from) * i / steps);
+        for (int i = 1; i <= steps; ++i) {
+            QTest::mouseEvent(QTest::MouseMove, view.get(), Qt::NoButton, pressMods, from + (to - from) * i / steps);
+        }
         QTest::mouseRelease(view.get(), Qt::LeftButton, releaseMods, to);
         frame();
     }
@@ -387,6 +562,13 @@ class TestTracksUi : public QObject {
         for (const QJsonValue& v : model->clipsJson())
             if (v.toObject().value("id").toString() == id) return v.toObject();
         return {};
+    }
+    static QVariantList webShortcutGroups(const QVariantMap& sheet) {
+        auto groups = sheet.value("groups").toList();
+        groups.removeIf([](const QVariant& group) {
+            return group.toMap().value("title").toString() == "Extensions";
+        });
+        return groups;
     }
     QJsonArray toJsonArray(const nt::edit::ClipList& clips) const {
         QJsonArray out;
@@ -409,6 +591,41 @@ class TestTracksUi : public QObject {
 
 private slots:
     void cleanup() { unload(); }
+
+    // ── Drag cost bench ──
+    // Prints the median and p90 cost of one live move step at 3200 clips.
+    // Runs only with NT_DRAG_BENCH=1: the numbers depend on the machine.
+    void dragCostBench() {
+        if (!qEnvironmentVariableIsSet("NT_DRAG_BENCH")) QSKIP("set NT_DRAG_BENCH=1");
+        load({8, 400}, 10, 0);
+        seed(10, 0);
+        // NT_DRAG_BENCH_PREVIEW=1: the playhead stays on the moved clip, so
+        // every step writes the document for the program preview.
+        if (qEnvironmentVariableIsSet("NT_DRAG_BENCH_PREVIEW")) {
+            const QJsonObject clip = clipJson("c-0-2");
+            clock->seek(clip.value("startMs").toDouble() + clip.value("durationMs").toDouble() / 2);
+        }
+        const QPoint from = clipPoint("c-0-2", 30);
+        QSignalSpy writes(model, &TimelineModel::clipsChanged);
+        QTest::mousePress(view.get(), Qt::LeftButton, Qt::AltModifier, from);
+        std::vector<qint64> costs;
+        std::vector<qint64> moves;
+        const int steps = std::max(120, qEnvironmentVariableIntValue("NT_DRAG_BENCH"));
+        for (int i = 1; i <= steps; ++i) {
+            QElapsedTimer t;
+            t.start();
+            QTest::mouseMove(view.get(), from + QPoint(i % 2 ? 4 + i % 5 : -4 - i % 5, 0));
+            moves.push_back(t.nsecsElapsed() / 1000);
+            frame();
+            costs.push_back(t.nsecsElapsed() / 1000);
+        }
+        qInfo("document writes during the drag: %lld, live %f", (long long)writes.count(), controller()->liveStartMs("c-0-2"));
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, from);
+        std::sort(costs.begin(), costs.end());
+        std::sort(moves.begin(), moves.end());
+        qInfo("drag step: median %lld us, p90 %lld us; move event alone: median %lld us, p90 %lld us",
+              costs[costs.size() / 2], costs[costs.size() * 9 / 10], moves[moves.size() / 2], moves[moves.size() * 9 / 10]);
+    }
 
     // ── --ui-bench media check ──
     // The 8-track bench with hardware decode started its measured range while
@@ -441,7 +658,7 @@ private slots:
     // notches cancel). The web code is web/src/components/timeline/Tracks/
     // timelineWheel.ts at e173cc68f6 on main (DESIGN.md D29).
     void ctrlWheelZoomsAtTheCursor() {
-        load({8, 400});
+        load({8, 400}, 10, 1000);
         seed(10, 1000);
         // DOM deltaY -100 (one notch toward the user's screen) at clientX 500.
         wheel(lanesPoint(500), {0, 100}, {0, 120}, Qt::ControlModifier);
@@ -458,7 +675,7 @@ private slots:
     }
 
     void eventsInOneFrameApplyOnce() {
-        load({8, 400});
+        load({8, 400}, 10, 1000);
         seed(10, 1000);
         const int flushes = vs->flushCount();
         QSignalSpy zoomSpy(vs, &TimelineViewState::msPerPxChanged);
@@ -474,7 +691,7 @@ private slots:
     }
 
     void largeDeltaZoomsByABoundedFactor() {
-        load({8, 400});
+        load({8, 400}, 10, 0);
         seed(10, 0);
         // A mouse notch reported as a huge delta: DOM -2000.
         wheel(lanesPoint(500), {0, 2000}, {0, 0}, Qt::ControlModifier);
@@ -486,7 +703,7 @@ private slots:
     }
 
     void mouseNotchIsAChromiumNotch() {
-        load({8, 400});
+        load({8, 400}, 10, 0);
         seed(10, 0);
         // One notch away from the user: angle +120, DOM deltaY -100.
         wheel(lanesPoint(0), {}, {0, 120}, Qt::ControlModifier);
@@ -496,7 +713,7 @@ private slots:
     }
 
     void pinchOverTheRulerZooms() {
-        load({8, 400});
+        load({8, 400}, 10, 0);
         seed(10, 0);
         wheel(QPointF(kHeaderWidth + 400, kToolbar + 10), {0, 100}, {}, Qt::ControlModifier);
         frame();
@@ -504,7 +721,7 @@ private slots:
     }
 
     void nativePinchZoomsAtTheFingers() {
-        load({8, 400});
+        load({8, 400}, 10, 2000);
         seed(10, 2000);
         pinch(lanesPoint(600), 0.1);
         frame();
@@ -516,7 +733,7 @@ private slots:
     }
 
     void zoomButtonsKeepThePlayheadPinned() {
-        load({8, 400});
+        load({8, 400}, 10, 1500);
         seed(10, 1500);
         clock->seek(20000);  // viewport x 500
         auto* zoomIn = region->findChild<QQuickItem*>(QStringLiteral("zoomIn"));
@@ -529,12 +746,396 @@ private slots:
     }
 
     void zoomToFitShowsAllContent() {
-        load({8, 400});
+        load({8, 400}, 10, 3000);
         seed(10, 3000);
         vs->zoomToFit();
         frame();
         QCOMPARE(vs->scrollLeftPx(), 0.0);
         QCOMPARE(vs->msPerPx(), model->contentEndMs() / (vs->viewportWidthPx() - 64));
+    }
+    void fitButtonRestoresThePreviousScaleAndScroll() {
+        load({8, 80}, 10, 3000);
+        seed(10, 3000);
+        auto* button = region->findChild<QQuickItem*>("zoomFit");
+        QVERIFY(button);
+        const auto point = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint();
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, point);
+        frame();
+        QCOMPARE(vs->scrollLeftPx(), 0.0);
+        QVERIFY(vs->msPerPx() > 10);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, point);
+        frame();
+        QCOMPARE(vs->msPerPx(), 10.0);
+        QCOMPARE(vs->scrollLeftPx(), 3000.0);
+    }
+    void selectionZoomFramesTheSelectedClips() {
+        load({8, 80}, 10, 3000);
+        seed(10, 3000);
+        controller()->setSelection({"c-0-2", "c-0-5"});
+        auto* button = region->findChild<QQuickItem*>("zoomSelection");
+        QVERIFY(button);
+        const auto before = model->documentJson();
+        const auto point = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint();
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, point);
+        frame();
+        QVERIFY(vs->msPerPx() < 10);
+        QVERIFY(vs->timeAtViewportX(0) <= 2000);
+        QVERIFY(vs->timeAtViewportX(vs->viewportWidthPx()) >= 5800);
+        QCOMPARE(model->documentJson(), before);
+        QCOMPARE(model->undoStack()->count(), 0);
+    }
+    void trackHeaderSplitterResizesPersistsAndResets() {
+        QTemporaryDir settings;
+        QVERIFY(settings.isValid());
+        const auto previous = qgetenv("NODETOOL_TIMELINE_PREFERENCES");
+        qputenv("NODETOOL_TIMELINE_PREFERENCES", QFile::encodeName(settings.filePath("preferences.ini")));
+        const auto restore = qScopeGuard([previous]() {
+            if (previous.isNull()) { qunsetenv("NODETOOL_TIMELINE_PREFERENCES"); }
+            else { qputenv("NODETOOL_TIMELINE_PREFERENCES", previous); }
+        });
+        load({8, 40});
+        auto* splitter = itemNamed("trackHeaderSplitter");
+        QVERIFY(splitter);
+        const double before = region->property("headerWidth").toDouble();
+        const auto point = splitter->mapToScene(QPointF(splitter->width() / 2, splitter->height() / 2)).toPoint();
+        drag(point, point + QPoint(80, 0), 4);
+        QCOMPARE(region->property("headerWidth").toDouble(), before + 80);
+        QCOMPARE(itemNamed("trackHeader-track-0")->width(), before + 79);
+        load({8, 40});
+        QCOMPARE(region->property("headerWidth").toDouble(), before + 80);
+        splitter = itemNamed("trackHeaderSplitter");
+        const auto reset = splitter->mapToScene(QPointF(splitter->width() / 2, splitter->height() / 2)).toPoint();
+        QTest::mouseDClick(view.get(), Qt::LeftButton, {}, reset);
+        frame();
+        QCOMPARE(region->property("headerWidth").toDouble(), before);
+        splitter->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(view.get(), Qt::Key_Right);
+        frame();
+        QCOMPARE(region->property("headerWidth").toDouble(), before + 8);
+        clock->seek(3000);
+        QTest::keyClick(view.get(), Qt::Key_Home);
+        frame();
+        QCOMPARE(region->property("headerWidth").toDouble(), before);
+        QCOMPARE(clock->time(), 3000.0);
+        QCOMPARE(model->undoStack()->count(), 0);
+    }
+    void truncatedTrackNameRevealsItsFullText() {
+        const Layout l{1, 4};
+        auto json = makeTimelineJson(l);
+        auto tracks = json.value("tracks").toArray();
+        auto track = tracks[0].toObject();
+        const QString name = QString("A long descriptive track name ").repeated(8);
+        track.insert("name", name);
+        tracks[0] = track;
+        json.insert("tracks", tracks);
+        loadJson(json, l);
+        auto* label = itemNamed("trackName-track-0");
+        QVERIFY(label);
+        QVERIFY(label->property("truncated").toBool());
+        auto* tip = label->findChild<QObject*>("trackNameTooltip");
+        QVERIFY(tip);
+        const auto point = label->mapToScene(QPointF(label->width() / 2, label->height() / 2)).toPoint();
+        QTest::mouseMove(view.get(), point);
+        QTRY_VERIFY(tip->property("visible").toBool());
+        QCOMPARE(tip->property("text").toString(), name);
+    }
+    void edgeScrollingSupportsTimelineGestures_data() {
+        QTest::addColumn<QString>("kind");
+        for (const auto& kind : {"trim", "slip", "marquee", "reorder"}) {
+            QTest::newRow(kind) << QString::fromLatin1(kind);
+        }
+    }
+    void edgeScrollingSupportsTimelineGestures() {
+        QFETCH(QString, kind);
+        load({40, 40}, 10, 0);
+        seed(10, 0);
+        controller()->setSnapEnabled(false);
+        QPoint from;
+        if (kind == "reorder") {
+            auto* grip = itemNamed("trackGrip-track-0");
+            QVERIFY(grip);
+            from = grip->mapToScene(QPointF(grip->width() / 2, grip->height() / 2)).toPoint();
+        } else if (kind == "marquee") {
+            from = lanesPoint(90).toPoint();
+        } else {
+            if (kind == "slip") { controller()->setActiveTool("slip"); }
+            from = clipPoint("c-0-9", kind == "trim" ? 76 : 35);
+        }
+        const auto before = model->documentJson();
+        const auto to = kind == "reorder" ? QPoint(from.x(), kRegionHeight - 20)
+            : lanesPoint(vs->viewportWidthPx() - 2).toPoint();
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(view.get(), to);
+        frame();
+        frame();
+        if (kind == "reorder") { QVERIFY(vs->scrollTopPx() > 0); }
+        else { QVERIFY(vs->scrollLeftPx() > 0); }
+        const double firstScroll = kind == "reorder" ? vs->scrollTopPx() : vs->scrollLeftPx();
+        QTRY_VERIFY_WITH_TIMEOUT((kind == "reorder" ? vs->scrollTopPx() : vs->scrollLeftPx()) > firstScroll, 500);
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        QCOMPARE(controller()->gestureKind(), QString());
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, to);
+        const double left = vs->scrollLeftPx();
+        const double top = vs->scrollTopPx();
+        frame();
+        frame();
+        QCOMPARE(vs->scrollLeftPx(), left);
+        QCOMPARE(vs->scrollTopPx(), top);
+        QCOMPARE(model->documentJson(), before);
+        QCOMPARE(model->undoStack()->count(), 0);
+    }
+    void snapBypassChangesDuringAHeldDrag() {
+        load({2, 10}, 10, 0);
+        seed(10, 0);
+        clock->seek(3000);
+        const auto from = clipPoint("c-0-2", 30);
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(view.get(), from + QPoint(17, 0));
+        QCOMPARE(controller()->liveStartMs("c-0-2"), 2200.0);
+        QTest::keyPress(view.get(), Qt::Key_Alt);
+        QCOMPARE(controller()->liveStartMs("c-0-2"), 2170.0);
+        QCOMPARE(controller()->snapGuideMs(), -1.0);
+        QTest::keyRelease(view.get(), Qt::Key_Alt);
+        QCOMPARE(controller()->liveStartMs("c-0-2"), 2200.0);
+        QCOMPARE(controller()->property("snapGuideLabel").toString(), QString("Playhead"));
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, from + QPoint(17, 0));
+        QCOMPARE(model->undoStack()->count(), 1);
+    }
+    void nearVerticalMoveKeepsItsOriginalTime() {
+        const Layout l{2, 10};
+        auto json = makeTimelineJson(l);
+        auto clips = json.value("clips").toArray();
+        auto clip = clips[2].toObject();
+        clip.insert("startMs", 2055);
+        clips[2] = clip;
+        json.insert("clips", clips);
+        loadJson(json, l);
+        seed(10, 0);
+        const auto from = clipPoint("c-0-2", 30);
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(view.get(), from + QPoint(1, 64));
+        const double live = controller()->liveStartMs("c-0-2");
+        QCOMPARE(live >= 0 ? live : clipJson("c-0-2").value("startMs").toDouble(), 2055.0);
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, from + QPoint(1, 64));
+        QCOMPARE(clipJson("c-0-2").value("startMs").toDouble(), 2055.0);
+        QCOMPARE(clipJson("c-0-2").value("trackId").toString(), QString("track-1"));
+    }
+    void razorHoverShowsTheCutOnLinkedClips_data() {
+        QTest::addColumn<double>("msPerPx");
+        QTest::newRow("whole-ms") << 10.0;
+        QTest::newRow("fractional-ms") << 7.5;
+    }
+    void razorHoverShowsTheCutOnLinkedClips() {
+        QFETCH(double, msPerPx);
+        const Layout l{2, 10};
+        auto json = makeTimelineJson(l);
+        auto clips = json.value("clips").toArray();
+        for (const auto index : {2, 12}) {
+            auto clip = clips[index].toObject();
+            clip.insert("linkId", "linked");
+            clips[index] = clip;
+        }
+        json.insert("clips", clips);
+        loadJson(json, l);
+        seed(msPerPx, 0);
+        controller()->setActiveTool("cut");
+        const auto before = model->documentJson();
+        const auto point = clipPoint("c-0-2", 30);
+        const double expected = vs->timeAtViewportX(point.x() - region->property("headerWidth").toDouble());
+        if (msPerPx == 7.5) { QVERIFY(std::fmod(expected, 1.0) != 0); }
+        QTest::mouseMove(view.get(), point);
+        auto* area = itemNamed("clip-c-0-2")->findChild<QQuickItem*>("clipBodyArea");
+        QVERIFY(area);
+        QCOMPARE(area->property("cursorShape").toInt(), int(Qt::CrossCursor));
+        QTRY_COMPARE(controller()->property("toolPreview").toMap().value("timeMs").toDouble(), expected);
+        const auto ids = controller()->property("toolPreview").toMap().value("clipIds").toStringList();
+        QVERIFY(ids.contains("c-0-2") && ids.contains("c-1-2"));
+        const auto* line = itemNamed("razorPreview-c-1-2");
+        QVERIFY(line && line->isVisible());
+        QCOMPARE(model->documentJson(), before);
+        QCOMPARE(model->undoStack()->count(), 0);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, point);
+        QCOMPARE(model->undoStack()->count(), 1);
+        QCOMPARE(model->clipCount(), 22);
+        QJsonObject left;
+        for (const auto& value : model->clipsJson()) {
+            const auto c = value.toObject();
+            if (c.value("trackId") == "track-0" && c.value("startMs").toDouble() == 2000) { left = c; break; }
+        }
+        QVERIFY(!left.isEmpty());
+        QCOMPARE(left.value("durationMs").toDouble(), expected - 2000);
+        model->undoStack()->undo();
+        QCOMPARE(model->documentJson(), before);
+    }
+    void unavailableRazorTargetsUseTheForbiddenCursor_data() {
+        QTest::addColumn<bool>("remapped");
+        QTest::newRow("locked-linked-peer") << false;
+        QTest::newRow("variable-speed") << true;
+    }
+    void unavailableRazorTargetsUseTheForbiddenCursor() {
+        QFETCH(bool, remapped);
+        const Layout l{2, 10};
+        auto json = makeTimelineJson(l);
+        auto clips = json.value("clips").toArray();
+        for (const auto index : {2, 12}) {
+            auto clip = clips[index].toObject();
+            clip.insert("linkId", "linked");
+            if (index == 12 && !remapped) { clip.insert("locked", true); }
+            if (index == 2 && remapped) {
+                clip.insert("timeRemap", QJsonObject{{"keyframes", QJsonArray{
+                    QJsonObject{{"t", 0}, {"sourceMs", 0}}, QJsonObject{{"t", 0.5}, {"sourceMs", 100}},
+                    QJsonObject{{"t", 1}, {"sourceMs", 800}}}}});
+            }
+            clips[index] = clip;
+        }
+        json.insert("clips", clips);
+        loadJson(json, l);
+        seed(10, 0);
+        controller()->setActiveTool("cut");
+        const auto before = model->documentJson();
+        const auto point = clipPoint("c-0-2", 30);
+        QTest::mouseMove(view.get(), lanesPoint(600, 200).toPoint());
+        QTest::mouseMove(view.get(), point);
+        auto* area = itemNamed("clip-c-0-2")->findChild<QQuickItem*>("clipBodyArea");
+        QVERIFY(area);
+        QTRY_COMPARE(area->property("cursorShape").toInt(), int(Qt::ForbiddenCursor));
+        QVERIFY(!controller()->property("toolPreview").toMap().value("available").toBool());
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, point);
+        QCOMPARE(model->documentJson(), before);
+        QCOMPARE(model->undoStack()->count(), 0);
+    }
+    void trimLimitFeedbackExplainsTheSourceBoundary() {
+        const Layout l{1, 1};
+        auto json = makeTimelineJson(l);
+        auto clips = json.value("clips").toArray();
+        auto clip = clips[0].toObject();
+        clip.insert("currentAssetId", "source");
+        clip.insert("inPointMs", 200);
+        clip.insert("outPointMs", 1000);
+        clips[0] = clip;
+        json.insert("clips", clips);
+        loadJson(json, l);
+        seed(10, 0);
+        controller()->setSnapEnabled(false);
+        const auto from = clipPoint("c-0-0", 76);
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(view.get(), from + QPoint(50, 0));
+        QCOMPARE(clipJson("c-0-0").value("durationMs").toDouble(), 800.0);
+        const auto feedback = controller()->property("trimSourceRange").toMap();
+        QCOMPARE(feedback.value("startMs").toDouble(), -200.0);
+        QCOMPARE(feedback.value("endMs").toDouble(), 800.0);
+        QCOMPARE(feedback.value("limitReason").toString(), QString("Source end"));
+        auto* guide = itemNamed("trimSourceGuide-c-0-0");
+        auto* message = itemNamed("trimLimitFeedback-c-0-0");
+        QVERIFY(guide && guide->isVisible());
+        QVERIFY(message && message->isVisible());
+        frame();
+        auto* extent = itemNamed("trimSourceExtent-c-0-0");
+        QVERIFY(extent);
+        const auto image = view->grabWindow();
+        QVERIFY(!image.isNull());
+        const auto at = extent->mapToScene(QPointF(extent->width() / 2, extent->height() / 2)) * image.devicePixelRatio();
+        QCOMPARE(image.pixelColor(int(at.x()), int(at.y())), extent->property("color").value<QColor>());
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, from + QPoint(50, 0));
+        QVERIFY(controller()->property("trimSourceRange").toMap().isEmpty());
+    }
+
+    void sourceProbeDoesNotStartAnUntouchedTrim() {
+        QTemporaryDir media;
+        QVERIFY(media.isValid());
+        const auto file = media.filePath("source.y4m");
+        QVERIFY(writeSourceVideo(file, 2));
+        const auto facts = nt::probeMedia(file.toStdString());
+        QVERIFY(facts.opened);
+        QCOMPARE(facts.durationSec, 2.0);
+        auto* pool = QThreadPool::globalInstance();
+        const int previousMaximum = pool->maxThreadCount();
+        // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
+        auto entered = std::make_shared<QSemaphore>();
+        // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
+        auto proceed = std::make_shared<QSemaphore>();
+        pool->setMaxThreadCount(1);
+        const auto restorePool = qScopeGuard([pool, proceed, previousMaximum]() {
+            proceed->release();
+            pool->waitForDone(3000);
+            pool->setMaxThreadCount(previousMaximum);
+        });
+        pool->start([entered, proceed]() { entered->release(); proceed->acquire(); });
+        QVERIFY(entered->tryAcquire(1, 5000));
+        const Layout l{1, 2};
+        auto json = makeTimelineJson(l);
+        auto clips = json.value("clips").toArray();
+        auto clip = clips[0].toObject();
+        clip.insert("mediaPath", file);
+        clip.insert("currentAssetId", "source");
+        clip.insert("durationMs", 1490);
+        clip.insert("inPointMs", 0);
+        clip.insert("outPointMs", 1490);
+        clips[0] = clip;
+        auto neighbour = clips[1].toObject();
+        neighbour.insert("startMs", 1500);
+        clips[1] = neighbour;
+        json.insert("clips", clips);
+        loadJson(json, l);
+        seed(10, 0);
+        QCOMPARE(controller()->sourceCapMs("c-0-0"), 1490.0);
+        const auto before = model->documentJson();
+        auto* item = itemNamed("clip-c-0-0");
+        QVERIFY(item);
+        const auto point = clipPoint("c-0-0", item->width() - 3);
+        bool pressed = true;
+        const auto releasePointer = qScopeGuard([this, &pressed, point]() {
+            if (pressed && view) {
+                controller()->cancelGesture();
+                QTest::mouseRelease(view.get(), Qt::LeftButton, {}, point);
+            }
+        });
+        QTest::mousePress(view.get(), Qt::LeftButton, {}, point);
+        QCOMPARE(controller()->gestureKind(), QString("trim"));
+        proceed->release();
+        QTRY_COMPARE(controller()->sourceCapMs("c-0-0"), 2000.0);
+        QCOMPARE(model->documentJson(), before);
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, point);
+        pressed = false;
+        QCOMPARE(model->documentJson(), before);
+        QCOMPARE(model->undoStack()->count(), 0);
+    }
+    void contextMenuKeepsTheMultiSelectionAndUsesItForDelete() {
+        load({2, 10}, 10, 0);
+        seed(10, 0);
+        const auto first = clipPoint("c-0-2", 30);
+        const auto second = clipPoint("c-0-3", 30);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, first);
+        QTest::mouseClick(view.get(), Qt::LeftButton, Qt::ShiftModifier, second);
+        const QStringList selected{"c-0-2", "c-0-3"};
+        QCOMPARE(controller()->selection(), selected);
+        const auto before = model->documentJson();
+        auto* clip = itemNamed("clip-c-0-2");
+        QVERIFY(clip);
+        QTest::mouseClick(view.get(), Qt::RightButton, {}, first);
+        auto* menu = clip->findChild<QObject*>("registryContextMenu-clip");
+        QVERIFY(menu);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QCOMPARE(controller()->selection(), selected);
+        QTest::keyClick(view.get(), Qt::Key_Delete);
+        QCOMPARE(model->documentJson(), before);
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        // The clip menu is taller than the default window, and this test clicks its last row.
+        view->resize(view->width(), 1400);
+        frame();
+        QTest::mouseClick(view.get(), Qt::RightButton, {}, clipPoint("c-0-2", 30));
+        QTRY_VERIFY(menu->property("opened").toBool());
+        frame();
+        auto* remove = menu->findChild<QQuickItem*>("clipMenu-deleteSelected");
+        QVERIFY(remove);
+        const auto point = remove->mapToScene(QPointF(remove->width() / 2, remove->height() / 2)).toPoint();
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, point);
+        QVERIFY(clipJson("c-0-2").isEmpty());
+        QVERIFY(clipJson("c-0-3").isEmpty());
+        QCOMPARE(model->undoStack()->count(), 1);
+        model->undoStack()->undo();
+        QCOMPARE(model->documentJson(), before);
     }
 
     void opensFittedWhenTheContentOverflows() {
@@ -545,7 +1146,7 @@ private slots:
 
     // ── Pan and scroll ──
     void horizontalSwipePansTheLanes() {
-        load({8, 400});
+        load({8, 400}, 10, 1000);
         seed(10, 1000);
         // Trackpad swipe left: Qt pixel delta x -40 is DOM deltaX +40.
         wheel(lanesPoint(300), {-40, -6}, {});
@@ -555,7 +1156,7 @@ private slots:
     }
 
     void shiftWheelPansTheLanes() {
-        load({8, 400});
+        load({8, 400}, 10, 1000);
         seed(10, 1000);
         wheel(lanesPoint(300), {0, -30}, {}, Qt::ShiftModifier);
         frame();
@@ -563,7 +1164,7 @@ private slots:
     }
 
     void verticalWheelScrollsTheTracks() {
-        load({40, 50});
+        load({40, 50}, 10, 0);
         seed(10, 0);
         wheel(lanesPoint(300), {0, -90}, {});
         frame();
@@ -580,7 +1181,7 @@ private slots:
     }
 
     void scrollStopsAtTheContentEdge() {
-        load({8, 400});
+        load({8, 400}, 10, 0);
         seed(10, 0);
         vs->setScrollLeftPx(1e9);
         QCOMPARE(vs->scrollLeftPx(), vs->maxScrollLeftPx());
@@ -589,7 +1190,7 @@ private slots:
 
     // ── Scrollbar (TimelineScrollbar.tsx) ──
     void scrollbarThumbDragAndTroughClick() {
-        load({8, 400});
+        load({8, 400}, 10, 0);
         seed(10, 0);
         auto* thumb = region->findChild<QQuickItem*>(QStringLiteral("scrollbarThumb"));
         QVERIFY(thumb);
@@ -616,7 +1217,7 @@ private slots:
 
     // ── Ruler seek ──
     void rulerClickSeeksAndDragScrubs() {
-        load({8, 400});
+        load({8, 400}, 10, 1000);
         seed(10, 1000);
         const QPoint p(static_cast<int>(kHeaderWidth + 200), static_cast<int>(kToolbar + 10));
         QTest::mousePress(view.get(), Qt::LeftButton, {}, p);
@@ -743,7 +1344,7 @@ private slots:
     // D28: a dragged clip keeps its delegate and its grab past the window and
     // the overscan, and the drop lands at the pointer.
     void draggedClipSurvivesPastTheOverscan() {
-        load({4, 400});
+        load({4, 400}, 10, 0);
         seed(10, 0);
         QPointer<QQuickItem> clip = itemNamed(QStringLiteral("clip-c-0-2"));
         QVERIFY(clip);
@@ -786,7 +1387,7 @@ private slots:
     // The same drag with the pin removed: the delegate dies with the window.
     // This is the failure the pin prevents.
     void withoutThePinTheDelegateDies() {
-        load({4, 400});
+        load({4, 400}, 10, 0);
         seed(10, 0);
         QPointer<QQuickItem> clip = itemNamed(QStringLiteral("clip-c-0-2"));
         auto* laneModel = laneModels().first();
@@ -802,7 +1403,7 @@ private slots:
     }
 
     void moveKeepsTheDelegate() {
-        load({2, 20});
+        load({2, 20}, 10, 0);
         seed(10, 0);
         QPointer<QQuickItem> clip = itemNamed(QStringLiteral("clip-c-0-1"));
         QVERIFY(model->moveClip(QStringLiteral("c-0-1"), 3500));
@@ -813,7 +1414,7 @@ private slots:
 
     // D30: playback moves the playhead and nothing else.
     void playbackTouchesNoModelOrDelegate() {
-        load({50, 200});
+        load({50, 200}, 10, 0);
         seed(10, 0);
         auto* ruler = region->findChild<RulerCanvas*>(QStringLiteral("rulerCanvas"));
         auto* playhead = region->findChild<QQuickItem*>(QStringLiteral("playhead"));
@@ -876,7 +1477,7 @@ private slots:
     // F2: a scroll during a drag, then a release with no move: the drop is
     // still under the pointer (useClipDrag reapplies the move before commit).
     void dropAfterAScrollWithoutAMoveLandsAtThePointer() {
-        load({4, 400});
+        load({4, 400}, 10, 0);
         seed(10, 0);
         QQuickItem* clip = itemNamed(QStringLiteral("clip-c-0-2"));
         QVERIFY(clip);
@@ -1007,6 +1608,7 @@ private slots:
         json.insert("clips", clips);
         model->setTimeline(parseTimeline(json));
         view = std::make_unique<QQuickView>();
+        m_testCache.install(*view->engine());
         view->setInitialProperties({{QStringLiteral("timeline"), QVariant::fromValue(model)},
                                     {QStringLiteral("clock"), QVariant::fromValue(clock)}});
         view->loadFromModule("NodeTool.Timeline", "TracksRegion");
@@ -1073,8 +1675,8 @@ private slots:
         row("slip", "slipClip", "slip", "body");
         row("slide", "slideClip", "slide", "body");
         row("cut", "splitClipAtTime", "cut", "body");
-        row("split-key", "splitSelectedAtPlayhead", "select", "", Qt::Key_S);
-        row("nudge", "nudge", "select", "", Qt::Key_Right);
+        row("split-key", "splitSelectedAtPlayhead", "select", "", Qt::Key_K, Qt::ControlModifier);
+        row("nudge", "nudge", "select", "", Qt::Key_Right, Qt::AltModifier);
     }
 
     void controllerEditsUseRegistry() {
@@ -1086,7 +1688,7 @@ private slots:
         QFETCH(int, modifiers);
         QFETCH(bool, rippleMode);
         QFETCH(bool, multi);
-        load({4, 20, 800, 800});
+        load({4, 20, 800, 800}, 10, 0);
         seed(10, 0);
         auto* g = controller();
         g->setSnapEnabled(false);
@@ -1142,7 +1744,7 @@ private slots:
             QVERIFY(nt::app::overrideEdit(editName, edit));
         }
         if (keyCode) {
-            QVERIFY(g->handleKey(keyCode, keyCode == Qt::Key_S ? "s" : "", modifiers, false));
+            QVERIFY(g->handleKey(keyCode, keyCode == Qt::Key_K ? "k" : "", modifiers, false));
         } else {
             const double x = part == "start" ? 3 : part == "end" ? 76 : 30;
             const QPoint from = clipPoint("c-0-2", x);
@@ -1159,7 +1761,10 @@ private slots:
             auto expectedRaw = rawBefore;
             expectedRaw.remove("clips");
             QCOMPARE(raw, expectedRaw);
-            QCOMPARE(inputClips.at(0).toObject().value("registryVisits").toInt(), refusing ? 0 : int(i));
+            // A move step writes only the clips under the playhead (for the
+            // preview); the others reach the document on release.
+            const bool live = editName == "moveClip" || editName == "moveSelectedClips";
+            if (!live) QCOMPARE(inputClips.at(0).toObject().value("registryVisits").toInt(), refusing ? 0 : int(i));
             QCOMPARE(undoCounts[i], 0);  // previews never push commands
             QCOMPARE(payloads[i].value("linked"), QJsonValue(false));
         }
@@ -1240,7 +1845,7 @@ private slots:
             raw.insert("clips", toJsonArray(split.clips));
             return raw;
         }));
-        QVERIFY(gestures.handleKey(Qt::Key_S, "s", 0, false));
+        QVERIFY(gestures.handleKey(Qt::Key_K, "k", int(Qt::ControlModifier), false));
         QCOMPARE(rightHalves.size(), 2);
         QCOMPARE(gestures.selection(), rightHalves);
         QCOMPARE(timeline.clipCount(), 40002);
@@ -1258,7 +1863,7 @@ private slots:
         if (!registered) {
             nt::app::edits().clear();
         }
-        load({4, 20});
+        load({4, 20}, 10, 0);
         seed(10, 0);
         QUndoStack* undo = model->undoStack();
         const int entries = undo->count();
@@ -1322,7 +1927,7 @@ private slots:
     // Both clip edges snap within 8 px to clip edges, the playhead and the
     // 1 s ticks; Alt (or the magnet off) moves freely.
     void moveSnapsBothEdges() {
-        load({2, 10});
+        load({2, 10}, 10, 0);
         seed(10, 0);
         // 17 px: start 2170 (no candidate within 80 ms), end 2970 -> 3000.
         drag(clipPoint("c-0-2", 30), clipPoint("c-0-2", 30) + QPoint(17, 0), 6);
@@ -1344,7 +1949,7 @@ private slots:
         if (!registered) {
             nt::app::edits().clear();
         }
-        load({4, 10});
+        load({4, 10}, 10, 0);
         seed(10, 0);
         drag(clipPoint("c-0-2", 30), clipPoint("c-0-2", 30) + QPoint(0, 64), 8, Qt::AltModifier);
         QCOMPARE(clipJson("c-0-2").value("trackId").toString(), QStringLiteral("track-1"));
@@ -1360,7 +1965,7 @@ private slots:
     }
 
     void clicksSelect() {
-        load({2, 10});
+        load({2, 10}, 10, 0);
         seed(10, 0);
         auto* g = controller();
         QTest::mouseClick(view.get(), Qt::LeftButton, {}, clipPoint("c-0-2", 30));
@@ -1382,7 +1987,7 @@ private slots:
         QCOMPARE(clipJson("c-1-5").value("startMs").toDouble(), 5330.0);
     }
 
-    // The editing keys resolve through the web keymap (NodeTool preset).
+    // The editing keys resolve through the web keymap (Premiere preset).
     void editingKeys_data() { registryModes(); }
     void editingKeys() {
         QFETCH(bool, registered);
@@ -1391,7 +1996,7 @@ private slots:
         if (!registered) {
             nt::app::edits().clear();
         }
-        load({2, 10});
+        load({2, 10}, 10, 0);
         seed(10, 0);
         region->forceActiveFocus();
         auto* g = controller();
@@ -1399,7 +2004,7 @@ private slots:
         const QByteArray original = model->documentJson();
         g->setSelection({"c-0-2"});
         clock->seek(2400);
-        key(Qt::Key_S, {}, "s");  // split at the playhead
+        key(Qt::Key_K, Qt::ControlModifier, "k");  // split at the playhead
         QVERIFY(clipJson("c-0-2").isEmpty());
         QCOMPARE(g->selection().size(), 1);
         const QString right = g->selection().first();
@@ -1431,12 +2036,12 @@ private slots:
         g->setSelection({"c-0-2"});
         // A push drops the redo entries: count from the current index.
         const int entries = undo->index();
-        key(Qt::Key_Right);
+        key(Qt::Key_Right, Qt::AltModifier);
         QCOMPARE(clipJson("c-0-2").value("startMs").toDouble(), 2033.0);
-        for (int i = 0; i < 5; ++i) key(Qt::Key_Right, {}, {}, true);
+        for (int i = 0; i < 5; ++i) key(Qt::Key_Right, Qt::AltModifier, {}, true);
         QCOMPARE(clipJson("c-0-2").value("startMs").toDouble(), 2200.0);
         QCOMPARE(undo->index(), entries + 1);
-        key(Qt::Key_Right, Qt::ShiftModifier);  // a second
+        key(Qt::Key_Right, Qt::AltModifier | Qt::ShiftModifier);  // a second
         QCOMPARE(clipJson("c-0-2").value("startMs").toDouble(), 3200.0);
         QCOMPARE(undo->index(), entries + 2);
     }
@@ -1452,6 +2057,7 @@ private slots:
         clock = new PlaybackClock(this);
         model->setTimeline(*loaded.timeline);
         view = std::make_unique<QQuickView>();
+        m_testCache.install(*view->engine());
         view->setInitialProperties({{QStringLiteral("timeline"), QVariant::fromValue(model)},
                                     {QStringLiteral("clock"), QVariant::fromValue(clock)}});
         view->loadFromModule("NodeTool.Timeline", "TracksRegion");
@@ -1498,9 +2104,9 @@ private slots:
         g->setRippleMode(false);
         g->setSelection({visible[2]});
         clock->seek(clipJson(visible[2]).value("startMs").toDouble() + 100);
-        key(Qt::Key_S, {}, "s");
+        key(Qt::Key_K, Qt::ControlModifier, "k");
         record();
-        key(Qt::Key_Right);
+        key(Qt::Key_Right, Qt::AltModifier);
         record();
         key(Qt::Key_Delete, Qt::ShiftModifier);
         record();
@@ -1539,6 +2145,7 @@ private slots:
         clock = new PlaybackClock(this);
         model->setTimeline(parseTimeline(json));
         view = std::make_unique<QQuickView>();
+        m_testCache.install(*view->engine());
         view->setInitialProperties({{QStringLiteral("timeline"), QVariant::fromValue(model)},
                                     {QStringLiteral("clock"), QVariant::fromValue(clock)}});
         view->loadFromModule("NodeTool.Timeline", "TracksRegion");
@@ -1562,7 +2169,7 @@ private slots:
     // An edit updates only the lanes whose clips changed (the playhead rule
     // for edits): the other lanes send no row signal and keep every delegate.
     void anEditTouchesOnlyItsLanes() {
-        load({8, 20});
+        load({8, 20}, 10, 0);
         seed(10, 0);
         QMap<QString, LaneClipModel*> lanes;
         for (QQuickItem* lane : itemsNamed(QStringLiteral("trackLane-")))
@@ -1580,24 +2187,32 @@ private slots:
         for (QQuickItem* c : itemsNamed(QStringLiteral("clip-c-")))
             if (!c->objectName().startsWith(QLatin1String("clip-c-2-"))) otherClips.append(c);
         const int liveBefore = controller()->liveUpdates();
-        drag(clipPoint("c-2-5", 30), clipPoint("c-2-5", 30) + QPoint(15, 0), 10, Qt::AltModifier);
-        const int liveMoves = controller()->liveUpdates() - liveBefore;
-        QVERIFY(liveMoves > 0);
-        QVERIFY(signalCount.value("track-2") > 0);
+        QQuickItem* moved = itemsNamed(QStringLiteral("clip-c-2-5")).value(0);
+        QVERIFY(moved);
+        const qreal xBefore = moved->x();
+        const QPoint from = clipPoint("c-2-5", 30);
+        QTest::mousePress(view.get(), Qt::LeftButton, Qt::AltModifier, from);
+        for (int i = 1; i <= 10; ++i) QTest::mouseMove(view.get(), from + QPoint(15, 0) * i / 10);
+        frame();
+        QVERIFY(controller()->liveUpdates() - liveBefore > 0);
+        // The steps show through the live list: the clip moved, no lane changed.
+        QVERIFY(moved->x() > xBefore);
+        for (auto it = lanes.begin(); it != lanes.end(); ++it) QCOMPARE(signalCount.value(it.key()), 0);
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, from + QPoint(15, 0));
+        frame();
+        // The release writes the move once: only the moved clip's row in its own lane.
         for (auto it = lanes.begin(); it != lanes.end(); ++it) {
             if (it.key() != "track-2") QCOMPARE(signalCount.value(it.key()), 0);
         }
         for (const auto& p : otherClips) QVERIFY(p);
-        // In its own lane only the moved clip's row changed: one row per
-        // live update of the gesture.
-        QCOMPARE(lanes.value("track-2")->dataChangedRows(), liveMoves);
+        QCOMPARE(lanes.value("track-2")->dataChangedRows(), 1);
     }
 
 
     // F1: a document replaced during a gesture ends the gesture; neither its
     // release nor a cancel writes the old clips into the new document.
     void aNewDocumentEndsTheGesture() {
-        load({2, 10});
+        load({2, 10}, 10, 0);
         seed(10, 0);
         const QPoint press = clipPoint("c-0-2", 30);
         QTest::mousePress(view.get(), Qt::LeftButton, Qt::AltModifier, press);
@@ -1613,10 +2228,39 @@ private slots:
         QCOMPARE(controller()->activeClipId(), QString());
     }
 
+    // A move writes the document during the drag only when the program
+    // preview can show it: here the playhead is on the moved clip.
+    void aMoveUnderThePlayheadUpdatesTheDocumentLive() {
+        load({2, 10}, 10, 0);
+        seed(10, 0);
+        const QJsonObject clip = clipJson("c-0-2");
+        clock->seek(clip.value("startMs").toDouble() + 1);
+        const QByteArray original = model->documentJson();
+        const QPoint press = clipPoint("c-0-2", 30);
+        QSignalSpy preview(model, &TimelineModel::previewChanged);
+        QSignalSpy clips(model, &TimelineModel::clipsChanged);
+        QSignalSpy timeline(model, &TimelineModel::timelineChanged);
+        QTest::mousePress(view.get(), Qt::LeftButton, Qt::AltModifier, press);
+        // The clip leaves the playhead at this step: the preview must lose it.
+        QTest::mouseMove(view.get(), press + QPoint(10, 0));
+        QVERIFY(model->documentJson() != original);
+        QVERIFY(controller()->liveStartMs("c-0-2") >= 0);
+        // Only the preview heard the step.
+        QCOMPARE(preview.count(), 1);
+        QCOMPARE(clips.count(), 0);
+        QCOMPARE(timeline.count(), 0);
+        QTest::mouseRelease(view.get(), Qt::LeftButton, {}, press + QPoint(10, 0));
+        frame();
+        // The release tells the other listeners once.
+        QCOMPARE(clips.count(), 1);
+        QCOMPARE(model->undoStack()->count(), 1);
+        QCOMPARE(controller()->liveStartMs("c-0-2"), -1.0);
+    }
+
     // F6: Escape cancels the gesture and restores the press state; a key
     // command during a gesture cancels the gesture before it runs.
     void escapeCancelsAndKeysEndTheGesture() {
-        load({2, 10});
+        load({2, 10}, 10, 0);
         seed(10, 0);
         region->forceActiveFocus();
         const QByteArray original = model->documentJson();
@@ -1624,8 +2268,10 @@ private slots:
         QTest::mousePress(view.get(), Qt::LeftButton, Qt::AltModifier, press);
         QTest::mouseMove(view.get(), press + QPoint(10, 0));
         QTest::mouseMove(view.get(), press + QPoint(40, 0));
-        QVERIFY(model->documentJson() != original);  // live
+        QVERIFY(controller()->liveStartMs("c-0-2") >= 0);  // live, not in the document
+        QCOMPARE(model->documentJson(), original);
         key(Qt::Key_Escape);
+        QCOMPARE(controller()->liveStartMs("c-0-2"), -1.0);
         QCOMPARE(model->documentJson(), original);
         QTest::mouseRelease(view.get(), Qt::LeftButton, {}, press + QPoint(40, 0));
         frame();
@@ -1651,9 +2297,13 @@ private slots:
     // file, or (unknown length) the furthest out-point seen on the asset; a
     // head roll uses the neighbour's source.
     void trimsStopAtTheSourceEnd() {
-        const QString media = QStringLiteral(NT_FIXTURES_DIR "/media/seek-360p30.mp4");
+        QTemporaryDir source;
+        QVERIFY(source.isValid());
+        const auto media = source.filePath("source.y4m");
+        QVERIFY(writeSourceVideo(media, 10));
         const nt::MediaFacts facts = nt::probeMedia(media.toStdString());
-        QVERIFY2(facts.opened && facts.durationSec > 1, "run scripts/make-fixtures.sh");
+        QVERIFY(facts.opened);
+        QCOMPARE(facts.durationSec, 10.0);
         const double sourceMs = facts.durationSec * 1000.0;
         QJsonObject json = makeTimelineJson({2, 0});
         QJsonArray clips;
@@ -1676,6 +2326,7 @@ private slots:
         clock = new PlaybackClock(this);
         model->setTimeline(parseTimeline(json));
         view = std::make_unique<QQuickView>();
+        m_testCache.install(*view->engine());
         view->setInitialProperties({{QStringLiteral("timeline"), QVariant::fromValue(model)},
                                     {QStringLiteral("clock"), QVariant::fromValue(clock)}});
         view->loadFromModule("NodeTool.Timeline", "TracksRegion");
@@ -1720,6 +2371,7 @@ private slots:
         model->setTimeline(parseTimeline(json));
         clock->setDurationMs(model->contentEndMs());
         view = std::make_unique<QQuickView>();
+        m_testCache.install(*view->engine());
         view->setInitialProperties({{QStringLiteral("timeline"), QVariant::fromValue(model)},
                                     {QStringLiteral("clock"), QVariant::fromValue(clock)}});
         view->loadFromModule("NodeTool.Timeline", "TracksRegion");
@@ -1763,7 +2415,7 @@ private slots:
         if (!registered) {
             nt::app::edits().clear();
         }
-        load({2, 6});
+        load({2, 6}, 10, 0);
         seed(10, 0);
         controller()->setActiveTool(QStringLiteral("cut"));
         const int before = model->clipCount();
@@ -1802,7 +2454,7 @@ private slots:
     }
 
     void trackSelectToolSelectsFromThePointerOn() {
-        load({3, 6});
+        load({3, 6}, 10, 0);
         seed(10, 0);
         auto* g = controller();
         g->setActiveTool(QStringLiteral("trackSelect"));
@@ -1880,7 +2532,7 @@ private slots:
         if (!registered) {
             nt::app::edits().clear();
         }
-        load({2, 4});
+        load({2, 4}, 10, 0);
         seed(10, 0);
         controller()->setActiveTool(QStringLiteral("rateStretch"));
         // End edge +10 px = +100 ms (Alt: no snap): 900 ms at 800/900 speed.
@@ -1891,7 +2543,7 @@ private slots:
     }
 
     void handAndZoomToolsActOnTheLanes() {
-        load({4, 200});
+        load({4, 200}, 10, 0);
         seed(10, 0);
         auto* g = controller();
         g->setActiveTool(QStringLiteral("hand"));
@@ -1922,7 +2574,7 @@ private slots:
             QCOMPARE(g->activeTool(), tool);
         }
         QCOMPARE(g->shortcutFor("cutTool"), QStringLiteral("C"));
-        QCOMPARE(g->shortcutFor("stepFrameBack"), QStringLiteral("Alt+←"));
+        QCOMPARE(g->shortcutFor("stepFrameBack"), QStringLiteral("←"));
         QCOMPARE(g->shortcutFor("trackSelectBackwardTool"), QStringLiteral("Shift+A"));
         g->setKeyboardPreset(QStringLiteral("fcp"));
         QCOMPARE(g->shortcutFor("cutTool"), QStringLiteral("B"));
@@ -1986,7 +2638,7 @@ private slots:
 
     // ── M2b: markers and the in/out range ──
     void markersAddSeekDeleteAndUndo() {
-        load({2, 10});
+        load({2, 10}, 10, 0);
         seed(10, 0);
         region->forceActiveFocus();
         clock->seek(2500);
@@ -2006,24 +2658,23 @@ private slots:
             view->grabWindow().copy(0, 0, 1000, 160).save(qEnvironmentVariable("NT_SHOT_DIR") + "/native-markers.png");
         auto* ruler = region->findChild<RulerCanvas*>(QStringLiteral("rulerCanvas"));
         QCOMPARE(ruler->markers().size(), 2);
-        // The flag sits at its time; its label seeks.
+        // The glyph is centred on its time and draws no label; a click seeks.
         QQuickItem* first = flags[0]->property("label").toString() == "Marker 1" ? flags[0] : flags[1];
-        QCOMPARE(first->mapToItem(ruler, QPointF(1, 0)).x(), 250.0);
+        QCOMPARE(first->mapToItem(ruler, QPointF(first->width() / 2, 0)).x(), 250.0);
+        QVERIFY(!first->findChild<QQuickItem*>(QStringLiteral("markerLabel")));
         clock->seek(0);
-        click(first->mapToScene(QPointF(10, 7)).toPoint());
+        click(first->mapToScene(QPointF(first->width() / 2, first->height() / 2)).toPoint());
         QCOMPARE(clock->time(), 2500.0);
         // Next and previous marker.
         key(Qt::Key_M, Qt::ShiftModifier, "M");
         QCOMPARE(clock->time(), 6000.0);
         key(Qt::Key_M, Qt::ShiftModifier | Qt::MetaModifier, "M");
         QCOMPARE(clock->time(), 2500.0);
-        // Delete through the marker button, then undo it and the adds.
-        auto* markerDelete = first->findChild<QQuickItem*>(QStringLiteral("markerDelete"));
-        QVERIFY(markerDelete);
-        const auto deletePoint = markerDelete->mapToScene(QPointF(markerDelete->width() / 2, markerDelete->height() / 2)).toPoint();
-        QTest::mouseMove(view.get(), deletePoint);
-        QTRY_VERIFY(markerDelete->isVisible());
-        click(deletePoint);
+        // Delete through the ruler, then undo it and the adds.
+        auto* rulerItem = region->findChild<QQuickItem*>(QStringLiteral("timeRuler"));
+        QVERIFY(rulerItem);
+        const QString firstId = model->markersJson().at(0).toObject().value("id").toString();
+        QVERIFY(QMetaObject::invokeMethod(rulerItem, "deleteMarkerRequested", Q_ARG(QString, firstId)));
         frame();
         QCOMPARE(model->markersJson().size(), 1);
         model->undoStack()->undo();
@@ -2035,8 +2686,37 @@ private slots:
         QCOMPARE(itemsNamed("timelineMarker").size(), 0);
     }
 
+    // Alt+drag on a marker sets its duration as one undo entry, and the range shows its name.
+    void altDragExtendsAMarkerToARange() {
+        load({2, 10}, 10, 0);
+        seed(10, 0);
+        region->forceActiveFocus();
+        clock->seek(2500);
+        key(Qt::Key_M, {}, "m");
+        frame();
+        QQuickItem* flag = itemsNamed("timelineMarker").value(0);
+        QVERIFY(flag);
+        auto* label = flag->findChild<QQuickItem*>(QStringLiteral("markerRangeLabel"));
+        QVERIFY(label);
+        QVERIFY(!label->isVisible());
+        const QPoint from = flag->mapToScene(QPointF(flag->width() / 2, flag->height() / 2)).toPoint();
+        clock->seek(0);
+        drag(from, from + QPoint(100, 0), 5, Qt::AltModifier, Qt::AltModifier);
+        frame();
+        // 100 px at 10 ms per px, within one pixel of the rounded press point.
+        QVERIFY(qAbs(model->markersJson().at(0).toObject().value("durationMs").toDouble() - 1000.0) <= 10.0);
+        QCOMPARE(clock->time(), 0.0);  // the Alt drag does not seek
+        flag = itemsNamed("timelineMarker").value(0);
+        label = flag->findChild<QQuickItem*>(QStringLiteral("markerRangeLabel"));
+        QVERIFY(label->isVisible());
+        QCOMPARE(label->property("text").toString(), QStringLiteral("Marker 1"));
+        model->undoStack()->undo();
+        QCOMPARE(model->markersJson().at(0).toObject().value("durationMs").toDouble(0), 0.0);
+        QCOMPARE(model->markersJson().size(), 1);
+    }
+
     void inOutRangeFollowsThePlaybackStore() {
-        load({2, 10});
+        load({2, 10}, 10, 0);
         seed(10, 0);
         region->forceActiveFocus();
         auto* ruler = region->findChild<RulerCanvas*>(QStringLiteral("rulerCanvas"));
@@ -2094,8 +2774,8 @@ private slots:
         QTRY_VERIFY(dialog->property("visible").toBool());
         const QVariantMap content = sheet->property("content").toMap();
         QCOMPARE(content.value("title").toString(), QStringLiteral("Keyboard shortcuts"));
-        const QVariantList groups = content.value("groups").toList();
-        QCOMPARE(groups.size(), 11);
+        const QVariantList groups = webShortcutGroups(content);
+        QCOMPARE(groups.size(), 12);
         QCOMPARE(groups.first().toMap().value("title").toString(), QStringLiteral("Tools"));
         const QVariantMap cut = groups.first().toMap().value("rows").toList().at(6).toMap();
         QCOMPARE(cut.value("label").toString(), QStringLiteral("Cut (blade) tool"));
@@ -2107,7 +2787,7 @@ private slots:
         QCOMPARE(combos(cut), (QList<QStringList>{{"C"}}));
         int rows = 0;
         for (const QVariant& gv : groups) rows += gv.toMap().value("rows").toList().size();
-        QCOMPARE(rows, 107);
+        QCOMPARE(rows, 177);
         if (qEnvironmentVariableIsSet("NT_SHOT_DIR")) {
             view->resize(1600, 1000);
             sheetItem->setSize(region->size());
@@ -2117,8 +2797,10 @@ private slots:
         g->setKeyboardPreset(QStringLiteral("premiere"));
         sheet->setProperty("open", false);
         sheet->setProperty("open", true);
-        const QVariantMap redo = sheet->property("content").toMap().value("groups").toList().last().toMap()
-                                     .value("rows").toList().at(1).toMap();
+        QVariantMap redo;
+        for (const QVariant& gv : webShortcutGroups(sheet->property("content").toMap()))
+            for (const QVariant& rv : gv.toMap().value("rows").toList())
+                if (rv.toMap().value("id").toString() == QStringLiteral("redo")) redo = rv.toMap();
         QCOMPARE(combos(redo), (QList<QStringList>{{"Ctrl", "Shift", "Z"}, {"Ctrl", "Y"}}));
         view->resize(320, 480);
         sheetItem->setSize(region->size());
@@ -2356,11 +3038,11 @@ private slots:
                 view->grabWindow().copy(0, 0, 900, 200).save(qEnvironmentVariable("NT_SHOT_DIR") + "/save-" + name + ".png");
         };
         QCOMPARE(label(), QStringLiteral("Saved"));
-        QCOMPARE(find("saveDot")->property("color").value<QColor>(), QColor("#80DCA0"));
+        QCOMPARE(find("saveDot")->property("color").value<QColor>(), QColor("#50fa7b"));
         shot("saved");
         saver->setProperty("dirty", true);
         QCOMPARE(label(), QStringLiteral("Unsaved changes"));
-        QCOMPARE(find("saveDot")->property("color").value<QColor>(), QColor("#FFD08A"));
+        QCOMPARE(find("saveDot")->property("color").value<QColor>(), QColor("#ffb86c"));
         saver->setProperty("saving", true);
         QCOMPARE(label(), QStringLiteral("Saving…"));
         QVERIFY(find("saveSpinner")->isVisible());
@@ -2403,6 +3085,153 @@ private slots:
         QVERIFY(!find("saveStatus")->isVisible());
     }
 
+    // The Account control sits in the document bar only when main gives the
+    // account servers. The account here has a temporary data folder, a
+    // keychain in memory and cloud features turned off, so it reaches no
+    // server.
+    void documentBarHostsTheAccountControl() {
+        load({2, 2});
+        QTemporaryDir data;
+        nodetool::account::qt::AccountServers servers(
+            data.path().toStdString(), "https://nt.example", [&data](const std::string& origin) {
+                nodetool::account::qt::AccountServices services;
+                services.dataDir = data.path().toStdString();
+                services.serverOrigin = origin;
+                services.app = "timeline";
+                services.store = std::make_unique<nodetool::account::MemorySecretStore>();
+                services.policy = [] { return nodetool::account::parsePolicyJson("{\"CloudEnabled\": false}"); };
+                return services;
+            });
+        QQmlComponent harness(view->engine());
+        harness.setData("import QtQuick\nimport NodeTool.Timeline\nItem { width: 1200; height: 40; property alias bar: bar;"
+                        " property TimelineModel model; property AccountServers servers: null;"
+                        " DocumentBar { id: bar; width: 1200; timeline: parent.model; accountServers: parent.servers } }",
+                        QUrl());
+        std::unique_ptr<QObject> root(harness.createWithInitialProperties({{"model", QVariant::fromValue(model)}}));
+        QVERIFY2(root, qPrintable(harness.errorString()));
+        auto* rootItem = qobject_cast<QQuickItem*>(root.get());
+        rootItem->setParentItem(region);
+        const auto find = [&](const QString& name) {
+            QQuickItem* found = nullptr;
+            collect(rootItem, [&](QQuickItem* it) { if (!found && it->objectName() == name) found = it; });
+            return found;
+        };
+        QVERIFY(!find("documentAccount")->property("active").toBool());
+        root->setProperty("servers", QVariant::fromValue(&servers));
+        QTRY_VERIFY(find("account-sign-in") && find("account-sign-in")->isVisible());
+        QVERIFY(!find("account-sign-in")->property("enabled").toBool());
+        QTRY_COMPARE(find("account-status")->property("text").toString(),
+                     QStringLiteral("Cloud features are turned off on this computer"));
+    }
+
+
+    // A cloud timeline shows its synchronization status in place of the
+    // server save status.
+    void documentBarShowsTheCloudStatus() {
+        load({2, 2});
+        nodetool::account::qt::CloudDocument document(nodetool::account::qt::CloudDocumentServices{});
+        QQmlComponent harness(view->engine());
+        harness.setData("import QtQuick\nimport NodeTool.Timeline\nItem { width: 1200; height: 40;"
+                        " property TimelineModel model; property CloudDocument cloud: null;"
+                        " DocumentBar { width: 1200; timeline: parent.model; cloudDocument: parent.cloud } }",
+                        QUrl());
+        std::unique_ptr<QObject> root(harness.createWithInitialProperties({{"model", QVariant::fromValue(model)}}));
+        QVERIFY2(root, qPrintable(harness.errorString()));
+        auto* rootItem = qobject_cast<QQuickItem*>(root.get());
+        rootItem->setParentItem(region);
+        const auto find = [&](const QString& name) {
+            QQuickItem* found = nullptr;
+            collect(rootItem, [&](QQuickItem* it) { if (!found && it->objectName() == name) found = it; });
+            return found;
+        };
+        QVERIFY(!find("documentCloudStatus")->property("active").toBool());
+        root->setProperty("cloud", QVariant::fromValue(&document));
+        QTRY_VERIFY(find("cloud-sync-status") != nullptr);
+        QCOMPARE(find("cloud-sync-status")->property("message").toString(), QStringLiteral("Opening"));
+        QVERIFY(!find("saveStatus")->isVisible());
+        // Share needs the account the timeline was opened with.
+        QVERIFY(!find("shareButton")->isVisible());
+        QVERIFY(!find("shareDialog")->property("active").toBool());
+    }
+
+    // A draft replaces the document part of the sequence. The sequence row
+    // fields stay, and fields the draft dropped are gone.
+    void cloudDraftKeepsTheSequenceRow() {
+        const QJsonObject raw{{"id", "t1"}, {"name", "Cut"}, {"fps", 30}, {"updatedAt", "u1"},
+                              {"clips", QJsonArray{}}, {"tracks", QJsonArray{}}, {"markers", QJsonArray{}}};
+        const QJsonObject draft{{"clips", QJsonArray{QJsonObject{{"id", "c"}}}}, {"tracks", QJsonArray{}}};
+        const QJsonObject merged = nt::account::CloudTimelineSaver::withDraft(raw, draft);
+        QCOMPARE(merged.value("id").toString(), QStringLiteral("t1"));
+        QCOMPARE(merged.value("name").toString(), QStringLiteral("Cut"));
+        QCOMPARE(merged.value("updatedAt").toString(), QStringLiteral("u1"));
+        QCOMPARE(merged.value("clips").toArray().size(), 1);
+        QVERIFY(!merged.contains("markers"));
+        // The settings a draft names replace the row's.
+        const QJsonObject withRate =
+            nt::account::CloudTimelineSaver::withDraft(raw, QJsonObject{{"tracks", QJsonArray{}}, {"fps", 24}});
+        QCOMPARE(withRate.value("fps").toInt(), 24);
+    }
+
+    // Review F1: every change of the undo stack reaches the cloud document,
+    // through the saver itself: a settings-only change, an undo and a redo.
+    // The last one is in the local drafts when the window goes.
+    void cloudSaverSendsEveryStackChange() {
+        CloudSaverRig rig;
+        TimelineModel model;
+        model.setTimeline(makeTimeline({1, 2}));
+        auto saver = std::make_unique<nt::account::CloudTimelineSaver>(model, rig.session, rig.options());
+        auto* document = qobject_cast<nodetool::account::qt::CloudDocument*>(saver->document());
+        QVERIFY(document);
+        QTRY_VERIFY(!model.readOnly());
+        const auto fpsOf = [](const QString& text) {
+            return QJsonDocument::fromJson(text.toUtf8()).object().value("fps").toInt();
+        };
+
+        QVERIFY(model.applyEdit("setProjectSettings", QJsonObject{{"fps", 24}, {"width", 1920}, {"height", 1080}}) != 0);
+        QCOMPARE(fpsOf(document->content()), 24);
+        model.undoStack()->undo();
+        QCOMPARE(fpsOf(document->content()), 30);
+        model.undoStack()->redo();
+        QCOMPARE(fpsOf(document->content()), 24);
+
+        // Closing right after the change keeps it on this computer.
+        saver.reset();
+        const auto rows = rig.drafts.list({}, {}).drafts;
+        QCOMPARE(rows.size(), std::size_t(1));
+        QCOMPARE(fpsOf(QString::fromStdString(rows[0].draft)), 24);
+    }
+
+    // A kept draft goes to the document once it is applied whole: the
+    // restored document and its settings together.
+    void cloudSaverSendsARestoredDraftWhole() {
+        CloudSaverRig rig;
+        TimelineModel model;
+        model.setTimeline(makeTimeline({1, 2}));
+        QJsonObject kept = nt::account::CloudTimelineSaver::cloudDraft(makeTimelineJson({1, 1}));
+        kept.insert("fps", 25);
+        rig.keep(QJsonDocument(kept).toJson(QJsonDocument::Compact).toStdString());
+        nt::account::CloudTimelineSaver saver(model, rig.session, rig.options());
+        auto* document = qobject_cast<nodetool::account::qt::CloudDocument*>(saver.document());
+        QTRY_VERIFY(!model.readOnly());
+        QTRY_COMPARE(QJsonDocument::fromJson(document->content().toUtf8()).object().value("fps").toInt(), 25);
+        QCOMPARE(model.timeline().raw.value("clips").toArray().size(), 1);
+        QCOMPARE(QJsonDocument::fromJson(document->content().toUtf8()).object().value("clips").toArray().size(), 1);
+    }
+
+    // What a cloud timeline sends: its document with the frame rate and size,
+    // and no other sequence row field.
+    void cloudDraftCarriesTheSettings() {
+        const QJsonObject raw{{"id", "t1"}, {"name", "Cut"}, {"fps", 25}, {"width", 1280}, {"height", 720},
+                              {"updatedAt", "u1"}, {"clips", QJsonArray{}}, {"tracks", QJsonArray{}}};
+        const QJsonObject draft = nt::account::CloudTimelineSaver::cloudDraft(raw);
+        QCOMPARE(draft.value("fps").toInt(), 25);
+        QCOMPARE(draft.value("width").toInt(), 1280);
+        QCOMPARE(draft.value("height").toInt(), 720);
+        QVERIFY(draft.value("clips").isArray());
+        QVERIFY(!draft.contains("id"));
+        QVERIFY(!draft.contains("name"));
+        QVERIFY(!draft.contains("updatedAt"));
+    }
 
     // Review F10: a probed source length belongs to one version of a file. A
     // new document whose file was replaced in place probes it again.
@@ -2418,7 +3247,11 @@ private slots:
                                                     {"status", "generated"}}});
         loadJson(json, {1, 0});
         QTRY_COMPARE(controller()->sourceCapMs("v"), 10000.0);
-        QVERIFY(QFile::remove(file));
+        // Retire the old name before deletion: Windows keeps a deleted file's
+        // name reserved until active thumbnail readers close their handles.
+        const QString retired = dir.filePath("retired.mp4");
+        QVERIFY(QFile::rename(file, retired));
+        QVERIFY(QFile::remove(retired));
         QVERIFY(QFile::copy(QStringLiteral(NT_FIXTURES_DIR "/media/numbered-a-1080p30.mp4"), file));  // 20 s
         model->setTimeline(parseTimeline(json));
         QTRY_COMPARE(controller()->sourceCapMs("v"), 20000.0);
@@ -2429,7 +3262,7 @@ private slots:
     // select tool selects the block from there, Shift keeps to that lane, and
     // the playhead stays.
     void trackSelectFromAnEmptyLane() {
-        load({3, 6});
+        load({3, 6}, 10, 0);
         seed(10, 0);
         auto* g = controller();
         clock->seek(0);
@@ -2504,14 +3337,15 @@ private slots:
 
         const QVariantMap sheet = g->shortcutSheet();
         QHash<QString, bool> available;
-        for (const QVariant& gv : sheet.value("groups").toList())
+        for (const QVariant& gv : webShortcutGroups(sheet))
             for (const QVariant& rv : gv.toMap().value("rows").toList())
                 available.insert(rv.toMap().value("id").toString(), rv.toMap().value("available").toBool());
-        QCOMPARE(available.size(), 107);
+        QCOMPARE(available.size(), 177);
         for (const char* yes : {"markClip", "cutTool", "markIn", "addMarker", "splitAtPlayhead", "undo", "playPause",
-                                "rollCut", "insertOnDrop", "disableSnapping", "toggleLoop", "playInToOut", "copy", "groupClips"})
+                                "rollCut", "insertOnDrop", "disableSnapping", "toggleLoop", "playInToOut", "copy", "groupClips",
+                                "matchFrame", "selectEditPoint", "toggleScrubAudio"})
             QVERIFY2(available.value(yes), yes);
-        for (const char* no : {"matchFrame", "selectEditPoint", "goToStart"})
+        for (const char* no : {"goToStart"})
             QVERIFY2(!available.value(no, true), no);
     }
 
@@ -2525,6 +3359,9 @@ private slots:
         QJsonObject raw = model->timeline().raw;
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
+        QFile blocker(dir.filePath("blocked"));
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
         const auto banners = [&](nt::server::AutosaveController* saver) {
             QQmlComponent c(view->engine());
             c.setData("import QtQuick\nimport NodeTool.Timeline\nSaveBanners { width: 900 }", QUrl());
@@ -2560,10 +3397,11 @@ private slots:
         // A strip whose copy cannot be written: no claim of a copy.
         {
             http.setPost([&](const QByteArray&, const QByteArray&) { return stripOk; });
-            nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), QStringLiteral("/dev/null/no-such-folder")};
-            nt::server::AutosaveController saver(t, &undo, docFn, QStringLiteral("u0"));
-            saver.setQuitFallbackDirs({QStringLiteral("/dev/null/also-not")});
+            nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), dir.filePath("blocked/no-such-folder")};
+            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, docFn, QStringLiteral("u0"));
+            saver.setQuitFallbackDirs({dir.filePath("blocked/also-not")});
             saver.setAutosave(false);
+            // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
             undo.push(new Bump(&value));
             const nt::server::SaveResult r = saver.saveNow();
             QVERIFY(r.ok && r.keptCopy.isEmpty() && !r.recoveryError.isEmpty());
@@ -2581,9 +3419,10 @@ private slots:
             http.setPost([&](const QByteArray&, const QByteArray&) { return ++calls == 1 ? unavailable : stripOk; });
             const QString backup = dir.filePath(QStringLiteral("stale-copy"));
             nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), backup};
-            nt::server::AutosaveController saver(t, &undo, docFn, QStringLiteral("u0"));
-            saver.setQuitFallbackDirs({QStringLiteral("/dev/null/also-not")});
+            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, docFn, QStringLiteral("u0"));
+            saver.setQuitFallbackDirs({dir.filePath("blocked/also-not")});
             saver.setAutosave(false);
+            // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
             undo.push(new Bump(&value));
             const QJsonObject firstDoc = docFn();
             const auto failed = saver.saveNow();
@@ -2595,6 +3434,7 @@ private slots:
             QCOMPARE(QJsonDocument::fromJson(oldCopy.readAll()).object(), firstDoc);
             oldCopy.close();
             auto root = banners(&saver);
+            // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
             undo.push(new Bump(&value));
             QVERIFY(docFn() != firstDoc);
             QVERIFY(QDir(backup).mkpath(QStringLiteral("ui.stripped.json")));
@@ -2613,11 +3453,12 @@ private slots:
         // A fallback copy is named exactly, including its server/account scope.
         {
             http.setPost([&](const QByteArray&, const QByteArray&) { return stripOk; });
-            nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), QStringLiteral("/dev/null/no-such-folder")};
-            nt::server::AutosaveController saver(t, &undo, docFn, QStringLiteral("u0"));
+            nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), dir.filePath("blocked/no-such-folder")};
+            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, docFn, QStringLiteral("u0"));
             const QString fallback = dir.filePath(QStringLiteral("fallback"));
             saver.setQuitFallbackDirs({fallback});
             saver.setAutosave(false);
+            // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
             undo.push(new Bump(&value));
             const auto saved = saver.saveNow();
             QVERIFY(saved.ok);
@@ -2638,9 +3479,10 @@ private slots:
         {
             http.setPost([&](const QByteArray&, const QByteArray&) { return conflictBody; });
             nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), dir.path()};
-            nt::server::AutosaveController saver(t, &undo, docFn, QStringLiteral("u0"));
+            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, docFn, QStringLiteral("u0"));
             saver.setQuitFallbackDirs({dir.filePath(QStringLiteral("fallback"))});
             saver.setAutosave(false);
+            // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
             undo.push(new Bump(&value));
             const nt::server::SaveResult r = saver.saveNow();
             QVERIFY(r.conflict);
@@ -2753,7 +3595,8 @@ private slots:
         QTemporaryDir dir;
         const QString a = QStringLiteral(NT_FIXTURES_DIR "/media/numbered-a-1080p30.mp4");
         const QString b = dir.filePath("b.mp4");
-        QVERIFY(QFile::link(a, b));
+        // A Windows QFile::link is a .lnk shortcut, not decodable media.
+        QVERIFY(QFile::copy(a, b));
         QJsonObject json = mediaDoc({{"v1", a, 2000}, {"v2", a, 2000}, {"v3", a, 2000}, {"w1", b, 2000}});
         json.insert("durationMs", 600000);  // room to scroll the clips away
         loadJson(json, {4, 0});
@@ -2937,6 +3780,7 @@ private slots:
         QCOMPARE(st.textures, 1);
         QCOMPARE(st.unused, 0);
         QCOMPARE(strip->drawnCells(), strip->cellCount());
+        // native-rules #2: naked delete of an item that has a parent item
         delete strip;
         render();
         window.setRenderTarget(QQuickRenderTarget());

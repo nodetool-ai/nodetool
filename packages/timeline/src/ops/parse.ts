@@ -46,6 +46,22 @@ const OP_PARSERS: { [N in TimelineOpName]: OpParser<N> } = {
     op: "set_notes",
     ...parseContract(contracts.ui_timeline_set_notes, args)
   }),
+  set_track: (args) => ({
+    op: "set_track",
+    ...parseContract(contracts.ui_timeline_set_track, args)
+  }),
+  ripple_delete: (args) => ({
+    op: "ripple_delete",
+    ...parseContract(contracts.ui_timeline_ripple_delete, args)
+  }),
+  close_gap: (args) => ({
+    op: "close_gap",
+    ...parseContract(contracts.ui_timeline_close_gap, args)
+  }),
+  cut_transcript: (args) => ({
+    op: "cut_transcript",
+    ...parseContract(contracts.ui_timeline_cut_transcript, args)
+  }),
   set_tempo: (args) => ({
     op: "set_tempo",
     ...parseContract(contracts.ui_timeline_set_tempo, args)
@@ -134,9 +150,17 @@ const OP_PARSERS: { [N in TimelineOpName]: OpParser<N> } = {
     op: "set_model3d_style",
     ...parseContract(contracts.ui_timeline_set_model3d_style, args)
   }),
+  apply_model3d_camera_move: (args) => ({
+    op: "apply_model3d_camera_move",
+    ...parseContract(contracts.ui_timeline_apply_model3d_camera_move, args)
+  }),
   bake_model3d_clip: (args) => ({
     op: "bake_model3d_clip",
     ...parseContract(contracts.ui_timeline_bake_model3d_clip, args)
+  }),
+  render_model3d_reference: (args) => ({
+    op: "render_model3d_reference",
+    ...parseContract(contracts.ui_timeline_render_model3d_reference, args)
   }),
   add_group: (args) => ({
     op: "add_group",

@@ -11,6 +11,7 @@
 
 export * from "./sceneModel.js";
 export * from "./model3dBakeSamples.js";
+export * from "./model3dReferenceSamples.js";
 export * from "./transform.js";
 export * from "./transition.js";
 export * from "./draw.js";
@@ -26,3 +27,6 @@ export * from "./temporal.js";
 export * from "./effects.js";
 export * from "./frameCompositor.js";
 export * from "./headlessRender.js";
+export { hasTemporalDenoise, denoiseSourceTimes, type TemporalSources } from "./denoise.js";
+export { stabilizationCurve } from "./stabilization.js";
+export { deflickerCurve } from "./clipAnalysis.js";

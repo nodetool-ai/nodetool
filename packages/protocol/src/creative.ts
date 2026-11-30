@@ -22,6 +22,7 @@ import type {
   ProductionRequirement,
   ProductionTakeMetadata
 } from "./production-authoring.js";
+import { parsePackageAssetUri } from "./package-assets.js";
 import { ENTITY_METADATA_KEY } from "./style-presets.js";
 
 // ---------------------------------------------------------------------------
@@ -108,6 +109,12 @@ export interface EntityMarker {
    * entity that changed asset would leave every one of them dangling.
    */
   reference_asset_id?: string;
+  /**
+   * `package://` path of a shipped system entity's picture. A seeded preset's
+   * marker asset stores no bytes, so this is the image it shows when no
+   * {@link reference_asset_id} replaces it. Read only off a `system` marker.
+   */
+  thumbnail?: string;
   /** Set only on an entity a graph created or derived. */
   source?: EntitySource;
 }
@@ -152,6 +159,8 @@ const entityMarkerSchema = z.object({
     .optional()
     .catch(null),
   reference_asset_id: z.string().optional().catch(undefined),
+  system: z.boolean().optional().catch(undefined),
+  thumbnail: z.string().optional().catch(undefined),
   source: z
     .object({
       workflow_id: z.string().optional(),
@@ -192,6 +201,10 @@ export function readEntityMarker(
   const swapped = parsed.data.reference_asset_id?.trim();
   if (swapped) {
     marker.reference_asset_id = swapped;
+  }
+  const thumbnail = parsed.data.thumbnail?.trim();
+  if (parsed.data.system === true && parsePackageAssetUri(thumbnail)) {
+    marker.thumbnail = thumbnail;
   }
   if (parsed.data.source !== undefined) {
     marker.source = parsed.data.source;
@@ -311,6 +324,8 @@ export type ShotStatus =
   | "rendered" // final clip generated
   | "failed";
 
+export const cameraPresetIdsSchema = z.array(z.string()).max(3);
+
 /** Camera direction for a shot, kept structured so a router/UI can reason on it. */
 export interface CameraDirection {
   /** e.g. "wide", "medium", "close-up", "extreme close-up", "establishing". */
@@ -321,12 +336,35 @@ export interface CameraDirection {
   angle?: string;
   /** e.g. "static", "slow push in", "handheld", "crane up". */
   movement?: string;
+  /** Camera preset stack, at most three ids. Movement remains free text. */
+  preset_ids?: string[];
   /**
    * What the camera is on: handheld, tripod, steadicam, gimbal, dolly, slider,
    * crane, drone. Kept separate from {@link movement} because the rig is what a
    * video model reads for the texture of the motion, not its direction.
    */
   equipment?: string;
+}
+
+/**
+ * Read a shot's `camera` as a {@link CameraDirection}.
+ *
+ * Agents and imports sometimes write the camera as one sentence ("Close-up
+ * pushing in rapidly") instead of the structured object. That sentence is
+ * kept as `movement`, the field a clip prompt reads as free text, rather than
+ * rejected: a rejected camera made the whole board fail to load. An empty
+ * string, an array or any other non-object reads as no camera.
+ */
+export function normalizeCameraDirection(
+  value: unknown
+): CameraDirection | undefined {
+  const sentence = z.string().safeParse(value);
+  if (sentence.success) {
+    const text = sentence.data.trim();
+    return text ? { movement: text } : undefined;
+  }
+  const direction = z.record(z.string(), z.unknown()).safeParse(value);
+  return direction.success ? (direction.data as CameraDirection) : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -344,8 +382,21 @@ export interface CameraDirection {
  * stale.
  */
 export interface RenderInputs {
+  /** Exact composed prompt and graph-compatible settings submitted for this take. */
+  generation?: {
+    mode:
+      | "image"
+      | "image_edit"
+      | "video"
+      | "image_to_video"
+      | "reference_to_video"
+      | "video_edit";
+    provider: string;
+    prompt: string;
+    params: Record<string, unknown>;
+  };
   kind: "keyframe" | "clip";
-  /** sha-256 of the composed prompt (PRD 7.7.5). */
+  /** sha-256 of the composed base prompt. Camera preset selection is recorded separately. */
   prompt_hash: string;
   /** provider/model id. */
   model: string;
@@ -357,6 +408,17 @@ export interface RenderInputs {
   /** Fingerprint of the still's effective entity descriptors and images. */
   entity_conditioning_hash?: string;
   render_mode?: ShotRenderMode;
+  /** Ordered camera preset selection used for this clip. */
+  camera_preset_ids?: string[];
+  look_preset_ids?: string[];
+  /**
+   * The dependency hash of the timeline blockout this clip was generated
+   * from: `model3dStyle.reference.dependencyHash` of the shot's blockout clip
+   * at enqueue time. Absent when no blockout was linked. A storyboard has no
+   * timeline to compare against, so `isVersionStale` does not read it. The
+   * timeline compares it through `isBlockoutTakeStale`.
+   */
+  blockout_reference_hash?: string;
   recorded_at: string;
 }
 
@@ -514,6 +576,8 @@ export interface StoryboardMotionDesign {
 
 /** One shot in a {@link Screenplay}. */
 export interface Shot {
+  /** Empty or absent inherits the board look. */
+  look_preset_ids?: string[];
   production?: ProductionRequirement;
   type: "shot";
   id: string;
@@ -560,6 +624,11 @@ export interface Shot {
   /** Model used for this shot's latest clip render. */
   clip_model?: ShotModelRef;
   status: ShotStatus;
+  /**
+   * Why the last render failed, kept while {@link status} is `"failed"` so the
+   * board can still say why after a reload. Cleared when the status moves on.
+   */
+  failure_reason?: string;
   /** Estimated cost to render this shot's clip, for the gate. */
   cost_estimate?: number | null;
   notes?: string;
@@ -690,6 +759,22 @@ export interface Scene {
   slugline: string;
   /** Lighting for every shot in the scene, pasted into still prompts. */
   lighting?: string;
+  /** The {@link StoryboardAct} this scene belongs to. Absent on a board without acts. */
+  act_id?: string;
+}
+
+/**
+ * An act: the scenes sharing its id. Like a scene, it needs no index: its
+ * position is the position of its first scene. Words for people, never part of
+ * a prompt.
+ */
+export interface StoryboardAct {
+  type: "act";
+  id: string;
+  /** "Act I (Exposition)". */
+  title: string;
+  /** What the act has to achieve for the film. */
+  objective?: string;
 }
 
 /**
@@ -724,6 +809,8 @@ export interface Screenplay {
    * carries no index of its own.
    */
   scenes?: Scene[];
+  /** The board's acts. Order is derived from each act's first scene, like scene order from shots. */
+  acts?: StoryboardAct[];
   /**
    * The script resource this board's words come from. The board references the
    * script, never the reverse: line↔shot membership lives in the shots'

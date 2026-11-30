@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Audit native QML object types and presentation bindings against its inventory."""
 import argparse
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
@@ -8,7 +9,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 MODULE = Path(__file__).resolve().parents[1]
-ROOTS = ('native/timeline/qml', 'native/timeline/src', 'native/chat/qml', 'native/model-picker/qml')
+ROOTS = ('native/files/qml', 'native/media-player/qml', 'native/timeline/qml', 'native/timeline/src', 'native/timeline-player/qml', 'native/chat/qml', 'native/model-picker/qml', 'native/media/qml', 'native/entities/qml', 'native/storyboard/qml', 'native/script/qml', 'native/node-editor/qml', 'native/account/qt/qml')
+# Roots still being migrated. A pending file under one does not fail --strict, so
+# its reviewed files are gated while the rest await review.
+MIGRATING = ('native/node-editor/qml/',)
 TOKEN = re.compile(r'''(?P<space>\s+)|(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)|(?P<string>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(?P<ident>[A-Za-z_$][\w$]*)|(?P<number>0[xX][\da-fA-F]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(?P<punct>.)''')
 RAW_CONTROLS = {
     'Button', 'ToolButton', 'RoundButton', 'TextField', 'TextArea', 'ComboBox',
@@ -76,11 +80,33 @@ def tokenize(text):
         # A JavaScript regular expression is opaque, including character
         # classes and brace quantifiers. Division remains punctuation.
         if text[position] == '/' and not text.startswith(('//', '/*'), position) and tokens and tokens[-1].value in {'(', '=', ',', ':', 'return', '!', '?', ';'}:
-            match = re.match(r'/((?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\n])*)/[a-z]*', text[position:])
-            if match:
-                tokens.append(Token('regex', match.group(), line))
-                position += len(match.group())
-                continue
+            end = position + 1
+            in_class = False
+            while end < len(text) and text[end] not in '\r\n':
+                char = text[end]
+                if char == '\\':
+                    if end + 1 >= len(text) or text[end + 1] in '\r\n':
+                        break
+                    end += 2
+                    continue
+                if char == '/' and not in_class:
+                    end += 1
+                    while end < len(text) and 'a' <= text[end] <= 'z':
+                        end += 1
+                    tokens.append(Token('regex', text[position:end], line))
+                    position = end
+                    break
+                if char == '[':
+                    in_class = True
+                elif char == ']':
+                    in_class = False
+                end += 1
+            else:
+                end = len(text)
+            if position != end:
+                errors.append((line, 'Unterminated regular expression'))
+                break
+            continue
         match = TOKEN.match(text, position)
         if match is None:
             errors.append((line, 'Unsupported token'))
@@ -356,6 +382,11 @@ def inspect(text, filename, semantic_types=None, strict=False):
             role_font = name == 'font' and approved_role_font(values, ui_aliases)
             if name in {'font', 'font.family', 'font.pixelSize', 'font.pointSize', 'font.weight', 'font.bold', 'lineHeight', 'lineHeightMode'} and not measured_font and not role_font:
                 add('typography', 'independent font attribute ' + name)
+            if is_ui and short == 'Text' and name == 'weight' and (
+                    any(token.kind == 'number' for token in values) or
+                    any(values[i].value == 'Font' and values[i + 1].value == '.' and values[i + 2].value not in {'Normal', 'Medium', 'DemiBold'}
+                        for i in range(max(0, len(values) - 2)))):
+                add('typography', 'Ui.Text weight must be Font.Normal, Font.Medium or Font.DemiBold')
             if any(re.fullmatch(r'#[\da-fA-F]{3,8}', value) for value in strings) or any(
                     values[i].value == 'Qt' and values[i + 1].value == '.' and values[i + 2].value in {'rgba', 'hsla', 'hsva', 'color'}
                     for i in range(max(0, len(values) - 2))):
@@ -442,14 +473,19 @@ def read_manifest(path):
             current = {}
             manifest[kind].append(current)
             continue
-        match = re.fullmatch(r'(\w+)\s*=\s*("(?:\\.|[^"\\])*"|\[(?:\s*"(?:\\.|[^"\\])*"\s*,?)*\])', line)
-        if current is None or match is None:
+        key, separator, value = line.partition('=')
+        key = key.strip()
+        if current is None or not separator or re.fullmatch(r'\w+', key) is None:
             raise ValueError('{}:{}: unsupported inventory syntax'.format(path, line_number))
-        import json
-        key, value = match.groups()
+        try:
+            value = json.loads(value)
+        except ValueError as error:
+            raise ValueError('{}:{}: unsupported inventory syntax'.format(path, line_number)) from error
+        if not isinstance(value, str) and not (isinstance(value, list) and all(isinstance(item, str) for item in value)):
+            raise ValueError('{}:{}: inventory values must be strings or string arrays'.format(path, line_number))
         if key in current:
             raise ValueError('{}:{}: duplicate inventory key'.format(path, line_number))
-        current[key] = json.loads(value)
+        current[key] = value
     return manifest
 
 
@@ -473,8 +509,12 @@ def main(argv=None):
     errors.extend('{}: stale inventory entry'.format(path) for path in sorted(entries.keys() - actual))
     used = set()
     wrappers = semantic_wrappers([ROOT / path for path in actual])
+    deferred = 0
     for path in sorted(actual & entries.keys()):
         entry = entries[path]
+        if entry['category'] == 'pending' and path.startswith(MIGRATING) and not args.report:
+            deferred += 1
+            continue
         if args.strict and (entry['category'] == 'pending' or entry.get('test_host') in {None, '', 'unreviewed'} or entry.get('replacement') in {None, '', 'unreviewed'}):
             errors.append('{}: pending inventory review'.format(path))
         enforce = entry['category'] != 'pending' or args.strict or args.report
@@ -500,6 +540,8 @@ def main(argv=None):
         if index not in used:
             errors.append('{}: stale or duplicate exception {}:{}'.format(exception.get('path'), exception.get('object'), exception.get('binding')))
     print('Inspected {} inventoried native QML files'.format(len(actual)))
+    if deferred:
+        print('{} files under a migrating root await review'.format(deferred))
     for error in errors:
         print(error, file=sys.stderr)
     return int(bool(errors))

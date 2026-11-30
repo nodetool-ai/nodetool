@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Controls
 import QtQuick.Layouts
 import NodeTool.Timeline
+import NodeTool.TimelinePlayer
 import "assets/AssetContext.js" as Context
 import NodeTool.UiPrimitives as Ui
 
@@ -11,12 +12,40 @@ Controls.Control {
     id: root
     required property TimelineModel timeline
     required property PlaybackClock clock
-    property QtObject saver: typeof autosave !== "undefined" ? autosave : null
+    property QtObject saver: typeof nativeSession !== "undefined" && nativeSession !== null
+        ? nativeSession.autosave : (typeof autosave !== "undefined" ? autosave : null)
+    // main sets nativeAccountServers for the app. Tests without it show no
+    // Account control.
+    property AccountServers accountServers: typeof nativeAccountServers !== "undefined" ? nativeAccountServers : null
+    // main sets nativeCloudDocument for a cloud timeline: its status takes
+    // the place of the save status.
+    property CloudDocument cloudDocument: typeof nativeCloudDocument !== "undefined" ? nativeCloudDocument : null
+    // The account of that timeline's server. The owner shares from it.
+    property AccountController cloudAccount: typeof nativeCloudAccount !== "undefined" ? nativeCloudAccount : null
+    // Its saver asks before the window closes without the last edits.
+    property QtObject cloudSaver: typeof nativeCloudSaver !== "undefined" ? nativeCloudSaver : null
     property var chatSession: typeof nativeChatSession !== "undefined" ? nativeChatSession : null
     property var chatHost: typeof nativeChatHost !== "undefined" ? nativeChatHost : null
     readonly property bool chatInitiallyOpen: typeof nativeChatInitiallyOpen !== "undefined" && nativeChatInitiallyOpen
     readonly property bool chatOpen: chatSession !== null && dockCanvas.visiblePanels.indexOf("assistant") >= 0
     readonly property alias dockStore: layoutStore
+    readonly property alias dockCanvas: dockCanvas
+    // The folder of the open server timeline's project and the timeline's
+    // file in it. The file banner and the Library's folder notice read it.
+    readonly property ProjectFolderState projectFolder: ProjectFolderState {
+        timeline: root.timeline
+        autosave: root.saver
+        Component.onCompleted: refresh()
+    }
+    // One per editor, because each runs a helper process while in use.
+    readonly property FrameCapture frameCapture: FrameCapture { timeline: root.timeline }
+    // The frame the Reference panel and the comparison view share.
+    readonly property ReferenceController referenceMonitor: ReferenceController {
+        capture: root.frameCapture
+        clock: root.clock
+        owner: tracksHost.item ? tracksHost.item.gestures : null
+        onRevealRequested: if (!shownInView) layoutStore.dispatch({type: "reveal", panelId: "reference"})
+    }
     readonly property var dockPanels: {
         const panels = [{id: "program", title: "Program", defaultRegion: "viewport"},
                         {id: "tracks", title: "Timeline", defaultRegion: "bottom"}]
@@ -28,7 +57,7 @@ Controls.Control {
         }
         return panels
     }
-    readonly property var availablePanels: dockPanels.filter(panel => panel.id !== "source" || !!SourceViewerState.asset.id).map(panel => panel.id)
+    readonly property var availablePanels: dockPanels.map(panel => panel.id)
     padding: 0
     font: Ui.Typography.font(Ui.Typography.SansBody)
     palette.window: Ui.Theme.surfacePanel
@@ -45,9 +74,30 @@ Controls.Control {
     palette.dark: Ui.Theme.borderSubtle
     background: Rectangle { color: Ui.Theme.surfaceCanvas }
     focus: true
-    Keys.onSpacePressed: root.clock.toggle()
+    // Keys.forwardTo below skips a hidden item, and the Timeline is hidden behind another tab
+    // or a maximized group, which is when its panel keys are needed most.
+    Keys.onPressed: event => {
+        const panel = tracksHost.item
+        if (panel && !panel.visible && panel.gestures.handleKey(event.key, event.text, event.modifiers, event.isAutoRepeat)) event.accepted = true
+    }
+    Keys.onSpacePressed: event => {
+        if (event.modifiers !== Qt.NoModifier) {
+            event.accepted = false
+            return
+        }
+        // In trim mode Space loops around the edit.
+        const trim = tracksHost.item ? tracksHost.item.gestures.trimMode : null
+        if (!trim || !trim.active) root.clock.toggle()
+        else if (!event.isAutoRepeat) trim.toggleLoop()
+    }
+    Keys.onEscapePressed: event => {
+        if (programFullscreen) toggleProgramFullscreen()
+        else event.accepted = false
+    }
     Keys.forwardTo: tracksHost.item ? [tracksHost.item] : []
     Binding { target: root.clock; property: "durationMs"; value: root.timeline.contentEndMs }
+    // Restart-at-end detection measures one frame of the document's rate (B15).
+    Binding { target: root.clock; property: "fps"; value: root.timeline.fps }
     DockLayoutStore { id: layoutStore; objectName: "dockLayoutStore" }
     function toggleChat() {
         layoutStore.dispatch({type: chatOpen ? "hide" : "reveal", panelId: "assistant"})
@@ -58,6 +108,82 @@ Controls.Control {
         layoutStore.dispatch({type: "reveal", panelId: panelId})
         const panel = Context.itemNamed(root, panelId === "script" ? "timelineScriptPanel" : "timelineStoryboardPanel")
         if (panel) panel.openResource(id)
+    }
+    // Reveals the Entities panel and opens its editor on a Library image: a new entity, or an edit when it is one.
+    function openEntityEditor(assetId, existing) {
+        if (!assetId) return
+        layoutStore.dispatch({type: "reveal", panelId: "entities"})
+        const panel = Context.itemNamed(root, "timelineEntitiesPanel")
+        if (!panel) return
+        if (existing) panel.editEntity(assetId)
+        else panel.useAsEntity(assetId)
+    }
+    // The key of an action under the preset, for a tooltip. A preset can use the key itself.
+    function keyFor(action) {
+        const gestures = tracksHost.item ? tracksHost.item.gestures : null
+        return gestures && gestures.keyboardPreset !== "" ? gestures.shortcutFor(action) : ""
+    }
+    // The panel keys. The two monitors take the focus themselves, because focus on a
+    // tab would give Left and Right to the tab strip.
+    function focusedPanel() {
+        const item = root.Window.activeFocusItem
+        if (!item || item === root) return ""
+        return dockCanvas.activePanelOfGroup(dockCanvas.groupIdAt(item))
+    }
+    function focusPanel(id) {
+        if (!dockCanvas.revealPanel(id)) return false
+        Qt.callLater(() => {
+            const host = id === "tracks" ? tracksHost : id === "program" ? programHost : null
+            if (host && host.item) host.item.forceActiveFocus()
+            else dockCanvas.focusPanelTab(id)
+        })
+        return true
+    }
+    function cyclePanel(step) {
+        const panels = dockCanvas.visiblePanels
+        if (panels.length === 0) return false
+        const at = panels.indexOf(focusedPanel() || "tracks")
+        return focusPanel(panels[(Math.max(0, at) + step + panels.length) % panels.length])
+    }
+    function toggleFocusedGroup() {
+        if (dockCanvas.maximizedGroup) { dockCanvas.maximizedGroup = ""; return true }
+        const groupId = dockCanvas.groupIdAt(root.Window.activeFocusItem === root ? null : root.Window.activeFocusItem)
+        dockCanvas.maximizedGroup = groupId || dockCanvas.groupIdOfPanel("tracks")
+        return true
+    }
+    property bool programFullscreen: false
+    property int visibilityBeforeFullscreen: Window.Windowed
+    function toggleProgramFullscreen() {
+        const window = root.Window.window
+        if (!window) return false
+        if (programFullscreen) {
+            programFullscreen = false
+            dockCanvas.maximizedGroup = ""
+            window.visibility = visibilityBeforeFullscreen
+            if (tracksHost.item) tracksHost.item.forceActiveFocus()
+            return true
+        }
+        if (!dockCanvas.revealPanel("program")) return false
+        visibilityBeforeFullscreen = window.visibility
+        dockCanvas.maximizedGroup = dockCanvas.groupIdOfPanel("program")
+        programFullscreen = true
+        window.visibility = Window.FullScreen
+        // The Timeline had the keys, and it is hidden now.
+        if (programHost.item) programHost.item.forceActiveFocus()
+        return true
+    }
+    // Match Frame and Reveal: the asset in the Library, and for Match Frame the Source tab too.
+    function revealAsset(assetId, showSource) {
+        if (!dockCanvas.revealPanel("assets")) return false
+        const explorer = Context.itemNamed(root, "assetExplorer")
+        if (explorer) explorer.revealAsset(assetId)
+        if (showSource) dockCanvas.revealPanel("source")
+        return true
+    }
+    // Reloads the Library after the Entities panel changes an entity, so its menu names the right action.
+    function refreshLibrary() {
+        const explorer = Context.itemNamed(root, "assetExplorer")
+        if (explorer) explorer.browser.refresh()
     }
     Component.onCompleted: {
         layoutStore.registerPanels(dockPanels)
@@ -73,24 +199,49 @@ Controls.Control {
         RowLayout {
             Layout.fillWidth: true
             spacing: Ui.Metrics.md
+            visible: !root.programFullscreen
+            ToolButton {
+                objectName: "toggleLeftPanels"
+                visible: dockCanvas.hasLeft
+                label: dockCanvas.leftCollapsed ? qsTr("Show left panels") : qsTr("Hide left panels")
+                shortcut: root.keyFor("toggleLeftPanels")
+                iconOnly: true
+                iconName: "panelLeft"
+                active: !dockCanvas.leftCollapsed
+                activeFocusOnTab: true
+                Layout.leftMargin: Ui.Metrics.md
+                onClicked: dockCanvas.leftCollapsed = !dockCanvas.leftCollapsed
+            }
             DocumentBar {
                 Layout.fillWidth: true
                 timeline: root.timeline
                 autosave: root.saver
+                cloudDocument: root.cloudDocument
+                cloudAccount: root.cloudAccount
+                accountServers: root.accountServers
+                projectFolder: root.projectFolder
+                DockLayoutMenu {
+                    anchors.verticalCenter: parent.verticalCenter
+                    store: layoutStore
+                    panels: root.dockPanels
+                }
             }
             ToolButton {
-                visible: root.chatSession !== null
-                label: root.chatOpen ? qsTr("Close chat") : qsTr("Chat")
+                objectName: "toggleRightPanels"
+                visible: dockCanvas.hasRight
+                label: dockCanvas.rightCollapsed ? qsTr("Show right panels") : qsTr("Hide right panels")
+                shortcut: root.keyFor("toggleRightPanels")
+                iconOnly: true
+                iconName: "panelRight"
+                active: !dockCanvas.rightCollapsed
                 activeFocusOnTab: true
-                onClicked: root.toggleChat()
-            }
-            DockLayoutMenu {
-                store: layoutStore
-                panels: root.dockPanels
                 Layout.rightMargin: Ui.Metrics.md
+                onClicked: dockCanvas.rightCollapsed = !dockCanvas.rightCollapsed
             }
         }
         SaveBanners { Layout.fillWidth: true; autosave: root.saver }
+        DocumentFileBanner { Layout.fillWidth: true; folder: root.projectFolder }
+        ProjectLockBanner { Layout.fillWidth: true; Layout.leftMargin: Ui.Metrics.md; Layout.rightMargin: Ui.Metrics.md; lock: root.projectFolder.lock }
         DockCanvas {
             id: dockCanvas
             Layout.fillWidth: true
@@ -99,10 +250,15 @@ Controls.Control {
             registry: root.dockPanels
             availableIds: root.availablePanels
             StablePanelHost {
+                id: programHost
                 dock: dockCanvas
                 panelId: "program"
                 sourceComponent: Component {
-                    PreviewArea { timeline: root.timeline; clock: root.clock }
+                    PreviewArea {
+                        timeline: root.timeline
+                        clock: root.clock
+                        gestures: tracksHost.item ? tracksHost.item.gestures : null
+                    }
                 }
             }
             StablePanelHost {
@@ -129,6 +285,50 @@ Controls.Control {
         when: root.chatHost !== null
     }
     PanelSlot { slot: "overlay"; anchors.fill: parent }
+    Connections {
+        target: root.cloudSaver
+        function onCloseBlockedChanged() {
+            if (root.cloudSaver.closeBlocked) unsavedCloseDialog.open()
+            else unsavedCloseDialog.close()
+        }
+    }
+    Ui.Dialog {
+        id: unsavedCloseDialog
+        objectName: "unsavedCloseDialog"
+        width: Math.min(440, (parent ? parent.width : 0) - 2 * Ui.Metrics.xl)
+        title: "Changes not saved on this computer"
+        // Escape keeps the window open, as Keep open does.
+        onClosed: if (root.cloudSaver && root.cloudSaver.closeBlocked) root.cloudSaver.cancelClose()
+        ColumnLayout {
+            width: unsavedCloseDialog.availableWidth
+            spacing: Ui.Metrics.md
+            Ui.Text {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: "The last changes to this timeline could not be written on this computer, so they are not sent to the cloud yet. Closing now loses them."
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: Ui.Metrics.sm
+                Ui.EditorButton {
+                    objectName: "unsavedCloseDiscard"
+                    text: "Close without them"
+                    onClicked: root.cloudSaver.discardAndClose()
+                }
+                Ui.EditorButton {
+                    objectName: "unsavedCloseKeep"
+                    text: "Keep open"
+                    onClicked: root.cloudSaver.cancelClose()
+                }
+                Ui.EditorButton {
+                    objectName: "unsavedCloseRetry"
+                    variant: Ui.EditorButton.Primary
+                    text: "Try again"
+                    onClicked: root.cloudSaver.retryClose()
+                }
+            }
+        }
+    }
     ShortcutsSheet {
         id: shortcuts
         anchors.fill: parent

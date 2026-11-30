@@ -214,6 +214,41 @@ const PROPERTY_RANGES: Record<
     identity: 0,
     range: "degrees",
     describe: "Added to a 3D clip's field of view. Ignored on other clips."
+  },
+  cameraPosX: {
+    identity: 0,
+    range: "world units",
+    describe: "Added to a 3D clip's free camera position on x. Ignored on other clips and camera modes."
+  },
+  cameraPosY: {
+    identity: 0,
+    range: "world units",
+    describe: "Added to a 3D clip's free camera position on y. Ignored on other clips and camera modes."
+  },
+  cameraPosZ: {
+    identity: 0,
+    range: "world units",
+    describe: "Added to a 3D clip's free camera position on z. Ignored on other clips and camera modes."
+  },
+  cameraTargetX: {
+    identity: 0,
+    range: "world units",
+    describe: "Added to a 3D clip's free camera look-at point on x. Ignored on other clips and camera modes."
+  },
+  cameraTargetY: {
+    identity: 0,
+    range: "world units",
+    describe: "Added to a 3D clip's free camera look-at point on y. Ignored on other clips and camera modes."
+  },
+  cameraTargetZ: {
+    identity: 0,
+    range: "world units",
+    describe: "Added to a 3D clip's free camera look-at point on z. Ignored on other clips and camera modes."
+  },
+  cameraRoll: {
+    identity: 0,
+    range: "degrees",
+    describe: "Added to a 3D clip's free camera roll. Positive turns the horizon clockwise. Ignored on other clips and camera modes."
   }
 };
 
@@ -363,21 +398,19 @@ const isFiniteNumber = (value: unknown): value is number =>
 
 /**
  * Normalize one curve's keyframes to what {@link sampleAnimations} assumes:
- * sorted by `t`, `t` clamped to 0..1, first `t === 0`, last `t === 1`. A curve
- * whose ends fall short is extended by holding its end values, which is what a
- * body sampling `0.05..0.95` means.
+ * sorted by `t`, covering 0..1. A curve whose ends fall short is extended by
+ * holding its end values, which is what a body sampling `0.05..0.95` means. A
+ * keyframe outside 0..1 is kept where it is, because the sampler interpolates
+ * toward it at the window's edge: a trim leaves the keys it cut off there.
  */
 function normalizeClipKeyframes(raw: readonly Keyframe[]): Keyframe[] {
   const sorted = raw
     .map((kf) => {
-      const clamped: Keyframe = {
-        t: Math.min(1, Math.max(0, kf.t)),
-        value: kf.value
-      };
+      const copy: Keyframe = { t: kf.t, value: kf.value };
       if (kf.easing !== undefined) {
-        clamped.easing = kf.easing;
+        copy.easing = kf.easing;
       }
-      return clamped;
+      return copy;
     })
     .sort((a, b) => a.t - b.t);
 
@@ -445,7 +478,8 @@ function parseCurve(
   raw: unknown,
   index: number,
   timeBase: CustomTimeBase,
-  unknownEasings: Set<string>
+  unknownEasings: Set<string>,
+  preserveSegmentTimes: boolean
 ): ParsedCurveResult {
   if (!isRecord(raw)) {
     return { ok: false, error: `curves[${index}] is not an object` };
@@ -524,7 +558,7 @@ function parseCurve(
     ok: true,
     curve: {
       property: property as AnimatedProperty,
-      keyframes: normalizeClipKeyframes(parsed)
+      keyframes: preserveSegmentTimes ? parsed.sort((a, b) => a.t - b.t) : normalizeClipKeyframes(parsed)
     }
   };
 }
@@ -538,10 +572,13 @@ function parseCurve(
  * were the only kind. A source-anchored list is validated against `sourceMs`
  * instead of `t`, and a base this build does not know is refused rather than
  * sampled on the wrong clock.
+ * `preserveSegmentTimes` keeps generated track automation endpoints outside
+ * the clip window, so clipping does not restart an eased segment.
  */
 export function normalizeCustomCurves(
   raw: unknown,
-  timeBase?: unknown
+  timeBase?: unknown,
+  preserveSegmentTimes = false
 ): CustomCurvesResult {
   const base = parseCustomTimeBase(timeBase);
   if (base === null) {
@@ -569,7 +606,7 @@ export function normalizeCustomCurves(
   const seen = new Set<string>();
   const unknownEasings = new Set<string>();
   for (let i = 0; i < raw.length; i++) {
-    const parsed = parseCurve(raw[i], i, base, unknownEasings);
+    const parsed = parseCurve(raw[i], i, base, unknownEasings, preserveSegmentTimes);
     if (!parsed.ok) return parsed;
     const curve = parsed.curve;
     if (seen.has(curve.property)) {

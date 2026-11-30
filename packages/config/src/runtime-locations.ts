@@ -13,6 +13,12 @@ export interface RuntimeLocations {
   readonly uvTools: { readonly tools: string; readonly bin: string; readonly python: string } | null;
   /** Where the stable-diffusion.cpp `sd-server` release is unpacked. */
   readonly sdCpp: string | null;
+  /** Where the Wan2GP source and its Python environment are installed. */
+  readonly wan2gp: string | null;
+  /** Where the Package Manager unpacks Blender. */
+  readonly blender: string | null;
+  /** Where the Package Manager unpacks Chrome for Testing. */
+  readonly chrome: string | null;
   readonly micromambaRoot: string | null;
   readonly condaEnv: string | null;
 }
@@ -35,6 +41,25 @@ function nodePaths(platform: string): typeof import("node:path") {
   return platform === "win32" ? paths.win32 : paths.posix;
 }
 
+/**
+ * The `settings.yaml` the desktop app writes and every host reads `CONDA_ENV`
+ * from: `~/.config/nodetool` on macOS and Linux, `%APPDATA%\nodetool` on Windows.
+ */
+export function nodetoolSettingsFile(
+  env: NodeJS.ProcessEnv = safeProcessEnv(),
+  options: { readonly platform?: string; readonly homeDir?: string } = {}
+): string {
+  const platform = options.platform ?? safeProcessPlatform();
+  const paths = nodePaths(platform);
+  const os = getNodeBuiltinSync<typeof import("node:os")>("node:os");
+  if (!os) { throw new Error("Runtime locations require Node.js"); }
+  const home = options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? os.homedir();
+  const configDir = platform === "win32"
+    ? paths.join(env["APPDATA"] ?? home, "nodetool")
+    : paths.join(home, ".config", "nodetool");
+  return paths.join(configDir, "settings.yaml");
+}
+
 /** Electron supplies its userData path. Backend code never derives an Electron directory. */
 export function runtimeLocations(
   env: NodeJS.ProcessEnv = safeProcessEnv(),
@@ -44,7 +69,7 @@ export function runtimeLocations(
   if (!isNodetoolHost(hostValue)) { throw new Error(`Unknown NODETOOL_HOST: ${hostValue}`); }
   const host = hostValue;
   if (host === "docker") {
-    return { host, optionalNodeRoot: null, uvTools: null, sdCpp: null, micromambaRoot: null, condaEnv: null };
+    return { host, optionalNodeRoot: null, uvTools: null, sdCpp: null, wan2gp: null, blender: null, chrome: null, micromambaRoot: null, condaEnv: null };
   }
   const platform = options.platform ?? safeProcessPlatform();
   const paths = nodePaths(platform);
@@ -60,10 +85,7 @@ export function runtimeLocations(
     throw new Error("The desktop host must supply its userData directory");
   }
   const root = host === "desktop" && desktopUserData ? desktopUserData : dataDir;
-  const configDir = platform === "win32"
-    ? paths.join(env["APPDATA"] ?? home, "nodetool")
-    : paths.join(home, ".config", "nodetool");
-  const settingsFile = paths.join(configDir, "settings.yaml");
+  const settingsFile = nodetoolSettingsFile(env, { platform, homeDir: home });
   const condaOverride = env["NODETOOL_CONDA_ENV"]?.trim() || undefined;
   let configuredConda: string | undefined;
   if (!condaOverride && !options.condaEnv) {
@@ -83,6 +105,9 @@ export function runtimeLocations(
     optionalNodeRoot: paths.join(root, "optional-node"),
     uvTools: { tools: paths.join(uvRoot, "tools"), bin: paths.join(uvRoot, "bin"), python: paths.join(uvRoot, "python") },
     sdCpp: paths.join(root, "sd-cpp"),
+    wan2gp: paths.join(root, "wan2gp"),
+    blender: paths.join(root, "blender"),
+    chrome: paths.join(root, "chrome"),
     micromambaRoot: paths.join(root, "micromamba"),
     condaEnv: condaOverride ?? options.condaEnv ?? configuredConda ?? defaultConda
   };

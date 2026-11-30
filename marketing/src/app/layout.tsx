@@ -5,6 +5,7 @@ import Script from "next/script";
 import MotionProvider from "../components/MotionProvider";
 import JsonLd from "../components/JsonLd";
 import { DEFAULT_OG_IMAGES } from "../lib/defaultOgImage";
+import { HOME_LANGUAGE_ALTERNATES } from "../data/languagePages";
 import {
   organizationSchema,
   softwareApplicationSchema,
@@ -13,35 +14,14 @@ import {
 
 // Self-hosted from @fontsource so `next build` makes no network request:
 // `next/font/google` fetched the CSS and font files from Google on every
-// build, and a failed fetch failed the build.
+// build, and a failed fetch failed the build. One variable file covers
+// weights 300 to 700. The five static files it replaced were all preloaded
+// (120 KB), which on a slow phone connection delayed the hero image that is
+// the LCP element on most pages.
 const inter = localFont({
-  src: [
-    {
-      path: "../../node_modules/@fontsource/inter/files/inter-latin-300-normal.woff2",
-      weight: "300",
-      style: "normal",
-    },
-    {
-      path: "../../node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2",
-      weight: "400",
-      style: "normal",
-    },
-    {
-      path: "../../node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2",
-      weight: "500",
-      style: "normal",
-    },
-    {
-      path: "../../node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2",
-      weight: "600",
-      style: "normal",
-    },
-    {
-      path: "../../node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2",
-      weight: "700",
-      style: "normal",
-    },
-  ],
+  src: "../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+  weight: "300 700",
+  style: "normal",
   variable: "--font-inter",
 });
 const jetBrainsMono = localFont({
@@ -63,19 +43,25 @@ const jetBrainsMono = localFont({
     },
   ],
   display: "swap",
+  // Code type sits below the fold on every page. Preloading its three files
+  // spent mobile bandwidth on them before the hero poster, the LCP element.
+  preload: false,
   variable: "--font-jetbrains-mono",
 });
 
 export const metadata: Metadata = {
-  title: "NodeTool | Open-source agent-first creative workspace",
+  title: "NodeTool | Open-source AI film studio, agents, node workflows",
   description:
-    "Open-source agent-first creative workspace. Create images, video, audio, and text with agents, then take over and edit anything yourself. You get an editable project, not just a finished file.",
+    "Open-source AI film studio with agents and node workflows. Write a brief, approve stills before paying for video, edit on a multi-track timeline, and run on your own keys.",
   metadataBase: new URL("https://nodetool.ai"),
+  // hreflang: the home page and /ja list each other. Every other route sets
+  // its own `alternates`, which replaces this object, so the languages stay on
+  // the home page only.
   alternates: {
     canonical: "/",
+    languages: HOME_LANGUAGE_ALTERNATES,
   },
   keywords: [
-    "agent-first creative workspace",
     "agent-first creative workspace",
     "open source creative AI",
     "agents that build workflows",
@@ -102,9 +88,9 @@ export const metadata: Metadata = {
     other: [{ rel: "manifest", url: "/site.webmanifest" }],
   },
   openGraph: {
-    title: "NodeTool | Open-source agent-first creative workspace",
+    title: "NodeTool | Open-source AI film studio, agents, node workflows",
     description:
-      "Open-source agent-first creative workspace. Create images, video, audio, and text with agents, then take over and edit anything yourself. You get an editable project, not just a finished file.",
+      "Open-source AI film studio with agents and node workflows. Write a brief, approve stills before paying for video, edit on a multi-track timeline, and run on your own keys.",
     url: "https://nodetool.ai",
     siteName: "NodeTool",
     images: DEFAULT_OG_IMAGES,
@@ -118,6 +104,23 @@ export const metadata: Metadata = {
   },
 };
 
+/**
+ * The root layout serves every route, so it renders <html lang="en"> and each
+ * translated page marks its own <main> with its language. This script sets
+ * the document language from the path before first paint, so the header,
+ * footer, browser translate prompt, screen readers and CJK font selection
+ * (see `:lang()` rules in globals.css) see the page's language too.
+ */
+const PATH_LANGUAGES: Record<string, string> = Object.fromEntries(
+  Object.entries(HOME_LANGUAGE_ALTERNATES)
+    .filter(([hreflang]) => hreflang !== "en" && hreflang !== "x-default")
+    .map(([hreflang, path]) => [path.slice(1), hreflang])
+);
+// The map travels in a data attribute, which React escapes, so the script
+// itself is a fixed string.
+const DOCUMENT_LANGUAGE_SCRIPT =
+  '(function(){var d=document.documentElement;var l=JSON.parse(d.dataset.pathLanguages||"{}")[location.pathname.split("/")[1]];if(l)d.lang=l;})();';
+
 export const viewport: Viewport = {
   themeColor: "#020617",
   colorScheme: "dark",
@@ -129,8 +132,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetBrainsMono.variable}`}>
+    <html
+      lang="en"
+      className={`${inter.variable} ${jetBrainsMono.variable}`}
+      data-path-languages={JSON.stringify(PATH_LANGUAGES)}
+      suppressHydrationWarning
+    >
       <head>
+        <script dangerouslySetInnerHTML={{ __html: DOCUMENT_LANGUAGE_SCRIPT }} />
 
         <JsonLd data={softwareApplicationSchema} />
         <JsonLd data={organizationSchema} />

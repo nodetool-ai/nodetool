@@ -1,0 +1,204 @@
+import type { Edge } from "@nodetool-ai/protocol";
+import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
+import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph } from "./CompilerSupport.js";
+import { createControlCompiler } from "./ControlCompiler.js";
+import { compileAudioGraph } from "./compileAudioGraph.js";
+import type { BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, PlanParameter, RenderPass, RenderPlan, TextureContract } from "./Types.js";
+
+function copyTexture(texture: TextureContract, node: string): TextureContract {
+  if (!PLAN_SCHEMA.properties.render.properties.passes.items.properties.output.properties.format.enum.some((value) => value === texture.format) ||
+      !PLAN_SCHEMA.properties.render.properties.present.properties.colorSpace.enum.some((value) => value === texture.colorSpace) ||
+      (texture.alpha !== "straight" && texture.alpha !== "premultiplied")) { fail(node, "texture_contract", "Unsupported texture format, alpha or color space"); }
+  if (texture.size.kind === "fixed") {
+    integer(texture.size.width, 1, 16384, node); integer(texture.size.height, 1, 16384, node);
+  } else if (texture.size.kind === "input") {
+    if (!texture.size.input || !Number.isFinite(texture.size.scale) || texture.size.scale <= 0 || texture.size.scale > 16) { fail(node, "size", "Invalid input-relative size"); }
+  } else if (texture.size.kind !== "session") { fail(node, "size", "Unsupported size rule"); }
+  const size: TextureContract["size"] = texture.size.kind === "session" ? { kind: "session" } : texture.size.kind === "fixed"
+    ? { kind: "fixed", width: texture.size.width, height: texture.size.height }
+    : { kind: "input", input: texture.size.input, scale: texture.size.scale };
+  return { format: texture.format, alpha: texture.alpha, colorSpace: texture.colorSpace, size };
+}
+/** Compile a render region, audio regions or both without host I/O. Unsupported forms reject with graph-node diagnostics. */
+export function compileRealtimeGraph(input: CompileInput): CompileResult {
+  try {
+    const types = new Map(input.graph.nodes.map((node) => [node.id, node.type]));
+    const audio = input.outputs.filter((id) => {
+      const type = types.get(id); return type !== undefined && input.descriptors.get(type)?.kind === "audio-output";
+    });
+    if (audio.length === input.outputs.length) { return compileAudioGraph(input); }
+    return audio.length === 0 ? compile(input) : compileMixed(input, audio);
+  }
+  catch (error) {
+    if (error instanceof CompileFailure) { return { status: "error", diagnostics: [error.diagnostic] }; }
+    throw error;
+  }
+}
+// RT-F47: each domain lowers its own control region, so an analytic operation that both
+// domains read is placed in both. A stateful operation may run in one domain only. When both
+// domains read it, the audio thread must publish it through the signal history (WP22).
+function compileMixed(input: CompileInput, audioOutputs: readonly string[]): CompileSuccess {
+  const audioSet = new Set(audioOutputs);
+  const renderOutputs = input.outputs.filter((id) => !audioSet.has(id));
+  if (renderOutputs.length !== 1) { fail(renderOutputs[1], "outputs", "A plan has at most one render output"); }
+  // Both regions draw from one session ledger. Audio allocates first, so render edits never move audio slots.
+  const audio = compileAudioGraph({ ...input, outputs: audioOutputs });
+  const render = compile({ ...input, outputs: renderOutputs, allocation: audio.allocation });
+  const audioStateful = new Set(audio.plan.control.stateful.map((op) => op.node));
+  const shared = render.plan.control.stateful.find((op) => audioStateful.has(op.node));
+  if (shared) { fail(shared.node, "stateful_domain", "A stateful control read by audio and render requires the signal history (WP22)"); }
+  const slots = new Map<string, RenderPlan["slots"][number]>(render.plan.slots.map((slot) => [slot.id, slot]));
+  const pcmSources = new Map(audio.boundaries.map((boundary) => [boundary.slot, boundary.node]));
+  for (const slot of audio.plan.slots) {
+    if (slots.has(slot.id)) { fail(pcmSources.get(slot.id) ?? slot.id, "identity_collision", `${slot.id} is both a texture and a PCM boundary`); }
+    slots.set(slot.id, slot);
+  }
+  const control = {
+    registers: Math.max(render.plan.control.registers, audio.plan.control.registers),
+    ops: [...render.plan.control.ops, ...audio.plan.control.ops],
+    stateful: [...render.plan.control.stateful, ...audio.plan.control.stateful]
+  };
+  // Section 11.1: a property read by both domains is one synced param that writes a register in each.
+  const params = new Map<string, PlanParameter>(audio.plan.params.map((param) => [identity(param.node, param.field), param]));
+  for (const param of render.plan.params) {
+    const key = identity(param.node, param.field); const shared = params.get(key);
+    params.set(key, shared ? { ...shared, sync: "synced", renderConstant: param.renderConstant } : param);
+  }
+  const plan: RenderPlan = { ...audio.plan, params: [...params.values()].sort((a, b) => a.slot - b.slot), slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)), control, render: render.plan.render };
+  return { status: "ok", plan, boundaries: [...render.boundaries, ...audio.boundaries].sort((a, b) => compareNames(a.slot, b.slot)),
+    warnings: [...render.warnings, ...audio.warnings], allocation: render.allocation, stateKeys: [...render.stateKeys, ...audio.stateKeys] };
+}
+function compile(input: CompileInput): CompileSuccess {
+  const { descriptors, session } = input;
+  const { nodes, incoming } = prepareGraph(input);
+  const allocation = parameterAllocator(input.allocation);
+  const controls = createControlCompiler("render", input, nodes, incoming);
+  const sink = nodes.get(input.outputs[0]);
+  const sinkDescriptor = sink && descriptors.get(sink.type);
+  if (!sink || sinkDescriptor?.kind !== "render-output") { fail(input.outputs[0], "outputs", "Expected a render-output descriptor"); }
+  if (!PLAN_SCHEMA.properties.render.properties.present.properties.colorSpace.enum.some((value) => value === sinkDescriptor.colorSpace)) { fail(sink.id, "color_space", "Invalid presentation color space"); }
+  const sinkEdge = incoming.get(sink.id)?.get(sinkDescriptor.input);
+  if (!sinkEdge) { fail(sink.id, "missing_input", sinkDescriptor.input); }
+  const live = new Set<string>();
+  const pending = [sink.id];
+  while (pending.length) {
+    const id = pending.pop();
+    if (id === undefined || live.has(id)) { continue; }
+    const node = nodes.get(id);
+    if (!node) { fail(id, "missing_node", id); }
+    const descriptor = descriptors.get(node.type);
+    if (!descriptor) { continue; }
+    if (descriptor.kind === "dsp" || descriptor.kind === "audio-output") { fail(id, "unsupported", "Audio signals cannot feed the render region; analysis taps are WP22"); }
+    live.add(id);
+    const allowed = descriptor.kind === "render-output" ? [descriptor.input] : controls.inputPorts(descriptor, id);
+    const names = new Set(allowed);
+    if (names.size !== allowed.length) { fail(id, "descriptor", "Descriptor input names overlap"); }
+    for (const [port, edge] of incoming.get(id) ?? []) {
+      if (!names.has(port)) { fail(id, "port", port); }
+      if (edge.edge_type === "control") { fail(id, "unsupported", "Workflow execution-control edges are not live values"); }
+      pending.push(edge.source);
+    }
+  }
+  const indegree = new Map<string, number>(); const consumers = new Map<string, string[]>();
+  for (const id of [...live].sort()) { indegree.set(id, 0); consumers.set(id, []); }
+  for (const id of indegree.keys()) {
+    for (const edge of incoming.get(id)?.values() ?? []) {
+      if (live.has(edge.source)) {
+        indegree.set(id, (indegree.get(id) ?? 0) + 1); consumers.get(edge.source)?.push(id);
+      }
+    }
+  }
+  const queue = [...indegree.keys()].filter((id) => indegree.get(id) === 0); const ordered: string[] = [];
+  for (let cursor = 0; cursor < queue.length; cursor++) {
+    const id = queue[cursor]; ordered.push(id);
+    for (const target of consumers.get(id) ?? []) {
+      const count = (indegree.get(target) ?? 0) - 1; indegree.set(target, count);
+      if (count === 0) { queue.push(target); }
+    }
+  }
+  if (ordered.length !== live.size) { fail([...indegree.keys()].find((id) => (indegree.get(id) ?? 0) > 0) ?? sink.id, "cycle", "Live graph contains a cycle; delay lowering is deferred"); }
+  const passes: RenderPass[] = []; const slots: Array<RenderPlan["slots"][number]> = [];
+  const boundaries: BatchBoundary[] = []; const warnings: Diagnostic[] = [];
+  const textures = new Map<string, { id: string; contract: TextureContract; retained: boolean }>();
+  const alphaConversions = new Map<string, { id: string; contract: TextureContract; retained: boolean }>();
+  const batch = new Map<string, TextureContract>();
+  for (const entry of input.batchTextures ?? []) {
+    const key = identity(entry.node, entry.output);
+    if (batch.has(key)) { fail(entry.node, "duplicate_slot", entry.output); }
+    batch.set(key, entry.texture);
+  }
+  function synthetic(kind: string, node: string, field: string): string {
+    const id = `@${kind}:${encodeURIComponent(node)}:${encodeURIComponent(field)}`;
+    if (nodes.has(id)) { fail(node, "identity_collision", id); }
+    return id;
+  }
+  function texture(edge: Edge): { id: string; contract: TextureContract; retained: boolean } {
+    const key = identity(edge.source, edge.sourceHandle); const existing = textures.get(key);
+    if (existing) { return existing; }
+    const source = nodes.get(edge.source);
+    if (!source || descriptors.has(source.type)) { return fail(edge.target, "kind", `No texture output ${key}`); }
+    const contract = batch.get(key);
+    if (!contract) { return fail(edge.source, "boundary_contract", `Supply the batch texture contract for ${edge.sourceHandle}`); }
+    if (contract.size.kind === "input") { fail(edge.source, "boundary_contract", "Batch textures require session or fixed dimensions"); }
+    const result = { id: synthetic("slot", edge.source, edge.sourceHandle), contract: copyTexture(contract, edge.source), retained: true };
+    textures.set(key, result);
+    slots.push({ id: result.id, kind: "texture", source: key, output: result.contract });
+    boundaries.push({ node: edge.source, output: edge.sourceHandle, slot: result.id, reason: "no_live_descriptor" });
+    return result;
+  }
+  // RT-D3: lower the catalog's alpha conversions explicitly into IR. A source has one alpha mode,
+  // so its consumers share one conversion.
+  function convertAlpha(edge: Edge, source: { id: string; contract: TextureContract; retained: boolean }, alpha: TextureContract["alpha"]) {
+    const existing = alphaConversions.get(source.id);
+    if (existing) { return existing; }
+    const id = synthetic(alpha === "premultiplied" ? "alpha" : "alpha-straight", edge.source, edge.sourceHandle);
+    const contract: TextureContract = { ...source.contract, alpha, size: { kind: "input", input: "source", scale: 1 } };
+    const module = alpha === "premultiplied" ? "alpha.straightToPremul@1" : "alpha.premulToStraight@1";
+    passes.push({ node: id, module, inputs: { source: source.id }, uniforms: [], retention: source.retained ? "retained" : "volatile", output: contract });
+    const result = { id, contract, retained: source.retained };
+    alphaConversions.set(source.id, result); return result;
+  }
+  for (const id of ordered) {
+    const node = nodes.get(id); if (!node) { fail(id, "missing_node", id); }
+    const descriptor: LiveDescriptor | undefined = descriptors.get(node.type);
+    if (!descriptor) { fail(id, "descriptor", node.type); }
+    if (descriptor.kind === "render-output") {
+      if (id !== sink.id) { fail(id, "outputs", "A render sink cannot feed another node"); }
+      continue;
+    }
+    if (descriptor.kind === "control") {
+      controls.lower(node, descriptor);
+    } else if (descriptor.kind === "shader") {
+      if (!descriptor.module || descriptor.texture.alpha !== "premultiplied" || !["retained", "volatile"].includes(descriptor.retention)) { fail(id, "descriptor", "Invalid shader descriptor"); }
+      const output = copyTexture(descriptor.texture, id); const inputs = new Map<string, string>();
+      for (const [port, contract] of Object.entries(descriptor.textureInputs).sort(([a], [b]) => compareNames(a, b))) {
+        const edge = incoming.get(id)?.get(port);
+        if (!edge) { if (contract.optional) { continue; } return fail(id, "missing_input", port); }
+        let source = texture(edge);
+        if (contract.format && source.contract.format !== contract.format) { fail(id, "format", port); }
+        if (source.contract.alpha !== contract.alpha) {
+          // The catalog conversion modules write rgba8unorm storage textures.
+          if (source.contract.format !== "rgba8unorm" || (contract.alpha !== "premultiplied" && contract.alpha !== "straight")) {
+            fail(id, "alpha_conversion_required", port);
+          }
+          source = convertAlpha(edge, source, contract.alpha);
+        }
+        if (descriptor.retention === "retained" && !source.retained) { fail(id, "retention", "Retained input depends on a volatile output"); }
+        if (source.contract.colorSpace !== contract.colorSpace) { warnings.push({ node: id, reason: "color_space", detail: port }); }
+        inputs.set(port, source.id);
+      }
+      if (output.size.kind === "input" && !inputs.has(output.size.input)) { fail(id, "size", output.size.input); }
+      const uniforms = descriptor.uniforms.map((field) =>
+        controls.uniform(node, field).index);
+      passes.push({ node: id, module: descriptor.module, inputs: Object.fromEntries(inputs), uniforms, retention: descriptor.retention, output });
+      textures.set(identity(id, descriptor.output), { id, contract: output, retained: descriptor.retention === "retained" });
+    } else { fail(id, "unsupported", "Audio signals cannot feed the render region; analysis taps are WP22"); }
+  }
+  const presented = texture(sinkEdge);
+  const plan: RenderPlan = { schemaVersion: PLAN_SCHEMA.properties.schemaVersion.const, revision: input.revision,
+    session: { sampleRate: session.sampleRate, quantum: session.quantum, channels: session.channels, width: session.width, height: session.height, seed: session.seed }, params: controls.params(allocation).sort((a, b) => a.slot - b.slot),
+    slots: slots.sort((a, b) => compareNames(a.id, b.id)), control: controls.program(),
+    render: { passes, present: { source: presented.id, colorSpace: sinkDescriptor.colorSpace } }, audio: { buffers: [], nodes: [], sinks: [] } };
+  const stateKeys = controls.stateKeys();
+  return { status: "ok", plan, boundaries: boundaries.sort((a, b) => compareNames(a.slot, b.slot)), warnings, allocation: allocation.snapshot(), stateKeys };
+}

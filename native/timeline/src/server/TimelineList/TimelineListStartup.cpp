@@ -1,4 +1,5 @@
 #include "app/CliModes.h"
+#include "server/BundledServer.h"
 #include "server/TimelineList/TimelineListController.h"
 #include <QCommandLineParser>
 #include <QEventLoop>
@@ -7,8 +8,14 @@
 #include <QQuickView>
 #include <QTimer>
 
+#include <cstdio>
+
 namespace {
 nt::app::StartupResult showTimelines(QCoreApplication&, QCommandLineParser&) {
+    QString serverError;
+    if (nt::server::startBundledServer(&serverError).isEmpty() && !serverError.isEmpty()) {
+        std::fprintf(stderr, "error: %s\n", qPrintable(serverError));
+    }
     nt::server::TimelineListController controller;
     QQuickView view;
     view.setTitle(QStringLiteral("Timelines"));

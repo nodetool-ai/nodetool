@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "intents": {
+    "NodeCatalog.addRequested": "addNode",
+    "ComposerSession.sendRequested": "send",
+    "ComposerSession.stopRequested": "stop"
+  }
+}

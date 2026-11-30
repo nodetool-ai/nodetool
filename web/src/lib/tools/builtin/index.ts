@@ -20,6 +20,8 @@ import "./connectNodes";
 import "./setNodeTitle";
 import "./moveNode";
 import "./getGraph";
+import "./applyGraphPatch";
+import "./canvasActions";
 import "./deleteNode";
 import "./deleteEdge";
 
@@ -44,6 +46,8 @@ import "./sketch";
 import "./script";
 import "./jsscript";
 import "./puck";
+// The app agent of a chat app: run, show steps, write values.
+import "./appRun";
 import "./model3d";
 import "./svg";
 import "./audio";

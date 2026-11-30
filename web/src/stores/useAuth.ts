@@ -6,13 +6,24 @@ import {
   getRuntimeConfig,
   isAuthRequired,
   isGoogleWorkspaceEnabled,
-  isRuntimeConfigFromBackend
+  isRuntimeConfigFromBackend,
+  isSsoMode
 } from "../lib/runtimeConfig";
+import {
+  captureSsoRedirect,
+  clearSsoSession,
+  getSsoUser,
+  onSsoSessionExpired,
+  startSsoLogin,
+  type SsoUser
+} from "../lib/ssoSession";
 import { getBuildEnv } from "../lib/buildEnv";
+import { CLOUD_WINDOW } from "../lib/cloud/cloudWindow";
 import {
   markWorkspaceGrantPending,
   syncGoogleProviderToken
 } from "../lib/googleSession";
+import { applyPendingMarketingOptIn } from "../lib/marketingConsent";
 
 /**
  * `access_type=offline` is what yields a refresh token, and Google only
@@ -74,8 +85,8 @@ type SupabaseSubscription = {
 export interface LoginStore {
   /** The current Supabase session object, or null if not logged in. */
   session: Session | null;
-  /** The current Supabase user object derived from the session, or null. */
-  user: User | { id: string } | null;
+  /** The signed-in user: a Supabase user, an SSO user, or the local user. */
+  user: User | SsoUser | { id: string } | null;
   /** The current state of the authentication process. */
   state: "init" | "loading" | "error" | "logged_in" | "logged_out";
   /** Stores the error message if an authentication operation fails. */
@@ -84,6 +95,8 @@ export interface LoginStore {
   _authSubscription: SupabaseSubscription | null;
   /** Initiates the OAuth sign-in flow with the specified provider. */
   signInWithProvider: (provider: OAuthProviderSupabase) => Promise<void>;
+  /** Starts an SSO sign-in through the backend's identity provider. */
+  signInWithSso: () => void;
   /** Asks Google for the Workspace scopes, separately from signing in. */
   connectGoogleWorkspace: () => Promise<void>;
   /** Signs the current user out. */
@@ -137,6 +150,20 @@ export const useAuth = create<LoginStore>((set, get) => ({
     // Clean up any existing subscription before initializing
     get().cleanup();
 
+    if (CLOUD_WINDOW) {
+      // The desktop app's cloud window (D27): the shared account is signed
+      // in, and the main process adds its credential to every request. The
+      // window closes when that account signs out or changes.
+      set({
+        state: "logged_in",
+        session: null,
+        user: { id: CLOUD_WINDOW.account },
+        error: null,
+        _authSubscription: null
+      });
+      return;
+    }
+
     if (!isAuthRequired()) {
       // Backend runs in Local mode — no login screen, single local user.
       console.info(
@@ -154,6 +181,25 @@ export const useAuth = create<LoginStore>((set, get) => ({
         error: null,
         _authSubscription: null
       });
+      return;
+    }
+
+    if (isSsoMode()) {
+      // SSO mode: the backend ran the OIDC flow and may have just sent the
+      // browser back with a session (or a failure) in the URL fragment.
+      const ssoError = captureSsoRedirect();
+      const user = getSsoUser();
+      const unsubscribe = onSsoSessionExpired(() => {
+        set({ session: null, user: null, state: "logged_out", error: null });
+      });
+      set({
+        session: null,
+        user,
+        state: user ? "logged_in" : ssoError ? "error" : "logged_out",
+        error: ssoError,
+        _authSubscription: { unsubscribe }
+      });
+      console.info("Auth: SSO session", user ? "found" : "not found");
       return;
     }
 
@@ -181,6 +227,9 @@ export const useAuth = create<LoginStore>((set, get) => ({
         session ? "Found" : "Not found"
       );
       void syncGoogleProviderToken(session);
+      // The OAuth redirect lands here with the session already parsed from
+      // the URL, so the sign-in opt-in is applied on this path too.
+      void applyPendingMarketingOptIn(session);
 
       // Subscribe to auth state changes and store the subscription for cleanup
       const {
@@ -202,6 +251,7 @@ export const useAuth = create<LoginStore>((set, get) => ({
         // provider token; forward it before it drops out of the session.
         if (event === "SIGNED_IN") {
           void syncGoogleProviderToken(session);
+          void applyPendingMarketingOptIn(session);
         }
       });
 
@@ -267,6 +317,11 @@ export const useAuth = create<LoginStore>((set, get) => ({
     }
   },
 
+  signInWithSso: () => {
+    set({ state: "loading", error: null });
+    startSsoLogin();
+  },
+
   /**
    * Ask Google for the Workspace scopes, as a step of its own.
    *
@@ -307,6 +362,11 @@ export const useAuth = create<LoginStore>((set, get) => ({
    * Signs the user out using Supabase.
    */
   signOut: async () => {
+    if (isSsoMode()) {
+      clearSsoSession();
+      set({ session: null, user: null, state: "logged_out", error: null });
+      return;
+    }
     set({ state: "loading", error: null });
     try {
       // Clean up subscription before signing out

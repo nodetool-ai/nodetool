@@ -18,7 +18,7 @@ describe("runtime locations", () => {
       const locations = runtimeLocations(env, { platform, desktopUserData: paths.join(home, "desktop"), settings: {} });
       expect(locations.host).toBe(host);
       if (host === "docker") {
-        expect(locations).toEqual({ host, optionalNodeRoot: null, uvTools: null, sdCpp: null, micromambaRoot: null, condaEnv: null });
+        expect(locations).toEqual({ host, optionalNodeRoot: null, uvTools: null, sdCpp: null, wan2gp: null, blender: null, chrome: null, micromambaRoot: null, condaEnv: null });
         continue;
       }
       const owned = host === "desktop" ? paths.join(home, "desktop") : data;
@@ -26,6 +26,9 @@ describe("runtime locations", () => {
       expect(locations.condaEnv).toBe(paths.join(data, "conda_env"));
       expect(locations.uvTools?.bin).toBe(paths.join(owned, "uv-tools", "bin"));
       expect(locations.sdCpp).toBe(paths.join(owned, "sd-cpp"));
+      expect(locations.wan2gp).toBe(paths.join(owned, "wan2gp"));
+      expect(locations.blender).toBe(paths.join(owned, "blender"));
+      expect(locations.chrome).toBe(paths.join(owned, "chrome"));
       expect(runtimeBinPath(locations, platform)).toContain(paths.join(data, "conda_env", platform === "win32" ? "Scripts" : "bin"));
       expect(runtimeLocations(env, { platform, desktopUserData: owned, settings: { CONDA_ENV: paths.join(home, "existing") } }).condaEnv)
         .toBe(paths.join(home, "existing"));
@@ -51,7 +54,7 @@ describe("runtime locations", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "settings.yaml"), settings);
     expect(runtimeLocations({ HOME: home, NODETOOL_HOST: "cli" }, { platform: "linux" }).condaEnv)
-      .toBe(join(home, ".local", "share", "nodetool", "conda_env"));
+      .toBe(posix.join(home, ".local", "share", "nodetool", "conda_env"));
   });
 
   it("keeps desktop Windows and sudo Linux defaults separate from per-user CLI defaults", () => {
@@ -92,13 +95,13 @@ describe("runtime locations", () => {
 
   it("uses Docker host locations for the production image's declared host", () => {
     const dockerfile = readFileSync(new URL("../../../Dockerfile", import.meta.url), "utf8");
-    const runtimeStage = dockerfile.split(/FROM[^\n]+ AS runtime\n/)[1];
+    const runtimeStage = dockerfile.split(/FROM[^\n]+ AS runtime\r?\n/)[1];
     expect(runtimeStage).toBeDefined();
     const declarations = [...(runtimeStage ?? "").replace(/\\\r?\n/g, " ").matchAll(/^ENV[^\n]*/gm)];
     expect(declarations.length).toBeGreaterThan(0);
     const declaredHost = declarations.map(([entry]) => entry).join(" ").match(/\bNODETOOL_HOST=([^\s\\]+)/)?.[1];
     const env = { NODETOOL_HOST: declaredHost, PATH: "/image/bin", NODETOOL_OPTIONAL_NODE_MODULES: "/image/node_modules" };
-    expect(runtimeLocations(env)).toEqual({ host: "docker", optionalNodeRoot: null, uvTools: null, sdCpp: null, micromambaRoot: null, condaEnv: null });
+    expect(runtimeLocations(env)).toEqual({ host: "docker", optionalNodeRoot: null, uvTools: null, sdCpp: null, wan2gp: null, blender: null, chrome: null, micromambaRoot: null, condaEnv: null });
     const original = { ...env };
     applyRuntimeEnv(env);
     expect(env).toEqual(original);

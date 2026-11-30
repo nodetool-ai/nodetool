@@ -40,6 +40,16 @@ export type SandboxApiVerdict =
   | { readonly withheld: string; readonly capability?: never; readonly elsewhere?: never; readonly gap?: never }
   | { readonly gap: string; readonly capability?: never; readonly elsewhere?: never; readonly withheld?: never };
 
+const CLOUD_LOCAL_WITHHELD =
+  "The local store of a native app's unsent cloud edits. A run that wrote or " +
+  "accepted a draft would change what the app sends to the person's cloud " +
+  "account, or drop edits that exist nowhere else.";
+
+const CLOUD_TRANSFER_WITHHELD =
+  "The native app's transfer client. It sends local documents to, or " +
+  "receives them from, the person's cloud account with an access token only " +
+  "the app holds, after the person's review.";
+
 /**
  * Every tRPC procedure path, and what sandboxed code can do about it.
  *
@@ -49,6 +59,81 @@ export type SandboxApiVerdict =
 export const SANDBOX_API_COVERAGE: Readonly<
   Record<string, SandboxApiVerdict>
 > = {
+  "admin.me": {
+    withheld:
+      "Whether the caller is an admin steers the admin UI. A run has no " +
+      "admin surface to steer."
+  },
+  "admin.permissions.getDefault": {
+    withheld:
+      "Permission flags are set by an admin for every user on the install, " +
+      "not by a run for its own owner."
+  },
+  "admin.permissions.setDefault": {
+    withheld:
+      "Permission flags are set by an admin for every user on the install, " +
+      "not by a run for its own owner."
+  },
+  "admin.permissions.setUser": {
+    withheld:
+      "Permission flags are set by an admin for every user on the install, " +
+      "not by a run for its own owner."
+  },
+  "admin.sharing.forUser": {
+    withheld:
+      "Reviewing and taking back other people's sharing is an admin's " +
+      "decision for the whole install, not a run's."
+  },
+  "admin.sharing.makePrivate": {
+    withheld:
+      "Reviewing and taking back other people's sharing is an admin's " +
+      "decision for the whole install, not a run's."
+  },
+  "admin.sharing.removeGrant": {
+    withheld:
+      "Reviewing and taking back other people's sharing is an admin's " +
+      "decision for the whole install, not a run's."
+  },
+  "admin.sharing.revokeLink": {
+    withheld:
+      "Reviewing and taking back other people's sharing is an admin's " +
+      "decision for the whole install, not a run's."
+  },
+  "admin.quotas.clearUser": {
+    withheld:
+      "Spend limits are set by an admin for every user on the install, " +
+      "not by a run for its own owner."
+  },
+  "admin.quotas.getDefault": {
+    withheld:
+      "Spend limits are set by an admin for every user on the install, " +
+      "not by a run for its own owner."
+  },
+  "admin.quotas.setDefault": {
+    withheld:
+      "Spend limits are set by an admin for every user on the install, " +
+      "not by a run for its own owner."
+  },
+  "admin.quotas.setUser": {
+    withheld:
+      "Spend limits are set by an admin for every user on the install, " +
+      "not by a run for its own owner."
+  },
+  "admin.users.get": {
+    withheld:
+      "Account administration reaches every tenant on the install, " +
+      "not the caller's own rows."
+  },
+  "admin.users.list": {
+    withheld:
+      "Account administration reaches every tenant on the install, " +
+      "not the caller's own rows."
+  },
+  "admin.users.update": {
+    withheld:
+      "Account administration reaches every tenant on the install, " +
+      "not the caller's own rows."
+  },
   "agentAccess.createToken": {
     withheld:
       "Minting a bearer token is granting a third party the user's whole " +
@@ -95,6 +180,16 @@ export const SANDBOX_API_COVERAGE: Readonly<
     withheld:
       "Revoking a connected client's grant is denial of service against the " +
       "user's own tooling, same rule as revokeToken."
+  },
+  "agentAccess.listDeviceSessions": {
+    withheld:
+      "Enumerates which computers hold a signed-in desktop session — " +
+      "credential reconnaissance, same rule as listOauthGrants."
+  },
+  "agentAccess.endDeviceSession": {
+    withheld:
+      "Ending a device session signs the user out of their desktop apps, " +
+      "denial of service against the user's own tooling."
   },
   "antigravity.install": {
     withheld:
@@ -252,6 +347,19 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "starts billing them against its budget. A run that could cut a " +
       "release could spend money in someone else's name."
   },
+  "assets.collect": {
+    gap:
+      "Copies a project's linked files into its folder. A creator runs it " +
+      "from the project menu or before an export. A run cannot create " +
+      "linked assets, and their bytes are already readable through " +
+      "read_asset, so nothing is withheld. Nothing headless calls it yet."
+  },
+  "assets.copyToProject": {
+    elsewhere:
+      "Agent document writes copy an asset of another project into the " +
+      "run's project themselves (localizeDocumentAssets), so sandboxed " +
+      "code never needs to ask for the copy."
+  },
   "assets.createUpload": {
     elsewhere:
       "save_asset writes an asset from bytes, a workspace file or a " +
@@ -304,6 +412,22 @@ export const SANDBOX_API_COVERAGE: Readonly<
   },
   "assets.search": { capability: "asset_search" },
   "assets.update": { capability: "update_asset" },
+  "cloudLocal.drafts.accept": { withheld: CLOUD_LOCAL_WITHHELD },
+  "cloudLocal.drafts.discard": { withheld: CLOUD_LOCAL_WITHHELD },
+  "cloudLocal.drafts.get": { withheld: CLOUD_LOCAL_WITHHELD },
+  "cloudLocal.drafts.list": { withheld: CLOUD_LOCAL_WITHHELD },
+  "cloudLocal.drafts.markUnsent": { withheld: CLOUD_LOCAL_WITHHELD },
+  "cloudLocal.drafts.put": { withheld: CLOUD_LOCAL_WITHHELD },
+  "cloudLocal.openState.get": { withheld: CLOUD_LOCAL_WITHHELD },
+  "cloudLocal.openState.record": { withheld: CLOUD_LOCAL_WITHHELD },
+  "cloudTransfer.send.capture": { withheld: CLOUD_TRANSFER_WITHHELD },
+  "cloudTransfer.send.run": { withheld: CLOUD_TRANSFER_WITHHELD },
+  "cloudTransfer.send.cancel": { withheld: CLOUD_TRANSFER_WITHHELD },
+  "cloudTransfer.receive.capture": { withheld: CLOUD_TRANSFER_WITHHELD },
+  "cloudTransfer.receive.run": { withheld: CLOUD_TRANSFER_WITHHELD },
+  "cloudTransfer.receive.cancel": { withheld: CLOUD_TRANSFER_WITHHELD },
+  "cloudTransfer.link": { withheld: CLOUD_TRANSFER_WITHHELD },
+  "cloudTransfer.resume": { withheld: CLOUD_TRANSFER_WITHHELD },
   "codeGen.generate": {
     elsewhere:
       "Sandboxed code authors node bodies with validate_code / " +
@@ -398,16 +522,51 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "document. Handing access to a *particular* account is the " +
       "user's decision, as it is for `workflows.sharing`."
   },
+  "documentSharing.invite": {
+    withheld:
+      "Sharing grants named people and link holders access to a " +
+      "document. Handing access to a *particular* account is the " +
+      "user's decision, as it is for `workflows.sharing`."
+  },
   "documentSharing.setRole": {
     withheld:
       "Sharing grants named people and link holders access to a " +
       "document. Handing access to a *particular* account is the " +
       "user's decision, as it is for `workflows.sharing`."
   },
+  "documentSharing.access": {
+    withheld:
+      "Reports the caller's own role and options on a shared " +
+      "document, with the grants they come from. A run acts on the " +
+      "documents its own user owns, so there is nothing to ask."
+  },
+  "documentSharing.setLinkOptions": {
+    withheld:
+      "Sharing grants named people and link holders access to a " +
+      "document. Handing access to a *particular* account is the " +
+      "user's decision, as it is for `workflows.sharing`."
+  },
+  "documentSharing.setInvitationOptions": {
+    withheld:
+      "Sharing grants named people and link holders access to a " +
+      "document. Handing access to a *particular* account is the " +
+      "user's decision, as it is for `workflows.sharing`."
+  },
+  "documentSharing.dismissNotice": {
+    withheld:
+      "Dismisses a notice shown to the owner in the share dialog. " +
+      "It is the owner's acknowledgement, not a run's."
+  },
   "documentSharing.sharedWithMe": {
     withheld:
       "Lists other users' documents the user was given access to, and " +
       "their owners. A run acts on the rows its own user owns."
+  },
+  "externalMcp.catalog": {
+    withheld:
+      "External MCP servers carry commands, env vars and headers that may " +
+      "name secrets. `save`/`probe` spawn or connect to one, so the whole " +
+      "router is credential and host-process surface."
   },
   "externalMcp.delete": {
     withheld:
@@ -451,10 +610,7 @@ export const SANDBOX_API_COVERAGE: Readonly<
     elsewhere:
       "The sandbox has its own contained list_directory and glob."
   },
-  "fonts.list": {
-    gap:
-      "Font discovery for the editor; no headless consumer yet."
-  },
+  "fonts.list": { capability: "list_fonts" },
   "healthz": {
     elsewhere:
       "Liveness of a server the in-process capabilities do not use."
@@ -556,6 +712,17 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "could erase the evidence of its own behaviour, so the threads " +
       "module is read-only by design — see capabilities/threads.ts."
   },
+  "messages.switchVersion": {
+    withheld:
+      "Switching versions rewrites which history a conversation holds. " +
+      "The threads module is read-only by design — see " +
+      "capabilities/threads.ts."
+  },
+  "messages.versions": {
+    elsewhere:
+      "get_thread returns the conversation as it stands; earlier versions " +
+      "are a view for the person in the chat."
+  },
   "models.all": { capability: "list_models" },
   "models.asr": {
     elsewhere:
@@ -636,6 +803,16 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "find_model resolves a model by capability; list_models and " +
       "list_provider_models enumerate the catalogs."
   },
+  "models.model3d": {
+    gap:
+      "find_model and list_provider_models do not list 3D generation " +
+      "models yet. Not a security limit: the catalog is public provider data."
+  },
+  "models.model3dByProvider": {
+    gap:
+      "find_model and list_provider_models do not list 3D generation " +
+      "models yet. Not a security limit: the catalog is public provider data."
+  },
   "models.music": {
     elsewhere:
       "find_model resolves a model by capability; list_models and " +
@@ -645,6 +822,9 @@ export const SANDBOX_API_COVERAGE: Readonly<
     elsewhere:
       "find_model resolves a model by capability; list_models and " +
       "list_provider_models enumerate the catalogs."
+  },
+  "models.ollamaStatus": {
+    withheld: "Host connection status is shown by provider setup, not exposed to workflow scripts."
   },
   "models.ollama": {
     withheld:
@@ -814,12 +994,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "rather than as untrusted text. A run that could grant itself " +
       "trust could escalate a prompt injection into executed code."
   },
-  "projects.assignDocument": {
-    gap:
-      "Same grouping surface as `projects.create`. Moves one document " +
-      "between projects; both the document and the project are the " +
-      "caller's own rows."
+  "people.search": {
+    withheld:
+      "Looking people up in the user directory serves inviting them, " +
+      "which stays with the user."
   },
+  "projects.assignDocument": { capability: "move_to_project" },
   "projects.archive": {
     elsewhere: "`update_project` with `archived: true` archives a project."
   },
@@ -832,20 +1012,18 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "project. The caller owns both sides, but no sandbox capability " +
       "yet exposes the operation-wide reference remapping contract."
   },
-  "projects.create": {
-    gap:
-      "A project groups documents that already carry its id, and a run " +
-      "reaches every one of those documents by its own capability. What " +
-      "is missing is the grouping itself — creating one, and reading the " +
-      "status and spend rollup `projects.get` derives. Work, not a " +
-      "boundary: nothing here is a credential, another tenant, or host " +
-      "control."
-  },
+  "projects.create": { capability: "create_project" },
   "projects.delete": { capability: "delete_project" },
   "projects.documentPage": {
     gap:
       "Same grouping surface as `projects.get`. One page of its document " +
       "cards, for the start page."
+  },
+  "projects.documentByFile": {
+    elsewhere:
+      "A workflow or timeline file carries its document's `id`. A run reads " +
+      "the file through its workspace and opens the document with " +
+      "`get_workflow` or `get_timeline`."
   },
   "projects.documents": {
     gap:
@@ -853,19 +1031,72 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "through its own `list_*` capability today; what it cannot do is " +
       "ask which of them belong together."
   },
-  "projects.get": {
-    gap:
-      "Same grouping surface as `projects.create`. Carries the derived " +
-      "status and the spend rollup, both over rows the caller owns."
+  "projects.fileThumbnail": {
+    elsewhere:
+      "A sketch file's thumbnail is a PNG inside its `.sketch.ora` zip. A run " +
+      "reads the file through its workspace, and `render_sketch` renders a " +
+      "sketch it needs to see."
   },
+  "projects.get": { capability: "get_project" },
   "projects.list": { capability: "list_projects" },
-  "projects.summaries": {
-    gap:
-      "Same grouping surface as `projects.create`. The whole list of " +
-      "rollups `projects.get` returns one at a time."
+  "projects.summaries": { capability: "summarize_projects" },
+  "projects.migration.confirm": {
+    withheld:
+      "Starts moving the user's project files into a new folder layout. " +
+      "The user confirms that move in the app, and a run must not start " +
+      "it for them."
+  },
+  "projects.migration.dismiss": {
+    withheld:
+      "Closes the user's migration prompt without moving files. That " +
+      "choice belongs to the user in the app, not to a run."
+  },
+  "projects.migration.pause": {
+    withheld:
+      "Stops a migration that is moving the user's project files. Pausing " +
+      "and resuming it are the user's choices in the app, not a run's."
+  },
+  "projects.migration.plan": {
+    withheld:
+      "Computes and records the migration plan the user reviews before " +
+      "confirming. It steps the app-level migration state machine, which " +
+      "a run has no part in."
+  },
+  "projects.migration.resume": {
+    withheld:
+      "Restarts a paused migration of the user's project files. Pausing " +
+      "and resuming it are the user's choices in the app, not a run's."
+  },
+  "projects.migration.retry": {
+    withheld:
+      "Restarts a failed migration of the user's project files. Retrying " +
+      "it is the user's choice in the app, not a run's."
+  },
+  "projects.migration.status": {
+    withheld:
+      "Reports where the install's folder migration stands, which only " +
+      "drives the migration banner in the app. A run has no reason to " +
+      "know it, so it stays denied."
+  },
+  "projects.openFolder": {
+    withheld:
+      "Takes an absolute host path and makes that folder a project, which " +
+      "a run could then list and write through its workspace. That is " +
+      "host-path read and write, the risk `workspace.create` is withheld for."
+  },
+  "projects.relocate": {
+    withheld:
+      "Points a project at an absolute host path, which a run could then " +
+      "list and write through its workspace. That is host-path read and " +
+      "write, the risk `workspace.update` is withheld for."
   },
   "projects.restore": {
     elsewhere: "`update_project` with `archived: false` restores a project."
+  },
+  "projects.restoreDocumentFile": {
+    elsewhere:
+      "Saving the document writes its file again: `update_workflow` for a " +
+      "workflow, `set_timeline_document` for a timeline."
   },
   "projects.restoreTabs": {
     elsewhere:
@@ -926,12 +1157,34 @@ export const SANDBOX_API_COVERAGE: Readonly<
   "scripts.get": { capability: "get_script" },
   "scripts.list": { capability: "list_scripts" },
   "scripts.update": { capability: "edit_script" },
+  "search.query": { capability: "search" },
+  "search.read": { capability: "search_read" },
+  "search.rebuild": {
+    withheld:
+      "A rebuild clears the library index and embeds every item again, " +
+      "which spends provider credit. It is a host maintenance operation."
+  },
+  "search.setup": {
+    withheld:
+      "Setup stores the user's library search settings, including the " +
+      "embedding model and daily spend limit. That choice stays with the user."
+  },
+  "search.status": {
+    elsewhere:
+      "search reports the index mode and its pending and failed counts with " +
+      "every result."
+  },
   "segmentation.segment": { capability: "segment_image" },
   "settings.list": { capability: "list_settings" },
   "settings.providerCatalog": {
     elsewhere:
       "list_secrets exposes credential names and configured status; " +
       "list_models and list_provider_models expose provider discovery."
+  },
+  "settings.providerCredits": {
+    elsewhere:
+      "list_providers reports each provider's remaining credit, read with " +
+      "the run's own provider instances."
   },
   "settings.history.get": {
     withheld:
@@ -952,6 +1205,48 @@ export const SANDBOX_API_COVERAGE: Readonly<
     withheld:
       "SQLite compaction takes a host-wide write lock and rewrites the " +
       "database file. It is an explicit host maintenance operation."
+  },
+  "settings.onepassword.connect": {
+    withheld:
+      "Browsing 1Password lists the user's vaults and items with the " +
+      "desktop app's approval, and connecting signs the server in to " +
+      "the user's 1Password account. Sandboxed code must not see or " +
+      "change that account."
+  },
+  "settings.onepassword.disconnect": {
+    withheld:
+      "Browsing 1Password lists the user's vaults and items with the " +
+      "desktop app's approval, and connecting signs the server in to " +
+      "the user's 1Password account. Sandboxed code must not see or " +
+      "change that account."
+  },
+  "settings.onepassword.fields": {
+    withheld:
+      "Browsing 1Password lists the user's vaults and items with the " +
+      "desktop app's approval, and connecting signs the server in to " +
+      "the user's 1Password account. Sandboxed code must not see or " +
+      "change that account."
+  },
+  "settings.onepassword.items": {
+    withheld:
+      "Browsing 1Password lists the user's vaults and items with the " +
+      "desktop app's approval, and connecting signs the server in to " +
+      "the user's 1Password account. Sandboxed code must not see or " +
+      "change that account."
+  },
+  "settings.onepassword.status": {
+    withheld:
+      "Browsing 1Password lists the user's vaults and items with the " +
+      "desktop app's approval, and connecting signs the server in to " +
+      "the user's 1Password account. Sandboxed code must not see or " +
+      "change that account."
+  },
+  "settings.onepassword.vaults": {
+    withheld:
+      "Browsing 1Password lists the user's vaults and items with the " +
+      "desktop app's approval, and connecting signs the server in to " +
+      "the user's 1Password account. Sandboxed code must not see or " +
+      "change that account."
   },
   "settings.secrets.delete": {
     withheld:
@@ -981,6 +1276,18 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "write a credential value. request_secret asks the user for one " +
       "by name and never sees what they type; nodetool.secrets.get " +
       "reads only names the run declared."
+  },
+  "settings.toolPermissions.list": {
+    withheld:
+      "Tool permission rules decide which tools run without asking the " +
+      "user. Sandboxed code must not read or change the rules that gate " +
+      "its own actions."
+  },
+  "settings.toolPermissions.set": {
+    withheld:
+      "Tool permission rules decide which tools run without asking the " +
+      "user. Sandboxed code must not read or change the rules that gate " +
+      "its own actions."
   },
   "settings.update": { capability: "set_setting" },
   "skills.create": { capability: "create_skill" },
@@ -1028,11 +1335,80 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "Per-layer generation takes and layer editing are the editor's " +
       "own surface; edit_sketch covers the document."
   },
+  "storage.allowance": {
+    gap: "Storage use and the allowance show in the app; the agent has no capability that reads them."
+  },
+  "storage.files": {
+    gap: "The storage view lists stored files and what holds them in the app; the agent has no capability for it."
+  },
+  "storage.erasePreview": {
+    gap: "The storage view shows what refers to a file before an erase; the agent has no capability for it."
+  },
+  "storage.projectFileLists": {
+    gap: "The app shows a project's Incomplete and erased lists; the agent has no capability that reads them."
+  },
+  "storage.erase": {
+    withheld:
+      "Erasing deletes a file's stored bytes for everyone who shares the " +
+      "project, and nothing restores them. Only the owner decides that, in the app."
+  },
+  "storage.unerase": {
+    gap: "Taking a file off the erased list is available in the app; the agent has no capability for it."
+  },
   "storage.signUrl": {
     withheld:
       "A signed URL grants whoever holds it direct object access, " +
       "outside every check in this table, for as long as it is valid. " +
       "read_asset returns the bytes to the run instead."
+  },
+  "transfers.open": {
+    withheld:
+      "A transfer publishes local documents and files into a cloud " +
+      "project. Only a person sending from the desktop app starts one."
+  },
+  "transfers.commit": {
+    withheld:
+      "A commit replaces and deletes cloud documents on the person's " +
+      "confirmation in the transfer review, which a run cannot give."
+  },
+  "transfers.status": {
+    withheld: "Transfer state belongs to the desktop app that opened the transfer."
+  },
+  "transfers.cancel": {
+    withheld: "Transfer state belongs to the desktop app that opened the transfer."
+  },
+  "receive.capture": {
+    withheld:
+      "A receive downloads a cloud project into a local project folder. " +
+      "Only the desktop app that holds that folder starts one."
+  },
+  "receive.document": {
+    withheld: "Revision sets belong to the desktop app that captured them."
+  },
+  "receive.release": {
+    withheld: "Revision sets belong to the desktop app that captured them."
+  },
+  "textDocuments.references": {
+    gap: "The editor lists the workflows that use a document. An agent finds them with list_workflows and get_workflow, and validate_workflow reports a deleted one."
+  },
+  "textDocuments.versions": { capability: "list_document_versions" },
+  "textDocuments.version": {
+    gap: "The agent reads the current document; a stored version's content has no read capability."
+  },
+  "textDocuments.createVersion": { capability: "create_document_version" },
+  "textDocuments.renameVersion": { capability: "rename_document_version" },
+  "textDocuments.deleteVersion": { capability: "delete_document_version" },
+  "textDocuments.restore": { capability: "restore_document_version" },
+  "textDocuments.import": { capability: "import_document" },
+  "textDocuments.export": { capability: "export_document" },
+  "textDocuments.importGoogleDoc": { capability: "import_google_doc" },
+  "textDocuments.exportGoogleDoc": { capability: "export_google_doc" },
+  "deletedDocuments.list": { capability: "list_deleted_documents" },
+  "deletedDocuments.restore": { capability: "restore_deleted_document" },
+  "deletedDocuments.endRestorePeriod": {
+    withheld:
+      "Ending the restore period destroys the kept copy for good. Only the " +
+      "person decides that, in the app."
   },
   "games.create": { capability: "create_native_game" },
   "games.draftBeforeChange": {
@@ -1052,12 +1428,8 @@ export const SANDBOX_API_COVERAGE: Readonly<
   },
   "games.installCandidate": { capability: "install_native_game_asset" },
   "games.installExample": { capability: "install_example_game" },
-  "games.list": {
-    gap: "The agent can read a known game but cannot list a project's games yet."
-  },
-  "games.listAll": {
-    gap: "The agent can read a known game but cannot list the user's games across projects yet."
-  },
+  "games.list": { capability: "list_native_games" },
+  "games.listAll": { capability: "list_native_games" },
   "games.playSession": {
     withheld:
       "Mints a signed play link that serves the build without a session; anyone holding it can load the game until it expires, so a run may not hand one out."
@@ -1116,6 +1488,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "here, or seeding from list_entities, would close it."
   },
   "storyboards.update": { capability: "edit_storyboard" },
+  "sync.capabilities": {
+    withheld:
+      "Protocol and schema versions steer a client that keeps its own copy " +
+      "of a document. A run writes through capabilities that follow the " +
+      "server's own versions."
+  },
   "memories.delete": { capability: "memory_delete" },
   "errorTraces.list": { capability: "list_error_traces" },
   "errorTraces.summary": { capability: "list_error_traces" },
@@ -1235,11 +1613,21 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "a worker authenticates with. Host control, not the caller's " +
       "data."
   },
+  "worker.comfyPresets": {
+    withheld:
+      "Worker provisioning presets are host configuration for starting " +
+      "compute, not a sandbox capability."
+  },
   "worker.detach": {
     withheld:
       "Provisioning and terminating compute, and reading the API key " +
       "a worker authenticates with. Host control, not the caller's " +
       "data."
+  },
+  "worker.gpuAvailability": {
+    withheld:
+      "GPU stock is read with the host's RunPod API key for starting " +
+      "compute, not a sandbox capability."
   },
   "worker.health": {
     withheld:
@@ -1247,12 +1635,7 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "a worker authenticates with. Host control, not the caller's " +
       "data."
   },
-  "worker.instances.list": {
-    withheld:
-      "Provisioning and terminating compute, and reading the API key " +
-      "a worker authenticates with. Host control, not the caller's " +
-      "data."
-  },
+  "worker.instances.list": { capability: "list_workers" },
   "worker.profiles.create": {
     withheld:
       "Provisioning and terminating compute, and reading the API key " +
@@ -1289,12 +1672,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "a worker authenticates with. Host control, not the caller's " +
       "data."
   },
-  "worker.stop": {
+  "worker.startComfyPreset": {
     withheld:
-      "Provisioning and terminating compute, and reading the API key " +
-      "a worker authenticates with. Host control, not the caller's " +
-      "data."
+      "Starting a preset provisions compute and is restricted to local " +
+      "host control."
   },
+  "worker.stop": { capability: "stop_worker" },
   "worker.stopAll": {
     withheld:
       "Provisioning and terminating compute, and reading the API key " +
@@ -1368,6 +1751,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "handing access to a *particular* account is a step further and " +
       "stays with the user."
   },
+  "workflows.sharing.invite": {
+    withheld:
+      "Sharing grants named people and link holders access to a " +
+      "workflow. Handing access to a *particular* account is the " +
+      "user's decision."
+  },
   "workflows.sharing.removeCollaborator": {
     withheld:
       "Sharing grants named people and link holders access to a " +
@@ -1392,6 +1781,29 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "handing access to a *particular* account is a step further and " +
       "stays with the user."
   },
+  "workflows.sharing.access": {
+    withheld:
+      "Reports the caller's own role and options on a shared " +
+      "workflow, with the grants they come from. A run acts on the " +
+      "workflows its own user owns, so there is nothing to ask."
+  },
+  "workflows.sharing.setLinkOptions": {
+    withheld:
+      "Sharing grants named people and link holders access to a " +
+      "workflow. Handing access to a *particular* account is the " +
+      "user's decision."
+  },
+  "workflows.sharing.setInvitationOptions": {
+    withheld:
+      "Sharing grants named people and link holders access to a " +
+      "workflow. Handing access to a *particular* account is the " +
+      "user's decision."
+  },
+  "workflows.sharing.dismissNotice": {
+    withheld:
+      "Dismisses a notice shown to the owner in the share dialog. " +
+      "It is the owner's acknowledgement, not a run's."
+  },
   "workflows.sharing.sharedWithMe": {
     withheld:
       "Sharing grants named people and link holders access to a " +
@@ -1409,20 +1821,6 @@ export const SANDBOX_API_COVERAGE: Readonly<
   "workflows.versions.delete": { capability: "delete_workflow_version" },
   "workflows.versions.list": { capability: "list_workflow_versions" },
   "workflows.versions.restore": { capability: "restore_workflow_version" },
-  "workspace.create": {
-    withheld:
-      "A workspace names an absolute path on the host filesystem, so " +
-      "creating one and listing it is arbitrary host-path read. The " +
-      "sandbox has its own workspace API, contained to the run's " +
-      "directory, which is the point of it."
-  },
-  "workspace.delete": {
-    withheld:
-      "A workspace names an absolute path on the host filesystem, so " +
-      "creating one and listing it is arbitrary host-path read. The " +
-      "sandbox has its own workspace API, contained to the run's " +
-      "directory, which is the point of it."
-  },
   "workspace.list": {
     withheld:
       "A workspace names an absolute path on the host filesystem, so " +
@@ -1451,10 +1849,4 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "own workspace API, contained to the run's directory, which is the " +
       "point of it."
   },
-  "workspace.update": {
-    withheld:
-      "A workspace names an absolute path on the host filesystem, so " +
-      "creating one and listing it is arbitrary host-path read. The " +
-      "sandbox has its own workspace API, contained to the run's " +
-      "directory, which is the point of it."
-  },};
+};

@@ -10,6 +10,11 @@ import {
   DurableGenerationIdempotencyConflictError
 } from "../src/index.js";
 import { deriveGenerationStatus } from "../src/index.js";
+import { ACCEPTED_RECOVERY_GRACE_MS } from "../src/durable-generation.js";
+
+/** An instant after the grace window of a generation accepted now. */
+const afterAcceptGrace = (extraMs = 0): string =>
+  new Date(Date.now() + ACCEPTED_RECOVERY_GRACE_MS + 1_000 + extraMs).toISOString();
 
 describe("durable generation persistence", () => {
   beforeEach(() => initTestDb({ strictProjects: true }));
@@ -632,6 +637,29 @@ describe("durable generation persistence", () => {
     ).toBe("contradictory terminal observation");
   });
 
+  it("leaves a just-accepted generation to its caller until the grace window passes", async () => {
+    const accepted = await Prediction.acceptGenerationWithAttempt({
+      user_id: "u1",
+      provider: "fal_ai",
+      model: "flux",
+      idempotency_key: "accepted-live",
+      input_fingerprint: "hash"
+    });
+    const now = new Date().toISOString();
+    const due = await GenerationAttempt.recoverable(now);
+    expect(due.some((attempt) => attempt.id === accepted.attempt.id)).toBe(false);
+    const generations = await Prediction.recoverableGenerations(now);
+    expect(generations.some((g) => g.id === accepted.generation.id)).toBe(false);
+    // The live caller can still take both leases.
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    expect(
+      await Prediction.claimGenerationLease(accepted.generation.id, "live", now, expiresAt)
+    ).not.toBeNull();
+    expect(
+      await GenerationAttempt.claimLease(accepted.attempt.id, "live", now, expiresAt)
+    ).not.toBeNull();
+  });
+
   it("keeps accepted attempts and retained raw outputs in the recovery queue", async () => {
     const accepted = await Prediction.acceptGenerationWithAttempt({
       user_id: "u1",
@@ -640,7 +668,7 @@ describe("durable generation persistence", () => {
       idempotency_key: "accepted-restart",
       input_fingerprint: "hash"
     });
-    const due = await GenerationAttempt.recoverable("2026-09-13T10:00:00.000Z");
+    const due = await GenerationAttempt.recoverable(afterAcceptGrace());
     expect(due.some((attempt) => attempt.id === accepted.attempt.id)).toBe(
       true
     );
@@ -654,8 +682,8 @@ describe("durable generation persistence", () => {
     const lease = await GenerationAttempt.claimLease(
       accepted.attempt.id,
       "worker-a",
-      "2026-09-13T10:00:00.000Z",
-      "2026-09-13T10:01:00.000Z"
+      afterAcceptGrace(),
+      afterAcceptGrace(60_000)
     );
     await GenerationOutput.transition(
       output.id,
@@ -671,5 +699,101 @@ describe("durable generation persistence", () => {
       url: "https://fal.media/retained.png"
     });
     expect(retained[0]?.status).toBe("retrying");
+  });
+
+  it("keeps request payloads and parameters out of recovery reads and writes", async () => {
+    const media = `data:image/png;base64,${"A".repeat(4096)}`;
+    const accepted = await Prediction.acceptGenerationWithAttempt({
+      user_id: "u1",
+      provider: "fal_ai",
+      model: "flux",
+      idempotency_key: "large-payload",
+      input_fingerprint: "hash",
+      parameters: { image_url: media },
+      request_payload: { image_url: media }
+    });
+    const now = afterAcceptGrace();
+    const expiresAt = afterAcceptGrace(60_000);
+
+    const [due] = await GenerationAttempt.recoverable(now);
+    expect(due?.id).toBe(accepted.attempt.id);
+    expect(due?.request_payload).toBeUndefined();
+    expect(due?.submission_status).toBe("accepted");
+
+    const lease = await GenerationAttempt.claimLease(
+      accepted.attempt.id,
+      "worker-a",
+      now,
+      expiresAt
+    );
+    expect(lease?.lease_version).toBe(1);
+    expect(lease?.request_payload).toBeUndefined();
+    const moved = await GenerationAttempt.transition(
+      accepted.attempt.id,
+      "worker-a",
+      lease?.lease_version ?? -1,
+      { submission_status: "submission_unknown", check_attempts: 2 }
+    );
+    expect(moved?.check_attempts).toBe(2);
+    expect(moved?.request_payload).toBeUndefined();
+    expect(
+      (await GenerationAttempt.findById(accepted.attempt.id))?.request_payload
+    ).toBeUndefined();
+    expect(await GenerationAttempt.requestPayload(accepted.attempt.id)).toEqual(
+      { image_url: media }
+    );
+
+    const generation = await Prediction.findForRecovery(accepted.generation.id);
+    expect(generation?.user_id).toBe("u1");
+    expect(generation?.parameters).toBeNull();
+    const generationLease = await Prediction.claimGenerationLease(
+      accepted.generation.id,
+      "worker-a",
+      now,
+      expiresAt
+    );
+    expect(generationLease?.parameters).toBeNull();
+    const projected = await Prediction.transitionDurable(
+      accepted.generation.id,
+      "worker-a",
+      generationLease?.lease_version ?? -1,
+      { status: "needs_attention" }
+    );
+    expect(projected?.status).toBe("needs_attention");
+    expect(projected?.parameters).toBeNull();
+    expect((await Prediction.find(accepted.generation.id))?.parameters).toEqual(
+      { image_url: media }
+    );
+  });
+
+  it("stops recovering an attempt marked unresolved", async () => {
+    const accepted = await Prediction.acceptGenerationWithAttempt({
+      user_id: "u1",
+      provider: "fal_ai",
+      model: "flux",
+      idempotency_key: "unresolved",
+      input_fingerprint: "hash"
+    });
+    const now = "2026-09-13T10:00:00.000Z";
+    const lease = await GenerationAttempt.claimLease(
+      accepted.attempt.id,
+      "worker-a",
+      now,
+      "2026-09-13T10:01:00.000Z"
+    );
+    await GenerationAttempt.transition(
+      accepted.attempt.id,
+      "worker-a",
+      lease?.lease_version ?? -1,
+      {
+        submission_status: "submission_unknown",
+        provider_status: "unresolved",
+        next_check_at: null
+      }
+    );
+    const due = await GenerationAttempt.recoverable("2026-09-14T10:00:00.000Z");
+    expect(due.map((attempt) => attempt.id)).not.toContain(
+      accepted.attempt.id
+    );
   });
 });

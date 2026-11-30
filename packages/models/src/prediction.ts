@@ -19,10 +19,15 @@ import {
 } from "drizzle-orm";
 import { isShortResourceId } from "@nodetool-ai/protocol";
 import { z } from "zod";
-import { DBModel, createTimeOrderedUuid } from "./base-model.js";
+import {
+  DBModel,
+  ModelChangeEvent,
+  createTimeOrderedUuid
+} from "./base-model.js";
 import { getPortableDb } from "./db.js";
 import { predictions } from "./schema/predictions.js";
 import { workflows } from "./schema/workflows.js";
+import { providerKeySource } from "./user-quota.js";
 import {
   DurablePrediction,
   GenerationAttempt,
@@ -262,6 +267,8 @@ export class Prediction extends DBModel {
   declare hardware: string | null;
   declare input_size: number | null;
   declare output_size: number | null;
+  declare preset_ids: string[] | null;
+  declare preset_warnings: string[] | null;
   declare parameters: Record<string, unknown> | null;
   declare metadata: Record<string, unknown> | null;
   declare idempotency_key: string | null;
@@ -278,6 +285,7 @@ export class Prediction extends DBModel {
   declare next_check_at: string | null;
   declare attempt_count: number;
   declare cancel_requested_at: string | null;
+  declare key_source: string | null;
 
   constructor(data: Record<string, unknown>) {
     super(data);
@@ -294,6 +302,8 @@ export class Prediction extends DBModel {
     this.document_id ??= null;
     this.error ??= null;
     this.logs ??= null;
+    this.preset_ids ??= null;
+    this.preset_warnings ??= null;
     this.cost ??= null;
     this.input_tokens ??= null;
     this.output_tokens ??= null;
@@ -336,6 +346,28 @@ export class Prediction extends DBModel {
     this.next_check_at ??= null;
     this.attempt_count ??= 0;
     this.cancel_requested_at ??= null;
+    this.key_source ??= null;
+  }
+
+  /**
+   * A new row records whose key paid, so a quota can leave out spend on the
+   * user's own keys. Best-effort: a row that cannot tell is written without
+   * it, and counts as the server's.
+   */
+  protected override async persist(event: ModelChangeEvent): Promise<this> {
+    if (
+      event === ModelChangeEvent.CREATED &&
+      this.key_source === null &&
+      this.user_id &&
+      this.provider
+    ) {
+      try {
+        this.key_source = await providerKeySource(this.user_id, this.provider);
+      } catch {
+        this.key_source = null;
+      }
+    }
+    return super.persist(event);
   }
 
   static async acceptGeneration(
@@ -474,6 +506,16 @@ export class Prediction extends DBModel {
   /** Find a prediction by ID. */
   static async find(predictionId: string): Promise<Prediction | null> {
     return Prediction.get<Prediction>(predictionId);
+  }
+
+  /**
+   * Find a generation for the recovery worker. `parameters` is not loaded and
+   * reads as null, because it can embed megabytes of media. Read the full row
+   * with {@link Prediction.find} when the parameters are needed.
+   */
+  static async findForRecovery(id: string): Promise<Prediction | null> {
+    const row = await DurablePrediction.findForRecovery(id);
+    return row ? new Prediction(row) : null;
   }
 
   /**

@@ -10,6 +10,7 @@ The `packages/` directory contains the TypeScript backend — a set of npm works
 
 | Package | Description |
 |---------|-------------|
+| `@nodetool-ai/presets` | Browser-safe preset schemas, model families and prompt compilation |
 | `@nodetool-ai/protocol` | Shared message types, Zod schemas, protocol definitions |
 | `@nodetool-ai/config` | Configuration loading and logging utilities |
 | `@nodetool-ai/security-core` | Shared secret encryption without keychain dependencies |
@@ -25,6 +26,7 @@ The `packages/` directory contains the TypeScript backend — a set of npm works
 | `@nodetool-ai/kernel` | Full-host compatibility exports of the shared actor implementation |
 | `@nodetool-ai/server-core`, `@nodetool-ai/server-minimal` | Authenticated execution routes and the standalone SQLite composition |
 | `@nodetool-ai/pack-core`, `@nodetool-ai/pack-manager` | Pack metadata and admitted resolution, then authorized installation and removal |
+| [`@nodetool-ai/runtime-install`](runtime-install/README.md) | Runtime package installs (micromamba, conda, uv, Python packs, npm runtime libraries) for the desktop app, the CLI and other Node.js hosts |
 | `@nodetool-ai/sandbox-runtime` | Shared QuickJS interpreter and worker isolation for explicitly selected sandbox hosts |
 | `@nodetool-ai/agents` | Planning agent system — TaskPlanner, TaskExecutor, CodeActExecutor, Tool registry |
 | `@nodetool-ai/chat` | Chat message processing and token counting |
@@ -42,6 +44,7 @@ The `packages/` directory contains the TypeScript backend — a set of npm works
 | `@nodetool-ai/cli-*` command features | Independently installed command implementations, selected through the pack manager |
 | `@nodetool-ai/cli-common`, `@nodetool-ai/cli-execution`, `@nodetool-ai/cli-local`, `@nodetool-ai/cli-providers` | Shared command implementation libraries, separate from feature registration |
 | `@nodetool-ai/asset-services`, `@nodetool-ai/document-services`, `@nodetool-ai/workflow-services`, `@nodetool-ai/project-services`, `@nodetool-ai/error-trace-services` | Canonical persistence and archive services shared by CLI and HTTP hosts |
+| [`@nodetool-ai/search-services`](search-services/README.md) | Library search: the index of assets and documents, its inline writes and reconcile, and the one query every search surface calls |
 | `@nodetool-ai/pack-host` | HTTP-independent node-pack composition with explicit provider hooks |
 | `@nodetool-ai/deploy` | Cloud deployment utilities |
 | `@nodetool-ai/dsl` | Workflow DSL for programmatic workflow creation |
@@ -60,6 +63,7 @@ Command implementations import the domain services directly. Keep `pack-host` fr
 Each of these adds package-specific rules on top of this file. Read this file
 first, then the overlay for the package you are touching.
 
+- [`presets`](presets/AGENTS.md) — shared preset schemas, model families and compiler
 - [`agents`](agents/AGENTS.md) — planning, execution, capabilities, evals
 - [`atlascloud-nodes`](atlascloud-nodes/AGENTS.md) — AtlasCloud API wrapper
 - [`audio-nodes`](audio-nodes/AGENTS.md) — audio editing & DSP
@@ -105,17 +109,14 @@ npm run build --workspace=packages/websocket
 ## Development
 
 ```bash
-# Start the API server in development mode (tsx --watch, auto-restart)
-npm run dev:watch:server
-
-# Start both server and web frontend
-npm run dev:watch
+# Start both the API server and the web frontend
 npm run dev
 
-# Start backend only
-npm run dev:watch:server
+# Start the API server only (tsx --watch, restarts on change)
 npm run dev:server
 ```
+
+`dev:watch` and `dev:watch:server` are aliases of these two.
 
 **Important**: The dev server uses `tsx --watch` which runs TypeScript directly. However, `base-nodes`, `node-sdk`, `fal-nodes`, `replicate-nodes`, `elevenlabs-nodes`, and `minimax-nodes` use decorators and load from `dist/`. If you change these packages, run `npm run build:packages` first.
 
@@ -148,6 +149,7 @@ former full-runtime dependency through a lean package's public types.
 
 | Consumer | Shared implementation or selected adapter |
 |---|---|
+| [`presets`](presets/README.md), consumed by agents and browser previews | Protocol and Zod only, with host-injected catalogue loading |
 | [`nodes-core`](nodes-core/README.md) | [`execution-core`](execution-core/README.md) actors and [`runtime-core`](runtime-core/README.md) services |
 | Full `kernel`, `runtime`, `models` and `security` | Compatibility exports or composition of the shared core implementations |
 | [`database-sqlite`](database-sqlite/README.md), [`database-postgres`](database-postgres/README.md) | [`models-core`](models-core/README.md) with the selected database driver |
@@ -167,6 +169,7 @@ sandbox feature, and its dependency compiler remains separately selected.
 Run separate normal-script packed-consumer checks after dependency changes:
 
 ```bash
+node scripts/minimal-packed-consumer.mjs @nodetool-ai/presets /tmp/nodetool-presets-check
 node scripts/minimal-packed-consumer.mjs @nodetool-ai/cli /tmp/nodetool-cli-check
 node scripts/minimal-packed-consumer.mjs @nodetool-ai/server-minimal /tmp/nodetool-server-check
 ```
@@ -220,9 +223,9 @@ Provides adapters for AI providers:
 Multi-step planning agent with:
 - `TaskPlanner` — decomposes objectives into a DAG of Steps
 - `ParallelTaskExecutor` / `TaskExecutor` — walk the DAG, one `CodeActExecutor` per step
-- `Tool` base class and the capability registry (`src/capabilities/`)
+- The capability registry (`src/capabilities/`), plus the `Tool` class kept for compatibility belts
 - Skills system — user-scoped records plus the `SKILL.md` files shipped in `packages/system-skills/`, both reached through `list_skills` / `load_skill`
-- See [docs/AGENTS.md](../docs/AGENTS.md) for full architecture documentation
+- See the [package rules](agents/AGENTS.md) before editing it and [docs/AGENTS.md](../docs/AGENTS.md) for the architecture
 
 ### `@nodetool-ai/node-sdk` — Node Authoring
 
@@ -313,6 +316,12 @@ listed above add to, not replace, this list.
 
 ### Media refs (ImageRef / VideoRef / AudioRef / Model3DRef)
 
+- **An image, audio, video or document input whose default is the empty ref
+  placeholder is required** unless the `@prop` says `required: false`
+  (`isPropertyRequired` in node-sdk). Validation reports it unset, and the
+  generated DSL types make it a non-optional input. Declare `required: false`
+  on a media input the node can run without, such as an optional mask, end
+  frame or reference. A `default: null` media input derives nothing.
 - **`data` carries RAW base64 or a `Uint8Array` — never a `data:` URI.** The hot
   consumers (`decodeAssetBytes` in websocket, `asUint8Array` in openai-provider)
   do `Buffer.from(data, "base64")` with no prefix stripping, so a
@@ -389,8 +398,25 @@ listed above add to, not replace, this list.
 
 Packages that wrap third-party AI APIs (`atlascloud-nodes`, `topaz-nodes`,
 `replicate-nodes`, `kie-nodes`, `fal-nodes`, `minimax-nodes`, …) share a billing
-and transport surface where transient errors cost real money. Rules from shipped
-fixes:
+and transport surface where transient errors cost real money.
+
+- **Reach the vendor through its runtime provider.** A node calls
+  `context.callProviderEndpoint({ provider, capability, model, input })`,
+  uploads input media with `context.uploadProviderMedia` and fetches result
+  files with `context.downloadProviderMedia`. The call runs inside the
+  generation seam, so it writes the generation record, receipt and
+  `prediction` message. The vendor transport and the API key live only in the
+  provider class in `packages/runtime/src/providers/`. A node keeps its
+  `requiredSettings` declaration but never reads the key, calls `fetch` on the
+  vendor, or imports a vendor SDK. Realtime WebSocket nodes are the one
+  exception until providers gain a session interface. See the
+  [provider endpoint interface](../docs/plans/provider-endpoint-interface.md).
+- **Test a provider node against `ScriptedProvider`** through
+  `context.setProviderResolver`, not a mocked `fetch` or SDK. Assert the
+  endpoint request it logs and the `prediction` message the run emits.
+
+The rules below come from shipped fixes. They apply to the transport code in
+the provider classes:
 
 - **Never retry a non-idempotent request (job-creating `POST`, state-transition
   `PATCH`) on 5xx** — the server may have already acted (and billed) before the
@@ -413,7 +439,7 @@ fixes:
   octal, short-form `127.1`) and unwrap IPv4-mapped IPv6 (`[::ffff:127.0.0.1]`)
   *before* range-checking private/loopback/link-local/metadata; block `localhost`
   and `*.localhost`. A dotted-quad regex is not enough (the
-  `169.254.169.254` metadata IP has many encodings). `atlascloud-base.ts` has the
+  `169.254.169.254` metadata IP has many encodings). `atlascloud-factory.ts` has the
   hardened reference.
 - **Extract output URLs by recursively scanning** string / `FileOutput`
   (`.url()`/`.url`) / array / named-key-object shapes; accept a *nested* string

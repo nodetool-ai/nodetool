@@ -5,6 +5,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import DocumentsTree from "../DocumentsTree";
 import { useDocumentTreeData } from "../../../hooks/useDocumentTreeData";
+import { useNotificationStore } from "../../../stores/NotificationStore";
 
 const mockOpenTab = jest.fn();
 const mockSetVisibility = jest.fn();
@@ -31,6 +32,16 @@ jest.mock("../../../hooks/useDocumentTreeData", () => ({
 let mockSharedGroup: unknown = null;
 jest.mock("../../../hooks/useSharedDocumentGroup", () => ({
   useSharedDocumentGroup: () => mockSharedGroup
+}));
+
+let mockCloudGroups: { groups: unknown[]; error: Error | null } = { groups: [], error: null };
+jest.mock("../../../hooks/useCloudDocumentGroups", () => ({
+  useCloudDocumentGroups: () => mockCloudGroups
+}));
+
+const mockOpenCloudDocument = jest.fn();
+jest.mock("../../../lib/cloud/openCloudDocument", () => ({
+  openCloudDocument: (document: unknown) => Promise.resolve(mockOpenCloudDocument(document) ?? { ok: true })
 }));
 
 const mockOpenSharedDocument = jest.fn();
@@ -138,6 +149,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockUseDocumentTreeData.mockReturnValue(data);
   mockSharedGroup = null;
+  mockCloudGroups = { groups: [], error: null };
 });
 
 it("renders only non-empty groups and gives disclosure controls to groups", () => {
@@ -214,7 +226,7 @@ it("opens an entity in the existing entity editor", async () => {
   });
   renderTree();
 
-  await user.click(screen.getByRole("treeitem", { name: /^Mara Entity$/ }));
+  await user.click(screen.getByRole("treeitem", { name: /^Mara Reference$/ }));
 
   expect(screen.getByTestId("entity-editor")).toHaveTextContent("Editing Mara");
   expect(mockOpenTab).not.toHaveBeenCalled();
@@ -494,7 +506,7 @@ it("offers no rename for an entity", () => {
   expect(screen.getByRole("button", { name: "Delete Mara" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Rename Mara" })).toBeNull();
   fireEvent.contextMenu(
-    screen.getByRole("treeitem", { name: /^Mara Entity$/ })
+    screen.getByRole("treeitem", { name: /^Mara Reference$/ })
   );
   expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
 });
@@ -616,4 +628,100 @@ it("lists documents shared with the user and opens them by role, without owner a
     role: "viewer"
   });
   expect(mockOpenTab).not.toHaveBeenCalled();
+});
+
+const CLOUD = { kind: "cloud", server: "https://api.nodetool.ai", account: "u1" } as const;
+
+it("lists the account's cloud documents and opens them with their origin, without the local actions", async () => {
+  const user = userEvent.setup();
+  mockCloudGroups = {
+    groups: [
+      {
+        id: "cloud",
+        label: "Cloud",
+        children: [
+          { id: "workflow-1", name: "Cloud Flow", type: "workflow", typeLabel: "Workflow", origin: CLOUD }
+        ]
+      },
+      {
+        id: "cloudShared",
+        label: "Shared with me",
+        children: [
+          {
+            id: "tl-2",
+            name: "Their Cut",
+            type: "timeline",
+            typeLabel: "Timeline",
+            origin: CLOUD,
+            sharedRole: "viewer"
+          }
+        ]
+      }
+    ],
+    error: null
+  };
+  renderTree();
+
+  expect(screen.getByText("Cloud")).toBeInTheDocument();
+  expect(screen.getByText("Shared with me")).toBeInTheDocument();
+  for (const name of ["Cloud Flow", "Their Cut"]) {
+    for (const action of ["Share", "Rename", "Delete", "Duplicate"]) {
+      expect(screen.queryByRole("button", { name: `${action} ${name}` })).not.toBeInTheDocument();
+    }
+  }
+
+  // The local workflow with the same id keeps opening locally.
+  await user.click(screen.getByRole("treeitem", { name: /^Cloud Flow Workflow$/ }));
+  expect(mockOpenCloudDocument).toHaveBeenCalledWith({
+    origin: CLOUD,
+    type: "workflow",
+    id: "workflow-1",
+    name: "Cloud Flow",
+    role: "owner"
+  });
+  await user.click(screen.getByRole("treeitem", { name: /^Their Cut Timeline$/ }));
+  expect(mockOpenCloudDocument).toHaveBeenLastCalledWith({
+    origin: CLOUD,
+    type: "timeline",
+    id: "tl-2",
+    name: "Their Cut",
+    role: "viewer"
+  });
+  expect(mockOpenTab).not.toHaveBeenCalled();
+  expect(mockOpenSharedDocument).not.toHaveBeenCalled();
+});
+
+it("says when the cloud documents could not be listed, and keeps the local ones", () => {
+  mockCloudGroups = { groups: [], error: new Error("NodeTool Cloud could not be reached.") };
+  renderTree();
+
+  expect(
+    screen.getByText("Cloud documents could not be listed: NodeTool Cloud could not be reached.")
+  ).toBeInTheDocument();
+  expect(screen.getByText("Campaign Generator")).toBeInTheDocument();
+});
+
+it("says when the cloud window cannot open yet", async () => {
+  mockOpenCloudDocument.mockReturnValueOnce({ ok: false, error: "STARTING" });
+  mockCloudGroups = {
+    groups: [
+      {
+        id: "cloud",
+        label: "Cloud",
+        children: [
+          { id: "workflow-1", name: "Cloud Flow", type: "workflow", typeLabel: "Workflow", origin: CLOUD }
+        ]
+      }
+    ],
+    error: null
+  };
+  const user = userEvent.setup();
+  renderTree();
+
+  await user.click(screen.getByRole("treeitem", { name: /^Cloud Flow Workflow$/ }));
+  await waitFor(() =>
+    expect(useNotificationStore.getState().notifications.map((n) => n.content)).toContain(
+      "NodeTool is still starting. Open the cloud document again in a moment."
+    )
+  );
 });

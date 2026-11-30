@@ -34,7 +34,7 @@ import type {
   WorkflowVersion as WorkflowVersionModel
 } from "@nodetool-ai/models";
 import { loadPythonPackageMetadata, type NodeRegistry } from "@nodetool-ai/node-sdk";
-import { scanExampleNeeds } from "@nodetool-ai/protocol";
+import { isComfyNodeType, scanExampleNeeds } from "@nodetool-ai/protocol";
 import { workflowToScript } from "@nodetool-ai/dsl";
 import { createLogger } from "@nodetool-ai/config";
 import {
@@ -45,7 +45,14 @@ import { listExampleRecipes } from "../../lib/example-recipes.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router, publicProcedure } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
-import { throwApiError } from "../error-formatter.js";
+import { throwApiError, withApiRefusal } from "../error-formatter.js";
+import {
+  acceptedSchemaVersion,
+  isDocumentSaveRefusal,
+  keepBeforeRestore,
+  revisionToKeep,
+  writerOf
+} from "../../lib/document-save-rules.js";
 import {
   createWorkflow,
   deleteWorkflow,
@@ -86,11 +93,16 @@ import {
   sharingCreateLinkInput,
   sharingRevokeLinkInput,
   sharingSetRoleInput,
+  sharingInviteInput,
   sharingRemoveCollaboratorInput,
   sharingOkOutput,
   sharingAcceptInput,
   sharingAcceptOutput,
   sharingPublicTokenInput,
+  sharingAccessOutput,
+  sharingDismissNoticeInput,
+  sharingSetInvitationOptionsInput,
+  sharingSetLinkOptionsInput,
   shareItem,
   collaboratorItem,
   sharedWithMeInput,
@@ -104,6 +116,19 @@ import {
   loadPublicShareWorkflow,
   parseSharedGraph
 } from "../../lib/public-workflow-share.js";
+import { requirePermission } from "../../lib/permissions.js";
+import { requireInvitee, withPersonNames } from "../../lib/people.js";
+import {
+  effectiveAccess,
+  mayReadHistory,
+  peopleOn
+} from "../../lib/document-access.js";
+import { invalidateSharedAssets } from "../../lib/shared-assets.js";
+import {
+  checkAttach,
+  publishSave,
+  ensureVersionSets
+} from "../../lib/document-refs.js";
 
 const log = createLogger("nodetool.websocket.trpc.workflows");
 
@@ -138,6 +163,19 @@ async function resolveWorkflowRole(
   if (grant) return grant.role;
   if (workflow.access === "public") return "viewer";
   return null;
+}
+
+/**
+ * Require that the caller may read a workflow's versions: an editor, the
+ * owner, or a viewer with the history option. Anyone else gets the 404 a
+ * missing workflow gets.
+ */
+async function requireHistory(workflowId: string, userId: string): Promise<void> {
+  const { role } = await requireWorkflowRole(workflowId, userId, "viewer");
+  if (role !== "viewer") return;
+  if (!mayReadHistory(await effectiveAccess(userId, "workflow", workflowId))) {
+    throwApiError(ApiErrorCode.WORKFLOW_NOT_FOUND, "Workflow not found");
+  }
 }
 
 /** Load a workflow and require at least `minimum` access, else 404. */
@@ -277,7 +315,8 @@ function toWorkflowResponse(workflow: WorkflowModel): WorkflowResponse {
     required_models: null,
     html_app: workflow.html_app ?? null,
     app_doc: workflow.app_doc ?? null,
-    etag: workflow.getEtag() ?? null
+    etag: workflow.getEtag() ?? null,
+    schema_version: workflow.schema_version
   };
 }
 
@@ -304,7 +343,13 @@ function toCollaboratorItem(grant: WorkflowCollaborator) {
     user_id: grant.user_id,
     role: grant.role,
     invited_by: grant.invited_by,
-    created_at: grant.created_at ?? null
+    created_at: grant.created_at ?? null,
+    share_id: grant.share_id ?? null,
+    options: {
+      allow_history: grant.allow_history === true,
+      allow_download: grant.allow_download === true,
+      allow_duplicate: grant.allow_duplicate === true
+    }
   };
 }
 
@@ -315,8 +360,27 @@ function toShareItem(share: WorkflowShare) {
     token: share.token,
     role: share.role,
     created_at: share.created_at ?? null,
-    revoked_at: share.revoked_at ?? null
+    revoked_at: share.disabled_at ?? null,
+    disabled_at: share.disabled_at ?? null,
+    options: {
+      allow_history: share.allow_history === true,
+      allow_download: share.allow_download === true,
+      allow_duplicate: share.allow_duplicate === true
+    },
+    owner_notice: share.owner_notice ?? null
   };
+}
+
+/** A link of the workflow, else NOT_FOUND. */
+async function requireShareOf(
+  workflowId: string,
+  shareId: string
+): Promise<WorkflowShare> {
+  const share = (await WorkflowShare.get(shareId)) as WorkflowShare | null;
+  if (!share || share.workflow_id !== workflowId) {
+    throwApiError(ApiErrorCode.NOT_FOUND, "Share not found");
+  }
+  return share;
 }
 
 // ── Example workflow helpers ────────────────────────────────────────────────
@@ -328,6 +392,7 @@ interface ExampleMetadata {
   name: string;
   description?: string;
   tags?: string[];
+  run_mode?: string;
 }
 
 function buildExamplesFromDir(
@@ -388,13 +453,15 @@ function buildExamplesFromDir(
           ? parsed.package_name
           : null,
         path: null,
-        run_mode: null,
+        run_mode: isString(parsed.run_mode) ? parsed.run_mode : null,
         workspace_id: null,
         required_providers: null,
         required_models: null,
         needs: scanExampleNeeds(
           parsed.graph,
-          (nodeType) => registry?.getMetadata(nodeType)?.required_settings
+          (nodeType) => isComfyNodeType(nodeType)
+            ? ["COMFY_API_KEY"]
+            : registry?.getMetadata(nodeType)?.required_settings
         ),
         html_app: null,
         app_doc: null,
@@ -448,7 +515,7 @@ function buildExampleWorkflows(apiOptions: {
         settings: null,
         package_name: pkg.name,
         path: null,
-        run_mode: null,
+        run_mode: meta.run_mode ?? null,
         workspace_id: null,
         required_providers: null,
         required_models: null,
@@ -528,7 +595,10 @@ export const workflowsRouter = router({
     .output(workflowResponse)
     .mutation(async ({ ctx, input }) => {
       const workflow = await runWorkflowService(() =>
-        updateWorkflow(ctx.userId, input.id, input)
+        updateWorkflow(ctx.userId, input.id, {
+          ...input,
+          legacy_client: ctx.clientProtocol == null
+        })
       );
       return toWorkflowResponse(workflow);
     }),
@@ -575,7 +645,18 @@ export const workflowsRouter = router({
       }
 
       const fields: Parameters<typeof Workflow.updateFieldsIfUnchanged>[2] = {
-        graph: input.graph
+        graph: input.graph,
+        schema_version: withApiRefusal(
+          () =>
+            acceptedSchemaVersion(
+              "workflow",
+              workflow.schema_version,
+              input.schema_version,
+              ctx.clientProtocol == null
+            ),
+          isDocumentSaveRefusal
+        ),
+        last_writer_instance: writerOf(ctx.userId, input.editing_instance)
       };
       if (input.name !== undefined) fields.name = input.name;
       // `description` and `save_type` describe the version row this autosave
@@ -584,12 +665,27 @@ export const workflowsRouter = router({
       if (
         role === "owner" &&
         (input.access === "public" || input.access === "private")
-      )
+      ) {
+        if (input.access === "public" && workflow.access !== "public") {
+          await requirePermission(ctx.userId, "share_public");
+        }
         fields.access = input.access;
+      }
+      const toAdmit = await checkAttach(
+        "workflow",
+        { id: workflow.id, user_id: workflow.user_id, before: workflow.graph ?? null },
+        ctx.userId,
+        input.graph
+      );
       const savedWorkflow = await Workflow.updateFieldsIfUnchanged(
         input.id,
         input.expected_updated_at ?? workflow.updated_at,
-        fields
+        fields,
+        undefined,
+        revisionToKeep("workflow", workflow, {
+          writer: fields.last_writer_instance ?? null,
+          base: input.expected_updated_at
+        })
       );
       if (!savedWorkflow) {
         throwApiError(
@@ -597,6 +693,7 @@ export const workflowsRouter = router({
           "Workflow was modified since last read (optimistic concurrency conflict)"
         );
       }
+      await publishSave("workflow", savedWorkflow, toAdmit);
       await syncTriggerRegistrations(savedWorkflow);
       recordAutosave(input.id, Date.now());
 
@@ -773,8 +870,9 @@ export const workflowsRouter = router({
       .input(versionsListInput)
       .output(versionsListOutput)
       .query(async ({ ctx, input }) => {
-        // Owners and editors see version history
-        await requireWorkflowRole(input.id, ctx.userId, "editor");
+        // Owners and editors see version history, and viewers with the
+        // history option (AC26).
+        await requireHistory(input.id, ctx.userId);
         const versions = await WorkflowVersion.listForWorkflow(input.id, {
           limit: input.limit
         });
@@ -822,10 +920,36 @@ export const workflowsRouter = router({
         // Same write path as autosave: a whole-row save would overwrite a
         // concurrent edit, and the restored graph's trigger nodes must be
         // armed or disarmed like any other graph change.
+        await ensureVersionSets("workflow", workflow);
+        const toAdmit = await checkAttach(
+          "workflow",
+          { id: workflow.id, user_id: workflow.user_id, before: workflow.graph ?? null },
+          ctx.userId,
+          version.graph
+        );
         const restored = await Workflow.updateFieldsIfUnchanged(
           input.id,
           workflow.updated_at,
-          { graph: version.graph }
+          {
+            graph: version.graph,
+            // The server writes the restored revision, so it is in the
+            // schema this server writes, and its writer is the restorer.
+            schema_version: withApiRefusal(
+              () =>
+                acceptedSchemaVersion(
+                  "workflow",
+                  workflow.schema_version,
+                  undefined,
+                  false
+                ),
+              isDocumentSaveRefusal
+            ),
+            last_writer_instance: writerOf(ctx.userId, input.editing_instance)
+          },
+          undefined,
+          // The current graph becomes a version in the same transaction, so
+          // a restore never erases the only copy of it.
+          keepBeforeRestore("workflow", input.version)
         );
         if (!restored) {
           throwApiError(
@@ -833,6 +957,7 @@ export const workflowsRouter = router({
             "Workflow was modified since last read (optimistic concurrency conflict)"
           );
         }
+        await publishSave("workflow", restored, toAdmit);
         await syncTriggerRegistrations(restored);
         return toWorkflowResponse(restored);
       }),
@@ -847,14 +972,17 @@ export const workflowsRouter = router({
         )) as WorkflowVersionModel | null;
         if (!version)
           throwApiError(ApiErrorCode.NOT_FOUND, "Version not found");
-        if (version.user_id !== ctx.userId) {
-          // The workflow owner may prune versions saved by collaborators.
-          const parent = (await Workflow.get(
-            version.workflow_id
-          )) as WorkflowModel | null;
-          if (!parent || parent.user_id !== ctx.userId) {
-            throwApiError(ApiErrorCode.NOT_FOUND, "Version not found");
-          }
+        // The owner may prune any version. A collaborator may delete the
+        // versions they saved only while they still hold editor.
+        const parent = (await Workflow.get(
+          version.workflow_id
+        )) as WorkflowModel | null;
+        const role = parent ? await resolveWorkflowRole(parent, ctx.userId) : null;
+        const allowed =
+          role === "owner" ||
+          (role === "editor" && version.user_id === ctx.userId);
+        if (!allowed) {
+          throwApiError(ApiErrorCode.NOT_FOUND, "Version not found");
         }
         await version.delete();
         return { ok: true as const };
@@ -870,14 +998,27 @@ export const workflowsRouter = router({
       .input(sharingGetInput)
       .output(sharingGetOutput)
       .query(async ({ ctx, input }) => {
-        await requireWorkflowRole(input.id, ctx.userId, "owner");
+        const { workflow } = await requireWorkflowRole(
+          input.id,
+          ctx.userId,
+          "owner"
+        );
         const [collaborators, shares] = await Promise.all([
           WorkflowCollaborator.listForWorkflow(input.id),
           WorkflowShare.listForWorkflow(input.id)
         ]);
         return {
-          collaborators: collaborators.map(toCollaboratorItem),
-          shares: shares.map(toShareItem)
+          collaborators: await withPersonNames(
+            collaborators.map(toCollaboratorItem)
+          ),
+          shares: shares.map(toShareItem),
+          people: await withPersonNames(
+            await peopleOn(
+              "workflow",
+              workflow,
+              collaborators.map((c) => c.user_id)
+            )
+          )
         };
       }),
 
@@ -887,6 +1028,10 @@ export const workflowsRouter = router({
       .output(shareItem)
       .mutation(async ({ ctx, input }) => {
         await requireWorkflowRole(input.id, ctx.userId, "owner");
+        await requirePermission(
+          ctx.userId,
+          input.role === "public" ? "share_public" : "share_links"
+        );
         const share = await WorkflowShare.ensure({
           workflowId: input.id,
           role: input.role,
@@ -895,44 +1040,118 @@ export const workflowsRouter = router({
         return toShareItem(share);
       }),
 
-    // Stop new redemptions of a link. Existing collaborators keep access.
+    // Disable a link: it admits nobody new. People who joined keep access,
+    // and the link's options stay live for them (P3).
     revokeLink: protectedProcedure
       .input(sharingRevokeLinkInput)
       .output(sharingOkOutput)
       .mutation(async ({ ctx, input }) => {
         await requireWorkflowRole(input.id, ctx.userId, "owner");
-        const share = (await WorkflowShare.get(
-          input.share_id
-        )) as WorkflowShare | null;
-        if (!share || share.workflow_id !== input.id) {
-          throwApiError(ApiErrorCode.NOT_FOUND, "Share not found");
-        }
+        const share = await requireShareOf(input.id, input.share_id);
         if (!share.isRevoked) await share.revoke();
         return { ok: true as const };
       }),
 
-    // Change a collaborator's role. Owner only.
+    // Options are settings of the link and apply to everyone who joined
+    // through it from their next request, also on a disabled link (P3).
+    setLinkOptions: protectedProcedure
+      .input(sharingSetLinkOptionsInput)
+      .output(shareItem)
+      .mutation(async ({ ctx, input }) => {
+        await requireWorkflowRole(input.id, ctx.userId, "owner");
+        const share = await requireShareOf(input.id, input.share_id);
+        await share.setOptions(input.options);
+        invalidateSharedAssets();
+        return toShareItem(share);
+      }),
+
+    dismissNotice: protectedProcedure
+      .input(sharingDismissNoticeInput)
+      .output(sharingOkOutput)
+      .mutation(async ({ ctx, input }) => {
+        await requireWorkflowRole(input.id, ctx.userId, "owner");
+        const share = await requireShareOf(input.id, input.share_id);
+        if (share.owner_notice !== null) {
+          share.owner_notice = null;
+          await share.save();
+        }
+        return { ok: true as const };
+      }),
+
+    // Give a person from the directory access by name. Owner only. Inviting
+    // someone who already has access sets their role.
+    invite: protectedProcedure
+      .input(sharingInviteInput)
+      .output(collaboratorItem)
+      .mutation(async ({ ctx, input }) => {
+        const { workflow } = await requireWorkflowRole(
+          input.id,
+          ctx.userId,
+          "owner"
+        );
+        await requirePermission(ctx.userId, "share_links");
+        await requireInvitee(ctx.userId, input.user_id);
+        const grant = await WorkflowCollaborator.invite({
+          workflowId: workflow.id,
+          userId: input.user_id,
+          role: input.role,
+          invitedBy: ctx.userId,
+          options: input.options
+        });
+        invalidateSharedAssets(input.user_id);
+        const [item] = await withPersonNames([toCollaboratorItem(grant)]);
+        return item;
+      }),
+
+    // Change the options of a person's invitation. Owner only.
+    setInvitationOptions: protectedProcedure
+      .input(sharingSetInvitationOptionsInput)
+      .output(collaboratorItem)
+      .mutation(async ({ ctx, input }) => {
+        await requireWorkflowRole(input.id, ctx.userId, "owner");
+        const grant = await WorkflowCollaborator.findInvitation(
+          input.id,
+          input.user_id
+        );
+        if (!grant) {
+          throwApiError(ApiErrorCode.NOT_FOUND, "Invitation not found");
+        }
+        const updated = await WorkflowCollaborator.invite({
+          workflowId: input.id,
+          userId: input.user_id,
+          role: grant.role,
+          invitedBy: grant.invited_by,
+          options: input.options,
+          keepRoleLimit: true
+        });
+        invalidateSharedAssets(input.user_id);
+        const [item] = await withPersonNames([toCollaboratorItem(updated)]);
+        return item;
+      }),
+
+    // Change a collaborator's role on every grant they hold. Owner only. A
+    // link the person kept grants them no more than this role afterwards.
     setRole: protectedProcedure
       .input(sharingSetRoleInput)
       .output(collaboratorItem)
       .mutation(async ({ ctx, input }) => {
         await requireWorkflowRole(input.id, ctx.userId, "owner");
-        const grant = await WorkflowCollaborator.findFor(
+        const grants = await WorkflowCollaborator.setRole(
           input.id,
-          input.user_id
+          input.user_id,
+          input.role,
+          ctx.userId
         );
-        if (!grant) {
+        if (grants.length === 0) {
           throwApiError(ApiErrorCode.NOT_FOUND, "Collaborator not found");
         }
-        if (grant.role !== input.role) {
-          grant.role = input.role;
-          await grant.save();
-        }
-        return toCollaboratorItem(grant);
+        invalidateSharedAssets(input.user_id);
+        return toCollaboratorItem(grants[0]);
       }),
 
     // Remove a collaborator. Owner removes anyone; a collaborator may
-    // remove themself ("leave").
+    // remove themself ("leave"). The owner removing someone keeps them out
+    // of every link until the owner invites them again.
     removeCollaborator: protectedProcedure
       .input(sharingRemoveCollaboratorInput)
       .output(sharingOkOutput)
@@ -942,11 +1161,13 @@ export const workflowsRouter = router({
         }
         const removed = await WorkflowCollaborator.remove(
           input.id,
-          input.user_id
+          input.user_id,
+          ctx.userId
         );
         if (!removed) {
           throwApiError(ApiErrorCode.NOT_FOUND, "Collaborator not found");
         }
+        invalidateSharedAssets(input.user_id);
         return { ok: true as const };
       }),
 
@@ -972,15 +1193,37 @@ export const workflowsRouter = router({
         }
         // The owner opening their own link is a no-op, not a grant.
         if (workflow.user_id !== ctx.userId) {
-          await WorkflowCollaborator.upsert({
-            workflowId: workflow.id,
-            userId: ctx.userId,
-            role: share.role,
-            invitedBy: share.created_by
-          });
+          // The owner removed this person: the link admits them no more than
+          // a disabled one would.
+          if (!(await WorkflowCollaborator.redeem(share, ctx.userId))) {
+            throwApiError(
+              ApiErrorCode.NOT_FOUND,
+              "Share link is invalid or revoked"
+            );
+          }
+          invalidateSharedAssets(ctx.userId);
         }
-        return { workflow: toWorkflowResponse(workflow), role: share.role };
+        const access = await effectiveAccess(
+          ctx.userId,
+          "workflow",
+          workflow.id
+        );
+        return {
+          workflow: toWorkflowResponse(workflow),
+          role:
+            access?.role === "owner" || access?.role === "editor"
+              ? "editor"
+              : "viewer"
+        };
       }),
+
+    // The caller's role and options, and the grants that give them.
+    access: protectedProcedure
+      .input(sharingGetInput)
+      .output(sharingAccessOutput)
+      .query(async ({ ctx, input }) => ({
+        access: await effectiveAccess(ctx.userId, "workflow", input.id)
+      })),
 
     // Copy a publicly linked workflow into the caller's own workflows as a
     // new private row. The source stays untouched and grants nothing. The
@@ -999,7 +1242,7 @@ export const workflowsRouter = router({
             graph: parseSharedGraph(source.graph),
             settings: source.settings,
             run_mode: source.run_mode
-          })
+          }, undefined, { checkAttach: false })
         );
         return toWorkflowResponse(copy);
       }),
@@ -1010,7 +1253,16 @@ export const workflowsRouter = router({
       .output(sharedWithMeOutput)
       .query(async ({ ctx, input }) => {
         const grants = await WorkflowCollaborator.listForUser(ctx.userId);
-        const limited = grants.slice(0, input.limit);
+        // A person may hold an invitation and link grants on one workflow:
+        // list it once, with the highest role.
+        const byWorkflow = new Map<string, WorkflowCollaborator>();
+        for (const grant of grants) {
+          const seen = byWorkflow.get(grant.workflow_id);
+          if (!seen || (seen.role === "viewer" && grant.role === "editor")) {
+            byWorkflow.set(grant.workflow_id, grant);
+          }
+        }
+        const limited = [...byWorkflow.values()].slice(0, input.limit);
         const loaded = await Promise.all(
           limited.map(async (grant) => ({
             grant,

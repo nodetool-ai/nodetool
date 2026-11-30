@@ -1,4 +1,5 @@
 import useRuntimePackagesStore from "../RuntimePackagesStore";
+import { queryClient } from "../../queryClient";
 import { installGlobal } from "../../test-utils/doubles";
 
 const STATUSES = [
@@ -78,6 +79,26 @@ describe("RuntimePackagesStore", () => {
     expect(api.uninstallRuntime).toHaveBeenCalledWith("python");
   });
 
+  it("reloads the provider and model lists after an install or uninstall", async () => {
+    const invalidate = jest
+      .spyOn(queryClient, "invalidateQueries")
+      .mockResolvedValue(undefined);
+    const keys = () =>
+      invalidate.mock.calls.map((call) => call[0]?.queryKey?.[0]);
+    await useRuntimePackagesStore.getState().install("wan2gp");
+    expect(keys()).toEqual(
+      expect.arrayContaining(["providers", "video-models", "tts-models", "music-models"])
+    );
+    invalidate.mockClear();
+    await useRuntimePackagesStore.getState().uninstall("wan2gp");
+    expect(keys()).toContain("image-models");
+    invalidate.mockClear();
+    api.installRuntime.mockResolvedValueOnce({ success: false, message: "boom" });
+    await useRuntimePackagesStore.getState().install("wan2gp");
+    expect(invalidate).not.toHaveBeenCalled();
+    invalidate.mockRestore();
+  });
+
   it("surfaces a failure message when install fails", async () => {
     api.installRuntime.mockResolvedValueOnce({
       success: false,
@@ -90,13 +111,13 @@ describe("RuntimePackagesStore", () => {
 
   it("keeps the installed and pinned versions a refresh reports", async () => {
     const outdated = {
-      id: "tensorflow-js",
-      name: "TensorFlow.js Models",
+      id: "transformers-js",
+      name: "Transformers.js",
       description: "Models",
       installed: true,
       installing: false,
-      installedVersion: "4.20.0",
-      latestVersion: "4.22.0",
+      installedVersion: "3.7.0",
+      latestVersion: "3.8.1",
       updateAvailable: true
     };
     api.getRuntimeStatuses.mockResolvedValueOnce([outdated]);
@@ -107,9 +128,9 @@ describe("RuntimePackagesStore", () => {
   it("update calls IPC, refreshes, and restarts the backend", async () => {
     const ok = await useRuntimePackagesStore
       .getState()
-      .update("tensorflow-js");
+      .update("transformers-js");
     expect(ok).toBe(true);
-    expect(api.updateRuntime).toHaveBeenCalledWith("tensorflow-js");
+    expect(api.updateRuntime).toHaveBeenCalledWith("transformers-js");
     expect(api.getRuntimeStatuses).toHaveBeenCalled();
     // The backend imported the old version; only a restart loads the new one.
     expect(serverRestart()).toHaveBeenCalledTimes(1);
@@ -119,7 +140,7 @@ describe("RuntimePackagesStore", () => {
     api.updateRuntime.mockResolvedValueOnce({ success: false, message: "npm" });
     const ok = await useRuntimePackagesStore
       .getState()
-      .update("tensorflow-js");
+      .update("transformers-js");
     expect(ok).toBe(false);
     expect(useRuntimePackagesStore.getState().error).toBe("npm");
     expect(serverRestart()).not.toHaveBeenCalled();

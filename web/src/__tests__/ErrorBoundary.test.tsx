@@ -171,7 +171,7 @@ describe("ErrorBoundary", () => {
 
     const discordLink = screen.getByRole("link", { name: /discord/i });
     expect(discordLink).toBeInTheDocument();
-    expect(discordLink).toHaveAttribute("href", "https://discord.gg/GQqBKAWD");
+    expect(discordLink).toHaveAttribute("href", "https://discord.gg/WmQTWZRcYE");
     expect(discordLink).toHaveAttribute("target", "_blank");
   });
 

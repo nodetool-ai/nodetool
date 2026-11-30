@@ -1,3 +1,4 @@
+import { withTimelineRenderSlot } from "@nodetool-ai/runtime";
 /**
  * `RenderTimeline` in headless Chromium.
  *
@@ -26,6 +27,7 @@
  * other render path, so the soundtrack does not depend on which path ran.
  */
 
+import { assertTimelineColorSpaceSupported } from "@nodetool-ai/timeline";
 import { randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { open, rename, stat, type FileHandle } from "node:fs/promises";
@@ -33,10 +35,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 
-import { importOptionalModule } from "@nodetool-ai/config";
+import { importOptionalModule, runtimeLocations } from "@nodetool-ai/config";
+import { installedAppBinary } from "@nodetool-ai/config/app-binary-runtime";
 import { transcodeVideo } from "@nodetool-ai/runtime/media";
 import {
   BUNDLED_FONT_FILES,
+  bundledFontFaceCss,
   googleFontFaceCss,
   type TimelineSequence
 } from "@nodetool-ai/timeline";
@@ -169,15 +173,26 @@ const CHROMIUM_ARGS = [
 /**
  * The browsers to try, in order. `CHROME_PATH` names the host's Chromium
  * (the Docker image sets it). `chrome` is an installed Google Chrome, whose
- * WebCodecs encode H.264; the Playwright build cannot. The bundled Chromium
+ * WebCodecs encode H.264; the Playwright build cannot. The Chrome for Testing
+ * build the Package Manager installs encodes H.264 too. The bundled Chromium
  * is the last resort.
  */
-function launchCandidates(): { label: string; options: { channel?: string; executablePath?: string } }[] {
-  const candidates: { label: string; options: { channel?: string; executablePath?: string } }[] = [];
+type LaunchOptions = { channel?: string; executablePath?: string };
+
+function launchCandidates(): { label: string; options: () => Promise<LaunchOptions | null> }[] {
+  const candidates: { label: string; options: () => Promise<LaunchOptions | null> }[] = [];
   const executablePath = process.env["CHROME_PATH"]?.trim();
-  if (executablePath) candidates.push({ label: executablePath, options: { executablePath } });
-  candidates.push({ label: "chrome", options: { channel: "chrome" } });
-  candidates.push({ label: "bundled", options: { channel: "chromium" } });
+  if (executablePath) candidates.push({ label: executablePath, options: async () => ({ executablePath }) });
+  candidates.push({ label: "chrome", options: async () => ({ channel: "chrome" }) });
+  // Looked up only when reached, so a host with Chrome never touches the disk.
+  candidates.push({
+    label: "managed chrome",
+    options: async () => {
+      const managed = await installedAppBinary("chrome", runtimeLocations().chrome).catch(() => null);
+      return managed ? { executablePath: managed } : null;
+    }
+  });
+  candidates.push({ label: "bundled", options: async () => ({ channel: "chromium" }) });
   return candidates;
 }
 
@@ -196,11 +211,13 @@ async function launchBrowser(): Promise<{ browser: PlaywrightBrowser; label: str
   }
   const failures: string[] = [];
   for (const candidate of launchCandidates()) {
+    const options = await candidate.options();
+    if (!options) { continue; }
     try {
       const browser = await playwright.chromium.launch({
         headless: true,
         args: CHROMIUM_ARGS,
-        ...candidate.options
+        ...options
       });
       return { browser, label: candidate.label };
     } catch (error) {
@@ -317,7 +334,7 @@ interface OutputWriter {
   write(data: Buffer, position: number): Promise<void>;
   frame(index: number, png: Buffer): Promise<void>;
   finish(): Promise<void>;
-  abort(): void;
+  abort(): Promise<void>;
 }
 
 function openOutputWriter(
@@ -366,17 +383,19 @@ function openOutputWriter(
       if (zip) await zip.finish();
       if (pngEncoder) await pngEncoder.finish();
     },
-    abort() {
-      void file?.then((handle) => handle.close()).catch(() => undefined);
+    async abort() {
+      await file?.then((handle) => handle.close()).catch(() => undefined);
       zip?.abort();
-      pngEncoder?.abort();
+      await pngEncoder?.abort();
     }
   };
 }
 
-/** The page's own HTML: one module script and nothing else. */
+/** The exporter loads bundled faces before its first canvas raster. */
 const PAGE_HTML =
-  '<!doctype html><html><head><meta charset="utf-8"></head>' +
+  '<!doctype html><html><head><meta charset="utf-8"><style>' +
+  bundledFontFaceCss() +
+  '</style></head>' +
   '<body style="margin:0"><script type="module" src="render.js"></script></body></html>';
 
 const FONT_CONTENT_TYPES: Record<string, string> = {
@@ -397,7 +416,14 @@ const GOOGLE_FONT_CSS = /^\/api\/assets\/packages\/timeline\/fonts\/google\/([^/
 export async function renderTimelineInBrowser(
   opts: BrowserRenderOptions
 ): Promise<BrowserRenderResult> {
+  return withTimelineRenderSlot(() => renderTimelineInBrowserAdmitted(opts), opts.signal);
+}
+
+async function renderTimelineInBrowserAdmitted(
+  opts: BrowserRenderOptions
+): Promise<BrowserRenderResult> {
   const { sequence, output, signal } = opts;
+  assertTimelineColorSpaceSupported(sequence);
   signal?.throwIfAborted();
   const script = await loadTimelineRenderPage();
   const token = randomBytes(16).toString("hex");
@@ -518,6 +544,7 @@ export async function renderTimelineInBrowser(
     });
   });
   let browser: PlaywrightBrowser | null = null;
+  let launchPromise: Promise<{ browser: PlaywrightBrowser; label: string }> | null = null;
   const pageErrors: string[] = [];
   let rejectAbort: ((reason: unknown) => void) | undefined;
   const aborted = new Promise<never>((_resolve, reject) => {
@@ -539,7 +566,8 @@ export async function renderTimelineInBrowser(
       server.listen(0, "127.0.0.1", resolve);
     });
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const launched = await Promise.race([launchBrowser(), aborted]);
+    launchPromise = launchBrowser();
+    const launched = await Promise.race([launchPromise, aborted]);
     browser = launched.browser;
     if (signal?.aborted) onAbort();
     const context = await browser.newContext({ serviceWorkers: "block" });
@@ -595,6 +623,7 @@ export async function renderTimelineInBrowser(
     sources = openSourceConverter({ workDir: opts.workDir, decodable: new Set(decodable), signal });
 
     const request: HeadlessRenderRequest = {
+      workingColorSpaceVersion: sequence.workingColorSpaceVersion,
       tracks: sequence.tracks,
       clips: sequence.clips,
       mediaTracks: sequence.mediaTracks,
@@ -654,11 +683,17 @@ export async function renderTimelineInBrowser(
       convertedSources: sources.converted
     };
   } catch (error) {
-    writer.abort();
+    await writer.abort().catch(() => {
+      // Preserve the render error if cleanup also fails.
+    });
     throw error;
   } finally {
     signal?.removeEventListener("abort", onAbort);
-    await browser?.close().catch(() => undefined);
+    if (browser) {
+      await browser.close().catch(() => undefined);
+    } else if (launchPromise) {
+      void launchPromise.then(({ browser: late }) => late.close()).catch(() => undefined);
+    }
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

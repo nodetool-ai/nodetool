@@ -123,6 +123,12 @@ defaults:
     values: *noindex
   - scope: { path: "triggers-prd.md" }
     values: *noindex
+  - scope: { path: "timeline-code-capture.md" }
+    values: *noindex
+  - scope: { path: "UGC_STRATEGY.md" }
+    values: *noindex
+  - scope: { path: "research" }
+    values: *noindex
   - scope: { path: "workflow-supervisor-design.md" }
     values: *noindex
   - scope: { path: "workflow-supervisor-implementation-plan.md" }
@@ -268,6 +274,7 @@ exclude:
   - DESIGN.md
   - DEVELOPMENT_STANDARDS.md
   - WRITING_STYLE.md
+  - docs-editorial.spec.md
   - UX_GUIDELINES.md
   - workspace-document-bar-design.md
   - THEME.md
@@ -281,16 +288,22 @@ exclude:
   - image-editor-prd.md
   - creation-flows/
   - timeline-editor-prd.md
+  - document-editor/
+  # Cites repository source and excluded docs, which no built page can resolve.
+  - project-folders/
   - correlation-design.md
   - app-runs-design.md
   - workflow-loops.md
   # Internal implementation plans & specs (agentic-worker instructions).
+  - plan/video-export.md
   - app-runs-implementation-plan.md
   - timeline-preview-frame-source-design.md
   - COMPONENT_STREAMLINE_PLAN.md
   - plans/directed-campaign-kit-mini-app.md
   - plans/external-asset-refs.md
+  - plans/geometry-nodes.md
   - plans/generation-recovery.md
+  - plans/library-search.md
   - plans/native-game-3d-upgrade.md
   - plans/native-game-cpp-port.md
   - plans/native-game-cpp-inventory.md
@@ -305,12 +318,28 @@ exclude:
   - plans/native-game-postfx-verification.json
   - plans/native-game-blacksite-visual-parity.md
   - plans/native-game-blacksite-qa.json
+  - plans/open-source-higgsfield.md
+  - plans/open-source-higgsfield-implementation.md
   - plans/provider-webhooks.md
+  - plans/color-precision/
+  - plans/native-cloud-sync/
+  - plans/finetune-v4/
+  - plans/timeline-player/
+  - plans/node-editor-quick-canvas/
+  # Native runner and editor plans. They cite native/ and web/ source, which
+  # no built page can resolve, and only each other link to them.
+  - plans/audio-signal-nodes.md
+  - plans/graph-runner-*
+  - plans/native-node-editor.md
+  - native-node-editor-visual-comparison.md
   - superpowers/
   # Marketing-site audits. They cite repository source under marketing/ and
   # docs excluded above, which no built page can resolve, and nothing links
   # to them, so they are excluded rather than noindexed.
   - strategy/
+  # Capture record for the game engine guide's images: source revisions and
+  # hashes. Kept in the repo for maintainers, not published.
+  - game-engine/screenshots.md
 
 # Custom theme settings
 # Using custom futuristic dark theme located in _layouts, _includes, and assets

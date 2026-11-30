@@ -1,4 +1,3 @@
-import { createMissingPackError } from "@nodetool-ai/node-catalog";
 import { getUserId } from "./lib/http-user-id.js";
 import {
   createServer,
@@ -8,21 +7,11 @@ import {
 } from "node:http";
 import { gzipSync } from "node:zlib";
 import { once } from "node:events";
-import {
-  readFileSync,
-  readdirSync,
-  existsSync,
-  promises as fsp
-} from "node:fs";
+import { existsSync, promises as fsp } from "node:fs";
 import nodePath from "node:path";
 import os from "node:os";
 import { GZIP_THRESHOLD } from "./lib/compression.js";
-import { withCacheBuster } from "./lib/example-thumbnail.js";
-import {
-  loadExampleGraph,
-  shippedWorkflowExamplesDir,
-  deriveExampleAssetsDir
-} from "./example-workflows.js";
+import { loadExampleGraph, deriveExampleAssetsDir } from "./example-workflows.js";
 import { createLogger } from "@nodetool-ai/config";
 import { workflowToDsl } from "@nodetool-ai/dsl";
 import {
@@ -32,7 +21,6 @@ import {
   Asset,
   Project
 } from "@nodetool-ai/models";
-import { resolveWorkerSettingsEnv } from "./worker-settings-env.js";
 import {
   loadPythonPackageMetadata,
   type NodeMetadata,
@@ -40,30 +28,25 @@ import {
 } from "@nodetool-ai/node-sdk";
 import { bootstrapNodeRegistry } from "./node-registry-setup.js";
 import {
-  PythonNodeExecutor,
-  createPythonBridge,
-  logPythonWorkerStderr,
-  type NodeExecutor,
-  type ProcessingContext,
-  type PythonBridge,
-  type StorageAdapter
-} from "@nodetool-ai/runtime";
+  createWorkflowRuntimeEnvironment,
+  type WorkflowRuntimeEnvironment
+} from "@nodetool-ai/project-services/workflow-runtime-environment";
 import {
-  createAssetModelInterface,
-  updateAssetBytesModelInterface
-} from "./lib/asset-model-interface.js";
-import { probeAssetDurationSeconds } from "./lib/asset-duration.js";
-import { scanExampleNeeds, verdictSchema } from "@nodetool-ai/protocol";
+  loadMediaModule,
+  WorkspacePathError,
+  WorkspaceReservedPathError
+} from "@nodetool-ai/runtime";
+import { verdictSchema } from "@nodetool-ai/protocol";
+import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import {
   cancelDebugSession,
   debugSessions,
   peekDebugSession,
   runWorkflow,
   submitEscalationVerdict,
-  type RunGeneration,
   type RunWorkflowOutcome
 } from "@nodetool-ai/execution/service";
-import { resolveWorkflowWorkspace } from "./lib/workflow-workspace.js";
+import { resolveProjectWorkspace } from "./lib/workflow-workspace.js";
 import { handleOpenAIRequest, type OpenAIApiOptions } from "./openai-api.js";
 import { handleOAuthRequest } from "./oauth-api.js";
 import {
@@ -71,14 +54,7 @@ import {
   type StorageHandlerOptions
 } from "./storage-api.js";
 import { handleFileRequest } from "./file-api.js";
-import {
-  storeAssetWithThumbnail,
-  storeAssetFileWithThumbnail,
-  generateThumbnailForStoredAsset
-} from "./lib/thumbnail.js";
-import { FileStorageAdapter } from "@nodetool-ai/storage";
-import { getAssetAdapter, getTempAdapter } from "./lib/storage.js";
-import { probeHasAudio } from "@nodetool-ai/runtime/media";
+import { getAssetAdapter } from "./lib/storage.js";
 import { extractAudio } from "./lib/media.js";
 import {
   packWorkflowsBundle,
@@ -97,7 +73,6 @@ import { z } from "zod";
 import {
   isBoolean,
   isNonEmptyString,
-  isObjectLike,
   isRecord,
   isString
 } from "./lib/wire-values.js";
@@ -118,7 +93,6 @@ const log = createLogger("nodetool.websocket.http");
 // graph. Re-exported here for any remaining REST callers.
 import {
   getAssetFileName,
-  getAssetStorageKey,
   getAssetStoragePath,
   retrieveAssetBytes,
   localAssetPath,
@@ -126,11 +100,22 @@ import {
 } from "./lib/asset-paths.js";
 import { resolveAssetBytesForExport } from "./lib/asset-export.js";
 import {
-  autoSaveAssets,
-  primaryTextOutputName
-} from "./session/asset-autosave.js";
-import { toAssetResponse } from "./lib/asset-response.js";
+  directoryFolderResponse,
+  toAssetResponse
+} from "./lib/asset-response.js";
+import {
+  ProjectDirectoryError,
+  createProjectDirectory,
+  loadProjectDirectoryIndex
+} from "@nodetool-ai/asset-services/project-asset-directories";
+import { directoryOfParentId, listsByDirectory } from "@nodetool-ai/protocol";
 import { scheduleVideoProxy } from "./lib/video-proxy.js";
+import {
+  IMPORTED_DIRECTORY,
+  saveProjectAsset,
+  uploadDirectory
+} from "@nodetool-ai/asset-services/project-asset";
+import { ProjectFolderUnavailableError } from "@nodetool-ai/asset-services/project-asset-file";
 import { isJsonContentType } from "./lib/json-body.js";
 
 export { toAssetResponse };
@@ -225,226 +210,20 @@ function getStorageHandler(
   return _storageHandler;
 }
 
-type WorkflowRuntimeEnvironment = {
-  registry: NodeRegistry;
-  pythonBridge: PythonBridge;
-  ensurePythonBridge: () => Promise<void>;
-  resolveExecutor: (node: {
-    id: string;
-    type: string;
-    [key: string]: unknown;
-  }) => NodeExecutor;
-  configureContext: (context: ProcessingContext) => void;
-  assetStorage: StorageAdapter;
-  storage: StorageAdapter;
-  persistGeneration: (generation: RunGeneration) => Promise<void>;
-};
-
-export async function getWorkflowRuntimeEnvironment(
+export function getWorkflowRuntimeEnvironment(
   options: HttpApiOptions = {}
 ): Promise<WorkflowRuntimeEnvironment> {
-  if (!workflowRuntimePromise) {
-    workflowRuntimePromise = (async () => {
-      const bootstrapOptions: Parameters<typeof bootstrapNodeRegistry>[0] = {
-        metadataMaxDepth: options.metadataMaxDepth ?? 8,
-        log
-      };
-      if (options.metadataRoots) {
-        bootstrapOptions.metadataRoots = options.metadataRoots;
-      }
-      const registry =
-        options.registry ?? (await bootstrapNodeRegistry(bootstrapOptions));
-
-      const pythonBridge = createPythonBridge({
-        workerArgs: process.env["NODETOOL_WORKER_NAMESPACES"]
-          ? ["--namespaces", process.env["NODETOOL_WORKER_NAMESPACES"]]
-          : [],
-        workerEnv: () => resolveWorkerSettingsEnv()
-      });
-
-      const logPythonBridgeDiagnostics = (context: string): void => {
-        const loadErrors =
-          (
-            pythonBridge as {
-              getLoadErrors?: () => Array<{
-                module: string;
-                phase: string;
-                error: string;
-              }>;
-            }
-          ).getLoadErrors?.() ?? [];
-        if (loadErrors.length === 0) return;
-        log.warn(
-          `HTTP API Python bridge ${context} with ${loadErrors.length} load error(s)`
-        );
-        for (const entry of loadErrors.slice(0, 10)) {
-          log.warn(
-            `[python-worker][load-error] ${entry.module} (${entry.phase}): ${entry.error}`
-          );
-        }
-      };
-
-      let pythonBridgeReady = false;
-      pythonBridge.on("stderr", (msg: string) => {
-        for (const line of msg.split("\n")) {
-          logPythonWorkerStderr(line, log);
-        }
-      });
-      pythonBridge.on("error", (err: Error) => {
-        log.error(`HTTP API Python bridge protocol error: ${err.message}`);
-        pythonBridgeReady = false;
-      });
-      pythonBridge.on("exit", (code: number) => {
-        log.warn(`HTTP API Python worker exited with code ${code}`);
-        pythonBridgeReady = false;
-      });
-
-      const ensurePythonBridge = async (): Promise<void> => {
-        log.info("HTTP API lazily starting Python bridge");
-        try {
-          await pythonBridge.ensureConnected();
-        } catch (err) {
-          log.warn(
-            "HTTP API Python bridge lazy start failed",
-            err instanceof Error ? err : new Error(String(err))
-          );
-          throw err;
-        }
-        pythonBridgeReady = true;
-        log.info("HTTP API Python bridge lazy start completed");
-        const meta = pythonBridge.getNodeMetadata();
-        log.info(
-          `HTTP API Python bridge connected — ${meta.length} Python nodes`
-        );
-        (
-          pythonBridge as {
-            getWorkerStatus?: () => Promise<{
-              protocol_version: number;
-              node_count: number;
-              provider_count: number;
-              namespaces: string[];
-              transport: string;
-              max_frame_size: number;
-              load_errors: Array<unknown>;
-            }>;
-          }
-        )
-          .getWorkerStatus?.()
-          ?.then((status) => {
-            log.info("HTTP API Python bridge status", {
-              protocol_version: status.protocol_version,
-              node_count: status.node_count,
-              provider_count: status.provider_count,
-              namespaces: status.namespaces,
-              transport: status.transport,
-              max_frame_size: status.max_frame_size,
-              load_error_count: status.load_errors.length
-            });
-          })
-          .catch((err: unknown) => {
-            log.warn(
-              "HTTP API failed to fetch Python bridge status",
-              err instanceof Error ? err : new Error(String(err))
-            );
-          });
-        logPythonBridgeDiagnostics("connected");
-      };
-
-      const resolveExecutor = (node: {
-        id: string;
-        type: string;
-        [key: string]: unknown;
-      }): NodeExecutor => {
-        if (registry.has(node.type)) {
-          return registry.resolve(node);
-        }
-        const catalogEntry = registry.catalogEntry(node.type);
-        if (catalogEntry && registry.availability(node.type) === "catalog") {
-          throw createMissingPackError(catalogEntry.pack, [node.type]);
-        }
-        if (pythonBridgeReady && pythonBridge.hasNodeType(node.type)) {
-          const meta = pythonBridge
-            .getNodeMetadata()
-            .find((n) => n.node_type === node.type);
-          const props = (node.properties ?? node.data ?? {}) as Record<
-            string,
-            unknown
-          >;
-          return new PythonNodeExecutor(
-            pythonBridge,
-            node.type,
-            props,
-            Object.fromEntries(
-              (meta?.outputs ?? []).map((o) => [o.name, o.type.type])
-            ),
-            meta?.required_settings ?? [],
-            node.id,
-            meta?.requires_vram_gb
-          );
-        }
-        if (registry.availability(node.type) === "python") {
-          const stderrSummary =
-            (
-              pythonBridge as { getRecentStderrSummary?: () => string | null }
-            ).getRecentStderrSummary?.() ?? null;
-          const loadErrors =
-            (
-              pythonBridge as {
-                getLoadErrors?: () => Array<{ module: string; error: string }>;
-              }
-            ).getLoadErrors?.() ?? [];
-          const matchingLoadError = loadErrors.find(
-            (entry) =>
-              entry.module.includes(node.type) ||
-              node.type.startsWith(entry.module.split(".").slice(2).join("."))
-          );
-          throw new Error(
-            pythonBridgeReady
-              ? `Python node "${node.type}" cannot execute: it is declared in metadata but was not loaded by the Python worker.${matchingLoadError ? ` Load error: ${matchingLoadError.module}: ${matchingLoadError.error}.` : stderrSummary ? ` Recent Python worker stderr: ${stderrSummary}` : " Check Python worker status/load errors for import failures."}`
-              : `Python node "${node.type}" cannot execute: Python worker is not connected.${stderrSummary ? ` Recent Python worker stderr: ${stderrSummary}` : ""}`
-          );
-        }
-        return registry.resolve(node);
-      };
-
-      return {
-        registry,
-        pythonBridge,
-        ensurePythonBridge,
-        resolveExecutor,
-        // Asset persistence for the run's ProcessingContext — an Output node
-        // that stores an image needs it on every host, not just chat turns.
-        configureContext: (context: ProcessingContext) => {
-          context.setModelInterfaces({
-            createAsset: createAssetModelInterface,
-            updateAssetBytes: updateAssetBytesModelInterface
-          });
-        },
-        // The stores the run reads through. `asset://<id>` inputs — every
-        // uploaded image wired into a graph — live in the asset store; without
-        // it the reference resolves to nothing and the node runs on an empty
-        // input. Same pair the streaming WebSocket runner uses.
-        assetStorage: getAssetAdapter(),
-        storage: getTempAdapter(),
-        // The same per-generation autosave the editor's runs do, so a later
-        // run with `node_ids` can reuse what this one generated.
-        persistGeneration: (generation: RunGeneration) =>
-          autoSaveAssets(generation.outputs, {
-            userId: generation.userId,
-            workflowId: generation.workflowId,
-            jobId: generation.jobId,
-            nodeId: generation.nodeId,
-            textOutputName: primaryTextOutputName(
-              registry.getMetadata(generation.nodeType)
-            ),
-            generationIndex: generation.index,
-            properties: generation.properties ?? undefined,
-            nodeType: generation.nodeType
-          })
-      };
-    })();
-  }
-
+  workflowRuntimePromise ??= createWorkflowRuntimeEnvironment(async () => {
+    if (options.registry) return options.registry;
+    const bootstrapOptions: Parameters<typeof bootstrapNodeRegistry>[0] = {
+      metadataMaxDepth: options.metadataMaxDepth ?? 8,
+      log
+    };
+    if (options.metadataRoots) {
+      bootstrapOptions.metadataRoots = options.metadataRoots;
+    }
+    return bootstrapNodeRegistry(bootstrapOptions);
+  });
   return workflowRuntimePromise;
 }
 
@@ -560,7 +339,8 @@ export function toWorkflowResponse(workflow: Workflow) {
     required_models: null,
     html_app: workflow.html_app,
     app_doc: workflow.app_doc ?? null,
-    etag: workflow.getEtag()
+    etag: workflow.getEtag(),
+    schema_version: workflow.schema_version
   };
 }
 
@@ -696,7 +476,7 @@ export async function handleWorkflowRun(
     background: body?.background ?? false,
     interactive: body?.interactive === true,
     // The server's own import site, so a test that mocks it still governs.
-    resolveWorkspace: resolveWorkflowWorkspace
+    resolveWorkspace: resolveProjectWorkspace
   };
   if (nodeIds) {
     runOptions.nodeIds = nodeIds;
@@ -814,178 +594,9 @@ export async function handleWorkflowTools(
   });
 }
 
-// ── Workflow examples ──────────────────────────────────────────────────
+import { buildExampleWorkflows } from "@nodetool-ai/project-services/example-catalog";
 
-/** URL prefix for example workflow thumbnail images served by this API. */
-const EXAMPLES_THUMBNAILS_PREFIX = "/api/workflows/examples/thumbnails/";
-
-interface ExampleMetadata {
-  id?: string;
-  name: string;
-  description?: string;
-  tags?: string[];
-}
-
-/**
- * Read example workflow metadata from a directory of JSON files.
- * Returns lightweight objects (no graph data) suitable for the /examples list.
- *
- * When the sibling `assets` directory exists (e.g.
- * `packages/base-nodes/nodetool/assets/nodetool-base`), a `thumbnail_url`
- * pointing to `/api/workflows/examples/thumbnails/<name>` is set so the
- * frontend can display the pre-generated JPG thumbnails.
- */
-function buildExamplesFromDir(
-  examplesDir: string,
-  examplesAssetsFallbackDir?: string,
-  registry?: NodeRegistry
-): unknown[] {
-  if (!existsSync(examplesDir)) return [];
-  const assetsDir = deriveExampleAssetsDir(
-    examplesDir,
-    examplesAssetsFallbackDir
-  );
-  const now = new Date().toISOString();
-  const workflows: unknown[] = [];
-  let files: string[];
-  try {
-    files = readdirSync(examplesDir)
-      .filter((f) => f.toLowerCase().endsWith(".json"))
-      .sort((a, b) => a.localeCompare(b));
-  } catch (err) {
-    log.warn(`Failed to read examples directory ${examplesDir}: ${err}`);
-    return [];
-  }
-  for (const file of files) {
-    try {
-      const raw = readFileSync(nodePath.join(examplesDir, file), "utf8");
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const name = isString(parsed.name)
-        ? parsed.name
-        : file.replace(/\.json$/i, "");
-      // Point thumbnail_url to the served JPG when the file exists in
-      // assets. withCacheBuster() appends ?v=<md5-8> so the browser cache
-      // invalidates whenever the JPG is regenerated.
-      const jpgFile = `${name}.jpg`;
-      const jpgPath = nodePath.join(assetsDir, jpgFile);
-      const thumbnailUrl = existsSync(jpgPath)
-        ? withCacheBuster(
-            `${EXAMPLES_THUMBNAILS_PREFIX}${encodeURIComponent(jpgFile)}`,
-            jpgPath
-          )
-        : null;
-      workflows.push({
-        id: file,
-        access: "public",
-        created_at: now,
-        updated_at: now,
-        name,
-        tool_name: null,
-        description: isString(parsed.description) ? parsed.description : "",
-        tags: Array.isArray(parsed.tags) ? parsed.tags.filter(isString) : [],
-        thumbnail: thumbnailUrl ? jpgFile : null,
-        thumbnail_url: thumbnailUrl,
-        graph: { nodes: [], edges: [] },
-        input_schema: null,
-        output_schema: null,
-        settings: null,
-        package_name: isString(parsed.package_name)
-          ? parsed.package_name
-          : null,
-        path: null,
-        run_mode: null,
-        workspace_id: null,
-        required_providers: null,
-        required_models: null,
-        needs: scanExampleNeeds(
-          parsed.graph,
-          (nodeType) => registry?.getMetadata(nodeType)?.required_settings
-        ),
-        html_app: null,
-        app_doc: isObjectLike(parsed.app_doc) ? parsed.app_doc : null,
-        etag: null
-      });
-    } catch (err) {
-      log.debug(`Skipping invalid example workflow file ${file}: ${err}`);
-    }
-  }
-  return workflows;
-}
-
-export function buildExampleWorkflows(
-  options: Pick<
-    HttpApiOptions,
-    | "examplesDir"
-    | "examplesAssetsFallbackDir"
-    | "registry"
-    | "metadataRoots"
-    | "metadataMaxDepth"
-  >
-): unknown[] {
-  if (options.examplesDir) {
-    return buildExamplesFromDir(
-      options.examplesDir,
-      options.examplesAssetsFallbackDir,
-      options.registry
-    );
-  }
-  const loaded = loadPythonPackageMetadata({
-    roots: options.metadataRoots,
-    maxDepth: options.metadataMaxDepth
-  });
-  const now = new Date().toISOString();
-  const workflows: unknown[] = [];
-  for (const pkg of loaded.packages) {
-    if (!pkg.examples || pkg.examples.length === 0) continue;
-    for (const ex of pkg.examples) {
-      const meta = ex as ExampleMetadata;
-      workflows.push({
-        id: meta.id ?? "",
-        access: "public",
-        created_at: now,
-        updated_at: now,
-        name: meta.name,
-        tool_name: null,
-        description: meta.description ?? "",
-        tags: meta.tags ?? [],
-        thumbnail: null,
-        thumbnail_url: null,
-        graph: { nodes: [], edges: [] },
-        input_schema: null,
-        output_schema: null,
-        settings: null,
-        package_name: pkg.name,
-        path: null,
-        run_mode: null,
-        workspace_id: null,
-        required_providers: null,
-        required_models: null,
-        html_app: null,
-        app_doc: null,
-        etag: null
-      });
-    }
-  }
-  const shippedDirectory = shippedWorkflowExamplesDir();
-  const shipped = shippedDirectory
-    ? buildExamplesFromDir(shippedDirectory, options.examplesAssetsFallbackDir, options.registry)
-    : [];
-  const seen = new Set<string>();
-  return [...workflows, ...shipped].filter((workflow) => {
-    if (!isObjectLike(workflow)) {
-      return false;
-    }
-    const key = JSON.stringify([
-      workflow.package_name ?? "nodetool-base",
-      isString(workflow.id) && workflow.id !== "" ? workflow.id : workflow.name
-    ]);
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    return true;
-  });
-}
+export { buildExampleWorkflows };
 
 export async function handleWorkflowExamples(
   request: Request,
@@ -1303,23 +914,18 @@ export async function handleWorkflowImportBundle(
   let result: Awaited<ReturnType<typeof importWorkflowBundle>>;
   try {
     result = await importWorkflowBundle(zipBytes, {
+      // A bundle's media are imports: files in `Imported/` of the project.
       storeAsset: async ({ bytes, fileName, contentType: assetType }) => {
-        const asset = (await Asset.create({
-          user_id: userId,
+        const asset = await saveProjectAsset({
+          projectId: projectId !== "default" ? projectId : null,
+          userId,
           name: fileName,
-          content_type: assetType,
-          parent_id: userId,
-          project_id: projectId,
-          size: bytes.byteLength
-        })) as Asset;
-        const storedName = getAssetFileName(asset.id, asset.content_type);
-        await storeAssetWithThumbnail(
-          asset.user_id,
-          asset.id,
-          storedName,
+          contentType: assetType,
           bytes,
-          asset.content_type
-        );
+          directory: IMPORTED_DIRECTORY,
+          parentId: userId
+        });
+        const storedName = getAssetFileName(asset.id, asset.content_type);
         return { uri: `asset://${storedName}`, assetId: asset.id };
       }
     });
@@ -1478,7 +1084,10 @@ export async function handleWorkflowById(
     const body = await parseBody(request, workflowRequestBodySchema);
     if (!body) return errorResponse(400, "Invalid JSON body");
     try {
-      const workflow = await updateWorkflow(userId, workflowId, body);
+      const workflow = await updateWorkflow(userId, workflowId, {
+        ...body,
+        legacy_client: request.headers.get(sync.SYNC_PROTOCOL_HEADER) === null
+      });
       return jsonResponse(toWorkflowResponse(workflow));
     } catch (error) {
       if (error instanceof WorkflowServiceError) {
@@ -1540,6 +1149,37 @@ export interface StagedAssetUpload {
  * Handle multipart file upload at POST /api/assets. JSON-only creation has
  * moved to the tRPC `assets.create` procedure.
  */
+/**
+ * Make the directory `name` under the folder `parentId` names in the folder of
+ * `projectId`, and answer with its folder entry.
+ */
+async function createDirectoryFolder(
+  userId: string,
+  projectId: string,
+  parentId: string,
+  name: string
+): Promise<Response> {
+  try {
+    const index = await loadProjectDirectoryIndex(userId, projectId);
+    const parent = index.resolver.directoryOfParent(parentId);
+    const path = await createProjectDirectory(userId, projectId, parent, name);
+    return jsonResponse(
+      directoryFolderResponse(userId, projectId, {
+        path,
+        modifiedAt: Date.now()
+      })
+    );
+  } catch (error) {
+    if (error instanceof ProjectDirectoryError) {
+      return errorResponse(400, error.message);
+    }
+    if (error instanceof ProjectFolderUnavailableError) {
+      return errorResponse(503, error.message);
+    }
+    throw error;
+  }
+}
+
 export async function handleAssetsRoot(
   request: Request,
   options: HttpApiOptions,
@@ -1615,6 +1255,8 @@ export async function handleAssetsRoot(
 
   const metadata: Record<string, unknown> = body.metadata ?? {};
 
+  // The project comes from the client, and only a project the caller owns is
+  // accepted: the file is written into that project's folder.
   if (body.project_id && body.project_id !== "default") {
     try {
       await Project.requireOwned(userId, body.project_id);
@@ -1623,19 +1265,79 @@ export async function handleAssetsRoot(
     }
   }
 
+  // Inside a project a new folder is a directory of the project folder. No
+  // folder row is created there.
+  if (
+    body.content_type === "folder" &&
+    listsByDirectory(body.project_id) &&
+    !fileBuffer &&
+    !staged?.file
+  ) {
+    return createDirectoryFolder(
+      userId,
+      body.project_id,
+      body.parent_id,
+      body.name
+    );
+  }
+
   const assetContentType = normalizeAssetContentType(
     body.content_type,
     body.name
   );
-  const duration = staged?.file
-    ? await probeAssetDurationSeconds(assetContentType, {
-        path: staged.file.path
-      })
-    : fileBuffer
-      ? await probeAssetDurationSeconds(assetContentType, {
-          bytes: fileBuffer
-        })
-      : null;
+
+  // A file becomes one file in the project folder plus its row: in the
+  // directory it was dropped on in the Files tree, otherwise in `Imported/`.
+  if (fileBuffer || staged?.file) {
+    let asset: Asset;
+    try {
+      asset = await saveProjectAsset({
+        projectId:
+          body.project_id && body.project_id !== "default"
+            ? body.project_id
+            : null,
+        userId,
+        name: body.name,
+        contentType: assetContentType,
+        // A file dropped into a directory folder of the asset browser goes
+        // to that directory.
+        directory: uploadDirectory(
+          body.directory ?? directoryOfParentId(body.parent_id, body.project_id)
+        ),
+        parentId: body.parent_id,
+        metadata: Object.keys(metadata).length > 0 ? metadata : null,
+        provenance: {
+          workflow_id: body.workflow_id ?? null,
+          node_id: body.node_id ?? null,
+          job_id: body.job_id ?? null
+        },
+        ...(staged?.file
+          ? { localPath: staged.file.path }
+          : { bytes: new Uint8Array(fileBuffer ?? new Uint8Array()) })
+      });
+    } catch (error) {
+      if (error instanceof ProjectFolderUnavailableError) {
+        return errorResponse(409, error.message);
+      }
+      // A directory that leaves the folder, names `.nodetool/`, or is in
+      // the folder of another project.
+      if (
+        error instanceof WorkspacePathError ||
+        error instanceof WorkspaceReservedPathError
+      ) {
+        return errorResponse(400, error.message);
+      }
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+    log.info("asset upload (multipart)", {
+      assetId: asset.id,
+      workspacePath: asset.workspace_path,
+      contentType: asset.content_type,
+      bytes: fileSize
+    });
+    scheduleVideoProxy(asset);
+    return jsonResponse(await toAssetResponse(asset));
+  }
 
   const asset = (await Asset.create({
     user_id: userId,
@@ -1648,60 +1350,9 @@ export async function handleAssetsRoot(
     metadata:
       Object.keys(metadata).length > 0 ? metadata : (body.metadata ?? null),
     project_id: body.project_id ?? "default",
-    size: fileSize ?? body.size ?? null,
-    duration
+    size: body.size ?? null,
+    duration: null
   })) as Asset;
-
-  if (fileBuffer || staged?.file) {
-    const fileName = getAssetFileName(asset.id, asset.content_type);
-    log.info("asset upload (multipart)", {
-      assetId: asset.id,
-      fileName,
-      contentType: asset.content_type,
-      bytes: fileSize
-    });
-    try {
-      if (staged?.file) {
-        const adapter = getAssetAdapter();
-        if (!(adapter instanceof FileStorageAdapter)) {
-          throw new Error("Staged uploads require local storage");
-        }
-        await adapter.storeFile(
-          getAssetStorageKey(asset.user_id, asset.id, asset.content_type),
-          staged.file.path
-        );
-        // The stored file is local, so the thumbnail reads it in place at
-        // any size.
-        await generateThumbnailForStoredAsset(
-          asset.user_id,
-          asset.id,
-          asset.content_type
-        );
-      } else if (fileBuffer) {
-        await storeAssetWithThumbnail(
-          asset.user_id,
-          asset.id,
-          fileName,
-          new Uint8Array(fileBuffer),
-          asset.content_type
-        );
-      }
-    } catch (error) {
-      // The row was created before the bytes were written. If the store
-      // rejects (over the upload cap, or any S3/Supabase failure) drop the
-      // row rather than leave it pointing at bytes that never landed.
-      try {
-        await asset.delete();
-      } catch (deleteError) {
-        log.warn("failed to delete asset row after upload failure", {
-          assetId: asset.id,
-          error: String(deleteError)
-        });
-      }
-      throw error instanceof Error ? error : new Error(String(error));
-    }
-    scheduleVideoProxy(asset);
-  }
 
   return jsonResponse(await toAssetResponse(asset));
 }
@@ -1763,33 +1414,24 @@ export async function handleExtractAudio(
     // The WAV stays on disk: it is stored from the file and thumbnailed from
     // it, never held in memory whole.
     const wavPath = nodePath.join(dir, "audio.wav");
+    // Loaded on use: the media codecs are an optional runtime package.
+    const { probeHasAudio } = await loadMediaModule();
     if (!(await probeHasAudio(inputPath))) {
       return jsonResponse({ has_audio: false });
     }
-    const { durationMs } = await extractAudio(inputPath, wavPath);
-    const { size } = await fsp.stat(wavPath);
+    await extractAudio(inputPath, wavPath);
 
-    const audioAsset = (await Asset.create({
-      user_id: userId,
+    // The audio track is a new file in `Generated/` of the video's project,
+    // filed under the video.
+    const audioAsset = await saveProjectAsset({
+      projectId: source.project_id,
+      userId,
       name: `${source.name} (audio)`,
-      content_type: "audio/wav",
-      parent_id: source.id,
-      workflow_id: source.workflow_id ?? null,
-      project_id: source.project_id,
-      node_id: null,
-      job_id: null,
-      metadata: null,
-      size,
-      duration: durationMs != null ? durationMs / 1000 : null
-    })) as Asset;
-
-    await storeAssetFileWithThumbnail(
-      audioAsset.user_id,
-      audioAsset.id,
-      getAssetFileName(audioAsset.id, audioAsset.content_type),
-      wavPath,
-      audioAsset.content_type
-    );
+      contentType: "audio/wav",
+      localPath: wavPath,
+      parentId: source.id,
+      provenance: { workflow_id: source.workflow_id ?? null }
+    });
 
     return jsonResponse({
       has_audio: true,

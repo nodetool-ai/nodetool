@@ -26,7 +26,7 @@ import {
   isSafePublicHttpsUrl,
   type ProcessingContext
 } from "@nodetool-ai/runtime";
-import { isAuthEnforced } from "@nodetool-ai/config";
+import { isAuthEnforced, mayUseServerCredential } from "@nodetool-ai/config";
 import { mimeForPath } from "../sandbox-media-ref.js";
 import {
   LOCAL_SCREENSHOT_DISABLED_ERROR,
@@ -39,8 +39,10 @@ import type {
 import {
   SERP_PROVIDER_SEARCH_TYPES,
   createSerpProvider,
+  hostCliSearchAvailable,
   serpProviderConfigured
 } from "../tools/serp-providers/index.js";
+import { isModelSearchProvider } from "../tools/serp-providers/model-search.js";
 import type {
   CapabilityExport,
   CapabilityImpl,
@@ -48,6 +50,7 @@ import type {
   CapabilityRun
 } from "./types.js";
 import { stripElement, stripTags, stripToFixpoint } from "./html-text.js";
+import { ownedStorageReference } from "./storage-reference.js";
 import {
   webSearchSpec,
   imageSearchSpec,
@@ -92,7 +95,7 @@ async function getSerpApiKey(context: ProcessingContext): Promise<string> {
   const fromCtx = await context.getSecret("SERPAPI_API_KEY");
   if (fromCtx) return fromCtx;
 
-  const fromEnv = process.env.SERPAPI_API_KEY;
+  const fromEnv = serverSerpApiKey();
   if (fromEnv) return fromEnv;
 
   throw new Error(
@@ -108,7 +111,14 @@ export async function serpApiConfigured(
     isFunction(context?.getSecret)
       ? await context.getSecret("SERPAPI_API_KEY")
       : null;
-  return Boolean(fromCtx ?? process.env.SERPAPI_API_KEY);
+  return Boolean(fromCtx || serverSerpApiKey());
+}
+
+/** The server's own SerpAPI key, unless the cloud profile withholds it. */
+function serverSerpApiKey(): string | undefined {
+  return mayUseServerCredential("SERPAPI_API_KEY")
+    ? process.env.SERPAPI_API_KEY || undefined
+    : undefined;
 }
 
 /** What a caller asked to search over. */
@@ -346,10 +356,11 @@ export function webSearchImpl(provider?: SerpProvider): CapabilityImpl {
     /**
      * Append a model-backed backend's citations to its prose answer.
      *
-     * OpenAI and Gemini answer a search with an argument rather than a result
-     * list, and the pages behind it are the only way a reader can check one.
-     * Both are read into the same `{title, url}` shape by their provider, so
-     * one formatter serves them and the domain filters still apply.
+     * OpenAI, Gemini, Antigravity, Codex and Claude Code answer a search with
+     * an argument rather than a result list, and the pages behind it are the only way a reader
+     * can check one. All are read into the same `{title, url}` shape by their
+     * provider, so one formatter serves them and the domain filters still
+     * apply.
      */
     const withSources = (text: string, raw: unknown): string => {
       const sources = (
@@ -407,6 +418,33 @@ export function webSearchImpl(provider?: SerpProvider): CapabilityImpl {
             snippet: r.snippet ?? null
           }))
         );
+      }
+    });
+
+    /**
+     * A model-backed SERP provider: a model with a search tool, answering in
+     * prose and citing the pages behind it. Built through the SERP factory,
+     * which resolves its sign-in, and printed with its sources appended.
+     */
+    const modelSearchBackend = (
+      name: "antigravity" | "codex" | "claude",
+      requires: string
+    ): SearchBackend => ({
+      name,
+      requires,
+      supports: new Set<SearchType>(SERP_PROVIDER_SEARCH_TYPES[name]),
+      isConfigured: (ctx) => serpProviderConfigured(name, ctx),
+      run: async (ctx) => {
+        const client = await createSerpProvider(name, ctx);
+        if (!isModelSearchProvider(client)) {
+          throw new Error(
+            `${WEB_SEARCH_TOOL_NAME}: backend "${name}" does not answer in prose.`
+          );
+        }
+        const answer = await client.answer(effectiveQuery, {
+          signal: ctx.signal ?? undefined
+        });
+        return withSources(answer.text, answer.citations);
       }
     });
 
@@ -615,7 +653,27 @@ export function webSearchImpl(provider?: SerpProvider): CapabilityImpl {
             : String(result.results ?? "");
           return withSources(text, result.sources);
         }
-      }
+      },
+      ...(hostCliSearchAvailable()
+        ? [
+            modelSearchBackend(
+              "antigravity",
+              "the Antigravity CLI (agy), installed and signed in"
+            )
+          ]
+        : []),
+      modelSearchBackend(
+        "codex",
+        "a ChatGPT sign-in for Codex (CODEX_ACCESS_TOKEN)"
+      ),
+      ...(hostCliSearchAvailable()
+        ? [
+            modelSearchBackend(
+              "claude",
+              "the Claude Code CLI (claude), installed and signed in"
+            )
+          ]
+        : [])
     ];
 
     return runFirstConfiguredBackend(
@@ -792,6 +850,15 @@ const browser: CapabilityExport = {
 // take_screenshot
 // ---------------------------------------------------------------------------
 
+/**
+ * The file name a remote browser service is given: the last path segment
+ * only, with the default name when nothing usable is left.
+ */
+function screenshotFileName(outputFile: string): string {
+  const name = outputFile.split(/[\\/]/).pop()?.trim() ?? "";
+  return name && name !== "." && name !== ".." ? name : "screenshot.png";
+}
+
 const takeScreenshot: CapabilityExport = {
   spec: takeScreenshotSpec,
   impl: async (run, params) => {
@@ -802,6 +869,27 @@ const takeScreenshot: CapabilityExport = {
     }
     const outputFile = (params.output_file as string) ?? "screenshot.png";
 
+    let scheme: string;
+    try {
+      scheme = new URL(url).protocol;
+    } catch {
+      return { error: `Invalid URL: ${url}`, url };
+    }
+    if (scheme !== "http:" && scheme !== "https:") {
+      return { error: `Only http and https URLs can be screenshotted: ${url}`, url };
+    }
+    // The URL comes from the model, so on a shared deployment it gets the same
+    // SSRF policy safeFetch applies, whichever browser renders it. A real
+    // browser would otherwise render the host's metadata service and hand the
+    // picture back. A local install trusts loopback already, and
+    // screenshotting the app on localhost is the main reason to take one.
+    if (isAuthEnforced() && !isSafePublicHttpsUrl(url)) {
+      return {
+        error: `Refusing to screenshot an unsafe URL (must be https to a public host): ${url}`,
+        url
+      };
+    }
+
     const browserUrl = process.env.BROWSER_URL;
     if (browserUrl) {
       try {
@@ -811,7 +899,10 @@ const takeScreenshot: CapabilityExport = {
         const response = await fetch(browserUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url, output_file: outputFile }),
+          body: JSON.stringify({
+            url,
+            output_file: screenshotFileName(outputFile)
+          }),
           signal: requestSignal(context, 30_000)
         });
 
@@ -832,27 +923,6 @@ const takeScreenshot: CapabilityExport = {
 
     if (!isHostAccessEnabled()) {
       return { error: LOCAL_SCREENSHOT_DISABLED_ERROR, url };
-    }
-
-    let scheme: string;
-    try {
-      scheme = new URL(url).protocol;
-    } catch {
-      return { error: `Invalid URL: ${url}`, url };
-    }
-    if (scheme !== "http:" && scheme !== "https:") {
-      return { error: `Only http and https URLs can be screenshotted: ${url}`, url };
-    }
-    // The URL comes from the model, so on a shared deployment it gets the same
-    // SSRF policy safeFetch applies — a real browser would otherwise render the
-    // host's metadata service and hand the picture back. A local install
-    // trusts loopback already, and screenshotting the app on localhost is the
-    // main reason to take one.
-    if (isAuthEnforced() && !isSafePublicHttpsUrl(url)) {
-      return {
-        error: `Refusing to screenshot an unsafe URL (must be https to a public host): ${url}`,
-        url
-      };
     }
 
     try {
@@ -905,12 +975,17 @@ function isStoredRef(url: string): boolean {
 async function copyStoredRef(
   context: ProcessingContext,
   url: string,
-  outputFile: string
+  outputFile: string,
+  projectId: string | null | undefined
 ): Promise<Record<string, unknown>> {
   const ref = url.trim();
+  const owned = await ownedStorageReference(context, ref, projectId);
+  if (!owned.ok) {
+    return { url: ref, output_file: outputFile, success: false, error: owned.error };
+  }
   let bytes: Uint8Array | null = null;
   try {
-    bytes = await loadMediaRefBytes({ uri: ref }, context);
+    bytes = await loadMediaRefBytes({ uri: owned.ref }, context);
   } catch (e) {
     return {
       url: ref,
@@ -963,7 +1038,7 @@ const downloadFile: CapabilityExport = {
       }
 
       if (isStoredRef(url)) {
-        return await copyStoredRef(context, url, outputFile);
+        return await copyStoredRef(context, url, outputFile, run.projectId);
       }
 
       const customHeaders =

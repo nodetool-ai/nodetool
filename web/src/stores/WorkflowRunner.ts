@@ -29,7 +29,7 @@ import { useNotificationStore, Notification } from "./NotificationStore";
 import useMetadataStore from "./MetadataStore";
 import { reactFlowEdgeToGraphEdge } from "./reactFlowEdgeToGraphEdge";
 import { reactFlowNodeToGraphNode } from "./reactFlowNodeToGraphNode";
-import { supabase } from "../lib/supabaseClient";
+import { getAccessSession } from "../lib/auth";
 import { globalWebSocketManager } from "../lib/websocket/GlobalWebSocketManager";
 import { useWorkflowManager } from "../contexts/WorkflowManagerContext";
 import { useStoreWithEqualityFn } from "zustand/traditional";
@@ -44,6 +44,7 @@ import { clearRunSignatures, recordRunSignatures } from "./runSignatures";
 import { computeRunSignatures } from "../utils/computeRunSignatures";
 import { getNodeGenerations } from "./nodeGenerationAccessor";
 import { noteWorkflowRunStarted } from "../lib/analytics";
+import { flushDocumentDrafts } from "./documentSync";
 
 /**
  * Title for a run: the node's name for a single-node run, otherwise the
@@ -156,6 +157,12 @@ export const buildRunJobData = (opts: {
     application_version: opts.application?.version ?? null,
     operation_id: opts.operationId ?? null
   };
+  // The server does not look up a workflow's project when the request carries
+  // its graph, so the run's folder is named here. Without it the run writes
+  // into Personal's folder.
+  if (opts.workflow.project_id) {
+    request.project_id = opts.workflow.project_id;
+  }
   if (opts.appRunId) {
     request.app_run_id = opts.appRunId;
     request.instance_id = opts.instanceId;
@@ -533,11 +540,9 @@ export const createWorkflowRunnerStore = (
       let user = "1";
       if (isAuthRequired()) {
         try {
-          const {
-            data: { session }
-          } = await supabase.auth.getSession();
-          auth_token = session?.access_token || "";
-          user = session?.user?.id || "";
+          const session = await getAccessSession();
+          auth_token = session?.token || "";
+          user = session?.userId || "";
         } catch (error) {
           if (!queueRun && stillOwnsStartup()) {
             set({
@@ -551,6 +556,13 @@ export const createWorkflowRunnerStore = (
           }
           throw error instanceof Error ? error : new Error(String(error));
         }
+      }
+
+      // A run reads saved files: save the open document drafts first
+      // (document editor PRD R12). After the claim, so a second run() queues.
+      const savingDrafts = flushDocumentDrafts();
+      if (savingDrafts) {
+        await savingDrafts;
       }
 
       // Stop can be requested while auth/session resolution is pending. Do

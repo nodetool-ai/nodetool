@@ -110,6 +110,7 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
         slug: shot.slug,
         action: shot.action,
         camera: shot.camera,
+        look_preset_ids: shot.look_preset_ids,
         motion: shot.motion,
         graphics: shot.graphics,
         production: shot.production,
@@ -220,23 +221,22 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
         title: board.title,
         brief: board.brief,
         style: board.style,
+        look_preset_ids: board.look_preset_ids,
         aspectRatio: board.aspectRatio,
         setupStage: board.setupStage,
         genre: board.genre,
         setupShotCount: board.setupShotCount ?? DEFAULT_SHOT_COUNT,
         importSource: board.importSource ?? null,
         scenes: groups
-          .filter((group) => group.scene !== null)
-          .map((group) =>
-            toSceneNode(
-              // Filtered above: a group with a scene carries one.
-              group.scene as {
-                id: string;
-                slugline: string;
-                lighting?: string;
-              },
-              group.shots.map((s) => s.id)
-            )
+          .flatMap((group) =>
+            group.scene === null
+              ? []
+              : [
+                  toSceneNode(
+                    group.scene,
+                    group.shots.map((s) => s.id)
+                  )
+                ]
           ),
         entityIds: board.entityIds,
         motionDesign: board.screenplay?.motion_design,
@@ -357,6 +357,7 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
             action: input.action,
             slug: input.slug,
             camera: input.camera,
+            look_preset_ids: input.look_preset_ids,
             motion: input.motion,
             graphics: input.graphics,
             production: input.production,
@@ -372,6 +373,7 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
           slug: input.slug,
           action: input.action,
           camera: input.camera,
+          look_preset_ids: input.look_preset_ids,
           motion: input.motion,
           graphics: input.graphics,
           production: input.production,
@@ -397,6 +399,8 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
         const next: Partial<Shot> = {};
         if (patch.action !== undefined) next.action = patch.action;
         if (patch.slug !== undefined) next.slug = patch.slug;
+        if (patch.look_preset_ids !== undefined)
+          next.look_preset_ids = patch.look_preset_ids;
         if (patch.camera !== undefined) next.camera = patch.camera;
         if (patch.motion !== undefined) next.motion = patch.motion;
         if (patch.graphics !== undefined) {
@@ -476,7 +480,12 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
         return { merged: sceneId, into };
       },
 
-      setStyle({ entityId, descriptor }) {
+      setStyle({ entityId, descriptor, look_preset_ids }) {
+        if (look_preset_ids !== undefined) {
+          store().setLookPresetIds(boardId, look_preset_ids);
+          if (entityId === undefined && descriptor === undefined)
+            return getSnapshot();
+        }
         requireBoard();
         if (entityId !== undefined) {
           const entity = entities.find((e) => e.id === entityId);
@@ -528,15 +537,15 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
 
       addKeyframeVersion(target, assetId, flipOf) {
         const shot = requireShot(target);
-        const keyframe: ImageRef = {
+        // `flip_of` is provenance for a flip or an editor pass: which version
+        // it came from. It carries no render record, so it never reads stale.
+        const keyframe: ImageRef & { flip_of?: string } = {
           type: "image",
           asset_id: assetId,
           uri: assetLocator(assetId)
         };
         if (flipOf !== undefined) {
-          // Provenance for a flip or an editor pass: which version it came
-          // from. It carries no render record, so it never reads stale.
-          (keyframe as ImageRef & { flip_of: string }).flip_of = flipOf;
+          keyframe.flip_of = flipOf;
         }
         store().appendShotKeyframeVersion(boardId, shot.id, keyframe);
         return toShotNode(reRead(shot.id));

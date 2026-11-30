@@ -301,6 +301,35 @@ describe("assets capabilities against the database", () => {
     expect(stored?.parent_id).toBe(folder.id);
   });
 
+  it("finds an asset by its prompt and by tags set through update_asset", async () => {
+    const asset = (await Asset.create({
+      user_id: USER,
+      name: "render-001.png",
+      content_type: "image/png",
+      metadata: { prompt: "A red fox sleeping in the snow" }
+    })) as Asset;
+
+    const ctx = makeContext();
+    const byPrompt = (await asTool("asset_search", ctx).process(ctx, {
+      query: "fox"
+    })) as { assets: Array<Record<string, unknown>> };
+    expect(byPrompt.assets).toEqual([
+      expect.objectContaining({ asset_id: asset.id, matched: "prompt" })
+    ]);
+
+    const updated = (await asTool("update_asset", ctx).process(ctx, {
+      asset_id: asset.id,
+      tags: ["Hero", "hero", " Winter "]
+    })) as Record<string, unknown>;
+    expect(updated.error).toBeUndefined();
+    expect((await Asset.find(USER, asset.id))?.metadata?.tags).toEqual(["hero", "winter"]);
+
+    const byTag = (await asTool("asset_search", ctx).process(ctx, {
+      query: "winter"
+    })) as { assets: Array<Record<string, unknown>> };
+    expect(byTag.assets.map((a) => a.asset_id)).toEqual([asset.id]);
+  });
+
   it("refuses to update a shipped system asset", async () => {
     const preset = (await Asset.create({
       user_id: USER,
@@ -587,6 +616,35 @@ describe("asset references never read the host disk", () => {
     const ctx = makeContext({ storage });
     const read = (await asTool("read_asset", ctx).process(ctx, {
       name: "/api/storage/other-user/abc.png?projects/default/"
+    })) as Record<string, unknown>;
+    expect(read.success).toBe(false);
+  });
+
+  it("save_asset refuses a relative api/storage/ key owned by another user", async () => {
+    const foreign = new TextEncoder().encode("other user's bytes");
+    const storage = {
+      store: async (key: string) => `memory://${key}`,
+      retrieve: async (uri: string) =>
+        uri === "api/storage/other-user/abc.png" ? foreign : null
+    };
+    const ctx = makeContext({ storage });
+    const saved = (await asTool("save_asset", ctx).process(ctx, {
+      name: "stolen.png",
+      source: "api/storage/other-user/abc.png"
+    })) as Record<string, unknown>;
+    expect(saved.success).toBe(false);
+  });
+
+  it("read_asset refuses a foreign key that merely contains projects/<id>/ mid-path", async () => {
+    const foreign = new TextEncoder().encode("other user's bytes");
+    const storage = {
+      store: async (key: string) => `memory://${key}`,
+      retrieve: async (uri: string) =>
+        uri === "/api/storage/other-user/projects/default/abc.png" ? foreign : null
+    };
+    const ctx = makeContext({ storage });
+    const read = (await asTool("read_asset", ctx).process(ctx, {
+      name: "/api/storage/other-user/projects/default/abc.png"
     })) as Record<string, unknown>;
     expect(read.success).toBe(false);
   });

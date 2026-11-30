@@ -4,7 +4,7 @@
   "engines": {
     "node": ">=22.0.0"
   },
-  "version": "0.8.4",
+  "version": "0.8.19",
   "description": "Replicate AI model nodes for the TS workflow runner",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -17,8 +17,7 @@
   "dependencies": {
     "@nodetool-ai/config": "*",
     "@nodetool-ai/node-sdk": "*",
-    "@nodetool-ai/runtime": "*",
-    "replicate": "^1.4.0"
+    "@nodetool-ai/runtime": "*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

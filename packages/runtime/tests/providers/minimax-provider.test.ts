@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { Agent as UndiciAgent } from "undici";
 import { MinimaxProvider } from "../../src/providers/minimax-provider.js";
 import type {
   ImageModel,
@@ -138,6 +139,44 @@ describe("MinimaxProvider", () => {
     expect(body.n).toBe(2);
     expect(body.aspect_ratio).toBe("1:1");
     expect(body.response_format).toBe("base64");
+  });
+
+  it.each([
+    ["MiniMax-H3-Image", "international", "api.minimax.io"],
+    ["MiniMax-H3-Image-Highspeed", "china", "api.minimax.cn"]
+  ])("generates with %s in %s", async (id, region, host) => {
+    const fetchFn = vi.fn().mockResolvedValue(Response.json({
+      data: [{ b64_json: "AQI=" }], request_id: "h3-1"
+    }));
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k", MINIMAX_IMAGE_REGION: region },
+      { client: {} as any, fetchFn }
+    );
+    const model = (await provider.getAvailableImageModels()).find((item) => item.id === id)!;
+    expect(model.supportedTasks).toEqual(["text_to_image"]);
+    expect(await provider.textToImage({ model, prompt: "a lighthouse", width: 2720, height: 1536 }))
+      .toEqual(Uint8Array.from([1, 2]));
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(url).toBe(`https://${host}/v1/images/generations`);
+    expect(init.dispatcher).toBeInstanceOf(UndiciAgent);
+    expect(JSON.parse(init.body)).toEqual({
+      model: id, prompt: "a lighthouse", n: 1, response_format: "b64_json", size: "2720x1536"
+    });
+    await expect(provider.imageToImage([new Uint8Array([1])], { model, prompt: "edit" }))
+      .rejects.toThrow(/reference images/);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns the billed H3 images in a partially successful batch", async () => {
+    const fetchFn = vi.fn().mockResolvedValueOnce(Response.json({
+      data: [{ url: "https://8.8.8.8/image.jpg" }, { error: { message: "rejected" } }]
+    })).mockResolvedValueOnce(new Response(new Uint8Array([9])));
+    const provider = new MinimaxProvider({ MINIMAX_API_KEY: "k" }, { client: {} as any, fetchFn });
+    const model: ImageModel = { id: "MiniMax-H3-Image", name: "MiniMax H3", provider: "minimax" };
+    await expect(provider.textToImages({ model, prompt: "clouds" }, 10))
+      .resolves.toEqual([Uint8Array.from([9])]);
+    expect(JSON.parse(fetchFn.mock.calls[0][1].body).response_format).toBe("url");
   });
 
   it("forwards every reference image as a subject_reference entry for image-to-image", async () => {
@@ -352,6 +391,42 @@ describe("MinimaxProvider", () => {
     ]);
   });
 
+  it("sends last_frame_image on Hailuo-02 and refuses an end frame elsewhere", async () => {
+    const submitBodies: Array<Record<string, unknown>> = [];
+    const mockFetch = vi.fn(async (url: string, init?: { body?: string }) => {
+      if (url.endsWith("/v1/video_generation")) {
+        submitBodies.push(JSON.parse(init!.body!));
+        return { ok: true, json: async () => ({ task_id: "t", base_resp: { status_code: 0 } }) };
+      }
+      if (url.includes("/v1/query/")) {
+        return { ok: true, json: async () => ({ status: "Success", file_id: "f" }) };
+      }
+      if (url.includes("/v1/files/retrieve")) {
+        return { ok: true, json: async () => ({ file: { download_url: "https://cdn.minimax.io/v.mp4" }, base_resp: { status_code: 0 } }) };
+      }
+      return { ok: true, headers: { get: () => null }, arrayBuffer: async () => new Uint8Array([1]).buffer };
+    });
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k" },
+      { client: {} as any, fetchFn: mockFetch as any }
+    );
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await provider.imageToVideo(png, {
+      model: { id: "MiniMax-Hailuo-02", name: "Hailuo 02", provider: "minimax" },
+      prompt: "transition",
+      endImage: png
+    });
+    expect(submitBodies[0].first_frame_image).toMatch(/^data:image\/png;base64,/);
+    expect(submitBodies[0].last_frame_image).toMatch(/^data:image\/png;base64,/);
+
+    await expect(provider.imageToVideo(png, {
+      model: { id: "MiniMax-Hailuo-2.3", name: "Hailuo 2.3", provider: "minimax" },
+      prompt: "transition",
+      endImage: png
+    })).rejects.toThrow("MiniMax model MiniMax-Hailuo-2.3 takes no end frame");
+    expect(submitBodies).toHaveLength(1);
+  });
+
   it("omits duration/resolution for 01-series models and clamps Hailuo combos", async () => {
     const submitBodies: Array<Record<string, unknown>> = [];
     const mockFetch = vi.fn(async (url: string, init?: { body?: string }) => {
@@ -540,7 +615,7 @@ describe("MinimaxProvider", () => {
     expect(body.output_format).toBe("hex");
   });
 
-  it("defaults missing lyrics to an instrumental marker", async () => {
+  it("requests an instrumental when no lyrics are given", async () => {
     const mockFetch = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -559,7 +634,66 @@ describe("MinimaxProvider", () => {
     const body = JSON.parse(
       (mockFetch.mock.calls[0][1] as { body: string }).body
     );
-    expect(body.lyrics).toBe("[Instrumental]");
+    expect(body.lyrics).toBeUndefined();
+    expect(body.is_instrumental).toBe(true);
+  });
+
+  it("lists the cover model under music_cover only", async () => {
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k" },
+      { client: {} as any, fetchFn: vi.fn() as any }
+    );
+    expect(provider.getCapabilities()).toContain("music_cover");
+    const models = await provider.getAvailableMusicModels();
+    expect(models.find((m) => m.id === "music-cover")?.supportedTasks).toEqual([
+      "music_cover"
+    ]);
+    expect(models.find((m) => m.id === "music-3.0")?.supportedTasks).toEqual([
+      "text_to_music"
+    ]);
+  });
+
+  it("covers a song with music-cover and the source as base64", async () => {
+    const mockFetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        data: { audio: "0102" },
+        base_resp: { status_code: 0 }
+      })
+    });
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k" },
+      { client: {} as any, fetchFn: mockFetch as any }
+    );
+    const encoded = await provider.musicCover(new Uint8Array([7, 8, 9]), {
+      model: { id: "music-cover", name: "MiniMax Music Cover", provider: "minimax" },
+      prompt: "acoustic folk cover, warm vocals",
+      audioFormat: "wav"
+    });
+    expect(encoded.mimeType).toBe("audio/wav");
+    expect(Array.from(encoded.data)).toEqual([1, 2]);
+    expect(mockFetch.mock.calls[0][0]).toContain("/v1/music_generation");
+    const body = JSON.parse(
+      (mockFetch.mock.calls[0][1] as { body: string }).body
+    );
+    expect(body.model).toBe("music-cover");
+    expect(body.prompt).toBe("acoustic folk cover, warm vocals");
+    expect(body.audio_base64).toBe(Buffer.from([7, 8, 9]).toString("base64"));
+    expect(body.lyrics).toBeUndefined();
+    expect(body.is_instrumental).toBeUndefined();
+    expect(body.audio_setting.format).toBe("wav");
+  });
+
+  it("refuses a cover without a style prompt", async () => {
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k" },
+      { client: {} as any, fetchFn: vi.fn() as any }
+    );
+    await expect(
+      provider.musicCover(new Uint8Array([1]), {
+        model: { id: "music-cover", name: "c", provider: "minimax" }
+      })
+    ).rejects.toThrow("style prompt");
   });
 
   it("generates a chat completion via the compat chat client", async () => {
@@ -579,5 +713,274 @@ describe("MinimaxProvider", () => {
     });
     expect(result.role).toBe("assistant");
     expect(result.content).toBe("hi");
+  });
+});
+
+describe("MinimaxProvider endpoint calls", () => {
+  const json = (body: unknown) => Response.json(body);
+  const make = (fetchFn: unknown) =>
+    new MinimaxProvider(
+      { MINIMAX_API_KEY: "k" },
+      { client: {} as any, fetchFn: fetchFn as typeof fetch }
+    );
+
+  it("supports endpoint calls", () => {
+    expect(make(vi.fn()).supportsEndpointCalls()).toBe(true);
+  });
+
+  it.each([
+    ["tts", "t2a_v2"],
+    ["music", "music_generation"],
+    ["image", "image_generation"]
+  ])("posts route %s to /v1/%s with the model in the body", async (route, path) => {
+    const reply = {
+      data: { audio: "0102" },
+      trace_id: "trace-1",
+      base_resp: { status_code: 0 }
+    };
+    const fetchFn = vi.fn(async () => json(reply));
+    const controller = new AbortController();
+
+    const result = await make(fetchFn).callEndpoint({
+      model: "m-1",
+      route,
+      input: { model: "m-1", text: "hi", stream: false },
+      signal: controller.signal
+    });
+
+    expect(result).toEqual({ output: reply, requestId: "trace-1" });
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`https://api.minimax.io/v1/${path}`);
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({
+      Authorization: "Bearer k",
+      "Content-Type": "application/json"
+    });
+    expect(init.body).toBe('{"model":"m-1","text":"hi","stream":false}');
+    expect(init.signal).toBe(controller.signal);
+  });
+
+  it("sends the request model even when the input omits it", async () => {
+    const fetchFn = vi.fn(async () => json({ base_resp: { status_code: 0 } }));
+    const result = await make(fetchFn).callEndpoint({
+      model: "image-01",
+      route: "image",
+      input: { prompt: "x" }
+    });
+    const init = (fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(init.body).toBe('{"prompt":"x","model":"image-01"}');
+    expect(result.requestId).toBeNull();
+  });
+
+  it("rejects a missing or unknown route without calling MiniMax", async () => {
+    const fetchFn = vi.fn();
+    const provider = make(fetchFn);
+    await expect(
+      provider.callEndpoint({ model: "m", input: {} })
+    ).rejects.toThrow(
+      "minimax endpoint route must be one of tts, music, image, video, got none"
+    );
+    await expect(
+      provider.callEndpoint({ model: "m", route: "voice_clone", input: {} })
+    ).rejects.toThrow('got "voice_clone"');
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("throws the pack's HTTP and base_resp messages", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("no", { status: 401 }))
+      .mockResolvedValueOnce(
+        json({ base_resp: { status_code: 1004, status_msg: "invalid api key" } })
+      );
+    const provider = make(fetchFn);
+    await expect(
+      provider.callEndpoint({ model: "m", route: "tts", input: {} })
+    ).rejects.toThrow("MiniMax t2a_v2 failed: 401 no");
+    await expect(
+      provider.callEndpoint({ model: "m", route: "music", input: {} })
+    ).rejects.toThrow(
+      "MiniMax music_generation failed: invalid api key (code 1004)"
+    );
+  });
+
+  it("runs the video route through submit, poll and retrieve", async () => {
+    const retrieve = {
+      file: { download_url: "https://cdn.minimax.io/v.mp4" },
+      base_resp: { status_code: 0 }
+    };
+    const fetchFn = vi.fn(async (url: string) => {
+      if (url.endsWith("/v1/video_generation")) {
+        return json({ task_id: "task-9", base_resp: { status_code: 0 } });
+      }
+      if (url.includes("/v1/query/video_generation")) {
+        return json({ status: "Success", file_id: "file-3" });
+      }
+      return json(retrieve);
+    });
+    const progress: unknown[] = [];
+
+    const result = await make(fetchFn).callEndpoint({
+      model: "MiniMax-Hailuo-02",
+      route: "video",
+      input: { model: "MiniMax-Hailuo-02", prompt: "waves" },
+      onProgress: (event) => progress.push(event)
+    });
+
+    expect(result).toEqual({
+      output: retrieve,
+      requestId: "task-9",
+      metadata: { task_id: "task-9", file_id: "file-3" }
+    });
+    expect(progress).toEqual([{ message: "Success" }]);
+    const urls = fetchFn.mock.calls.map((call) => call[0]);
+    expect(urls).toEqual([
+      "https://api.minimax.io/v1/video_generation",
+      "https://api.minimax.io/v1/query/video_generation?task_id=task-9",
+      "https://api.minimax.io/v1/files/retrieve?file_id=file-3"
+    ]);
+  });
+
+  it("retries the file retrieve after a gateway error", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchFn = vi.fn(async (url: string) => {
+        if (url.endsWith("/v1/video_generation")) {
+          return json({ task_id: "t", base_resp: { status_code: 0 } });
+        }
+        if (url.includes("/v1/query/video_generation")) {
+          return json({ status: "Success", file_id: "f" });
+        }
+        return fetchFn.mock.calls.filter((c) => c[0].includes("retrieve"))
+          .length === 1
+          ? new Response("bad gateway", { status: 502 })
+          : json({ file: { download_url: "https://cdn.minimax.io/v.mp4" } });
+      });
+      const pending = make(fetchFn).callEndpoint({
+        model: "MiniMax-Hailuo-02",
+        route: "video",
+        input: {}
+      });
+      await vi.runAllTimersAsync();
+      await expect(pending).resolves.toMatchObject({ requestId: "t" });
+      expect(
+        fetchFn.mock.calls.filter((c) => c[0].includes("retrieve"))
+      ).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("downloads result URLs through safeFetch on the provider fetch", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(Uint8Array.from([1, 2, 3])))
+      .mockResolvedValueOnce(new Response("gone", { status: 404 }));
+    const provider = make(fetchFn);
+    const bytes = await provider.downloadMedia("https://cdn.minimax.io/a.mp3");
+    expect([...bytes]).toEqual([1, 2, 3]);
+    expect(fetchFn.mock.calls[0][1]).toMatchObject({ redirect: "manual" });
+    await expect(
+      provider.downloadMedia("https://cdn.minimax.io/b.mp3")
+    ).rejects.toThrow(
+      "Failed to download MiniMax file from https://cdn.minimax.io/b.mp3"
+    );
+  });
+
+  it("refuses a private download URL before fetching it", async () => {
+    const fetchFn = vi.fn();
+    await expect(
+      make(fetchFn).downloadMedia("http://169.254.169.254/latest")
+    ).rejects.toThrow();
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("does not upload media, because MiniMax takes images inline", async () => {
+    await expect(
+      make(vi.fn()).uploadMedia({
+        bytes: Uint8Array.from([1]),
+        mimeType: "image/png"
+      })
+    ).rejects.toThrow("minimax does not support media uploads");
+  });
+});
+
+describe("MinimaxProvider region", () => {
+  const INTL = "https://api.minimax.io";
+  const CN = "https://api.minimax.cn";
+  const urlOf = (input: unknown) =>
+    input instanceof Request ? input.url : String(input);
+
+  /** One reply that satisfies every MiniMax endpoint family the provider calls. */
+  const reply = (url: string): Response => {
+    if (url.endsWith("/chat/completions")) {
+      return chatJsonResponse({
+        choices: [{ message: { content: "ok", tool_calls: null } }]
+      });
+    }
+    if (url.includes("/v1/query/video_generation")) {
+      return Response.json({ status: "Success", file_id: "file-1" });
+    }
+    if (url.includes("/v1/files/retrieve")) {
+      return Response.json({
+        file: { download_url: "https://cdn.minimax.io/v.mp4" },
+        base_resp: { status_code: 0 }
+      });
+    }
+    if (url.endsWith("/v1/images/generations")) {
+      return Response.json({ data: [{ b64_json: "AQI=" }] });
+    }
+    return Response.json({
+      task_id: "task-1",
+      data: { audio: "0102" },
+      base_resp: { status_code: 0 }
+    });
+  };
+
+  async function hostsFor(secrets: Record<string, string | undefined>) {
+    const fetchFn = vi.fn(async (input: unknown) => reply(urlOf(input)));
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k", ...secrets },
+      { fetchFn: fetchFn as unknown as typeof fetch }
+    );
+    await provider.generateMessage({
+      messages: [{ role: "user", content: "hi" }],
+      model: "MiniMax-M2"
+    });
+    for (const route of ["tts", "music", "image", "video"]) {
+      await provider.callEndpoint({ model: "m", route, input: {} });
+    }
+    const h3: ImageModel = { id: "MiniMax-H3-Image", name: "H3", provider: "minimax" };
+    await provider.textToImage({ model: h3, prompt: "p", width: 1024, height: 1024 });
+    return fetchFn.mock.calls.map((call) => urlOf(call[0]));
+  }
+
+  const paths = (base: string, h3Base = base) => [
+    `${base}/v1/chat/completions`,
+    `${base}/v1/t2a_v2`,
+    `${base}/v1/music_generation`,
+    `${base}/v1/image_generation`,
+    `${base}/v1/video_generation`,
+    `${base}/v1/query/video_generation?task_id=task-1`,
+    `${base}/v1/files/retrieve?file_id=file-1`,
+    `${h3Base}/v1/images/generations`
+  ];
+
+  it.each([[undefined], [""], ["mars"], ["international"]])(
+    "keeps every endpoint on the international host for MINIMAX_REGION=%j",
+    async (region) => {
+      expect(await hostsFor({ MINIMAX_REGION: region })).toEqual(paths(INTL));
+    }
+  );
+
+  it("moves chat, speech, music, image, video and H3 to the China host", async () => {
+    expect(await hostsFor({ MINIMAX_REGION: "china" })).toEqual(paths(CN));
+  });
+
+  it("lets MINIMAX_IMAGE_REGION override MINIMAX_REGION for H3 only", async () => {
+    expect(
+      await hostsFor({ MINIMAX_REGION: "china", MINIMAX_IMAGE_REGION: "international" })
+    ).toEqual(paths(CN, INTL));
+    expect(await hostsFor({ MINIMAX_IMAGE_REGION: "china" })).toEqual(paths(INTL, CN));
   });
 });

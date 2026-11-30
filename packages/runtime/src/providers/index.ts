@@ -29,18 +29,23 @@ export { sniffVideoMime, sniffVideoMimeOrNull } from "./video-mime.js";
 export { sniffMedia, sniffMediaMime, MEDIA_KINDS } from "./media-mime.js";
 export type { MediaKind } from "./media-mime.js";
 export { probeVideoDurationSeconds } from "./video-frames.js";
+export { manifestLoadFailures, type ManifestLoadFailure } from "./manifest-models.js";
 export { mp4DurationSeconds } from "./video-duration.js";
 import { OLLAMA_DEFAULT_URL, LMSTUDIO_DEFAULT_URL } from "./defaults.js";
 import { AnthropicProvider } from "./anthropic-provider.js";
 import { ClaudeAgentProvider } from "./claude-agent-provider.js";
 import { AntigravityProvider } from "./antigravity-provider.js";
+import { CopilotProvider } from "./copilot-provider.js";
 import { DreaminaProvider } from "./dreamina-provider.js";
 import { ChatGPTProvider } from "./chatgpt-provider.js";
 import { GeminiWebProvider } from "./gemini-web-provider.js";
+import { GoogleFlowProvider } from "./google-flow-provider.js";
 import { GeminiProvider } from "./gemini-provider.js";
+import { GeminiVertexProvider } from "./gemini-vertex-provider.js";
 import { LlamaProvider } from "./llama-provider.js";
 import { NodeLlamaCppProvider } from "./node-llama-cpp-provider.js";
 import { StableDiffusionCppProvider } from "./sdcpp-provider.js";
+import { Wan2GPProvider } from "./wan2gp-provider.js";
 import { OpenAIProvider } from "./openai-provider.js";
 import { CodexProvider } from "./codex-provider.js";
 import { OllamaProvider } from "./ollama-provider.js";
@@ -48,15 +53,22 @@ import { GroqProvider } from "./groq-provider.js";
 import { MinimaxProvider } from "./minimax-provider.js";
 import { MistralProvider } from "./mistral-provider.js";
 import { MoonshotProvider } from "./moonshot-provider.js";
+import { ZaiProvider } from "./zai-provider.js";
+import { SarvamProvider } from "./sarvam-provider.js";
 import { OpenRouterProvider } from "./openrouter-provider.js";
 import { RequestyProvider } from "./requesty-provider.js";
 import { OpperProvider } from "./opper-provider.js";
+import { CheaperInferenceProvider } from "./cheaperinference-provider.js";
 import { APIRouteProvider } from "./api-route-provider.js";
+import { RuncrateProvider } from "./runcrate-provider.js";
+import { StandardComputeProvider } from "./standardcompute-provider.js";
+import { UberLLMProvider } from "./uberllm-provider.js";
 import { TogetherProvider } from "./together-provider.js";
 import {
-  ALIBABA_DEFAULT_BASE_URL,
-  AlibabaProvider
-} from "./alibaba-provider.js";
+  BYTEPLUS_DEFAULT_BASE_URL,
+  BytePlusProvider
+} from "./byteplus-provider.js";
+import { AlibabaProvider } from "./alibaba-provider.js";
 import { CerebrasProvider } from "./cerebras-provider.js";
 import { EvolinkProvider } from "./evolink-provider.js";
 import { GMIProvider } from "./gmi-provider.js";
@@ -90,7 +102,12 @@ import { HiggsfieldProvider } from "./higgsfield-provider.js";
 import { UseapiProvider } from "./useapi-provider.js";
 import { VgenvProvider } from "./vgenv-provider.js";
 import { ToapisProvider } from "./toapis-provider.js";
-export { BaseProvider, estimatePromptTokens } from "./base-provider.js";
+import { KlingProvider } from "./kling-provider.js";
+export {
+  BaseProvider,
+  estimatePromptTokens,
+  splitToolResultImages
+} from "./base-provider.js";
 export {
   FAL_PROVIDER_ID,
   FAL_QUEUE_ORIGIN,
@@ -163,6 +180,11 @@ export type {
   RunProbesOptions
 } from "./contract/index.js";
 export type {
+  EmbeddingImage,
+  EndpointCallRequest,
+  EndpointCallResult,
+  EndpointProgress,
+  MediaUpload,
   ProviderCapability,
   ProviderUsageTotals
 } from "./base-provider.js";
@@ -239,9 +261,13 @@ export { VgenvProvider };
 export { ToapisProvider };
 export { ClaudeAgentProvider };
 export { AntigravityProvider };
+export { CopilotProvider };
 export { DreaminaProvider, setDreaminaPageRunner, type DreaminaPageRunner } from "./dreamina-provider.js";
 export { ChatGPTProvider, setChatGPTTab } from "./chatgpt-provider.js";
 export { GeminiWebProvider, setGeminiWebTab } from "./gemini-web-provider.js";
+export { GoogleFlowProvider, setGoogleFlowTab } from "./google-flow-provider.js";
+export { GOOGLE_FLOW_IMAGE_MODELS, GOOGLE_FLOW_VIDEO_MODELS } from "./google-flow-models.js";
+export { GeminiVertexProvider } from "./gemini-vertex-provider.js";
 export {
   ToolCallTextFilter,
   parseToolCalls,
@@ -256,6 +282,43 @@ export { GeminiProvider };
 export { LlamaProvider };
 export { NodeLlamaCppProvider };
 export { StableDiffusionCppProvider };
+export { Wan2GPProvider, resetWan2GPListings, wan2gpBaseSettings, wan2gpResolution } from "./wan2gp-provider.js";
+export { findInstalledWan2GP, stopWan2GPServer, warmWan2GPServer, withWan2GPClient } from "./wan2gp-server.js";
+export {
+  downloadWan2GPModel,
+  markWan2GPModelAvailable,
+  resetWan2GPFileStatus,
+  wan2gpCatalog,
+  wan2gpFileStatus
+} from "./wan2gp-models.js";
+export type { Wan2GPDownloadProgress, Wan2GPFileStatus } from "./wan2gp-models.js";
+export type { Wan2GPConnection } from "./wan2gp-server.js";
+export {
+  WAN2GP_CANCEL_TIMEOUT_MS,
+  WAN2GP_DEFAULT_MAX_MEDIA_BYTES,
+  WAN2GP_DEFAULT_SERVER_URL,
+  WAN2GP_MAX_MEDIA_BYTES,
+  Wan2GPClient,
+  Wan2GPError,
+  Wan2GPTimeoutError,
+  parseWan2GPToolResult,
+  wan2gpAudioFilename,
+  wan2gpFirstGalleryItem,
+  wan2gpImageFilename,
+  wan2gpJobErrorMessage,
+  wan2gpMediaTypeFor,
+  wan2gpOrigin,
+  wan2gpProgressFromJob,
+  wan2gpTransferUrl,
+  wan2gpVideoFilename
+} from "./wan2gp-client.js";
+export type {
+  Wan2GPClientOptions,
+  Wan2GPGalleryItem,
+  Wan2GPPollOptions,
+  Wan2GPProgress,
+  Wan2GPRecord
+} from "./wan2gp-client.js";
 export { SD_CPP_MODELS, type SdCppModelSpec } from "./sdcpp-models.js";
 export { OpenAIProvider };
 export { snapToGptImage2Size } from "./gpt-image-size.js";
@@ -265,12 +328,19 @@ export { GroqProvider };
 export { MinimaxProvider };
 export { MistralProvider };
 export { MoonshotProvider };
+export { ZaiProvider };
+export { SarvamProvider };
 export { OpenRouterProvider };
 export { RequestyProvider };
 export { OpperProvider };
+export { CheaperInferenceProvider };
 export { APIRouteProvider };
+export { RuncrateProvider };
+export { StandardComputeProvider };
+export { UberLLMProvider };
 export { TogetherProvider };
 export { AlibabaProvider };
+export { BytePlusProvider };
 export { CerebrasProvider };
 export { EvolinkProvider };
 export { GMIProvider };
@@ -304,6 +374,7 @@ export { FalProvider };
 export { NodetoolProvider };
 export { KieProvider };
 export { ComfyCloudProvider };
+export { comfyCloudFetch } from "./comfy-fetch.js";
 export {
   registerWebhookWait,
   resolveWebhook,
@@ -311,6 +382,10 @@ export {
   hasPendingWebhook,
   pendingCount as kieWebhookPendingCount
 } from "./kie-webhook-registry.js";
+export {
+  isValidKieWebhookToken,
+  kieWebhookCallbackUrl
+} from "./kie-endpoint.js";
 export {
   AtlasWebhookWaitTimeout,
   registerAtlasWebhookWait,
@@ -371,7 +446,12 @@ export type {
   ScriptFn,
   ScriptItem,
   TaskPlanSpec,
-  MultiTaskPlanSpec
+  MultiTaskPlanSpec,
+  ScriptedDownloadCall,
+  ScriptedEndpointReply,
+  ScriptedEndpointResponse,
+  ScriptedProviderOptions,
+  ScriptedUploadCall
 } from "./scripted-provider.js";
 export { sampleForSchema } from "./fake-schema-answer.js";
 export {
@@ -415,8 +495,30 @@ export {
 export type {
   CredentialCheckStatus,
   CredentialCheckResult,
+  CredentialCheckContext,
+  CredentialAccount,
+  CredentialAccountState,
   CheckCredentialOptions
 } from "./credential-check.js";
+export {
+  cachedProviderCredit,
+  clearProviderCredit,
+  creditAccountFor,
+  creditAccountKey,
+  creditBlockReason,
+  creditEndpointProviderIds,
+  fetchProviderCredit,
+  hasCreditEndpoint,
+  markProviderCreditExhausted,
+  readProviderCredit
+} from "./provider-credits.js";
+export type {
+  CreditAccount as ProviderCreditAccount,
+  ProviderCredit,
+  ProviderCreditState,
+  ProviderCreditUnit,
+  ReadProviderCreditOptions
+} from "./provider-credits.js";
 export {
   listOfflineModelIds,
   listOfflineRequiredTextInputs,
@@ -445,6 +547,7 @@ export type {
   LanguageModel,
   ImageModel,
   VideoModel,
+  VideoEndFrame,
   TTSModel,
   ASRModel,
   ModelAdapterInfo,
@@ -508,6 +611,11 @@ export type {
   ASRResult
 } from "./types.js";
 export {
+  runNativeWebSearch,
+  type NativeWebSearchResult,
+  type NativeWebSource
+} from "./native-web-search.js";
+export {
   applyEntityReferences,
   injectEntityDescriptors
 } from "./entity-references.js";
@@ -558,6 +666,10 @@ registerBuiltinProvider(
 // unavailableReason and at call time. Pruned from the cloud profile
 // (NON_CLOUD_PROVIDER_IDS) since it needs a local executable and account.
 registerBuiltinProvider(PROVIDER_IDS.ANTIGRAVITY, AntigravityProvider, {});
+// Copilot: GitHub's `copilot` CLI over its Agent Client Protocol server, on the
+// machine's signed-in Copilot account (no API key). A missing CLI surfaces
+// through `unavailableReason`.
+registerBuiltinProvider(PROVIDER_IDS.COPILOT, CopilotProvider, {});
 // Dreamina: image, video and music generation through the user's logged-in Dreamina tab, driven
 // by the NodeTool Chrome extension. No credentials; it lists no models until an
 // extension is attached. Pruned from the cloud profile (NON_CLOUD_PROVIDER_IDS).
@@ -570,6 +682,10 @@ registerBuiltinProvider(PROVIDER_IDS.CHATGPT, ChatGPTProvider, {});
 // tab, driven by the NodeTool Chrome extension. No credentials. Pruned from the
 // cloud profile (NON_CLOUD_PROVIDER_IDS).
 registerBuiltinProvider(PROVIDER_IDS.GEMINI_WEB, GeminiWebProvider, {});
+// Google Flow: image and video generation through the user's logged-in
+// flow.google.com tab, driven by the NodeTool Chrome extension. No credentials.
+// Pruned from the cloud profile (NON_CLOUD_PROVIDER_IDS).
+registerBuiltinProvider(PROVIDER_IDS.GOOGLE_FLOW, GoogleFlowProvider, {});
 registerBuiltinProvider(PROVIDER_IDS.GEMINI, GeminiProvider, {
   GEMINI_API_KEY: ""
 });
@@ -577,12 +693,34 @@ registerBuiltinProvider(PROVIDER_IDS.GROQ, GroqProvider, { GROQ_API_KEY: "" });
 registerBuiltinProvider(PROVIDER_IDS.MISTRAL, MistralProvider, {
   MISTRAL_API_KEY: ""
 });
-registerBuiltinProvider(PROVIDER_IDS.MOONSHOT, MoonshotProvider, {
-  KIMI_API_KEY: ""
+// Kimi: KIMI_REGION picks the international (api.moonshot.ai) or China
+// (api.moonshot.cn) host.
+registerBuiltinProvider(
+  PROVIDER_IDS.MOONSHOT,
+  MoonshotProvider,
+  { KIMI_API_KEY: "" },
+  { KIMI_REGION: "" }
+);
+registerBuiltinProvider(PROVIDER_IDS.SARVAM, SarvamProvider, {
+  SARVAM_API_KEY: ""
 });
-registerBuiltinProvider(PROVIDER_IDS.MINIMAX, MinimaxProvider, {
-  MINIMAX_API_KEY: ""
-});
+// MiniMax: MINIMAX_REGION picks the international (api.minimax.io) or China
+// (api.minimax.cn) host for every endpoint. MINIMAX_IMAGE_REGION, when set,
+// still overrides it for H3 image requests.
+registerBuiltinProvider(
+  PROVIDER_IDS.MINIMAX,
+  MinimaxProvider,
+  { MINIMAX_API_KEY: "" },
+  { MINIMAX_REGION: "", MINIMAX_IMAGE_REGION: "" }
+);
+// Z.ai GLM: ZAI_REGION picks the international (api.z.ai) or China
+// (open.bigmodel.cn) host.
+registerBuiltinProvider(
+  PROVIDER_IDS.ZAI,
+  ZaiProvider,
+  { ZAI_API_KEY: "" },
+  { ZAI_REGION: "" }
+);
 registerBuiltinProvider(PROVIDER_IDS.REPLICATE, ReplicateProvider, {
   REPLICATE_API_TOKEN: ""
 });
@@ -597,12 +735,13 @@ registerBuiltinProvider(
   {},
   {
     NODETOOL_PLATFORM_FAL_KEY: "",
-    NODETOOL_PLATFORM_ANTHROPIC_KEY: ""
+    NODETOOL_PLATFORM_ANTHROPIC_KEY: "",
+    NODETOOL_PLATFORM_OPENROUTER_KEY: ""
   }
 );
 registerBuiltinProvider(PROVIDER_IDS.KIE, KieProvider, { KIE_API_KEY: "" });
-// Comfy Cloud: credentials and a settings card only — the `lib.comfy` nodes
-// submit the graphs. It lists no models because the API enumerates none.
+// Comfy: the Comfy Router's partner models (image, video, speech, chat) behind
+// one key. The `lib.comfy` nodes use the same key to run ComfyUI graphs.
 registerBuiltinProvider(PROVIDER_IDS.COMFY_CLOUD, ComfyCloudProvider, {
   COMFY_API_KEY: ""
 });
@@ -632,6 +771,13 @@ registerBuiltinProvider(PROVIDER_IDS.VGENV, VgenvProvider, {
 registerBuiltinProvider(PROVIDER_IDS.TOAPIS, ToapisProvider, {
   TOAPIS_API_KEY: ""
 });
+// Kling: KLING_REGION picks the Singapore (international) or Beijing (China) host.
+registerBuiltinProvider(
+  PROVIDER_IDS.KLING,
+  KlingProvider,
+  { KLING_API_KEY: "" },
+  { KLING_REGION: "" }
+);
 registerBuiltinProvider(PROVIDER_IDS.AKI, AkiProvider, { AKI_API_KEY: "" });
 registerBuiltinProvider(PROVIDER_IDS.MESHY, MeshyProvider, {
   MESHY_API_KEY: ""
@@ -648,17 +794,38 @@ registerBuiltinProvider(PROVIDER_IDS.REQUESTY, RequestyProvider, {
 registerBuiltinProvider(PROVIDER_IDS.OPPER, OpperProvider, {
   OPPER_API_KEY: ""
 });
+registerBuiltinProvider(PROVIDER_IDS.CHEAPER_INFERENCE, CheaperInferenceProvider, {
+  CHEAPER_INFERENCE_API_KEY: ""
+});
 registerBuiltinProvider(PROVIDER_IDS.API_ROUTE, APIRouteProvider, {
   API_ROUTE_API_KEY: ""
+});
+registerBuiltinProvider(PROVIDER_IDS.RUNCRATE, RuncrateProvider, {
+  RUNCRATE_API_KEY: ""
+});
+registerBuiltinProvider(PROVIDER_IDS.STANDARD_COMPUTE, StandardComputeProvider, {
+  STANDARDCOMPUTE_API_KEY: ""
+});
+registerBuiltinProvider(PROVIDER_IDS.UBERLLM, UberLLMProvider, {
+  UBERLLM_API_KEY: ""
 });
 registerBuiltinProvider(PROVIDER_IDS.TOGETHER, TogetherProvider, {
   TOGETHER_API_KEY: ""
 });
+// Alibaba Model Studio: DASHSCOPE_REGION picks the international (Singapore)
+// or China (Beijing) endpoint. A set DASHSCOPE_BASE_URL wins over the region,
+// so its fallback is empty and the provider applies the default.
 registerBuiltinProvider(
   PROVIDER_IDS.ALIBABA,
   AlibabaProvider,
   { DASHSCOPE_API_KEY: "" },
-  { DASHSCOPE_BASE_URL: ALIBABA_DEFAULT_BASE_URL }
+  { DASHSCOPE_BASE_URL: "", DASHSCOPE_REGION: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.BYTEPLUS,
+  BytePlusProvider,
+  { BYTEPLUS_ARK_API_KEY: "" },
+  { BYTEPLUS_ARK_BASE_URL: BYTEPLUS_DEFAULT_BASE_URL }
 );
 registerBuiltinProvider(PROVIDER_IDS.CEREBRAS, CerebrasProvider, {
   CEREBRAS_API_KEY: ""
@@ -710,6 +877,23 @@ const _envProcess =
 const _cloudProfile = isCloudProfileActive(
   _envProcess.env[CLOUD_PROFILE_ENV],
   _envProcess.env[NODE_ENV_VAR]
+);
+
+// Gemini through Vertex AI. The project is required. The credential is a pasted
+// service account key or Vertex API key, or, off the cloud profile, the
+// machine's own Application Default Credentials (`gcloud auth
+// application-default login`). On the cloud profile those would be the
+// server's identity, so they are never read there.
+registerBuiltinProvider(
+  PROVIDER_IDS.GEMINI_VERTEX,
+  GeminiVertexProvider,
+  { GOOGLE_CLOUD_PROJECT: "", _allowApplicationDefault: !_cloudProfile },
+  {
+    GOOGLE_CLOUD_LOCATION: "",
+    GOOGLE_VERTEX_CREDENTIALS: "",
+    GOOGLE_VERTEX_API_KEY: ""
+  },
+  { displayName: "Gemini (Google Cloud)" }
 );
 if (!_cloudProfile) {
   // Ollama defaults to the standard local daemon port so the provider is
@@ -779,6 +963,17 @@ if (!_cloudProfile) {
     {},
     { SD_CPP_SERVER_PATH: "", MODEL_FOLDERS: "" },
     { access: "local_service", displayName: "stable-diffusion.cpp" }
+  );
+  // Wan2GP: a server the user runs, reached over MCP. WAN2GP_MCP_URL
+  // and WAN2GP_MCP_TOKEN re-resolve on every getProvider() call, so a changed
+  // setting applies without a restart. The model list is empty while no
+  // server answers.
+  registerBuiltinProvider(
+    PROVIDER_IDS.WANGP,
+    Wan2GPProvider,
+    {},
+    { WAN2GP_MCP_URL: "", WAN2GP_MCP_TOKEN: "" },
+    { access: "local_service", displayName: "Wan2GP" }
   );
   // vLLM — base URL from Settings / env; optional API key defaults like LM Studio.
   registerBuiltinProvider(

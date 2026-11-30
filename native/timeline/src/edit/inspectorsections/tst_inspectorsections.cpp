@@ -1,5 +1,7 @@
+#include "../../../tests/TestAssetCacheRoot.h"
 #include "InspectorSectionRegistry.h"
 #include "InspectorEdits.h"
+#include "edit/keyframes/ClipInspectorController.h"
 #include "app/EditRegistry.h"
 #include <algorithm>
 #include "edit/ClipGestureController.h"
@@ -16,6 +18,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtTest>
+#include <functional>
 #include <memory>
 
 namespace {
@@ -46,6 +49,7 @@ bool textSignal(QObject* item, const char* signal, const QString& value) {
 struct Editor {
     TimelineModel model;
     PlaybackClock clock;
+    TestAssetCacheRoot cache;
     QQmlEngine engine;
     QQuickWindow window;
     std::unique_ptr<QObject> object;
@@ -53,6 +57,7 @@ struct Editor {
     Editor() {
         auto parsed = nt::parseTimelineJson(R"({"name":"Inspector sections","width":640,"height":360,"fps":30,"durationMs":7000,"tracks":[{"id":"v","type":"video","name":"Video"}],"clips":[{"id":"a","name":"First","trackId":"v","mediaType":"image","startMs":0,"durationMs":3000,"currentAssetId":"asset-a"},{"id":"b","name":"Second","trackId":"v","mediaType":"image","startMs":3000,"durationMs":3000,"currentAssetId":"asset-b"}]})");
         model.setTimeline(std::move(*parsed.timeline));
+        cache.install(engine);
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/TimelineEditor.qml"));
         object.reset(component.createWithInitialProperties({{"timeline", QVariant::fromValue(&model)},
             {"clock", QVariant::fromValue(&clock)}, {"width", 1280}, {"height", 800}}));
@@ -85,13 +90,33 @@ private slots:
         auto* panel = e.inspector(); QVERIFY(panel);
         QTRY_VERIFY(findItem(panel, "testInspectorSection"));
         if (const auto screenshot = qEnvironmentVariable("NT_INSPECTOR_SCREENSHOT"); !screenshot.isEmpty()) {
-            QVERIFY(e.window.grabWindow().save(screenshot));
+            // Every section open, cropped to the panel: a layout review image.
+            const std::function<void(QQuickItem*)> openAll = [&](QQuickItem* item) {
+                if (item->property("defaultOpen").isValid()) item->setProperty("open", true);
+                for (auto* child : item->childItems()) openAll(child);
+            };
+            openAll(panel);
+            e.window.resize(1280, 4000);
+            e.root()->setHeight(4000);
+            QTest::qWait(300);
+            const QRectF area = panel->mapRectToScene(QRectF(0, 0, panel->width(), panel->height()));
+            QVERIFY(e.window.grabWindow().copy(area.toRect()).save(screenshot));
         }
         auto* probe = findItem(panel, "testInspectorSection");
-        auto* transform = section(panel, "Transform"); QVERIFY(transform);
-        auto* animate = section(panel, "Animate"); QVERIFY(animate);
-        QTRY_VERIFY(probe->mapToItem(panel, QPointF{}).y() >= transform->mapToItem(panel, QPointF{}).y() + transform->height());
-        QVERIFY(probe->mapToItem(panel, QPointF{}).y() < animate->mapToItem(panel, QPointF{}).y());
+        auto* timing = section(panel, "Timing"); QVERIFY(timing);
+        // One owner per control: Effect Controls holds these.
+        for (const auto& moved : {QString("Render"), QString("Transform"), QString("Camera"), QString("Crop"), QString("Corners"), QString("Time remap"), QString("Motion blur")}) {
+            QVERIFY2(!section(panel, moved), qPrintable(moved));
+        }
+        // Audio holds only the volume of an audio or video clip (clipVolume); Effect Controls keeps the rest.
+        auto* audio = section(panel, "Audio"); QVERIFY(audio);
+        QCOMPARE(audio->objectName(), QString("inspectorAudio"));
+        QVERIFY(!audio->isVisible());
+        // One owner per control: these have panels of their own.
+        for (const auto& moved : {QString("Animate"), QString("Advanced motion"), QString("Follow object"), QString("Smart reframe"), QString("AI"), QString("Effects")}) {
+            QVERIFY2(!section(panel, moved), qPrintable(moved));
+        }
+        QTRY_VERIFY(probe->mapToItem(panel, QPointF{}).y() >= timing->mapToItem(panel, QPointF{}).y() + timing->height());
         QCOMPARE(probe->property("timelineModel").value<QObject*>(), &e.model);
         QCOMPARE(probe->property("gestures").value<QObject*>(), e.gestures());
         QCOMPARE(probe->property("controller").value<QObject*>(), panel->findChild<QObject*>("clipInspectorController"));
@@ -104,9 +129,13 @@ private slots:
         e.gestures()->setSelection({"b"});
         auto* viewport = flickable(e.inspector()); QVERIFY(viewport);
         QTRY_COMPARE(e.inspector()->findChild<QObject*>("clipInspectorController")->property("clipId").toString(), QString("b"));
-        for (const auto& title : {QString("Media"), QString("Timing"), QString("Render"), QString("Transform"), QString("Animate")}) {
+        e.gestures()->selectEdit("b", "start");
+        for (const auto& title : {QString("Media"), QString("Timing")}) {
             if (auto* s = section(e.inspector(), title)) { s->setProperty("open", true); }
         }
+        // Short enough that the Inspector has to scroll to the section under test.
+        e.window.resize(1280, 360);
+        e.root()->setHeight(360);
         QTest::qWait(30);
         // Scroll even on the old layout: a sibling panel cannot be brought in
         // by scrolling the Inspector's content.
@@ -115,7 +144,7 @@ private slots:
         QCoreApplication::processEvents();
         const auto inWindow = transition->mapRectToScene(QRectF(0, 0, transition->width(), std::max(1.0, transition->height())));
         qInfo() << "Transition window rectangle" << inWindow << "window" << e.window.size();
-        QVERIFY2(QRectF(0, 0, 1280, 800).contains(inWindow), "Transition section lies outside the window");
+        QVERIFY2(QRectF(0, 0, 1280, 360).contains(inWindow), "Transition section lies outside the window");
         QTRY_VERIFY(transition->implicitHeight() > 0);
         const auto inViewport = transition->mapRectToItem(viewport, QRectF(0, 0, transition->width(), transition->height()));
         QVERIFY2(QRectF(0, 0, viewport->width(), viewport->height()).contains(inViewport), "Transition section lies outside the Inspector viewport");
@@ -156,9 +185,16 @@ private slots:
         auto* group = findItem(e.inspector(), "clipGroupPanel");
         QVERIFY2(group, "B31: selected group needs ClipGroupPanel"); QTRY_VERIFY(group->isVisible());
         QCOMPARE(findItem(group, "groupChildren")->property("value").toString(), QString("2"));
-        QVERIFY(!section(e.inspector(), "Render")->isVisible());
-        QVERIFY(!section(e.inspector(), "Animate")->isVisible());
+        QVERIFY(!section(e.inspector(), "Transform"));
+        QVERIFY(!section(e.inspector(), "Animate"));
         QCOMPARE(findItem(group, "groupTrimHint")->property("text").toString(), QString("Trimming the group pulls its children inside the window that leaves."));
+        // B40: the group's transform, opacity and animations stay editable, in Effect Controls and Motion.
+        auto* effectControls = findItem(e.root(), "effectControlsPanel"); QVERIFY(effectControls);
+        QTRY_VERIFY(findItem(effectControls, "effectControlsGroup_motion"));
+        QVERIFY(findItem(effectControls, "effectControlsGroup_opacity"));
+        auto* motion = findItem(e.root(), "motionPanel"); QVERIFY(motion);
+        QVERIFY(motion->property("hasPicture").toBool());
+        QVERIFY(findItem(motion, "motionPanelAnimate"));
         auto* groupTiming = section(group, "Timing"); QVERIFY(groupTiming);
         groupTiming->setProperty("open", true);
         for (const auto& edit : QList<QPair<QString, QString>>{{"timingStart", "00:00:01:00"}, {"timingDuration", "4.00"}}) {
@@ -187,7 +223,6 @@ private slots:
         auto* media = section(e.inspector(), "Media"); QVERIFY2(media, "B32: Media section is missing");
         auto* timing = section(e.inspector(), "Timing"); QVERIFY2(timing, "B32: Timing section is missing");
         QVERIFY(media->mapToItem(e.inspector(), QPointF{}).y() < timing->mapToItem(e.inspector(), QPointF{}).y());
-        QVERIFY(timing->mapToItem(e.inspector(), QPointF{}).y() < section(e.inspector(), "Render")->mapToItem(e.inspector(), QPointF{}).y());
         media->setProperty("open", true); timing->setProperty("open", true);
         QCOMPARE(findItem(media, "mediaType")->property("value").toString(), QString("image"));
         QCOMPARE(findItem(media, "mediaAsset")->property("value").toString(), QString("asset-b"));
@@ -202,6 +237,74 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(hidden, "change", Q_ARG(bool, true)));
         QVERIFY(e.clip("b")["hidden"].toBool()); QCOMPARE(e.model.undoStack()->count(), count + 1);
         e.model.undoStack()->undo(); QCOMPARE(e.model.documentJson(), before);
+    }
+    void typedStartOverwritesClipUnderneath() {
+        Editor e; QVERIFY2(e.object, qPrintable(e.error)); e.gestures()->setSelection({"b"});
+        QVERIFY(QTest::qWaitForWindowExposed(&e.window));
+        QCOMPARE(e.gestures()->dropMode(), QString("overwrite"));
+        auto* timing = section(e.inspector(), "Timing"); QVERIFY(timing); timing->setProperty("open", true);
+        const auto before = e.model.documentJson(); const auto index = e.model.undoStack()->index();
+        QVERIFY(textSignal(findItem(timing, "timingStart"), "commit", "00:00:01:00"));
+        QCOMPARE(e.model.undoStack()->index(), index + 1);
+        QCOMPARE(e.clip("b")["startMs"].toDouble(), 1000.0);
+        QCOMPARE(e.clip("a")["startMs"].toDouble(), 0.0);
+        QCOMPARE(e.clip("a")["durationMs"].toDouble(), 1000.0);
+        e.model.undoStack()->undo(); QCOMPARE(e.model.documentJson(), before);
+    }
+    void moveSelectedClipsAndDropEdit() {
+        const auto edit = nt::app::findEdit("moveSelectedClipsAndDrop");
+        QVERIFY(edit);
+        const auto clip = [](const QString& id, double start) {
+            return QJsonObject{{"id", id}, {"trackId", "v"}, {"mediaType", "image"}, {"startMs", start}, {"durationMs", 3000}};
+        };
+        const QJsonObject raw{{"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}}}},
+                              {"clips", QJsonArray{clip("a", 0), clip("b", 3000)}}};
+        const auto find = [](const QJsonObject& doc, const QString& id) {
+            for (const auto& c : doc.value("clips").toArray()) { if (c.toObject()["id"] == id) { return c.toObject(); } }
+            return QJsonObject{};
+        };
+        // No mode means overwrite; selectedIds falls back to clipId.
+        const auto moved = edit(raw, {{"clipId", "b"}, {"deltaMs", -2000}});
+        QCOMPARE(find(moved, "b")["startMs"].toDouble(), 1000.0);
+        QCOMPARE(find(moved, "a")["durationMs"].toDouble(), 1000.0);
+        const auto plain = nt::app::findEdit("moveSelectedClips")(raw, {{"clipId", "b"}, {"selectedIds", QJsonArray{"b"}}, {"deltaMs", -2000}});
+        QCOMPARE(find(plain, "a")["durationMs"].toDouble(), 3000.0);
+        const auto inserted = edit(raw, {{"clipId", "b"}, {"selectedIds", QJsonArray{"b"}}, {"deltaMs", -2000}, {"mode", "insert"}});
+        QCOMPARE(find(inserted, "b")["startMs"].toDouble(), 1000.0);
+        double covered = 0;
+        for (const auto& c : inserted.value("clips").toArray()) {
+            if (c.toObject()["id"] != "b") { covered += c.toObject()["durationMs"].toDouble(); }
+        }
+        QCOMPARE(covered, 3000.0);
+    }
+    void clipVolume() {
+        Editor e; QVERIFY2(e.object, qPrintable(e.error));
+        auto parsed = nt::parseTimelineJson(R"({"name":"Volume","width":640,"height":360,"fps":30,"durationMs":6000,"tracks":[{"id":"v","type":"video","name":"Video"},{"id":"au","type":"audio","name":"Audio"}],"clips":[{"id":"img","name":"Still","trackId":"v","mediaType":"image","startMs":0,"durationMs":3000,"currentAssetId":"asset-a"},{"id":"snd","name":"Sound","trackId":"au","mediaType":"audio","startMs":0,"durationMs":3000,"currentAssetId":"asset-s"}]})");
+        QVERIFY(parsed.timeline);
+        e.model.setTimeline(std::move(*parsed.timeline));
+        QVERIFY(QTest::qWaitForWindowExposed(&e.window));
+        const auto registered = InspectorSectionRegistry().sections();
+        const auto entry = std::find_if(registered.begin(), registered.end(), [](const QVariant& v) { return v.toMap()["id"] == "clipVolume"; });
+        QVERIFY(entry != registered.end());
+        QCOMPARE(entry->toMap()["source"].toUrl(), QUrl("qrc:/qt/qml/NodeTool/Timeline/src/edit/inspectorsections/AudioSection.qml"));
+        e.gestures()->setSelection({"img"});
+        QTRY_VERIFY(findItem(e.inspector(), "inspectorAudio"));
+        QTRY_VERIFY(!findItem(e.inspector(), "inspectorAudio")->isVisible());
+        e.gestures()->setSelection({"snd"});
+        auto* audio = findItem(e.inspector(), "inspectorAudio");
+        QTRY_VERIFY(audio->isVisible());
+        auto* timing = section(e.inspector(), "Timing"); QVERIFY(timing);
+        QTRY_VERIFY(audio->mapToItem(e.inspector(), QPointF{}).y() >= timing->mapToItem(e.inspector(), QPointF{}).y() + timing->height());
+        const auto before = e.model.documentJson(); const auto index = e.model.undoStack()->index();
+        QVERIFY(textSignal(findItem(audio, "audioVolume"), "commit", "-6"));
+        QCOMPARE(e.clip("snd")["volumeDb"].toDouble(), -6.0);
+        QCOMPARE(e.model.undoStack()->index(), index + 1);
+        e.model.undoStack()->undo(); QCOMPARE(e.model.documentJson(), before);
+        QVERIFY(textSignal(findItem(audio, "audioVolume"), "commit", "500"));
+        QCOMPARE(e.clip("snd")["volumeDb"].toDouble(), 24.0);
+        e.model.undoStack()->undo();
+        QVERIFY(textSignal(findItem(audio, "audioVolume"), "commit", "loud"));
+        QCOMPARE(e.model.documentJson(), before);
     }
     void duplicateRegistry() {
         InspectorSectionRegistry registry;
@@ -323,7 +426,7 @@ private slots:
     void largeParentPicker() {
         QFile sourceFile(":/qt/qml/NodeTool/Timeline/src/edit/inspectorsections/MediaSection.qml");
         QVERIFY(sourceFile.open(QIODevice::ReadOnly));
-        const auto source = QString::fromUtf8(sourceFile.readAll());
+        const auto source = QString::fromUtf8(sourceFile.readAll()).replace("\r\n", "\n");
         const QString marker = "readonly property var parentOptions: {";
         const auto start = source.indexOf(marker); QVERIFY(start >= 0);
         const auto end = source.indexOf("\n    }\n    title:",start); QVERIFY(end > start);
@@ -340,7 +443,7 @@ private slots:
         QJSEngine engine;
         const auto setup = engine.evaluate("var mapReads = 0; var OriginalMap = Map; Map = class extends OriginalMap { get(key) { ++mapReads; return super.get(key); } };");
         QVERIFY2(!setup.isError(),qPrintable(setup.toString()));
-        engine.globalObject().setProperty("document",engine.toScriptValue(QJsonObject{{"clips",clips}}.toVariantMap()));
+        engine.globalObject().setProperty("edits",engine.toScriptValue(QVariantMap{{"groupClips",clips.toVariantList()}}));
         engine.globalObject().setProperty("root",engine.toScriptValue(QVariantMap{{"clip",QVariantMap{{"id","leaf"}}}}));
         const auto run = [&] { return engine.evaluate("(function() {" + binding + "\n})()"); };
         auto result = run(); QVERIFY2(!result.isError(),qPrintable(result.toString()));
@@ -357,7 +460,7 @@ private slots:
         QCOMPARE(options.size(),1); QCOMPARE(options[0].toMap()["value"].toString(),QString("none"));
         // A cycle away from the selected clip stays selectable and terminates.
         auto first = clips[0].toObject(); first.insert("parentId","g1999"); clips[0] = first;
-        engine.globalObject().setProperty("document",engine.toScriptValue(QJsonObject{{"clips",clips}}.toVariantMap()));
+        engine.globalObject().setProperty("edits",engine.toScriptValue(QVariantMap{{"groupClips",clips.toVariantList()}}));
         engine.globalObject().property("root").setProperty("clip",engine.toScriptValue(QVariantMap{{"id","leaf"}}));
         result = run(); QVERIFY2(!result.isError(),qPrintable(result.toString())); QCOMPARE(result.toVariant().toList().size(),groupCount + 1);
     }
@@ -394,6 +497,39 @@ private slots:
         raw.insert("clips",many);
         const auto large = speed(raw, {{"clipId","0"},{"speed",2.0}})["clips"].toArray();
         QCOMPARE(large.size(),many.size()); QCOMPARE(large.last().toObject()["durationMs"].toDouble(),1500.0);
+    }
+    // F10/F15: a slider step reaches only the preview, and a clip's inspector hears only its own clip.
+    void narrowNotifications() {
+        TimelineModel model;
+        auto parsed = nt::parseTimelineJson(R"({"name":"n","width":640,"height":360,"fps":30,"durationMs":7000,"tracks":[{"id":"v","type":"video","name":"Video"}],"clips":[{"id":"g","name":"Group","trackId":"v","mediaType":"group","startMs":0,"durationMs":6000},{"id":"a","name":"First","trackId":"v","parentId":"g","mediaType":"image","startMs":0,"durationMs":3000},{"id":"b","name":"Second","trackId":"v","mediaType":"image","startMs":3000,"durationMs":3000}]})");
+        QVERIFY(parsed.timeline);
+        model.setTimeline(std::move(*parsed.timeline));
+        InspectorEdits edits; edits.setModel(&model); edits.setParentId("g");
+        QCOMPARE(edits.childCount(), 1); QCOMPARE(edits.groupClips().size(), 1);
+        ClipInspectorController inspectA; inspectA.setTimeline(&model); inspectA.setClipId("a");
+        QSignalSpy clips(&model, &TimelineModel::clipsChanged);
+        QSignalSpy aChanged(&inspectA, &ClipInspectorController::changed);
+        QSignalSpy groups(&edits, &InspectorEdits::groupClipsChanged);
+        QSignalSpy children(&edits, &InspectorEdits::childCountChanged);
+        edits.beginGesture("patchClip", {{"clipId","b"}});
+        for (int i = 1; i <= 10; ++i) { edits.preview({{"patch",QJsonObject{{"opacity",i / 10.0}}}}); }
+        QCOMPARE(clips.count(), 0);
+        edits.commit("patchClip", {{"clipId","b"},{"patch",QJsonObject{{"opacity",0.5}}}});
+        QCOMPARE(clips.count(), 1);
+        QCOMPARE(model.findClip("b")->raw["opacity"].toDouble(), 0.5);
+        QCOMPARE(model.undoStack()->count(), 1);
+        QCOMPARE(aChanged.count(), 0);
+        QCOMPARE(groups.count(), 0); QCOMPARE(children.count(), 0);
+        QVERIFY(model.applyEdit("patchClip", {{"clipId","a"},{"patch",QJsonObject{{"name","Renamed"}}}}));
+        QCOMPARE(aChanged.count(), 1);
+        QCOMPARE(inspectA.clip()["name"].toString(), QString("Renamed"));
+        QVERIFY(model.applyEdit("patchClip", {{"clipId","b"},{"patch",QJsonObject{{"parentId","g"}}}}));
+        QCOMPARE(children.count(), 1); QCOMPARE(edits.childCount(), 2);
+        inspectA.setActive(false);
+        QVERIFY(model.applyEdit("patchClip", {{"clipId","a"},{"patch",QJsonObject{{"name","Hidden"}}}}));
+        QCOMPARE(aChanged.count(), 1);
+        inspectA.setActive(true);
+        QCOMPARE(aChanged.count(), 2); QCOMPARE(inspectA.clip()["name"].toString(), QString("Hidden"));
     }
     void staleTimingGesture() {
         Editor e; QVERIFY2(e.object, qPrintable(e.error));

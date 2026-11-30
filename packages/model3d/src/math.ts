@@ -203,6 +203,36 @@ export function transformPoint(m: readonly number[], p: Vec3): Vec3 {
   ];
 }
 
+/**
+ * The rotation that aims a node's -Z axis from `eye` at `target` with +Y up:
+ * the way a glTF camera or light looks. Null when the two points coincide.
+ */
+export function lookAtQuaternion(eye: Vec3, target: Vec3): Quat | null {
+  let z: number[] = [eye[0] - target[0], eye[1] - target[1], eye[2] - target[2]];
+  const distance = Math.hypot(z[0], z[1], z[2]);
+  if (!(distance > 0) || !Number.isFinite(distance)) {
+    return null;
+  }
+  z = z.map((value) => value / distance);
+  // Looking straight up or down leaves no horizon to level against, so the
+  // view is tipped a hair off the pole, as three.js does.
+  if (Math.abs(z[1]) > 0.999999) {
+    z[2] += 0.0001;
+    const length = Math.hypot(z[0], z[1], z[2]);
+    z = z.map((value) => value / length);
+  }
+  let x = cross([0, 1, 0], z);
+  const xLength = Math.hypot(x[0], x[1], x[2]);
+  x = x.map((value) => value / xLength);
+  const y = cross(z, x);
+  return decomposeMatrix([
+    x[0], x[1], x[2], 0,
+    y[0], y[1], y[2], 0,
+    z[0], z[1], z[2], 0,
+    0, 0, 0, 1
+  ]).rotation;
+}
+
 const srgbToLinear = (channel: number): number =>
   channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 
@@ -245,3 +275,61 @@ export function linearRgbToHex(rgb: readonly number[]): string {
 /** Round to six decimals so serialized transforms stay readable. */
 export const round6 = (value: number): number =>
   Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : 0;
+
+/** The Hamilton product `a * b`: rotate by `b`, then by `a`. */
+export function multiplyQuaternions(a: Quat, b: Quat): Quat {
+  return [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+  ];
+}
+
+/** The rotation of `angleDeg` degrees about a unit axis. */
+export function axisAngleQuaternion(axis: Vec3, angleDeg: number): Quat {
+  const half = angleDeg * RAD * 0.5;
+  const s = Math.sin(half);
+  return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)];
+}
+
+/** The shortest rotation that turns unit vector `from` onto unit vector `to`. */
+export function rotationBetween(from: Vec3, to: Vec3): Quat {
+  const dot = from[0] * to[0] + from[1] * to[1] + from[2] * to[2];
+  if (dot < -0.999999) {
+    // Opposite vectors: turn half a circle about any axis normal to `from`.
+    const axis: Vec3 = Math.abs(from[0]) < 0.9 ? [0, -from[2], from[1]] : [-from[1], from[0], 0];
+    const n = Math.hypot(...axis);
+    return [axis[0] / n, axis[1] / n, axis[2] / n, 0];
+  }
+  const q: Quat = [
+    from[1] * to[2] - from[2] * to[1],
+    from[2] * to[0] - from[0] * to[2],
+    from[0] * to[1] - from[1] * to[0],
+    1 + dot
+  ];
+  const n = Math.hypot(...q);
+  return [q[0] / n, q[1] / n, q[2] / n, q[3] / n];
+}
+
+/** The inverse of a column-major affine 4x4 matrix. Throws on a singular one. */
+export function invertAffineMatrix(m: readonly number[]): number[] {
+  const [a, b, c, d, e, f, g, h, i] = [m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]];
+  const A = e * i - f * h;
+  const B = f * g - d * i;
+  const C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) {
+    throw new Error("The matrix has no inverse: it scales an axis to zero.");
+  }
+  const r = [
+    A / det, (c * h - b * i) / det, (b * f - c * e) / det,
+    B / det, (a * i - c * g) / det, (c * d - a * f) / det,
+    C / det, (b * g - a * h) / det, (a * e - b * d) / det
+  ];
+  const t: Vec3 = [m[12], m[13], m[14]];
+  const tx = -(r[0] * t[0] + r[1] * t[1] + r[2] * t[2]);
+  const ty = -(r[3] * t[0] + r[4] * t[1] + r[5] * t[2]);
+  const tz = -(r[6] * t[0] + r[7] * t[1] + r[8] * t[2]);
+  return [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, tx, ty, tz, 1];
+}

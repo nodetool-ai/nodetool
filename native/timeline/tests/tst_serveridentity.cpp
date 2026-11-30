@@ -17,7 +17,8 @@ using namespace nt::server;
 static_assert(
     std::is_same_v<decltype(&ServerClient::mutate), QueryResult (ServerClient::*)(const QString&, const QJsonObject&)>);
 static_assert(std::is_same_v<decltype(&ServerClient::upload),
-                             QueryResult (ServerClient::*)(const QJsonObject&, const QString&, const QString&)>);
+                             QueryResult (ServerClient::*)(const QJsonObject&, const QString&, const QString&,
+                                                           const QString&)>);
 
 class ProofServer : public QObject {
 public:
@@ -26,6 +27,7 @@ public:
             while (auto* socket = listener.nextPendingConnection()) {
                 ++connections;
                 sockets.append(socket);
+                // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
                 auto buffer = std::make_shared<QByteArray>();
                 QPointer<QTcpSocket> guard(socket);
                 connect(socket, &QTcpSocket::readyRead, this, [this, guard, buffer]() {

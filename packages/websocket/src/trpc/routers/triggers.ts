@@ -1,8 +1,13 @@
-import { z } from "zod";
 import {
   TriggerRegistration,
   createTimeOrderedUuid
 } from "@nodetool-ai/models";
+import {
+  fireTriggerInput,
+  fireTriggerOutput,
+  listTriggersByWorkflowInput,
+  listTriggersByWorkflowOutput
+} from "@nodetool-ai/protocol/api-schemas/triggers.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -13,41 +18,9 @@ import {
 } from "../../triggers/dispatcher.js";
 import {
   nextFireAtIso,
+  scheduleCronSettings,
   scheduleIntervalSeconds
 } from "../../triggers/schedule-timing.js";
-
-const fireInput = z.object({
-  registrationId: z.string(),
-  payload: z.unknown().optional(),
-  idempotencyKey: z.string().optional()
-});
-
-const listByWorkflowInput = z.object({ workflowId: z.string() });
-
-const editorRegistrationOutput = z.object({
-  id: z.string(),
-  workflow_id: z.string(),
-  node_id: z.string(),
-  kind: z.string(),
-  enabled: z.boolean(),
-  last_fired_at: z.string().nullable(),
-  last_error: z.string().nullable(),
-  disabled_reason: z.string().nullable(),
-  consecutive_failures: z.number(),
-  run_count: z.number(),
-  expires_at: z.string().nullable(),
-  max_runs: z.number().nullable(),
-  next_fire_at: z.string().nullable(),
-  interval_seconds: z.number().nullable(),
-  webhook_token: z.string().nullable(),
-  webhook_secret: z.string().nullable()
-});
-
-const listByWorkflowOutput = z.object({
-  triggers: z.array(editorRegistrationOutput)
-});
-
-const fireOutput = z.object({ job_id: z.string() });
 
 /**
  * A registration as the editor needs it. Unlike `jobs.triggersRunning`, this
@@ -58,14 +31,16 @@ const fireOutput = z.object({ job_id: z.string() });
  * `config_json` is not returned wholesale: only the webhook token and secret
  * are surfaced, and the stored digest is never sent.
  *
- * `next_fire_at` and `interval_seconds` are derived, not stored: both come
- * from `schedule-timing.ts`, the same helper the scheduler sweep schedules
- * from. They are non-null only for a `schedule` registration, and
- * `next_fire_at` additionally only while it is enabled — a disabled schedule
- * has no next fire.
+ * `next_fire_at`, `interval_seconds`, `cron_expr` and `cron_tz` are derived,
+ * not stored: all come from `schedule-timing.ts`, the same helper the
+ * scheduler sweep schedules from. They are non-null only for a `schedule`
+ * registration, `interval_seconds` only for an interval one, and the cron pair
+ * only for a cron one. `next_fire_at` is also null while it is disabled, since
+ * a disabled schedule has no next fire.
  */
 function toEditorRegistration(reg: TriggerRegistration) {
   const config = reg.config_json ?? {};
+  const cron = scheduleCronSettings(reg);
   const isWebhook = reg.kind === "webhook";
   return {
     id: reg.id,
@@ -82,6 +57,8 @@ function toEditorRegistration(reg: TriggerRegistration) {
     max_runs: reg.max_runs ?? null,
     next_fire_at: nextFireAtIso(reg),
     interval_seconds: scheduleIntervalSeconds(reg),
+    cron_expr: cron?.expr ?? null,
+    cron_tz: cron?.timezone ?? null,
     webhook_token: isWebhook
       ? ((config.webhook_token as string | undefined) ?? null)
       : null,
@@ -94,8 +71,8 @@ function toEditorRegistration(reg: TriggerRegistration) {
 export const triggersRouter = router({
   /** Every registration for one workflow the caller owns, enabled or not. */
   listByWorkflow: protectedProcedure
-    .input(listByWorkflowInput)
-    .output(listByWorkflowOutput)
+    .input(listTriggersByWorkflowInput)
+    .output(listTriggersByWorkflowOutput)
     .query(async ({ ctx, input }) => {
       const registrations = await TriggerRegistration.findByWorkflow(
         input.workflowId
@@ -108,8 +85,8 @@ export const triggersRouter = router({
     }),
 
   fire: protectedProcedure
-    .input(fireInput)
-    .output(fireOutput)
+    .input(fireTriggerInput)
+    .output(fireTriggerOutput)
     .mutation(async ({ ctx, input }) => {
       const reg = await TriggerRegistration.get(input.registrationId);
       if (!reg || reg.user_id !== ctx.userId) {

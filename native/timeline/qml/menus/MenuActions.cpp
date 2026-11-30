@@ -22,7 +22,7 @@ bool editClips(ClipGestureController& gestures, const QVariantMap& context, cons
     const auto ids = targets(gestures, context);
     if (ids.isEmpty()) { return false; }
     const IdSet requested(ids.begin(), ids.end());
-    auto raw = QJsonDocument::fromJson(gestures.timeline()->documentJson()).object();
+    auto raw = gestures.timeline()->timeline().raw;
     const auto doc = structure::editDocument(raw);
     const auto editable = editableUserTargets(doc, requested, false, false);
     const auto before = raw.value("clips").toArray();
@@ -144,6 +144,14 @@ const bool registered = [] {
             {"mediaType", "text"}, {"sourceType", "imported"}, {"status", "generated"}, {"locked", false}, {"versions", QJsonArray{}},
             {"textStyle", QJsonObject{{"text", "Text"}, {"fontSizePx", 96}, {"color", "#FFFFFF"}}}});
         gestures.timeline()->commitEdit("Add text", before, clips);
+        gestures.setSelection({id});
+        return true;
+    }});
+    // The toolbar's Add text: a title at the playhead, over every picture.
+    nt::wiring::registerKeyAction({"addTextAtPlayhead", "Add text", {}, [](ClipGestureController& gestures, const QVariantMap&) {
+        if (!gestures.timeline()) { return false; }
+        const auto id = newId();
+        if (gestures.timeline()->applyEdit("addTextOnTop", {{"atMs", gestures.clock() ? gestures.clock()->time() : 0.0}, {"clipId", id}}) == 0) { return false; }
         gestures.setSelection({id});
         return true;
     }});

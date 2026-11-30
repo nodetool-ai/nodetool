@@ -17,7 +17,7 @@ NodeTool runs a single Fastify HTTP + WebSocket server (`@nodetool-ai/websocket`
 - Health and liveness probes.
 - The built web app, when the server finds one, for every `GET` outside `/api`, `/ws`, `/v1`, `/trpc`, and `/mcp`.
 
-Start it with `nodetool serve` (default `127.0.0.1:7777`). `serve` accepts only `--host` and `--port` — there is no `--mode` flag.
+Start it with `nodetool server serve` after `nodetool packs add cli-server --yes` (default `127.0.0.1:7777`). It accepts only `--host` and `--port`. The lean `nodetool serve` starts a smaller execution server without these routes. See [API Server Overview](api-server.md).
 
 ## Endpoint Matrix
 
@@ -59,7 +59,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | MCP OAuth | `/oauth/register`                 | `POST`            | none                                           | no                          | RFC 7591 dynamic client registration |
 | MCP OAuth | `/oauth/revoke`                   | `POST`            | none                                           | no                          | RFC 7009 revocation of an access or refresh token |
 | Nodes     | `/api/nodes/metadata`             | `GET`             | none                                           | no                          | The node registry the editor loads at boot; slim summaries by default, one node's full metadata with `?node_type=` |
-| Workspaces | `/api/workspaces/{id}/download/{path}` | `GET`        | Session auth                     | streaming                   | One file out of a workspace as an attachment; `403` in production unless the workspace is the server-managed one |
+| Project folders | `/api/workspaces/{id}/download/{path}` | `GET`        | Session auth                     | streaming                   | One file out of a project folder as an attachment; `403` in production unless the server manages the folder |
 | Assets    | `/api/assets`                     | `POST`            | Session auth                                   | no                          | Create an asset. Multipart with a `file` part and an optional `json` part for `name`, `content_type`, `parent_id`, `workflow_id`, `node_id`, `job_id`, `project_id`, `metadata`. Cloud backends upload through `assets.createUpload` instead, see [Uploading an Asset](#uploading-an-asset) |
 | Assets    | `/api/assets/{id}/extract-audio`  | `POST`            | Session auth                     | no                          | Extract a video asset's audio track into a new WAV asset |
 | Assets    | `/api/assets/{id}/peaks`          | `GET`             | Session auth                     | no                          | Waveform peaks of an audio or video asset, computed in process and cached on disk |
@@ -94,6 +94,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Providers | `/api/kie/pricing`                | `GET`             | Session auth                     | no                          | Credit price per kie.ai model, one or more `?model_id=`; cached an hour |
 | Providers | `/api/kie/resolve-dynamic-schema` | `POST`            | Session auth                     | no                          | Pasted kie.ai model docs to a node's dynamic properties, inputs, and outputs |
 | Providers | `/api/comfy/resolve-workflow`     | `POST`            | Session auth                     | no                          | A ComfyUI API-format workflow (`workflow`) or exported PNG (`png_base64`) to the Comfy runners' dynamic inputs, outputs, and exposable params |
+| Providers | `/api/comfy/import-graph`         | `POST`            | Session auth                     | no                          | A ComfyUI API-format workflow (`workflow`) as a graph of `comfy.*` nodes and edges, laid out by dependency depth |
 | JS Scripts | `/api/js-scripts/{id}/run`       | `POST`            | Session auth                     | no                          | Run a saved JS script document in the sandbox and return its outputs |
 | SDK       | `/api/sdk/v1/capabilities`        | `GET`             | Session auth                     | no                          | What this server supports — profiles, encodings, execution options, limits |
 | SDK       | `/api/sdk/v1/node-types`          | `GET`             | Session auth                     | no                          | Paged inventory of the pin types in the registry and which nodes use them |
@@ -129,6 +130,9 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Sandbox   | `/api/sandbox-modules/*`          | `GET`             | Session auth                                   | no                          | Guest module source for the browser sandbox, by module id |
 | MCP       | `/mcp`                            | `GET`, `POST`, `DELETE` | Session auth, or an `ntk_` or `nta_` token | SSE                         | MCP over HTTP. See [MCP in production](mcp-production.md) |
 | Config    | `/api/config`                     | `GET`             | none                                           | no                          | How this server is configured, for a client that has not signed in yet: auth mode, Supabase URL and anon key, Google Workspace scopes, version |
+| Config    | `/api/sync/capabilities`          | `GET`             | none                                           | no                          | Sync protocol versions and the document schema versions this server reads and writes, for a client that has not signed in |
+| Config    | `/api/server/features`            | `GET`             | Session auth                                   | no                          | The command features and capabilities this server was started with |
+| Config    | `/api/presets`                    | `GET`             | Session auth                                   | no                          | The generation preset and studio catalogue: shipped entries plus installed preset packs |
 | Admin     | `/admin/secrets/import`           | `POST`            | Session auth                                   | no                          | Stub — always `501`. Bulk secret import is not part of the standalone server |
 | Health    | `/health`                         | `GET`             | none                                           | no                          | JSON: `{status, timestamp, uptime, turns, jobs, services}`. `503` when the database check fails or the server is draining |
 | Health    | `/api/health`                     | `GET`             | none                                           | no                          | JSON: `{version, uptime}` |
@@ -138,17 +142,20 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 
 ## Authentication and Headers
 
-The server picks one of two modes at startup. When both `SUPABASE_URL` and `SUPABASE_KEY` are set it runs in **Supabase mode** and validates a Supabase JWT on every request that is not public. Otherwise it runs in **Local mode**. Loopback callers are trusted as user `1` with no token, and other callers need an access token or an address listed in `NODETOOL_TRUST_LOCAL_NETWORKS`. The full rules are in [Authentication](authentication.md).
+The server picks one of three modes at startup. When both `SUPABASE_URL` and `SUPABASE_KEY` are set it runs in **Supabase mode** and validates a Supabase JWT on every request that is not public. When both `OIDC_ISSUER` and `OIDC_CLIENT_ID` are set it runs in **SSO mode** and validates its own session token. Otherwise it runs in **Local mode**. Loopback callers are trusted as user `1` with no token, and other callers need an access token or an address listed in `NODETOOL_TRUST_LOCAL_NETWORKS`. The full rules are in [Authentication](authentication.md).
 
 Credentials a client can present:
 
 | Credential | Prefix | Where it works |
 |------------|--------|----------------|
 | Supabase JWT | none | Everything, in Supabase mode |
-| Access token minted in Settings → MCP | `ntk_` | Everything, in both modes |
-| MCP OAuth access token | `nta_` | `/mcp` only |
+| SSO session token | `nts_` | Everything, in SSO mode. Expires after `OIDC_SESSION_TTL_SECONDS` |
+| Access token minted in Settings → MCP | `ntk_` | Everything, in every mode. A failed check falls through to the mode's own rules |
+| MCP OAuth access token | `nta_` | `/mcp` only. Refused with `invalid_token` anywhere else |
+| Desktop session token | `ntd_` | Everything except `/mcp`. Lives 15 minutes and is renewed with an `ntr_` refresh token |
 | Deployed app session | `nda_` | `/ws` only, confined to one app |
-| Delegated token from a messaging bridge | `ndt_` | Everything, for the linked user. See [Linking an External Messaging Account](#linking-an-external-messaging-account) |
+| Delegated token from a messaging bridge | `ndt_` | Everything, for the linked user. Only when `NODETOOL_INTEGRATION_TOKEN` is set. See [Linking an External Messaging Account](#linking-an-external-messaging-account) |
+| `SERVER_AUTH_TOKEN` | none | Everything, as user `1`, in Local mode only |
 
 ### How to include credentials
 
@@ -193,7 +200,7 @@ Procedures by router. Nested routers appear as a dotted path.
 |---|---|---|
 | `agentAccess` | `mcpConnection`, `listTokens`, `getOauthRequest`, `listOauthGrants` | `createToken`, `revokeToken`, `approveOauthRequest`, `denyOauthRequest`, `revokeOauthGrant` |
 | `applications` | `list`, `get`, `versions`, `released`, `releasedDocument`, `deployment`, `budget`, `usage`, `invocations` | `create`, `update`, `delete`, `publish`, `deploy`, `undeploy`, `setBudget`, `beginInvocation`, `settleInvocation`, `release` |
-| `assets` | `list`, `get`, `externalImportConfig`, `recursive`, `search` | `createUpload`, `finalizeUpload`, `createExternal`, `relinkExternal`, `ensureProxy`, `update`, `delete` |
+| `assets` | `list`, `get`, `externalImportConfig`, `recursive`, `search` | `createUpload`, `finalizeUpload`, `createExternal`, `relinkExternal`, `collect`, `ensureProxy`, `update`, `delete` |
 | `codeGen` | — | `generate` |
 | `collections` | `list` | `create`, `update`, `delete` |
 | `costs` | `dashboard` | — |
@@ -238,8 +245,6 @@ exported by `@nodetool-ai/websocket/trpc` gives a typed client every shape.
 
 ## Headless Mode: Running Workflows via CLI/API
 
-NodeTool can run entirely without the UI—perfect for automation, CI/CD pipelines, and programmatic integrations. This section shows how to execute workflows from the command line or via HTTP requests.
-
 ### Quick Start: Run a Workflow via cURL
 
 ```bash
@@ -255,27 +260,20 @@ curl -X POST "http://localhost:7777/api/workflows/YOUR_WORKFLOW_ID/run" \
   }'
 ```
 
-Response:
+Response shape (see [Workflow API](workflow-api.md#running-a-workflow)):
 ```json
 {
-  "job_id": "job_abc123",
-  "workflow_id": "YOUR_WORKFLOW_ID",
+  "job_id": "<uuid>",
+  "workflow_id": "<uuid>",
   "status": "completed",
-  "outputs": {
-    "image": {
-      "type": "image",
-      "uri": "http://localhost:7777/api/storage/assets/abc123.png"
-    },
-    "caption": "Generated image of a cyberpunk cityscape..."
-  },
+  "outputs": { "<output node name>": "<value>" },
   "error": null,
   "message_count": 12,
   "background": false
 }
 ```
 
-`outputs` is an object keyed by output-node name. The route does not stream — for
-real-time progress, run the workflow over the [WebSocket API](websocket-api.md).
+The route does not stream. For real-time progress, use the [WebSocket API](websocket-api.md).
 
 ### Interactive Runs: Answering a Failed Node
 
@@ -945,7 +943,10 @@ sequence that Premiere imports through **File > Import**, the active asset of
 every exported clip under `media/`, and `export-report.txt`, which lists each
 clip that needs baking or was left out. The XML points at its media with
 relative `media/<file>` paths. The response carries
-`x-nodetool-export-warnings` with the number of report entries, and is named
+`x-nodetool-export-warnings` with the number of report entries,
+`x-nodetool-export-report` with the clip count and the report messages as
+percent-encoded JSON (`clipsExported`, `warnings`, and `omitted` for messages
+that did not fit the header, which stay in `export-report.txt`), and is named
 `<timeline name>-premiere.zip` by the same rule as above.
 
 `GET /api/timelines/{id}/export-media` packs only the media: the original file
@@ -963,7 +964,9 @@ had no NodeTool counterpart, such as transitions or nested sequences).
 
 `POST /api/timelines/import-zip` reads the zip back as a multipart form. `file`
 is required; `project_id` defaults to `"default"` (no project) and `name`
-overrides the name in the bundle:
+overrides the name in the bundle. A `json` field holding
+`{"project_id": "...", "name": "..."}` sets the same two values, for clients
+that send their metadata that way:
 
 ```bash
 curl -X POST "http://localhost:7777/api/timelines/import-zip" \
@@ -1011,8 +1014,8 @@ curl "http://localhost:7777/api/workflows/examples/nodetool-base/Sharpen%20Foota
 {
   "id": "",
   "access": "private",
-  "name": "Sharpen Footage",
-  "description": "Add apparent detail back after a denoise or a downscale. …",
+  "name": "Trim a Clip",
+  "description": "Cut a clip down to an in and out point. …",
   "tags": ["video", "utility", "example"],
   "package_name": "nodetool-base",
   "graph": { "nodes": [ … ], "edges": [ … ] },
@@ -1152,14 +1155,15 @@ curl -X POST "http://localhost:7777/api/assets/download" \
 The status does not depend on the body — an unknown asset id returns the same
 `501`. Download assets one at a time through their `get_url` instead.
 
-### Downloading a Workspace File
+### Downloading a Project Folder File
 
-A workspace is a directory on the server's filesystem that agents and file tools
-read and write. Listing and CRUD moved to the tRPC `workspace` router;
-`GET /api/workspaces/{id}/download/{path}` stayed on REST because it returns
-bytes rather than JSON.
+Every project has one [project folder](workspaces.md), the folder its runs,
+agents and file tools read and write. The project API returns it as
+`folder.workspace_id`, which addresses the folder in the tRPC `workspace` router
+and in `GET /api/workspaces/{id}/download/{path}`. The download stayed on REST
+because it returns bytes rather than JSON.
 
-`path` is relative to the workspace root and may be nested. The response is an
+`path` is relative to the folder and may be nested. The response is an
 attachment, with a content type guessed from the extension:
 
 ```bash
@@ -1168,17 +1172,17 @@ curl "http://localhost:7777/api/workspaces/ws_abc123/download/notes/report.md" \
   -o report.md
 ```
 
-When `NODETOOL_ENV=production`, only the server-managed workspace is readable.
-A workspace row that points at some other host folder answers `403` with
+When `NODETOOL_ENV=production`, only folders the server manages are readable.
+A folder row that points at some other host folder answers `403` with
 `{"detail": "This workspace is not readable in production"}`. Otherwise:
 
 | Status | Meaning |
 |--------|---------|
 | `400`  | `path` is absolute |
-| `403`  | `path` resolves outside the workspace root, or the workspace is not readable in production |
-| `404`  | No such workspace for this caller, or no such file inside it |
+| `403`  | `path` resolves outside the folder, or the folder is not readable in production |
+| `404`  | No such folder for this caller, or no such file inside it |
 | `405`  | The method is not `GET` |
-| `500`  | The workspace has no storage configured |
+| `500`  | The folder's storage is not configured |
 
 ```bash
 curl "http://localhost:7777/api/workspaces/nosuchws/download/a.txt"
@@ -1986,7 +1990,7 @@ answer `503` with `{"code": "SDK_LIFECYCLE_DISABLED", …}`.
 `SDK_WORKFLOW_INTERFACE_DISABLED`, except `/node-types`, which reports
 `SDK_NODE_TYPE_INVENTORY_DISABLED`. The model catalog at `/api/sdk/v1/models`
 and the model-download routes are unaffected by either. See
-[Configuration](configuration.md#environment-variables-index).
+[Configuration](environment-variables.md).
 
 ### The Node Type Inventory
 
@@ -2615,6 +2619,7 @@ curl "http://localhost:7777/api/config"
   "supabaseUrl": null,
   "supabaseAnonKey": null,
   "authRedirectUrl": null,
+  "ssoProviderName": null,
   "googleWorkspace": false,
   "googleScopes": [],
   "version": "0.7.0-rc.38"
@@ -2622,17 +2627,102 @@ curl "http://localhost:7777/api/config"
 ```
 
 `authMode` is `"supabase"` when both `SUPABASE_URL` and `SUPABASE_KEY` are set,
-and `"local"` otherwise — the same choice the server's own auth hook makes, so a
+`"oidc"` when both `OIDC_ISSUER` and `OIDC_CLIENT_ID` are set, and `"local"`
+otherwise — the same choice the server's own auth hook makes, so a
 client never has to guess it from the other fields. `supabaseUrl`,
 `supabaseAnonKey` and `authRedirectUrl` mirror `SUPABASE_URL`,
 `SUPABASE_ANON_KEY` and `AUTH_REDIRECT_URL`; each is `null` when unset. Note the
 anon key is the public one — the service key (`SUPABASE_KEY`) is never in this
-response.
+response. `ssoProviderName` is the sign-in button label from
+`OIDC_PROVIDER_NAME` (default `"SSO"`) in SSO mode, and `null` otherwise.
 
 `googleWorkspace` says whether the Google Workspace capability is on (see
-`NODETOOL_GOOGLE_WORKSPACE` in [Configuration](configuration.md)). When it is,
+`NODETOOL_GOOGLE_WORKSPACE` in [Environment Variables](environment-variables.md)). When it is,
 `googleScopes` lists the OAuth scopes the connect step must request; when it is
 not, that array is empty.
+
+### Sync Capabilities
+
+A client that keeps its own copy of a workflow or timeline needs the server's
+sync versions before it saves. `GET /api/sync/capabilities` needs no session, so
+the client can tell an update prompt from a sign-in prompt. The response is sent
+with `cache-control: no-store`.
+
+```bash
+curl "http://localhost:7777/api/sync/capabilities"
+```
+
+```json
+{
+  "protocol_version": 1,
+  "min_client_protocol_version": 1,
+  "kinds": {
+    "workflow": { "read": [1], "write": [1], "modes": ["whole"] },
+    "timeline": { "read": [1], "write": [1], "modes": ["whole"] }
+  }
+}
+```
+
+`min_client_protocol_version` is the lowest client protocol whose writes the
+server accepts. Under `kinds`, `read` and `write` list the document schema
+versions this server reads and writes. The same answer is available to signed-in
+clients as the `sync.capabilities` tRPC query.
+
+### Server Features
+
+`GET /api/server/features` reports which command features the server was
+started with.
+
+```bash
+curl "http://localhost:7777/api/server/features"
+```
+
+```json
+{ "configured": false, "features": [], "capabilities": [] }
+```
+
+`configured` is `true` when the server was given an explicit feature selection.
+`features` then lists the feature ids (such as `cli-workflow`) and `capabilities`
+lists the sorted, de-duplicated capabilities those features declare. Both are
+empty when the server runs without a selection.
+
+### Generation Presets
+
+`GET /api/presets` returns the catalogue as one JSON array: every preset
+(`kind` of `camera`, `look` or `effect`) followed by every studio
+(`kind: "studio"`). It includes presets from installed preset packs. A pack that
+fails validation is skipped.
+
+```bash
+curl "http://localhost:7777/api/presets"
+```
+
+Each entry carries `id`, `version`, `kind`, `name`, `description` and `tags`.
+Presets also carry `slot`, `modes`, `inputs`, `stackable`, `conflicts`,
+`aliases`, a `prompt` map keyed by model family, and `params`. Studios carry a
+`target` and `preset_ids`. The CLI equivalent is `nodetool presets list`, see
+[Generation presets](cli.md#generation-presets).
+
+### Importing a ComfyUI Graph
+
+`POST /api/comfy/import-graph` converts a ComfyUI API-format workflow into a
+graph of `comfy.*` nodes. Send the workflow as an object, or as a JSON string,
+in `workflow`.
+
+```bash
+curl -X POST "http://localhost:7777/api/comfy/import-graph" \
+  -H "Content-Type: application/json" \
+  -d '{"workflow": {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sd.safetensors"}}, "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "a cat", "clip": ["1", 1]}}}}'
+```
+
+The response is `{nodes, edges}`. Each node has `type` `comfy.<class_type>`, its
+literal inputs in `data`, and a `position` set by dependency depth. Each
+linked input becomes an edge, here `output_1` of node `1` into `clip` of node
+`2`. The server asks the saved ComfyUI server for its node catalogue to name
+output handles. When none is reachable, handles fall back to `output_<index>`.
+A `workflow` that is not an object returns `400` with
+`{"code": "INVALID_INPUT", "detail": "workflow must be a ComfyUI API-format object"}`.
+To resolve a workflow for the runners instead, use `/api/comfy/resolve-workflow`.
 
 ### Exporting or Erasing Your Account Data
 
@@ -2794,12 +2884,28 @@ default), both lexically and after symlinks. A missing `path` or a directory is 
 ### Indexing a File into a Collection
 
 `POST /api/collections/{name}/index` takes a `multipart/form-data` body with one
-`file` field, splits the text into chunks, and adds them to the vector collection.
-The response is `{"path": "<file name>", "chunks": 12, "error": null}`. A
-collection that does not exist or belongs to someone else is a `404`, a body that
-is not multipart or has no file is a `400`, and a file over
-`NODETOOL_MAX_UPLOAD_BYTES` is a `413`. Create, list, query, and delete are tRPC
-procedures on `collections`.
+`file` field, splits the text into chunks of 2000 characters with 1000 of
+overlap, embeds them with the collection's embedding model, and adds them to the
+vector collection as `<file name>#<n>`.
+
+```bash
+curl -X POST http://localhost:7777/api/collections/support/index \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -F "file=@guide.txt"
+```
+
+The response is `{"path": "guide.txt", "chunks": 12, "error": null}`.
+
+| Status | Meaning |
+|--------|---------|
+| `400` | The body is not multipart, has no `file`, or the collection has no embedding model |
+| `404` | The collection does not exist or belongs to someone else |
+| `405` | The method is not `POST` |
+| `413` | The file is larger than `NODETOOL_MAX_UPLOAD_BYTES` (1 GiB by default) |
+| `415` | The file is not UTF-8 text. PDFs, Office files and images are not extracted |
+| `500` | The vector store or the embedding provider failed. The detail is in the server log |
+
+Create, list, query, and delete are tRPC procedures on `collections`.
 
 ### Extracting Text from a Document
 
@@ -3003,8 +3109,6 @@ print(completion.choices[0].message.content)
 
 ### Finding Your Workflow ID
 
-To run a workflow via API, you need its ID. Here's how to find it:
-
 1. **From the UI:** Open a workflow in the editor — the ID appears in the browser URL bar
 2. **From the API:** Call `GET /api/workflows` to list all workflows with their IDs
 3. **From the CLI:** Run `nodetool workflows list`
@@ -3025,7 +3129,7 @@ route family:
 | Status Code | Meaning | Common Causes |
 |-------------|---------|---------------|
 | 400 | Bad Request | Invalid parameters, malformed JSON, a graph the server refuses to run |
-| 401 | Unauthorized | Missing or invalid token |
+| 401 | Unauthorized | Missing or invalid token. The body is `{"error": "Remote access requires authentication"}`, or `{"error": "Unauthorized"}` in Supabase and OIDC modes |
 | 403 | Forbidden | Production guard on local-file and workspace routes, path traversal |
 | 404 | Not Found | Resource missing, or owned by someone else |
 | 409 | Conflict | A workflow save with a stale `expected_updated_at` |
@@ -3041,6 +3145,6 @@ route family:
 
 - [Chat API](chat-api.md) — OpenAI-compatible request/response schema and WebSocket usage.  
 - [Workflow API](workflow-api.md) — Workflow REST paths and execution.  
-- [API Server Overview](api-server.md) — Server architecture and modules.  
+- [API Server Overview](api-server.md) — Running the server, environment variables, and health checks.  
 - [Deployment Guide](deployment.md) — How servers are built and exposed.  
 - [CLI Reference](cli.md) — Commands including `serve`.

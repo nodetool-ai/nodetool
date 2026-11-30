@@ -16,11 +16,13 @@ const maxWorkers = configuredWorkers
 
 export default {
   preset: "ts-jest",
-  testEnvironment: "jsdom",
+  // jsdom with a resource loader that decodes `data:` URLs and fetches
+  // nothing else. `resources: "usable"` fetched real remote images rendered by
+  // UI suites, including Supabase preset previews. See jest.environment.cjs.
+  testEnvironment: "<rootDir>/jest.environment.cjs",
   testEnvironmentOptions: {
     customExportConditions: ["node", "node-addons"],
-    pretendToBeVisual: true,
-    resources: "usable"
+    pretendToBeVisual: true
   },
   testTimeout: 10000,
   maxWorkers,
@@ -59,6 +61,8 @@ export default {
       "<rootDir>/../packages/game-renderer/src/browser.ts",
     "^@nodetool-ai/game-renderer/audio$":
       "<rootDir>/../packages/game-renderer/src/audio.ts",
+    "^@nodetool-ai/presets$": "<rootDir>/../packages/presets/src/index.ts",
+    "^@nodetool-ai/presets/preset-catalog\\.json$": "<rootDir>/../packages/presets/preset-catalog.json",
     "^@nodetool-ai/protocol$": "<rootDir>/../packages/protocol/src/index.ts",
     // Subpath imports carry the ESM `.js` extension (`api-schemas/code-gen.js`);
     // strip it before the generic subpath mapping resolves to source.
@@ -82,6 +86,8 @@ export default {
       "<rootDir>/../packages/timeline/src/testing/index.ts",
     "^@nodetool-ai/timeline/scene$":
       "<rootDir>/../packages/timeline/src/scene.ts",
+    "^@nodetool-ai/timeline/transcript$":
+      "<rootDir>/../packages/timeline/src/transcriptOps.ts",
     // node-sdk ships ESM-only dist; the cost-estimate subpath is a pure module
     // (protocol + pricing-bundle types only), so map it to src rather than
     // pull the heavy barrel (pack-loader, registry) into jsdom.
@@ -211,6 +217,8 @@ export default {
     "tests/debug-harness/",
     "tests/smoke/",
     "tests/journeys/",
+    "tests/latency/",
+    "tests/public-app/",
     // Node test runner owns these offline Playwright checks.
     "tests/agentic-qa/",
     // Shared helpers living inside __tests__ dirs — not suites themselves.

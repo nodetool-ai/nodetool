@@ -62,7 +62,7 @@ These primitives exist but are barely adopted:
 `Text` | `Label` | `Caption` | `TruncatedText` | `TextLink` | `ExternalLink`
 
 ### Inputs (replace raw TextField/Select/Switch)
-`NodeTextField` | `TextInput` | `TextArea` | `NumericField` | `InspectorValueInput` | `NodeSelect` | `SelectField` | `InspectorSelect` | `NodeSwitch` | `LabeledSwitch` | `NodeSlider` | `Checkbox` | `Autocomplete` | `AutocompleteTagInput` | `TagInput` | `SearchInput`
+`NodeTextField` | `TextInput` | `TextArea` | `TemplateTextArea` (editable text with highlighted `{{placeholders}}`) | `NumericField` | `InspectorValueInput` | `NodeSelect` | `SelectField` | `InspectorSelect` | `NodeSwitch` | `LabeledSwitch` | `NodeSlider` | `Checkbox` | `Autocomplete` | `AutocompleteTagInput` | `TagInput` | `SearchInput`
 
 ### Buttons (replace raw Button/IconButton)
 `EditorButton` | `ToolbarIconButton` | `StateIconButton` | `CircularActionButton` | `NavButton` | `CreateFab` | `PlaybackButton` | `RunWorkflowButton` | `ExpandCollapseButton` | `RefreshButton` | `LabeledToggle`
@@ -86,6 +86,9 @@ Media that is being generated shows `MagicGenerationFill` over its host: the ske
 
 ### Media (the media-locator rendering boundary)
 `ResponsiveImage` | `VideoPlayer` | `AudioPlayback`
+
+### Presets
+`PresetCard` (poster, muted preview loop through a `bare` `VideoPlayer` on hover or focus, paused under `prefers-reduced-motion`, name, family badges, caller-supplied `costHint`; presets without a preview show their description) | `PresetPicker` (searchable grid with kind and tag filters, up to three presets, disabled cards explain themselves in a tooltip, one tab stop with arrow-key navigation, removable chips). Stack rules come from `canAddPreset` in `@nodetool-ai/presets`, the same pair rules `compilePresets` applies. Preset names and descriptions are localized from the generated `preset_catalog` locale block: `npm run i18n:presets --workspace=web` writes it and `i18n:presets:check` fails on drift. Preview URLs are public https URLs and reach elements through `resolveStaticMediaUri`.
 
 ### Docking
 `DockTabStrip` (the tab strip on a docked panel group: tabs name the panels, report drag past a 4 px threshold, close by button, middle click or Delete, and open a menu on right click or Shift+F10) | `DockDropOverlay` with `dockZoneAt` (the drop preview over a group: center adds a tab, an edge splits). The host owns the layout; these primitives only report gestures and draw previews. The shared dock in `components/dock/` is the reference host, used by the game, timeline and app builder editors.
@@ -127,7 +130,10 @@ Media shown at card size — a grid, a strip, a list row — takes
 512px JPEG for every raster asset it stores, and the full URL behind a
 generated still is 300 KB–1.2 MB; a storyboard of twelve pulled all of it to
 fill cards a few hundred pixels wide. `useResolvedThumbnailUri` is the hook
-form, and both fall back to the original when an asset has no thumbnail.
+form. Both fall back to the original when an asset has no thumbnail or while
+the server is still writing it. A node-body preview built on `ImageView` takes
+the thumbnail as `previewSource` (`ImageRefPreview preferThumbnail`), so copy,
+download and the viewer keep the original.
 
 Rendering a raw `asset://` literal into a JSX `src`/`poster`/`href` is rejected
 by `design-tokens/no-unresolved-media-src` (fixture:

@@ -14,6 +14,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { useAuth } from "./useAuth";
+import { useDocumentProposalStore } from "./DocumentProposalStore";
 
 export type WorkspaceTabType =
   | "workflow"
@@ -31,6 +32,8 @@ export type WorkspaceTabType =
   | "model3d"
   | "audio"
   | "text"
+  // Uploaded or external documents. `ref` is a durable media locator.
+  | "document"
   // Mini apps. `ref` is an application id (trpc.applications.*).
   | "application"
   // A shipped example app, run without installing it. `ref` is its slug.
@@ -53,7 +56,12 @@ export type WorkspaceTabType =
   | "guided-flow"
   // The surface a project is started from. One per workspace — `ref` is the
   // constant below, and the tab closes once the project it described exists.
-  | "project-new";
+  | "project-new"
+  // A Create tab: a prompt bar over a grid of image, video and audio takes.
+  // `ref` is the Create session's thread id (kind "create"), filed in a
+  // project like a chat. The Create view opened before sessions existed has
+  // `ref` `CREATE_REF`, records nothing, and stays global.
+  | "create";
 
 export type WorkspaceTabMode = "view" | "edit";
 
@@ -116,6 +124,7 @@ export const isGlobalWorkspaceTab = (tab: WorkspaceTab): boolean =>
   tab.type === "page" ||
   tab.type === "project-list" ||
   tab.type === "project-new" ||
+  (tab.type === "create" && tab.ref === CREATE_REF) ||
   tab.type === "example-app" ||
   tab.type === "skill";
 
@@ -246,6 +255,9 @@ export const PROJECT_LIST_REF = "projects";
 
 /** The new-project surface is one tab, so its `ref` is a constant too. */
 export const PROJECT_NEW_REF = "new";
+
+/** The Create view opened before sessions existed. New Create tabs name a thread. */
+export const CREATE_REF = "create";
 
 export const tabId = (type: WorkspaceTabType, ref: string, instanceId?: string): string =>
   type === "application" && instanceId ? `${type}:${ref}:instance:${instanceId}` : `${type}:${ref}`;
@@ -571,7 +583,8 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
       openTab,
       openForegroundTab: (input) => openTab(input, true),
 
-      closeTab: (id) =>
+      closeTab: (id) => {
+        const closedTab = get().tabs.find((tab) => tab.id === id);
         set((state) => {
           const tabs = state.tabs.filter((t) => t.id !== id);
           const closed = state.tabs.find((tab) => tab.id === id);
@@ -616,9 +629,14 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
                 )
               : state.projectSessions
           };
-        }),
+        });
+        if (closedTab?.type === "text") {
+          useDocumentProposalStore.getState().clearProposal(closedTab.ref);
+        }
+      },
 
-      closeOthers: (id) =>
+      closeOthers: (id) => {
+        const closingTabs = tabsToCloseOthers(get().tabs, id);
         set((state) => {
           const keptTab = state.tabs.find((tab) => tab.id === id);
           if (!keptTab) return state;
@@ -643,7 +661,14 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
             activeProjectId: keptTab.projectId ?? null,
             projectSessions
           };
-        }),
+        });
+        const proposalStore = useDocumentProposalStore.getState();
+        for (const tab of closingTabs) {
+          if (tab.type === "text") {
+            proposalStore.clearProposal(tab.ref);
+          }
+        }
+      },
 
       // Activating a tab that belongs to a project switches the scope to it;
       // a loose tab leaves the open project alone, so reading a scratch note
@@ -826,7 +851,13 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
 
       resolvePersonalProject: (projectId) =>
         set((state) => {
-          if (state.personalProjectId === projectId) return state;
+          const stalePersonalActive =
+            state.activeProjectId !== null &&
+            state.activeProjectId.startsWith("personal:") &&
+            state.activeProjectId !== projectId;
+          if (state.personalProjectId === projectId && !stalePersonalActive) {
+            return state;
+          }
           const looseSession = sessionFor(state.projectSessions, undefined);
           const existingSession = sessionFor(
             state.projectSessions,
@@ -870,11 +901,15 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
           const activeProjectId =
             state.activeProjectId === null ||
             state.activeProjectId === LOOSE_PROJECT_ID ||
-            state.activeProjectId === state.personalProjectId
+            state.activeProjectId === state.personalProjectId ||
+            stalePersonalActive
               ? projectId
               : state.activeProjectId;
           return {
             tabs: gatherProjectTabs(migratedTabs, activeProjectId),
+            activeTabId: stalePersonalActive
+              ? (projectSessions[projectId]?.activeTabId ?? null)
+              : state.activeTabId,
             activeProjectId,
             personalProjectId: projectId,
             projectSessions
@@ -972,7 +1007,10 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
           };
         }),
 
-      closeProject: (projectId) =>
+      closeProject: (projectId) => {
+        const closingTabs = get().tabs.filter(
+          (tab) => tab.projectId === projectId
+        );
         set((state) => {
           const tabs = state.tabs.filter((t) => t.projectId !== projectId);
           const activeStillOpen = tabs.some(
@@ -998,7 +1036,14 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
             activeProjectId,
             projectSessions
           };
-        })
+        });
+        const proposalStore = useDocumentProposalStore.getState();
+        for (const tab of closingTabs) {
+          if (tab.type === "text") {
+            proposalStore.clearProposal(tab.ref);
+          }
+        }
+      }
     };
     },
     {

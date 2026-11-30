@@ -25,7 +25,7 @@ The Docker host has no IPv6 route to Supabase's direct endpoint, so a direct
 `DATABASE_URL` can continue to use transaction pooling for ordinary writes.
 Allow one additional database connection per replica and apply the
 `resource_change_outbox` migration before deploying the server. See
-[configuration](configuration.md#cross-instance-resource-changes) for payload
+[configuration](server-configuration.md#cross-instance-resource-changes) for payload
 limits, retention, and reconnect behavior.
 
 After deployment, keep a browser on one replica and force an MCP client onto
@@ -45,7 +45,11 @@ workflow to finish triggers the release. It rejects a commit superseded on
 `main`. It retains the historical filename
 [fly-deploy.yml](https://github.com/nodetool-ai/nodetool/blob/main/.github/workflows/fly-deploy.yml), but does not invoke Fly or
 use its credentials. Manual dispatch follows the same gates and uses the
-dispatch commit, never a mutable image tag.
+dispatch commit, never a mutable image tag. Its `skip_test_gate` input releases
+the current `main` commit when Test has failed or has not finished. Docker and
+User Journeys must still succeed, and the run logs a warning naming the Test
+result. The host's forced command checks only Docker, User Journeys and the
+current `main`, so it accepts such a release.
 
 The **Deploy server** job connects to the host over SSH and sends only the full
 commit SHA. A host-side forced command validates the SHA, rechecks the build
@@ -107,6 +111,17 @@ The [deployment setup guide](https://github.com/nodetool-ai/nodetool-deploy/blob
 covers DNS, trigger-dispatch handover, pool sizing, and affinity checks.
 The retained [Fly guide](fly-production-deploy.md) covers legacy rollback
 operations, not the active GitHub release destination.
+
+## MCP connectors
+
+claude.ai and other OAuth MCP clients need `NODETOOL_ENABLE_MCP=1` and
+`NODETOOL_PUBLIC_URL=https://api.nodetool.ai` on both replicas. Without the
+public URL, `/.well-known/oauth-authorization-server` answers `404` and `/mcp`
+sends a `401` with no `WWW-Authenticate` challenge, so Claude cannot discover
+the authorization server. Set `NODETOOL_WEB_URL=https://app.nodetool.ai` too.
+The web app is served from that origin, so consent must open there for the
+browser to keep its session and return to Claude after sign-in. See
+[Connect claude.ai](mcp-production.md#connect-claudeai).
 
 ## Run history retention
 

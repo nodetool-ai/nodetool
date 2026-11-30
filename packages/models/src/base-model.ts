@@ -42,6 +42,12 @@ export interface ModelChangeMeta {
    * change into its draft per merge unit.
    */
   ops?: unknown[];
+  /**
+   * A delete only: the users the row was shared with. The delete removes
+   * their grants in the same transaction, so a change feed that tells them
+   * cannot look the grants up afterwards.
+   */
+  sharedWith?: readonly string[];
 }
 
 export type ModelObserverCallback = (
@@ -237,6 +243,86 @@ export abstract class DBModel {
     }
     const match = matches[0];
     return match ? (new this(match as Record<string, unknown>) as T) : null;
+  }
+
+  /**
+   * Look up a row by full id or exact 12-character prefix within one owner's
+   * scope, so another tenant's colliding prefix never causes an ambiguity
+   * error or leaks existence.
+   */
+  static async getForUser<T extends DBModel>(
+    this: ModelConstructor<T>,
+    userId: string,
+    key: string
+  ): Promise<T | null> {
+    const db = getPortableDb();
+    const table = this.table as DrizzleTable;
+    const pkCol = getTableColumn(table, this.primaryKey);
+    const userCol = getTableColumn(table, "user_id");
+    const rows = await db
+      .select()
+      .from(table)
+      .where(and(eq(userCol, userId), eq(pkCol, key)))
+      .limit(1);
+    const row = rows[0];
+    if (row) return new this(row as Record<string, unknown>) as T;
+    if (
+      this.primaryKey !== "id" ||
+      typeof key !== "string" ||
+      !isShortResourceId(key)
+    ) {
+      return null;
+    }
+    const matches = await db
+      .select()
+      .from(table)
+      .where(and(eq(userCol, userId), like(pkCol, `${key}%`)))
+      .limit(2);
+    if (matches.length > 1) {
+      throw new Error(
+        `short id "${key}" matches more than one row; use the full id`
+      );
+    }
+    const match = matches[0];
+    return match ? (new this(match as Record<string, unknown>) as T) : null;
+  }
+
+  /**
+   * Inserts this row only while its key is free, and returns whether it did.
+   * `create` and `save` are upserts, so a caller that must not take over a
+   * row another writer holds uses this instead: a concurrent insert of the
+   * same key waits for the other transaction and then finds the key taken.
+   * The project rule of `save` applies.
+   */
+  async insertIfAbsent(): Promise<boolean> {
+    this.beforeSave();
+    const ctor = this.constructor as typeof DBModel;
+    const row = this.toRow();
+    const projectId = row["project_id"];
+    const userId = row["user_id"];
+    if (
+      typeof projectId === "string" &&
+      projectId !== "default" &&
+      typeof userId === "string" &&
+      !allowLegacyProjectWritesForTests()
+    ) {
+      const [project] = await getPortableDb()
+        .select({ deletedAt: projects.deleted_at })
+        .from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.user_id, userId)))
+        .limit(1);
+      if (!project) throw new Error("Project not found");
+      if (project.deletedAt) throw new Error("Project has been deleted");
+    }
+    const pkCol = getTableColumn(ctor.table, ctor.primaryKey);
+    const inserted = await getPortableDb()
+      .insert(ctor.table)
+      .values(row)
+      .onConflictDoNothing()
+      .returning({ key: pkCol as SQLiteColumn });
+    if (inserted.length === 0) return false;
+    ModelObserver.notify(this, ModelChangeEvent.CREATED);
+    return true;
   }
 
   beforeSave(): void {}

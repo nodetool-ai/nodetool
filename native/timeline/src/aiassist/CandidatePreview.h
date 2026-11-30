@@ -1,17 +1,20 @@
 #pragma once
+#include "assets/TimelineMediaConsumer.h"
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
 #include "assets/AssetMedia.h"
 #include "audio/AppAudio.h"
 #include <QPointer>
+#include <QUrl>
 #include <optional>
 #include <QtQmlIntegration/qqmlintegration.h>
 class QThread;
 // The review owns an isolated document and a silent clock. It never edits the cut.
-class CandidatePreview : public QObject {
+class CandidatePreview : public nt::assets::TimelineMediaConsumer {
     Q_OBJECT
+    Q_INTERFACES(QQmlParserStatus)
     QML_ELEMENT
-    Q_PROPERTY(TimelineModel* timeline READ timeline WRITE setTimeline NOTIFY changed)
+    Q_PROPERTY(TimelineModel* timeline READ timeline WRITE setTimeline NOTIFY timelineChanged)
     Q_PROPERTY(TimelineModel* previewTimeline READ previewTimeline CONSTANT)
     Q_PROPERTY(PlaybackClock* previewClock READ previewClock CONSTANT)
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
@@ -20,6 +23,7 @@ class CandidatePreview : public QObject {
     Q_PROPERTY(QString audioMode READ audioMode WRITE setAudioMode NOTIFY changed)
 public:
     explicit CandidatePreview(QObject* parent = nullptr);
+    explicit CandidatePreview(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
     ~CandidatePreview() override;
     TimelineModel* timeline() const { return m_timeline; }
     void setTimeline(TimelineModel* model);
@@ -32,16 +36,24 @@ public:
     void setAudioMode(const QString& mode);
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE bool preview(const QString& assetId, const QString& mediaType, double durationMs);
+    // Plays a file on this machine, such as a project folder file, with no
+    // server read. A durationMs of 0 takes the file's own duration.
+    Q_INVOKABLE bool previewFile(const QString& localPath, const QString& mediaType, double durationMs = 0);
+    // previewFile for a file:// URL. QUrl::toLocalFile gives the platform path,
+    // so a Windows drive letter does not keep a leading slash.
+    Q_INVOKABLE bool previewUrl(const QUrl& url, const QString& mediaType, double durationMs = 0);
     Q_INVOKABLE void close();
 signals:
+    void timelineChanged();
     void changed();
 private:
     QPointer<TimelineModel> m_timeline;
     TimelineModel* m_preview;
     PlaybackClock* m_clock;
-    std::shared_ptr<nt::assets::MediaProtection> m_protection;
     QThread* m_worker = nullptr;
-    struct PendingPreview { QString assetId; QString mediaType; double durationMs; };
+    // An asset id, or a local path when assetId is empty.
+    struct PendingPreview { QString assetId; QString localPath; QString mediaType; double durationMs; };
+    bool start(const PendingPreview& request);
     std::optional<PendingPreview> m_pending;
     bool m_loading = false;
     QString m_error;

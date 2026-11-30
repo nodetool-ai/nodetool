@@ -433,6 +433,19 @@ describe("provider failure message branches", () => {
         "Authentication failed: openai rejected the configured credentials. Check the API key in Settings → Models & Providers."
       );
     });
+    it("names the region setting for a provider with mainland China keys", async () => {
+      const frame = await failureFor(
+        "t-auth-region",
+        annotateProviderError(
+          Object.assign(new Error("Incorrect API key"), { status: 401 }),
+          { provider: "alibaba", model: "qwen-plus" }
+        ),
+        { provider: "alibaba", model: "qwen-plus" }
+      );
+      expect(frame.message).toBe(
+        "Authentication failed: alibaba rejected the configured credentials. Check the API key in Settings → Models & Providers. A key from the mainland China console also needs DASHSCOPE_REGION set to china in Settings → Integrations → Other."
+      );
+    });
   });
 
   describe("without a status", () => {
@@ -485,6 +498,87 @@ describe("provider failure message branches", () => {
       expect(frame.status_code).toBe(500);
     });
 
+    it("takes the status from the JSON code when the wrapper has none", async () => {
+      const payload = JSON.stringify({
+        error: { code: 503, message: "backend overloaded" }
+      });
+      const frame = await failureFor(
+        "t-gemini-json-code",
+        new Error(`Gemini API error: ${payload}`),
+        { provider: "gemini", model: "gemini-2.5-flash" }
+      );
+      expect(frame.status_code).toBe(503);
+      expect(frame.message).toBe(
+        "Server error (503): The service is temporarily unavailable"
+      );
+    });
+
+    it("prefers the wrapper status over the JSON code", async () => {
+      const payload = JSON.stringify({
+        error: { code: 503, message: "backend overloaded" }
+      });
+      const frame = await failureFor(
+        "t-gemini-wrapper-status",
+        new Error(`Gemini API error 429: ${payload}`),
+        { provider: "gemini_vertex", model: "gemini-2.5-flash" }
+      );
+      expect(frame.status_code).toBe(429);
+    });
+
+    it("ignores a status outside 100-599 and a non-integer JSON code", async () => {
+      const payload = JSON.stringify({ error: { code: 42.5, message: "boom" } });
+      const frame = await failureFor(
+        "t-gemini-bad-code",
+        new Error(`Gemini API error 999: ${payload}`),
+        { provider: "gemini", model: "gemini-2.5-flash" }
+      );
+      expect(frame.status_code).toBeUndefined();
+      expect(frame.message).toBe("boom");
+    });
+
+    it("reads a JSON payload that keeps code and message at the top level", async () => {
+      const payload = JSON.stringify({ code: 404, message: "no such thing" });
+      const frame = await failureFor(
+        "t-gemini-flat-json",
+        new Error(`Gemini API error: ${payload}`),
+        { provider: "gemini", model: "gemini-x" }
+      );
+      expect(frame.status_code).toBe(404);
+      expect(frame.message).toBe(
+        "Model gemini-x was not found or is unavailable on gemini. Choose another model or check account access."
+      );
+    });
+
+    it("keeps plain text after the wrapper and classifies it", async () => {
+      const frame = await failureFor(
+        "t-gemini-plain",
+        new Error("Gemini API error 400: tool use is unsupported here"),
+        { provider: "gemini", model: "gemini-2.5-flash" }
+      );
+      expect(frame.message).toBe(
+        "Model gemini-2.5-flash does not support the requested tools on gemini. Choose a model with tool support or disable tools."
+      );
+    });
+
+    it("keeps the text when the JSON message is not a string", async () => {
+      const frame = await failureFor(
+        "t-gemini-nonstring",
+        new Error('Gemini API error: {"error":{"message":7}}'),
+        { provider: "gemini", model: "gemini-2.5-flash" }
+      );
+      expect(frame.message).toBe('{"error":{"message":7}}');
+    });
+
+    it("does not parse a failure from another provider as a Gemini wrapper", async () => {
+      const frame = await failureFor(
+        "t-gemini-other-provider",
+        new Error("Gemini API error 429: quota exceeded"),
+        { provider: "openai", model: "gpt-x" }
+      );
+      expect(frame.status_code).toBeUndefined();
+      expect(frame.message).toBe("Gemini API error 429: quota exceeded");
+    });
+
     it("leaves an unclassified Gemini failure to its status class", async () => {
       const frame = await failureFor(
         "t-gemini-unclassified",
@@ -513,6 +607,29 @@ describe("provider failure message branches", () => {
         "Access forbidden: You don't have permission for this resource. Check the provider key's model and account access.",
         "Model m was not found or is unavailable on mock. Choose another model or check account access."
       ]);
+    });
+
+    it("says a text-only model does not accept images on an OpenRouter 404", async () => {
+      const frame = await failureFor(
+        "t-404-image-input",
+        Object.assign(
+          new Error("404 No endpoints found that support image input"),
+          {
+            status: 404,
+            body: {
+              error: {
+                message: "No endpoints found that support image input",
+                code: 404
+              }
+            }
+          }
+        ),
+        { provider: "fal_ai", model: "qwen/qwen3-max" }
+      );
+      expect(frame.message).toBe(
+        "Model qwen/qwen3-max on fal_ai does not accept images. Remove the image or choose a model that supports image input."
+      );
+      expect(frame.status_code).toBe(404);
     });
 
     it("quotes the body message on a 400", async () => {
@@ -595,6 +712,41 @@ describe("provider failure message branches", () => {
       );
       expect(String(frame.message)).toMatch(
         /^Groq's token allowance is temporarily exhausted/
+      );
+    });
+
+    it.each([
+      [
+        "an insufficient_quota code",
+        Object.assign(new Error("429 quota"), {
+          status: 429,
+          body: { error: { message: "quota", code: "insufficient_quota" } }
+        })
+      ],
+      [
+        "OpenAI's no-credits wording without a status",
+        new Error(
+          "You have no credits remaining. Add credits to continue using the API."
+        )
+      ],
+      [
+        "Anthropic's low-balance wording",
+        Object.assign(new Error("400"), {
+          status: 400,
+          body: {
+            error: {
+              message:
+                "Your credit balance is too low to access the Anthropic API."
+            }
+          }
+        })
+      ]
+    ])("names the empty provider account for %s", async (_label, error) => {
+      const frame = await failureFor("t-no-credits", error, {
+        provider: "openai"
+      });
+      expect(frame.message).toBe(
+        "The openai account behind this model has no credits left. Add credits to that openai account, or choose a model from another provider."
       );
     });
 

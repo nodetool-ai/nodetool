@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { BaseNode, type NodeValidationOptions } from "../src/base-node.js";
 import { prop } from "../src/decorators.js";
 import {
+  isPropertyRequired,
   validateNodeProperties,
   formatValidationIssues
 } from "../src/validation.js";
@@ -202,6 +203,7 @@ class OptionalAssetNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: { type: "audio", uri: "", asset_id: null, data: null, metadata: null },
     title: "Audio"
   })
@@ -209,10 +211,39 @@ class OptionalAssetNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: { type: "image", uri: "", asset_id: null, data: null, metadata: null },
     title: "Image"
   })
   declare image: unknown;
+
+  async process(): Promise<Record<string, unknown>> {
+    return {};
+  }
+}
+
+/** Media inputs that declare no `required`, so it is derived from the default. */
+class DerivedAssetNode extends BaseNode {
+  static readonly nodeType = "test.DerivedAsset";
+  static readonly title = "Derived Asset";
+  static readonly description = "Requiredness derived from media defaults";
+
+  @prop({
+    type: "image",
+    default: { type: "image", uri: "", asset_id: null, data: null, metadata: null },
+    title: "Image"
+  })
+  declare image: unknown;
+
+  @prop({ type: "video", default: null, title: "Video" })
+  declare video: unknown;
+
+  @prop({
+    type: "text",
+    default: { type: "text", uri: "", asset_id: null, data: null },
+    title: "Text"
+  })
+  declare text: unknown;
 
   async process(): Promise<Record<string, unknown>> {
     return {};
@@ -286,6 +317,63 @@ describe("validateNodeProperties — required asset fields", () => {
   });
 });
 
+describe("isPropertyRequired", () => {
+  const emptyImage = { type: "image", uri: "", asset_id: null, data: null };
+
+  it("derives a media input with an empty-ref default as required", () => {
+    for (const type of ["image", "audio", "video", "document"]) {
+      expect(
+        isPropertyRequired({ type, default: { ...emptyImage, type } })
+      ).toBe(true);
+    }
+  });
+
+  it("keeps an explicit declaration over the derivation", () => {
+    expect(
+      isPropertyRequired({ type: "image", required: false, default: emptyImage })
+    ).toBe(false);
+    expect(isPropertyRequired({ type: "str", required: true, default: "" })).toBe(
+      true
+    );
+  });
+
+  it("derives nothing from a null, absent or filled default", () => {
+    expect(isPropertyRequired({ type: "image", default: null })).toBe(false);
+    expect(isPropertyRequired({ type: "image" })).toBe(false);
+    expect(
+      isPropertyRequired({
+        type: "image",
+        default: { ...emptyImage, uri: "https://example.com/x.png" }
+      })
+    ).toBe(false);
+  });
+
+  it("derives nothing for other types, media-like or not", () => {
+    expect(
+      isPropertyRequired({ type: "text", default: { ...emptyImage, type: "text" } })
+    ).toBe(false);
+    expect(isPropertyRequired({ type: "str", default: "" })).toBe(false);
+    expect(isPropertyRequired({ type: "list[image]", default: [] })).toBe(false);
+  });
+
+  it("is what validation enforces for an undeclared media input", () => {
+    const issues = DerivedAssetNode.validateProperties({
+      image: { type: "image", uri: "", asset_id: null, data: null },
+      video: null,
+      text: { type: "text", uri: "", asset_id: null, data: null }
+    });
+    expect(issues.map((issue) => [issue.property, issue.code])).toEqual([
+      ["image", "required"]
+    ]);
+    expect(
+      DerivedAssetNode.validateProperties(
+        { image: { type: "image", uri: "" } },
+        { connectedHandles: new Set(["image"]) }
+      )
+    ).toEqual([]);
+  });
+});
+
 describe("validateNodeProperties — subclass overrides", () => {
   it("subclasses can layer custom rules over the default validator", () => {
     const issues = CustomValidationNode.validateProperties({
@@ -333,5 +421,30 @@ describe("formatValidationIssues", () => {
 
   it("returns an empty string for no issues", () => {
     expect(formatValidationIssues([])).toBe("");
+  });
+});
+
+describe("validateNodeProperties scalar types", () => {
+  const declared = [
+    { name: "steps", options: { type: "int" } },
+    { name: "scale", options: { type: "float" } },
+    { name: "flag", options: { type: "bool" } }
+  ];
+
+  it("rejects a value that cannot be read as the declared scalar", () => {
+    const issues = validateNodeProperties(declared, { steps: "four", scale: "x", flag: "maybe" });
+    expect(issues.map((i) => [i.property, i.code])).toEqual([
+      ["steps", "property_type_mismatch"],
+      ["scale", "property_type_mismatch"],
+      ["flag", "property_type_mismatch"]
+    ]);
+    expect(issues[0].message).toContain("a whole number");
+  });
+
+  it("accepts convertible strings, unset values and connected inputs", () => {
+    expect(validateNodeProperties(declared, { steps: "4", scale: "1.5", flag: "true" })).toEqual([]);
+    expect(validateNodeProperties(declared, { steps: "", scale: null })).toEqual([]);
+    expect(validateNodeProperties(declared, { steps: "four" }, { connectedHandles: ["steps"] })).toEqual([]);
+    expect(validateNodeProperties(declared, { steps: 2.5 })[0]?.code).toBe("property_type_mismatch");
   });
 });

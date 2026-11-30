@@ -14,8 +14,9 @@
   `@nodetool-ai/runtime/media/testing`, never the CLI.
 - **yt-dlp never merges.** A merge, `-x` and every `--remux`, `--recode` or
   `--embed` flag run ffmpeg. `YtDlpDownload` splits the selector on its
-  top-level `+` with `splitYtDlpFormat`, downloads each side with its own
-  call, and joins them with `muxStreamCopy`; audio mode encodes mp3 with
+  selector with `splitYtDlpFormat`, resolves the complete selection through
+  yt-dlp metadata, downloads each selected format, and joins a pair with
+  `muxStreamCopy`; audio mode encodes mp3 with
   `transformMedia`.
 - **A terminal failure throws**, it never returns the unchanged input.
   `mediaTransform` rejects with `Video processing failed: <reason>`; a no-op
@@ -89,7 +90,8 @@ this package by `scripts/bundle-timeline-render-page.mjs`. The driver is
 logic: a rule belongs in `@nodetool-ai/timeline` or the web exporter.
 
 - **Browser order.** `CHROME_PATH`, then installed Google Chrome
-  (`channel: "chrome"`), then Playwright's bundled Chromium. Playwright loads
+  (`channel: "chrome"`), then the Chrome for Testing build the Package Manager
+  installs (`runtimeLocations().chrome`), then Playwright's bundled Chromium. Playwright loads
   through `importOptionalModule`, so a host without it falls back.
 - **Codecs.** Chrome encodes and decodes H.264. Chromium without proprietary
   codecs does neither: the driver converts each clip the page has no decoder

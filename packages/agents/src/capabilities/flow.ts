@@ -32,6 +32,10 @@
  */
 
 import { importHidden } from "@nodetool-ai/config";
+import {
+  builtinNodePolicyFromEnv,
+  isBuiltinNodeAdmitted
+} from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 
 import type {
@@ -83,8 +87,8 @@ interface FlowHandle {
  * than imported as a type: a `typeof import(...)` is still an import, and the
  * point of the hidden load is that no reference to the package survives.
  */
-interface FlowBackend {
-  assertNodeAvailable?(nodeType: string, opts: { flow: FlowHandle }): Promise<void>;
+export interface FlowBackend {
+  assertNodeAvailable?(nodeType: string, opts?: { flow?: FlowHandle }): Promise<void>;
   createFlowForContext(context: ProcessingContext): Promise<FlowHandle>;
   invoke(
     nodeType: string,
@@ -110,6 +114,20 @@ function loadFlowBackend(): Promise<FlowBackend | null> {
 /** Test seam: pin the backend (or `null` to restore the real load). */
 export function setFlowBackend(backend: FlowBackend | null): void {
   backendPromise = backend === null ? null : Promise.resolve(backend);
+}
+
+/**
+ * Hand the backend in from a host that sits above `@nodetool-ai/dsl` in the
+ * package graph and imports it statically.
+ *
+ * The hidden import resolves a package by name at run time, which works from a
+ * workspace checkout and fails in the bundled server: `server.mjs` inlines the
+ * workspace packages and stages no `@nodetool-ai/dsl` beside itself, so every
+ * `callNode` from a chat or MCP code action answered "does not resolve here".
+ * A host whose bundle already contains the module registers it instead.
+ */
+export function registerFlowBackend(backend: FlowBackend): void {
+  backendPromise = Promise.resolve(backend);
 }
 
 async function requireBackend(): Promise<FlowBackend> {
@@ -277,12 +295,35 @@ function nodeInputs(params: Record<string, unknown>): Record<string, unknown> {
   return isRecord(inputs) ? { ...(inputs as Record<string, unknown>) } : {};
 }
 
+/**
+ * The refusal for a node type this server does not run, or null.
+ *
+ * The server prunes its registry in production and on the cloud profile, but
+ * a node call resolves through `@nodetool-ai/dsl/flow`, which keeps its own
+ * registry. This check applies the same rule at the door, so a type the host
+ * removed (a host-filesystem node on the cloud, say) stays unreachable from
+ * guest code whatever registry the backend consults.
+ */
+export function unavailableNodeRefusal(
+  type: string,
+  env: Readonly<Record<string, string | undefined>> = process.env
+): Record<string, unknown> | null {
+  if (isBuiltinNodeAdmitted(type, builtinNodePolicyFromEnv(env))) return null;
+  return {
+    error: "node_not_available",
+    type,
+    message: `${type} is not available on this server.`
+  };
+}
+
 /** The context one invocation runs on, or the gate's refusal. */
 function childContext(
   run: CapabilityRun,
   type: string,
   secrets: unknown
 ): { context: ProcessingContext } | { refusal: Record<string, unknown> } {
+  const unavailable = unavailableNodeRefusal(type);
+  if (unavailable) return { refusal: unavailable };
   const gate = enterFlowInvoke(run.context, type);
   if (!gate.ok || !gate.childContext) {
     return { refusal: gate.refusal ?? { error: "flow_invoke_refused" } };

@@ -1,4 +1,9 @@
 {
+  "ejection": {
+    "unavailable": "Die genauen Eingaben dieses älteren Ergebnisses wurden nicht gespeichert. Erstelle eine neue Aufnahme, um sie als Workflow zu öffnen.",
+    "open": "Als Workflow öffnen",
+    "failed": "Workflow konnte nicht geöffnet werden: {{reason}}"
+  },
   "common": {
     "save": "Speichern",
     "cancel": "Abbrechen",
@@ -11,12 +16,12 @@
   },
   "screen_storyboard": {
     "entities": {
-      "pickTitle": "Entität auswählen",
+      "pickTitle": "Wähle eine Referenz",
       "done": "Fertig",
       "untitled": "Ohne Titel",
-      "searchPlaceholder": "Entitäten nach Name, Typ oder Tag suchen",
-      "searchLabel": "Entitäten suchen",
-      "kindLabel": "Entitätstyp",
+      "searchPlaceholder": "Referenzen nach Name, Art oder Tag durchsuchen",
+      "searchLabel": "Referenzen durchsuchen",
+      "kindLabel": "Art der Referenz",
       "kindFilters": {
         "all": "Alle",
         "characters": "Figuren",
@@ -24,16 +29,16 @@
         "styles": "Stile",
         "props": "Requisiten"
       },
-      "loading": "Entitäten werden geladen",
-      "emptyTitle": "Noch keine Entitäten",
+      "loading": "Referenzen werden geladen",
+      "emptyTitle": "Noch keine Referenzen",
       "emptyPickerDescription": "Hier erscheinen Figuren, Orte, Stile und Requisiten, die du erstellst.",
-      "newEntity": "Neue Entität",
-      "noMatches": "Keine passenden Entitäten",
+      "newEntity": "Neue Referenz",
+      "noMatches": "Keine Referenzen gefunden",
       "noMatchesDescription": "Versuche es mit einem anderen Namen, Typ oder Tag.",
-      "entitiesLabel": "Entitäten",
+      "entitiesLabel": "Referenzen",
       "noImage": "Kein Bild",
-      "editEntity": "Entität bearbeiten",
-      "removeEntity": "Entität entfernen",
+      "editEntity": "Referenz bearbeiten",
+      "removeEntity": "Referenz entfernen",
       "save": "Speichern",
       "create": "Erstellen",
       "image": "Bild",
@@ -47,14 +52,14 @@
       },
       "name": "Name",
       "descriptor": "Beschreibung",
-      "descriptorHelp": "Beschreibe das Aussehen in einem Satz. Jeder Prompt mit dieser Entität übernimmt den Text wortgetreu.",
+      "descriptorHelp": "Wie sie aussieht, in einem Satz. Jeder Prompt, der diese Referenz nutzt, erhält ihn wörtlich.",
       "voiceId": "Sprach-ID (optional)",
       "tags": "Tags (durch Kommas getrennt)",
-      "panelEmptyDescription": "Markiere ein Bild über die Schaltfläche + oben als Figur, Ort, Stil oder Requisite. Oder klicke in der Bibliothek mit der rechten Maustaste auf ein Bild und wähle „Als Entität verwenden“.",
-      "libraryEmptyDescription": "Markiere ein Bild als Figur, Ort, Stil oder Requisite, damit du es in mehreren Einstellungen verwenden kannst. Klicke in der Bibliothek mit der rechten Maustaste auf ein Bild und wähle „Als Entität verwenden“.",
-      "addEntity": "Entität hinzufügen",
+      "panelEmptyDescription": "Markiere ein Bild mit der Schaltfläche + oben als Figur, Ort, Stil oder Requisite, oder klicke in der Bibliothek mit der rechten Maustaste auf ein Bild und wähle „Als Referenz verwenden“.",
+      "libraryEmptyDescription": "Markiere ein Bild als Figur, Ort, Stil oder Requisite, um es in mehreren Einstellungen wiederzuverwenden. Klicke in der Bibliothek mit der rechten Maustaste auf ein Bild und wähle „Als Referenz verwenden“.",
+      "addEntity": "Referenz hinzufügen",
       "librarySubtitle": "Wiederverwendbare Figuren, Orte, Stile und Requisiten",
-      "backToEntities": "Zurück zu den Entitäten",
+      "backToEntities": "Zurück zu den Referenzen",
       "pickImageTitle": "Referenzbild auswählen",
       "noImages": "Keine Bilder",
       "noImagesDescription": "Erstelle zuerst ein Bild oder lade eines hoch."
@@ -85,7 +90,11 @@
       "codeStatePlaceholder": "code#state",
       "signInWindowClosed": "Anmeldefenster geschlossen?",
       "openAgain": "Erneut öffnen",
-      "linkExpiry": ". Der Link läuft nach 10 Minuten ab."
+      "linkExpiry": ". Der Link läuft nach 10 Minuten ab.",
+      "nativeSubtitle": "möchte sich bei deinem NodeTool-Konto anmelden.",
+      "app": "App",
+      "device": "Gerät",
+      "nativeNote": "Bestätige nur, wenn du diese Anmeldung in einer NodeTool-Desktop-App auf diesem Computer gestartet hast. Die App kann dann deine Cloud-Dokumente öffnen, bearbeiten und speichern, bis du dich abmeldest oder die Sitzung in den Einstellungen beendest."
     },
     "integrations": {
       "loadingAccounts": "Verknüpfte Konten werden geladen",
@@ -182,7 +191,7 @@
     "sendMediaToWorkflowTooltip": "Ausgewählte Medien als Konstanten-Knoten zu einer Workflow-Leinwand hinzufügen",
     "transformWithWorkflow": "Mit Workflow umwandeln…",
     "transformWithWorkflowTooltip": "Diese Datei durch einen deiner Workflows laufen lassen",
-    "useAsEntity": "Als Entität verwenden …",
+    "useAsEntity": "Als Referenz verwenden…",
     "useAsEntityTooltip": "Markiere dieses Bild als Figur, Ort, Stil oder Requisite, um es in mehreren Einstellungen wiederzuverwenden",
     "editTimeline": "Timeline bearbeiten",
     "createTimelineFromVideo": "Timeline aus Video erstellen",
@@ -290,6 +299,8 @@
     "addWorkflowTooltip": "Workflow-Knoten hinzufügen",
     "addSubgraph": "Untergraph hinzufügen",
     "addSubgraphTooltip": "Inline-Untergraph-Knoten hinzufügen",
+    "addComfySubgraph": "Comfy-Untergraph hinzufügen",
+    "addComfySubgraphTooltip": "Untergraph aus ComfyUI-Knoten hinzufügen, der als ein Comfy-Job läuft",
     "addApp": "App hinzufügen",
     "addAppTooltip": "Mini-App als Knoten ausführen",
     "property": "Eigenschaft",
@@ -646,6 +657,10 @@
       "details": "Genau ansehen, was gesendet wird",
       "noThanks": "Nein danke",
       "share": "Statistiken teilen"
+    },
+    "githubStar": {
+      "message": "Gefällt dir NodeTool? Ein Stern auf GitHub hilft anderen, es zu finden.",
+      "action": "Auf GitHub markieren"
     }
   },
   "batch2_0": {
@@ -685,61 +700,15 @@
   },
   "batch2_1": {
     "common": {
-      "workspace": "Arbeitsbereich",
       "loading": "Wird geladen …",
       "refresh": "Aktualisieren",
       "remove": "Entfernen",
       "cancel": "Abbrechen"
     },
-    "page": {
-      "title": "Arbeitsbereiche",
-      "subtitle": "Abgeschirmte Ordner, in denen Agenten und Workflows Dateien lesen, schreiben und organisieren können."
-    },
-    "folderPicker": {
-      "title": "Arbeitsbereichsordner auswählen"
-    },
-    "notifications": {
-      "added": "Arbeitsbereich hinzugefügt",
-      "removed": "Arbeitsbereich entfernt"
-    },
-    "errors": {
-      "loadTitle": "Arbeitsbereiche konnten nicht geladen werden",
-      "loadSummary": "Arbeitsbereiche konnten nicht geladen werden",
-      "loadDescription": "Überprüfe deine Verbindung und versuche es erneut.",
-      "operation": "Arbeitsbereichsvorgang fehlgeschlagen: {{error}}"
-    },
-    "manager": {
-      "inaccessible": "Nicht zugänglich",
-      "defaultWorkspace": "Standardarbeitsbereich",
-      "setDefault": "Als Standard festlegen",
-      "emptyTitle": "Keine Arbeitsbereiche eingerichtet",
-      "emptyCanManage": "Füge einen Arbeitsbereich hinzu, damit Agenten auf lokale Ordner zugreifen können",
-      "emptyManaged": "Diese Bereitstellung verwaltet deinen Arbeitsbereich für dich",
-      "adding": "Wird hinzugefügt…",
-      "addWorkspace": "Arbeitsbereich hinzufügen",
-      "removeTitle": "Diesen Arbeitsbereich entfernen?",
-      "removeDescription": "Der Arbeitsbereich wird aus NodeTool entfernt. Der Ordner selbst wird nicht gelöscht."
-    },
-    "select": {
-      "defaultWithPath": "Standard ({{path}})",
-      "description": "Agenten lesen und schreiben hier während der Ausführung Dateien, darunter gespeicherte Bilder, Texte, Daten und andere Ausgaben. Sieh dir die Ergebnisse im Arbeitsbereichsfenster an. Agenten können nur auf Dateien in diesem Ordner zugreifen. Ein Workflow mit der Einstellung „Standard“ verwendet deinen Standardarbeitsbereich.",
-      "createNew": "Neuen Arbeitsbereich erstellen",
-      "addWorkspace": "Arbeitsbereich hinzufügen…"
-    },
     "tree": {
       "loading": "Wird geladen …",
       "accessDenied": "⚠️ Zugriff verweigert",
-      "title": "Arbeitsbereich-Explorer",
-      "manage": "Arbeitsbereiche verwalten",
-      "goToRoot": "Zum Stammordner des Arbeitsbereichs",
-      "openInFolder": "Im Ordner öffnen",
-      "openExternally": "Extern öffnen",
-      "noneSelected": "Kein Arbeitsbereich ausgewählt",
-      "selectOrCreate": "Wähle oben einen Arbeitsbereich aus oder erstelle einen.",
-      "createWorkspace": "Arbeitsbereich erstellen",
-      "fileBrowser": "Dateibrowser des Arbeitsbereichs",
-      "emptyTitle": "Arbeitsbereich ist leer",
-      "emptyDescription": "Füge Dateien zum Arbeitsbereichsordner hinzu, damit sie hier angezeigt werden."
+      "openExternally": "Extern öffnen"
     }
   },
   "batch2_10": {
@@ -1608,7 +1577,11 @@
       "assistant": "Assistent",
       "history": "Verlauf",
       "code": "Code",
-      "storyboard": "Storyboard"
+      "storyboard": "Storyboard",
+      "effectControls": "Effekteinstellungen",
+      "motion": "Bewegung",
+      "color": "Farbe",
+      "ai": "KI"
     },
     "unavailable": {
       "tracks": "Der DAW-Modus hat eine eigene Spuransicht. Deaktiviere ihn (Alt+M), um das Zeitleistenfenster zu öffnen.",
@@ -1745,7 +1718,6 @@
       "packageManager": "Paketverwaltung",
       "assets": "Assets",
       "collections": "Sammlungen",
-      "workspaces": "Arbeitsbereiche",
       "memory": "Erinnerung",
       "settings": "Einstellungen",
       "help": "Hilfe",
@@ -1790,6 +1762,12 @@
       "localTitle": "Bevorzugst du lokale Modelle?",
       "localDescription": "Installiere Ollama und lade ein Modell herunter, das auf deinem Rechner läuft.",
       "getOllama": "Ollama herunterladen",
+      "ollamaChecking": "Verbindung zu Ollama wird geprüft…",
+      "ollamaCheckFailed": "Ollama konnte nicht überprüft werden. Versuche es erneut.",
+      "ollamaConnected": "Ollama ist verbunden. Wähle oder lade ein Modell in der Modellverwaltung herunter.",
+      "ollamaUnavailable": "Verwende die NodeTool-Desktop-App, um Ollama auf deinem Computer zu verbinden.",
+      "ollamaUnreachable": "Ollama ist nicht erreichbar. Öffne es, falls es installiert ist. Andernfalls lade es herunter.",
+      "checkOllamaAgain": "Erneut prüfen",
       "encryptedKeys": "API-Schlüssel sind verschlüsselt. Du kannst sie in den Einstellungen verwalten oder entfernen.",
       "signInAgain": "Erneut bei {{provider}} anmelden",
       "waitingSignIn": "Warte auf die Anmeldung…",
@@ -2263,7 +2241,11 @@
       "title": "Bei NodeTool Cloud anmelden",
       "description": "Beschreibe, was du möchtest. Der Agent erstellt es, und du kannst jederzeit übernehmen.",
       "ownKeys": "Verwende deine eigenen API-Schlüssel und zahle den Listenpreis der Anbieter.",
-      "cloudAlphaNotice": "Cloud befindet sich in der Alpha-Phase. Für den produktiven Einsatz verwende"
+      "cloudAlphaNotice": "Cloud befindet sich in der Alpha-Phase. Für den produktiven Einsatz verwende",
+      "ssoTitle": "Bei NodeTool anmelden",
+      "ssoSignIn": "Mit {{provider}} anmelden",
+      "ssoFailed": "Anmeldung fehlgeschlagen ({{reason}}). Versuche es erneut oder bitte deine Administration um Zugriff.",
+      "marketingOptIn": "Schick mir E-Mails zu neuen Launches und kostenlosen Angeboten. Abmelden jederzeit möglich."
     },
     "inspector": {
       "params": "Parameter",
@@ -2560,6 +2542,10 @@
       "connected": "Verbunden",
       "connectedProviders": "Verbundene Anbieter",
       "connectedViaOAuth": "Mit Anmeldung verbunden",
+      "creditLeft": "Verbleibendes Guthaben: {{amount}}",
+      "creditLeftOf": "Verbleibendes Guthaben: {{amount}} von {{limit}}",
+      "creditExhausted": "Kein Guthaben mehr. Lade bei {{provider}} auf, um es zu nutzen.",
+      "creditRefused": "{{provider}} hat einen Aufruf mangels Guthaben abgelehnt. Lade auf und drücke dann auf Testen.",
       "connecting": "Verbindung wird hergestellt …",
       "delete": "Löschen",
       "deleteApiKeyConfirmation": "Der API-Schlüssel für {{provider}} wird entfernt. Die zugehörigen Modelle funktionieren erst wieder, wenn du erneut einen Schlüssel hinzufügst.",
@@ -2845,7 +2831,11 @@
         "rotation": "Drehung",
         "orbit": "Kamerafahrt im Kreis",
         "fieldOfView": "Sichtfeld",
-        "zoom": "Zoom"
+        "zoom": "Zoom",
+        "cameraPosition": "Position",
+        "cameraTarget": "Ziel",
+        "cameraLens": "Objektiv",
+        "cameraRoll": "Rollen"
       },
       "inputs": {
         "opacity": "Deckkraft",
@@ -2857,7 +2847,15 @@
         "cameraAzimuth": "Kamera-Azimut",
         "cameraElevation": "Kamera-Elevation",
         "cameraFieldOfView": "Kamera-Sichtfeld",
-        "cameraZoom": "Kamera-Zoom"
+        "cameraZoom": "Kamera-Zoom",
+        "cameraPositionX": "Kameraposition X",
+        "cameraPositionY": "Kameraposition Y",
+        "cameraPositionZ": "Kameraposition Z",
+        "cameraTargetX": "Kameraziel X",
+        "cameraTargetY": "Kameraziel Y",
+        "cameraTargetZ": "Kameraziel Z",
+        "cameraLens": "Kameraobjektiv in Millimetern",
+        "cameraRoll": "Kamerarollen in Grad"
       },
       "easing": {
         "linear": "Linear",
@@ -3015,7 +3013,7 @@
       }
     },
     "entity": {
-      "title": "Entität",
+      "title": "Referenz",
       "kinds": {
         "character": "Figur",
         "location": "Ort",
@@ -3023,51 +3021,51 @@
         "prop": "Requisite"
       },
       "defaults": {
-        "untitledName": "Unbenannte Entität",
+        "untitledName": "Unbenannte Referenz",
         "untitledReferenceFile": "Unbenannt.png"
       },
       "errors": {
         "canvasUnavailable": "2D-Leinwandkontext nicht verfügbar",
         "blankImageFailed": "Leeres Bild konnte nicht gerendert werden",
-        "blankStart": "Leere Entität konnte nicht erstellt werden: {{detail}}",
-        "referenceRequired": "Wähle ein Referenzbild aus, bevor du die Entität erstellst.",
-        "createdEntityUnreadable": "Die Entität konnte nach der Erstellung nicht gelesen werden."
+        "blankStart": "Leere Referenz konnte nicht gestartet werden: {{detail}}",
+        "referenceRequired": "Wähle ein Bild, bevor du die Referenz erstellst.",
+        "createdEntityUnreadable": "Die Referenz konnte nach dem Erstellen nicht gelesen werden."
       },
       "steps": {
         "details": {
           "label": "Details",
           "primary": "Referenz auswählen",
           "blocked": {
-            "name": "Entität benennen",
+            "name": "Benenne die Referenz",
             "descriptor": "Zu bewahrende Merkmale beschreiben"
           },
           "pending": "Leere Referenz wird vorbereitet"
         },
         "reference": {
           "label": "Referenz",
-          "primary": "Entität überprüfen",
+          "primary": "Referenz prüfen",
           "blocked": {
-            "libraryError": "Deine Entitätsbibliothek konnte nicht überprüft werden",
-            "libraryLoading": "Deine Entitätsbibliothek wird geladen",
+            "libraryError": "Deine Referenzbibliothek konnte nicht geprüft werden",
+            "libraryLoading": "Deine Referenzbibliothek wird geladen",
             "reference": "Referenzbild auswählen"
           }
         },
         "review": {
           "label": "Überprüfen",
-          "primary": "Entität erstellen",
-          "pending": "Deine Entität wird erstellt",
+          "primary": "Referenz erstellen",
+          "pending": "Deine Referenz wird erstellt",
           "blocked": {
-            "libraryError": "Deine Entitätsbibliothek konnte nicht überprüft werden",
-            "libraryLoading": "Deine Entitätsbibliothek wird geladen",
+            "libraryError": "Deine Referenzbibliothek konnte nicht geprüft werden",
+            "libraryLoading": "Deine Referenzbibliothek wird geladen",
             "reference": "Gehe zurück und wähle ein Referenzbild aus",
-            "name": "Gehe zurück und benenne die Entität",
+            "name": "Gehe zurück und benenne die Referenz",
             "descriptor": "Gehe zurück und beschreibe die zu bewahrenden Merkmale"
           }
         }
       },
       "details": {
         "title": "Was soll gleich bleiben?",
-        "description": "Gib der Entität einen festen Namen und eine Beschreibung, die in Generierungs-Prompts wiederverwendet werden kann.",
+        "description": "Gib der Referenz einen festen Namen und die Beschreibung, die Generierungs-Prompts wiederverwenden sollen.",
         "kinds": {
           "character": {
             "title": "Figur",
@@ -3087,10 +3085,10 @@
           }
         },
         "fields": {
-          "kind": "Entitätstyp",
+          "kind": "Referenztyp",
           "name": "Name",
           "descriptor": "Beschreibung",
-          "descriptorHelp": "Dieser Text wird jedem Prompt hinzugefügt, der die Entität verwendet. Beschreibe nur beständige visuelle Merkmale.",
+          "descriptorHelp": "Dieser Text wird jedem Prompt hinzugefügt, der die Referenz nutzt. Beschreibe nur gleichbleibende visuelle Merkmale.",
           "tagsOptional": "Tags (optional)"
         },
         "placeholders": {
@@ -3112,7 +3110,7 @@
         "description": "Wähle das klarste Bild der Merkmale aus, die bei künftigen Generierungen erhalten bleiben sollen, oder erstelle eines mit KI.",
         "imageCaption": "{{name}}-Referenz",
         "selectedCaption": "Ausgewählte Referenz",
-        "selectedAlt": "Ausgewählte Entitätsreferenz",
+        "selectedAlt": "Ausgewähltes Referenzbild",
         "assets": {
           "unavailable": "Assets nicht verfügbar",
           "loading": "Assets werden geladen",
@@ -3145,7 +3143,7 @@
         "errors": {
           "noImage": "Das Bildmodell hat kein Referenzbild zurückgegeben.",
           "generationFailed": "Das Referenzbild konnte nicht generiert werden.",
-          "reportSummary": "Generierung des Entitäts-Referenzbilds fehlgeschlagen"
+          "reportSummary": "Referenzbild konnte nicht erzeugt werden"
         },
         "prompt": {
           "template": "Ein Referenzbild von {{name}}. {{descriptor}} {{instruction}}",
@@ -3206,7 +3204,7 @@
         "clipTask": {
           "image_to_video": "Standbilder animieren",
           "text_to_video": "Aus Prompts generieren",
-          "reference_to_video": "Entitätsreferenzen verwenden"
+          "reference_to_video": "Referenzen verwenden"
         },
         "confirmWithCost": "{{verb}} · ungefähr {{cost}}",
         "renderClip": "Clip rendern",
@@ -3214,7 +3212,11 @@
         "resolution": "Auflösung",
         "stillDescription": "Wähle das Modell für das Standbild dieser Einstellung. Deine Auswahl bleibt für den nächsten Render dieser Einstellung gespeichert.",
         "stillModel": "Standbildmodell",
-        "stillRequired": "Diese Einstellung animiert ihr Standbild. Rendere zuerst ein Standbild oder stelle ein, dass die Einstellung direkt aus ihrem Prompt gerendert wird."
+        "stillRequired": "Diese Einstellung animiert ihr Standbild. Rendere zuerst ein Standbild oder stelle ein, dass die Einstellung direkt aus ihrem Prompt gerendert wird.",
+        "comfyWorkflow": {
+          "note": "Führt einen festgelegten ComfyUI-Workflow in der Comfy Cloud aus, nur mit ComfyUI-Kernknoten. Ein 5-Sekunden-Take dauert etwa ein bis zwei Minuten. Kamera-Presets lenken den Prompt, sie sind keine geometrische Kamerasteuerung.",
+          "open": "ComfyUI-Workflow öffnen"
+        }
       },
       "takesGallery": {
         "clips": "Clips",
@@ -3574,58 +3576,58 @@
       "entities": {
         "editOnlyModel": "{{model}} bearbeitet nur Bilder und kann daher keine Referenz aus einer Beschreibung erstellen. Wähle ein Modell, das Bilder aus Text generiert.",
         "substituteModelHelper": "{{originalModel}} bearbeitet nur Bilder und kann daher keine Referenzen verwenden. Dafür wird {{referenceModel}} genutzt. Standbilder im Schritt „Look“ verwenden weiterhin {{originalModel}}.",
-        "referenceModelHelper": "Wird nur für fehlende Entitäten verwendet, die du erstellen möchtest. Dasselbe Modell wird im Schritt „Look“ übernommen.",
+        "referenceModelHelper": "Nur für fehlende Referenzen, die du erstellen willst. Dasselbe Modell wird in den Look-Schritt übernommen.",
         "priceUnknown": "Preis unbekannt",
         "aboutPrice": "Etwa {{price}}",
         "missingScreenplayOrModel": "Für das Storyboard brauchst du zuerst ein Drehbuch und ein Director-Modell.",
-        "findFailedFallback": "Im Story-Inhalt wurden keine Entitäten gefunden.",
+        "findFailedFallback": "In der Geschichte wurden keine Referenzen gefunden.",
         "pickReferenceModelFirst": "Wähle zuerst ein Referenzbildmodell.",
         "noReferenceImageReturned": "Das Bildmodell hat kein Referenzbild zurückgegeben.",
-        "entitySaveFailed": "Entität konnte nicht gespeichert werden.",
-        "entityCreateFailedFallback": "Entität konnte nicht erstellt werden.",
+        "entitySaveFailed": "Die Referenz konnte nicht gespeichert werden.",
+        "entityCreateFailedFallback": "Die Referenz konnte nicht erstellt werden.",
         "title": "Personen und Orte konsistent halten",
         "description": "Wähle die Figuren, Orte und Requisiten aus, die in allen Einstellungen gleich aussehen sollen.",
         "suggestedFromStory": "Aus deiner Geschichte vorgeschlagen",
         "suggestionsDescription": "Finde wiederkehrende Bezüge in deinem Drehbuch. Erstelle nur die, die du verwenden möchtest.",
-        "findingEntities": "Entitäten werden gesucht",
+        "findingEntities": "Referenzen werden gesucht",
         "refreshSuggestions": "Vorschläge aktualisieren",
-        "findEntities": "Entitäten finden",
-        "cancelFinding": "Suche nach Entitäten abbrechen",
+        "findEntities": "Referenzen finden",
+        "cancelFinding": "Suche nach Referenzen abbrechen",
         "cancel": "Abbrechen",
         "noSuggestionsFound": "In deinem Drehbuch wurden keine wiederkehrenden Figuren, Orte oder Requisiten gefunden.",
         "loadingEstimate": "Schätzung wird geladen…",
         "findEstimateResult": "Finde die Figuren, Orte und Requisiten in deinem Drehbuch",
         "findEstimateNext": "Es wird nichts erstellt, bis du auswählst.",
-        "findFailureTitle": "Entitäten konnten nicht gefunden werden",
-        "createFailureTitle": "Entitäten konnten nicht erstellt werden",
-        "findFailureSummary": "Vorschläge für Storyboard-Entitäten fehlgeschlagen",
-        "createFailureSummary": "Erstellen von Storyboard-Entitäten fehlgeschlagen",
+        "findFailureTitle": "Referenzen konnten nicht gefunden werden",
+        "createFailureTitle": "Referenzen konnten nicht erstellt werden",
+        "findFailureSummary": "Storyboard-Referenzvorschläge fehlgeschlagen",
+        "createFailureSummary": "Erstellen der Storyboard-Referenz fehlgeschlagen",
         "referenceImageModel": "Modell für Referenzbilder",
         "creatingEntity": "{{name}} wird erstellt…",
         "useEntity": "{{name}} verwenden",
         "createEntity": "{{name}} erstellen",
-        "libraryTitle": "Deine Entitätenbibliothek",
+        "libraryTitle": "Deine Referenzbibliothek",
         "selectedCount_one": "{{count}} für dieses Storyboard ausgewählt",
         "selectedCount_other": "{{count}} für dieses Storyboard ausgewählt",
-        "createFromImage": "Entität aus einem Bild erstellen",
-        "loadingEntities": "Entitäten werden geladen",
-        "loadFailedTitle": "Deine Entitäten konnten nicht geladen werden",
+        "createFromImage": "Referenz aus einem Bild erstellen",
+        "loadingEntities": "Referenzen werden geladen",
+        "loadFailedTitle": "Deine Referenzen konnten nicht geladen werden",
         "tryAgain": "Erneut versuchen",
-        "loadFailureSummary": "Entitätenbibliothek des Storyboards konnte nicht geladen werden",
-        "loadFailedFallback": "Die Entitätenbibliothek wurde nicht geladen. Versuch es erneut oder überspringe diesen Schritt.",
-        "emptyTitle": "Noch keine Entitäten",
+        "loadFailureSummary": "Storyboard-Referenzbibliothek konnte nicht geladen werden",
+        "loadFailedFallback": "Die Referenzbibliothek wurde nicht geladen. Versuche es erneut oder überspringe diesen Schritt.",
+        "emptyTitle": "Noch keine Referenzen",
         "emptyDescription": "Erstelle eine aus einem generierten oder hochgeladenen Bild oder überspringe diesen Schritt.",
-        "searchPlaceholder": "Entitäten suchen",
+        "searchPlaceholder": "Referenzen durchsuchen",
         "selectedOnly": "Nur ausgewählte",
-        "noEntitiesSelected": "Keine Entitäten ausgewählt",
-        "noMatchingEntities": "Keine passenden Entitäten",
+        "noEntitiesSelected": "Keine Referenzen ausgewählt",
+        "noMatchingEntities": "Keine passenden Referenzen",
         "noSelectedDescription": "Durchsuche deine Bibliothek und wähle Referenzen für dieses Storyboard aus.",
         "noMatchingDescription": "Versuch es mit einem anderen Namen oder ändere den ausgewählten Filter.",
         "viewReferenceImage": "Referenzbild von {{name}} ansehen",
         "selectEntity": "{{name}} · {{kind}}",
         "noDescription": "Keine Beschreibung",
         "assignEachShot": "Entitäten den Einstellungen zuweisen",
-        "assignDescription": "Entität aus den Einstellungen entfernen, in denen sie nicht vorkommen soll.",
+        "assignDescription": "Entferne eine Referenz aus Einstellungen, in denen sie nicht vorkommen soll.",
         "shotNumber": "Einstellung {{number}}",
         "groups": {
           "characters": "Figuren",
@@ -3646,6 +3648,7 @@
         "shotCount_other": "{{count}} Einstellungen",
         "modelLabel": "Modell",
         "modelPlaceholder": "Drehbuchmodell",
+        "noModels": "Kein Sprachmodell verfügbar. Füge in den Einstellungen unter Modelle & Anbieter einen Anbieterschlüssel hinzu.",
         "shotsLabel": "Einstellungen",
         "title": "Wähle dein Genre",
         "description": "Ton, Tempo und Bildgestaltung richten sich nach deiner Auswahl. Du kannst sie später ändern.",
@@ -3799,10 +3802,9 @@
           "lightingPlaceholder": "Wie die Szene beleuchtet ist",
           "shotHeader": "Einstellung {{count}}",
           "shotAction": "Einstellung {{count}} · Handlung",
-          "shotDialogue": "Einstellung {{count}} · Dialog",
-          "dialoguePlaceholder": "Dialog",
-          "addDialogue": "Dialog hinzufügen",
+          "dialogue": "Dialog",
           "seconds": "Sekunden",
+          "shotLength": "{{seconds}}s",
           "sceneHeader": "Szene {{count}}"
         },
         "fallback": {
@@ -5476,7 +5478,7 @@
           "animationSpeed": "Animationsgeschwindigkeit",
           "lighting": "Beleuchtung",
           "lightingPreset": "Beleuchtungsvorgabe",
-          "lightIntensity": "Lichtintensität",
+          "lightIntensity": "Intensität",
           "transparentBackground": "Transparenter Hintergrund",
           "backgroundColor": "Hintergrundfarbe",
           "bake": "Backen",
@@ -5488,7 +5490,49 @@
           "bakeFailed": "3D-Clip-Backen fehlgeschlagen",
           "loadingModel": "Modell wird geladen …",
           "unavailable": "Nicht verfügbar",
-          "missingName": "{{name}} (fehlt)"
+          "missingName": "{{name}} (fehlt)",
+          "free": "Frei",
+          "keyCamera": "Kamera-Keyframe",
+          "keyCameraHelp": "Am Abspielkopf einen Keyframe für jeden Kamerakanal setzen",
+          "cameraMove": "Kamerabewegung",
+          "addCameraMove": "Kamerabewegung hinzufügen",
+          "move": "Bewegung",
+          "moveAmount": "Betrag",
+          "moveDuration": "Dauer",
+          "moveAmountDegrees": "Der Betrag ist ein Winkel.",
+          "moveAmountDistance": "Der Betrag ist ein Anteil der Entfernung zwischen Kamera und Ziel.",
+          "moveAmountFactor": "Der Betrag multipliziert die Brennweite.",
+          "moveStartsAt": "Die Bewegung beginnt bei {{time}}.",
+          "applyMove": "Bewegung hinzufügen",
+          "freeCameraHelp": "In der Vorschau: Alt halten und ziehen zum Umkreisen, mit Umschalt seitlich verschieben, scrollen für die Kamerafahrt, mit Strg beim Scrollen das Objektiv ändern.",
+          "editSet": "Set bearbeiten",
+          "editSetHelp": "Das 3D-Modell dieses Clips im Modell-Editor öffnen. Eine freie Kamera öffnet es mit dem Blick durch die Einstellung.",
+          "moves": {
+            "pan": "Schwenk",
+            "tilt": "Neigen",
+            "orbit": "Umkreisen",
+            "pushIn": "Ranfahrt",
+            "truck": "Seitfahrt",
+            "crane": "Kran",
+            "pedestal": "Hubfahrt",
+            "zoom": "Zoom",
+            "dollyZoom": "Dolly-Zoom",
+            "dutch": "Dutch Angle"
+          },
+          "cameraDrag": "Kamera in der Vorschau ziehen",
+          "cameraDragHelp": "Ziehe in der Vorschau, um zu kreisen, mit Umschalt zum Seitwärtsfahren, scrolle für eine Dolly-Fahrt und halte beim Scrollen Strg, um das Objektiv zu ändern.",
+          "addModel": "Modell hinzufügen",
+          "addModelHelp": "Ein 3D-Modell aus der Bibliothek zum Set dieses Clips hinzufügen. Es steht dort auf dem Boden, wohin die Kamera schaut.",
+          "addModelTitle": "Modell zum Set hinzufügen",
+          "addModelDescription": "Das Modell wird mit Materialien und Animationen als ein Objekt in das Set kopiert. Jeder Clip, der dieses Set filmt, zeigt es.",
+          "addModelSearch": "3D-Modelle suchen",
+          "addModelNone": "Noch keine 3D-Modelle",
+          "addModelNoMatch": "Keine passenden 3D-Modelle",
+          "addModelUploadHint": "Lade eine .glb- oder .gltf-Datei hoch oder füge zuerst eine zur Bibliothek hinzu.",
+          "uploadModel": "Modell hochladen",
+          "addingModel": "Modell wird hinzugefügt…",
+          "addModelFailed": "Modell konnte nicht hinzugefügt werden: {{reason}}",
+          "modelAdded": "{{name}} zum Set hinzugefügt"
         },
         "reframe": {
           "title": "Intelligenter Bildausschnitt",
@@ -6132,7 +6176,7 @@
         "actionLabel": "{{name}} in ein anderes Projekt kopieren",
         "title": "{{name}} kopieren",
         "confirm": "Kopieren",
-        "description": "Referenzierte Assets, Entitäten und unterstützte Dokumente werden ins Ziel kopiert. Die Quelle bleibt unverändert.",
+        "description": "Verknüpfte Assets, Referenzen und unterstützte Dokumente werden ins Ziel kopiert. Die Quelle bleibt unverändert.",
         "destinationProject": "Zielprojekt"
       },
       "documents": {
@@ -6150,7 +6194,23 @@
         "title": "Neues Projekt",
         "confirm": "Projekt erstellen",
         "nameLabel": "Projektname",
-        "createError": "Projekt konnte nicht erstellt werden: {{error}}"
+        "locationLabel": "Speicherort",
+        "locationDefault": "Projektordner",
+        "locationChoose": "Auswählen…",
+        "locationReset": "Projektordner verwenden",
+        "createError": "Projekt konnte nicht erstellt werden: {{error}}",
+        "openFolder": "Ordner öffnen…",
+        "openFolderHint": "Sie haben schon einen Ordner? Öffnen Sie ihn als Projekt. Es werden keine Dateien verschoben.",
+        "openFolderTravels": "Ein Ordner von einem anderen Rechner wird mit seinen Workflows, Timelines und Assets geöffnet. Chats, Storyboards, Skripte, Skizzen, Apps und JS-Skripte werden nicht mit dem Ordner übertragen.",
+        "openFolderError": "Der Ordner konnte nicht geöffnet werden: {{error}}"
+      },
+      "folder": {
+        "notFound": "Ordner nicht gefunden",
+        "notFoundDetail": "Der Ordner von {{name}} wurde verschoben, umbenannt oder liegt auf einem nicht verbundenen Laufwerk. Läufe starten erst, wenn Sie ihn suchen.",
+        "locate": "Suchen",
+        "locateError": "Der Ordner konnte nicht gefunden werden: {{error}}",
+        "moving": "Dateien werden in den Projektordner verschoben",
+        "movingDetail": "{{done}} von {{total}} Dateien verschoben. Ihre Assets bleiben währenddessen verfügbar."
       },
       "home": {
         "homeTab": "Startseite",
@@ -6161,7 +6221,7 @@
         "openChatError": "Chat konnte nicht geöffnet werden: {{error}}",
         "startFlowError": "{{flow}} konnte nicht gestartet werden: {{error}}",
         "flowNames": {
-          "entity": "Entität",
+          "entity": "Referenz",
           "storyboard": "Storyboard",
           "video": "Video",
           "script": "Script",
@@ -6172,9 +6232,9 @@
         },
         "attachedFileCount_one": "{{count}} angehängte Datei",
         "attachedFileCount_other": "{{count}} angehängte Dateien",
-        "singleEntity": "die Entität {{name}}",
-        "entityCount_one": "{{count}} Entität",
-        "entityCount_other": "{{count}} Entitäten",
+        "singleEntity": "die Referenz {{name}}",
+        "entityCount_one": "{{count}} Referenz",
+        "entityCount_other": "{{count}} Referenzen",
         "uncarriedContext": "Der {{flow}}-Ablauf beginnt mit deinem Prompt. Deshalb bleiben {{items}} auf diesem Bildschirm. Füge sie im jeweiligen Schritt des Ablaufs hinzu.",
         "documentNames": {
           "storyboard": "Neues Storyboard",
@@ -6184,11 +6244,11 @@
           "workflow": "Neuer Workflow",
           "app": "Neue App",
           "game": "Neues Spiel",
-          "entity": "Neue Entität"
+          "entity": "Neue Referenz"
         },
         "entryCards": {
           "entity": {
-            "title": "Entität",
+            "title": "Referenz",
             "description": "Erstelle eine wiederverwendbare Figur, einen Ort, Stil oder eine Requisite."
           },
           "storyboard": {
@@ -6251,13 +6311,13 @@
         "heading": "Was möchtest du erstellen?",
         "intro": "Mach aus einer Idee Bilder, Videos, Apps und Workflows. Stell eine Frage oder beschreib, was entstehen soll.",
         "chatPromptLabel": "Chat-Prompt",
-        "promptPlaceholder": "Beschreib, was du erstellen möchtest. Tippe / für einen Skill, @ für eine Datei oder Entität.",
+        "promptPlaceholder": "Beschreibe, was du erstellen möchtest. Tippe / für einen Skill, @ für eine Datei oder Referenz.",
         "removeReference": "{{name}} entfernen",
         "attachFiles": "Dateien anhängen",
         "attachedFileCountShort_one": "Dateien · {{count}}",
         "attachedFileCountShort_other": "Dateien · {{count}}",
-        "entitiesNone": "Entitäten · keine",
-        "entitiesSelected": "Entitäten · {{entities}}",
+        "entitiesNone": "Referenzen · keine",
+        "entitiesSelected": "Referenzen · {{entities}}",
         "selectedModel": "Modell · {{name}}",
         "selectModel": "Modell auswählen",
         "sendToChat": "An Chat senden",
@@ -6277,12 +6337,13 @@
         "blankDocumentDescription": "— wird als lose Registerkarte außerhalb eines Projekts geöffnet",
         "browseExamples": "Beispiele durchsuchen",
         "tutorials": "Tutorials",
-        "entitiesDialogTitle": "Entitäten für dieses Projekt",
+        "entitiesDialogTitle": "Referenzen für dieses Projekt",
         "blankStoryboard": "Leeres Storyboard",
         "renderedExampleShots_one": "{{count}} Einstellung, bereits gerendert",
         "renderedExampleShots_other": "{{count}} Einstellungen, bereits gerendert",
         "blankEntries": {
           "workflow": "Workflow",
+          "comfy-workflow": "Comfy-Workflow",
           "chat": "Chat",
           "text": "Text",
           "image": "Skizze",
@@ -6331,6 +6392,10 @@
           "model3d": {
             "title": "3D-Modell",
             "description": "Ein leeres 3D-Modell zum Bearbeiten von Hand. Kein KI-Anbieter nötig."
+          },
+          "effects": {
+            "title": "Foto mit Effekt versehen",
+            "description": "Aus einem Bild einen kurzen Effektclip machen"
           }
         },
         "allTypes": {
@@ -6362,6 +6427,39 @@
             "title": "Workflow-Beispiele",
             "description": "Automatisierungen, mehrstufig"
           }
+        },
+        "goals": {
+          "label": "Was gestartet wird",
+          "chat": "Chat",
+          "image": "Bild",
+          "video": "Video",
+          "audio": "Audio"
+        },
+        "attachedFileActions": {
+          "label": "Mit deinen Dateien starten",
+          "hint": "Dateien angehängt. Beschreibe, was entstehen soll, oder starte direkt damit:",
+          "animate": "Als Video animieren",
+          "image": "Neue Bilder erstellen",
+          "retake": "Video bearbeiten",
+          "script": "Als Skript übernehmen",
+          "ask": "Fragen dazu stellen",
+          "askPrompt": "Sieh dir die angehängten Dateien an und schlage vor, was ich daraus machen könnte."
+        },
+        "entitiesHint": "Figuren, Orte, Stile und Requisiten, die du wiederverwendest, damit sie in jedem Bild und Video gleich aussehen.",
+        "goalHints": {
+          "chat": "Stelle eine Frage oder denke eine Idee durch. Die Antwort erscheint als Chat.",
+          "image": "Beschreibe ein Bild. Senden öffnet den Bildersteller mit deinem Text.",
+          "video": "Beschreibe einen kurzen Clip. Senden öffnet den Videoersteller mit deinem Text.",
+          "audio": "Tippe den Text, den du hören willst. Senden öffnet die Sprachausgabe, die ihn vorliest."
+        },
+        "showAllWays": "Alle Startmöglichkeiten zeigen",
+        "showAllWaysHint": "Studios, Skills, fertige Beispiele, deine Projekte und leere Dokumente",
+        "needHelp": "Neu bei NodeTool? Sieh dir ein Tutorial an oder öffne ein Beispiel, das sofort läuft.",
+        "community": {
+          "label": "Community",
+          "lead": "NodeTool ist Open Source.",
+          "star": "Auf GitHub einen Stern geben",
+          "discord": "Dem Discord beitreten"
         }
       }
     }
@@ -6407,16 +6505,42 @@
           "export": "Exportieren",
           "archive": "Archiv",
           "restore": "Wiederherstellen",
-          "delete": "Löschen"
+          "delete": "Löschen",
+          "collect": "Dateien einsammeln"
         },
         "projectActions": "Projektaktionen",
         "actionsForProject": "Aktionen für {{projectName}}",
         "exporting": "Wird exportiert…",
         "deleteProject": "Projekt löschen",
         "confirmDeleteTitle": "{{projectName}} löschen?",
-        "confirmDeleteBody": "{{projectName}} und alle zugehörigen Dokumente, Unterhaltungen, generierten Ausgaben, Assets, Jobs und Projektdateien löschen.",
+        "confirmDeleteBody": "{{projectName}} und alle zugehörigen Dokumente, Unterhaltungen, Jobs und außerhalb des Projektordners gespeicherten Assets löschen.",
         "deleteIrreversible": "Das kann nicht rückgängig gemacht werden.",
-        "error": "{{projectName}} konnte nicht {{action}} werden: {{error}}"
+        "deleteFolderTrash": "Der Projektordner wird in den Papierkorb verschoben.",
+        "deleteFolderRemove": "Der Projektordner und alle Dateien darin werden aus dem Cloud-Speicher gelöscht.",
+        "deleteFolderKeep": "Der Projektordner bleibt mit allen Dateien an seinem Ort. NodeTool entfernt nur den Ordner .nodetool darin.",
+        "deleteFolderMissing": "Der Projektordner ist nicht erreichbar, daher lässt NodeTool ihn unverändert.",
+        "folderMovedAsideTo": "Der Papierkorb war nicht erreichbar. Der Projektordner wurde nach {{path}} verschoben.",
+        "folderMovedAside": "Der Papierkorb war nicht erreichbar. Der Projektordner wurde in den Ordner .trash im Projekteordner verschoben.",
+        "folderTrashFailedAt": "Der Projektordner konnte nicht in den Papierkorb verschoben werden. Er bleibt unter {{path}}.",
+        "folderTrashFailed": "Der Projektordner konnte nicht in den Papierkorb verschoben werden. Er bleibt an seinem Ort.",
+        "error": "{{projectName}} konnte nicht {{action}} werden: {{error}}",
+        "collecting": "Dateien werden eingesammelt…",
+        "collectResult": "Dateien in {{projectName}} eingesammelt: {{copied}} kopiert, {{skipped}} übersprungen, {{failed}} fehlgeschlagen.",
+        "linkedTitle": "{{projectName}} verknüpft Dateien außerhalb seines Ordners",
+        "linkedBody": "Ein Export enthält den Projektordner. Diese Dateien sind von anderswo verknüpft und liegen nicht darin:",
+        "linkedChoice": "„Einsammeln und exportieren“ kopiert sie in den Ordner Imported und exportiert dann. „Abbrechen“ behält die Verknüpfungen und exportiert nichts.",
+        "collectAndExport": "Einsammeln und exportieren"
+      }
+    },
+    "assets": {
+      "importMode": {
+        "title": "Kopieren oder verknüpfen?",
+        "confirm": "Importieren",
+        "copy": "In den Projektordner kopieren",
+        "copyHint": "Das Projekt behält eine eigene Kopie. Änderungen am Original erreichen sie nicht.",
+        "link": "An Ort und Stelle verknüpfen",
+        "linkHint": "Es wird nichts kopiert. Das Projekt liest die Datei dort, wo sie liegt. „Dateien einsammeln“ kopiert sie später hinein.",
+        "threshold": "Dateien ab {{size}} werden standardmäßig verknüpft."
       }
     }
   },
@@ -6476,7 +6600,16 @@
         "couldNotLoadDocuments": "Dokumente konnten nicht geladen werden",
         "noDocuments": "Noch keine Dokumente",
         "noMatchingDocuments": "Keine passenden Dokumente",
-        "searchProjectsAndDocuments": "Projekte und Dokumente durchsuchen"
+        "searchProjectsDocumentsAndChats": "Projekte, Dokumente und Chats durchsuchen",
+        "documentsAndChats": "Dokumente und Chats",
+        "chats": "Chats",
+        "loadingChats": "Chats werden geladen…",
+        "couldNotLoadChats": "Chats konnten nicht geladen werden",
+        "noChats": "Noch keine Chats",
+        "noMatchingChats": "Keine passenden Chats",
+        "allChats": "Alle Chats",
+        "untitledChat": "Unbenannter Chat",
+        "searchShort": "Suchen"
       },
       "rail": {
         "projects": "Projekte"
@@ -6582,8 +6715,6 @@
       "runModeTool": "Tool",
       "runModeDescription": "So wird dieser Workflow ausgeführt und ausgelöst",
       "advanced": "Erweitert",
-      "workspace": "Arbeitsbereich",
-      "workspaceDescription": "Verknüpfe einen Arbeitsordner mit diesem Workflow, damit der Agent darauf zugreifen kann",
       "toolName": "Toolname",
       "toolNameDescription": "Kennung für API- und Tool-Nutzung. Nur Buchstaben, Zahlen und Unterstriche.",
       "toolNamePlaceholder": "mein_workflow_tool",
@@ -6706,7 +6837,7 @@
         "title": "Ablauf ändern?",
         "confirm": "Verwerfen und auswählen",
         "cancel": "Diesen Entwurf behalten",
-        "description": "Deine Aufgabenbeschreibung sowie die Referenzen und Entitäten, mit denen du begonnen hast, werden in den nächsten Ablauf übernommen. Dieser {{flow}}-Entwurf wird zusammen mit allen weiteren Ergänzungen dieses Schritts verworfen, etwa kreativem Kontext, importierten Dateien und eingefügten Medien. Dafür wurde noch nichts generiert."
+        "description": "Dein Briefing sowie die Bilder und Referenzen, mit denen du begonnen hast, kommen in den nächsten Ablauf mit. Dieser {{flow}}-Entwurf wird mit allem verworfen, was in diesem Schritt hinzugefügt wurde, etwa kreativer Kontext, importierte Dateien und platzierte Medien. Dafür wurde noch nichts generiert."
       }
     },
     "setupFooterField": {
@@ -6744,12 +6875,12 @@
     },
     "entityDetails": {
       "title": "Was soll gleich bleiben?",
-      "description": "Gib der Entität einen festen Namen und eine Beschreibung, die in Generierungs-Prompts wiederverwendet werden kann.",
+      "description": "Gib der Referenz einen festen Namen und die Beschreibung, die Generierungs-Prompts wiederverwenden sollen.",
       "fields": {
-        "kind": "Entitätstyp",
+        "kind": "Referenztyp",
         "name": "Name",
         "descriptor": "Beschreibung",
-        "descriptorHelp": "Dieser Text wird jedem Prompt hinzugefügt, der die Entität verwendet. Beschreibe nur beständige visuelle Merkmale.",
+        "descriptorHelp": "Dieser Text wird jedem Prompt hinzugefügt, der die Referenz nutzt. Beschreibe nur gleichbleibende visuelle Merkmale.",
         "tagsOptional": "Tags (optional)"
       },
       "placeholders": {
@@ -6792,6 +6923,7 @@
       "allCategories": "Alle",
       "categories": {
         "workflows": "Workflows",
+        "comfy": "ComfyUI",
         "apps": "Apps",
         "storyboards": "Storyboards",
         "timelines": "Timelines",
@@ -6844,9 +6976,9 @@
   },
   "pass3_5": {
     "entity": {
-      "title": "Entität",
+      "title": "Referenz",
       "defaults": {
-        "untitledName": "Unbenannte Entität",
+        "untitledName": "Unbenannte Referenz",
         "untitledReferenceFile": "Unbenannt.png"
       },
       "kinds": {
@@ -6858,38 +6990,38 @@
       "errors": {
         "canvasUnavailable": "Es konnte keine leere Referenz erstellt werden, da die Arbeitsfläche nicht verfügbar ist.",
         "blankImageFailed": "Das leere Referenzbild konnte nicht gerendert werden.",
-        "blankStart": "Leere Entität konnte nicht erstellt werden: {{detail}}",
-        "referenceRequired": "Wähle ein Referenzbild aus, bevor du die Entität erstellst.",
-        "createdEntityUnreadable": "Die Entität konnte nach der Erstellung nicht gelesen werden."
+        "blankStart": "Leere Referenz konnte nicht gestartet werden: {{detail}}",
+        "referenceRequired": "Wähle ein Bild, bevor du die Referenz erstellst.",
+        "createdEntityUnreadable": "Die Referenz konnte nach dem Erstellen nicht gelesen werden."
       },
       "steps": {
         "details": {
           "label": "Details",
           "primary": "Referenz auswählen",
           "blocked": {
-            "name": "Entität benennen",
+            "name": "Benenne die Referenz",
             "descriptor": "Zu bewahrende Merkmale beschreiben"
           },
           "pending": "Leere Referenz wird vorbereitet"
         },
         "reference": {
           "label": "Referenz",
-          "primary": "Entität überprüfen",
+          "primary": "Referenz prüfen",
           "blocked": {
-            "libraryError": "Deine Entitätsbibliothek konnte nicht überprüft werden",
-            "libraryLoading": "Deine Entitätsbibliothek wird geladen",
+            "libraryError": "Deine Referenzbibliothek konnte nicht geprüft werden",
+            "libraryLoading": "Deine Referenzbibliothek wird geladen",
             "reference": "Referenzbild auswählen"
           }
         },
         "review": {
           "label": "Überprüfen",
-          "primary": "Entität erstellen",
-          "pending": "Deine Entität wird erstellt",
+          "primary": "Referenz erstellen",
+          "pending": "Deine Referenz wird erstellt",
           "blocked": {
-            "libraryError": "Deine Entitätsbibliothek konnte nicht überprüft werden",
-            "libraryLoading": "Deine Entitätsbibliothek wird geladen",
+            "libraryError": "Deine Referenzbibliothek konnte nicht geprüft werden",
+            "libraryLoading": "Deine Referenzbibliothek wird geladen",
             "reference": "Gehe zurück und wähle ein Referenzbild aus",
-            "name": "Gehe zurück und benenne die Entität",
+            "name": "Gehe zurück und benenne die Referenz",
             "descriptor": "Gehe zurück und beschreibe die zu bewahrenden Merkmale"
           }
         }
@@ -6899,7 +7031,7 @@
         "description": "Wähle das klarste Bild der Merkmale aus, die bei künftigen Generierungen erhalten bleiben sollen, oder erstelle eines mit KI.",
         "imageCaption": "{{name}}-Referenz",
         "selectedCaption": "Ausgewählte Referenz",
-        "selectedAlt": "Ausgewählte Entitätsreferenz",
+        "selectedAlt": "Ausgewähltes Referenzbild",
         "assets": {
           "unavailable": "Assets nicht verfügbar",
           "loading": "Assets werden geladen",
@@ -6925,7 +7057,7 @@
         "errors": {
           "noImage": "Das Bildmodell hat kein Referenzbild zurückgegeben.",
           "generationFailed": "Das Referenzbild konnte nicht generiert werden.",
-          "reportSummary": "Generierung des Entitäts-Referenzbilds fehlgeschlagen"
+          "reportSummary": "Referenzbild konnte nicht erzeugt werden"
         },
         "prompt": {
           "template": "Ein Referenzbild von {{name}}. {{descriptor}} {{instruction}}",
@@ -6978,12 +7110,12 @@
         }
       },
       "review": {
-        "title": "Entität prüfen",
-        "description": "Diese Referenz und Beschreibung sind überall verfügbar, wo Entitäten hinzugefügt werden können.",
+        "title": "Prüfe deine Referenz",
+        "description": "Diese Referenz und ihre Beschreibung sind überall verfügbar, wo Referenzen hinzugefügt werden können.",
         "imageCaption": "{{name}}-Referenz",
         "imageAlt": "{{name}}-Referenz",
         "tags": "Tags: {{tags}}",
-        "loadingLibrary": "Deine Entitätenbibliothek wird geladen …",
+        "loadingLibrary": "Deine Referenzbibliothek wird geladen…",
         "empty": {
           "title": "Noch kein Referenzbild",
           "description": "Geh zurück zum Referenzschritt und wähle oder erstelle eins."
@@ -7046,8 +7178,8 @@
         "slotMusic": "{{id}}: Musik",
         "templates": {
           "topdown": {
-            "title": "Raum aus der Draufsicht",
-            "description": "Geh durch einen ummauerten Raum aus der Draufsicht und sammle den Gegenstand ein, um zu gewinnen."
+            "title": "Top-down-Abenteuer",
+            "description": "Erkunde ein Verlies aus Räumen von oben, sammle alle Edelsteine, weiche Gegnern und Gefahren aus und entkomme durch den Ausgang."
           }
         },
         "animationFrames": "{{name}} ({{count}} Frames)"
@@ -7079,7 +7211,22 @@
         "slotImage": "{{id}}: Bild mit {{width}}×{{height}}",
         "slotSound": "{{id}}: Soundeffekt",
         "slotMusic": "{{id}}: Musik",
-        "animationFrames": "{{name}} ({{count}} Frames)"
+        "animationFrames": "{{name}} ({{count}} Frames)",
+        "layoutSection": "Das Level",
+        "layoutDescription": "Der Aufbau legt Räume, Edelsteine, Gegner und Gefahren anhand dieser beiden Angaben an.",
+        "sizeField": "Größe",
+        "difficultyField": "Schwierigkeit",
+        "size": {
+          "small": "Klein (6 Räume)",
+          "medium": "Mittel (9 Räume)",
+          "large": "Groß (12 Räume)"
+        },
+        "difficulty": {
+          "relaxed": "Entspannt (5 Leben, langsame Gegner)",
+          "normal": "Normal (4 Leben)",
+          "hard": "Schwer (3 Leben, schnelle Gegner, mehr Gefahren)"
+        },
+        "musicHint": "Wird als Schleife erzeugt, wenn ein Musikmodell verfügbar ist. Sonst läuft das Level ohne Musik."
       },
       "look": {
         "title": "Look auswählen",
@@ -7140,7 +7287,7 @@
         "uploadFailed": "Bild konnte nicht hochgeladen werden",
         "promptContext": "Mit deinem Prompt geliefert",
         "referenceImages": "Referenzbilder",
-        "entities": "Entitäten",
+        "entities": "Referenzen",
         "referencesHelp": "Der Schritt-für-Schritt-Brief berücksichtigt diese Bilder. Sofort erstellen verwendet nur deinen Text.",
         "entitiesHelp": "Diese Angaben bleiben beim Einrichten im Dokument erhalten.",
         "alternativesLabel": "Weitere Startmöglichkeiten"
@@ -7150,11 +7297,11 @@
         "downloadUnreadable": "Die Datei konnte nicht gelesen werden ({{status}}).",
         "variation": "Variante {{number}}",
         "unrecordedFailure": "Diese Variante wurde ohne nähere Begründung nicht gerendert.",
-        "savingEntity": "Wird in Entitäten gespeichert …",
+        "savingEntity": "Wird in Referenzen gespeichert…",
         "opening": "Wird geöffnet …",
-        "savedEntity": "In Entitäten gespeichert.",
+        "savedEntity": "In Referenzen gespeichert.",
         "openedCanvas": "In einer neuen Knoten-Leinwand geöffnet.",
-        "saveEntityFailed": "Konnte nicht in Entitäten gespeichert werden.",
+        "saveEntityFailed": "Konnte nicht in den Referenzen gespeichert werden.",
         "openCanvasFailed": "Diese Leinwand konnte nicht geöffnet werden.",
         "heading": "Bild auswählen",
         "intro": "Alle Varianten bleiben im Dokument erhalten. So geht nichts von deinen Ergebnissen verloren.",
@@ -7173,7 +7320,7 @@
           "failed": "Diese Variante ist fehlgeschlagen"
         },
         "sketchEditor": "Skizzeneditor",
-        "saveToEntities": "In Entitäten speichern",
+        "saveToEntities": "In Referenzen speichern",
         "newNodeCanvas": "Neue Knoten-Leinwand",
         "imageToVideo": "Bild zu Video",
         "retryVariation": "{{label}} erneut versuchen",
@@ -7406,8 +7553,8 @@
       "sourceLineCount_other": "{{count}} Zeilen",
       "referenceCount_one": "{{count}} Referenz",
       "referenceCount_other": "{{count}} Referenzen",
-      "entityCount_one": "{{count}} Entität",
-      "entityCount_other": "{{count}} Entitäten"
+      "entityCount_one": "{{count}} Referenz",
+      "entityCount_other": "{{count}} Referenzen"
     },
     "review": {
       "addDirection": "Anweisung hinzufügen",
@@ -7804,14 +7951,14 @@
       "addOwnDisabledReason": "Benutzerdefinierte Stile werden beim Einrichten eines Boards hinzugefügt."
     },
     "entityStillModelWarning": {
-      "message": "Entitäten enthalten Referenzbilder, aber dieses Modell akzeptiert nur Text. Wähle ein Bild-zu-Bild-Modell, um sie zu verwenden."
+      "message": "Referenzen enthalten Bilder, aber dieses Modell nimmt nur Text. Wähle ein Bild-zu-Bild-Modell, um sie zu nutzen."
     }
   },
   "screens4_13": {
     "storyboard": {
       "entityTiles": {
         "untitled": "Ohne Titel",
-        "chooseEntities": "Entitäten auswählen"
+        "chooseEntities": "Referenzen auswählen"
       },
       "oneTake": {
         "title": "Eine Einstellung",
@@ -7826,7 +7973,7 @@
         "referenceStills": "Standbilder der Einstellungen",
         "referenceEntities": "Besetzung und Orte",
         "referenceStillsHelp": "Das Standbild jeder Einstellung legt Bildausschnitt und Pose fest. Am besten für ruhige Einstellungen.",
-        "referenceEntitiesHelp": "Die Bilder der Entitäten legen fest, wer und wo. Der Text der Einstellung legt Bildausschnitt und Bewegung fest. Am besten für Action.",
+        "referenceEntitiesHelp": "Referenzen legen fest, wer und wo. Der Text der Einstellung legt Bildausschnitt und Bewegung fest. Am besten für Action.",
         "duration": "Dauer",
         "aspectRatio": "Seitenverhältnis",
         "resolution": "Auflösung",
@@ -7858,7 +8005,7 @@
         "blockers": {
           "addShot": "Füge zuerst eine Einstellung zum Board hinzu.",
           "renderStill": "Rendere mindestens ein Standbild.",
-          "addEntityImage": "Gib zuerst einer Entität auf dem Board ein Referenzbild.",
+          "addEntityImage": "Gib zuerst einer Referenz auf dem Board ein Bild.",
           "noModel": "Kein Videomodell ausgewählt.",
           "imageLimit_one": "{{count}} Bild überschreitet das Limit von {{limit}}. Entferne {{removeCount}}.",
           "imageLimit_other": "{{count}} Bilder überschreiten das Limit von {{limit}}. Entferne {{removeCount}}.",
@@ -7908,14 +8055,18 @@
         "remove": "Szenenclip entfernen",
         "cancel": "Abbrechen",
         "render": "Szenenclip rendern{{cost}}",
-        "description": "Rendert diese Einstellungen als einen durchgehenden Clip. Der Clip liegt auf der ersten Einstellung, und jede weitere Einstellung verwendet ihr Zeitfenster daraus, damit der Schnitt in der richtigen Reihenfolge bleibt.",
+        "description": "Rendert diese Einstellungen als einen durchgehenden Clip. Der Clip liegt auf der ersten Einstellung, und jede weitere spielt ihr Zeitfenster daraus. Handlung, Kamera, Licht und Ton jeder Einstellung werden automatisch gesendet, sodass ein erneutes Rendern dieselbe Regie erhält.",
         "from": "Von",
         "length": "Länge",
         "shotStillAlt": "Standbild der Einstellung",
         "imageReference": "[Bild {{number}}] ",
-        "promptLabel": "Dein Prompt",
-        "promptPlaceholder": "Eine durchgehende Bewegung von der Tür zum Fenster.",
-        "promptHelp": "Optional. Die Aktionen, Bewegungen und Geräusche der Einstellungen werden danach hinzugefügt. Verweise auf Standbilder mit [Bild N].",
+        "references": "Referenzbilder",
+        "referencesHelp": "Standbilder legen Bildausschnitt und Pose fest. Referenzen legen fest, wer und wo.",
+        "stills": "Standbilder",
+        "entities": "Referenzen",
+        "addEntity": "Aus Bibliothek hinzufügen",
+        "noStill": "Kein Standbild",
+        "noEntityImage": "Kein Bild",
         "renderSettings": "Rendereinstellungen",
         "videoModel": "Videomodell",
         "duration": "Dauer",
@@ -7927,13 +8078,17 @@
           "differentScenes": "Die Einstellungen in diesem Szenenclip gehören nicht mehr zu derselben Szene.",
           "addShot": "Füge zuerst eine Einstellung zum Board hinzu.",
           "renderStill": "Rendere mindestens ein Standbild.",
-          "addEntityImage": "Gib zuerst einer Entität auf dem Board ein Referenzbild.",
+          "addEntityImage": "Gib zuerst einer Referenz auf dem Board ein Bild.",
+          "noReference": "Wähle mindestens ein Referenzbild aus.",
           "noVideoModel": "Kein Videomodell ausgewählt.",
           "imageLimit": "{{imageCount}} Bilder überschreiten das Limit von {{limit}}. Entferne {{remove}}.",
           "durationUnavailable": "{{model}} bietet keinen {{duration}}-Clip an. Wähle eine dieser Optionen: {{choices}}.",
           "durationLimit": "Die Aufnahme dauert {{duration}}. Bei einer Einstellung werden höchstens {{limit}} gerendert.",
           "shotRange": "Ein Szenenclip umfasst {{min}} bis {{max}} Einstellungen."
-        }
+        },
+        "playTitle": "Gerenderter Clip",
+        "playLabel": "Szenen-Clip",
+        "downloadClip": "Clip herunterladen"
       }
     }
   },
@@ -8007,8 +8162,8 @@
       "shotEntitiesField": {
         "label": "In dieser Einstellung",
         "remove": "{{name}} aus dieser Einstellung entfernen",
-        "empty": "Noch keine Entitäten. Wähle eine Figur, einen Ort, einen Stil oder eine Requisite, damit sie in dieser Einstellung konsistent bleibt.",
-        "newEntity": "Neue Entität"
+        "empty": "Noch keine Referenzen. Wähle eine Figur, einen Ort, einen Stil oder eine Requisite, damit sie in dieser Einstellung gleich bleibt.",
+        "newEntity": "Neue Referenz"
       },
       "shotGraphicsEditor": {
         "title": "Grafiken",
@@ -8024,7 +8179,7 @@
         "exactText": "Exakter Text: {{id}}",
         "protectedCopy": "Geschützter Text stammt aus den Produktionsdaten. Bearbeite ihn dort.",
         "assetReference": "Asset-Referenz: {{id}}",
-        "entity": "Entität: {{id}}",
+        "entity": "Referenz: {{id}}",
         "graphicNotes": "Grafiknotizen: {{id}}",
         "defaultText": "Dein Text",
         "addText": "Text hinzufügen",
@@ -8101,7 +8256,11 @@
         "copyPrompt": "{{promptType}} kopieren",
         "emptyPrompt": "Noch nichts zum Senden.",
         "referenceImages_one": "Das Referenzbild für {{names}} wird angehängt, sobald das Rendering startet.",
-        "referenceImages_other": "Die Referenzbilder für {{names}} werden angehängt, sobald das Rendering startet."
+        "referenceImages_other": "Die Referenzbilder für {{names}} werden angehängt, sobald das Rendering startet.",
+        "cameraClause": "Kamera-Formulierung",
+        "defaultFallback": "{{model}} hat keine abgestimmte Formulierung für {{names}}, daher gilt die Standardformulierung.",
+        "noVideoModel": "Das Videomodell",
+        "cameraError": "Die Kamera-Presets lassen sich nicht kompilieren: {{message}}"
       }
     }
   },
@@ -8118,7 +8277,7 @@
         "clipTask": {
           "image_to_video": "Standbilder animieren",
           "text_to_video": "Aus Prompts generieren",
-          "reference_to_video": "Entitätsreferenzen verwenden"
+          "reference_to_video": "Referenzen verwenden"
         }
       },
       "shotScript": {
@@ -8384,6 +8543,10 @@
       "loadingImages": "Bilder werden geladen",
       "noImages": "Keine Bilder",
       "noImagesDescription": "Erstelle zuerst ein Bild oder lade eines hoch.",
+      "uploadImage": "Bild hochladen",
+      "uploading": "Wird hochgeladen…",
+      "uploadFailed": "Das Bild wurde nicht hochgeladen. Versuche es noch einmal.",
+      "noImagesUploadDescription": "Lade ein Bild davon von deinem Computer hoch oder erzeuge zuerst eins.",
       "pickImage": "Bild {{name}} auswählen",
       "closeDialog": "Dialog schließen",
       "noImage": "Kein Bild",
@@ -8394,11 +8557,11 @@
         "style": "Stil",
         "prop": "Requisite"
       },
-      "editEntity": "Entität bearbeiten",
+      "editEntity": "Referenz bearbeiten",
       "editEntityFor": "{{name}} bearbeiten",
-      "removeEntity": "Entität entfernen",
+      "removeEntity": "Referenz entfernen",
       "removeEntityFor": "{{name}} entfernen",
-      "newEntity": "Neue Entität",
+      "newEntity": "Neue Referenz",
       "save": "Speichern",
       "cancel": "Abbrechen",
       "create": "Erstellen",
@@ -8407,33 +8570,33 @@
       "kind": "Typ",
       "name": "Name",
       "descriptor": "Beschreibung",
-      "descriptorHelp": "Beschreibe das Aussehen in einem Satz. Jeder Prompt, der diese Entität verwendet, enthält diesen Text genau wie geschrieben.",
+      "descriptorHelp": "Beschreibe ihr Aussehen in einem Satz. Jeder Prompt, der diese Referenz nutzt, enthält diesen Text wörtlich.",
       "voiceId": "Sprach-ID (optional)",
       "tags": "Tags (durch Kommas getrennt)",
-      "saveFailed": "Diese Entität konnte nicht gespeichert werden. Prüfe deine Verbindung und versuche es erneut.",
-      "loadingEntities": "Entitäten werden geladen",
-      "emptyTitle": "Noch keine Entitäten",
-      "libraryEmptyDescription": "Füge ein Bild als Figur, Ort, Stil oder Requisite hinzu, um es in mehreren Einstellungen wiederzuverwenden. Du kannst auch mit der rechten Maustaste auf ein Bild in der Bibliothek klicken und „Als Entität verwenden“ wählen.",
-      "addEntity": "Entität hinzufügen",
-      "backToEntities": "Zurück zu den Entitäten",
-      "entitiesLabel": "Entitäten",
+      "saveFailed": "Diese Referenz konnte nicht gespeichert werden. Prüfe deine Verbindung und versuche es erneut.",
+      "loadingEntities": "Referenzen werden geladen",
+      "emptyTitle": "Noch keine Referenzen",
+      "libraryEmptyDescription": "Füge ein Bild als Figur, Ort, Stil oder Requisite hinzu, um es in mehreren Einstellungen wiederzuverwenden. Du kannst auch in der Bibliothek mit der rechten Maustaste auf ein Bild klicken und „Als Referenz verwenden“ wählen.",
+      "addEntity": "Referenz hinzufügen",
+      "backToEntities": "Zurück zu den Referenzen",
+      "entitiesLabel": "Referenzen",
       "librarySubtitle": "Wiederverwendbare Figuren, Orte, Stile und Requisiten",
       "retakeImage": "Neu generieren"
     }
   },
   "screens4_23": {
     "entities": {
-      "newEntity": "Neue Entität",
-      "loading": "Entitäten werden geladen",
-      "emptyTitle": "Noch keine Entitäten",
-      "panelEmptyDescription": "Markiere ein Bild über die Schaltfläche + oben als Figur, Ort, Stil oder Requisite. Oder klicke in der Bibliothek mit der rechten Maustaste auf ein Bild und wähle „Als Entität verwenden“.",
+      "newEntity": "Neue Referenz",
+      "loading": "Referenzen werden geladen",
+      "emptyTitle": "Noch keine Referenzen",
+      "panelEmptyDescription": "Markiere ein Bild mit der Schaltfläche + oben als Figur, Ort, Stil oder Requisite, oder klicke in der Bibliothek mit der rechten Maustaste auf ein Bild und wähle „Als Referenz verwenden“.",
       "emptyPickerDescription": "Hier erscheinen Figuren, Orte, Stile und Requisiten, die du erstellst.",
-      "noMatches": "Keine passenden Entitäten",
+      "noMatches": "Keine Referenzen gefunden",
       "noMatchesDescription": "Versuche es mit einem anderen Namen, Typ oder Tag.",
       "untitled": "Ohne Titel",
-      "searchPlaceholder": "Entitäten nach Name, Typ oder Tag suchen",
-      "searchLabel": "Entitäten suchen",
-      "kindLabel": "Entitätstyp",
+      "searchPlaceholder": "Referenzen nach Name, Art oder Tag durchsuchen",
+      "searchLabel": "Referenzen durchsuchen",
+      "kindLabel": "Art der Referenz",
       "kindFilters": {
         "all": "Alle",
         "characters": "Figuren",
@@ -8447,10 +8610,10 @@
         "style": "Stil",
         "prop": "Requisite"
       },
-      "entitiesLabel": "Entitäten",
-      "selectedCount_one": "{{formattedCount}} Entität ausgewählt",
-      "selectedCount_other": "{{formattedCount}} Entitäten ausgewählt",
-      "pickTitle": "Entität auswählen",
+      "entitiesLabel": "Referenzen",
+      "selectedCount_one": "{{formattedCount}} Referenz ausgewählt",
+      "selectedCount_other": "{{formattedCount}} Referenzen ausgewählt",
+      "pickTitle": "Wähle eine Referenz",
       "done": "Fertig"
     }
   },
@@ -8757,8 +8920,6 @@
       "studio": "Studio",
       "switchToProject": "Zum Projekt {{name}} wechseln",
       "personal": "Persönlich",
-      "newChatInMode": "Neuer Chat: {{mode}}",
-      "newChatInModeValue": "Neuer Chat {{mode}}",
       "newTextFileValue": "Neue Textdatei {{label}}",
       "newTextFile": "Neue Textdatei: {{label}}",
       "newStoryboard": "Neues Storyboard",
@@ -8799,6 +8960,12 @@
         "csv": "CSV (.csv)",
         "tsv": "TSV (.tsv)",
         "plainText": "Klartext (.txt)"
+      },
+      "createSession": {
+        "image": "Neues Bild",
+        "video": "Neues Video",
+        "audio": "Vorlesen",
+        "music": "Musik generieren"
       }
     },
     "googleWorkspace": {
@@ -8893,6 +9060,7 @@
         "Welche Art von App das Ereignis gesendet hat (Cloud, Desktop oder lokal), dazu App-Version und Betriebssystemfamilie.",
         "Ob die App gestartet, ein Workflow erstellt oder ein Workflow ausgeführt wurde.",
         "Bei einer Ausführung: lokal oder Cloud, die Knotenzahl als Bereich (z. B. 6–20), die Dauer als Bereich und bei Fehlern eine Kategorie wie Anbieter oder Zeitüberschreitung.",
+        "Für eine erste Sitzung: dass die Einstiegsvorschläge angezeigt wurden, welcher gewählt wurde, die Art des ersten Ergebnisses (etwa Chat oder Storyboard) mit der Zeit bis dahin als Bereich und die Bildschirmklasse (Telefon, Tablet oder Desktop).",
         "Eine zufällige ID, die in diesem Browser gespeichert und alle 30 Tage geändert wird, sowie eine zufällige ID für diese Sitzung."
       ],
       "never": "Nie",
@@ -8977,7 +9145,8 @@
         "provider-options": "Anbieteroptionen",
         "observability": "Beobachtbarkeit",
         "data-and-storage": "Daten und Speicher",
-        "other": "Sonstiges"
+        "other": "Sonstiges",
+        "library-search": "Bibliothekssuche"
       },
       "credentials": {
         "genericButton": "API-Schlüssel abrufen",
@@ -9005,9 +9174,25 @@
           "button": "Opper-API-Schlüssel abrufen",
           "tooltip": "Rufe die Opper-Plattform auf, um deinen API-Schlüssel zu erhalten"
         },
+        "CHEAPER_INFERENCE_API_KEY": {
+          "button": "Cheaper-Inference-API-Schlüssel abrufen",
+          "tooltip": "Rufe Cheaper Inference auf, um deinen API-Schlüssel zu erhalten"
+        },
         "API_ROUTE_API_KEY": {
           "button": "API-Route-Schlüssel abrufen",
           "tooltip": "Zur API-Route-API-Schlüsselseite"
+        },
+        "RUNCRATE_API_KEY": {
+          "button": "Runcrate-API-Schlüssel abrufen",
+          "tooltip": "Zur Runcrate-API-Schlüsselseite"
+        },
+        "STANDARDCOMPUTE_API_KEY": {
+          "button": "Standard Compute-API-Schlüssel abrufen",
+          "tooltip": "Zur Standard Compute-API-Schlüsselseite"
+        },
+        "UBERLLM_API_KEY": {
+          "button": "UberLLM-API-Schlüssel abrufen",
+          "tooltip": "Zur UberLLM-API-Schlüsselseite"
         },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
@@ -9016,10 +9201,6 @@
         "REPLICATE_API_TOKEN": {
           "button": "Replicate-API-Token abrufen",
           "tooltip": "Zur Replicate-API-Token-Seite"
-        },
-        "GOOGLE_APP_PASSWORD": {
-          "button": "Google-App-Passwort abrufen",
-          "tooltip": "Zur Seite für App-Passwörter im Google-Konto"
         },
         "ELEVENLABS_API_KEY": {
           "button": "ElevenLabs-API-Schlüssel abrufen",
@@ -9110,6 +9291,18 @@
         "gemini": {
           "description": "Verwendet deinen Gemini-Schlüssel erneut. Antwortet in Prosa und nennt die gelesenen Seiten.",
           "keyLink": "Gemini-API-Schlüssel erhalten"
+        },
+        "antigravity": {
+          "description": "Führt Google-Suchen über die Antigravity-CLI auf diesem Rechner aus. Kein Schlüssel nötig: Melde dich an, indem du agy einmal startest.",
+          "keyLink": "Antigravity-CLI einrichten"
+        },
+        "codex": {
+          "description": "Führt die OpenAI-Websuche mit deiner ChatGPT-Anmeldung für Codex aus. Kein API-Schlüssel nötig.",
+          "keyLink": "Unter Modelle & Anbieter bei Codex anmelden"
+        },
+        "claude": {
+          "description": "Sucht im Web über die Claude-Code-CLI auf diesem Rechner, mit deinem Claude-Abo. Kein Schlüssel nötig: Melde dich an, indem du claude einmal startest.",
+          "keyLink": "Claude Code einrichten"
         }
       }
     },
@@ -9364,18 +9557,13 @@
         "title": "Worker-Profile verwalten",
         "create": "Profil erstellen",
         "existingHeading": "Vorhandene Profile",
-        "emptyTitle": "Noch keine Profile",
-        "emptyDescription": "Erstelle unten eins.",
         "deleteAria": "Profil {{name}} löschen",
         "createSection": "Profil erstellen",
         "intro": "Ein Profil ist eine gespeicherte Vorlage. Bei der Bereitstellung wird eine GPU-Instanz gemietet und diese App damit verbunden.",
         "nameLabel": "Name",
-        "nameHelp": "Eine Bezeichnung, an der du diese Vorlage erkennst, z. B. „A40-Bild-Worker“.",
+        "nameHelp": "Optional. Leer lassen, um „{{name}}“ zu verwenden.",
         "providerLabel": "Anbieter",
         "providerHelp": "Hier wird die GPU gemietet. RunPod startet einen dedizierten Pod; Vast wählt das günstigste passende Angebot auf seinem Marktplatz.",
-        "keySeparator": " und ",
-        "missingApiKeyTitle": "{{key}} ist nicht eingerichtet",
-        "missingApiKeyDescription": "Füge den Schlüssel unter Einstellungen → Modelle & Anbieter hinzu, bevor du einen {{provider}}-Worker bereitstellst. Ohne ihn schlägt die Bereitstellung fehl.",
         "gpuLabel": "GPU",
         "runpodGpuHelp": "Welche Maschine gemietet werden soll. Wähle für die Modellinferenz eine GPU oder „Nur CPU“ für einen günstigeren CPU-Pod (z. B. für Daten-/Textknoten). Mehr VRAM ermöglicht größere Modelle.",
         "gpuHelp": "Welche GPU gemietet werden soll. Mehr VRAM ermöglicht größere Modelle. Wähle die kleinste passende GPU, um Kosten zu sparen.",
@@ -9415,7 +9603,10 @@
         "maxLifetimeLabel": "Maximale Laufzeit (Minuten)",
         "maxLifetimeHelp": "Höchstgrenze: In diesem Alter wird der Worker beendet – Pod und Volume werden gelöscht, Modelle gehen verloren. So werden alle Kosten gestoppt. Leer = keine Grenze.",
         "createError": "Profil konnte nicht erstellt werden: {{message}}",
-        "deleteError": "Profil konnte nicht gelöscht werden: {{message}}"
+        "deleteError": "Profil konnte nicht gelöscht werden: {{message}}",
+        "setupTitle": "Worker einrichten",
+        "createAndStart": "Erstellen und starten",
+        "startError": "Das Profil wurde gespeichert, aber der Worker ist nicht gestartet: {{message}}"
       },
       "status": {
         "workerLabel": "Worker: {{name}}",
@@ -9431,13 +9622,18 @@
         "booting": "Startet",
         "bootingEllipsis": "Startet…",
         "bootingHint": "GPU läuft – Worker wird noch geladen",
-        "readyHint": "Worker antwortet – Verbindung kann hergestellt werden"
+        "readyHint": "Worker antwortet – Verbindung kann hergestellt werden",
+        "provisioningHint": "GPU wird gemietet. Das kann einige Minuten dauern.",
+        "bootingAutoAttachHint": "GPU läuft. Der Worker lädt und verbindet sich, sobald er bereit ist.",
+        "attachingHint": "Worker ist bereit. Wird verbunden…"
       },
       "provision": {
         "title": "Worker starten",
-        "confirm": "Bereitstellen",
-        "noProfiles": "Noch keine Worker-Profile. Öffne „Profile verwalten“, um eins zu erstellen.",
-        "profileLabel": "Profil"
+        "confirm": "Starten",
+        "profileLabel": "Profil",
+        "idleSummary_one": "Er verbindet sich mit NodeTool, sobald er bereit ist, und pausiert nach {{count}} Minute Leerlauf.",
+        "idleSummary_other": "Er verbindet sich mit NodeTool, sobald er bereit ist, und pausiert nach {{count}} Minuten Leerlauf.",
+        "noIdleSummary": "Er verbindet sich mit NodeTool, sobald er bereit ist. Dieses Profil hat kein Leerlauf-Timeout, also stoppe den Worker, wenn du fertig bist."
       },
       "instance": {
         "uptime": "Laufzeit: {{value}}",
@@ -9451,7 +9647,11 @@
         "stopAria": "Worker {{id}} stoppen",
         "stop": "Anhalten",
         "terminateAria": "Worker {{id}} beenden",
-        "terminate": "Beenden"
+        "terminate": "Beenden",
+        "moreActions": "More actions",
+        "copyId": "Copy pod ID",
+        "gpuUnknown": "GPU not set",
+        "pausedCost": "When running"
       },
       "actions": {
         "manageProfiles": "Profile verwalten",
@@ -9466,7 +9666,8 @@
       },
       "empty": {
         "title": "Keine Worker aktiv",
-        "description": "Starte einen, um eine GPU für deine Graphen zu mieten."
+        "description": "Starte einen, um eine GPU für deine Graphen zu mieten.",
+        "start": "Einen Worker starten"
       },
       "terminate": {
         "title": "Worker beenden?",
@@ -9487,7 +9688,44 @@
         "action": "Worker-Aktion fehlgeschlagen: {{message}}",
         "reconcile": "Worker konnten nicht abgeglichen werden: {{message}}"
       },
-      "panelTitle": "Worker"
+      "panelTitle": "Worker",
+      "apiKey": {
+        "title": "{{provider}}-API-Schlüssel hinzufügen",
+        "description": "Worker laufen über dein {{provider}}-Konto und werden dort abgerechnet. NodeTool prüft den Schlüssel und speichert ihn verschlüsselt.",
+        "settingsDescription": "{{provider}} meldet sich mit einer Client-ID und einem Secret an. Füge beide unter Einstellungen → Modelle & Anbieter hinzu.",
+        "openSettings": "Einstellungen öffnen"
+      },
+      "setup": {
+        "title": "Graphen auf einer gemieteten GPU ausführen",
+        "description": "Verbinde RunPod einmal und wähle eine GPU. NodeTool führt dann deine Python-Nodes darauf aus, und Worker im Leerlauf pausieren von selbst.",
+        "action": "Worker einrichten"
+      },
+      "presets": {
+        "badge": "ComfyUI",
+        "summary_one": "Etwa {{min}}–{{max}} pro Stunde. Endet nach {{count}} Stunde und löscht seine Dateien.",
+        "summary_other": "Etwa {{min}}–{{max}} pro Stunde. Endet nach {{count}} Stunden und löscht seine Dateien.",
+        "start": "Starten",
+        "starting": "Wird gestartet…",
+        "startAria": "{{name}} auf einer gemieteten GPU starten",
+        "bootingHint": "ComfyUI wird geladen. Der erste Start kann einige Minuten dauern.",
+        "readyHint": "Kopiere die URL in „Run ComfyUI Workflow“. Jeder mit dieser URL kann den Pod nutzen.",
+        "copyEndpoint": "ComfyUI-URL kopieren",
+        "sectionTitle": "Quick start: ComfyUI on RunPod",
+        "sectionSubtitle_one": "Rents a GPU with a ready ComfyUI server. Ends after {{count}} hour and deletes its files.",
+        "sectionSubtitle_other": "Rents a GPU with a ready ComfyUI server. Ends after {{count}} hours and deletes its files.",
+        "priceRange": "{{min}}–{{max}}/hr",
+        "running": "Running"
+      },
+      "stock": {
+        "high": "High stock",
+        "medium": "In stock",
+        "low": "Low stock",
+        "none": "Out of stock"
+      },
+      "list": {
+        "title": "Your workers",
+        "subtitle": "Pods you rented. Paused pods keep their files and bill only for storage."
+      }
     }
   },
   "screens4_9": {
@@ -9788,9 +10026,9 @@
     "shotDesignFrame": {
       "ariaLabel": "Designvorschau für Einstellung {{shot}}",
       "errors": {
-        "entityAssetMismatch": "Das Asset für die Entität {{entityId}} stimmt nicht mit der ausgewählten Entität überein.",
-        "entitySourceMismatch": "Das Quellelement {{elementId}} gehört nicht zu dieser Entität.",
-        "missingEntityReference": "Die Entität {{entityId}} fehlt im Storyboard.",
+        "entityAssetMismatch": "Das Asset für Referenz {{entityId}} passt nicht zur ausgewählten Referenz.",
+        "entitySourceMismatch": "Quellelement {{elementId}} passt nicht zu dieser Referenz.",
+        "missingEntityReference": "Referenz {{entityId}} fehlt im Storyboard.",
         "unavailable": "Vorschau der Einstellung ist nicht verfügbar."
       },
       "pause": "Vorschau pausieren",
@@ -9873,7 +10111,7 @@
         "takes": "Aufnahmen"
       },
       "title": "Szene {{scene}}, Einstellung {{shot}}",
-      "untitledEntity": "Unbenannte Entität"
+      "untitledEntity": "Unbenannte Referenz"
     },
     "shotEditTable": {
       "camera": {
@@ -10516,8 +10754,8 @@
       "sketches": "Skizzen",
       "timelines": "Timelines",
       "storyboards": "Storyboards",
-      "entities": "Entitäten",
-      "openEntitiesFullPage": "Entitäten in Vollansicht öffnen",
+      "entities": "Referenzen",
+      "openEntitiesFullPage": "Referenzen als ganze Seite öffnen",
       "examples": "Beispiele",
       "scripts": "Skripte",
       "jsScripts": "JS-Skripte",
@@ -10541,15 +10779,15 @@
         "sketches": "Skizzen",
         "scripts": "Skripte",
         "storyboards": "Storyboards",
-        "entities": "Entitäten",
+        "entities": "Referenzen",
         "examples": "Beispiele",
         "timelines": "Timelines",
         "jsScripts": "JS-Skripte",
         "skills": "Skills",
         "assets": "Assets",
-        "workspace": "Arbeitsbereich",
         "library": "Bibliothek",
-        "more": "Mehr"
+        "more": "Mehr",
+        "files": "Dateien"
       },
       "categoryDescriptions": {
         "documents": "Alle Dokumente im aktuellen Projekt durchsuchen.",
@@ -10569,9 +10807,9 @@
         "jsScripts": "Wiederverwendbaren JavaScript-Code erstellen und verwalten.",
         "skills": "Agenten-Skills — Markdown-Anweisungen passend zum Ziel.",
         "assets": "Im aktuellen Kontext verfügbare Assets durchsuchen.",
-        "workspace": "Dateien im ausgewählten Arbeitsordner durchsuchen.",
         "library": "Assets im aktuellen Projekt durchsuchen.",
-        "more": "Weitere Workflow-, Editor-, Entwickler- und Arbeitsbereich-Panels öffnen."
+        "more": "Weitere Workflow-, Editor- und Entwicklerpanels öffnen.",
+        "files": "Dateien im Projektordner durchsuchen."
       }
     },
     "queue": {
@@ -10590,6 +10828,8 @@
       "queuedCount_one": "{{count}} in der Warteschlange",
       "queuedCount_other": "{{count}} in der Warteschlange",
       "collapseQueue": "Warteschlange einklappen",
+      "moveQueue": "Warteschlange verschieben",
+      "moveQueueHint": "Zum Verschieben ziehen. Pfeiltasten verschieben sie, Pos1 setzt sie zurück.",
       "enqueued": "Eingereiht"
     },
     "toolbar": {
@@ -10671,6 +10911,7 @@
       "levels_one": "{{count}} Ebene",
       "levels_other": "{{count}} Ebenen",
       "allLevels": "Alle Ebenen",
+      "anyDepth": "Beliebige Tiefe",
       "spanName": "Span-Name",
       "focusSpan": "Span fokussieren",
       "wholeRun": "Gesamter Lauf",
@@ -10728,7 +10969,6 @@
       "noRecentRuns": "Keine aktuellen Läufe",
       "noMatchingSpans": "Keine passenden Spans",
       "spanId": "Span {{id}}",
-      "olderRuns": "Ältere Läufe",
       "noRecordedRuns": "Keine Läufe aufgezeichnet",
       "noRunsDescription": "Starte einen App-Vorgang, Workflow oder Chat, um Trace und Protokolle zu untersuchen.",
       "runStatus": {
@@ -11269,7 +11509,9 @@
         "directionalLight": "Gerichtetes Licht",
         "pointLight": "Punktlicht",
         "spotLight": "Spotlicht",
-        "empty": "Leeres Objekt"
+        "empty": "Leeres Objekt",
+        "figure": "Figur",
+        "camera": "Kamera"
       },
       "loading": {
         "saving": "Wird gespeichert…",
@@ -11490,6 +11732,29 @@
       "decay": "Abklingzeit",
       "angle": "Winkel",
       "penumbra": "Halbschatten",
+      "figure": "Figur",
+      "figureBody": "Körper",
+      "figureBodies": {
+        "male": "Mann",
+        "female": "Frau",
+        "child": "Kind"
+      },
+      "figurePose": "Pose",
+      "figurePoses": {
+        "stand": "Stehen",
+        "sit": "Sitzen",
+        "walk": "Gehen",
+        "run": "Laufen",
+        "lie": "Liegen"
+      },
+      "figureHeight": "Größe",
+      "figureLabel": "Bezeichnung",
+      "figureEntity": "Besetzungs-ID",
+      "camera": "Kamera",
+      "cameraFov": "Sichtfeld",
+      "cameraAspect": "Seitenverhältnis",
+      "cameraNear": "Nah",
+      "cameraFar": "Fern",
       "geometry": "Geometrie",
       "material": "Material",
       "slot": "Steckplatz",
@@ -11678,6 +11943,23 @@
         "properties": "Eigenschaften",
         "noProperties": "Keine Eigenschaften",
         "noPropertiesDescription": "Wähle eine Vektorebene oder eine generierte Ebene, um ihre Eigenschaften hier zu bearbeiten."
+      },
+      "simple": {
+        "modeLabel": "Editormodus",
+        "simple": "Einfach",
+        "expert": "Experte",
+        "layerCount_one": "{{count}} Ebene",
+        "layerCount_other": "{{count}} Ebenen",
+        "canvasSize": "{{width}} × {{height}}",
+        "newLayer": "Neue Ebene",
+        "showLayer": "{{name}} einblenden",
+        "hideLayer": "{{name}} ausblenden",
+        "generatedLayer": "Generierte Ebene",
+        "layerPrompt": "Ebenen-Prompt",
+        "regenerateLayer": "Ebene neu generieren",
+        "generateLayer": "Ebene generieren",
+        "workflowLayer": "{{name}} stammt aus einem Workflow. Seine Eingaben findest du im Expertenmodus.",
+        "openInExpert": "Im Expertenmodus öffnen"
       }
     }
   },
@@ -12088,6 +12370,31 @@
         "undo": "Rückgängig",
         "redo": "Wiederholen",
         "agent": "Agent"
+      },
+      "chatApp": {
+        "stepShown": "{{step}} angezeigt",
+        "stepLabel": "Schritt {{index}} von {{total}}: {{title}}",
+        "show": "Anzeigen",
+        "hide": "Ausblenden",
+        "pressed": "„{{control}}“ gedrückt",
+        "asksForStep": "zu {{title}}",
+        "asksToRun": "{{name}} ausführen",
+        "settled": {
+          "completed": "{{name}} ist fertig",
+          "failed": "{{name}} ist fehlgeschlagen",
+          "cancelled": "{{name}} wurde abgebrochen"
+        },
+        "stepsBar": "Schrittleiste",
+        "sendFailed": "Konnte nicht an den Agenten gesendet werden: {{error}}",
+        "starter": "Beginne mit diesem Schritt oder sag dem Agenten, was du machen willst.",
+        "newChat": "Neuer Chat",
+        "pageView": "Seitenansicht",
+        "chatView": "Chatansicht",
+        "restart": "Neu starten",
+        "restartTitle": "Diese App neu starten?",
+        "restartBody": "Dadurch werden alle eingegebenen Werte und alle Ergebnisse gelöscht. Die App beginnt wieder beim ersten Schritt.",
+        "cancel": "Abbrechen",
+        "composerPlaceholder": "Frag zu einem Schritt, einem Ergebnis oder einem Problem"
       }
     }
   },
@@ -12490,7 +12797,10 @@
       "speechTextPrompt": "Gib Text zum Sprechen ein und drücke Enter…",
       "templates": "Vorlagen",
       "upload3dAsset": "Füge zuerst ein {{formats}}-Asset hinzu.",
-      "useOutput": "Ausgabe {{name}} verwenden"
+      "useOutput": "Ausgabe {{name}} verwenden",
+      "blockoutSet": "Blockout-Set",
+      "blockoutSetDescription": "Ein leeres 3D-Set beginnen und mit freier Kamera filmen",
+      "addBlockoutSet": "Blockout-Set-Clip hinzufügen"
     },
     "preview": {
       "autoQuality": "Automatisch ({{quality}})",
@@ -12651,7 +12961,6 @@
       "debuggingNotice": "Während einer Anfrage zeigt Chrome den Balken „Nodetool debuggt diesen Browser“. Die Erweiterung ist auf anderen Tabs inaktiv.",
       "setup": "Einrichten",
       "step1": "Erlaube Chrome, die Browserbrücke von NodeTool zu starten.",
-      "windowsUnsupported": "Unter Windows wird dies noch nicht unterstützt. Die Mediengenerierung über die Erweiterung funktioniert auf macOS und Linux.",
       "bridgeRegistered": "Fertig. NodeTool hat seine Browserbrücke registriert.",
       "registering": "Registrierung bei deinen Browsern läuft…",
       "registrationFailed": "Registrierung der Browserbrücke fehlgeschlagen",
@@ -12678,7 +12987,7 @@
       "disableAll": "Alle Knoten deaktivieren",
       "color": "Gruppenfarbe",
       "removeNodesHeading": "KNOTEN AUS GRUPPE ENTFERNEN",
-      "dragOutModifier": "Mit gedrückter STRG- | ⌘-Taste herausziehen",
+      "dragOutModifier": "Zum Herausziehen Alt gedrückt halten (Option ⌥ auf dem Mac)",
       "shakeToRemove": "Schnell schütteln und dann herausziehen"
     }
   },
@@ -12710,6 +13019,14 @@
     "installOnThisComputer": "{{installLabel}} auf diesem Computer installieren",
     "install": "Installieren",
     "selectLanguageModel": "Sprachmodell auswählen",
+    "agentFit": {
+      "noToolsLabel": "Keine Tools",
+      "noToolsTooltip": "Laut Anbieter kann dieses Modell keine Tools aufrufen. Agenten brauchen Tool-Aufrufe, nutze es also nur für reine Textgenerierung.",
+      "freeTierLabel": "Gratis-Stufe",
+      "freeTierTooltip": "OpenRouter begrenzt kostenlose Modelle pro Minute und pro Tag. Agentenläufe stellen viele Anfragen und bleiben mit einem kostenlosen Modell oft hängen oder schlagen fehl. Die kostenpflichtige Route desselben Modells unterliegt dieser Grenze nicht.",
+      "defaultLabel": "Agenten-Standard",
+      "defaultTooltip": "NodeTool nutzt dieses Modell standardmäßig für Agentenarbeit. Es ist noch nicht nach Aufgaben bewertet: Für Text-, Bild- oder Videoarbeit sind keine Testergebnisse veröffentlicht."
+    },
     "searchLanguageModels": "Sprachmodelle suchen",
     "installProviderToUseModel": "Installiere {{installLabel}}, um dieses Modell zu verwenden.",
     "modelNotReady": "Dieses Modell ist noch nicht einsatzbereit.",
@@ -13052,8 +13369,9 @@
         },
         "showCode": "Code anzeigen",
         "showArguments": "Argumente anzeigen",
-        "allow": "Erlauben",
-        "allowForChat": "Für diesen Chat erlauben",
+        "allowOnce": "Einmal erlauben",
+        "allowAlways": "Immer erlauben",
+        "allowAlwaysHint": "{{tool}} ab jetzt ohne Nachfrage ausführen. Du kannst das unter Einstellungen › Berechtigungen ändern.",
         "deny": "Ablehnen"
       }
     }
@@ -13135,7 +13453,7 @@
         "selectModel": "Modell auswählen",
         "attach": {
           "assetsTab": "Assets",
-          "entitiesTab": "Entitäten",
+          "entitiesTab": "Referenzen",
           "documentsTab": "Dokumente",
           "uploadTab": "Hochladen",
           "tabsLabel": "Was hinzufügen",
@@ -13284,25 +13602,18 @@
       "actions": {
         "copyMarkdown": "Unterhaltung als Markdown kopieren",
         "newChat": "Neuer Chat",
-        "showSidebar": "Seitenleiste einblenden",
-        "hideSidebar": "Seitenleiste ausblenden",
         "scrollToBottom": "Zum Ende scrollen"
       },
       "errors": {
         "sendMessage": "Nachricht konnte nicht gesendet werden: {{error}}",
         "compact": "Unterhaltung konnte nicht verdichtet werden: {{error}}",
         "copyConversation": "Unterhaltung konnte nicht kopiert werden.",
-        "rewindConversation": "Unterhaltung konnte nicht zurückgespult werden: {{error}}"
+        "rewindConversation": "Unterhaltung konnte nicht zurückgespult werden: {{error}}",
+        "switchVersion": "Version konnte nicht gewechselt werden: {{error}}"
       },
       "notifications": {
         "copiedMessages_one": "{{count}} Nachricht als Markdown kopiert.",
         "copiedMessages_other": "{{count}} Nachrichten als Markdown kopiert."
-      },
-      "mobileRails": {
-        "ariaLabel": "Unterhaltungsbereich",
-        "chat": "Chat",
-        "tasks": "Aufgaben",
-        "task": "Aufgabe"
       },
       "welcome": {
         "suggestions": {
@@ -13320,8 +13631,20 @@
         },
         "connectProviderTitle": "Verbinde einen KI-Anbieter, um loszulegen",
         "connectProviderButton": "Anbieter verbinden",
-        "title": "Wie kann ich dir heute helfen?",
-        "subtitle": "Frag einfach, füge Dateien hinzu oder starte mit einem dieser Vorschläge:"
+        "greeting": {
+          "morning": "Guten Morgen",
+          "afternoon": "Guten Tag",
+          "evening": "Guten Abend",
+          "morningName": "Guten Morgen, {{name}}",
+          "afternoonName": "Guten Tag, {{name}}",
+          "eveningName": "Guten Abend, {{name}}"
+        }
+      },
+      "taskDock": {
+        "label": "Aufgaben",
+        "expand": "Alle Aufgaben anzeigen",
+        "collapse": "Aufgabenliste ausblenden",
+        "allDone": "Alle Aufgaben erledigt"
       }
     }
   },
@@ -13466,6 +13789,8 @@
         "revoice": "Zeile erneut vertonen",
         "voice": "Zeile vertonen",
         "assignVoiceFirst": "Weise diesem Sprecher zuerst eine Stimme zu",
+        "writeLineFirst": "Schreibe zuerst die Zeile",
+        "voiceShortcut": "{{action}} ({{shortcut}})",
         "moreActions": "Weitere Zeilenaktionen",
         "pauseOption": {
           "0": "Keine Pause danach",
@@ -13833,8 +14158,7 @@
       "search": "Alle Bereiche durchsuchen",
       "group": {
         "workflow-tools": "Workflow-Tools",
-        "agent-tools": "Agenten-Tools",
-        "workspace": "Arbeitsbereich"
+        "agent-tools": "Agenten-Tools"
       },
       "category": {
         "favorites": {
@@ -13852,10 +14176,6 @@
         "skills": {
           "label": "Skills",
           "description": "Agenten-Skills — Markdown-Anweisungen passend zum Ziel."
-        },
-        "workspace-files": {
-          "label": "Arbeitsbereich",
-          "description": "Dateien im ausgewählten Arbeitsordner durchsuchen."
         }
       }
     },
@@ -13867,6 +14187,10 @@
       "loadFailureTitle": "Dokumente konnten nicht geladen werden",
       "loadFailureSummary": "Projekt-Dokumente konnten nicht geladen werden",
       "tryAgainLater": "Versuche es später erneut.",
+      "cloudLoadFailure": "Cloud-Dokumente konnten nicht aufgelistet werden: {{error}}",
+      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
+      "cloudWindowStarting": "NodeTool startet noch. Öffnen Sie das Cloud-Dokument gleich noch einmal.",
+      "cloudWindowSignedOut": "Melden Sie sich bei NodeTool Cloud an, um dieses Dokument zu öffnen.",
       "noMatching": "Keine passenden Dokumente",
       "noMatchingDescription": "Hier werden nur Dokumente durchsucht. Unter Chats findest du Unterhaltungen und in der Bibliothek hochgeladene Dateien.",
       "noDocuments": "Noch keine Dokumente",
@@ -13884,8 +14208,10 @@
         "creative": "Kreativdokumente",
         "text": "Textdateien",
         "agents": "Agenten und Code",
-        "entities": "Entitäten",
-        "shared": "Mit mir geteilt"
+        "entities": "Referenzen",
+        "shared": "Mit mir geteilt",
+        "cloud": "Cloud",
+        "cloudShared": "Mit mir geteilt"
       },
       "type": {
         "workflow": "Workflow",
@@ -13894,7 +14220,7 @@
         "script": "Skript",
         "storyboard": "Storyboard",
         "timeline": "Zeitleiste",
-        "entity": "Entität",
+        "entity": "Referenz",
         "jsscript": "JS-Skript",
         "game": "Spiel",
         "text": "Textdatei"
@@ -13903,7 +14229,7 @@
       "deleteFailure": "{{name}} konnte nicht gelöscht werden: {{error}}",
       "unknownError": "Unbekannter Fehler",
       "deleteConfirmTitle": "{{type}} löschen?",
-      "deleteEntityDescription": "„{{name}}“ ist dann keine Entität mehr. Das Asset bleibt erhalten.",
+      "deleteEntityDescription": "„{{name}}“ ist dann keine Referenz mehr. Das Asset bleibt erhalten.",
       "deleteDescription": "„{{name}}“ wird dauerhaft gelöscht.",
       "deleteAction": "Löschen",
       "cancel": "Abbrechen",
@@ -13983,7 +14309,8 @@
       "noRecentAssets": "Noch keine Dateien. Hänge eine an oder ziehe eine hierher.",
       "noAssetsMatch": "Keine passenden Assets.",
       "noSavedAssets": "Noch keine Assets gespeichert.",
-      "entities": "Entitäten",
+      "noEntitiesMatch": "Keine Referenzen gefunden.",
+      "entities": "Referenzen",
       "assetSource": "Asset-Quelle",
       "rename": "{{name}} umbenennen",
       "assetName": "Asset-Name",
@@ -14107,7 +14434,9 @@
       "connect": "Verbinden",
       "getKey": "API-Schlüssel von {{provider}} abrufen",
       "saveAnyway": "Trotzdem speichern",
-      "rejectedKey": "Der Anbieter hat diesen Schlüssel abgelehnt."
+      "rejectedKey": "Der Anbieter hat diesen Schlüssel abgelehnt.",
+      "regionSwitched": "{{provider}} hat diesen Schlüssel auf seinem Host für Festlandchina akzeptiert. NodeTool verwendet jetzt diesen Host.",
+      "hfMirrorNote": "huggingface.co nicht erreichbar? Tragen Sie unter Einstellungen → Integrationen → HF endpoint einen Mirror wie https://hf-mirror.com ein."
     },
     "hardware": {
       "autoDetect": "Automatisch erkennen",
@@ -14160,6 +14489,19 @@
       "memoryEstimate_other": "{{count}} GB Arbeitsspeicher",
       "installed": "Installiert",
       "download": "Herunterladen"
+    },
+    "providerSetup": {
+      "chat": "Für den Chat brauchen Sie ein Sprachmodell. Verbinden Sie einen Anbieter, um zu beginnen.",
+      "image": "Zum Erzeugen von Bildern brauchen Sie einen Bildanbieter. Verbinden Sie einen, um fortzufahren.",
+      "image_edit": "Zum Bearbeiten von Bildern brauchen Sie einen Bildanbieter. Verbinden Sie einen, um fortzufahren.",
+      "video": "Zum Erzeugen von Videos brauchen Sie einen Videoanbieter. Verbinden Sie einen, um fortzufahren.",
+      "image_to_video": "Zum Animieren von Bildern brauchen Sie einen Videoanbieter. Verbinden Sie einen, um fortzufahren.",
+      "reference_to_video": "Für Referenz zu Video brauchen Sie einen Videoanbieter. Verbinden Sie einen, um fortzufahren.",
+      "retake": "Für einen neuen Take brauchen Sie einen Videoanbieter. Verbinden Sie einen, um fortzufahren.",
+      "extend": "Zum Verlängern eines Videos brauchen Sie einen Videoanbieter. Verbinden Sie einen, um fortzufahren.",
+      "audio_to_video": "Für Lippensynchronisation brauchen Sie einen Anbieter für Lippensynchronisation. Verbinden Sie einen, um fortzufahren.",
+      "music": "Zum Erzeugen von Musik brauchen Sie einen Musikanbieter. Verbinden Sie einen, um fortzufahren.",
+      "audio": "Zum Erzeugen von Sprache brauchen Sie einen Anbieter für Sprachausgabe. Verbinden Sie einen, um fortzufahren."
     }
   },
   "i18n-next29": {
@@ -14510,9 +14852,6 @@
       "runGroup": {
         "groupRunning": "Gruppe wird ausgeführt",
         "runGroup": "Gruppe ausführen"
-      },
-      "saveDestinationHint": {
-        "workspace": "Arbeitsbereich"
       }
     }
   },
@@ -14662,8 +15001,8 @@
       "error": "Fehler: {{error}}"
     },
     "entity": {
-      "add": "Entität hinzufügen",
-      "pick": "Entität auswählen",
+      "add": "Referenz hinzufügen",
+      "pick": "Referenz wählen",
       "untitled": "Ohne Titel"
     },
     "collection": {
@@ -14955,7 +15294,6 @@
       "csv": "CSV-Datei",
       "unknown": "Unbekannter Dateityp",
       "unknownContentType": "Unbekannter Inhaltstyp",
-      "offline": "Medium offline",
       "thumbnail": "Miniaturansicht",
       "folder": "Ordner"
     },
@@ -15636,7 +15974,9 @@
       "showDetails": "Details anzeigen",
       "collapseDetails": "Details einklappen",
       "input": "Eingabe",
-      "output": "Ausgabe"
+      "output": "Ausgabe",
+      "basic": "Grundlage",
+      "basicNode": "Grundlage · Knoten {{title}}"
     },
     "favorites": {
       "title": "Favoriten",
@@ -15666,6 +16006,7 @@
       "resizeHeight": "Höhe des Knotenmenüs ändern"
     },
     "quickActions": {
+      "basics": "Grundlagen",
       "aiNodes": "KI-Knoten",
       "providerModels": "Anbietermodelle",
       "constants": "Konstanten",
@@ -15703,7 +16044,13 @@
         "constant-list": "Liste",
         "constant-model-3d": "3D-Modell",
         "constant-string": "Zeichenfolge",
-        "constant-video": "Video"
+        "constant-video": "Video",
+        "basic-text": "Text",
+        "basic-generate-text": "Text generieren",
+        "basic-generate-image": "Bild generieren",
+        "basic-edit-image": "Bild bearbeiten",
+        "basic-generate-video": "Video generieren",
+        "basic-edit-video": "Video bearbeiten"
       }
     },
     "recent": {
@@ -15725,15 +16072,15 @@
       "sketches": "Skizzen",
       "scripts": "Skripte",
       "storyboards": "Storyboards",
-      "entities": "Entitäten",
+      "entities": "Referenzen",
       "examples": "Beispiele",
       "timelines": "Timelines",
       "jsscripts": "JS-Skripte",
       "skills": "Skills",
       "assets": "Assets",
-      "workspace-files": "Arbeitsbereich",
       "library": "Bibliothek",
-      "more": "Mehr"
+      "more": "Mehr",
+      "files": "Dateien"
     }
   },
   "i18n-next55": {
@@ -15860,10 +16207,12 @@
         "models": "Modellverwaltung",
         "packages": "Paketverwaltung",
         "collections": "Sammlungen",
-        "workspaces": "Arbeitsbereiche",
-        "entities": "Entitäten",
+        "entities": "Referenzen",
         "memory": "Erinnerung",
-        "settings": "Einstellungen"
+        "settings": "Einstellungen",
+        "effects": "Effekte",
+        "lipsync": "Lippensynchronisation",
+        "admin": "Verwaltung"
       }
     },
     "script": {
@@ -16558,7 +16907,6 @@
       "press": "Drücke",
       "toggleHint": "jederzeit, um dieses Panel umzuschalten · Strg reagiert auf macOS auch auf ⌘",
       "presets": {
-        "nodetool": "NodeTool",
         "premiere": "Premiere Pro",
         "fcp": "Final Cut Pro"
       },
@@ -16573,7 +16921,8 @@
         "Keyframes & source": "Keyframes und Quelle",
         "Zoom & view": "Zoom und Ansicht",
         "Workspaces": "Arbeitsbereiche",
-        "History": "Verlauf"
+        "History": "Verlauf",
+        "3D camera (3D clip selected)": "3D-Kamera (3D-Clip ausgewählt)"
       },
       "rows": {
         "selectTool": "Auswahlwerkzeug",
@@ -16600,8 +16949,8 @@
         "extendEdit": "Schnittpunkt bis zum Abspielkopf verlängern",
         "trimEditLeft": "Schnittpunkt um ein Bild zurücktrimmen",
         "trimEditRight": "Schnittpunkt um ein Bild vortrimmen",
-        "trimEditLeftLarge": "Schnittpunkt um zehn Bilder zurücktrimmen",
-        "trimEditRightLarge": "Schnittpunkt um zehn Bilder vortrimmen",
+        "trimEditLeftLarge": "Schnittpunkt um fünf Bilder zurücktrimmen",
+        "trimEditRightLarge": "Schnittpunkt um fünf Bilder vortrimmen",
         "duplicate": "Nach der Auswahl duplizieren",
         "duplicateWithGap": "Mit einer Lücke von 1 s duplizieren",
         "applyDefaultTransition": "Ausgewählte Clips überblenden",
@@ -16682,7 +17031,54 @@
         "exitExpandedPreview": "Erweiterte Vorschau schließen",
         "moveOnePixel": "Clip um ein Pixel verschieben",
         "moveTenPixels": "Clip um zehn Pixel verschieben",
-        "resetTransform": "Transformation zurücksetzen"
+        "resetTransform": "Transformation zurücksetzen",
+        "extendPrevEdit": "Vorherigen Schnittpunkt bis zum Abspielkopf verlängern",
+        "extendNextEdit": "Nächsten Schnittpunkt bis zum Abspielkopf verlängern",
+        "selectPrevClip": "Vorherigen Clip auswählen",
+        "selectNextClip": "Nächsten Clip auswählen",
+        "clipVolumeUp": "Clip-Lautstärke um 1 dB erhöhen",
+        "clipVolumeDown": "Clip-Lautstärke um 1 dB senken",
+        "clipVolumeUpMore": "Clip-Lautstärke um 6 dB erhöhen",
+        "clipVolumeDownMore": "Clip-Lautstärke um 6 dB senken",
+        "slideLeft": "Ausgewählte Clips ein Bild zurück verschieben (Slide)",
+        "slideRight": "Ausgewählte Clips ein Bild vor verschieben (Slide)",
+        "slowShuttleBack": "Langsam rückwärts abspielen (erneut: schneller)",
+        "slowShuttleForward": "Langsam vorwärts abspielen (erneut: schneller)",
+        "goToSequenceStart": "Zum Anfang der Sequenz",
+        "goToSequenceEnd": "Zum Ende der Sequenz",
+        "goToSelectedStart": "Zum Anfang der Auswahl",
+        "goToSelectedEnd": "Zum letzten Bild der Auswahl",
+        "markSelection": "Auswahl markieren (In und Out darum setzen)",
+        "clearIn": "In löschen",
+        "clearOut": "Out löschen",
+        "prevCutAnyTrack": "Vorheriger Schnitt auf einer beliebigen Spur",
+        "nextCutAnyTrack": "Nächster Schnitt auf einer beliebigen Spur",
+        "prevGap": "Zur vorherigen Lücke in der Sequenz",
+        "nextGap": "Zur nächsten Lücke in der Sequenz",
+        "addRangeMarker": "Bereichsmarker von einer Sekunde am Abspielkopf hinzufügen",
+        "addMarkerInOut": "Marker von In bis Out hinzufügen",
+        "clearAllMarkers": "Alle Marker löschen",
+        "playAround": "Um den Abspielkopf herum abspielen",
+        "playInToOutWithRoll": "Von In bis Out mit Vor- und Nachlauf abspielen",
+        "playToOut": "Vom Abspielkopf bis Out abspielen",
+        "expandAllTracks": "Alle Spuren vergrößern (erneut: zurücksetzen)",
+        "minimizeAllTracks": "Alle Spuren minimieren (erneut: zurücksetzen)",
+        "audioTracksTaller": "Audiospuren höher machen",
+        "audioTracksShorter": "Audiospuren niedriger machen",
+        "panelSource": "Zur Quelle",
+        "panelTimeline": "Zur Timeline",
+        "panelProgram": "Zum Programm",
+        "panelEffectControls": "Zu den Effekteinstellungen",
+        "panelInspector": "Zum Inspektor",
+        "panelScript": "Zum Skript",
+        "panelStoryboard": "Zum Storyboard",
+        "nextPanel": "Zum nächsten Bedienfeld",
+        "prevPanel": "Zum vorherigen Bedienfeld",
+        "keyCamera": "Freie 3D-Kamera am Abspielkopf mit Keyframe versehen",
+        "camera3dOrbit": "Kamera umkreisen lassen",
+        "camera3dTruck": "Freie Kamera und ihr Ziel seitlich verschieben",
+        "camera3dDolly": "Kamerafahrt vor und zurück",
+        "camera3dLens": "Objektiv einer freien Kamera ändern"
       }
     },
     "vst": {
@@ -16719,14 +17115,14 @@
   },
   "i18n-next62": {
     "scriptCastPanel": {
-      "noEntity": "Keine Entität",
+      "noEntity": "Keine Referenz",
       "noVoice": "Keine Stimme",
       "speakerName": "Name des Sprechers",
       "hideVoiceSettings": "Spracheinstellungen ausblenden",
       "voiceSettings": "Spracheinstellungen",
-      "linkedEntityMissing": "Verknüpfte Entität fehlt",
-      "linkedEntity": "Verknüpfte Entität",
-      "linkedEntityNotFound": "Verknüpfte Entität nicht gefunden – sie wurde entfernt. Wähle eine andere aus oder entferne die Verknüpfung.",
+      "linkedEntityMissing": "Verknüpfte Referenz fehlt",
+      "linkedEntity": "Verknüpfte Referenz",
+      "linkedEntityNotFound": "Verknüpfte Referenz nicht gefunden – sie wurde entfernt. Wähle eine andere oder leere das Feld.",
       "removeSpeaker": "Sprecher entfernen",
       "speakerDefaultName": "Sprecher {{count}}",
       "cast": "Besetzung",
@@ -16772,7 +17168,6 @@
       "takeCount_other": "{{count}} Takes"
     },
     "scriptTakeWaveform": {
-      "notVoicedYet": "Noch nicht eingesprochen",
       "playTake": "Take abspielen"
     }
   },
@@ -16935,9 +17330,9 @@
         "imageLabel": "Bild {{index}}",
         "noImages": "Füge Bilder hinzu, um den Clip daran auszurichten.",
         "addImage": "Bild hinzufügen",
-        "entitiesLabel": "Entitäten",
+        "entitiesLabel": "Referenzen",
         "entitiesEmpty": "Wähle eine Figur, einen Ort, einen Stil oder eine Requisite, damit sie im Clip konsistent bleibt.",
-        "newEntity": "Neue Entität",
+        "newEntity": "Neue Referenz",
         "pickImageTitle": "Referenzbild auswählen"
       },
       "transcript": {
@@ -17327,7 +17722,11 @@
         "allResults": "Alle Ergebnisse",
         "home": "Startseite",
         "local": "Lokal",
-        "providers": "Anbieter"
+        "providers": "Anbieter",
+        "resultsInPath": "Ergebnisse in {{path}}: {{count}} · Treffer für „{{term}}“ insgesamt: {{total}}",
+        "resultsRelevant": "Ergebnisse: {{count}} · Die relevantesten für „{{term}}“ zuerst",
+        "nodesInPath": "Knoten in {{path}}: {{count}}",
+        "nodesMatchFilters": "Knoten, die den Filtern entsprechen: {{count}}"
       },
       "renderNodes": {
         "browseNodes": "Knoten durchsuchen",
@@ -17759,7 +18158,9 @@
       "seek": "Springen",
       "playbackSpeed": "Wiedergabegeschwindigkeit",
       "exitFullscreen": "Vollbild beenden",
-      "enterFullscreen": "Vollbild öffnen"
+      "enterFullscreen": "Vollbild öffnen",
+      "mute": "Stummschalten",
+      "unmute": "Ton an"
     },
     "tagInput": {
       "placeholder": "Tippe einen Tag ein und drücke die Eingabetaste, um ihn hinzuzufügen …",
@@ -18042,6 +18443,8 @@
         "mediumDescription": "Gleicht Geschwindigkeit und Tiefe aus.",
         "high": "Höhen",
         "highDescription": "Denkt am längsten nach. Dauert länger und kostet mehr.",
+        "xhigh": "Sehr hoch",
+        "xhighDescription": "Denkt am gründlichsten nach. Am langsamsten und am teuersten.",
         "level": "Denkstufe",
         "title": "Denken",
         "titleWithLevel": "Denken: {{level}}"
@@ -18050,9 +18453,12 @@
       "voice": {
         "record": "Sprachnachricht aufnehmen",
         "recording": "Sprachaufnahme",
+        "stop": "Aufnahme beenden",
         "discard": "Aufnahme verwerfen",
         "accept": "Aufnahme übernehmen",
-        "transcribing": "Wird transkribiert…"
+        "transcribing": "Wird transkribiert…",
+        "cancelTranscription": "Transkription abbrechen",
+        "sendingOnceTranscribed": "Wird nach der Transkription gesendet…"
       },
       "skills": "Skills",
       "noMatchingSkills": "Keine passenden Skills",
@@ -18159,9 +18565,12 @@
       "result": "Ergebnis",
       "copyResult": "Ergebnis kopieren",
       "editMessage": "Nachricht bearbeiten",
-      "editWarning": "Beim Senden wird alles nach dieser Nachricht ersetzt.",
+      "editWarning": "Beim Senden entsteht eine neue Version. Die aktuelle bleibt verfügbar.",
       "editAndResend": "Bearbeiten und erneut senden",
       "regenerate": "Neu generieren",
+      "previousVersion": "Vorherige Version",
+      "nextVersion": "Nächste Version",
+      "versionOf": "Version {{index}} von {{count}}",
       "copyMessage": "Nachricht kopieren",
       "enterCredential": "Anmeldedaten eingeben",
       "credentialSubtitle": "Im Secret-Speicher gesichert. Der Agent sieht den Wert nie.",
@@ -18172,11 +18581,6 @@
       "thinking": "Denkt nach",
       "thought": "Nachgedacht",
       "thoughtFor": "{{seconds}} s nachgedacht"
-    },
-    "sidebar": {
-      "activeTask": "Aktive Agent-Aufgabe",
-      "noTasks": "Noch keine Aufgaben",
-      "noTasksDescription": "Der Agent zeigt hier seinen Plan, während er arbeitet."
     },
     "thread": {
       "conversation": "Unterhaltung",
@@ -18404,7 +18808,7 @@
   },
   "i18n-next110": {
     "workspaceFile": {
-      "invalidReference": "Ungültiger Dateiverweis im Arbeitsbereich"
+      "invalidReference": "Ungültiger Dateiverweis"
     }
   },
   "i18n-next109": {
@@ -18562,11 +18966,6 @@
       "saving": "Wird gespeichert…",
       "saveKey": "Schlüssel speichern"
     },
-    "todoSidebar": {
-      "tasks": "Aufgaben",
-      "noTasks": "Noch keine Aufgaben",
-      "noTasksDescription": "Der Agent zeigt hier seinen Plan, während er arbeitet."
-    },
     "codeBlock": {
       "insertIntoEditor": "In den Editor einfügen"
     }
@@ -18710,7 +19109,9 @@
       "addText": "Text hinzufügen",
       "addMidiClip": "MIDI-Clip hinzufügen",
       "addGeneratedClipHere": "Generierten Clip hier hinzufügen…",
-      "closeGap": "Lücke schließen"
+      "closeGap": "Lücke schließen",
+      "addBlockoutSet": "Blockout-Set hinzufügen",
+      "addBlockoutSetFailed": "Das Blockout-Set konnte nicht hinzugefügt werden: {{error}}"
     },
     "daw": {
       "resizeDock": "DAW-Dock skalieren"
@@ -18827,6 +19228,12 @@
     "refreshModels": "Modelle aktualisieren",
     "statusUnavailable": "Status nicht verfügbar"
   },
+  "copilot": {
+    "description": "Nutze dein GitHub-Copilot-Konto für Sprachmodelle. Kein API-Schlüssel nötig.",
+    "install": "Installiere die GitHub Copilot CLI in einem Terminal auf diesem Computer.",
+    "signIn": "Melde dich danach an und aktualisiere die Modelle. Modelle, die dein Copilot-Tarif nicht enthält, erscheinen nicht.",
+    "refreshModels": "Modelle aktualisieren"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Ziehen Sie eine Einstellung auf eine Videospur oder drücken Sie Enter, um sie am Abspielkopf einzufügen.",
@@ -18874,7 +19281,8 @@
       "timeline": "Timeline",
       "model3d": "3D-Modell",
       "script": "Skript"
-    }
+    },
+    "openAsWorkflow": "Als Workflow öffnen"
   },
   "shareDocument": {
     "description": "Wer auf diesem Server angemeldet ist und einen Ansichts- oder Bearbeitungslink öffnet, erhält die Rolle dieses Links. Betrachter können das Dokument öffnen. Bearbeiter können außerdem Änderungen speichern. Nur Sie können es löschen oder ändern, wer Zugriff hat. Wenn Sie einen Link widerrufen, kann niemand Neues mehr beitreten. Personen, die bereits beigetreten sind, bleiben unten aufgeführt.",
@@ -18884,6 +19292,35 @@
       "invalidLink": "Dieser Freigabelink ist ungültig oder wurde widerrufen. Bitten Sie die Person, der das Dokument gehört, um einen neuen Link.",
       "goToWorkspace": "Zum Arbeitsbereich",
       "opening": "Geteiltes Dokument wird geöffnet"
+    },
+    "invite": {
+      "label": "Personen einladen",
+      "placeholder": "Name oder E-Mail",
+      "role": "Rolle",
+      "submit": "Einladen",
+      "typeMore": "Mindestens 2 Zeichen eingeben",
+      "noMatches": "Niemand gefunden",
+      "failed": "Zugriff konnte nicht erteilt werden."
+    },
+    "options": {
+      "history": "Verlauf",
+      "historyDescription": "Betrachter können gespeicherte Versionen öffnen.",
+      "download": "Herunterladen",
+      "downloadDescription": "Betrachter können die Originaldateien herunterladen.",
+      "duplicate": "Duplizieren",
+      "duplicateDescription": "Betrachter können es samt Dateien in ihre eigene Bibliothek kopieren.",
+      "turnedOff": "Bereits Heruntergeladenes oder Dupliziertes bleibt erhalten.",
+      "historyOffNotice": "Betrachter dieses Links sehen keine gespeicherten Versionen mehr. Schalte den Verlauf ein, um sie wieder freizugeben.",
+      "turnOnHistory": "Verlauf einschalten",
+      "dismiss": "Schließen",
+      "failed": "Die Optionen konnten nicht geändert werden."
+    },
+    "people": {
+      "from": "Zugriff über {{sources}}",
+      "sourceInvitation": "Einladung",
+      "sourceViewLink": "Ansichtslink",
+      "sourceEditLink": "Bearbeitungslink",
+      "sourceDisabled": "{{source}} (deaktiviert)"
     }
   },
   "timelineAutomation": {
@@ -18915,34 +19352,1749 @@
     "laneLabel": "Automationsspur: {{name}}",
     "deletePoint": "Punkt löschen"
   },
-  "generationFeed": {
-    "recent": "Neueste",
-    "imageEmptyTitle": "Bilder erstellen",
-    "imageEmptyDescription": "Beschreibe unten eine Szene und wähle Modell und Seitenverhältnis. Hänge ein Bild an, um es zu bearbeiten.",
-    "videoEmptyTitle": "Videos erstellen",
-    "videoEmptyDescription": "Beschreibe unten Einstellung, Kamerabewegung und Licht. Hänge ein Bild an, um es zu animieren.",
-    "audioEmptyTitle": "Sprache und Musik erzeugen",
-    "audioEmptyDescription": "Gib einen Satz ein, um ihn vorlesen zu lassen. Wechsle zu „Musik erzeugen“, um einen Track zu komponieren.",
-    "editImage": "Dieses Bild bearbeiten",
-    "openInSketch": "In Sketch öffnen",
-    "addToCanvas": "Zur Arbeitsfläche hinzufügen",
-    "rerun": "Erneut ausführen",
+  "preset_chip": {
+    "label": "Presets",
+    "title": "Presets auswählen",
+    "dialogTitle": "Presets",
+    "fallbackWarning": "Keine angepasste Formulierung für dieses Modell: {{names}}. Stattdessen gilt die Standardformulierung."
+  },
+  "preset_picker": {
+    "author": "Von {{author}}",
+    "searchPlaceholder": "Presets durchsuchen",
+    "searchLabel": "Presets durchsuchen",
+    "kindLabel": "Preset-Art",
+    "allKinds": "Alle",
+    "kind": {
+      "camera": "Kamera",
+      "look": "Look",
+      "effect": "Effekt",
+      "studio": "Studio"
+    },
+    "tagsLabel": "Tags",
+    "listLabel": "Presets",
+    "selectedLabel": "Ausgewählte Presets",
+    "selectedCount": "{{count}} von {{max}} ausgewählt",
+    "remove": "{{name}} entfernen",
+    "clearFilters": "Filter zurücksetzen",
+    "reason": {
+      "limit": "Du kannst höchstens {{max}} Presets kombinieren.",
+      "mode": "{{name}} ist für diese Art der Generierung nicht verfügbar.",
+      "notStackable": "{{name}} lässt sich nicht mit anderen Presets kombinieren.",
+      "slot": "{{name}} belegt bereits denselben Slot.",
+      "conflict": "Widerspricht {{name}}."
+    }
+  },
+  "preset_catalog": {
+    "camera": {
+      "arc": {
+        "name": "arc",
+        "description": "Camera travels through a gentle quarter-circle around the subject at constant height."
+      },
+      "bullet-time": {
+        "name": "bullet time",
+        "description": "Camera arcs around the subject while the action hangs nearly frozen in time."
+      },
+      "crane-down": {
+        "name": "crane down",
+        "description": "Camera cranes downward and tilts up to keep the subject framed."
+      },
+      "crane-up": {
+        "name": "Crane up",
+        "description": "The camera rises vertically to reveal the surroundings."
+      },
+      "crash-zoom-in": {
+        "name": "crash zoom in",
+        "description": "Lens zooms rapidly into the subject from a fixed camera position."
+      },
+      "crash-zoom-out": {
+        "name": "crash zoom out",
+        "description": "Lens zooms rapidly out from the subject from a fixed camera position."
+      },
+      "dolly-in": {
+        "name": "Dolly in",
+        "description": "The camera dollies smoothly toward the subject."
+      },
+      "dolly-out": {
+        "name": "dolly out",
+        "description": "Camera dollies smoothly away from the subject with visible depth change."
+      },
+      "dolly-zoom": {
+        "name": "dolly zoom (vertigo)",
+        "description": "Camera dollies backward while zooming in, holding subject size as the background expands."
+      },
+      "dutch-roll": {
+        "name": "dutch roll",
+        "description": "Camera rolls gradually around its optical axis, tilting the horizon."
+      },
+      "fpv-drone-fly-through": {
+        "name": "FPV drone fly-through",
+        "description": "Camera flies forward through gaps and around obstacles in a continuous FPV drone path."
+      },
+      "handheld": {
+        "name": "handheld",
+        "description": "Camera has gentle irregular handheld sway."
+      },
+      "handheld-follow": {
+        "name": "handheld follow",
+        "description": "Camera follows behind the moving subject with subtle handheld sway."
+      },
+      "low-angle-hero-rise": {
+        "name": "low-angle hero rise",
+        "description": "Camera rises from ground level toward a low-angle view of the subject."
+      },
+      "orbit": {
+        "name": "Orbit",
+        "description": "The camera orbits the subject at a steady distance."
+      },
+      "orbit-left": {
+        "name": "orbit left",
+        "description": "Camera arcs left around the subject at a steady distance."
+      },
+      "orbit-right": {
+        "name": "orbit right",
+        "description": "Camera arcs right around the subject at a steady distance."
+      },
+      "overhead-spiral": {
+        "name": "overhead spiral",
+        "description": "Camera ascends in a widening spiral while looking down at the subject."
+      },
+      "pan-left": {
+        "name": "pan left",
+        "description": "Camera pans left from a fixed position."
+      },
+      "pan-right": {
+        "name": "pan right",
+        "description": "Camera pans right from a fixed position."
+      },
+      "parallax-slide": {
+        "name": "parallax slide",
+        "description": "Camera slides sideways past a nearby foreground edge, revealing depth as the background shifts more slowly."
+      },
+      "pedestal-down": {
+        "name": "pedestal down",
+        "description": "Camera lowers vertically without tilting."
+      },
+      "pedestal-up": {
+        "name": "pedestal up",
+        "description": "Camera rises vertically without tilting."
+      },
+      "pull-back-reveal": {
+        "name": "pull back reveal",
+        "description": "Camera pulls back from a close view to reveal the surroundings."
+      },
+      "rack-focus": {
+        "name": "rack focus",
+        "description": "Focus shifts smoothly from foreground to background with fixed framing."
+      },
+      "slow-pull-out": {
+        "name": "slow pull out",
+        "description": "Camera slowly pulls away from the subject."
+      },
+      "snorricam": {
+        "name": "snorricam",
+        "description": "Body-mounted camera faces the subject, keeping the face fixed as the background shifts."
+      },
+      "speed-ramp": {
+        "name": "speed ramp",
+        "description": "Motion accelerates from normal speed into a rapid burst then eases into slow motion."
+      },
+      "static": {
+        "name": "static",
+        "description": "Camera locked off with fixed framing."
+      },
+      "steadicam": {
+        "name": "steadicam",
+        "description": "Camera is stabilized on a Steadicam with smooth floating motion."
+      },
+      "through-object-pass": {
+        "name": "through-object pass",
+        "description": "Camera advances through an opening in the foreground object to reveal the subject beyond."
+      },
+      "tilt-down": {
+        "name": "tilt down",
+        "description": "Camera tilts downward from a fixed position."
+      },
+      "tilt-up": {
+        "name": "tilt up",
+        "description": "Camera tilts upward from a fixed position."
+      },
+      "top-down-rise": {
+        "name": "top-down rise",
+        "description": "Camera rises straight upward while looking vertically down, widening the view."
+      },
+      "tracking": {
+        "name": "tracking",
+        "description": "Camera tracks alongside the moving subject at matching speed."
+      },
+      "truck-left": {
+        "name": "truck left",
+        "description": "Camera translates left parallel to the subject."
+      },
+      "truck-right": {
+        "name": "truck right",
+        "description": "Camera translates right parallel to the subject."
+      },
+      "whip-pan": {
+        "name": "whip pan",
+        "description": "Camera pans rapidly sideways with directional motion blur, then settles."
+      },
+      "zoom-in": {
+        "name": "zoom in",
+        "description": "Lens zooms in from a fixed camera position."
+      },
+      "zoom-out": {
+        "name": "zoom out",
+        "description": "Lens zooms out from a fixed camera position."
+      }
+    },
+    "effect": {
+      "bioluminescent-dissolve": {
+        "name": "Bioluminescent dissolve",
+        "description": "Animates the subject to dissolve into swirling bioluminescent particles."
+      },
+      "claymation": {
+        "name": "Claymation",
+        "description": "Edits the photo to restyle it as a handmade claymation scene with visible fingerprints in the clay."
+      },
+      "confetti-burst": {
+        "name": "Confetti burst",
+        "description": "Animates the subject to explode into slow-motion colorful confetti."
+      },
+      "electric-arcs": {
+        "name": "Electric arcs",
+        "description": "Animates the subject to crackle with high-voltage blue electric arcs."
+      },
+      "frost-crystals": {
+        "name": "Frost crystals",
+        "description": "Animates the subject to freeze rapidly in branching frost and ice crystals."
+      },
+      "glass-shatter": {
+        "name": "Glass shatter",
+        "description": "Animates the subject to shatter into slow-motion crystalline glass fragments."
+      },
+      "golden-embers": {
+        "name": "Golden embers",
+        "description": "Animates the subject to ignite in rising golden embers and heat shimmer."
+      },
+      "hydraulic-press": {
+        "name": "Hydraulic press",
+        "description": "Animates the subject to compress under a studio hydraulic press."
+      },
+      "levitate": {
+        "name": "Levitate",
+        "description": "Animates the subject to levitate and float upward in zero gravity."
+      },
+      "liquid-chrome": {
+        "name": "Liquid chrome",
+        "description": "Animates the subject to melt into mirror-polished liquid chrome."
+      },
+      "marble-petrify": {
+        "name": "Marble petrify",
+        "description": "Animates the subject to petrify into veined Carrara marble sculpture."
+      },
+      "metallic-balloon": {
+        "name": "Metallic balloon",
+        "description": "Animates the subject to inflate like a glossy metallic balloon and lift off."
+      },
+      "molten-gold": {
+        "name": "Molten gold",
+        "description": "Animates the subject to transform into flowing molten gold."
+      },
+      "neon-outline": {
+        "name": "Neon outline",
+        "description": "Animates the subject to light up in pulsing neon tube outlines."
+      },
+      "origami-fold": {
+        "name": "Origami fold",
+        "description": "Animates the subject to fold itself into crisp origami paper."
+      },
+      "petal-burst": {
+        "name": "Petal burst",
+        "description": "Animates the subject to burst into a cloud of velvet botanical petals."
+      },
+      "restyle-anime": {
+        "name": "Anime restyle",
+        "description": "Restyle the video as hand-drawn anime with clean ink outlines, cel shading and painted backgrounds."
+      },
+      "restyle-clay": {
+        "name": "Clay animation restyle",
+        "description": "Restyle the video as clay animation with sculpted forms, tactile surfaces and soft studio lighting."
+      },
+      "restyle-comic": {
+        "name": "Comic book restyle",
+        "description": "Restyle the video as a comic book animation with bold ink contours, halftone shading and graphic color blocks."
+      },
+      "restyle-neon": {
+        "name": "Neon restyle",
+        "description": "Restyle the video with luminous neon lighting, cyan and magenta highlights, deep violet shadows and reflective surfaces."
+      },
+      "restyle-noir": {
+        "name": "Film noir restyle",
+        "description": "Restyle the video as black-and-white film noir with deep shadows, hard directional light and fine film grain."
+      },
+      "restyle-oil-painting": {
+        "name": "Oil painting restyle",
+        "description": "Restyle the video as animated oil painting with visible brushstrokes, layered pigments and rich canvas texture."
+      },
+      "restyle-pixel": {
+        "name": "Pixel art restyle",
+        "description": "Restyle the video as pixel art animation with crisp pixel edges, a limited palette and readable silhouettes."
+      },
+      "restyle-watercolor": {
+        "name": "Watercolor restyle",
+        "description": "Restyle the video as watercolor animation with translucent washes, soft pigment edges and textured paper."
+      },
+      "smoke-vanish": {
+        "name": "Smoke vanish",
+        "description": "Animates the subject to dissolve into drifting smoke and vanish."
+      },
+      "snow-blanket": {
+        "name": "Snow blanket",
+        "description": "Edits the photo to cover the scene in a fresh blanket of soft snow with gentle snowfall."
+      },
+      "tilt-shift-miniature": {
+        "name": "Tilt-shift miniature",
+        "description": "Edits the photo to restyle it as a tilt-shift miniature model with shallow focus and saturated colors."
+      },
+      "underwater-caustics": {
+        "name": "Underwater drift",
+        "description": "Animates the subject to drift underwater with slow caustic light ripples."
+      }
+    },
+    "look": {
+      "arri-alexa": {
+        "name": "ARRI Alexa",
+        "description": "ARRI Alexa large-format rendering: gentle highlight roll-off, open shadow detail and restrained edge sharpening."
+      },
+      "bleach-bypass": {
+        "name": "Bleach bypass",
+        "description": "Bleach-bypass grade: retain silver-like density, reduce color saturation, deepen blacks and preserve bright metallic highlights."
+      },
+      "bolex-h16": {
+        "name": "Bolex H16",
+        "description": "Bolex H16 16 mm rendering: slight gate weave, compact grain and soft corners with a subtle mechanical exposure flutter."
+      },
+      "fast-slow-fast": {
+        "name": "Fast slow fast",
+        "description": "Start with accelerated action, smoothly settle into slow motion at the midpoint, then accelerate through the finish without cuts or repeated action."
+      },
+      "fuji-eterna": {
+        "name": "Fuji Eterna 400T",
+        "description": "Fuji Eterna 400T negative emulation: muted greens, pastel skin tones, low contrast and a cool bias in the shadows."
+      },
+      "hard-noon": {
+        "name": "Hard noon sun",
+        "description": "Light with hard overhead midday sun: short dense shadows, crisp contours and bright pavement bounce beneath the face."
+      },
+      "impact-ramp": {
+        "name": "Impact speed ramp",
+        "description": "Play the action at natural speed, briefly decelerate through the moment of contact, then smoothly return to natural speed without repeating the action."
+      },
+      "kodak-5207": {
+        "name": "Kodak Vision3 250D",
+        "description": "Kodak Vision3 5207 250D daylight-negative emulation: warm skin, clear blue skies, fine grain and a long highlight shoulder."
+      },
+      "kodak-5219": {
+        "name": "Kodak Vision3 500T",
+        "description": "Kodak Vision3 5219 500T tungsten-negative emulation: warm practical bulbs, cyan shadow separation, fine grain and soft highlight halation."
+      },
+      "kodak-tri-x": {
+        "name": "Kodak Tri-X",
+        "description": "Kodak Tri-X reversal emulation in monochrome: coarse silver grain, bright whites, deep blacks and a short tonal shoulder."
+      },
+      "moonlit-blue": {
+        "name": "Moonlit blue",
+        "description": "Light with a broad cool moonlight source from the side, a low fill level and a narrow rim separating the silhouette from the dark background."
+      },
+      "new-hollywood-1970s": {
+        "name": "1970s New Hollywood",
+        "description": "Use a 1970s New Hollywood print finish: warm earth tones, subdued blues, visible 35 mm grain and slight halation around practical lights. Preserve the described scene and wardrobe."
+      },
+      "pastel-print": {
+        "name": "Pastel print",
+        "description": "Pastel print grade: lifted black floor, low saturation, peach highlights and soft blue shadows with gentle contrast."
+      },
+      "ramp-into-slow": {
+        "name": "Ramp into slow motion",
+        "description": "Begin at natural action speed, smoothly decelerate into slow motion at the action peak, then hold slow motion through the end. Keep the same action and camera path."
+      },
+      "ramp-out-of-slow": {
+        "name": "Ramp out of slow motion",
+        "description": "Begin in slow motion, smoothly accelerate to natural action speed halfway through, then hold natural speed. Keep the same action and camera path."
+      },
+      "red-v-raptor": {
+        "name": "RED V-Raptor",
+        "description": "RED V-Raptor rendering: crisp fine texture, dense blacks and clean specular highlights without digital halos."
+      },
+      "rembrandt-key": {
+        "name": "Rembrandt key",
+        "description": "Light with one soft key forty-five degrees to the face and slightly above eye level, leaving a small triangle on the shadow cheek and minimal fill."
+      },
+      "silent-1920s": {
+        "name": "1920s silent cinema",
+        "description": "Use a 1920s silent-cinema finish: monochrome orthochromatic-like tonality, luminous skin, dark reds, mild corner falloff and irregular fine scratches. Preserve the described scene and wardrobe."
+      },
+      "silver-monochrome": {
+        "name": "Silver monochrome",
+        "description": "Neutral black-and-white grade: separate skin and fabric through luminance, hold midtone detail and keep whites free of color tint."
+      },
+      "sony-venice": {
+        "name": "Sony Venice",
+        "description": "Sony Venice full-frame rendering: clean low-light detail, neutral skin tones and fine separation in saturated practical lights."
+      },
+      "teal-amber": {
+        "name": "Teal and amber",
+        "description": "Teal-and-amber grade: cool cyan shadows against warm skin, neutral whites and controlled saturation in highlights."
+      },
+      "technicolor-1950s": {
+        "name": "1950s dye-transfer print",
+        "description": "Use a 1950s three-strip dye-transfer print finish: rich reds, separated emerald greens, luminous skin and dense stable blacks. Preserve the described scene and wardrobe."
+      },
+      "tungsten-practicals": {
+        "name": "Tungsten practicals",
+        "description": "Light with visible warm tungsten practical bulbs, localized pools of amber light and dim cool ambient fill, retaining detail around each bulb."
+      },
+      "vhs-1990s": {
+        "name": "1990s VHS",
+        "description": "Use a 1990s VHS transfer finish: limited chroma resolution, slight horizontal color bleed, interlaced edge texture and soft tape noise. Preserve the described scene and wardrobe."
+      }
+    },
+    "studio": {
+      "cinematic-shot": {
+        "name": "Cinematic shot",
+        "description": "A film-look video clip from one sentence: a slow push in on tungsten film stock with a teal-and-amber grade."
+      },
+      "film-scene": {
+        "name": "Film a scene",
+        "description": "From one sentence to a storyboard of shots, then rendered stills and clips you can direct shot by shot."
+      },
+      "music-video": {
+        "name": "Music video",
+        "description": "A beat-synced treatment and storyboard cut to your track."
+      },
+      "photo-effects": {
+        "name": "Animate a photo",
+        "description": "Drop in one photo and turn it into a short clip: levitate, burst into petals, melt to gold and more."
+      },
+      "portrait-photo": {
+        "name": "Portrait photo",
+        "description": "A still portrait under a soft Rembrandt key on warm daylight film stock."
+      },
+      "product-ad": {
+        "name": "Product ad",
+        "description": "A finished launch commercial from a product page: storyboard, footage, voice, music and an edited timeline."
+      },
+      "product-hero": {
+        "name": "Product hero shot",
+        "description": "A product turning in a slow orbit, rendered crisp with clean specular highlights."
+      },
+      "talking-head": {
+        "name": "Talking head",
+        "description": "A picture of a person speaking your line in a chosen voice, lip-synced."
+      },
+      "trailer": {
+        "name": "Movie trailer",
+        "description": "A trailer from an idea: a beat sheet and shot list you can rewrite cheaply before rendering."
+      },
+      "ugc-ad": {
+        "name": "Creator testimonial",
+        "description": "A phone-shot creator video for a product: the spoken pitch, captions and a branded end card."
+      }
+    }
+  },
+  "shot_camera_field": {
+    "browse": "Presets durchsuchen",
+    "title": "Kamera-Presets",
+    "done": "Fertig",
+    "remove": "{{name}} entfernen"
+  },
+  "create_view": {
+    "title": "Erstellen",
+    "promptLabel": "Beschreibe, was entstehen soll",
+    "generate": "Generieren",
+    "takesHeader": "Takes pro Durchlauf",
+    "takes_one": "{{count}} Take",
+    "takes_other": "{{count}} Takes",
+    "placeholder": {
+      "image": "Ein Leuchtturm in der Dämmerung, Filmstill",
+      "video": "Langsame Kamerafahrt auf einen Leuchtturm in der Dämmerung",
+      "image_edit": "Mach es Nacht und lass es regnen",
+      "image_to_video": "Die Wellen brechen und das Licht beginnt sich zu drehen",
+      "reference_to_video": "Die Figur aus den Referenzen geht den Steg entlang",
+      "retake": "Ändere den Himmel zu einem Sturm",
+      "extend": "Die Kamera zieht sich weiter zurück",
+      "audio": "Gib den Text ein, der gesprochen werden soll",
+      "music": "Ruhiges Ambient-Klavier mit leisem Regen"
+    },
+    "blocker": {
+      "noPrompt": "Schreibe einen Prompt, um zu generieren.",
+      "noModel": {
+        "image": "Wähle ein Bildmodell, um zu generieren.",
+        "video": "Wähle ein Videomodell, um zu generieren.",
+        "image_edit": "Wähle ein Bildbearbeitungsmodell, um zu generieren.",
+        "image_to_video": "Wähle ein Bild-zu-Video-Modell, um zu generieren.",
+        "reference_to_video": "Wähle ein Referenz-zu-Video-Modell, um zu generieren.",
+        "retake": "Wähle ein Videobearbeitungsmodell, um zu generieren.",
+        "extend": "Wähle ein Modell zum Verlängern von Videos, um zu generieren.",
+        "audio": "Wähle ein Sprachmodell, um zu generieren.",
+        "music": "Wähle ein Musikmodell, um zu generieren."
+      },
+      "needsInput": {
+        "image_edit": "Füge das Bild hinzu, das bearbeitet werden soll.",
+        "image_to_video": "Füge das Bild hinzu, das animiert werden soll.",
+        "reference_to_video": "Füge mindestens ein Referenzbild oder einen Referenzclip hinzu.",
+        "retake": "Füge den Clip hinzu, der geändert werden soll.",
+        "extend": "Füge den Clip hinzu, der verlängert werden soll."
+      }
+    },
+    "sendFailed": "{{sent}} von {{count}} Takes gestartet. Die übrigen haben NodeTool nicht erreicht. Prüfe die Verbindung und versuche es erneut.",
+    "retakeFailed": "Wiederholung nicht möglich: {{reason}}",
+    "olderFailed": "Ältere Ergebnisse konnten nicht geladen werden.",
+    "gridLabel": "Generierungen",
+    "empty": {
+      "title": "Noch nichts erstellt",
+      "description": "Schreibe oben einen Prompt und drücke Generieren. Deine Bilder, Videos und Audios erscheinen hier, die neuesten zuerst.",
+      "action": "Prompt schreiben",
+      "sessionTitle": "In diesem Tab ist noch nichts"
+    },
+    "item": {
+      "open": "{{title}} öffnen",
+      "download": "Herunterladen",
+      "downloadLabel": "{{title}} herunterladen",
+      "retake": "Mit denselben Einstellungen wiederholen",
+      "retakeLabel": "{{title}} mit denselben Einstellungen wiederholen",
+      "sendToTimeline": "An Timeline senden",
+      "sendToTimelineLabel": "{{title}} an eine Timeline senden",
+      "openAsWorkflow": "Als Workflow öffnen",
+      "openAsWorkflowLabel": "{{title}} als Workflow öffnen",
+      "loadFailed": "Das Ergebnis konnte nicht geladen werden: {{reason}}",
+      "downloaded": "{{name}} heruntergeladen",
+      "downloadFailed": "Download nicht möglich: {{reason}}",
+      "workflowName": "Create-Workflow",
+      "workflowFailed": "Workflow konnte nicht erstellt werden: {{reason}}",
+      "more": "Weitere Aktionen",
+      "moreLabel": "Weitere Aktionen für {{title}}",
+      "useAsReference": "Als Referenz verwenden",
+      "startFrom": {
+        "image_edit": "Dieses Bild bearbeiten",
+        "image_to_video": "Dieses Bild animieren",
+        "retake": "Diesen Clip ändern",
+        "extend": "Diesen Clip verlängern"
+      },
+      "openInSketch": "Im Sketch öffnen",
+      "reusePrompt": "Prompt wiederverwenden",
+      "sketchTitle": "Erstelltes Bild",
+      "keyRejected": "Der Anbieter hat den API-Schlüssel abgelehnt. Prüfen Sie ihn unter Einstellungen → Modelle und Anbieter."
+    },
+    "kindLabel": "Was entstehen soll",
+    "modeLabel": "Wie es entstehen soll",
+    "kinds": {
+      "image": "Bild",
+      "video": "Video",
+      "audio": "Audio"
+    },
+    "modes": {
+      "image": "Aus Text",
+      "image_edit": "Bearbeiten",
+      "video": "Aus Text",
+      "image_to_video": "Animieren",
+      "reference_to_video": "Aus Referenzen",
+      "retake": "Ändern",
+      "extend": "Verlängern",
+      "audio": "Sprache",
+      "music": "Musik"
+    },
+    "references": {
+      "label": "Referenzen",
+      "remove": "Entfernen",
+      "removeLabel": "{{name}} entfernen",
+      "role": {
+        "source": "Quellbild",
+        "startFrame": "Startbild",
+        "sourceClip": "Quellclip",
+        "reference": "Referenz",
+        "unused": "Hier nicht verwendet"
+      },
+      "add": {
+        "image": "Bild hinzufügen",
+        "video": "Clip hinzufügen",
+        "image-or-video": "Referenz hinzufügen"
+      },
+      "hint": {
+        "image_edit": "Füge das Bild hinzu, das bearbeitet werden soll, oder ziehe es hierher. Weitere Bilder bestimmen den Look.",
+        "image_to_video": "Füge das Bild hinzu, mit dem der Clip beginnt, oder ziehe es hierher.",
+        "reference_to_video": "Füge Bilder und Clips der Personen, Orte und des Stils hinzu, die erhalten bleiben sollen, oder ziehe sie hierher.",
+        "retake": "Füge den Clip hinzu, der geändert werden soll, oder ziehe ihn hierher. Bilder bestimmen den Look.",
+        "extend": "Füge den Clip hinzu, der verlängert werden soll, oder ziehe ihn hierher."
+      },
+      "uploadFailed": "{{name}} konnte nicht hochgeladen werden: {{reason}}"
+    },
+    "switched": "Zu {{mode}} gewechselt, weil du ein Bild hinzugefügt hast.",
+    "undoSwitch": "Zurück zu {{from}}",
+    "scope": {
+      "label": "Welche Takes angezeigt werden",
+      "session": "Dieser Tab",
+      "all": "Alle Takes"
+    },
+    "renameFailed": "Der Tab konnte nicht umbenannt werden: {{reason}}",
+    "sessionFailed": "Die Takes dieses Tabs konnten nicht geladen werden.",
+    "sessionKind": "Create-Sitzung",
+    "openInCreate": "In Create öffnen",
+    "openInCreateFailed": "Create konnte nicht geöffnet werden: {{reason}}"
+  },
+  "effectsGallery": {
+    "title": "Effekte",
+    "subtitle": "Wähle ein Bild und dann einen Effekt. Das Ergebnis erscheint hier und unter Generierungen.",
+    "noEffect": "Kein Effekt gewählt",
+    "apply": "Effekt anwenden",
+    "applying": "Wird angewendet…",
+    "effects": "Effekte",
+    "source": {
+      "zoneLabel": "Bild für den Effekt",
+      "dropHint": "Bild hier ablegen",
+      "choose": "Bild auswählen",
+      "replace": "Bild ersetzen",
+      "previewAlt": "Bild, auf das der Effekt angewendet wird",
+      "notImage": "Diese Datei ist kein Bild. Verwende eine PNG-, JPG- oder WebP-Datei.",
+      "uploadFailed": "Das Bild konnte nicht hochgeladen werden. Prüfe deine Verbindung und versuche es erneut."
+    },
+    "model": {
+      "video": "Videomodell",
+      "image": "Bildmodell",
+      "choose": "Wähle ein Modell, um den Effekt anzuwenden.",
+      "estimated": "Etwa {{estimate}} pro Ergebnis.",
+      "noEstimate": "Für dieses Modell ist kein Preis hinterlegt."
+    },
+    "reason": {
+      "needPicture": "Füge ein Bild hinzu, um einen Effekt anzuwenden.",
+      "needEffect": "Wähle unten einen Effekt.",
+      "needVideoModel": "Wähle ein Videomodell.",
+      "needImageModel": "Wähle ein Bildmodell."
+    },
+    "result": {
+      "running": "{{effect}} wird angewendet. Ein Video kann einige Minuten dauern. Du kannst diesen Tab verlassen, das Ergebnis erscheint auch unter Generierungen.",
+      "done": "{{effect}} ist fertig.",
+      "alt": "Ergebnis von {{effect}}",
+      "failed": "Der Effekt wurde nicht abgeschlossen und es kam kein Ergebnis zurück. Versuche es erneut oder wähle ein anderes Modell.",
+      "failedWithReason": "Der Effekt wurde nicht abgeschlossen: {{reason}} Versuche es erneut oder wähle ein anderes Modell.",
+      "tryAgain": "Erneut versuchen",
+      "emptyTitle": "Dein Ergebnis erscheint hier",
+      "emptyPickEffect": "Wähle unten einen Effekt und dann „Effekt anwenden“.",
+      "emptyAddPicture": "Füge ein Bild hinzu und wähle dann einen Effekt."
+    },
+    "card": {
+      "actions": "Aktionen für {{name}}",
+      "openAsWorkflow": "Als Workflow öffnen"
+    },
+    "studio": {
+      "showing": "Effekte aus dem Studio „{{studio}}“.",
+      "showAll": "Alle Effekte zeigen"
+    }
+  },
+  "lipsync": {
+    "title": "Lippensynchronisation",
+    "subtitle": "Lass ein Bild mit einer Stimme deiner Wahl sprechen.",
+    "entity": "Referenz auswählen",
+    "entityImage": "Wähle eine Referenz mit gespeichertem Bild oder lade ein Bild hoch.",
+    "realPerson": "Dies ist eine echte Person",
+    "consent": "Ich habe die Zustimmung dieser Person, ihr Bild in diesem generierten Clip zu verwenden.",
+    "line": "Was soll die Person sagen?",
+    "model": "Videomodell für Lippensynchronisation",
+    "requirements": "Füge ein Bild und einen Text hinzu. Wähle dann ein Sprachmodell, eine Stimme und ein Modell für Lippensynchronisation. Ergebnisse erscheinen auch unter Generierungen.",
+    "render": "Lippensynchronisation rendern",
+    "speech": "Sprache wird generiert…",
+    "video": "Lippensynchronisation wird gerendert…",
+    "failed": "Lippensynchronisation fehlgeschlagen. {{reason}} Versuche es erneut.",
+    "result": "Ergebnis der Lippensynchronisation",
+    "estimate": "Video-Listenpreis: {{amount}}. Die endgültigen Kosten hängen von der Sprachlänge ab. Sprache wird separat abgerechnet.",
+    "noEstimate": "Keine Preisschätzung verfügbar. Sprache und Video werden separat abgerechnet."
+  },
+  "look_preset_field": {
+    "browse": "Look wählen",
+    "title": "Shot-Look",
+    "board": "Storyboard-Look",
+    "done": "Fertig",
+    "remove": "{{name}} entfernen",
+    "clause": "Look-Text",
+    "inherit": "Eine leere Auswahl übernimmt den Storyboard-Look.",
+    "inherited": "Verwendet den Storyboard-Look: {{names}}"
+  },
+  "startStudios": {
+    "title": "Studios",
+    "subtitle": "Beginnen Sie mit dem, was Sie machen möchten. Jedes Studio öffnet sich mit ausgewählten Vorlagen."
+  },
+  "onePassword": {
+    "useOnePassword": "1Password verwenden",
+    "title": "Schlüssel aus 1Password verwenden",
+    "connectIntro": "NodeTool liest den Schlüssel bei jeder Verwendung aus der 1Password-App, daher wird er nie in NodeTool gespeichert. Aktiviere in den Einstellungen der 1Password-App die Option zur Integration mit SDKs. Gib dann deinen Kontonamen so ein, wie er oben in der Seitenleiste der App steht.",
+    "accountLabel": "1Password-Konto",
+    "accountPlaceholder": "my.1password.com",
+    "approveHint": "Erlaube NodeTool den Zugriff, wenn die 1Password-App fragt.",
+    "connect": "Verbinden",
+    "connecting": "Warte auf 1Password",
+    "connectFailed": "1Password wurde nicht verbunden: {{message}}",
+    "connectedAs": "Verbunden als {{account}}",
+    "switchAccount": "Anderes Konto verwenden",
+    "loadFailed": "1Password konnte nicht gelesen werden: {{message}}",
+    "vault": "Tresor",
+    "items": "Einträge",
+    "fields": "Felder",
+    "searchItems": "Einträge durchsuchen",
+    "noItems": "Dieser Tresor enthält keine Einträge.",
+    "noItemsMatch": "Keine Einträge entsprechen deiner Suche.",
+    "chooseItem": "Wähle einen Eintrag und dann das Feld mit dem Schlüssel.",
+    "noFields": "Dieser Eintrag hat keine Felder.",
+    "pickedHelp": "Aus 1Password: {{path}}. NodeTool liest ihn bei jeder Verwendung des Schlüssels."
+  },
+  "timelineSimpleMode": {
+    "modeLabel": "Editormodus",
+    "simple": "Einfach",
+    "expert": "Experte",
+    "canvasSize": "{{width}} × {{height}}",
+    "frameRate": "{{fps}} fps",
+    "showAssistant": "Assistent einblenden",
+    "hideAssistant": "Assistent ausblenden",
+    "resizeAssistant": "Größe des Timeline-Assistenten ändern"
+  },
+  "generationBatch": {
+    "summary": "{{done}} von {{total}} fertig",
+    "remaining": "Noch etwa {{time}}",
+    "finishing": "Wird abgeschlossen",
+    "failedCount": "Fehlgeschlagen: {{count}}",
+    "status": {
+      "queued": "Wartet",
+      "running": "Läuft",
+      "completed": "Fertig",
+      "failed": "Fehlgeschlagen"
+    },
+    "showRequests": "Anfragen anzeigen",
+    "hideRequests": "Anfragen ausblenden",
+    "expected": "Erwartet {{time}}",
+    "took": "Dauerte {{time}}",
+    "progressLabel": "Fortschritt der Generierung"
+  },
+  "workflowSteps": {
+    "stepOf": "Schritt {{current}} von {{total}}",
+    "allDone": "Alle {{total}} Schritte fertig",
+    "waiting": "Wartet",
+    "running": "Läuft",
+    "done": "Fertig",
+    "failed": "Fehlgeschlagen",
+    "progressLabel": "Fortschritt des Workflows",
+    "steps": "Schritte",
+    "addStep": "Schritt hinzufügen",
+    "removeStep": "Schritt entfernen",
+    "node": "Knoten",
+    "title": "Titel",
+    "description": "Beschreibung",
+    "autoHint": "Keine Schritte festgelegt. Das Widget zeigt jeden generativen Knoten.",
+    "chooseNode": "Knoten wählen"
+  },
+  "admin": {
+    "page": {
+      "title": "Verwaltung",
+      "subtitle": "Verwalte die Personen, die sich bei diesem Server anmelden.",
+      "deniedTitle": "Administratorrechte erforderlich",
+      "deniedDescription": "Nur Administratoren dieses Servers können diese Seite öffnen."
+    },
+    "users": {
+      "searchPlaceholder": "Nach Name, E-Mail oder Benutzer-ID suchen",
+      "filter": {
+        "label": "Status",
+        "all": "Alle",
+        "active": "Aktiv",
+        "disabled": "Deaktiviert"
+      },
+      "columns": {
+        "person": "Person",
+        "role": "Rolle",
+        "status": "Status",
+        "usage": "Verbrauch",
+        "lastSeen": "Zuletzt gesehen",
+        "actions": "Aktionen"
+      },
+      "role": {
+        "admin": "Administrator",
+        "member": "Mitglied",
+        "viaGroup": "Über eine Gruppe oder Servereinstellung"
+      },
+      "status": {
+        "active": "Aktiv",
+        "disabled": "Deaktiviert"
+      },
+      "never": "Nie",
+      "actions": {
+        "makeAdmin": "Zum Administrator machen",
+        "removeAdmin": "Administratorrechte entziehen",
+        "disable": "Deaktivieren",
+        "enable": "Aktivieren"
+      },
+      "loadFailed": "Benutzer konnten nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "noMatches": "Keine Benutzer passen zu dieser Suche",
+      "emptyTitle": "Noch keine Benutzer",
+      "emptyDescription": "Personen erscheinen hier nach ihrer ersten Anmeldung per Single Sign-on.",
+      "range": "{{first}}–{{last}} von {{total}}",
+      "previous": "Zurück",
+      "next": "Weiter",
+      "updateFailed": "Der Benutzer konnte nicht geändert werden.",
+      "disableDialog": {
+        "title": "{{name}} deaktivieren?",
+        "body": "Die Person wird überall sofort abgemeldet und kann sich erst wieder anmelden, wenn du das Konto aktivierst. Ihre Arbeit bleibt auf dem Server.",
+        "cancel": "Abbrechen"
+      }
+    },
+    "quotas": {
+      "editDefault": "Standardlimits bearbeiten",
+      "editLimits": "Limits",
+      "defaultTitle": "Standardlimits",
+      "userTitle": "Limits für {{name}}",
+      "defaultNone": "Keine Standardlimits. Alle können die Schlüssel dieses Servers ohne Obergrenze nutzen.",
+      "defaultSummaryDay": "Standard für alle: {{tokens}} Modell-Tokens und {{media}} für Medien pro Tag.",
+      "defaultSummaryMonth": "Standard für alle: {{tokens}} Modell-Tokens und {{media}} für Medien pro Monat.",
+      "unlimited": "kein Limit",
+      "tokensLabel": "Tokens:",
+      "mediaLabel": "Medien:",
+      "usedOf": "{{used}} von {{limit}}",
+      "usedNoLimit": "{{used}}, kein Limit",
+      "ownLimits": "Eigene Limits",
+      "period": {
+        "label": "Zeitraum",
+        "day": "Pro Tag",
+        "month": "Pro Monat"
+      },
+      "tokenLimit": "Modell-Tokens",
+      "mediaLimit": "Medienbudget (USD)",
+      "noLimit": "Kein Limit",
+      "invalid": "Gib eine Zahl ab 0 ein oder lass das Feld für kein Limit leer.",
+      "useDefault": "Serverstandard verwenden",
+      "useDefaultDescription": "Schalte das aus, um dieser Person eigene Limits zu geben.",
+      "ownKeysNote": "Es zählt nur Arbeit mit den Anbieterschlüsseln dieses Servers. Arbeit mit einem Schlüssel, den die Person in den Einstellungen gespeichert hat, zählt nie.",
+      "save": "Speichern",
+      "cancel": "Abbrechen",
+      "saveFailed": "Die Limits konnten nicht gespeichert werden."
+    },
+    "permissions": {
+      "edit": "Berechtigungen",
+      "editDefault": "Standardberechtigungen bearbeiten",
+      "defaultTitle": "Standardberechtigungen",
+      "userTitle": "Berechtigungen für {{name}}",
+      "defaultAll": "Standardberechtigungen: alles erlaubt.",
+      "defaultBlockedCount": "Standardberechtigungen: {{count}} gesperrt.",
+      "blockedCount": "Gesperrte Berechtigungen: {{count}}",
+      "defaultIntro": "Was alle Nutzer dürfen, solange du für sie nichts anderes festlegst.",
+      "userIntro": "Jede Berechtigung folgt dem Standard, bis du sie hier erlaubst oder sperrst.",
+      "allow": "Erlauben",
+      "block": "Sperren",
+      "defaultAllowed": "Standard: erlaubt",
+      "defaultBlocked": "Standard: gesperrt",
+      "adminNote": "Admins haben immer alle Berechtigungen.",
+      "save": "Speichern",
+      "cancel": "Abbrechen",
+      "saveFailed": "Die Berechtigungen konnten nicht gespeichert werden.",
+      "flags": {
+        "use_llm": {
+          "label": "Sprachmodelle nutzen",
+          "description": "Chat, Agenten und Textgenerierung."
+        },
+        "generate_media": {
+          "label": "Medien generieren",
+          "description": "Bilder, Video, Audio und 3D."
+        },
+        "use_server_keys": {
+          "label": "Anbieterschlüssel des Servers nutzen",
+          "description": "Wenn gesperrt, kann die Person nur mit Schlüsseln arbeiten, die sie in den Einstellungen hinzufügt."
+        },
+        "manage_own_keys": {
+          "label": "Eigene Anbieterschlüssel verwalten",
+          "description": "Anbieterschlüssel und eigene Anbieter hinzufügen, ändern oder entfernen."
+        },
+        "share_links": {
+          "label": "Freigabelinks erstellen",
+          "description": "Links, mit denen angemeldete Personen einen Workflow oder ein Dokument ansehen oder bearbeiten."
+        },
+        "share_public": {
+          "label": "Öffentlich teilen",
+          "description": "Einen Workflow öffentlich machen oder einen öffentlichen Link erstellen, den alle öffnen können."
+        },
+        "publish_apps": {
+          "label": "Apps veröffentlichen",
+          "description": "Mini-Apps veröffentlichen, freigeben und bereitstellen."
+        },
+        "install_packs": {
+          "label": "Node-Pakete ändern",
+          "description": "Paketvertrauen ändern, eingebaute Pakete ein- oder ausschalten und Pakete neu laden. Das betrifft alle Nutzer."
+        }
+      }
+    },
+    "sharing": {
+      "open": "Freigaben",
+      "title": "Freigaben von {{name}}",
+      "links": "Freigabelinks",
+      "noLinks": "Keine aktiven Freigabelinks.",
+      "granted": "Zugriff gegeben an",
+      "noGranted": "Hat niemandem Zugriff gegeben.",
+      "received": "Hat Zugriff auf",
+      "noReceived": "Niemand hat Zugriff gegeben.",
+      "public": "Öffentliche Workflows",
+      "noPublic": "Keine öffentlichen Workflows.",
+      "revoke": "Widerrufen",
+      "removeAccess": "Zugriff entfernen",
+      "makePrivate": "Privat machen",
+      "untitled": "Ohne Titel",
+      "loadFailed": "Freigaben konnten nicht geladen werden.",
+      "actionFailed": "Die Änderung konnte nicht ausgeführt werden.",
+      "types": {
+        "workflow": "Workflow",
+        "storyboard": "Storyboard",
+        "script": "Skript",
+        "timeline": "Timeline",
+        "sketch": "Skizze",
+        "application": "App",
+        "jsscript": "JS-Skript"
+      },
+      "roles": {
+        "viewer": "Kann ansehen",
+        "editor": "Kann bearbeiten",
+        "public": "Öffentlich"
+      }
+    }
+  },
+  "providerFailure": {
+    "genericTarget": "Der Anbieter",
+    "title": {
+      "billing": "{{target}} kann nicht laufen: Das Konto hat kein Guthaben oder keine Abrechnung.",
+      "quota": "{{target}} kann nicht laufen: Dieser Schlüssel hat dafür kein Kontingent mehr.",
+      "auth": "{{target}} hat deinen API-Schlüssel abgelehnt.",
+      "model_unavailable": "{{target}} ist für deinen Schlüssel nicht verfügbar.",
+      "rate_limit": "{{target}} erhält zu viele Anfragen."
+    },
+    "hint": {
+      "billing": "Lade beim Anbieter Guthaben auf oder wechsle zu einem anderen Modell.",
+      "quota": "Kostenlose Schlüssel haben für dieses Modell oft kein Kontingent. Aktiviere die Abrechnung beim Anbieter oder wechsle zu einem anderen Modell.",
+      "auth": "Prüfe den Schlüssel in den Einstellungen oder wechsle zu einem Modell eines anderen Anbieters.",
+      "model_unavailable": "Es wurde aus deinen Modelllisten entfernt. Wähle ein anderes Modell.",
+      "rate_limit": "Warte einen Moment und versuche es dann erneut."
+    },
+    "repeated": "Das ist wieder genauso fehlgeschlagen, ein neuer Versuch hilft nicht. Wechsle zu einem anderen Modell.",
+    "switchTo": "{{model}} verwenden",
+    "openKeys": "API-Schlüssel öffnen",
+    "addCredit": "Guthaben aufladen",
+    "enableBilling": "Abrechnung aktivieren"
+  },
+  "runReadiness": {
+    "addKey": "API-Schlüssel hinzufügen",
+    "missingKeysDetail": "Dieser Workflow braucht {{keys}}. Füge ihn vor dem Ausführen in den Einstellungen hinzu.",
+    "costPerRun": "≈ {{cost}} pro Lauf",
+    "costUnknown": "Kosten unbekannt"
+  },
+  "marketingEmails": {
+    "title": "Produkt-E-Mails",
+    "label": "Schick mir E-Mails zu Launches und kostenlosen Angeboten",
+    "description": "Erfahre von neuen Funktionen, Modellen und kostenlosen Angeboten. Jede E-Mail enthält einen Abmeldelink, und du kannst das hier jederzeit ausschalten.",
+    "saveFailed": "Deine E-Mail-Einstellung wurde nicht gespeichert. Versuch es noch einmal."
+  },
+  "firstRun": {
+    "ariaLabel": "Mit einem Ergebnis beginnen",
+    "heading": "In unter einer Minute etwas erstellen",
+    "subline": "Alles ist schon ausgefüllt. Probiere eins aus und ändere es dann nach deiner Idee.",
+    "firstTask": {
+      "label": "Dein erster Prompt",
+      "prompt": "Nenne mir drei Ideen für ein 30-sekündiges Video über einen Fuchs im ersten Schnee, je eine Zeile.",
+      "hint": "Antwortet in Sekunden mit dem kostenlosen Standardmodell.",
+      "action": "Senden"
+    },
+    "game": {
+      "title": "Ein kleines Spiel bauen",
+      "description": "Ein Fuchs sucht die letzte Eichel. Öffnet beim Design, ein Klick schreibt es."
+    },
+    "storyboard": {
+      "title": "Einen Kurzfilm storyboarden",
+      "description": "Ein Leuchtturmwärter und ein gestrandeter Roboter. Öffnet beim Drehbuch, ein Klick schreibt es.",
+      "brief": "Ein Leuchtturmwärter findet nach einem Sturm einen kleinen angespülten Roboter und bringt ihm bei, das Licht am Brennen zu halten."
+    },
+    "template": {
+      "title": "Eine Vorlage ausführen",
+      "description": "Werbetext in drei Tonlagen, das Produkt ist schon eingetragen. Drücke Ausführen."
+    },
+    "opening": "Wird geöffnet…",
+    "startFailed": "Der Einstieg konnte nicht geöffnet werden: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "Deine Coding-Agenten",
+    "heading": "{{agents}} mit NodeTool nutzen",
+    "description": "Auf diesem Computer gefunden. Chatte hier in NodeTool mit ihnen und verbinde sie, damit sie NodeTool aus ihrem eigenen Terminal nutzen können.",
+    "connect": "{{agents}} verbinden",
+    "connecting": "Wird verbunden…",
+    "connectFailed": "Verbindung fehlgeschlagen. Prüfe, ob die Konfigurationsdatei des Agenten beschreibbar ist, und versuche es erneut.",
+    "connectedHeading": "{{agents}} kann NodeTool jetzt nutzen",
+    "nextStep": "Starte {{agents}} neu und frage dann:",
+    "examplePrompt": "Nutze NodeTool, um meine Workflows aufzulisten.",
     "copyPrompt": "Prompt kopieren",
-    "removeFromThread": "Aus dem Verlauf entfernen",
-    "history": "Verlauf ({{total}})",
-    "tileSize": "Kachelgröße",
-    "viewMode": "Ansicht",
-    "list": "Liste",
-    "grid": "Raster",
-    "video": "Video",
-    "speech": "Sprache",
-    "music": "Musik",
-    "noVideoOutput": "Es wurde kein Video zurückgegeben.",
-    "noAudioOutput": "Es wurde kein Audio zurückgegeben.",
-    "untitledTrack": "Audiospur",
-    "extendClip": "Diesen Clip verlängern",
-    "referenceAlt": "Referenz {{index}}",
-    "sketchTitle": "Sketch",
-    "audio": "Ton"
+    "codePromptIntro": "Um einen Workflow als Code zu bauen, frag:",
+    "codePrompt": "Nutze NodeTool, um einen Workflow als TypeScript-Datei zu bauen. Beginne mit npx nodetool workflows init, prüfe ihn mit tsc und speichere ihn mit nodetool dsl push.",
+    "done": "Fertig",
+    "dismiss": "Ausblenden",
+    "connected": "Verbunden",
+    "chatWith": "Mit {{agent}} chatten",
+    "chatSelected": "Für den Chat ausgewählt",
+    "signInChatGpt": "Mit ChatGPT anmelden",
+    "signingIn": "Warte auf Anmeldung…",
+    "signInFirst": "Melde dich auf diesem Computer bei {{agent}} an, um hier damit zu chatten.",
+    "connectHint": "Damit können sie aus ihrem eigenen Terminal Workflows bauen, Medien generieren und deine Projekte in NodeTool bearbeiten."
+  },
+  "timelineClipPanels": {
+    "noClip": "Kein Clip ausgewählt",
+    "severalClips": "Mehrere Clips ausgewählt",
+    "effectControls": {
+      "empty": "Wähle einen Clip in der Timeline aus, um Transformation, Deckkraft, Effekte und Masken anzupassen.",
+      "several": "Wähle einen einzelnen Clip aus, um ihn anzupassen."
+    },
+    "motion": {
+      "empty": "Wähle einen Clip in der Timeline aus, um ihn zu animieren.",
+      "several": "Wähle einen einzelnen Clip aus, um ihn zu animieren.",
+      "unsupportedTitle": "Nichts zu animieren",
+      "unsupported": "Wähle einen Video-, Bild-, Text- oder Formclip aus, um ihn zu animieren."
+    },
+    "color": {
+      "empty": "Wähle einen Clip in der Timeline aus, um seine Farben zu korrigieren.",
+      "several": "Wähle einen einzelnen Clip aus, um seine Farben zu korrigieren.",
+      "unsupportedTitle": "Dieser Clip hat kein Bild",
+      "unsupported": "Wähle einen Video-, Bild-, Text- oder Formclip aus, um seine Farben zu korrigieren."
+    },
+    "ai": {
+      "empty": "Wähle einen Clip in der Timeline aus, um daraus zu generieren oder ihn mit KI zu bearbeiten.",
+      "several": "Wähle einen einzelnen Clip aus, um daraus zu generieren.",
+      "unsupportedTitle": "Keine KI-Werkzeuge für diesen Clip",
+      "unsupported": "Wähle einen Video- oder Bildclip oder einen generierten Clip aus."
+    }
+  },
+  "toolPermissions": {
+    "tab": "Berechtigungen",
+    "title": "Tool-Berechtigungen",
+    "sidebarCategory": "Tools",
+    "intro": "Lege fest, welche Tools der Assistent ohne Nachfrage nutzen darf. Bei einem Tool mit „Fragen“ erscheint vor der Ausführung eine Abfrage im Chat.",
+    "modes": "Im Standardmodus fragt jedes Tool mit „Fragen“ zuerst nach. Im Auto-Modus laufen Tools ohne Nachfrage, außer eine Code-Aktion löscht, veröffentlicht oder gibt Geld aus. Stelle „Execute code“ auf „Immer erlauben“, um auch diese Abfrage abzuschalten. Der Planmodus blockiert jede Änderung, unabhängig von der Regel.",
+    "alwaysAllow": "Immer erlauben",
+    "ask": "Fragen",
+    "saveFailed": "Diese Berechtigung konnte nicht gespeichert werden.",
+    "loadFailed": "Die Tool-Liste konnte nicht geladen werden.",
+    "noMatches": "Keine Tools passen zu deiner Suche."
+  },
+  "projectFolder": {
+    "name": "Projektordner",
+    "picker": {
+      "title": "Ordner auswählen"
+    },
+    "tree": {
+      "title": "Dateien",
+      "goToRoot": "Zum Projektordner wechseln",
+      "fileBrowser": "Projektdateien",
+      "emptyTitle": "Der Projektordner ist leer",
+      "emptyDescription": "Füge dem Projektordner Dateien hinzu, damit sie hier erscheinen.",
+      "noFolderTitle": "Kein Projektordner",
+      "noFolderDescription": "Dieses Projekt hat noch keinen Ordner.",
+      "revealInFinder": "Im Finder anzeigen",
+      "revealInExplorer": "Im Datei-Explorer anzeigen",
+      "revealInFileManager": "Im Dateimanager anzeigen",
+      "newDocument": "Neues Dokument",
+      "copy": "Kopieren",
+      "paste": "Einfügen",
+      "pasteIntoItself": "Ein Ordner kann nicht in sich selbst oder einen seiner Unterordner eingefügt werden.",
+      "moveIntoItself": "Ein Ordner kann nicht in sich selbst oder einen seiner Unterordner verschoben werden.",
+      "notAnAsset": "Diese Datei gehört nicht zu den Assets des Projekts und kann hier nicht geändert werden.",
+      "actionFailed": "Die Änderung wurde nicht gespeichert: {{error}}"
+    },
+    "documentFile": {
+      "invalidTitle": "Diese Datei hat einen Fehler",
+      "invalidBody": "{{path}} wurde nicht geladen: {{error}}. Die letzte gültige Version bleibt geöffnet und läuft weiter.",
+      "openFile": "Datei öffnen",
+      "missingTitle": "Datei fehlt",
+      "missingBody": "{{path}} liegt nicht mehr im Projektordner. Wiederherstellen schreibt sie aus diesem Dokument neu.",
+      "restore": "Wiederherstellen",
+      "delete": "Löschen",
+      "cancel": "Abbrechen",
+      "deleteTitle": "{{name}} löschen?",
+      "deleteDescription": "„{{name}}“ und sein Versionsverlauf werden endgültig gelöscht.",
+      "restoreFailed": "Die Datei wurde nicht wiederhergestellt: {{error}}",
+      "deleteFailed": "Das Dokument wurde nicht gelöscht: {{error}}"
+    },
+    "migration": {
+      "title": "Projekte in Ordner verschieben",
+      "intro": "NodeTool legt jedes Projekt jetzt in einem eigenen Ordner auf diesem Computer ab. Ihre Dateien, Workflows und Zeitleisten werden dorthin verschoben und lassen sich in anderen Apps öffnen.",
+      "planProjects": "Projekte, die einen Ordner erhalten",
+      "planFiles": "Zu verschiebende Dateien",
+      "planWorkflows": "Als Dateien gespeicherte Workflows",
+      "planTimelines": "Als Dateien gespeicherte Zeitleisten",
+      "extraTitle": "Projekte mit mehr als einem Ordner",
+      "extraBody": "Jedes dieser Projekte behält einen Ordner. NodeTool zeigt die anderen nicht mehr an, ihre Dateien bleiben an ihrem Ort.",
+      "extraKeeps": "{{project}} behält {{folder}}",
+      "extraHidden": "Nicht mehr angezeigt: {{folder}}",
+      "location": "Speicherort",
+      "changeLocation": "Speicherort ändern",
+      "locationError": "Dieser Speicherort kann nicht verwendet werden: {{error}}",
+      "permissionWarning": "macOS fragt, ob NodeTool diesen Ordner verwenden darf. Wählen Sie „Erlauben“ oder wählen Sie einen Ordner außerhalb von Dokumente, Schreibtisch, Downloads, iCloud Drive und externen Laufwerken.",
+      "safety": "Es geht nichts verloren. Jede Datei wird kopiert und geprüft, bevor die alte Kopie entfernt wird. Sie können weiterarbeiten, während die Dateien verschoben werden.",
+      "later": "Nicht jetzt",
+      "confirm": "Dateien verschieben",
+      "planError": "Der Plan konnte nicht geladen werden: {{error}}",
+      "confirmError": "Das Verschieben wurde nicht gestartet: {{error}}",
+      "actionError": "Das Verschieben konnte nicht geändert werden: {{error}}",
+      "progressRegion": "Dateien werden in Projektordner verschoben",
+      "progressTitle": "Dateien werden in Projektordner verschoben",
+      "pausedTitle": "Das Verschieben der Dateien ist pausiert",
+      "doneTitle": "Dateien verschoben",
+      "progressCount": "{{done}} von {{total}} Dateien verschoben",
+      "phaseFolders": "Projektordner werden erstellt",
+      "phaseFiles": "Workflows und Zeitleisten werden als Dateien gespeichert",
+      "currentProject": "Die Dateien von {{project}} werden verschoben",
+      "pause": "Pausieren",
+      "resume": "Fortsetzen",
+      "failuresTitle": "Nicht verschoben ({{count}})",
+      "failureItem": "{{name}}: {{reason}}",
+      "failuresMore": "Weitere nicht angezeigt: {{count}}",
+      "retry": "Erneut versuchen",
+      "donePath": "Ihre Dateien befinden sich in {{path}}",
+      "close": "Schließen"
+    },
+    "preview": {
+      "clips": "Clips",
+      "title": "Vorschau",
+      "tracks": "Spuren",
+      "type": {
+        "app": "Mini-App",
+        "jsscript": "JS-Skript",
+        "script": "Skript",
+        "storyboard": "Storyboard",
+        "timeline": "Timeline",
+        "workflow": "Workflow"
+      }
+    }
+  },
+  "assetPicker": {
+    "sourceTabs": "Asset-Quelle",
+    "projectTab": "Dieses Projekt",
+    "personalTab": "Persönlich",
+    "personalHint": "Wenn du aus „Persönlich“ auswählst, wird die Datei in dieses Projekt kopiert.",
+    "copying": "Wird in dieses Projekt kopiert…",
+    "copyFailed": "Das Asset konnte nicht in dieses Projekt kopiert werden."
+  },
+  "assetFileStatus": {
+    "missing": "Fehlt",
+    "missingTooltip": "Die Datei liegt nicht dort, wo dieses Asset sie erwartet. Verknüpfe es mit dem neuen Speicherort der Datei oder entferne das Asset.",
+    "linked": "Verknüpft",
+    "linkedTooltip": "Dieses Asset verwendet eine Datei außerhalb des Projektordners an ihrem Ort.",
+    "relink": "Neu verknüpfen",
+    "relinkTooltip": "Wähle den neuen Speicherort der Datei",
+    "relinkNoPath": "Der Speicherort dieser Datei konnte nicht gelesen werden. Wähle eine Datei auf diesem Computer.",
+    "relinkFailed": "Neu verknüpfen fehlgeschlagen: {{error}}",
+    "remove": "Entfernen",
+    "removeTooltip": "Dieses Asset aus NodeTool entfernen",
+    "removeTitle": "„{{name}}“ entfernen?",
+    "removeBody": "Das Asset wird aus NodeTool entfernt. Dokumente, die es verwenden, können es nicht mehr anzeigen.",
+    "cancel": "Abbrechen"
+  },
+  "deviceSessions": {
+    "title": "Angemeldete Geräte",
+    "description": "Computer, auf denen du dich in den NodeTool-Desktop-Apps angemeldet hast. Die Apps auf einem Computer teilen sich eine Sitzung. Wenn du eine Sitzung beendest, wird dieser Computer abgemeldet.",
+    "empty": "Kein Computer ist angemeldet.",
+    "unnamed": "Unbenannter Computer",
+    "signedInFrom": "Angemeldet über {{app}} am {{date}}",
+    "lastUsed": "Zuletzt verwendet {{date}}",
+    "neverUsed": "Seit der Anmeldung nicht verwendet",
+    "end": "Sitzung beenden",
+    "confirmTitle": "Diese Sitzung beenden?",
+    "confirmBody": "Die NodeTool-Desktop-Apps auf {{device}} werden innerhalb einer Minute abgemeldet.",
+    "cancel": "Abbrechen",
+    "ended": "Sitzung beendet.",
+    "endError": "Die Sitzung konnte nicht beendet werden: {{error}}",
+    "loadError": "Angemeldete Geräte konnten nicht geladen werden.",
+    "apps": {
+      "nodeEditor": "Node-Editor",
+      "timeline": "Timeline",
+      "desktop": "Desktop-App"
+    }
+  },
+  "storyboardText": {
+    "mode": "Text",
+    "editorLabel": "Storyboard als Markdown-Text",
+    "hint": "Tippe # für einen Akt, ## für eine Szene, ### für eine Einstellung und - **Motion:** für ein Feld. Tippe @, um eine Referenz oder ein Bild zu erwähnen.",
+    "issues": "Zeilen, die Aufmerksamkeit brauchen: {{lines}}",
+    "loading": "Text wird geladen…",
+    "warnings": {
+      "media_outside_shot": "Ein Bild gehört zu einer Einstellung. Setze es unter eine ###-Überschrift.",
+      "second_media": "Eine Einstellung hat ein ausgewähltes Standbild und einen ausgewählten Clip. Dieses Element wird nicht verwendet.",
+      "unknown_shot_field": "„{{label}}“ ist kein Storyboard-Feld. Es wird in den Notizen der Einstellung gespeichert.",
+      "unknown_field": "„{{label}}“ ist hier kein Feld. Es wird nicht gespeichert.",
+      "text_in_scene": "Eine Szene hat nur eine Szenenzeile und Licht. Setze diesen Text unter eine Einstellung oder beginne ihn mit „Lighting:“.",
+      "bad_duration": "Einstellung {{shot}}: „{{value}}“ ist keine Anzahl von Sekunden.",
+      "bad_render": "Einstellung {{shot}}: Render ist keyframe, direct oder reference.",
+      "no_next_shot": "Einstellung {{shot}}: Ein Übergang führt zur nächsten Einstellung, und es gibt keine.",
+      "missing_action": "Einstellung {{shot}} hat noch keine Handlung. Beschreibe das Bild unter ihrer Überschrift."
+    },
+    "outline": "Gliederung",
+    "outlineEmpty": "Tippe ### und einen Titel, um eine Einstellung zu beginnen.",
+    "untitledShot": "Einstellung ohne Titel",
+    "untitledAct": "Akt ohne Titel",
+    "untitledScene": "Szene ohne Titel",
+    "issuesTitle": "Braucht Aufmerksamkeit",
+    "stillOf": "Standbild für Einstellung {{shot}}",
+    "assist": {
+      "lines": "{{lines}} Zeilen ausgewählt",
+      "proposal": "Vorgeschlagener Ersatz",
+      "note": "Hinweis des Agenten",
+      "discard": "Verwerfen",
+      "close": "Schließen",
+      "replace": "Auswahl ersetzen",
+      "stale": "Die Passage hat sich seit der Auswahl geändert. Wähle sie erneut aus.",
+      "thinking": "Denkt nach…",
+      "stop": "Stopp",
+      "placeholder": "Sag dem Agenten, was er mit dieser Passage tun soll",
+      "refinePlaceholder": "Ergebnis verfeinern",
+      "instruction": "Anfrage an den Agenten",
+      "send": "An den Agenten senden",
+      "failed": "Die Anfrage an das Modell ist fehlgeschlagen.",
+      "context": "Mit der Anfrage gesendet: das ganze Board, {{shots}} Einstellungen und {{entities}} Referenzen aus der Bibliothek.",
+      "quick": {
+        "tighten": "Straffen",
+        "visual": "Bildhafter",
+        "camera": "Kamera vorschlagen",
+        "continuity": "Kontinuität prüfen",
+        "summarize": "Zusammenfassen",
+        "inconsistencies": "Widersprüche finden"
+      },
+      "errors": {
+        "no_model": "Wähle ein Regiemodell für dieses Board oder ein Chatmodell, um den Agenten zu nutzen.",
+        "empty": "Das Modell hat keine Antwort geliefert. Sende die Anfrage erneut.",
+        "failed": "Die Anfrage ist fehlgeschlagen. Sende sie erneut."
+      }
+    }
+  },
+  "cloudAccount": {
+    "title": "NodeTool-Cloud-Konto",
+    "description": "Eine Anmeldung für diese App, den Node-Editor und die Timeline auf diesem Computer. An- und Abmelden hier gilt für alle drei.",
+    "signedInAs": "Angemeldet als {{name}}",
+    "server": "Server: {{server}}",
+    "signedOut": "Nicht angemeldet",
+    "signingIn": "Schließe die Anmeldung im Browser ab",
+    "serverEndPending": "Abgemeldet, Sitzung auf dem Server noch nicht beendet",
+    "cloudOff": "Cloud-Funktionen sind auf diesem Computer ausgeschaltet",
+    "noKeychain": "Dieser Computer hat keinen Anmeldedatenspeicher. Die Anmeldung gilt deshalb, bis NodeTool beendet wird.",
+    "signIn": "Anmelden",
+    "cancel": "Abbrechen",
+    "signOut": "Abmelden",
+    "signOutNote": "Änderungen, die im Node-Editor oder in der Timeline warten, bleiben auf diesem Computer und werden nach der nächsten Anmeldung gesendet.",
+    "unavailable": "Die Cloud-Anmeldung ist in diesem Build nicht verfügbar.",
+    "signOutDialog": {
+      "title": "Änderungen noch nicht gesendet",
+      "waiting_one": "{{count}} Cloud-Dokument hat Änderungen, die noch nicht gesendet wurden.",
+      "waiting_other": "{{count}} Cloud-Dokumente haben Änderungen, die noch nicht gesendet wurden.",
+      "unsent_one": "Der Server hat die Änderungen an {{count}} Cloud-Dokument abgelehnt.",
+      "unsent_other": "Der Server hat die Änderungen an {{count}} Cloud-Dokumenten abgelehnt.",
+      "unknown": "NodeTool konnte nicht prüfen, ob noch Änderungen zu senden sind.",
+      "kept": "Wenn du dich jetzt abmeldest, bleiben die Änderungen auf diesem Computer und werden gesendet, sobald du dich wieder mit diesem Konto anmeldest.",
+      "keep": "Auf diesem Computer behalten und abmelden",
+      "wait": "Warten, bis gesendet",
+      "cancel": "Abbrechen",
+      "signOutNow": "Jetzt abmelden",
+      "waitingNote": "Warte, bis die Änderungen gesendet sind. Lass das Cloud-Fenster geöffnet."
+    },
+    "syncStatus": {
+      "savedToCloud": "In der Cloud gespeichert",
+      "changesWaiting": "Änderungen warten",
+      "offline": "Offline",
+      "notSaving": "Wird nicht gespeichert"
+    }
+  },
+  "cloudTransfer": {
+    "title": {
+      "publish": "In der Cloud veröffentlichen",
+      "synchronize": "Synchronisieren"
+    },
+    "capturing": "Änderungen werden gelesen…",
+    "running": "Senden und Empfangen…",
+    "collect": "Sammeln",
+    "collecting": "Verknüpfte Dateien werden in den Projektordner kopiert…",
+    "include": "Senden",
+    "includeReceive": "Empfangen",
+    "apply": {
+      "publish": "Veröffentlichen",
+      "synchronize": "Synchronisieren"
+    },
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "tryAgain": "Erneut versuchen",
+    "nothing": "Nichts zu senden oder zu empfangen.",
+    "section": {
+      "choice": "Hier und in der Cloud geändert",
+      "receive": "Aus der Cloud empfangen",
+      "send": "In die Cloud gesendet",
+      "deletion": "Auf diesem Computer gelöscht",
+      "problem": "Kann nicht gesendet werden"
+    },
+    "choice": {
+      "label": "Zu behaltende Version von {{name}}",
+      "receive": "Cloud-Version",
+      "keepLocal": "Meine behalten"
+    },
+    "deletion": {
+      "confirm": "Auch in der Cloud löschen",
+      "note": "Wenn du es nicht auch in der Cloud löschst, kommt die Cloud-Version auf diesen Computer zurück."
+    },
+    "missing": {
+      "confirm": "Ohne diese Datei senden"
+    },
+    "row": {
+      "createDocument": "Hier neu, wird gesendet",
+      "replaceDocument": "Hier geändert, wird gesendet",
+      "renameDocument": "Umbenannt in {{name}}",
+      "keepBoth": "Wird als Kopie neben der Cloud-Version gesendet",
+      "addVersions": "Gespeicherte Versionen werden gesendet",
+      "putAssetFile": "Datei hier geändert, wird gesendet",
+      "putWorkspaceFile": "Im Projektordner geändert",
+      "newWorkspaceFile": "Neu im Projektordner",
+      "workspaceBothChanged": "Hier und in der Cloud geändert. Die Cloud-Datei wird neben deiner abgelegt",
+      "workspaceLocalDeleted": "Hier gelöscht, in der Cloud geändert",
+      "workspaceCloudDeleted": "In der Cloud gelöscht. Deine Datei bleibt hier",
+      "newInCloud": "Neu in der Cloud",
+      "cloudChanged": "In der Cloud geändert",
+      "cloudFileChanged": "Eine verwendete Datei wurde in der Cloud geändert",
+      "bothChanged": "Hier und in der Cloud geändert",
+      "deleted": "Auf diesem Computer gelöscht",
+      "deletedCloudChanged": "Auf diesem Computer gelöscht und seitdem in der Cloud geändert",
+      "missingLocally": "Eine benötigte Datei fehlt im Projektordner",
+      "tooLarge": "Eine benötigte Datei ist zu groß zum Senden",
+      "overAllowance": "Eine benötigte Datei passt nicht in das Speicherkontingent",
+      "cannotSend": "Kann nicht gesendet werden: {{reason}}",
+      "documentFileMissing": "Die Datei fehlt im Projektordner, daher wird die zuletzt gespeicherte Version gesendet."
+    },
+    "message": {
+      "signInToPublish": "Melde dich an, um dieses Projekt zu veröffentlichen.",
+      "signInToSynchronize": "Melde dich an, um dieses Projekt zu synchronisieren.",
+      "noProject": "Öffne einen Projektordner, um ihn zu veröffentlichen oder zu synchronisieren.",
+      "linkedElsewhere": "Dieses Projekt ist mit einem anderen Cloud-Server oder Konto verknüpft. Melde dich bei diesem Konto an, um es zu synchronisieren.",
+      "signedOut": "Melde dich erneut an, um dieses Projekt zu senden oder zu empfangen.",
+      "offline": "Der Cloud-Server war nicht erreichbar. Versuche es erneut, wenn du online bist.",
+      "localUnavailable": "Der Projektserver dieser App hat nicht geantwortet.",
+      "cancelled": "Die Übertragung wurde beendet, weil sich das Cloud-Konto geändert hat.",
+      "refused": "Der Server hat die Übertragung abgelehnt ({{reason}}).",
+      "collectFirst": "Einige Dateien dieses Projekts liegen außerhalb des Projektordners. Sammeln kopiert sie in den Ordner „Imported“ und liest das Projekt dann erneut.",
+      "receiveExpired": "Das Cloud-Projekt hat sich geändert, während dieses Fenster offen war. Synchronisiere erneut.",
+      "receiveChangedWhileOpen": "Etwas hat sich geändert, während dieses Fenster offen war. Prüfe die Auswahl erneut.",
+      "receivingChangedAgain": "Das Cloud-Projekt hat sich beim Empfangen erneut geändert. Wähle erneut.",
+      "chooseAgain_one": "{{count}} Dokument wurde seit deiner Auswahl hier oder in der Cloud geändert. Wähle erneut.",
+      "chooseAgain_other": "{{count}} Dokumente wurden seit deiner Auswahl hier oder in der Cloud geändert. Wähle erneut.",
+      "cloudChangedChooseAgain_one": "Die Cloud-Version von {{count}} Dokument hat sich geändert, seit dieses Fenster gelesen wurde. Wähle erneut.",
+      "cloudChangedChooseAgain_other": "Die Cloud-Version von {{count}} Dokumenten hat sich geändert, seit dieses Fenster gelesen wurde. Wähle erneut.",
+      "notPreparedAgain": "Empfangen. Die Änderungen hier konnten nicht erneut vorbereitet werden: {{reason}} Synchronisiere erneut, um sie zu senden.",
+      "sendChangedWhileOpen": "Dieses Projekt hat sich geändert, während das Fenster offen war. Prüfe, was gesendet wird.",
+      "missingFilesUnconfirmed": "Dateien, die dieses Projekt braucht, fehlen. Bestätige jede einzelne, um ohne sie zu senden.",
+      "sendRefused": "Die Cloud hat das Senden abgelehnt: {{reasons}}",
+      "notCollected": "Diese verknüpften Dateien konnten nicht in den Projektordner kopiert werden: {{files}}",
+      "collectInterrupted": "Das Kopieren wurde beendet, bevor alle verknüpften Dateien versucht wurden. Versuche es erneut."
+    },
+    "done": {
+      "published": "In der Cloud veröffentlicht.",
+      "synchronized": "Synchronisiert.",
+      "received": "Empfangen: {{names}}",
+      "notReceived": "Nicht empfangen: {{names}}",
+      "changedDuringReceive": "Beim Empfangen hier geändert, daher nicht ersetzt: {{names}}",
+      "missingFiles_one": "{{count}} Datei konnte nicht empfangen werden.",
+      "missingFiles_other": "{{count}} Dateien konnten nicht empfangen werden."
+    }
+  },
+  "documentEditor": {
+    "label": "Dokument",
+    "placeholder": "Schreiben Sie los oder tippen Sie # für eine Überschrift",
+    "loadError": "Das Dokument konnte nicht geladen werden.",
+    "rawBlockLabel": "Markdown",
+    "view": {
+      "label": "Dokumentansicht",
+      "formatted": "Formatiert",
+      "markdown": "Markdown"
+    },
+    "toolbar": {
+      "heading1": "Überschrift 1",
+      "heading2": "Überschrift 2",
+      "heading3": "Überschrift 3",
+      "bold": "Fett",
+      "italic": "Kursiv",
+      "strikethrough": "Durchgestrichen",
+      "inlineCode": "Inline-Code",
+      "link": "Link",
+      "bulletList": "Aufzählung",
+      "numberedList": "Nummerierte Liste",
+      "checkList": "Aufgabenliste",
+      "outdent": "Listeneinzug verringern",
+      "indent": "Listeneinzug erhöhen",
+      "quote": "Zitat",
+      "codeBlock": "Codeblock",
+      "table": "Tabelle",
+      "media": "Medien einfügen",
+      "rule": "Trennlinie"
+    },
+    "title": {
+      "untitled": "Unbenanntes Dokument",
+      "ariaLabel": "Dokumenttitel",
+      "clickToRename": "Zum Umbenennen klicken",
+      "renameButton": "Dokument {{title}} umbenennen",
+      "renameUntitled": "Dokument umbenennen",
+      "invalidCharacters": "Der Titel darf keine Pfadtrennzeichen oder reservierten Dateinamenzeichen enthalten."
+    },
+    "display": {
+      "controlsLabel": "Dokumentanzeige",
+      "zoomOut": "Verkleinern",
+      "zoomIn": "Vergrößern",
+      "resetZoom": "Zoom auf 100 % zurücksetzen",
+      "resetZoomAria": "Zoom {{percent}} %, auf 100 % zurücksetzen",
+      "paperTheme": "Papierdesign",
+      "themeApp": "App-Design",
+      "themeWhite": "Weißes Papier",
+      "themeGray": "Graues Papier"
+    },
+    "saveAs": {
+      "title": "Speichern unter",
+      "confirm": "Speichern",
+      "format": "Format",
+      "formats": {
+        "md": "Markdown (.md)",
+        "txt": "Nur Text (.txt)",
+        "pdf": "PDF (.pdf)",
+        "html": "HTML (.html)",
+        "googleDoc": "Google-Dokument"
+      },
+      "filename": "Dateiname",
+      "outputPreview": "Wird als {{file}} gespeichert",
+      "folder": "Zielordner",
+      "parentFolder": "Übergeordneter Ordner",
+      "projectRoot": "Projektstammordner",
+      "noSubfolders": "Keine Unterordner",
+      "openFolder": "Ordner öffnen",
+      "error": "Das Dokument konnte nicht gespeichert werden."
+    },
+    "bar": {
+      "snapshot": "Snapshot",
+      "snapshotTooltip": "Snapshot des aktuellen Dokuments speichern",
+      "snapshotSaved": "Snapshot gespeichert",
+      "openSnapshots": "Snapshots öffnen",
+      "closeSnapshots": "Snapshots schließen",
+      "saveAs": "Speichern unter"
+    },
+    "proposal": {
+      "title": "Vom Assistenten vorgeschlagene Änderungen",
+      "subtitle": "Prüfe oder bearbeite die vorgeschlagene Fassung, bevor du sie übernimmst.",
+      "expand": "Vorschlag anzeigen",
+      "collapse": "Vorschlag ausblenden",
+      "staleWarning": "Das Dokument wurde seit diesem Vorschlag geändert. Beim Annehmen wird die vorgeschlagene Fassung übernommen.",
+      "mergedNotice": "Das Dokument wurde seit diesem Vorschlag in anderen Abschnitten geändert. Annehmen und zusammenführen übernimmt den Vorschlag zusätzlich zu deinen aktuellen Änderungen, ohne sie zu überschreiben.",
+      "conflictWarning_one": "Das Dokument wurde seit diesem Vorschlag geändert, mit {{count}} Abschnitt im Konflikt. Beim Annehmen werden deine überlappenden Änderungen überschrieben.",
+      "conflictWarning_other": "Das Dokument wurde seit diesem Vorschlag geändert, mit {{count}} Abschnitten im Konflikt. Beim Annehmen werden deine überlappenden Änderungen überschrieben.",
+      "overwriteConfirmTitle": "Neuere Änderungen überschreiben?",
+      "overwriteConfirmBody": "Neuere Änderungen in diesem Dokument überschneiden sich mit diesem Vorschlag. Wenn du fortfährst, werden deine widersprüchlichen Änderungen überschrieben.",
+      "overwriteConfirmAction": "Meine Änderungen überschreiben",
+      "acceptConflictAborted": "Das Dokument wurde geändert, bevor der Vorschlag übernommen wurde. Prüfe den aktualisierten Vergleich, bevor du annimmst.",
+      "queuedBanner": "Ein neuer Vorschlag ist eingetroffen, während dieser Vorschlagsentwurf ungespeicherte Änderungen enthält.",
+      "keepMyEdits": "Meine Änderungen behalten",
+      "replaceWithQueued": "Durch neuen Vorschlag ersetzen",
+      "noChanges": "Keine Unterschiede zur Ausgangsfassung.",
+      "diffLabel": "Vorgeschlagener Vergleich",
+      "editLabel": "Vorgeschlagene Fassung bearbeiten",
+      "editAction": "Vorgeschlagene Fassung bearbeiten",
+      "previewAction": "Vergleich anzeigen",
+      "reject": "Ablehnen",
+      "accept": "Annehmen",
+      "acceptAndMerge": "Annehmen und zusammenführen"
+    },
+    "snapshots": {
+      "noneSelectedTitle": "Kein Snapshot ausgewählt",
+      "noneSelectedBody": "Wähle einen Snapshot, um ihn nebeneinander zu vergleichen und Passagen zu kopieren.",
+      "emptyContentTitle": "Leerer Snapshot",
+      "emptyContentBody": "Dieser Snapshot enthielt beim Speichern keinen Text.",
+      "loadError": "Dieser Snapshot konnte nicht geladen werden.",
+      "readOnly": "Schreibgeschützt",
+      "viewerLabel": "Snapshot-Vorschau",
+      "listTitle": "Snapshots",
+      "emptyTitle": "Noch keine Snapshots",
+      "emptyBody": "Erstelle vor größeren Änderungen einen Snapshot, um später vergleichen oder wiederherstellen zu können.",
+      "rename": "Umbenennen",
+      "restore": "Wiederherstellen",
+      "delete": "Löschen",
+      "renameTitle": "Snapshot umbenennen",
+      "nameLabel": "Snapshot-Name",
+      "restoreTitle": "Snapshot wiederherstellen",
+      "restoreConfirmBody": "{{name}} als aktuelles Dokument wiederherstellen? Dein aktueller Text und alle früheren Snapshots bleiben im Verlauf erhalten.",
+      "deleteTitle": "Snapshot löschen",
+      "deleteConfirmBody": "{{name}} endgültig löschen? Das kann nicht rückgängig gemacht werden.",
+      "renameError": "Der Snapshot konnte nicht umbenannt werden.",
+      "restoreError": "Der Snapshot konnte nicht wiederhergestellt werden.",
+      "deleteError": "Der Snapshot konnte nicht gelöscht werden.",
+      "resizeSplit": "Größe von Snapshot-Liste und Assistent ändern"
+    },
+    "insert": {
+      "linkAddress": "Linkadresse",
+      "removeLink": "Link entfernen",
+      "applyLink": "Übernehmen"
+    },
+    "agent": {
+      "toggle": "Assistent",
+      "welcomeTitle": "Mit dem Assistenten schreiben",
+      "welcomeBody": "Bitten Sie um einen Entwurf, eine Änderung oder eine Prüfung. Der Assistent sieht dieses Dokument und den markierten Text.",
+      "directApply": "Direkt übernehmen",
+      "stagedApproval": "Änderungen prüfen",
+      "directApplyTooltip": "Direkt übernehmen ist an: Änderungen des Assistenten werden sofort geschrieben. Klicke, um vorher eine Freigabe zu verlangen.",
+      "stagedApprovalTooltip": "Änderungen prüfen ist an: Änderungen des Assistenten öffnen sich als Vorschlag zum Annehmen, Bearbeiten oder Ablehnen. Klicke für direktes Übernehmen."
+    },
+    "versions": {
+      "toggle": "Versionsverlauf",
+      "title": "Versionen",
+      "name": "Versionsname",
+      "namePlaceholder": "Name (optional)",
+      "save": "Version speichern",
+      "restore": "Wiederherstellen",
+      "loadError": "Die Versionen konnten nicht geladen werden.",
+      "emptyTitle": "Noch keine Versionen",
+      "emptyBody": "Eine Version wird vor jeder Änderung des Assistenten, beim Speichern und alle paar Minuten während der Bearbeitung angelegt.",
+      "versionNumber": "Version {{version}}",
+      "saveTypes": {
+        "agent_turn": "Assistent",
+        "workflow_run": "Workflow-Lauf",
+        "manual": "Gespeichert",
+        "autosave": "Intervall",
+        "restore": "Vor Wiederherstellung"
+      },
+      "usedIn": "Verwendet in Workflows: {{count}}"
+    },
+    "changes": {
+      "title": "Markierte Änderungen: {{count}}",
+      "show": "Anzeigen",
+      "hide": "Ausblenden",
+      "dismiss": "Verwerfen",
+      "dismissAll": "Alle verwerfen",
+      "kinds": {
+        "modified": "Geändert",
+        "inserted": "Hinzugefügt",
+        "deleted": "Entfernt"
+      },
+      "actions": {
+        "modified": "Zurücksetzen",
+        "inserted": "Entfernen",
+        "deleted": "Wiederherstellen"
+      }
+    },
+    "assist": {
+      "open": "Assistenten zur Auswahl fragen",
+      "proposal": "Vorgeschlagener Ersatz",
+      "editProposal": "Vorgeschlagenen Ersatz bearbeiten",
+      "note": "Hinweis",
+      "discard": "Verwerfen",
+      "close": "Schließen",
+      "replace": "Ersetzen",
+      "thinking": "Denkt nach…",
+      "stop": "Stopp",
+      "placeholder": "Was soll sich ändern?",
+      "refinePlaceholder": "Antwort verfeinern",
+      "instruction": "Anweisung",
+      "send": "Senden",
+      "noModel": "Wählen Sie zuerst im Chat ein Modell.",
+      "failed": "Die Anfrage ist fehlgeschlagen."
+    },
+    "resizePanel": "Seitenleiste in der Größe ändern",
+    "picker": {
+      "label": "Projektdokument",
+      "none": "Keins",
+      "placeholder": "Projektdokument wählen",
+      "loading": "Wird geladen…",
+      "error": "Die Dokumente konnten nicht geladen werden.",
+      "empty": "Keine Markdown-Dokumente in diesem Projekt"
+    },
+    "convert": {
+      "label": "In Dokument umwandeln",
+      "tooltip": "Diesen Text in ein Projektdokument verschieben und von diesem Knoten aus darauf verweisen"
+    },
+    "export": {
+      "label": "Exportieren",
+      "pdf": "Als PDF exportieren",
+      "html": "Als HTML exportieren",
+      "googleDoc": "Nach Google Docs exportieren"
+    },
+    "importGoogleDoc": {
+      "title": "Google Doc importieren",
+      "confirm": "Importieren",
+      "link": "Link zum Google Doc",
+      "help": "Füge den Link des Dokuments aus deinem Browser ein. Du musst mit Google angemeldet sein."
+    },
+    "import": {
+      "asDocument": "Als Dokument importieren",
+      "asDocumentTooltip": "Aus dieser Datei ein bearbeitbares Markdown-Dokument erstellen. Die Datei selbst bleibt unverändert."
+    },
+    "embed": {
+      "title": "Medien einfügen",
+      "tabMedia": "Medien",
+      "tabShot": "Storyboard-Shot",
+      "searchAssets": "Assets durchsuchen",
+      "kindLabel": "Typ",
+      "kindAll": "Alle Medien",
+      "kindImage": "Bilder",
+      "kindVideo": "Videos",
+      "kindAudio": "Audio",
+      "kindModel3d": "3D-Modelle",
+      "upload": "Hochladen",
+      "uploading": "Wird hochgeladen…",
+      "uploadFailed": "Die Datei konnte nicht hochgeladen werden.",
+      "loadingAssets": "Assets werden geladen…",
+      "noAssets": "Keine Medien in diesem Projekt",
+      "noAssetsDescription": "Lade eine Datei hoch oder füge unten einen Pfad oder eine URL ein.",
+      "insertNamed": "{{name}} einfügen",
+      "linkLabel": "Pfad oder URL",
+      "linkPlaceholder": "assets/bild.png",
+      "insert": "Einfügen",
+      "storyboardLabel": "Storyboard",
+      "untitledStoryboard": "Unbenanntes Storyboard",
+      "loadingStoryboards": "Storyboards werden geladen…",
+      "noStoryboards": "Keine Storyboards in diesem Projekt",
+      "noStoryboardsDescription": "Erstelle ein Storyboard, um seine Shots hier einzubetten.",
+      "noShots": "Dieses Storyboard hat noch keine Shots",
+      "shotHint": "Ein eingebetteter Shot zeigt seinen neuesten Clip oder bis dahin sein Keyframe.",
+      "loadingShot": "Shot wird geladen…",
+      "shotMissing": "Shot nicht gefunden: {{name}}",
+      "shotNotRendered": "Dieser Shot hat noch kein Keyframe und keinen Clip.",
+      "openStoryboard": "Storyboard öffnen",
+      "tabTimeline": "Timeline",
+      "tabScript": "Sprechertext",
+      "untitledTimeline": "Unbenannte Timeline",
+      "loadingTimelines": "Timelines werden geladen…",
+      "noTimelines": "Keine Timelines in diesem Projekt",
+      "noTimelinesDescription": "Erstelle eine Timeline, um sie hier einzubetten.",
+      "timelineHint": "Eine eingebettete Timeline läuft im Dokument und übernimmt spätere Änderungen.",
+      "loadingTimeline": "Timeline wird geladen…",
+      "timelineMissing": "Timeline nicht gefunden: {{name}}",
+      "openTimeline": "Timeline öffnen",
+      "untitledScript": "Unbenannter Sprechertext",
+      "lineCount_one": "{{count}} Zeile",
+      "lineCount_other": "{{count}} Zeilen",
+      "loadingScripts": "Sprechertexte werden geladen…",
+      "noScripts": "Keine Sprechertexte in diesem Projekt",
+      "noScriptsDescription": "Erstelle einen Sprechertext, um ihn hier einzubetten.",
+      "scriptHint": "Ein eingebetteter Sprechertext zeigt jede Zeile mit ihrem aktuellen Take.",
+      "loadingScript": "Sprechertext wird geladen…",
+      "scriptMissing": "Sprechertext nicht gefunden: {{name}}",
+      "scriptEmpty": "Dieser Sprechertext hat noch keine Zeilen.",
+      "openScript": "Sprechertext öffnen"
+    },
+    "sidePanel": {
+      "tabs": "Seitenleiste",
+      "chat": "KI-Chat",
+      "structure": "Struktur"
+    },
+    "outline": {
+      "source": "Struktur von",
+      "current": "Aktuell",
+      "snapshot": "Snapshot",
+      "label": "Dokumentstruktur",
+      "snapshotLabel": "Snapshot-Struktur",
+      "emptyTitle": "Keine Überschriften",
+      "emptyBody": "Beginne eine Zeile mit #, ## oder ###, um eine Überschrift einzufügen. Überschriften erscheinen hier, damit du direkt zu ihnen springen kannst.",
+      "snapshotEmptyBody": "Dieser Snapshot hat keine Überschriften.",
+      "noSnapshotBody": "Wähle einen Snapshot aus, um seine Struktur zu sehen."
+    }
+  },
+  "librarySearch": {
+    "field": {
+      "title": "Name",
+      "prompt": "Prompt",
+      "description": "Beschreibung",
+      "body": "Text",
+      "caption": "Bildunterschrift",
+      "transcript": "Transkript",
+      "image": "Treffer im Bild selbst"
+    },
+    "matchedIn": "{{field}}: {{snippet}}",
+    "palette": {
+      "heading": "Bibliothek",
+      "indexing": "Bibliothek wird indiziert: {{ready}} von {{total}} Elementen bereit",
+      "embedding": "Abschnitte, die für die Suche nach Bedeutung noch eingebettet werden: {{count}}",
+      "noMatch": "Nichts in deiner Bibliothek passt zu „{{query}}“. Alle Projekte durchsucht.",
+      "failed": "Die Bibliothekssuche ist fehlgeschlagen. Ergebnisse aus deiner Bibliothek fehlen."
+    },
+    "setup": {
+      "heading": "Suche nach Bedeutung",
+      "description": "Finde Elemente nach dem, was sie zeigen oder sagen, nicht nur nach den Wörtern darin. Das lokale Modell läuft auf diesem Computer, deine Inhalte bleiben hier.",
+      "local": "Lokales Modell herunterladen ({{size}} MB)",
+      "provider": "Modell eines Anbieters verwenden",
+      "providerNote": "Abschnitte, die an den gewählten Anbieter gesendet werden: {{count}}",
+      "notNow": "Nicht jetzt"
+    },
+    "status": {
+      "loadFailed": "Der Status der Bibliothekssuche konnte nicht gelesen werden.",
+      "items": "{{ready}} von {{total}} Elementen indiziert",
+      "pending": "Warten auf Indizierung: {{count}}",
+      "failed": "Nicht indizierbar: {{count}}",
+      "failure": "{{title}}: {{error}}",
+      "semanticOn": "Die Suche nach Bedeutung verwendet {{model}}.",
+      "semanticOff": "Die Suche nach Bedeutung ist aus. Die Stichwortsuche funktioniert ohne sie.",
+      "vectors": "{{embedded}} von {{total}} Abschnitten eingebettet",
+      "rebuildingVectors": "Das neue Modell bettet die Bibliothek ein. Bis dahin sucht das vorherige Modell.",
+      "images": "Bilder werden mit {{model}} eingebettet: {{embedded}} fertig, {{remaining}} offen.",
+      "turnOff": "Suche nach Bedeutung ausschalten",
+      "embedAgain": "Neu einbetten",
+      "rebuild": "Index neu aufbauen",
+      "providerHint": "Für ein Anbietermodell oben Anbieter und Modell eintragen. An diesen Anbieter gesendete Abschnitte: {{count}}"
+    }
+  },
+  "blockout3d": {
+    "pass": {
+      "clay": {
+        "label": "Clay",
+        "hint": "Grau schattierte Formen mit festem Licht, damit das Modell Kamera und Anordnung übernimmt und jede Oberfläche erfindet"
+      },
+      "depth": {
+        "label": "Tiefe",
+        "hint": "Nur der Abstand zur Kamera, damit das Modell jede Oberfläche erfindet"
+      },
+      "normal": {
+        "label": "Normalen",
+        "hint": "Nur die Oberflächenrichtung, damit das Modell Formen behält und Materialien erfindet"
+      }
+    },
+    "reference": {
+      "label": "Referenz",
+      "pass": "Referenz-Pass",
+      "render": "Referenz rendern",
+      "renderAgain": "Erneut rendern",
+      "cancel": "Abbrechen",
+      "cancelProgress": "Abbrechen ({{done}}/{{total}})",
+      "play": "Referenz abspielen",
+      "hide": "Referenz ausblenden",
+      "stale": "Referenz veraltet",
+      "playerLabel": "Blockout-Referenz",
+      "failed": "Referenz-Rendering fehlgeschlagen",
+      "otherPass": "Die gespeicherte Referenz ist im Durchgang {{pass}}. Rendere eine in diesem Durchgang, um ihn zu nutzen."
+    },
+    "shot": {
+      "label": "Shot",
+      "pickerLabel": "Shot, den dieses Blockout inszeniert",
+      "none": "Nicht verknüpft",
+      "elsewhere": "Ein Shot an anderer Stelle der Timeline",
+      "noCandidates": "Kein Shot-Clip überlappt diesen Clip. Lege ihn unter den Clip eines Shots, um ihn zu verknüpfen.",
+      "help": "Ein Take des verknüpften Shots wird aus der Referenz dieses Clips generiert."
+    },
+    "shotPanel": {
+      "title": "Blockout",
+      "clip": "Blockout-Clip",
+      "none": "Keiner",
+      "noCandidates": "Lege einen 3D-Clip unter den Clip dieses Shots, um ihn als Blockout zu verwenden.",
+      "help": "Der nächste Take folgt Kamera und Anordnung des verknüpften 3D-Clips.",
+      "camera": "Kamera: {{move}}",
+      "selectClip": "Clip auswählen",
+      "selectClipTooltip": "Den Blockout-Clip in der Timeline auswählen",
+      "takeStale": "Take aus einem älteren Blockout",
+      "rendering": "Blockout-Referenz wird gerendert",
+      "renderingProgress": "Blockout-Referenz wird gerendert ({{done}}/{{total}})"
+    },
+    "render": {
+      "withReference": "Das Referenzvideo des Blockouts wird mit dem Prompt an dieses Modell gesendet. Es wird zuerst gerendert, wenn es fehlt oder veraltet ist.",
+      "promptOnly": "Dieses Modell nimmt kein Referenzvideo an. Das graue Rendering wird nicht gesendet, und die Kamerabewegung wird dem Prompt als Text hinzugefügt: {{move}}",
+      "tooLong": "Das Blockout dauert {{blockout}} s, und dieses Modell erzeugt Takes von höchstens {{max}} s. Der Take folgt nur dem Anfang der Kamerafahrt. Kürze den 3D-Clip passend."
+    }
   }
 }

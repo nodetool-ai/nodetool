@@ -16,10 +16,12 @@ const PackagesPage = React.lazy(() => import("../packages/PackagesPage"));
 const CollectionsExplorer = React.lazy(
   () => import("../collections/CollectionsExplorer")
 );
-const WorkspacesPage = React.lazy(() => import("../workspaces/WorkspacesPage"));
 const SettingsPage = React.lazy(() => import("../menus/SettingsMenu"));
 const EntityLibrary = React.lazy(() => import("../entities/EntityLibrary"));
+const LipsyncStudio = React.lazy(() => import("../lipsync/LipsyncStudio"));
+const EffectsGallery = React.lazy(() => import("../effects/EffectsGallery"));
 const MemoryPage = React.lazy(() => import("../memory/MemoryPage"));
+const AdminPage = React.lazy(() => import("../admin/AdminPage"));
 
 const PAGE_COMPONENTS = {
   assets: AssetExplorer,
@@ -29,10 +31,12 @@ const PAGE_COMPONENTS = {
   models: ModelsPage,
   packages: PackagesPage,
   collections: CollectionsExplorer,
-  workspaces: WorkspacesPage,
   entities: EntityLibrary,
+  lipsync: LipsyncStudio,
+  effects: EffectsGallery,
   memory: MemoryPage,
-  settings: SettingsPage
+  settings: SettingsPage,
+  admin: AdminPage
 } satisfies Record<PageTabKey, React.ComponentType>;
 
 const surfaceStyle: React.CSSProperties = {
@@ -54,7 +58,9 @@ const SCROLLING_SURFACE_STYLE: React.CSSProperties = {
 const SELF_SCROLLING_PAGES = new Set<PageTabKey>([
   "assets",
   "settings",
-  "memory"
+  "memory",
+  "effects",
+  "lipsync"
 ]);
 
 // Pages that manage the server's own machine: downloading models into its

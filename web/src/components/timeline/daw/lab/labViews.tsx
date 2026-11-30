@@ -11,7 +11,7 @@ import { TimelineDocumentBar } from "../../TimelineDocumentBar";
 import WorkspaceTabBar from "../../../workspace/WorkspaceTabBar";
 import { WorkflowManagerProvider } from "../../../../contexts/WorkflowManagerContext";
 import { useWorkspaceTabsStore } from "../../../../stores/WorkspaceTabsStore";
-import { TimelineInspector } from "../../Inspector/TimelineInspector";
+import { TimelineEffectControlsPanel } from "../../Inspector/TimelineClipPanels";
 import { TracksRegion } from "../../Tracks/TracksRegion";
 import { HarmonyPanel } from "../harmony/HarmonyPanel";
 import { MixerView } from "../mixer/MixerView";
@@ -30,6 +30,13 @@ import {
 } from "@nodetool-ai/timeline";
 import { useTimelinePlaybackStoreApi } from "../../../../stores/timeline/TimelinePlaybackStore";
 import { FABLE_FX_LABELS, makeFableEffect } from "../fx/fableFxParams";
+import { TimelineEditor } from "../../TimelineEditor";
+import { trpc } from "../../../../trpc/client";
+import {
+  timelineEditorModeKey,
+  useTimelineEditorModeStore
+} from "../../../../stores/timeline/TimelineEditorMode";
+import { labDocument } from "./labDocument";
 import { FABLE_FX_VIEWS } from "../fx/FableFxDeviceView";
 
 export interface LabView {
@@ -70,7 +77,7 @@ function HarmonyLabView(): React.JSX.Element {
 
 /**
  * A shape on a picture track with Position and Opacity keyframed, selected,
- * beside the inspector: the Premiere-style keyframe rows and the clip's
+ * beside Effect Controls: the Premiere-style keyframe rows and the clip's
  * diamonds. `&at=<ms>` parks the playhead.
  */
 function KeyframesLabView(): React.JSX.Element {
@@ -121,7 +128,7 @@ function KeyframesLabView(): React.JSX.Element {
         <TracksRegion heightPx={300} />
       </div>
       <div style={{ width: 340, flex: "none", overflow: "auto" }}>
-        <TimelineInspector />
+        <TimelineEffectControlsPanel />
       </div>
     </div>
   );
@@ -201,6 +208,76 @@ function MixerLabView(): React.JSX.Element {
 
 const noop = (): void => {};
 
+const EDITOR_LAB_ID = "lab-editor";
+const EDITOR_LAB_SECTIONS = ["Setup", "Search", "Reveal", "Twist", "Friends"];
+
+/**
+ * The whole editor over the lab song plus a picture track of five titled
+ * shots, one marker per shot. `&mode=expert` opens Expert mode, otherwise
+ * the editor opens in its default, Simple mode. `&video=1` adds a video clip
+ * on a B-roll track, for the clip panels.
+ */
+function EditorLabView(): React.JSX.Element {
+  const utils = trpc.useUtils();
+  const [ready] = useState(() => {
+    const mode = new URLSearchParams(window.location.search).get("mode");
+    useTimelineEditorModeStore.setState({
+      modes: mode === "expert" ? { [timelineEditorModeKey(null)]: "expert" } : {}
+    });
+    const base = labDocument();
+    const shotMs = base.durationMs / EDITOR_LAB_SECTIONS.length;
+    const picture = makeTrack({ type: "video", name: "Picture" });
+    const shots = EDITOR_LAB_SECTIONS.map((name, index) =>
+      makeClip({
+        name,
+        sourceType: "imported",
+        mediaType: "shape",
+        trackId: picture.id,
+        startMs: index * shotMs,
+        durationMs: shotMs,
+        shapeStyle: {
+          kind: "rect",
+          fill: ["#1e3a8a", "#7c3aed", "#0f766e", "#b45309", "#be123c"][index],
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+          cornerRadius: 0
+        }
+      })
+    );
+    const withVideo = new URLSearchParams(window.location.search).get("video") === "1";
+    const broll = makeTrack({ type: "video", name: "B-roll" });
+    const video = makeClip({
+      name: "Bedroom wide",
+      sourceType: "imported",
+      mediaType: "video",
+      trackId: broll.id,
+      startMs: 0,
+      durationMs: shotMs,
+      width: 1920,
+      height: 1080
+    });
+    utils.timeline.get.setData(
+      { id: EDITOR_LAB_ID },
+      {
+        ...base,
+        id: EDITOR_LAB_ID,
+        name: "Under the Bed",
+        tracks: withVideo ? [broll, picture, ...base.tracks] : [picture, ...base.tracks],
+        clips: withVideo ? [video, ...shots, ...base.clips] : [...shots, ...base.clips],
+        markers: EDITOR_LAB_SECTIONS.map((label, index) => ({
+          id: `lab-marker-${index}`,
+          timeMs: index * shotMs,
+          label
+        }))
+      }
+    );
+    return true;
+  });
+  return ready ? <TimelineEditor sequenceId={EDITOR_LAB_ID} /> : <></>;
+}
+
 /**
  * The workspace app bar with a timeline tab open in Edit mode, and the
  * timeline's document bar under it, for checking both rows' alignment.
@@ -237,6 +314,10 @@ function HeaderLabView(): React.JSX.Element {
 }
 
 export const LAB_VIEWS: Record<string, LabView> = {
+  editor: {
+    title: "The whole editor, Simple mode by default (&mode=expert)",
+    render: () => <EditorLabView />
+  },
   header: {
     title: "Workspace app bar and the timeline's document bar",
     render: () => <HeaderLabView />

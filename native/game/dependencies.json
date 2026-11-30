@@ -21,7 +21,7 @@
     "notice": "LICENSE.MIT"
   },
   "miniaudio": {
-    "source": "../timeline/third_party/miniaudio.h",
+    "source": "../audio-io/third_party/miniaudio.h",
     "sha256": "9019743287e443c55e5737a7297f38e5e358561701d6db2d905afb114390c410",
     "license": "MIT-0",
     "notice": "licenses/miniaudio-LICENSE"

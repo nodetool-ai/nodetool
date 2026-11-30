@@ -2,9 +2,14 @@
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import { memo, useCallback, useEffect, useMemo } from "react";
+import { memo, useCallback, useEffect, useMemo, type ReactNode } from "react";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import type { ChatSource, UiContext, UiDocumentRef } from "@nodetool-ai/protocol";
+import {
+  isModelSelected,
+  type ChatSource,
+  type UiContext,
+  type UiDocumentRef
+} from "@nodetool-ai/protocol";
 
 import {
   FlexColumn,
@@ -13,9 +18,10 @@ import {
   SPACING,
   getSpacingPx
 } from "../../ui_primitives";
-import ChatView from "../containers/ChatView";
+import ChatView, { type ChatAutoSend } from "../containers/ChatView";
 import ChatPanelHeader from "../containers/ChatPanelHeader";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
+import { useChatDraftStore } from "../../../stores/ChatDraftStore";
 import { useChatViewThread } from "../../../hooks/chat/useChatViewThread";
 import useThreadModel from "../../../hooks/chat/useThreadModel";
 import { useInStudio } from "../../../studio/StudioContext";
@@ -59,8 +65,22 @@ interface AssistantChatPanelProps {
   composerPlaceholder?: string;
   requireToolSupport?: boolean;
   onThreadId?: (threadId: string | null) => void;
+  /** Runs before each message is sent, such as saving an open draft. */
+  beforeSend?: () => Promise<void>;
   focusMessage?: { threadId: string; messageId: string; requestId: number } | null;
+  /** How assistant edits apply to the focused Markdown document. */
+  documentEditMode?: "staged" | "direct" | null;
+  /** Extra controls rendered at the start of the header action strip. */
+  headerActions?: ReactNode;
+  /**
+   * A first turn to send for the user once the panel can. With no model
+   * picked it lands in the composer instead, ready to send.
+   */
+  autoSend?: ChatAutoSend | null;
 }
+
+/** How long an auto-send waits for a model to load before it drafts instead. */
+export const AUTO_SEND_MODEL_WAIT_MS = 3000;
 
 /**
  * Shared chat chrome for every editor assistant. Each location only supplies
@@ -80,7 +100,11 @@ const AssistantChatPanel = ({
   composerPlaceholder,
   requireToolSupport = true,
   onThreadId,
-  focusMessage
+  beforeSend,
+  focusMessage,
+  documentEditMode,
+  headerActions,
+  autoSend
 }: AssistantChatPanelProps) => {
   const theme = useTheme();
   const cssStyles = useMemo(() => styles(theme), [theme]);
@@ -136,6 +160,26 @@ const AssistantChatPanel = ({
     });
   }, [connect, chatSource]);
 
+  // No model to send with: once the wait is over, the prompt lands in the
+  // composer of a new conversation so one click sends it.
+  const modelReady = isModelSelected(model);
+  useEffect(() => {
+    if (!autoSend || modelReady) {
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      if (!autoSend.claim()) {
+        return;
+      }
+      void createThread()
+        .then((id) => useChatDraftStore.getState().setDraft(id, autoSend.prompt))
+        .catch((err) => {
+          console.error(`Failed to draft ${chatSource} prompt:`, err);
+        });
+    }, AUTO_SEND_MODEL_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [autoSend, chatSource, createThread, modelReady]);
+
   const chatStatus =
     runtime.status === "idle" || runtime.status === "stopping"
       ? "connected"
@@ -149,12 +193,27 @@ const AssistantChatPanel = ({
     }
   }, [createThread, chatSource]);
 
+  const send = useCallback<typeof sendMessage>(
+    async (...args) => {
+      if (beforeSend) {
+        try {
+          await beforeSend();
+        } catch (err) {
+          console.error(`Failed to prepare ${chatSource} message:`, err);
+        }
+      }
+      return sendMessage(...args);
+    },
+    [beforeSend, chatSource, sendMessage]
+  );
+
   const uiContext = useCallback((): BuildUiContextOptions => {
     return {
       focused: focused ?? undefined,
-      selection: getSelection?.() ?? undefined
+      selection: getSelection?.() ?? undefined,
+      documentEditMode: documentEditMode ?? undefined
     };
-  }, [focused, getSelection]);
+  }, [documentEditMode, focused, getSelection]);
 
   const welcomePlaceholder = useMemo(
     () => (
@@ -185,13 +244,14 @@ const AssistantChatPanel = ({
         threadId={threadId}
         docsTopic={docsTopic}
         docsLabel={docsLabel}
+        extraActions={headerActions}
       />
       <div style={{ flex: 1, minHeight: 0 }}>
         <ChatView
           status={chatStatus}
           messages={messages}
           workflowId={workflowId}
-          sendMessage={sendMessage}
+          sendMessage={send}
           progress={runtime.progress.current}
           total={runtime.progress.total}
           progressMessage={runtime.statusMessage}
@@ -201,7 +261,6 @@ const AssistantChatPanel = ({
           onStop={stopGeneration}
           onNewChat={handleNewChat}
           requireToolSupport={requireToolSupport}
-          hideModePicker
           noMessagesPlaceholder={
             isLoadingThread ? (
               <LoadingSpinner size="medium" text="Loading chat" />
@@ -219,6 +278,7 @@ const AssistantChatPanel = ({
           composerPlaceholder={composerPlaceholder}
           chatSource={chatSource}
           uiContext={uiContext}
+          autoSend={autoSend}
         />
       </div>
     </div>

@@ -27,7 +27,7 @@
 import type { DynamicSlotMeta } from "@nodetool-ai/protocol";
 import type { DeclaredPropertyMetadata } from "./decorators.js";
 import { slotTypeToString, valueIncompatibleWithType } from "./type-compat.js";
-import { isNonEmptyString, isObjectLike, isString } from "./type-predicates.js";
+import { isBoolean, isFiniteNumber, isNonEmptyString, isObjectLike, isString } from "./type-predicates.js";
 
 /** A single validation issue tied to a node property. */
 /**
@@ -40,7 +40,11 @@ export type NodePropertyValidationCode =
   | "unset_model"
   | "unsupported_platform"
   /** An inline dynamic-slot value does not match the slot's declared type. */
-  | "dynamic_type_mismatch";
+  | "dynamic_type_mismatch"
+  /** An inline value cannot be read as the property's declared scalar type. */
+  | "property_type_mismatch"
+  /** A value has the right type but is not one the node can use, such as a cron expression that does not parse. */
+  | "invalid_value";
 
 export interface NodePropertyValidationIssue {
   /** Node id, when known. */
@@ -103,6 +107,41 @@ function isAssetType(typeStr: string | undefined): boolean {
   return ASSET_TYPES.has(typeStr);
 }
 
+/**
+ * Media types whose input a node cannot run without when the declared default
+ * is an empty placeholder. `text`, `dataframe` and the rest stay optional
+ * unless the node says otherwise: an empty table or text is a usable value.
+ */
+const DERIVED_REQUIRED_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  "image",
+  "audio",
+  "video",
+  "document"
+]);
+
+/**
+ * Whether a declared property must be supplied, by value or by edge.
+ *
+ * An explicit `required` in the declaration always wins. Without one, a media
+ * input (image, audio, video, document) whose default is an empty ref — the
+ * `{ type: "image", uri: "", asset_id: null, data: null }` placeholder — is
+ * required: the node has nothing to process until something is connected.
+ * A `null` or absent default derives nothing.
+ * Declare `required: false` on a media input the node can run without, such
+ * as an optional mask or reference image.
+ */
+export function isPropertyRequired(options: {
+  type: string;
+  required?: boolean;
+  default?: unknown;
+}): boolean {
+  if (options.required !== undefined) return options.required;
+  if (!DERIVED_REQUIRED_MEDIA_TYPES.has(options.type)) return false;
+  // A `null` or absent default is not the placeholder: a node that declares
+  // `default: null` means the input may stay unset.
+  return isObjectLike(options.default) && isUnsetAsset(options.default);
+}
+
 function isUnsetAsset(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   if (!isObjectLike(value)) return false;
@@ -159,6 +198,25 @@ function toSet(
 }
 
 /**
+ * What a scalar property takes, when its inline value cannot be read as that
+ * type: "four" for an int. Numeric strings and "true"/"false" convert, so they
+ * pass. Unset values and every non-scalar type are left to other checks.
+ */
+function scalarMismatch(typeStr: string, value: unknown): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeStr === "int" || typeStr === "float") {
+    const n = isString(value) ? Number(value.trim()) : value;
+    const ok = isFiniteNumber(n) && (typeStr === "float" || Number.isInteger(n));
+    return ok ? null : typeStr === "int" ? "a whole number" : "a number";
+  }
+  if (typeStr === "bool") {
+    const ok = isBoolean(value) || value === "true" || value === "false" || value === 0 || value === 1;
+    return ok ? null : "true or false";
+  }
+  return null;
+}
+
+/**
  * Validate property values against declared @prop metadata.
  *
  * Properties whose name appears in `connectedHandles` are skipped because
@@ -174,10 +232,10 @@ export function validateNodeProperties(
 
   for (const { name, options: meta } of declared) {
     if (connected.has(name)) continue;
-    const value = properties[name];
+    const value = Object.hasOwn(properties, name) ? properties[name] : undefined;
     const typeStr = meta.type;
 
-    if (meta.required) {
+    if (isPropertyRequired(meta)) {
       // Asset-typed fields hold object placeholders that pass the generic
       // emptiness check, so route them through the asset-specific check.
       const isAsset = isAssetType(typeStr);
@@ -194,6 +252,18 @@ export function validateNodeProperties(
         });
         continue;
       }
+    }
+
+    const mismatch = scalarMismatch(typeStr, value);
+    if (mismatch) {
+      issues.push({
+        nodeId: options.nodeId,
+        nodeType: options.nodeType,
+        property: name,
+        code: "property_type_mismatch",
+        message: `Property "${name}" is ${JSON.stringify(value)}, but it takes ${mismatch}.`
+      });
+      continue;
     }
 
     if (isModelType(typeStr) && isUnsetModel(value)) {
@@ -235,8 +305,8 @@ function validateDynamicSlots(
   const issues: NodePropertyValidationIssue[] = [];
 
   for (const [name, slot] of Object.entries(slots)) {
-    if (connected.has(name)) continue;
-    const value = values[name];
+    if (connected.has(name) || !isObjectLike(slot)) continue;
+    const value = Object.hasOwn(values, name) ? values[name] : undefined;
     const typeStr = slotTypeToString(slot);
 
     if (slot.required && isEmptyValue(value)) {

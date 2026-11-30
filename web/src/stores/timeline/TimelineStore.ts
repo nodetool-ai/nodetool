@@ -1,3 +1,4 @@
+import { assertTimelineColorSpaceSupported } from "@nodetool-ai/timeline";
 import { DEFAULT_TIMELINE_INSTRUMENT } from "./instrumentPresets";
 /**
  * TimelineStore
@@ -65,6 +66,7 @@ import {
   createTimeOrderedUuid,
   createMidiNote,
   hasTimeRemap,
+  isHoldRemap,
   MIDI_MAX_NOTES_PER_CLIP,
   quantizeNotes,
   msToTicks,
@@ -87,7 +89,9 @@ import {
   renameTake as renameTakeOnClip,
   deleteTake as deleteTakeOnClip,
   addReframeKeyframe as addReframeKeyframeOnClip,
-  clearReframe as clearReframeOnClip
+  clearReframe as clearReframeOnClip,
+  joinParamCurves,
+  paramCurvesForEffects
 } from "@nodetool-ai/timeline";
 import type {
   AnimatedProperty,
@@ -156,6 +160,7 @@ import {
 } from "./merge";
 import { reportDocumentConflicts } from "../documentConflictReporter";
 import { normalizeClipAssetRefs } from "./clipAssetRefs";
+import { editingInstanceFor } from "../../lib/editingInstance";
 import type { DocumentOp } from "@nodetool-ai/protocol";
 
 // ── Snap threshold ─────────────────────────────────────────────────────────
@@ -270,6 +275,8 @@ export interface TimelineMarkerInput {
   label?: string;
   color?: string;
   note?: string;
+  /** Length of a range marker. Absent or 0 places a point marker. */
+  durationMs?: number;
 }
 
 export interface TimelineStoreState {
@@ -1657,7 +1664,7 @@ function clampEndTrimDeltaToSource(
   deltaMs: number,
   maxSourceDurationMs: number | undefined
 ): number {
-  if (maxSourceDurationMs === undefined || deltaMs <= 0) return deltaMs;
+  if (isHoldRemap(clip) || maxSourceDurationMs === undefined || deltaMs <= 0) return deltaMs;
   const rate = sourceRate(clip);
   const inPointMs = clip.inPointMs ?? 0;
   const currentOutPointMs =
@@ -1929,6 +1936,8 @@ function mergeClipsAtTime(
         )
       ];
     }
+    const paramCurves = joinParamCurves(base.paramCurves, right.paramCurves, base.durationMs, right.durationMs);
+    if (paramCurves) merged.paramCurves = paramCurves;
     replaced.set(left.id, merged);
     removed.add(right.id);
   }
@@ -2086,6 +2095,7 @@ async function persistOpenDocument(
   const saved = await trpcClient.timeline.update.mutate({
     id: sequenceId,
     baseUpdatedAt: beforeSave.baseUpdatedAt ?? undefined,
+    editingInstance: editingInstanceFor("timeline", sequenceId),
     document: buildTimelineDocumentPayload(beforeSave)
   });
   const sent = syncedSnapshotOf(beforeSave);
@@ -2250,6 +2260,7 @@ export const createTimelineStore = (
         // ── Init ────────────────────────────────────────────────────────────
 
         loadSequence: (loaded) => {
+          assertTimelineColorSpaceSupported(loaded);
           const seq = { ...loaded, clips: normalizeClipAssetRefs(loaded.clips) };
           const transcript = seq.transcript ?? [];
 
@@ -2942,6 +2953,10 @@ export const createTimelineStore = (
             const clip = state.clips.find((c) => c.id === clipId);
             if (
               !clip ||
+              (toTrackId !== undefined &&
+                state.tracks.some(
+                  (track) => track.id === toTrackId && track.locked
+                )) ||
               !editableUserTargets(
                 state.clips,
                 state.tracks,
@@ -3521,12 +3536,17 @@ export const createTimelineStore = (
         ) =>
           set((state) => {
             const editable = editableTransitionTargets(state, clipIds);
+            const editableNeighbours = editableTransitionTargets(
+              state,
+              new Set(state.clips.map((clip) => clip.id))
+            );
             const growth = transitionGrowthOptions(state);
             const clips = applyAudioCrossfades(
               state.clips,
               editable,
               durationMs,
               {
+                canEdit: (clip) => editableNeighbours.has(clip.id),
                 canExtend: growth.canExtend,
                 sourceDurationMs: growth.sourceDurationMs
               }
@@ -4276,9 +4296,17 @@ export const createTimelineStore = (
               return state;
             }
             return {
-              clips: state.clips.map((c) =>
-                c.id === clipId ? { ...c, ...patch } : c
-              )
+              clips: state.clips.map((c) => {
+                if (c.id !== clipId) return c;
+                const next = { ...c, ...patch };
+                // An effect's keys go when the effect goes.
+                if ("effects" in patch && next.paramCurves) {
+                  const curves = paramCurvesForEffects(next.paramCurves, next.effects);
+                  if (curves) next.paramCurves = curves;
+                  else delete next.paramCurves;
+                }
+                return next;
+              })
             };
           }),
 
@@ -5113,6 +5141,9 @@ export const createTimelineStore = (
           });
           if (input.color !== undefined) marker.color = input.color;
           if (input.note !== undefined) marker.note = input.note;
+          if (input.durationMs !== undefined && input.durationMs > 0) {
+            marker.durationMs = Math.round(input.durationMs);
+          }
           set((state) => ({ markers: [...state.markers, marker] }));
           return marker;
         },

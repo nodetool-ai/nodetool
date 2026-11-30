@@ -1,4 +1,6 @@
 // nt-panel: slot=right id=inspector order=0 title="Inspector"
+// What this item is: its identity card, Media and Timing, and Text, Shape, Caption or Transition
+// for an item of that kind. Every other control has one owner in its own panel.
 // PanelSlot supplies no properties. Follow the visual parent chain to the
 // TimelineEditor (timeline + clock), then its TracksRegion (gestures).
 // All lookups are guarded. Outside an editor this panel shows No selection.
@@ -41,21 +43,28 @@ Rectangle {
     Component.onCompleted: Qt.callLater(attach)
     onParentChanged: Qt.callLater(attach)
     readonly property var selection: gestures ? gestures.selection : []
+    // A transition lives at a clip's start, so its edit point can select the item with no clip selected.
+    readonly property string transitionClipId: selection.length === 0 && gestures && gestures.selectedEdit && gestures.selectedEdit.edge === "start" ? gestures.selectedEdit.clipId : ""
     ClipInspectorController {
         id: inspector
         objectName: "clipInspectorController"
+        // A hidden dock panel keeps its state; the controller refreshes when the panel shows again.
+        active: root.visible
         timeline: root.editor ? root.editor.timeline : null
-        clock: root.editor ? root.editor.clock : null
-        clipId: root.selection.length === 1 ? root.selection[0] : ""
+        clock: root.editor && root.visible ? root.editor.clock : null
+        clipId: root.selection.length === 1 ? root.selection[0] : root.transitionClipId
+        onRowEdited: row => { if (root.gestures) root.gestures.keyframeRow = row }
     }
     readonly property var timelineModel: inspector.timeline
     readonly property bool groupSelected: inspector.clip.mediaType === "group"
     Flickable {
+        id: viewport
         objectName: "inspectorViewport"
         anchors.fill: parent
         anchors.leftMargin: Ui.Metrics.lg
         anchors.rightMargin: Ui.Metrics.lg
         anchors.topMargin: Ui.Metrics.md
+        contentWidth: width
         contentHeight: content.height + Ui.Metrics.xl * 2
         clip: true
         ScrollBar.vertical: Ui.ScrollBar {
@@ -64,11 +73,12 @@ Rectangle {
         }
         Column {
             id: content
-            width: parent.width - scrollBar.width
-            InspectorHeader { width: parent.width; visible: root.selection.length === 0; eyebrow: "Inspector" }
+            // The viewport's width, not the content item's: that one follows
+            // the children and let the rows run past the right margin.
+            width: viewport.width - scrollBar.width
             Column {
                 width: parent.width
-                visible: root.selection.length === 0
+                visible: root.selection.length === 0 && !root.transitionClipId
                 topPadding: Ui.Metrics.xl
                 spacing: Ui.Metrics.md
                 Ui.Text { width: parent.width; text: "No selection"; horizontalAlignment: Text.AlignHCenter; role: Ui.Typography.SansLabel }
@@ -129,20 +139,10 @@ Rectangle {
                 spacing: Ui.Metrics.xs
                 Sections.RegisteredInspectorSections {
                     width: parent.width
-                    beforeRender: true
                     timelineModel: root.timelineModel
                     gestures: root.gestures
                     controller: inspector
                 }
-                MotionFields { width: parent.width; controller: inspector }
-                Sections.RegisteredInspectorSections {
-                    width: parent.width
-                    beforeRender: false
-                    timelineModel: root.timelineModel
-                    gestures: root.gestures
-                    controller: inspector
-                }
-                KeyframeAnimations { width: parent.width; controller: inspector }
             }
             Sections.ClipGroupPanel {
                 width: parent.width

@@ -1,3 +1,4 @@
+import { presetsSpecs } from "./presets.specs.js";
 import type { CapabilitySpec } from "./types.js";
 import { agentsSpecs } from "./agents.specs.js";
 import { analysisSpecs } from "./analysis.specs.js";
@@ -9,8 +10,10 @@ import { codeSpecs } from "./code.specs.js";
 import { collectionsSpecs } from "./collections.specs.js";
 import { compositionsSpecs } from "./compositions.specs.js";
 import { costsSpecs } from "./costs.specs.js";
+import { fontsSpecs } from "./fonts.specs.js";
+import { hfDownloadsSpecs } from "./hf-downloads.specs.js";
+import { workersSpecs } from "./workers.specs.js";
 import { documentsSpecs } from "./documents.specs.js";
-import { emailSpecs } from "./email.specs.js";
 import { exampleTimelinesSpecs } from "./example-timelines.specs.js";
 import { entitiesSpecs } from "./entities.specs.js";
 import { filesSpecs } from "./files.specs.js";
@@ -31,6 +34,7 @@ import { nodesSpecs } from "./nodes.specs.js";
 import { packsSpecs } from "./packs.specs.js";
 import { projectsSpecs } from "./projects.specs.js";
 import { scriptsSpecs } from "./scripts.specs.js";
+import { searchSpecs } from "./search.specs.js";
 import { serpApiSpecs } from "./serpapi.specs.js";
 import { settingsSpecs } from "./settings.specs.js";
 import { sharedSpecs } from "./shared.specs.js";
@@ -39,17 +43,22 @@ import { sketchesSpecs } from "./sketches.specs.js";
 import { storyboardsSpecs } from "./storyboards.specs.js";
 import { threadsSpecs } from "./threads.specs.js";
 import { timelinesSpecs } from "./timelines.specs.js";
+import { textDocumentsSpecs } from "./text-documents.specs.js";
+import { trashSpecs } from "./trash.specs.js";
 import { uiSpecs } from "./ui.specs.js";
 import { webSpecs } from "./web.specs.js";
 import { videoProductionSpecs } from "./video-production.specs.js";
 import { workflowsSpecs } from "./workflows.specs.js";
 
 export const CAPABILITY_SPECS = {
+  presets: presetsSpecs,
   workflows: workflowsSpecs,
   models: modelsSpecs,
   media: mediaSpecs,
   collections: collectionsSpecs,
   costs: costsSpecs,
+  search: searchSpecs,
+  workers: workersSpecs,
   nodes: nodesSpecs,
   jobs: jobsSpecs,
   errors: errorsSpecs,
@@ -59,7 +68,6 @@ export const CAPABILITY_SPECS = {
   browser: browserSpecs,
   apps: appsSpecs,
   documents: documentsSpecs,
-  email: emailSpecs,
   memory: memorySpecs,
   shared: sharedSpecs,
   web: webSpecs,
@@ -69,8 +77,12 @@ export const CAPABILITY_SPECS = {
   google: googleSpecs,
   threads: threadsSpecs,
   projects: projectsSpecs,
+  trash: trashSpecs,
+  "text-documents": textDocumentsSpecs,
   "example-timelines": exampleTimelinesSpecs,
   timelines: timelinesSpecs,
+  fonts: fontsSpecs,
+  "hf-downloads": hfDownloadsSpecs,
   sketches: sketchesSpecs,
   model3d: model3dSpecs,
   game: gameSpecs,

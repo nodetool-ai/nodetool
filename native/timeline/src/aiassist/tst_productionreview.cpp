@@ -1,3 +1,4 @@
+#include "../../tests/TestAssetCacheRoot.h"
 #include "aiassist/ProductionReview.h"
 #include "aiassist/ShotPlacement.h"
 #include "model/TimelineJson.h"
@@ -7,6 +8,7 @@
 #include <atomic>
 class ProductionReviewTest : public QObject {
     Q_OBJECT
+    TestAssetCacheRoot m_testCache;
     static QJsonObject board(bool linked = false) {
         QJsonObject shot{{"id", "123456789abc123456789abc12345678"}, {"type", "shot"}, {"index", 0}, {"slug", "  Runner  "}, {"action", "A runner"}, {"render_mode", "direct"},
             {"duration_seconds", 4}, {"clip", QJsonObject{{"type", "video"}, {"asset_id", "footage"}, {"duration", 2}}}};
@@ -39,12 +41,17 @@ private slots:
         QVERIFY(!refused.error.isEmpty()); QCOMPARE(refused.document, locked);
     }
     void readOnlyReviewShowsUnknownPriceAndExactCommitment() {
-        TimelineModel model; model.setTimeline(timeline()); ProductionReview review; review.setTimeline(&model);
+        TimelineModel model; model.setTimeline(timeline()); ProductionReview review(m_testCache.root()); review.setTimeline(&model);
         std::atomic<int> reads{0};
         review.setReadCall([&reads](const QString& procedure, const QJsonObject& input) {
             ++reads;
             if (procedure != "scripts.get" || input.value("id") != "script") { return nt::server::QueryResult{{}, {"Unexpected read", "BAD_REQUEST", {}, 400}}; }
-            return nt::server::QueryResult{QJsonObject{{"id", "script"}, {"updatedAt", "s1"}, {"document", QJsonObject{{"sections", QJsonArray{QJsonObject{{"lines", QJsonArray{QJsonObject{{"id", "line"}, {"currentTakeId", "take"}, {"pauseAfterMs", 500}, {"takes", QJsonArray{QJsonObject{{"id", "take"}, {"assetId", "speech"}, {"durationMs", 6500}}}}}}}}}}}}}, {}};
+            const QJsonObject take{{"id", "take"}, {"assetId", "speech"}, {"durationMs", 6500}};
+            const QJsonObject line{{"id", "line"}, {"currentTakeId", "take"}, {"pauseAfterMs", 500}, {"takes", QJsonArray{take}}};
+            const QJsonObject section{{"lines", QJsonArray{line}}};
+            const QJsonObject document{{"sections", QJsonArray{section}}};
+            const QJsonObject script{{"id", "script"}, {"updatedAt", "s1"}, {"document", document}};
+            return nt::server::QueryResult{script, {}};
         });
         const QJsonObject selected{{"id", "model"}, {"provider", "provider"}};
         const auto source = board(true);
@@ -73,7 +80,7 @@ private slots:
     }
     void reviewApprovesEveryCompiledTake() {
         QFETCH(int, takeCount);
-        TimelineModel model; model.setTimeline(timeline()); ProductionReview review; review.setTimeline(&model);
+        TimelineModel model; model.setTimeline(timeline()); ProductionReview review(m_testCache.root()); review.setTimeline(&model);
         auto source = board(); auto document = source.value("document").toObject(); auto shots = document.value("shots").toArray(); auto shot = shots.at(0).toObject();
         shot.insert("production", QJsonObject{{"schema_version", 1}, {"speech_mode", "none"}, {"requested_take_count", takeCount}, {"duration_ms", 5500}});
         shots[0] = shot; document.insert("shots", shots); source.insert("document", document);
@@ -100,7 +107,7 @@ private slots:
     }
     void mediaPlacementIsOneUndoAndRegistersResolvedPaths() {
         QTemporaryDir folder; QFile file(folder.filePath("media.bin")); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("fixture"); file.close();
-        TimelineModel model; model.setTimeline(timeline()); ProductionReview review; review.setTimeline(&model);
+        TimelineModel model; model.setTimeline(timeline()); ProductionReview review(m_testCache.root()); review.setTimeline(&model);
         review.setReadCall([](const QString& procedure, const QJsonObject& input) {
             if (procedure == "assets.get") { return nt::server::QueryResult{QJsonObject{{"id", input.value("id")}}, {}}; }
             return nt::server::QueryResult{{}, {"Unexpected read", "BAD_REQUEST", {}, 400}};

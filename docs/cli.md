@@ -6,7 +6,11 @@ description: "The `nodetool` command-line interface — manage servers, workflow
 
 
 
-The `nodetool` CLI is the TypeScript command-line interface for the NodeTool platform. It manages servers, workflows, jobs, assets, and secrets. Run `nodetool --help` to see the top-level command list. Every sub-command exposes its own `--help` flag with detailed usage.
+```bash
+npx --package=@nodetool-ai/cli nodetool --help
+```
+
+The `nodetool` CLI runs servers, workflows, jobs, assets, and secrets from a terminal. Every sub-command has its own `--help`.
 
 ## Installation
 
@@ -22,7 +26,7 @@ Or run a single command without installing:
 npx --package=@nodetool-ai/cli nodetool --help
 ```
 
-**Requires Node.js 22 or later** (`engines` in `packages/cli/package.json`, and the repository pins 24 in `.nvmrc`). Check with `node --version`, and install via [nvm](https://github.com/nvm-sh/nvm) if needed.
+**Requires Node.js 22 or later.** Check with `node --version`, and install via [nvm](https://github.com/nvm-sh/nvm) if needed.
 
 ## Install command features
 
@@ -52,6 +56,18 @@ nodetool game --help
 | Sketches | `cli-sketch` |
 | JavaScript script documents | `cli-script` |
 
+`nodetool feature <id> [args...]` runs the commands of one installed feature
+directly. The ID is a feature name from the table above. The arguments after it
+go to that feature's own command list, so `nodetool feature cli-game --help`
+prints only the `game` command. Use it to check that one feature loads. An
+ID with no catalog entry reports `Command feature <id> must have exactly one
+catalog entry`.
+
+```bash
+nodetool feature cli-game --help
+nodetool feature cli-workflow workflows examples --no-keys
+```
+
 Install only the command features needed for the work. They register their own
 commands with the default CLI. The sections below include these optional commands.
 For MCP alone, the standalone `nodetool-mcp` executable is also available from
@@ -59,16 +75,11 @@ For MCP alone, the standalone `nodetool-mcp` executable is also available from
 
 ## Getting Help
 
-- `nodetool --help` — list all top-level commands.
-- `nodetool <command> --help` — show command-specific options (e.g. `nodetool serve --help`).
-- `nodetool <group> --help` — list sub-commands for grouped tooling (e.g. `nodetool workflows --help`).
-- `nodetool help [command]` — the same output as `--help`, as a command (e.g. `nodetool help serve`). With no argument it lists the top-level commands.
+`nodetool --help` lists top-level commands. `nodetool <command> --help` and `nodetool <group> --help` show options and sub-commands. `nodetool help [command]` prints the same output.
 
 ## Authoring tools and guides
 
-Use the installed tool catalog and guides to start a document from the terminal.
-No agent session or MCP client is needed. These commands run locally against the
-same tool implementations as CLI agent sessions.
+These commands run the agent tool implementations and guides locally, without an agent session or MCP client.
 
 ```bash
 nodetool tools list timeline
@@ -96,26 +107,29 @@ Start with these guides and then inspect the named tools:
 | Reusable workflow | `nodetool-workflow-builder` | `tools list workflow` |
 | Interactive mini app | `nodetool-app-builder` | `tools list app` |
 | Playable game | `native-game` | `tools list game` |
+| Markdown document | none | `tools list document` |
 
-Call `nodetool tools call list_projects` to obtain an owned project id for
-project-scoped documents. Local tool calls initialize the Personal project
-(`personal:1`) on a fresh installation.
-
-For a deterministic mini app build without provider charges, run:
-
-```bash
-nodetool packs add audio --yes
-nodetool app build "greeting fixture" --provider fake --model fake-app-greeting --no-judge
-```
-
-The audio pack supplies the required `nodetool.output.Output` node.
-`fake-app-greeting` builds a fixed greeting app and ignores the prompt. It tests
-the build pipeline and interaction checks, not general app generation.
+Documents that belong to a project need a project id. Run
+`nodetool tools call list_projects` to list yours. A fresh installation creates
+the Personal project on the first local tool call.
 
 For games, `list_example_games` and `get_example_game` expose shipped starting
 documents. Follow the guide's installation instructions when a bundled example
 uses packaged assets. For other documents, read the guide's minimal example and
 inspect the creation tool's schema before saving it.
+
+### `nodetool storyboard`
+
+A pointer, not an authoring command. It takes no subcommands and prints help that names the `nodetool tools` calls for storyboards. Those calls need the `cli-chat` [command feature](#install-command-features).
+
+```bash
+nodetool storyboard
+nodetool tools list storyboard
+nodetool tools info create_storyboard
+nodetool tools call create_storyboard --args '{"name":"Intro"}'
+```
+
+Read the `storyboard-core` guide with `nodetool skills read storyboard-core` before you direct shots.
 
 ## Global Options
 
@@ -129,6 +143,9 @@ control [OpenTelemetry tracing](https://github.com/nodetool-ai/nodetool/blob/mai
 - `--no-trace-stdout` — disable stdout span output (overrides `NODETOOL_TRACE_STDOUT`).
 - `--version` — print the CLI version.
 
+The default CLI also accepts `--env-file <path>` in any position. See
+[Environment and Env Files](#environment-and-env-files).
+
 ```bash
 nodetool --trace-file trace.jsonl run workflow.ts
 nodetool --trace-stdout pretty workflows run <id>
@@ -140,6 +157,33 @@ nodetool --trace-stdout pretty workflows run <id>
 
 Display the CLI version, Node.js version, platform, which provider API keys are set (`configured` or `not set`, never the value), and the `ENV`, `LOG_LEVEL` and `PORT` environment values.
 
+The `Providers` table (`providers` in `--json`) gives the credential state of
+each known provider by credential name only: `set (env)`, `set (stored)` or
+`not set` for a key such as `FAL_API_KEY`, `found` or `not found` for the
+`claude` CLI that `claude_agent_sdk` uses, and `installed` or `not installed`
+for a provider that a pack registers.
+
+### `nodetool providers list`
+
+List the providers you can use now: a provider whose key is set in the
+environment or the local secret store, a provider that an installed pack
+registers (`transformers_js`, `whisper_cpp`), and `claude_agent_sdk` when the
+`claude` CLI is found on `CLAUDE_CLI_PATH`, `PATH` or `~/.local/bin`.
+`nodetool models providers` prints the same list. `--all` also lists the
+providers that are not usable yet, with the credential each one needs.
+The output is JSON with `id`, `name`, `requires`, `usable` and `source`.
+
+`stable_diffusion_cpp` generates images locally through its provider, without
+an API key or the Integration node pack. It appears in the usable list when
+`sd-server` is executable at `SD_CPP_SERVER_PATH`, in the managed `sd-cpp`
+runtime directory, or on `PATH`. This checks installation, not GPU or model
+readiness. `nodetool info`, `nodetool providers list --all` and
+`nodetool providers info stable_diffusion_cpp` show it before installation.
+Install command support with `nodetool packs add cli-admin --yes`, then run
+`nodetool runtime add sd-cpp`. Image generation uses `cli-workflow`:
+`nodetool packs add cli-workflow --yes`, followed by
+`nodetool generate stable_diffusion_cpp <model> <prompt> --kind image`.
+
 **Options:**
 
 - `--json` — output as JSON.
@@ -150,6 +194,45 @@ Display the CLI version, Node.js version, platform, which provider API keys are 
 nodetool info
 nodetool info --json
 ```
+
+### `nodetool text [prompt]`
+
+Streams one completion from an OpenAI-compatible model. Needs only
+`OPENAI_API_KEY`: no server, pack, user ID or master key. The prompt comes from
+the argument, or from stdin when it is omitted or `-`.
+
+**Options:**
+
+- `-m, --model <id>` — model ID. Defaults to `NODETOOL_TEXT_MODEL`, then `gpt-4.1-mini`.
+- `-s, --system <text>` — system prompt.
+- `--json` — print `{model, text, usage}` once instead of streaming text.
+
+The key is read from the local encrypted secret store when `SECRETS_MASTER_KEY`
+is set and the store holds `OPENAI_API_KEY`, otherwise from the environment.
+`OPENAI_BASE_URL` selects another OpenAI-compatible endpoint. The shared
+outbound URL policy requires `https` and a public host, so the CLI refuses
+loopback, private, link-local, `.local` and `.internal` endpoints before it
+sends a request.
+
+```bash
+nodetool text "Write a haiku about rivers"
+git diff | nodetool text --system "Review this diff" --json
+```
+
+### `nodetool nodes`
+
+Prints the built-in node types that `nodetool run` executes without packs, with
+their property and output types, as JSON. `--example` prints a runnable workflow
+(input → template → `openai.text.ChatComplete` → output).
+
+```bash
+nodetool nodes --example > flow.json
+nodetool run flow.json --params '{"topic":"rivers"}'
+```
+
+`--params` keys are matched to input-node names. A key that matches no input is
+ignored, and `nodetool run` prints a warning on stderr that names it and lists
+the declared inputs. Stdout stays the run's JSON result.
 
 ### `nodetool serve`
 
@@ -165,7 +248,7 @@ nodetool serve --host 127.0.0.1 --port 7777
 For the classic application API, explicitly install `cli-server` and use
 `nodetool server serve`.
 
-### `nodetool server server serve`
+### `nodetool server serve`
 
 Starts the classic TypeScript WebSocket and HTTP application server, including
 its application routes and static assets. Requires `cli-server`.
@@ -208,7 +291,7 @@ Executes a workflow by ID (from the local database), JSON file, or TypeScript DS
 - `--params <json>` — JSON string of workflow parameters.
 - `--json` — output result as JSON.
 - `--asset-output-mode <mode>` — how media outputs are materialized: `native` (default), `raw`, `data_uri`, `workspace`, `storage_url`, or `temp_url`.
-- `--workspace <dir>` — workspace directory for `workspace` mode output (default `./nodetool-output`).
+- `--workspace <dir>` — directory the run reads and writes files in. Without it the run uses its project folder: a stored workflow's project, or Personal for a file with no stored record. A run whose project folder is unreachable does not start.
 - `--trigger-event <json>` — wake a trigger node the way the scheduler or webhook adapter would, for example `'{"node_id":"watch","payload":{"path":"/tmp/a.csv","event":"created"}}'`. Without it a webhook, file-watch or manual trigger has no event to emit and the run stalls until its timeout.
 - `--supervise` and its bounds — see [Supervised runs](#supervised-runs).
 
@@ -307,6 +390,52 @@ nodetool run workflow.ts
 nodetool run workflow.ts --json
 ```
 
+### `nodetool workflows init <name>`
+
+Scaffolds a TypeScript workflow project for a person or a coding agent to edit:
+a workflow file named after `<name>`, `tsconfig.json`, a `package.json` that
+depends on `@nodetool-ai/dsl`, and an `AGENTS.md` (with a `CLAUDE.md` that
+points to it) describing the loop. The scaffold runs without API keys.
+
+**Options:**
+
+- `--dir <path>` — directory to create. Default: `./<name as a slug>`.
+- `--force` — write into a directory that is not empty.
+- `--json` — print the created directory and files as JSON.
+
+```bash
+nodetool workflows init "Caption images"
+cd caption-images
+npm install
+npx tsc --noEmit                 # type-check the graph
+npx nodetool run caption-images.ts
+npm run push                     # nodetool dsl push caption-images.ts --name "Caption images"
+```
+
+The tested recipes for streaming, map, choose, Code and Template dynamic
+handles, and model refs ship with the package in
+`node_modules/@nodetool-ai/dsl/recipes/`.
+
+### `nodetool dsl push <file>`
+
+Validates a TypeScript DSL workflow file with the checks `nodetool validate`
+runs, then saves it to the local library. The graph is stored in the shape the
+editor opens, with every node placed. A second push of the same name in the
+same project updates that workflow and keeps the replaced graph as the version
+"Before dsl push". Prints the workflow ID.
+
+**Options:**
+
+- `--name <name>` — workflow name. Default: the file name without its extension.
+- `--id <workflow_id>` — update this workflow instead of matching by name.
+- `--project <project_id>` — project to save into. Default: Personal.
+- `--description <text>`, `--tag <tag...>` — workflow description and tags.
+- `--force` — save even when validation reports errors.
+- `--json` — print the result, including the validation report, as JSON.
+
+A file that does not validate is not saved, and the command exits 1 with the
+report.
+
 ## Supervised runs
 
 `--supervise` puts an agent on the failure path: when a node invocation throws
@@ -402,13 +531,18 @@ nodetool db rollback --direct-url "$DIRECT_URL" --steps 1
 
 ### `nodetool chat`
 
-Starts fullscreen terminal chat with a scrollable transcript, multiline composer,
-tool details, task progress, and approval prompts. The previous terminal screen
-is restored on exit. Piped input keeps its line-based interface.
+```bash
+nodetool chat --provider anthropic --model claude-sonnet-5
+```
+
+Fullscreen terminal chat with a scrollable transcript, multiline composer, tool details, and approval prompts. The previous screen is restored on exit. Piped input keeps a line-based interface. Slash commands, key bindings, and sessions are in [Chat CLI](chat-cli.md).
 
 **Options:**
 
 - `-p, --provider <provider>` — LLM provider (e.g., `anthropic`, `openai`, `ollama`).
+  Started from Claude Code (`CLAUDECODE=1`), a local chat without this flag
+  uses `claude_agent_sdk`, which signs in with the session's own login, ahead
+  of the saved provider.
 - `-m, --model <model>` — model ID.
 - `-a, --agent` — **deprecated, no-op.** Every chat session runs the unified agent loop; this flag has no effect.
 - `-u, --url <url>` — WebSocket server URL (default: uses a local provider).
@@ -425,49 +559,20 @@ is restored on exit. Piped input keeps its line-based interface.
   ID, resume the most recently saved session.
 - `--cost-cap <usd>` — ceiling on provider spend for one turn; `0` lifts it.
   Default: the `NODETOOL_AGENT_TURN_COST_CAP_USD` setting.
-- `--timeout <s>` — wall-clock bound on one turn, in seconds; `0` leaves it no
-  time at all. Default: the `NODETOOL_AGENT_TURN_DEADLINE_MS` setting.
+- `--timeout <s>` — wall-clock bound on one turn, in seconds; `0` gives it no
+  time, so the turn stops before its first model call. Default: the `NODETOOL_AGENT_TURN_DEADLINE_MS` setting.
 
-Both flags override two of the five `NODETOOL_AGENT_*` settings; the other
-three — concurrency, total turns, unpriced-token ceiling — come from the
-settings alone. The budget is one object per turn, shared by every loop the
-turn starts, so a ceiling bounds the turn rather than each loop separately. A
-turn a ceiling refuses prints the reason: `[stopped] turn budget of $5 reached`
-piped, or a `Stopped:` line in the TUI. The terminal also displays the local
-turn's provider spend. Connected servers manage their own run budgets.
+`--cost-cap` and `--timeout` override two of the five `NODETOOL_AGENT_*` settings. See [Run budget](#run-budget). A turn a ceiling refuses prints the reason: `[stopped] turn budget of $5 reached` piped, or a `Stopped:` line in the TUI. Connected servers manage their own run budgets.
 
-Fullscreen chat reserves stdout for its screen. Use `--trace-file <path>` for
-tracing and `--no-trace-stdout` when stdout tracing is enabled in the environment.
+Fullscreen chat reserves stdout for its screen. Use `--trace-file <path>` for tracing and `--no-trace-stdout` when stdout tracing is enabled in the environment.
 
-Enter sends a message. Alt+Enter, Shift+Enter in supported terminals, or Ctrl+J
-inserts a newline. Pasted lines stay in the composer. Up/Down recalls prompts,
-Tab completes commands. Page Up/Page Down and the mouse wheel scroll the
-transcript. Drag across transcript text to select and copy it to the clipboard
-on release. Ctrl+G returns to the latest output. Ctrl+O toggles tool details
-and edit diffs.
-Escape stops a running turn or dismisses input. Ctrl+C stops a turn, clears a
-draft, or saves and quits when idle with an empty composer.
+Sessions are saved under `~/.nodetool/chat-sessions/` and model selections in `~/.nodetool/chat-settings.json`. Remote `/model <id>` accepts a server model ID without a local API key.
 
-Use `/sessions` and `/resume <id>` to continue a conversation, `/export <path.md>`
-to save a transcript, and `/mode` to change permissions. `/clear` clears the
-screen while retaining context. `/new` starts a fresh conversation. Local
-`/compact [instructions]` retains a summary. Remote context is managed by the
-server. `/help` lists all commands.
-
-Sessions are saved under `~/.nodetool/chat-sessions/` after turns and on exit.
-They include conversation context and provider continuation state. The session
-picker filters by workspace and server. Model and provider selections persist
-in `~/.nodetool/chat-settings.json`. Remote `/model <id>` accepts a server model
-ID without requiring a local API key.
-
-**Examples:**
+**More examples:**
 
 ```bash
 # Start interactive chat
 nodetool chat
-
-# Chat with a specific provider and model
-nodetool chat --provider anthropic --model claude-sonnet-5
 
 # Connect to a running server
 nodetool chat --url ws://localhost:7777/ws
@@ -479,8 +584,10 @@ nodetool chat --url ws://localhost:7777/ws
 
 Manage workflows. Reads the local database by default; `--api-url` targets a remote server.
 
-**Subcommands:** `list` and `get` (both take `--api-url <url>` and `--json`, and `list` takes `--limit <n>`, default 100), `run`, `export-dsl`, `export-script`, `export-example`, `export-bundle`, `import-bundle`,
+**Subcommands:** `list` and `get` (both take `--api-url <url>` and `--json`, and `list` takes `--limit <n>`, default 100), `run`, `examples`, `export-dsl`, `export-script`, `export-example`, `export-bundle`, `import-bundle`,
 `migrate-code-inputs`
+
+With the `cli-workflow` feature installed, `examples`, `export-dsl`, `export-script`, `export-example`, `export-bundle` and `import-bundle` also run without the `workflows` prefix. `nodetool examples --no-keys` is the same as `nodetool workflows examples --no-keys`.
 
 ```bash
 # List all workflows
@@ -495,6 +602,29 @@ nodetool workflows run <workflow_id_or_file>
 
 # Export as a TypeScript DSL file (see above)
 nodetool workflows export-dsl <workflow_id_or_file>
+```
+
+#### `nodetool workflows examples`
+
+List the example workflows shipped with the CLI. The table shows each example's name, what it needs (`nothing`, or the providers its nodes call), and its tags.
+
+| Option | Purpose |
+|---|---|
+| `--search <text>` | Only examples whose name, description or tags contain the text |
+| `--no-keys` | Only examples that need no model and no API key |
+| `--provider <id>` | Only examples that call this provider |
+| `--json` | Output as JSON |
+
+`nodetool workflows examples get <name>` writes one example as a workflow file. The name matches an example's name or its file name, ignoring case. `-o, --output <file>` writes to a file instead of stdout.
+
+```bash
+# Examples that run without any API key
+nodetool workflows examples --no-keys
+
+# Save one, then check and run it
+nodetool workflows examples get "A Gradient Card as PNG" -o wf.json
+nodetool validate wf.json
+nodetool run wf.json
 ```
 
 #### `nodetool workflows export-example <workflow_id_or_file>`
@@ -722,7 +852,7 @@ Emitted 1 record(s):
 
 Move mini apps between installs. Reads and writes the local database directly — no running server.
 
-**Subcommands:** `list`, `export-bundle`, `export-project`, `import-bundle`
+**Subcommands:** `list`, `publish`, `versions`, `release`, `export-bundle`, `export-project`, `import-bundle`
 
 ```bash
 # List applications with their operation count
@@ -731,6 +861,23 @@ nodetool apps list --json
 ```
 
 `list` prints `id`, `name`, `operations`, and `updated_at`.
+
+#### `nodetool apps publish`, `versions`, `release`
+
+Publish an app without the editor. `publish <application_id>` releases the current draft as a new version and pins each
+workflow it binds to a version written now. `versions <application_id>` lists the published versions, newest first.
+`release <application_id> <version>` serves another published version, which is how a rollback works. Each takes
+`--json`.
+
+An app with a live public link is refused. The editor checks a release before it replaces the one visitors get, and
+that check needs the server. Agents cannot publish: the server withholds these procedures from sandboxed code, and no
+capability backs these commands.
+
+```bash
+nodetool apps publish <application_id>
+nodetool apps versions <application_id> --json
+nodetool apps release <application_id> 2
+```
 
 #### `nodetool apps export-bundle <application_id>`
 
@@ -1040,8 +1187,11 @@ nodetool timeline debug sequence.json \
   session:  1 step(s), 0 failed
 ```
 
-The bundle holds `report.json`, `report.md`, and `timeline.json` (the input
-document). The command exits `0` only when the verdict is ok.
+The bundle holds `report.json`, `report.md`, and `timeline.json`: the document
+after the last interaction (the input when none ran), wrapped with the target's
+`name`, `width`, `height`, `fps` and `durationMs`, so `nodetool timeline render`
+reads it at the original settings. The command exits `0` only when the verdict
+is ok.
 
 #### `nodetool timeline render <timeline_id_or_file>`
 
@@ -1075,10 +1225,124 @@ nodetool timeline render sequence.json --frames coverage:build-sequence.ts --she
 nodetool timeline render sequence.json --only title,logo --frames 60,120 --sheet 2
 ```
 
-The command needs a WebGPU adapter. On a headless
-machine, install a Vulkan ICD such as lavapipe
-([headless WebGPU setup](dev-environment.md#webgpu-on-a-headless-machine)).
-The first frame compiles the GPU pipelines, so progress starts after a delay.
+The command needs a WebGPU adapter. Run `nodetool timeline preflight` first
+on a new machine, and see [Headless Linux rendering](#headless-linux-rendering)
+when it fails. The first frame compiles the GPU pipelines, so progress starts
+after a delay.
+
+#### `nodetool timeline preflight`
+
+Renders a built-in timeline with one shape clip and one text clip to a
+160 × 90 MP4 in a temporary directory, through the same GPU compositor and
+encoder as `nodetool timeline render`. It exits `0` when the export works and
+`1` when it does not, with the error and the Vulkan driver manifest the loader
+was pointed at (`VK_DRIVER_FILES`, then `VK_ICD_FILENAMES`). It needs the
+`video` pack and no media-generation packs or provider keys.
+
+- `--json` — print `{ok, vulkanDriverFiles, frames, width, height, elapsedMs}`, or `{ok, vulkanDriverFiles, error}` on failure.
+
+```bash
+nodetool timeline preflight --json
+```
+
+#### `nodetool timeline preview <timeline_or_storyboard>`
+
+Serves a web page that previews a timeline or a storyboard, for review on a
+machine with no display, such as a cloud host where an agent runs NodeTool.
+The target is a timeline or storyboard JSON file, a `timeline_sequences` row
+id, or a `storyboards` row id. A file whose document has a `shots` array is a
+storyboard. An id is looked up as a timeline sequence first.
+
+For a timeline, the page shows the frame under a scrubber, a strip of evenly
+spaced thumbnails, the tracks with their clips, and the validation findings.
+Frames come from the GPU compositor of `nodetool timeline render`, so they show
+the exported pixels. **Render video** encodes the whole timeline with audio.
+Each frame renders on first request and is cached until the document changes.
+For a storyboard, the page shows each shot's selected still and take, read from
+the local asset store, with its action, duration, status, dialogue and
+narration.
+
+The page reads the file or row again every two seconds and redraws when it
+changes, so an agent can keep editing while someone watches. The server stops
+with Ctrl+C.
+
+**Options:**
+
+- `--host <host>` — listen address (default `127.0.0.1`). Use `0.0.0.0` to accept connections from other machines. A non-loopback address turns on a random access token.
+- `--port <port>` — listen port (default `7790`), or `0` for any free port.
+- `--scale <n>` — frame size as a fraction of the sequence size (default `0.5`).
+- `--token <token>` — require this access token, also on loopback. The printed URL carries it as `?token=`, and the page stores it in a cookie.
+- `--json` — print `{url, port, token, kind, name}` as one JSON line when the server is ready.
+
+```bash
+nodetool timeline preview sequence.json
+nodetool timeline preview <storyboard_id> --port 0 --json
+nodetool timeline preview <timeline_id> --host 0.0.0.0 --scale 0.25
+```
+
+On a remote host, keep the default loopback address and forward the port
+over SSH (`ssh -N -L 7790:127.0.0.1:7790 <host>`), then open
+`http://127.0.0.1:7790/` locally. Frames need a WebGPU adapter, as for
+`nodetool timeline render`. Run `nodetool timeline preflight` first on a new
+machine. A storyboard preview renders nothing and needs no adapter.
+
+#### Headless Linux rendering
+
+Dawn, the WebGPU implementation behind the compositor, reaches the GPU through
+a Vulkan driver and has no software fallback. A headless Linux host with no
+Vulkan driver fails with `No WebGPU adapter available (Node/Dawn)`. Lavapipe,
+the CPU Vulkan driver in Mesa, renders without a GPU or a display. It is slower
+than a GPU and gives the same pixels on every run.
+
+With root on Debian or Ubuntu:
+
+```bash
+sudo apt-get install -y mesa-vulkan-drivers
+nodetool timeline preflight
+```
+
+Without root, download the driver and the Vulkan loader, extract them into a
+directory you own, and point the loader at the extracted driver. The shipped
+manifest names the library by file name only, so write a copy with the
+absolute path:
+
+```bash
+mkdir -p ~/.local/vulkan && cd ~/.local/vulkan
+apt-get download mesa-vulkan-drivers libvulkan1
+for deb in *.deb; do dpkg-deb -x "$deb" root; done
+lib="$PWD/root/usr/lib/$(uname -m)-linux-gnu"
+sed "s|\"libvulkan_lvp.so\"|\"$lib/libvulkan_lvp.so\"|" \
+  root/usr/share/vulkan/icd.d/lvp_icd.json > lvp_icd.json
+export VK_DRIVER_FILES="$PWD/lvp_icd.json"
+export LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+nodetool timeline preflight
+```
+
+`LD_LIBRARY_PATH` is needed only when the host has no `libvulkan.so.1`. Unset
+`DISPLAY` on a host that has one but no running X server. `apt-get download`
+works without root but needs the distribution's package index, so run it on a
+matching release if the host has none.
+
+#### `nodetool timeline reference <timeline_id> <clip>`
+
+Render the Blockout reference of a 3D clip: a grey video of the clip's span
+that a video model follows. The command takes a `timeline_sequences` row id and
+the clip's id or name. It runs the `render_model3d_reference` op against the
+local database, stores the video as an asset and records it on the clip. A
+reference that still matches the clip and its set is reused. It needs Chrome,
+as `preview_timeline_frame` does for 3D clips. Install it from the Package
+Manager when the machine has none.
+
+| Flag | Purpose |
+|---|---|
+| `--pass <pass>` | `clay`, `depth` or `normal`. Default `clay`. |
+| `--out <path>` | Also write the MP4 to this file. |
+| `--force` | Render even when the stored reference is current. |
+| `--json` | Print the stored reference as JSON. |
+
+```bash
+nodetool timeline reference <timeline_id> Set --pass depth --out reference.mp4
+```
 
 #### `nodetool timeline score <timeline_id_or_file>`
 
@@ -1407,12 +1671,15 @@ recording is a JSON array of `{ "pressed": ["right"] }` frames, one per tick.
 nodetool game validate game.json
 nodetool game simulate game.json --ticks 120 --inputs inputs.json --expect-score 1 --expect-win
 nodetool game simulate game.json --ticks 120 --inputs inputs.json --assertions assertions.json --verify-replay
+nodetool game simulate game.json --ticks 3600 --bot 0.25 --bot-file bot.js --seeds 8 --expect-max-score 1 --max-session-ticks 2400
+nodetool game simulate game.json --ticks 3600 --bot hold --end-event lose --max-session-ticks 3600
 nodetool game capture game.json --ticks 120 --inputs inputs.json --out frame.png
 nodetool game capture game.json --ticks 120 --out frame.png --backend webgpu
 nodetool game build game.json --out game-build --assets-dir game-assets
 nodetool game build game.json --out game-desktop --assets-dir game-assets --target tauri --name "Cave Run" --compile
 nodetool game build game.json --out game-mobile --assets-dir game-assets --target expo --name "Cave Run"
 nodetool game smoke game-build --json
+nodetool game preview game.json --assets-dir game-assets
 nodetool game bench game.json --inputs route.json --warmup 600 --ticks 600 --fail-on-budget
 nodetool game perf game.json --inputs route.json --seconds 10 --fail-on-budget
 ```
@@ -1420,9 +1687,10 @@ nodetool game perf game.json --inputs route.json --seconds 10 --fail-on-budget
 **Subcommands and options:**
 
 - `game validate <game_file>` — `--json`.
-- `game simulate <game_file>` — `--ticks <count>` (required), `--seed <integer>` (default `1`), `--inputs <file>`, `--assets-dir <directory>` (prepared 3D collider files named `<full-asset-id>.json`), `--expect-score <score>`, `--expect-win`, `--assertions <file>`, `--verify-replay`, `--saves <file>`, `--json`.
-- `game capture <game_file>` — `--ticks <count>` and `--out <file>` (both required), `--seed <integer>`, `--inputs <file>`, `--scale <factor>` (default `1`), `--backend <canvas2d|webgpu|webgl2>`, `--assets-dir <directory>`, `--fail-on-budget` (3D only: exit 1 when the frame exceeds a draw call, triangle or particle budget), `--json`. A schema version 3 (3D) document defaults to `webgl2`. A 2D document accepts `canvas2d` (default) or `webgpu`.
+- `game simulate <game_file>` — `--ticks <count>` (required), `--seed <integer>` (default `1`), `--inputs <file>`, `--assets-dir <directory>` (prepared 3D collider files named `<full-asset-id>.json`), `--expect-score <score>`, `--expect-win`, `--assertions <file>`, `--verify-replay`, `--saves <file>`, `--param <name=value>` (repeatable, `entity:name=value` for one entity), `--scene <id>`, `--json`. A simulation is a test run: scripts read `input.test`, a failing `assert` command ends it with `scriptFailure`, and the JSON report lists script `log` lines under `logs`. See [Test-mode scripts](developer/game-testing.md#test-mode-scripts). A bot run or seed sweep (2D only) adds `--bot <idle|hold|mash|random|skill>`, `--bot-file <file>`, `--seeds <count>`, `--end-event <event>` (repeatable), `--max-session-ticks <ticks>`, `--expect-no-win`, `--expect-min-score <score>` and `--expect-max-score <score>`. See [Bots and seed sweeps](developer/game-testing.md#bots-and-seed-sweeps).
+- `game capture <game_file>` — `--ticks <count>` and `--out <file>` (both required), `--seed <integer>`, `--inputs <file>`, `--scale <factor>` (default `1`), `--backend <canvas2d|webgpu|webgl2>`, `--assets-dir <directory>`, `--fail-on-budget` (3D only: exit 1 when the frame exceeds a draw call, triangle or particle budget), `--param <name=value>`, `--scene <id>`, `--json`. A schema version 3 (3D) document defaults to `webgl2`. A 2D document accepts `canvas2d` (default) or `webgpu`.
 - `game build <game_file>` — `--out <directory>` (required), `--assets-dir <directory>`, `--target <web|tauri|expo>` (default `web`), `--json`. `--target tauri` writes a [Tauri](https://tauri.app) desktop app project: the web player in `dist/` and a native shell in `src-tauri/`. It accepts `--name <name>`, `--identifier <reverse-dns>`, `--app-version <MAJOR.MINOR.PATCH>`, `--icon <png|jpeg|webp>`, and `--compile`, which runs `cargo build --release` and reports the executable path. Run `npm install && npm run build` in the project for installers. `--target expo` writes an [Expo](https://expo.dev) project for iOS and Android that shows the game in a WebView, with the whole game in one offline page at `assets/game/game.html`. It accepts `--name`, `--identifier`, `--app-version`, `--icon`, and `--orientation <default|portrait|landscape>`. Run `npm install && npx expo start` in the project to play it in Expo Go.
+- `game preview <game_file>` — `--assets-dir <directory>`, `--host <host>` (default `127.0.0.1`), `--port <port>` (default `7791`, `0` for any free port), `--token <token>`, `--json`. Builds the web player as `game build` does and serves it in a page to play in a browser, for a machine with no display. The command checks the game file every second and rebuilds when it changes. A change that does not validate keeps the last good build playing and shows the validation errors above it. A non-loopback `--host` turns on a random access token, which the printed URL carries. On a remote host, keep the loopback default and forward the port with `ssh -N -L 7791:127.0.0.1:7791 <host>`. `--json` prints `{url, port, token, build, state}` when the server is ready. Stop it with Ctrl+C.
 - `game smoke <directory>` — `--json`. Serves an exported build in headless Chromium with outside network access blocked, renders 300 scripted frames, and checks tick progress. Console errors, page errors, failed requests, and stalled ticks return a nonzero exit status. Install Chromium with `npx playwright install chromium`.
 - `game bench <game_file>` — `--ticks <count>` (default `1200`), `--warmup <count>` (default `300`), `--seed <integer>`, `--inputs <file>` (a route from tick 0, warmup included, so the bench measures play instead of an idle game), `--assets-dir <directory>`, `--fail-on-budget`, `--json`. Runs the simulation headless and reports p50/p95/p99 of `tickMs`, `scriptMs` and each system, physics counts, and sampled allocation bytes. `budget.limits.tickMs` is `performance.budgets.tickMs` (default 4 ms). `--fail-on-budget` exits 1 when the tick p95 exceeds it.
 - `game perf <game_file>` — `--inputs <file>`, `--seconds <seconds>` (default `10`), `--warmup <seconds>` (default `2`), `--assets-dir <directory>`, `--software`, `--vsync`, `--keep-build <directory>`, `--profile <file>`, `--fail-on-budget`, `--json`. 3D only. Exports the game, serves it, and plays it in headless Chromium on the machine GPU (ANGLE Metal on macOS). It replays the route with `nativeGame3DPlayer.advance`, resumes live play, waits for the warmup, then measures. The report has frame time p50/p95/p99/max between rendered frames, `fps`, draw calls and triangles per frame (shadow and depth passes included), and shader programs at the start and end of the window. Frames are uncapped unless `--vsync` is set, so frame time shows the real cost of a frame. `--software` uses SwiftShader, whose times do not describe real hardware. Player errors exit 1. `--fail-on-budget` also exits 1 when frame p95 exceeds `performance.budgets.frameMs` (default 16.6 ms), when draw call or triangle p95 exceeds its budget, or when the program count grows during the window. `--profile` writes a Chrome CPU profile of the measured window and lists the functions with the most self time. It flags suspects that should not be hot in steady play, such as `getProgram`, `traverse`, `stringify`, `structuredClone` and `takeSnapshot`. In a source checkout the profiled player keeps readable function names.
@@ -1516,24 +1784,37 @@ record logical audio events and state without producing audio samples.
 
 ### `nodetool projects`
 
-List projects and move whole projects between installs as `.nodetool-project`
-files. Runs against the local database, asset store, and workspaces. The
+List projects, move whole projects between installs as `.nodetool-project`
+files, and run the migration into project folders. Runs against the local
+database, asset store, and workspaces. The
 server serves the same format at `GET /api/projects/:id/export` and
 `POST /api/projects/import`, so a file from either side imports on the other.
 
 **Subcommands:**
 
 - `list [--archived] [--json]` — projects, newest first.
-- `export <project_id> [-o <file>] [--json]` — write the project to a file.
-  The default name is `<project name>.nodetool-project`.
+- `export <project_id> [-o <file>] [--collect] [--json]` — write the project
+  to a file. The default name is `<project name>.nodetool-project`. A project
+  that links files from outside its folder is refused with their names.
+  `--collect` copies them into the folder's `Imported/` directory first.
 - `import <file> [--name <name>] [--json]` — create a new project from a file
   and print its id.
+- `migrate [--yes] [--location <dir>] [--json]` — print the plan for the
+  [upgrade from before project folders](workspaces.md#upgrading-from-before-project-folders)
+  and its state. With `--yes` it confirms and runs the migration to the end in
+  this process, and continues one that the desktop app or a server confirmed.
+  It refuses a migration paused in the app. `--location` names an existing,
+  writable directory for new project folders and stores it as `PROJECTS_DIR`.
+  It exits with status 1 when something could not move. No other command runs
+  the migration. `NODETOOL_PROJECT_MIGRATION=auto` makes a server confirm at
+  startup instead.
 
 A project file holds every row filed under the project: workflows and their
 versions, storyboards, scripts, timelines, sketches, mini apps, JavaScript
 scripts, and games, each with its version history. It also holds chats with
-their messages, assets with their stored bytes, and every file in the
-project's workspaces. Jobs, run traces, and spend records stay behind.
+their messages, assets with their stored bytes, and every file in the project
+folder and the project's other workspaces. Jobs, run traces, and spend records
+stay behind.
 
 Import never overwrites. It creates a new project and gives every row a new
 id, then rewrites each reference to an exported id: id columns, document JSON,
@@ -1542,12 +1823,19 @@ Imported workflows are private. Workspaces become managed folders, because the
 exporting machine's paths mean nothing on another one. The Personal project
 imports as an ordinary named project.
 
+The file carries an asset that is a file in the project folder twice: its
+bytes under `assets/` and the file under `workspaces/`. Import takes it once,
+as the file in the new project folder. An asset with no file in the folder is
+imported from `assets/` into the asset store.
+
 **Examples:**
 
 ```bash
 nodetool projects list
 nodetool projects export 6f1c2e... -o launch-spot.nodetool-project
 nodetool projects import launch-spot.nodetool-project --name "Launch spot (copy)"
+nodetool projects migrate
+nodetool projects migrate --yes --location /data/NodeTool
 ```
 
 ## Job Management
@@ -1580,6 +1868,37 @@ nodetool jobs list --workflow-id workflow_abc123
 
 # Get a specific job
 nodetool jobs get <job_id>
+```
+
+### `nodetool triggers`
+
+List, switch on, switch off and fire workflow triggers. A trigger listens inside a running server, so these commands
+call the server, never the local database.
+
+**Subcommands:** `list`, `register`, `unregister`, `fire`
+
+**Options:**
+
+- `--api-url <url>` — the server (default `NODETOOL_API_URL`, else `http://127.0.0.1:7777`).
+- `--workflow-id <id>` — for `list`, every registration of that workflow, on or off, with its schedule and webhook
+  token. Without it, `list` shows the active registrations and the ones the server switched off after failures.
+- `--show-secrets` — for `list`, print webhook secrets instead of `***`.
+- `--payload <json>` — for `fire`, the event payload (default `{}`).
+- `--idempotency-key <key>` — for `fire`, fire at most once for this key. A repeat exits 1.
+- `--json` — output as JSON.
+
+Saving a workflow creates one registration per trigger node, switched off. `register` switches it on and `unregister`
+switches it off. The registration is removed when its trigger node is removed from the workflow. `fire` refuses a
+registration that is off, waits for the run to finish, and prints its job id.
+
+Agents cannot reach these commands: the server withholds the trigger procedures from sandboxed code, because an armed
+trigger keeps running after the conversation that armed it.
+
+```bash
+nodetool triggers list --workflow-id <workflow_id>
+nodetool triggers register <registration_id>
+nodetool triggers fire <registration_id> --payload '{"body":{"hello":"world"}}'
+nodetool triggers unregister <registration_id>
 ```
 
 ### `nodetool runs`
@@ -1704,11 +2023,34 @@ scanned 0, would move 0, already migrated 0, absent 0, failed 0
 Dry run — nothing was written. Re-run without --dry-run.
 ```
 
+### `nodetool storage refresh-cache-control`
+
+Give asset objects stored before uploads set `Cache-Control` the header new
+uploads carry, `max-age=` the signed URL lifetime. Supabase Storage stored
+`no-cache` on those objects, and a signed URL cannot be revalidated, so a
+browser downloaded the whole object again every time an image or video
+mounted. Each stale asset file and thumbnail is read and written back under
+the same key with its content type. The rewrite downloads every stale object
+once, so run `--dry-run` first to see the total.
+
+**Options:**
+
+- `--dry-run` — report what would be rewritten and its size without writing anything.
+- `--user-id <id>` — refresh only this user's objects.
+- `--json` — output the report as JSON.
+
+```bash
+nodetool storage refresh-cache-control --dry-run
+nodetool storage refresh-cache-control
+```
+
 ## Vector Collections
 
 ### `nodetool collections`
 
-Manage the RAG vector-store collections behind semantic search. Runs in-process
+Manage the RAG vector-store collections that workflows index and query. The
+collections library search keeps for itself are hidden here (see
+[`nodetool search`](#nodetool-search)). Runs in-process
 against the default vector provider — sqlite-vec unless
 `NODETOOL_VECTOR_PROVIDER` points elsewhere — so no server has to be running.
 
@@ -1743,6 +2085,42 @@ nodetool collections delete my_docs --yes
 Re-indexing the same file replaces its chunks rather than adding a second copy,
 so an `index` run is safe to repeat after a document changes.
 
+### `nodetool search`
+
+Search the library index and manage it, in process against the local database.
+Library search covers assets, workflows and every other document. It is not a
+collection you create. See [Search services](https://github.com/nodetool-ai/nodetool/blob/main/packages/search-services/README.md).
+
+**Subcommands:**
+
+- `query <text...>` — search by words and, when set up, by meaning.
+  `--kinds image,document`, `--project <id>`, `--mode auto|keyword|semantic`,
+  `--limit <n>`. `--similar-to <id>` ranks items by nearness in meaning to
+  that item instead of matching text.
+- `read <id>` — an item's passages, or the passage at `--locator '<json>'` with
+  `--before` and `--after` neighbours.
+- `status` — items by state, passages with vectors, the embedding model and its
+  collections, and the image model with its image counts.
+- `setup [--model <provider:model>] [--off] [--image-model <provider:model|off>]`
+  — turn search by meaning on. The default model is
+  `transformers_js:Xenova/all-MiniLM-L6-v2`, which runs locally. A hosted model
+  receives the passage text. `--image-model` also embeds the images
+  themselves with a model that shares a space with its text, such as
+  `transformers_js:Xenova/clip-vit-base-patch32`. A hosted image model
+  receives the image files.
+- `rebuild [--vectors]` — extract and embed every item again, or only embed.
+- `indexer [--once]` — run the indexer in this process, or until the queue is
+  empty.
+
+Every subcommand takes `--json`.
+
+```bash
+nodetool search setup
+nodetool search indexer --once
+nodetool search query "fox in the snow" --kinds image
+nodetool search status --json
+```
+
 ## Spend Tracking
 
 ### `nodetool costs`
@@ -1760,7 +2138,7 @@ which model is eating a budget.
 
 - `--provider <name>` — filter by provider (for `list` and `by-model`).
 - `--model <id>` — filter by model (for `list`).
-- `--limit <n>` — max results (for `list`, default `50`).
+- `--limit <n>` — max results (for `list`, default `50`; for `preview`, default `60`).
 - `--json` — output as JSON. Available on every subcommand.
 
 **Examples:**
@@ -1811,7 +2189,7 @@ running.
 Where `costs` aggregates LLM spend, this answers the per-call questions: what a
 render cost, which asset it wrote, and whether it is still going.
 
-**Subcommands:** `list`, `get`, `await`, `cancel`, `reconcile`, `sweep`, `provider-list`, `provider-get`
+**Subcommands:** `list`, `get`, `await`, `cancel`, `reconcile`, `sweep`, `preview`, `provider-list`, `provider-get`
 
 **Options:**
 
@@ -1848,7 +2226,20 @@ nodetool generations reconcile <generation_id>
 
 # Close orphaned rows and drain the reconcile queue once
 nodetool generations sweep
+
+# Review the outputs in a browser, on a machine with no display
+nodetool generations preview --since 2026-11-28T00:00:00Z
 ```
+
+`preview` takes the `list` filters and serves a gallery page: each generation's
+saved images, videos and audio, its prompt, provider and model, status, cost
+and error, newest first. The page checks the record every three seconds, so a
+running generation turns into its output when it settles. It serves only
+assets that a listed generation produced, from the local asset store. It also
+takes `--host` (default `127.0.0.1`), `--port` (default `7792`, `0` for any free
+port) and `--token`. A non-loopback `--host` turns on a random access token,
+which the printed URL carries. `--json` prints `{url, port, token}` when the
+server is ready.
 
 With nothing recorded, `list` prints `No generations recorded.`
 
@@ -1901,22 +2292,107 @@ Agents reach the same record through `list_generations`, `get_generation`,
 
 ### `nodetool secrets`
 
-Manage encrypted secrets stored in the local database with per-user encryption.
+Manage encrypted secrets. With a token (`--token` or `NODETOOL_API_TOKEN`) the
+commands call the server. Without one they use the local store, which needs
+`SECRETS_MASTER_KEY` to write. The local store is the database every run reads
+(`nodetool node run`, chat, the desktop app): `DB_PATH`, a SQLite
+`DATABASE_URL`, or `nodetool.sqlite3` in the NodeTool data directory
+(`~/.local/share/nodetool` on macOS and Linux, `%APPDATA%\nodetool` on
+Windows). `nodetool info` prints its path.
 
-**Subcommands:** `list`, `store`, `get`
+Earlier releases kept local secrets in `nodetool.db` under
+`NODETOOL_DATA_DIR` (default `./nodetool-data`), which runs never read. The
+first local secret command copies those secrets into the shared store and
+prints what it copied. It checks `NODETOOL_DATA_DIR`, or `./nodetool-data` and
+`~/nodetool-data` when that is unset. A key the shared store already holds
+keeps its value, and the old database is left in place.
+
+**Subcommands:** `list`, `set` (alias `store`). `get` requires the `cli-workflow` feature.
 
 **Examples:**
 
 ```bash
-# List stored secret keys
+# List stored secret keys (never values)
 nodetool secrets list
 
-# Store a secret (prompts for value)
-nodetool secrets store OPENAI_API_KEY
-
-# Retrieve a secret value
-nodetool secrets get OPENAI_API_KEY
+# Store a secret read from stdin
+printf %s "$OPENAI_API_KEY" | nodetool secrets set OPENAI_API_KEY
 ```
+
+## Environment and Env Files
+
+The CLI loads env files at startup, before any command runs. Installed command
+features read the same environment. A variable already set in the process
+environment always wins. Among files, the first one in this order that sets a
+variable wins:
+
+1. The file named by `--env-file <path>`.
+2. The file named by `NODETOOL_ENV_FILE`.
+3. `./.env.local`, then `./.env`, in the working directory.
+4. `~/.nodetool/.env`, then `~/.env`.
+
+A file named by `--env-file` or `NODETOOL_ENV_FILE` must exist. The other files
+are optional. Node.js 22 reads `--env-file` anywhere on the command line, so a
+missing `--env-file` path stops Node with `node: <path>: not found` before the
+CLI starts. `NODETOOL_ENV_FILE` has no such clash. An empty assignment (`KEY=`) does not hide the same variable in a
+later file. With `NODETOOL_LOG_LEVEL=debug`, the CLI prints which file set which
+names to stderr. It never prints values. A file readable by its group or by
+every user produces a warning on every run. Fix it with `chmod 600 <file>`.
+
+The standalone `nodetool-mcp` executable skips step 3. An agent client starts
+it in whatever directory the client has open, which can be a cloned repository,
+so it reads only the home files and the file named by `NODETOOL_ENV_FILE`.
+
+Put `SECRETS_MASTER_KEY` in `~/.nodetool/.env` on a headless machine. Command
+features otherwise read the master key from the system keychain, which such a
+machine lacks.
+
+### `nodetool env`
+
+**Subcommands:**
+
+- `check [--json] [--all]` lists every known variable with its status and its
+  source. A status is `set`, `unset`, `locked` (in the secret store, but
+  `SECRETS_MASTER_KEY` is not set) or `unreadable` (in the secret store under
+  another master key). A source is `env` (process environment), `file` (with
+  the file path), `secret store` or `null`. The report also lists each env file
+  with the names it set, the secret store path and master key state, and
+  warnings for a file that is readable by others or tracked by git. Text output
+  hides unset provider credentials unless you pass `--all`.
+- `list [--json]` prints the catalogue of every variable the CLI reads, which
+  commands read it, and whether it is a credential.
+- `init [file] [--force]` writes a commented template of every variable, with
+  every value empty and mode 600. The default file is `./.env.example`. It
+  refuses to overwrite a file without `--force`, and prints a hint when
+  `.gitignore` does not cover `.env`.
+- `import [file] [--remove] [--json]` encrypts the provider credentials in an
+  env file (default `./.env`) into the local secret store. It needs
+  `SECRETS_MASTER_KEY`. It skips the master key, server settings and empty
+  values. `--remove` deletes the imported lines from the file and keeps the
+  rest.
+
+```bash
+nodetool env check --json
+nodetool env init
+cp .env.example ~/.nodetool/.env && chmod 600 ~/.nodetool/.env
+nodetool env import ~/.nodetool/.env --remove
+```
+
+### Agent contract
+
+An agent that drives the CLI bootstraps in this order:
+
+1. Run `nodetool env check --json`. Read `status` and `source` for the
+   variables the task needs, and `warnings`.
+2. Never print or log a secret value. Report only names, statuses and sources.
+3. Store provider keys in the secret store (`nodetool secrets set <NAME>` or
+   `nodetool env import`) rather than leaving them in an env file.
+4. On a machine without a system keychain, set `SECRETS_MASTER_KEY` in
+   `~/.nodetool/.env`. A `locked` status means the master key is missing, and
+   `unreadable` means the value was stored under another key.
+
+A missing credential error names the variable, says whether it is absent, locked
+or unreadable, and gives the command that sets it.
 
 ## Provider Sign-In
 
@@ -2012,7 +2488,7 @@ List models and providers. Queries local providers and caches by default. `provi
 **Subcommands:**
 
 - `list` — list all models (recommended + provider + HuggingFace cached).
-- `providers` — list configured providers and their capabilities.
+- `providers` — list usable providers, as `nodetool providers list` does.
 - `recommended` — list recommended models.
 - `ollama` — list Ollama models.
 - `huggingface` — list HuggingFace cached models (`--query`, `--type` to filter).
@@ -2123,19 +2599,17 @@ nodetool models download-hf --repo-id Qwen/Qwen3-0.6B-GGUF -a "*.gguf"
 Local and self-hosted installs expose `fake-image` and `fake-video` on provider
 `fake` for no-cost tests without credentials. They produce a fixed PNG or a
 two-second MP4. Select fake explicitly with `find_model({provider_hint: "fake", ...})`.
-Automatic model selection excludes fake media. `generate` accepts image models.
-For a video fixture, use the video tool:
-
-```bash
-nodetool tools info generate_video
-nodetool tools call generate_video --args '{"provider":"fake","model":"fake-video","prompt":"test fixture"}'
-nodetool skills read storyboard-core
-```
+Automatic model selection excludes fake media. For a video fixture, run
+`nodetool generate fake fake-video "test fixture" --kind video`.
 
 Storyboards can use these refs as `image_model` and `video_model` board defaults.
 
-Generate an image from any registered provider straight to a file, with no
-workflow in between. Use it to try a model, check that a provider's key resolves,
+Generate an image, speech or video from any registered provider straight to a
+file, with no workflow in between. `--kind` selects the medium (default
+`image`). `--kind speech` and `--kind video` run the `generate_speech` and
+`generate_video` tools of the cli-chat feature, the same tools as
+`nodetool tools call`, so the generation row and cost record are identical.
+They need `nodetool packs add cli-chat --yes`. Use it to try a model, check that a provider's key resolves,
 or produce one image from a script.
 
 Provider and model names are matched leniently against the registry and the
@@ -2145,6 +2619,7 @@ environment; when it is missing the error names the variable to set.
 
 **Options:**
 
+- `--kind <kind>` — `image` (default), `speech` (alias `audio`) or `video`.
 - `-o, --output <path>` — output file or directory. A directory (or a path
   ending in a separator) keeps the generated name; a file path is used as the
   base name. Default is a `nodetool-<model>-<timestamp>.<ext>` file in the
@@ -2158,7 +2633,14 @@ environment; when it is missing the error names the variable to set.
 - `--steps <n>` / `--guidance <n>` — inference steps and guidance scale.
 - `--image <path...>` — input image(s); switches to image-to-image.
 - `--strength <n>` — image-to-image strength, with `--image`.
-- `--list-models` — list the provider's image models and exit.
+- `--voice <name>` / `--speed <n>` / `--instructions <text>` — speech voice,
+  speed and delivery direction, with `--kind speech`.
+- `--duration <seconds>` / `--resolution <res>` — clip length and resolution,
+  with `--kind video`. `--aspect-ratio` and `--negative-prompt` also apply.
+- `--list-models` — list the provider's models of `--kind` and exit. Each
+  model shows its price from the pricing catalog (`packages/model-pricing`) or
+  `—` when the catalog has none. Priced models come first, cheapest first, then
+  the rest by name. `--json` gives `price` (USD) and `billing_unit` per model.
 - `--json` — print the result as JSON.
 
 **Examples:**
@@ -2168,16 +2650,23 @@ environment; when it is missing the error names the variable to set.
 nodetool generate fake --list-models
 nodetool generate fake fake-image "test fixture" -o fixture.png
 
-nodetool generate fal-ai --list-models
+nodetool generate fal_ai --list-models
 
 # Text to image
-nodetool generate fal-ai flux-schnell "a red fox in snow" -o fox.png
+nodetool generate fal_ai flux-schnell "a red fox in snow" -o fox.png
 
 # Four square variants into a directory
-nodetool generate fal-ai flux-schnell "a logo" --aspect-ratio 1:1 -n 4 -o ./out/
+nodetool generate fal_ai flux-schnell "a logo" --aspect-ratio 1:1 -n 4 -o ./out/
 
 # Image to image
-nodetool generate fal-ai flux-dev "restyle this" --image in.png --strength 0.6
+nodetool generate fal_ai flux-dev "restyle this" --image in.png --strength 0.6
+
+# Speech
+nodetool generate openai gpt-4o-mini-tts "Welcome to NodeTool" --kind speech --voice alloy -o hello.mp3
+
+# Video, after picking a model from the priced list
+nodetool generate fal_ai --kind video --list-models
+nodetool generate fal_ai <video-model-id> "waves at dusk" --kind video --duration 5 -o waves.mp4
 ```
 
 ## MCP Integration
@@ -2187,7 +2676,7 @@ nodetool generate fal-ai flux-dev "restyle this" --image in.png --strength 0.6
 MCP commands require the explicitly installed `@nodetool-ai/cli-mcp` feature.
 The examples invoke its `nodetool-mcp` binary directly.
 
-Register NodeTool as an MCP server in Claude Code, Codex, and OpenCode, check
+Register NodeTool as an MCP server in Claude Code, Codex, OpenCode, and Antigravity, check
 the result, or run the server. See [NodeTool as an MCP Server](mcp-server.md)
 for the setup guide.
 
@@ -2198,7 +2687,7 @@ for the setup guide.
 ```bash
 # Register the stdio server with every client found on this machine.
 # Without a global install:
-npx -y --package=@nodetool-ai/cli-mcp nodetool-mcp install
+npx -y @nodetool-ai/cli-mcp install
 
 # Register for Claude Code only
 nodetool-mcp install --claude
@@ -2220,7 +2709,7 @@ nodetool-mcp uninstall
 
 | Option | Applies to | Effect |
 |---|---|---|
-| `--claude`, `--codex`, `--opencode` | `install`, `uninstall` | Select clients. `install` without one selects every client found. |
+| `--claude`, `--codex`, `--opencode`, `--antigravity` | `install`, `uninstall` | Select clients. `install` without one selects every client found. |
 | `--npx` | `install`, `config` | Launch through `npx` even when `nodetool-mcp` is on `PATH`. |
 | `--http`, `--url <url>` | `install`, `config` | Write an HTTP entry. The default URL is `http://127.0.0.1:7777/mcp`. |
 | `--no-verify` | `install` | Write the config without a test start of the server. |
@@ -2232,7 +2721,7 @@ nodetool-mcp uninstall
 `install` starts the server once before it writes a config, so a broken
 command never reaches a client config. The stdio entry runs `nodetool-mcp serve`
 when the MCP executable is first on `PATH`, else
-`npx -y --package=@nodetool-ai/cli-mcp nodetool-mcp serve`.
+`npx -y @nodetool-ai/cli-mcp serve`.
 
 HTTP MCP (`/mcp`) needs the classic API server (`nodetool server serve` from `cli-server`). `nodetool-mcp serve`
 uses stdio for the client and forwards to the local API server when its MCP
@@ -2259,8 +2748,16 @@ browser tools:
   observation envelope.
 - **`upload_asset`** — save base64 bytes in the user's asset library, or read an
   absolute path on the local NodeTool server. It returns the asset ID and URI.
-- **`download_asset`** — return an owned asset's bytes as base64, or write them
-  to an absolute path on the local NodeTool server. Remote MCP sessions use base64.
+- **`download_asset`** — return a signed public URL for an owned asset, or write
+  its bytes to an absolute path on the local NodeTool server. It never returns
+  the bytes inline.
+- **`list_skills`** and **`load_skill`** — list NodeTool skills, shipped and the
+  user's own, and read one in full. MCP has no system prompt, so a client sees
+  no skill catalog without them.
+- **`open_app`** — open a mini app. It links to the `ui://nodetool/mini-app.html`
+  renderer, so an MCP Apps host shows the app's screen. The page runs operations
+  through the app-only `run_app_operation` and `poll_app_run` tools. See
+  [Mini apps in the host](mcp-server.md#mini-apps-in-the-host).
 
 Inside `execute_code`, `import_asset` accepts an HTTP(S) URL or an absolute
 server-local path on a local MCP connection. It returns an `asset://` URI,
@@ -2293,13 +2790,16 @@ mount, or an authenticated session). File tools read and write under a per-user 
 
 ### `nodetool agent`
 
-Run one CodeAct turn from the command line, over the default toolbelt. The
-objective becomes the user message and the model acts by writing sandboxed
-JavaScript — the same loop the chat runs. `create_plan` and `execute_plan` are
-on the belt, so an objective that wants decomposing gets a task DAG and the
-`planning_update` / `task_update` events stream with the rest of the trace.
+Runs one CodeAct turn over the default toolbelt. `create_plan` and `execute_plan` are on the belt, so an objective that wants decomposing gets a task DAG and `planning_update` / `task_update` events stream with the trace.
 
 **Subcommands:** `run`, `diagnose`
+
+`-p/--provider` is required, except when Claude Code started the command
+(`CLAUDECODE=1`): then `run` uses `claude_agent_sdk`, which signs in with the
+session's own login. Without `-m/--model`, `run` uses the provider's
+default model (for example `sonnet` for `claude_agent_sdk`) and says so on
+stderr. A provider with no default model fails with the command that lists its
+models, `nodetool models list --provider <id>`.
 
 ```bash
 # Run an agent with an objective
@@ -2324,9 +2824,7 @@ nodetool agent run -p openai -m gpt-5.4-mini -o "Research AI trends" \
 nodetool agent diagnose <job_id>
 ```
 
-`--max-steps` is gone with the planner→compiler pipeline the command used to
-run, along with plan approval, checkpoints, the planning/reasoning model split,
-and skill auto-select. See [Agent CLI](agent-cli.md).
+`--max-steps` no longer exists. See [Agent CLI](agent-cli.md).
 
 ### Run budget
 
@@ -2407,7 +2905,7 @@ than guessing the path.
 
 **Subcommands:** `init`, `add`, `edit`, `list`, `show`, `plan`, `apply`,
 `status`, `logs`, `destroy`, plus the remote group `workflows` and the
-`users-*` verbs below.
+`users-*` and `accounts-*` verbs below.
 
 **Options:**
 
@@ -2416,7 +2914,7 @@ than guessing the path.
 - `-f, --follow` / `--tail <n>` / `--service <service>` — for `logs`; `--tail`
   defaults to `100`.
 - `--force` — skip the confirmation on `destroy`, `workflows delete`, and `users-remove`.
-- `--json` — machine-readable output on `list`, `workflows list`, and `users-list`.
+- `--json` — machine-readable output on `list`, `workflows list`, `users-list`, and `accounts-list`.
 
 ```bash
 # Scaffold, describe, and review before touching the remote host
@@ -2485,8 +2983,26 @@ nodetool deploy users-reset-token my-server alice
 nodetool deploy users-remove my-server alice
 ```
 
-Every subcommand that touches a live deployment — the `users-*` verbs and the
-`workflows` group above — sends an admin bearer token. `--token <token>`
+#### SSO accounts on the deployment
+
+A server with single sign-on keeps a directory of everyone who has signed in.
+`accounts-list` searches it, and `accounts-set` disables, enables, promotes, or
+demotes one account. A disabled user is refused at once, including their open
+connections and access tokens. See
+[Users, sessions, and admins](authentication.md#users-sessions-and-admins).
+
+```bash
+nodetool deploy accounts-list my-server --query ada
+nodetool deploy accounts-list my-server --status disabled --json
+nodetool deploy accounts-set my-server <user_id> --status disabled
+nodetool deploy accounts-set my-server <user_id> --role admin
+```
+
+`accounts-list` takes `--query`, `--status <active|disabled>`,
+`--role <admin|member>`, `--limit` (default `50`, at most `200`) and `--offset`.
+
+Every subcommand that touches a live deployment — the `users-*` and
+`accounts-*` verbs and the `workflows` group above — sends an admin bearer token. `--token <token>`
 passes it explicitly and wins over `NODETOOL_ADMIN_TOKEN`; with neither, an
 interactive shell prompts and a non-interactive one exits `1`.
 
@@ -2497,7 +3013,7 @@ worker bills by the minute, so `stop` is part of the workflow, not cleanup you
 get to postpone.
 
 **Subcommands:** `profile` (`add`, `list`, `rm`), `create`, `list`, `status`,
-`token`, `stop`, `models`
+`token`, `stop`, `terminate`, `models`
 
 **Options:**
 
@@ -2509,6 +3025,11 @@ get to postpone.
 - `--disk <gb>` — persistent volume size, which holds the model cache (default `100`).
 - `--token-policy <generate|fixed>` — default `generate`.
 - `--profile <name>` / `--attach` — for `create`.
+- `--comfy [port]` — run an unmodified ComfyUI image on RunPod and publish this
+  port (default `8188`). See [ComfyUI setup](worker-deployment.md#expose-comfyui-yourself).
+- `--template <id>` — with `--comfy`, use a RunPod template instead of `--image`.
+- `--ready-timeout <minutes>` — for `create` with `--comfy`: how long to wait for
+  ComfyUI (default `10`).
 - `--all` — for `stop`, stops every non-stopped worker.
 - `--json` — for `list` and `profile list`.
 
@@ -2523,6 +3044,9 @@ nodetool worker create --profile hf-a40 --attach
 nodetool worker list
 nodetool worker status <instance-id>
 nodetool worker stop --all
+
+# Destroy one worker and its volume, which stops all billing
+nodetool worker terminate <instance-id>
 ```
 
 `token <id>` prints one worker's bearer token and nothing else — no table, no
@@ -2596,7 +3120,7 @@ the linking routes the bridge calls do not exist.
 
 Configuration is environment variables plus that optional file. The env vars are
 listed in the
-[Environment Variables Index](configuration.md#environment-variables-index);
+[Environment Variables Index](environment-variables.md);
 the file carries only the tuning knobs:
 
 ```jsonc
@@ -2924,25 +3448,31 @@ checkouts support diagnostics but refuse installation changes.
 | `packs compile [--json] [--force]` | Compile installed sandbox pack modules. See [sandbox compilation](#nodetool-packs-compile). |
 | `packs list [--json]` | Show available packs, installation state and size estimates. |
 | `packs add <ids...> [--yes]` | Install the pinned packs or runtime libraries and their requirements. |
-| `packs add --restore [--yes]` | Restore the desired set recorded for this install root. |
+| `packs add --restore [--yes]` | Restore the desired set recorded by an earlier CLI version. |
 | `packs add --for <workflow-or-file> [--yes]` | Install missing requirements of a saved workflow or an explicitly named local file. |
-| `packs remove <ids...>` | Remove packages owned exclusively by the selection while preserving retained requirements. |
+| `packs remove <ids...>` | Remove the selection while keeping packs that another installed pack requires. |
 | `packs doctor [--json] [--installed] [--pack <ids...>]` | Check the mode, versions, integrity and installation state. Registration checks use a fresh child process. |
-| `packs doctor --repair` | Repair a dirty installation after verifying its pinned cohort. |
+| `packs doctor --repair` | Rebuild the pack project from its recorded selection and lockfile. |
 | `packs why <node_type-or-id>` | Explain ownership, requirements and installation state. |
 
-Add commands prompt with package versions, size estimates, approved scripts
-and local manifest changes. Use `--yes` in a non-interactive terminal. Local
-installation updates package.json and package-lock.json. Restart running
-servers after adding or removing packs. After upgrading the CLI, use
-`nodetool packs add --restore` to reinstall the recorded pack and runtime set
-for that installation root.
+Packs install into an npm project the installer owns,
+`<data dir>/packs/<core version>/`, never into the CLI's own directory. Each
+change builds a new copy of that project from its lockfile, verifies the
+integrity pins and loads the packs in a fresh process, then switches to it.
+A failed change leaves the previous packs in place. Deleting
+`<data dir>/packs` removes every pack. The next `packs add` starts again.
+
+Add commands prompt with package versions, size estimates and approved
+scripts. Use `--yes` in a non-interactive terminal. Restart running servers
+after adding or removing packs. Packs for one core version are not reused by
+another. After upgrading the CLI, use `nodetool packs add --restore` to
+install the recorded pack and runtime set for the new version.
 
 `run`, `debug`, `node run` and `workflows run` accept `--install-missing`.
 `NODETOOL_AUTO_INSTALL=1` also authorizes those commands. They install missing
 npm requirements and re-execute once, forwarding the child exit code. Serve,
-MCP and agent tools do not install packages automatically. External runtimes
-such as yt-dlp and Python require their own setup.
+MCP and agent tools do not install packages automatically. Install external
+runtimes such as yt-dlp and Python with [`nodetool runtime add`](#nodetool-runtime).
 
 See the [pack-system design](cli-pack-system-design.md#15-command-surface)
 for installation boundaries and the platform matrix.
@@ -2985,6 +3515,37 @@ Everything that stops a module short of admission is a named skip, not an
 error: `npm-module-builtin-import` (the dependency needs `node:*`),
 `npm-module-unresolved`, `npm-module-too-large` (1 MB cap),
 `npm-module-forbidden-global`, and `npm-module-probe-failed`.
+
+### `nodetool runtime`
+
+Install the optional software that features load by id. The `cli-admin`
+command feature provides it. The installer is
+[`@nodetool-ai/runtime-install`](https://github.com/nodetool-ai/nodetool/blob/main/packages/runtime-install/README.md), the
+one the desktop Package Manager uses, so both hosts apply the same pins and
+install policy.
+
+| Command | Behavior |
+|---|---|
+| `runtime list [--json]` | Show every runtime package, whether it is installed, and the conda environment path. |
+| `runtime add <ids...> [--reinstall]` | Install npm runtime libraries, `sd-cpp`, `wan2gp`, the conda and uv packages (`python`, `yt-dlp`, `rust`, `manimgx`), and the downloaded applications (`blender`, `chrome`). Dependencies install first. `--reinstall` installs an installed conda, uv or application package again. |
+| `runtime remove <ids...>` | Uninstall the packages. |
+| `runtime path` | Print the npm root runtime libraries install into. |
+| `runtime python-packs list [--json]` | Show the Python node packs in the Python runtime. |
+| `runtime python-packs add <packs...>` | Install the newest release of each pack, such as `nodetool-huggingface`. Installs Python first when it is missing. |
+| `runtime python-packs update <packs...>` | Reinstall each pack at its newest release. |
+| `runtime python-packs remove <packs...>` | Uninstall each pack. |
+
+`python`, `yt-dlp` and `rust` install into the conda environment that
+`settings.yaml` records as `CONDA_ENV`, which the desktop app shares. The CLI
+downloads micromamba into its data directory to create it. Python pack
+installs keep every installed pack in each resolve and take torch from the
+detected PyTorch index, with a CPU fallback.
+
+`blender` installs the newest Blender 5.2 release from download.blender.org
+after checking it against the SHA-256 file Blender publishes. `chrome`
+installs the current stable Chrome for Testing build. Both unpack into the
+NodeTool data directory, where the Blender nodes and the headless 3D renders
+look for them after `BLENDER_PATH` and `CHROME_PATH`.
 
 ### `nodetool reliability`
 
@@ -3059,11 +3620,11 @@ nodetool reliability update-goldens linear-text-pipeline
 Run one of the agent evaluation suites against a provider and model, and report
 its metrics — success rate, expectation score, tool calls, duration, and cost.
 
-**Suites:** `graph-planner`, `graph-e2e`, `code-gen`, `task-planner`, `subtask`,
+**Suites:** `graph-planner`, `graph-e2e`, `graph-examples`, `code-gen`, `task-planner`, `subtask`,
 `codeact`, `app-build`, `tool-loop`, `workflow-escalation`, `script-tools`,
 `jsscript-tools`, `sketch-tools`, `timeline-tools`, `storyboard-tools`,
 `model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`,
-`creative-pipeline`.
+`text-document-tools`, `creative-pipeline`, `game-tools`.
 
 **Options** (the same on every suite):
 
@@ -3078,6 +3639,8 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 - `--system-prompt <text>` — the caller preamble the planner suites plan behind (default: the AgentNode's own prompt).
 - `--no-agent-prompt` — plan with no caller preamble, which scores the bare planner contract.
 - `--judge-model <provider/model>` — the model that judges outputs in the self-judging suites (`graph-e2e`, `app-build`). Defaults to the run's own provider and model, which grades its own work.
+- `--examples` — give the graph author `search_examples` over the shipped examples (`graph-planner`, `graph-e2e`, `graph-examples`). Held-out examples and each case's own reference example stay out of the index.
+- `--split <name>` — which `graph-examples` cases to run: `dev` (default), `held-out` or `all`.
 - `--min-success <rate>` — exit non-zero when the success rate falls below this threshold (0..1).
 - `--min-score <rate>` — exit non-zero when the mean expectation score falls below this threshold (0..1).
 - `--min-cases <n>` — exit non-zero when fewer than `n` cases ran. Skipped cases do not count.
@@ -3095,6 +3658,10 @@ nodetool eval graph-planner --list
 nodetool eval graph-planner -p anthropic -m claude-sonnet-5
 nodetool eval timeline-tools -p openai -m gpt-5.4-mini --cases cut-and-trim,titles-with-motion
 nodetool eval graph-e2e -p anthropic -m claude-sonnet-5 --timeout 600000
+
+# Measure example retrieval: the same dev cases with and without search_examples
+nodetool eval graph-examples -p anthropic -m claude-sonnet-5 --split dev
+nodetool eval graph-examples -p anthropic -m claude-sonnet-5 --split dev --examples
 nodetool eval codeact -p anthropic -m claude-sonnet-5 --json --out report.json
 
 # Gate a run in CI
@@ -3200,7 +3767,21 @@ again, and a person can read the transcript before any model proposes anything.
 
 ## Tips
 
-- Use `--json` flags for machine-readable output suitable for scripting.
-- Set `NODETOOL_API_URL` environment variable to avoid specifying `--api-url` on every command.
-- Use `nodetool serve` to start the local backend server before running API commands.
-- See [Environment Variables](configuration.md#environment-variables-index) for a complete list of configurable variables.
+- Set `NODETOOL_API_URL` to avoid passing `--api-url` on every command.
+- See [Environment Variables](environment-variables.md) for a complete list of configurable variables.
+
+## Generation presets
+
+Install the `cli-models` command feature to browse and compile the shipped catalogue.
+
+```bash
+nodetool presets list --kind camera --mode video --family kling
+nodetool presets show camera.bullet-time
+nodetool presets compile camera.bullet-time --model fal-ai/kling-video/v3/pro/text-to-video
+nodetool presets eject camera.bullet-time --model fal-ai/kling-video/v3/pro/text-to-video --provider fal --out workflow.json
+```
+
+Compilation accepts up to three ids, `--mode` (default `video`), `--prompt` and
+`--provider` for managed model delegation. It prints JSON containing `prompt`,
+`params`, `applied` and `warnings`. Ejection accepts `--mode` and prints workflow
+JSON when `--out` is omitted.

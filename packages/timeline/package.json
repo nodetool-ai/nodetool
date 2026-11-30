@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/timeline",
-  "version": "0.8.4",
+  "version": "0.8.19",
   "description": "Core timeline types and status models for the NodeTool timeline feature",
   "type": "module",
   "engines": {
@@ -42,6 +42,12 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./frame-compositor": {
+      "nodetool-dev": "./src/render/frameCompositor.ts",
+      "types": "./dist/render/frameCompositor.d.ts",
+      "import": "./dist/render/frameCompositor.js",
+      "default": "./dist/render/frameCompositor.js"
+    },
     "./render": {
       "nodetool-dev": "./src/render/index.ts",
       "types": "./dist/render/index.d.ts",
@@ -59,6 +65,12 @@
       "types": "./dist/scene.d.ts",
       "import": "./dist/scene.js",
       "default": "./dist/scene.js"
+    },
+    "./transcript": {
+      "nodetool-dev": "./src/transcriptOps.ts",
+      "types": "./dist/transcriptOps.d.ts",
+      "import": "./dist/transcriptOps.js",
+      "default": "./dist/transcriptOps.js"
     },
     "./dependencyHash.js": {
       "nodetool-dev": "./src/dependencyHash.ts",
@@ -83,6 +95,12 @@
       "types": "./dist/fonts/google-fonts-fetch.d.ts",
       "import": "./dist/fonts/google-fonts-fetch.js",
       "default": "./dist/fonts/google-fonts-fetch.js"
+    },
+    "./fonts/list": {
+      "nodetool-dev": "./src/fonts/list-node.ts",
+      "types": "./dist/fonts/list-node.d.ts",
+      "import": "./dist/fonts/list-node.js",
+      "default": "./dist/fonts/list-node.js"
     },
     "./examples/node": {
       "nodetool-dev": "./src/examples/node.ts",

@@ -1,0 +1,12 @@
+{
+  "description": "Section 13 and section 15 budget for live bench in headless CI (null audio, paced or software GPU render loop).",
+  "audio": {
+    "meanRenderMs": 1.45,
+    "underruns": 0,
+    "minRingFillPeriods": 1,
+    "nonFiniteSamples": 0
+  },
+  "frames": {
+    "maxBatchesAheadOfFrame": 1
+  }
+}

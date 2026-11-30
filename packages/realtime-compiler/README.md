@@ -1,0 +1,138 @@
+# Realtime compiler
+
+Pure WP16 preparation against the [canonical plan schema](../../native/realtime/schema/README.md).
+The compiler handles one render sink, one or more audio sinks, or both in one plan. Render graphs support
+registered shader/control descriptors, property/expression uniforms, render-domain
+state and explicit batch texture boundaries. Audio graphs support built-in DSP
+DAGs with property/control parameters. Results contain plan data, boundary reports,
+parameter allocation and state keys, or graph-node diagnostics, without I/O.
+
+Package builds read the canonical schema from `native/realtime/schema` and
+generate the bundled schema module. Docker's build stage copies that source
+asset explicitly. The compiler's Turbo build inputs include it, so schema
+changes invalidate the build cache without changing the generated file by hand.
+
+```ts
+import { compileRealtimeGraph } from "@nodetool-ai/realtime-compiler";
+const result = compileRealtimeGraph({ graph, descriptors, outputs: [outputId], session, revision });
+```
+
+Descriptors are host-supplied contracts, not graph properties. Boundary textures
+require explicit output contracts. Plans preserve graph identities and use stable
+escaped slot names. A color-space mismatch warns. A straight RGBA8 source receives
+an explicit `alpha.straightToPremul@1` pass when a consumer requires premultiplied
+alpha. A premultiplied RGBA8 source receives `alpha.premulToStraight@1` when a
+consumer requires straight alpha, as chroma key and denoise do. Consumers of the
+same source share the conversion. Dimensions, color-space tags and retention
+follow the source. Conversions of `rgba16float` sources reject, because the
+catalog's conversion modules write RGBA8.
+Cycles and workflow execution-control edges
+reject. Node and edge input order does not change the compiled plan.
+
+Shader uniforms accept a property binding or `{ field, expression }`. Expression
+leaves are `{ kind: "literal", value }` or `{ kind: "property", property, default }`.
+Operations are `{ kind: "operation", op, inputs }` using the supported analytic
+operation names. A connected property reads its control register instead of its
+stored value. Repeated property references share the same graph input port.
+Expressions contain data and never execute JavaScript supplied by the graph.
+
+Constant arithmetic, comparisons, remap and vector packing fold at compile time.
+Division by zero and zero-range remap follow the [executor contracts](../../native/realtime/control.md#operation-contracts).
+`pow` and `tanh` remain runtime instructions to preserve the project's math.
+Time and output-dimension sources also stay in the plan. Nonfinite fold results
+remain runtime operations. Cyclic expressions, wrong arity, incompatible vector
+widths and expressions beyond the compiler's size limit reject.
+
+Audio descriptors specify an ABI 1 kernel, ordered input ports and parameters,
+one output, a state version and an optional channel restriction. The compiler
+validates the supported [built-in contracts](../../native/realtime/audio.md#built-in-kernels).
+Each port uses the session layout. Parameter values are finite float32 scalars
+with `none`, `ramp` or `onePole` smoothing and audio sync. Delay size is a
+compile-time property. The delay kernel does not authorize graph feedback.
+Pass ordering and buffer liveness are computed iteratively. Inputs remain live
+through their last consumer, and outputs never overwrite inputs in the same node.
+
+A DSP parameter's property port can connect to a live scalar control producer.
+The compiler lowers that control region into the audio domain and emits an
+`audioControl` register binding. Shared producers get one operation. The stored
+parameter value supplies the initial smoothing endpoint. Offline execution samples
+controls at quantum endpoints, independent of render frame rate, then applies the
+declared smoothing. Vector producers and connected structural fields reject.
+Runtime targets follow the native host's [scalar checks](../../native/realtime/audio.md#parameters-events-and-slots).
+Audio and render lowering use the same control compiler. Sharing a stateful
+producer between both domains still requires the deferred signal-history and
+handoff work.
+
+Each unconnected property that lowers to a constant register is a plan param:
+a shader's direct uniform, a constant control's value, and an input of an
+analytic or stateful control. The param names that register in `renderConstant`
+or `audioConstant` and has no smoothing. Following design section 11.1, a
+property read only by the render region is `immediate`, one read only by audio is
+`audio`, and one read by both, such as a shared analytic control, is one `synced`
+param with a register in each domain. Expression property leaves still fold at
+compile time, so editing one needs a new revision. A connected input reads its
+control register and gets no param. Audio and render regions of one plan share
+the ledger. Audio allocates first, so render edits never move audio slots.
+
+Pass the successful result's `allocation` back on the next call to preserve
+parameter slots. This detached session ledger reserves removed `(node, field)`
+identities, so removing/reintroducing a node cannot reuse another parameter's
+slot. Discard the ledger when its session ends. The ledger is bounded, and
+exhaustion rejects the candidate. It is not a cross-thread parameter table.
+
+`stateKeys` contains SHA-256 identities for audio nodes and stateful controls,
+using the design's graph identity, operation/version and session fields. Audio
+keys also include structural delay size and channel layout. Nonstructural
+parameter edits preserve those keys. Audio sink hashes include the logical
+upstream edges, state keys, seed, initial parameter values, smoothing and control
+dependencies. They exclude physical buffer IDs, parameter slot IDs and control
+register numbers. Display dimensions enter a hash when a control reads them.
+These are compiler metadata. State transfer and sink-ramp behavior remain WP18.
+
+The `sample-player` descriptor declares `bufferInput`, an additional port for a
+batch PCM value. Its ABI audio `inputs` array stays empty. Connect that port to
+a node without a live descriptor and supply `batchPcm` metadata for the source
+node/output: session `sampleRate` and `channels`, a positive integer `frames`
+count below 2^32, and the full lowercase SHA-256 `contentHash` of prepared planar
+float32 little-endian bytes. The compiler creates a stable buffer slot and reports
+the boundary. Shared sources get one slot. Sample-player state keys include the
+slot identity, frame count and content hash. Gain edits preserve those keys.
+Direct batch-to-DSP audio ports remain unsupported.
+
+PCM metadata is trusted host input for compile-time identity. The publishing host
+must check it against the prepared bytes. The standalone CLI validates PCM shape
+and finiteness. Decode/resample, contract verification during publication and live
+slot replacement remain with the preparation/runner integration work.
+
+Audio output IDs are unique and sorted in the resulting sink list. Shared DSP and
+control producers execute once. Every sink producer remains live through the
+quantum, including a source that also feeds downstream effects. Each sink hash
+covers its own upstream path, so an independent branch can change without changing
+that identity. This qualifies offline sink streams. Live device routing remains
+deferred.
+
+Build and test with `npm run build --workspace=packages/realtime-compiler` and
+`npm run test --workspace=packages/realtime-compiler`. Both prepare the schema
+asset from its canonical native source. The generated module is bundled for
+browser/QuickJS hosts and ships in the package, with no runtime filesystem import.
+Run `npm run test:native --workspace=packages/realtime-compiler -- <executable>`
+for snapshot-to-native-loader/render and WAV checks with a configured software GPU.
+
+A plan with one render output and audio outputs compiles each region on its own and
+merges the results. Following RT-F47, an analytic control that both regions read is
+placed in both domains, as one instruction per domain with the same graph identity.
+A stateful control runs in the one domain that reads it. When both domains read it,
+directly or through analytic controls, the compiler rejects it with `stateful_domain`,
+because the audio thread must publish it through the signal history of WP22. Audio
+signals cannot feed the render region. A batch output used as both a texture and PCM
+boundary rejects with `identity_collision`. The audio region keeps its plan, parameter
+slots, state keys and sink hashes when only the render region changes.
+
+WP16 remains open. Stateful controls shared across domains, params for
+expression leaves, floating-point alpha conversion, the full descriptor
+expression vocabulary, delayed feedback,
+batch graph rewriting and cross-domain stateful handoffs remain unimplemented.
+This package does not register product node descriptors or integrate the runner,
+editor or live devices. Media preparation/publication and live slot lifecycle
+remain [WP19](https://github.com/nodetool-ai/nodetool/issues/7410).
+See the [deferral ledger](../../native/realtime/M1_STATUS.md#deferred-acceptance-work).

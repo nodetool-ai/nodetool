@@ -27,10 +27,23 @@
 #include "server/AutosaveController.h"
 
 #include <QString>
+#include <QUrl>
 
+#include <memory>
 #include <optional>
 
 namespace nt::server {
+
+// A cloud timeline opens with the account signed in to that server:
+//
+//   nodetool-timeline --cloud-server https://api.nodetool.ai --cloud-timeline <id>
+//                     [--cloud-role owner|editor|viewer] [mode options]
+//
+// main reads the account's access token and hands it to setCloudToken before
+// loadTimelineSource, which reads the timeline and its media from the cloud
+// server. serverSaveTarget() is empty for it: the edits go to the local
+// drafts and then to the cloud (CloudTimelineSaver), not to timeline.update
+// on the server directly.
 
 // Returns 0 to go on, or the exit code for main() on a usage error.
 int takeServerArgs(int& argc, char** argv);
@@ -38,11 +51,53 @@ bool listTimelinesRequested();
 // The --list-timelines mode; needs a Q*Application.
 int listTimelinesMain();
 
-ParseResult loadTimelineSource(const QString& source);
+// Path selected by the command line or the default cache location.
+QString timelineCacheDirectory();
+ParseResult loadTimelineSource(const QString& source, const AssetCacheRoot& cache);
+
+struct CloudSource {
+    QUrl origin;
+    QString timelineId;
+    // `owner`, `editor` or `viewer`, from the list the timeline was opened from.
+    QString role;
+};
+// The cloud timeline the command line names, or nullopt.
+std::optional<CloudSource> cloudTimelineSource();
+// The account's access token, which names the media cache folder, and the
+// authorizer each request of the cloud timeline and its media goes through,
+// so a sign-out in any app stops them.
+void setCloudToken(const QString& token, RequestAuthorizer authorizer);
+
+// Where the open timeline's media is read: the server of a server timeline,
+// or the cloud server of a cloud timeline, whose requests go through the
+// account's authorizer. Reads only: features that write to the server keep
+// using serverSaveTarget(), which is empty for a cloud timeline. Fetched
+// files go to the AssetCacheRoot the caller was given, not a folder here.
+struct MediaSource {
+    QUrl server;
+    QString token;
+    RequestAuthorizer authorizer;
+    QString expectedInstance;
+    // A client for one worker; ServerClient is not shared between threads.
+    std::unique_ptr<ServerClient> client(int timeoutMs) const;
+};
+// Returns nullopt for a fixture file.
+std::optional<MediaSource> mediaSource();
 
 // Where a save of the server timeline goes, when the source is a server
 // (`--server ... --timeline ...` or a loaded positional server label).
 // Returns nullopt for a fixture file.
 std::optional<SaveTarget> serverSaveTarget();
+
+// Updates the active server target in place after loading another server
+// timeline inside the same window. UI thread only.
+void setActiveServerTarget(const QUrl& server, const QString& timelineId, const QString& token,
+                           const QString& cacheDir);
+// Clears an in-place loaded target (test isolation). UI thread only.
+void clearActiveServerTarget();
+// Writes the loader report JSON (when rawDocument or explicitReportPath is set)
+// and prints the summary line to stderr.
+void writeLoaderReport(const QUrl& server, const QString& timelineId, const QJsonObject& report,
+                       const QString& explicitReportPath = {});
 
 }  // namespace nt::server

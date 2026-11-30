@@ -44,10 +44,15 @@ that replaces a trusted `lib.http` node. It reads the same address table.
 
 `isBlockedIpLiteral` in `packages/runtime-core/src/safe-url.ts` decides which literals are
 internal. It covers IPv4 (loopback, 0.0.0.0/8, RFC1918, 169.254/16, CGNAT,
-198.18/15), the alternate spellings the WHATWG parser normalizes for us
-(decimal, hex, octal, short form), IPv6 loopback/unspecified/ULA/link-local, and
-the IPv6 forms that carry an IPv4 inside them — IPv4-mapped, IPv4-compatible,
-6to4, NAT64.
+192.0.0/24, the documentation ranges, 198.18/15, multicast, 240/4 and
+broadcast), the alternate spellings the WHATWG parser normalizes for us
+(decimal, hex, octal, short form), IPv6 unspecified, loopback, discard-only
+(100::/64), Teredo (2001::/32), documentation (2001:db8::/32), local-use NAT64
+(64:ff9b:1::/48), ULA, link-local, site-local and multicast, and the IPv6 forms
+that carry an IPv4 inside them — IPv4-mapped, IPv4-compatible, 6to4, NAT64.
+The native graph runner's `isBlockedIpLiteral`
+(`native/graph-runner/src/host/http.cpp`) is the same table. Both tests read
+`packages/runtime-core/tests/fixtures/ip-literals.json`.
 
 Four tables existed before: this one, the sandbox's in
 `packages/agents/src/network-guard.ts` (which now imports it), a private copy
@@ -98,7 +103,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Model3DRef / ImageRef → bytes | `packages/video-nodes/src/nodes/model3d/utils.ts` | workflow |
 | Model bytes → bytes (shared resolution) | `packages/nodes-utils/src/model-bytes.ts` | workflow |
 | chat source images | `packages/websocket/src/websocket-client-session.ts` | chat client |
-| workflow output auto-save | `packages/websocket/src/session/asset-autosave.ts` | workflow |
+| workflow output auto-save | `packages/project-services/src/asset-autosave.ts` | workflow |
 | asset ref → bytes on export | `packages/websocket/src/lib/asset-export.ts` | chat client |
 | Openverse import → asset | `packages/websocket/src/lib/openverse.ts` | provider response |
 | `save_asset` / `view_image` | `packages/agents/src/capabilities/assets.ts` | model |
@@ -111,7 +116,8 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | FAL media upload | `packages/fal-nodes/src/fal-base.ts` | workflow |
 | Replicate files upload | `packages/replicate-nodes/src/replicate-base.ts` | workflow |
 | OpenAI media input | `packages/llm-nodes/src/nodes/openai.ts` | workflow |
-| Together image result downloads | `packages/runtime/src/providers/together-provider.ts` | provider response |
+| Together image and endpoint result downloads | `packages/runtime/src/providers/together-provider.ts` | provider response |
+| UberLLM generated image downloads | `packages/runtime/src/providers/uberllm-provider.ts` | provider response |
 | Together asset resolution | `packages/together-nodes/src/together-base.ts` | workflow |
 | AtlasCloud media pass-through | `packages/atlascloud-nodes/src/atlascloud-factory.ts` | workflow |
 | AtlasCloud prediction downloads | `packages/runtime/src/providers/atlascloud-transport.ts` | provider response |
@@ -119,16 +125,20 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | useapi.net Google Flow and Dreamina result downloads | `packages/runtime/src/providers/useapi-provider.ts` | provider response |
 | vgenv MiniMax H3 result downloads | `packages/runtime/src/providers/vgenv-provider.ts` | provider response |
 | ToAPIs GPT Image and Seedance 2 result downloads | `packages/runtime/src/providers/toapis-provider.ts` | provider response |
-| KIE result downloads | `packages/kie-nodes/src/kie-base.ts` | provider response |
-| Topaz result downloads | `packages/topaz-nodes/src/topaz-base.ts` | provider response |
-| MiniMax audio / file downloads | `packages/minimax-nodes/src/minimax-base.ts` | provider response |
-| MiniMax image download | `packages/minimax-nodes/src/nodes/text-to-image.ts` | provider response |
+| Z.ai GLM-Image and CogVideoX result downloads | `packages/runtime/src/providers/zai-provider.ts` | provider response |
+| Alibaba Model Studio Wan, Qwen-Image and Qwen TTS result downloads | `packages/runtime/src/providers/alibaba-provider.ts` | provider response |
+| Kling AI video and image result downloads | `packages/runtime/src/providers/kling-provider.ts` | provider response |
+| BytePlus Seedance video result downloads | `packages/runtime/src/providers/byteplus-provider.ts` | provider response |
+| KIE endpoint result downloads (`downloadMedia`) | `packages/runtime/src/providers/kie-endpoint.ts` | provider response |
+| Topaz result downloads and video part uploads | `packages/runtime/src/providers/topaz-provider.ts` | provider response |
 | Gemini node video download | `packages/llm-nodes/src/nodes/gemini.ts` | provider response |
+| default provider `downloadMedia` for endpoint results | `packages/runtime/src/providers/base-provider.ts` | provider response |
 | provider result downloads | `packages/runtime/src/providers/{fal,replicate,kie,topaz,meshy,rodin,minimax,evolink,gemini,anthropic}-provider.ts` | provider response |
 | durable FAL output recovery | `packages/websocket/src/generation-recovery.ts` | provider response |
 | MCP OAuth Client ID Metadata Document fetch | `packages/websocket/src/oauth/cimd.ts` | model/client (an MCP client's self-hosted `client_id` URL) |
 | external MCP server (HTTP transport) | `packages/websocket/src/external-mcp.ts` | operator (a user's own MCP server URL; guarded under the cloud profile, loopback allowed on a local install) |
 | custom OpenAI-compatible provider | `packages/runtime/src/providers/custom-openai-provider.ts`, checked on save in `packages/websocket/src/custom-providers.ts` | operator (a user's own base URL; guarded under the cloud profile, loopback allowed on a local install) |
+| lean CLI OpenAI text provider | `packages/cli/src/lean/program.ts` | operator (`OPENAI_BASE_URL`; refused unless https to a public host, so the API key never reaches a private address) |
 | Azure OpenAI provider | `packages/runtime/src/providers/azure-openai-provider.ts` | operator (a user's own Azure resource endpoint; guarded under the cloud profile, private endpoints allowed on a local install) |
 | Amazon Bedrock chat media | `packages/runtime/src/providers/bedrock-provider.ts` | chat client (https URLs on image and document parts; API calls use the fixed regional AWS host) |
 
@@ -203,12 +213,41 @@ provider's own credential, so the rule that matters for them is the opposite
 one: a URL that is *not* fixed must not inherit that credential. Each is listed
 in the data module with its auth scope.
 
+A region setting (`MINIMAX_REGION`, `KIMI_REGION`, `KLING_REGION`,
+`DASHSCOPE_REGION`, `ZAI_REGION`) picks one of two constant hosts, so those
+providers stay fixed hosts. `DASHSCOPE_BASE_URL`, `BYTEPLUS_ARK_BASE_URL` and
+`HF_ENDPOINT` name an operator-configured host instead. They are the same case
+as a configured embedding or storage endpoint: the setting holder picks the
+host and receives the provider credential there. `HF_ENDPOINT` moves Model
+Manager downloads, Hub search, llama.cpp GGUF downloads and Transformers.js
+model downloads to a mirror. `resolveHfHubAccess` in
+`packages/huggingface/src/hf-auth.ts` picks the host and token: a user's own
+`HF_TOKEN` goes to the endpoint they set, and the server's HF token goes only
+to the operator's endpoint (`HF_ENDPOINT` in the environment, else
+`https://huggingface.co`). On a shared server (auth enforced or the cloud
+profile), downloads ignore a user's `HF_ENDPOINT` because they write the
+shared Hub cache, and Hub search on a user's endpoint
+(`packages/websocket/src/trpc/routers/models.ts`) goes through `safeFetch`.
+
 FAL webhook verification fetches only
 `https://rest.fal.ai/.well-known/jwks.json`. It sends no credentials, aborts
 after five seconds, coalesces concurrent refreshes, and caps key-cache freshness
 at 24 hours.
 
+Package media (`packages/config/src/package-media.ts`) downloads example media
+listed in a shipped manifest. It accepts only a manifest base on
+`https://media.nodetool.ai`, names each object by its SHA-256, rejects
+redirects, sends no credentials and checks the bytes against the manifest's
+hash and size.
+
 **Deliberately private hosts.** Reaching an internal address is the feature:
+
+- `packages/project-services/src/cloud-origin.ts` — the cloud server a native
+  app signed in to, which the app names when it hands its bundled local server
+  a short-lived access token for a transfer. A self-hosted server can sit on
+  the LAN. Plain http is allowed only to loopback. Every request must be on
+  that origin and no redirect is followed, so the token reaches no other host.
+  The `cloudTransfer` router that uses it answers only on a local server.
 
 - `packages/whisper-cpp/src/whisper-server-provider.ts` — the operator's
   `WHISPER_CPP_SERVER_URL`, normally localhost or the LAN. This local-only
@@ -225,11 +264,45 @@ at 24 hours.
   provider calls only the `sd-server` it starts on `127.0.0.1`, at a port it
   picked. Requests send no credentials and reject redirects. Job polling uses
   URLs built from the job id. The cloud profile excludes this provider.
+- `packages/runtime/src/providers/wan2gp-client.ts` — a Wan2GP server, named
+  by `WAN2GP_MCP_URL` or a `lib.wan2gp` node's server URL, normally localhost
+  or the LAN. Requests send no credentials and reject redirects. A media
+  transfer ticket from the server must be a relative URL under `/wangp_api/`
+  that resolves to the configured origin. The cloud profile excludes the
+  `wangp` provider and the `lib.wan2gp` nodes.
+- `packages/websocket/src/finetune/ollama-capture.ts` and
+  `packages/websocket/src/finetune/openai-capture.ts` — fetch seams that the
+  offline `finetune-data` script injects into the Ollama, OpenRouter and
+  llama.cpp providers to record each exchange. The URL is the provider's own:
+  `OLLAMA_API_URL`, `FINETUNE_LLAMA_CPP_URL` or OpenRouter's fixed host, all
+  set by the operator. No caller or model supplies one.
+- `packages/runtime/src/providers/wan2gp-server.ts` — polls only the Wan2GP
+  server it started on `127.0.0.1`, at a port it picked, until that server
+  answers. The cloud profile excludes the `wangp` provider and the
+  `lib.wan2gp` nodes that start it.
+- `packages/runtime/src/providers/comfy-gpu-models.ts`,
+  `packages/runtime/src/providers/comfy-template-models.ts` and
+  `packages/runtime/src/providers/comfy-fetch.ts` inject retry-aware fetch
+  into the Comfy SDK. The SDK selects request URLs, including output
+  downloads, using its default cloud endpoint or operator configuration. These
+  transports do not screen URLs. `comfy-fetch.ts` upgrades
+  `http://cloud.comfy.org` job links to https and sends the API key only to
+  `https://cloud.comfy.org`. Deployment egress controls govern redirects and
+  resolved addresses.
 - `packages/runtime/src/comfy-executor.ts` — a ComfyUI server, normally
   localhost or the LAN, so screening private addresses would refuse the ordinary
   case. The address is the node's `endpoint` property, so the graph author picks
   it, and `lib.comfy.RunWorkflow` / `lib.comfy.RunWorkflowOnWorker` are
   allowlisted on the cloud profile.
+- `packages/integration-nodes/src/nodes/comfy-graph-cloud.ts`,
+  `packages/integration-nodes/src/nodes/comfy-server-transport.ts`,
+  `packages/integration-nodes/src/nodes/comfy-server-status.ts`,
+  `GET /api/comfy/nodes`, and `GET /api/comfy/server-status` — a self-hosted ComfyUI named by the `COMFY_SERVER_URL`
+  setting. It is normally localhost or the LAN, the same case as
+  `comfy-executor.ts`, and the setting holder picks the address.
+- `packages/integration-nodes/src/nodes/comfy-worker-transport.ts` — a NodeTool
+  worker named by the `COMFY_WORKER_URL` setting. The setting holder picks the
+  address, the same case as `COMFY_SERVER_URL`.
 - `packages/integration-nodes/src/nodes/comfy-sdk.ts` — the Comfy API v2
   transport. `@comfyorg/sdk` opens the socket. For
   `lib.comfy.RunWorkflowOnCloud` it opens against the constant
@@ -245,18 +318,25 @@ at 24 hours.
   requests on the client's own origin: a job's `urls.self` / `cancel` / `events`
   link resolves against that origin, and a signed output URL on another origin
   is fetched without the key.
+- `packages/runtime/src/providers/comfy-gpu-models.ts`,
+  `packages/runtime/src/providers/comfy-template-models.ts` — the retry wrapper
+  handed to `@comfyorg/sdk`. It sends the SDK's own requests. No caller, provider
+  or model names the base URL, because each client takes only an API key and uses
+  the SDK's default.
 - `packages/agents/src/capabilities/web.ts` — `BROWSER_URL`, the operator's
   screenshot service. Every model-named URL that file *fetches* goes through
-  `safeFetch`; this one is the operator's own.
+  `safeFetch`; this one is the operator's own. The service receives only the
+  last path segment of `output_file`.
 
   With no `BROWSER_URL`, `take_screenshot` renders the page in a local headless
   Chrome instead (`packages/agents/src/capabilities/local-browser.ts`), which is
   egress no `fetch` wrapper can screen — the browser resolves and follows on its
   own. The URL is model-named, so the capability applies the policy before
-  launching: non-http(s) schemes are always refused, and on an auth-enforced
-  deployment (`isAuthEnforced`) the URL must pass `isSafePublicHttpsUrl`. A
-  local install allows loopback and private addresses, because screenshotting
-  the app on `localhost` is the reason to take one there.
+  either browser sees it: non-http(s) schemes are always refused, and on an
+  auth-enforced deployment (`isAuthEnforced`) the URL must pass
+  `isSafePublicHttpsUrl`. A local install allows loopback and private
+  addresses, because screenshotting the app on `localhost` is the reason to
+  take one there.
 - `packages/cli-workflow/src/index.ts` — runs on the operator's machine against their
   own API URL, loopback by default.
 - `packages/websocket/src/mcp-server.ts` — the `nodetool mcp serve` forwarder
@@ -293,6 +373,8 @@ default same-origin credential policy. Installed native exports apply
 `packages/game-renderer/src/audio/player.ts` and
 `packages/game-renderer/src/browser-fonts.ts` (asset URLs resolved by the web
 app, or bundled `./assets/` paths in a standalone export),
+`packages/cli-timeline/src/preview/page.ts` (the `nodetool timeline preview`
+page, which fetches only its own `/api/source`),
 `packages/image-nodes/src/nodes/image-io.ts` (behind `!IS_NODE`),
 `packages/core-nodes/src/nodes/fake-media.ts`,
 `packages/browser/src/capture.ts` (inside `page.evaluate`).

@@ -33,6 +33,7 @@
 #include <QThread>
 #include <QUuid>
 #include <algorithm>
+#include <limits>
 #include <cmath>
 
 namespace {
@@ -101,7 +102,7 @@ const bool registered = nt::app::registerEdit("ai.insertGeneration", insertClip)
 const bool imageRegistered = nt::app::registerEdit("ai.insertImageVideo", insertImageVideo);
 bool clipLocked(const TimelineModel& model, const QJsonObject& clip) {
     if (clip.value("locked").toBool()) return true;
-    const auto document = QJsonDocument::fromJson(model.documentJson()).object();
+    const auto document = model.timeline().raw;
     for (const auto& value : document.value("tracks").toArray()) {
         const auto track = value.toObject();
         if (track.value("id") == clip.value("trackId")) return track.value("locked").toBool();
@@ -132,7 +133,11 @@ bool activeRecoveryExists(const nt::server::SaveTarget& target) {
 }
 }
 
-GenerationController::GenerationController(QObject* parent) : QObject(parent), m_transport(this), m_poll(this), m_reconnect(this), m_previewTimeline(new TimelineModel(this)), m_previewClock(new PlaybackClock(this)), m_mediaProtection(std::make_shared<nt::assets::MediaProtection>()), m_workflow(new nt::ai::WorkflowGeneration(&m_transport, this)) {
+GenerationController::GenerationController(const nt::server::AssetCacheRoot& cache, QObject* parent) : GenerationController(parent) {
+    setCacheRoot(cache);
+}
+
+GenerationController::GenerationController(QObject* parent) : TimelineMediaConsumer(parent), m_transport(this), m_poll(this), m_reconnect(this), m_previewTimeline(new TimelineModel(this)), m_previewClock(new PlaybackClock(this)), m_workflow(new nt::ai::WorkflowGeneration(&m_transport, this)) {
     if (QCoreApplication::instance()) {
         const auto configuredMode = QCoreApplication::instance()->property("timelineAudioMode").toString();
         if (!configuredMode.isEmpty()) m_previewAudioMode = configuredMode;
@@ -189,7 +194,7 @@ void GenerationController::resetMediaProtection() {
             if (!clip.audioPath.empty()) paths.insert(QString::fromStdString(clip.audioPath));
         }
     }
-    m_mediaProtection->reset(paths);
+    mediaProtection()->reset(paths);
     m_loadedPreviewKey.clear(); m_previewKey.clear();
     stopPreview();
 }
@@ -208,9 +213,11 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
     m_target = nt::server::serverSaveTarget();
     if (m_timeline) {
         m_generation = m_timeline->documentGeneration();
-        connect(m_timeline, &TimelineModel::clipsChanged, this, &GenerationController::changed);
-        connect(m_timeline, &TimelineModel::clipsChanged, this, &GenerationController::workflowInputsChanged);
-        connect(m_timeline, &TimelineModel::clipsChanged, this, &GenerationController::syncWorkflowCost);
+        connect(m_timeline, &TimelineModel::clipsChanged, this, [this] {
+            emit changed();
+            emit workflowInputsChanged();
+            syncWorkflowCost();
+        });
         connect(m_timeline, &TimelineModel::documentReplaced, this, [this] {
             m_transport.close(); m_poll.stop(); m_reconnect.stop(); m_reconnectAttempts = 0; m_workflow->reset();
             m_generation = m_timeline->documentGeneration();
@@ -295,11 +302,10 @@ void GenerationController::loadWorkflowInputs(const QString& clipId) {
 }
 void GenerationController::syncWorkflowCost() {
     if (!m_timeline || !m_target || m_workflowInputClipId.isEmpty() || m_workflowInputDocument.isEmpty()) return;
-    QJsonObject clip;
-    for (const auto& value : m_timeline->clipsJson()) {
-        const auto current = value.toObject();
-        if (current.value("id").toString() == m_workflowInputClipId) { clip = current; break; }
-    }
+    // Only the open clip matters, and an edit elsewhere leaves it alone.
+    if (!m_timeline->clipTouched(m_workflowInputClipId)) return;
+    const auto* found = m_timeline->findClip(m_workflowInputClipId);
+    const QJsonObject clip = found ? found->raw : QJsonObject{};
     if (clip.isEmpty() || clip.value("workflowId").toString() != m_workflowInputWorkflowId) {
         const auto clipId = m_workflowInputClipId;
         loadWorkflowInputs(clipId);
@@ -377,6 +383,12 @@ bool GenerationController::setWorkflowInput(const QString& clipId, const QString
 }
 
 QVariantList GenerationController::candidates() const {
+    // A clip move changes no take: reuse the list while the takes revision stays the same.
+    const quint64 takesRevision = m_timeline ? m_timeline->takesRevision() : 0;
+    if (m_candidatesCache && m_candidatesCache->candidates == m_candidates && m_candidatesCache->timeline == m_timeline &&
+        m_candidatesCache->takesRevision == takesRevision) {
+        return m_candidatesCache->result;
+    }
     auto entries = m_candidates;
     const auto key = [](const QJsonValue& value) {
         if (value.isString()) return QStringLiteral("s:") + value.toString();
@@ -433,7 +445,8 @@ QVariantList GenerationController::candidates() const {
         item.insert("clipMissing", !clipIds.contains(item.value("clipId").toString()));
         entries.replace(i, item);
     }
-    return entries.toVariantList();
+    m_candidatesCache = CandidatesCache{m_candidates, m_timeline, takesRevision, entries.toVariantList()};
+    return m_candidatesCache->result;
 }
 bool GenerationController::canonicalizeTarget() {
     if (!m_target || !m_timeline) { setError("Open a server timeline to generate media."); return false; }
@@ -493,6 +506,9 @@ void GenerationController::submit(const QString& mode, const QString& provider, 
         {"status", "draft"}, {"locked", false}, {"versions", QJsonArray{}}};
     if (mode == "video") { clip.insert("aspectRatio", aspect); clip.insert("resolution", resolution); if (!refIds.isEmpty()) clip.insert("referenceImageIds", refIds); if (!entityIds.isEmpty()) clip.insert("referenceEntityIds", entityIds); }
     if (mode == "audio" && !voice.isEmpty()) clip.insert("voice", voice);
+    // A new voice is Dialogue and new music is Music, so Match loudness and ducking know them at once.
+    if (mode == "audio") clip.insert("audioRole", "dialogue");
+    if (mode == "music") clip.insert("audioRole", "music");
     if (!m_timeline->applyEdit("ai.insertGeneration", clip)) { setError("Unlock a matching track to generate media."); return; }
     emit clipInserted(clipId);
     m_generation = m_timeline->documentGeneration();
@@ -1142,7 +1158,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
     rawClip.insert("currentAssetId", assetId);
     m_resolving = true; emit changed();
     const QPointer<GenerationController> self(this);
-    const auto protection = m_mediaProtection;
+    const auto protection = mediaProtection();
     const auto mediaGeneration = protection->generation();
     auto* thread = QThread::create([self, model, generation, target, take, sourceClip, rawClip, clipId, takeId, assetId, applyResult, generatedCandidate, protection, mediaGeneration, timing] {
         nt::server::ServerClient client(target.server, target.token);
@@ -1159,8 +1175,8 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
         }
         if (result.ok()) {
             result.data = nt::assets::withProbedVideoDuration(client, result.data.toObject());
-            const auto cacheRoot = QDir::cleanPath(QDir(target.backupDir).absoluteFilePath("../../.."));
-            media = nt::assets::resolveDroppedMedia(client, cacheRoot, result.data.toObject(), rawClip, *protection, mediaGeneration);
+
+            media = nt::assets::resolveDroppedMedia(client, result.data.toObject(), rawClip, *protection, mediaGeneration);
             if (rawClip.value("mediaType") == "audio" && !media.audioPath.empty() &&
                 result.data.toObject().value("duration").toDouble() <= 0) {
                 const auto facts = nt::probeMedia(media.audioPath);
@@ -1174,7 +1190,12 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
             if (!self) return;
             auto* const controller = self.data();
             controller->m_resolving = false;
-            if (!model || controller->m_timeline != model || model->documentGeneration() != generation) return;
+            if (!model || controller->m_timeline != model || model->documentGeneration() != generation) {
+                // An Apply that ends here would otherwise do nothing and say nothing.
+                if (applyResult) controller->setError("The timeline was reloaded while the take was loading. Apply it again.");
+                else emit controller->changed();
+                return;
+            }
             const QString path = QString::fromStdString(rawClip.value("mediaType").toString() == "audio" ? media.audioPath : media.mediaPath);
             if (!result.ok() || path.isEmpty() || !QFileInfo::exists(path)) { controller->setError("Candidate media could not be resolved."); return; }
             auto clips = model->clipsJson();
@@ -1384,7 +1405,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                         if (timing.isEmpty()) { controller->setError("Choose an extension timing mode."); return; }
                         clips.replace(i, clip);
                         QSet<QString> lockedTracks;
-                        for (const auto& entry : QJsonDocument::fromJson(model->documentJson()).object().value("tracks").toArray()) {
+                        for (const auto& entry : model->timeline().raw.value("tracks").toArray()) {
                             const auto track = entry.toObject(); if (track.value("locked").toBool()) lockedTracks.insert(track.value("id").toString());
                         }
                         const auto extended = nt::ai::applyExtension(clips, extensionSnapshot.value("source").toObject(), version.value("id").toString(),
@@ -1400,7 +1421,20 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                     if (generatedCandidate && !lineDelivery && clip.value("mediaType") == "audio" && seconds > 0 &&
                         clip.value("speedMultiplier").toDouble(1) == 1 && !clip.contains("timeRemap") &&
                         !clip.contains("inPointMs") && !clip.contains("outPointMs")) {
-                        appliedClip.insert("durationMs", std::round(seconds * 1000));
+                        double duration = std::round(seconds * 1000);
+                        // A longer take must not run over the next clip on the track. A
+                        // voiceover beat keeps its length: the transcript reflow moves what follows.
+                        if (!clip.contains("caption") && clip.value("bindingKind") != "text-to-audio") {
+                            const double start = clip.value("startMs").toDouble();
+                            double next = std::numeric_limits<double>::infinity();
+                            for (const auto& other : clips) {
+                                const auto o = other.toObject();
+                                if (o.value("id") == clip.value("id") || o.value("trackId") != clip.value("trackId")) continue;
+                                if (o.value("startMs").toDouble() >= start) next = std::min(next, o.value("startMs").toDouble());
+                            }
+                            duration = std::min(duration, std::max(next - start, clip.value("durationMs").toDouble()));
+                        }
+                        appliedClip.insert("durationMs", duration);
                     }
                     clips.replace(i, appliedClip);
                     model->registerMedia(media);

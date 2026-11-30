@@ -10,7 +10,7 @@
  * with the final assistant text, and that `create_plan`/`execute_plan` reach
  * the belt a plan-shaped objective needs.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@nodetool-ai/models", async () => import("../../cli-common/tests/__stubs__/nodetool.js"));
 
@@ -187,25 +187,53 @@ vi.mock("@nodetool-ai/chat", async () => {
   return { processChat: real.processChat };
 });
 
-vi.mock("@nodetool-ai/websocket", () => ({ mcpToolHostDeps: () => ({}) }));
+vi.mock("@nodetool-ai/project-services/mcp-tool-host-deps", () => ({ mcpToolHostDeps: () => ({}) }));
+vi.mock("@nodetool-ai/project-services/workflow-runtime-environment", () => ({ createWorkflowRuntimeEnvironment: () => Promise.resolve({}) }));
 vi.mock("@nodetool-ai/cli-execution/node-registry", () => ({ buildFullRegistry: () => ({}) }));
 vi.mock("../src/chat-context.js", () => ({
   createChatContext: async () => ({
+    userId: "1",
     set: (key: string, value: unknown) => contextVariables.set(key, value),
     registerProvider: () => {}
   })
 }));
 
+/** Every cost ledger the run attached, and whether it was settled and detached. */
+const ledgers: Array<{
+  context: unknown;
+  options: Record<string, unknown>;
+  settled: boolean;
+  detached: boolean;
+}> = [];
+vi.mock("@nodetool-ai/execution", () => ({
+  attachRunCostLedger: (context: unknown, options: Record<string, unknown>) => {
+    const entry = { context, options, settled: false, detached: false };
+    ledgers.push(entry);
+    return Object.assign(
+      () => {
+        entry.detached = true;
+      },
+      {
+        settled: async () => {
+          entry.settled = true;
+        }
+      }
+    );
+  }
+}));
+
 const scriptedCalls: unknown[][] = [];
 vi.mock("@nodetool-ai/cli-providers", () => ({
   buildConfiguredProviders: async () => ({}),
-  createProvider: async () => currentProvider
+  createProvider: async () => currentProvider,
+  resolveDefaultModel: async (providerId: string) => (providerId === "claude_agent_sdk" ? "sonnet" : undefined),
+  sessionDefaultProvider: () => (process.env["CLAUDECODE"] === "1" ? "claude_agent_sdk" : undefined)
 }));
 
 const { ScriptedProvider, textScript, toolCallScript } = await import(
   "../../runtime/src/providers/scripted-provider.js"
 );
-const { runAgentCommand } = await import("../src/commands/agent.js");
+const { runAgentCommand, resolveAgentModel, runPreferences } = await import("../src/commands/agent.js");
 const { headlessDenialReason } = await import(
   "../../runtime/src/permission-gate.js"
 );
@@ -258,6 +286,7 @@ beforeEach(() => {
   gatedWith.length = 0;
   runGates.length = 0;
   contextVariables.clear();
+  ledgers.length = 0;
 });
 
 describe("nodetool agent run", () => {
@@ -282,6 +311,25 @@ describe("nodetool agent run", () => {
     expect(actionsRun).toEqual(["await nodetool.workflows.list();"]);
     expect(stdout.trim()).toBe("You have three workflows.");
     expect(code).toBe(0);
+  });
+
+  it("records the run's generations in the cost ledger", async () => {
+    // Generations an `execute_code` action starts (generate_image through the
+    // sandbox) emit prediction messages on the run context. Without a ledger
+    // on that context, none of them reached `costs list` or `generations list`.
+    const provider = new ScriptedProvider([textScript("Done.")]);
+
+    const { code } = await runWithCapture(provider, {
+      objective: "make three images"
+    });
+
+    expect(code).toBe(0);
+    expect(ledgers).toHaveLength(1);
+    expect(ledgers[0]!.options).toEqual(
+      expect.objectContaining({ userId: "1", workflowId: null })
+    );
+    expect(ledgers[0]!.settled).toBe(true);
+    expect(ledgers[0]!.detached).toBe(true);
   });
 
   it("puts create_plan and execute_plan on the belt for a plan-shaped objective", async () => {
@@ -444,5 +492,66 @@ describe("the budget a CLI run holds", () => {
       })
     ).rejects.toThrow(/--max-iterations must be an integer/);
     expect(provider.callLog).toHaveLength(0);
+  });
+  describe("without --provider", () => {
+    const saved = process.env["CLAUDECODE"];
+    afterEach(() => {
+      if (saved === undefined) { delete process.env["CLAUDECODE"]; } else { process.env["CLAUDECODE"] = saved; }
+    });
+
+    async function runBare(provider: InstanceType<typeof ScriptedProvider>): Promise<{ code: number; stderr: string }> {
+      currentProvider = provider;
+      const stderr: string[] = [];
+      const outSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      const errSpy = vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+        stderr.push(String(chunk));
+        return true;
+      });
+      try {
+        const code = await runAgentCommand({ objective: "say hi", json: true });
+        return { code, stderr: stderr.join("") };
+      } finally {
+        outSpy.mockRestore();
+        errSpy.mockRestore();
+      }
+    }
+
+    it("uses claude_agent_sdk and its default model when Claude Code started the command", async () => {
+      process.env["CLAUDECODE"] = "1";
+      const provider = new ScriptedProvider([textScript("hi")]);
+
+      const { code, stderr } = await runBare(provider);
+
+      expect(code).toBe(0);
+      expect(stderr).toContain("Using claude_agent_sdk, the Claude Code session's login");
+      expect(stderr).toContain("Using default model sonnet for claude_agent_sdk");
+      expect(JSON.stringify(provider.callLog[0]?.messages)).toContain('\\"provider\\":\\"claude_agent_sdk\\",\\"id\\":\\"sonnet\\"');
+    });
+
+    it("still requires --provider outside Claude Code", async () => {
+      delete process.env["CLAUDECODE"];
+      const provider = new ScriptedProvider([textScript("never reached")]);
+
+      await expect(runBare(provider)).rejects.toThrow("No provider specified. Use --provider <id>.");
+      expect(provider.callLog).toHaveLength(0);
+    });
+  });
+
+  it("uses the provider's default model when --model is omitted", async () => {
+    await expect(resolveAgentModel("claude_agent_sdk", undefined)).resolves.toBe("sonnet");
+    await expect(resolveAgentModel("claude_agent_sdk", "opus")).resolves.toBe("opus");
+  });
+
+  it("tells the agent to use the run's provider and model in what it builds", () => {
+    const text = runPreferences("claude_agent_sdk", "sonnet", "/tmp/ws");
+    expect(text).toContain('"provider":"claude_agent_sdk","id":"sonnet"');
+    expect(text).toContain("cheapest");
+    expect(text).toContain("/tmp/ws");
+  });
+
+  it("names the model listing command when a provider has no default model", async () => {
+    await expect(resolveAgentModel("fal_ai", undefined)).rejects.toThrow(
+      "nodetool models list --provider fal_ai"
+    );
   });
 });

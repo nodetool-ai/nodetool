@@ -130,7 +130,8 @@ describe("providerDisplay", () => {
 
   describe("formatGenericProviderName", () => {
     it("names subscription providers by their product", () => {
-      expect(formatGenericProviderName("chatgpt")).toBe("ChatGPT");
+      expect(formatGenericProviderName("chatgpt")).toBe("ChatGPT (browser)");
+      expect(formatGenericProviderName("codex")).toBe("ChatGPT (Codex)");
       expect(formatGenericProviderName("claude_agent_sdk")).toBe("Claude");
     });
 
@@ -165,6 +166,10 @@ describe("providerDisplay", () => {
       expect(formatGenericProviderName("moonshot")).toBe("Moonshot AI");
       expect(formatGenericProviderName("Moonshot")).toBe("Moonshot AI");
       expect(formatGenericProviderName("kimi")).toBe("Moonshot AI");
+    });
+
+    it("should handle special case for Sarvam", () => {
+      expect(formatGenericProviderName("sarvam")).toBe("Sarvam AI");
     });
 
     it("names the llama.cpp server provider after the server", () => {
@@ -257,6 +262,7 @@ describe("providerDisplay", () => {
       expect(getProviderUrl("Anthropic")).toBe("https://console.anthropic.com");
       expect(getProviderUrl("gemini")).toBe("https://ai.google.dev");
       expect(getProviderUrl("google")).toBe("https://ai.google.dev");
+      expect(getProviderUrl("google_flow")).toBe("https://flow.google.com");
       expect(getProviderUrl("replicate")).toBe("https://replicate.com");
       expect(getProviderUrl("Replicate")).toBe("https://replicate.com");
       expect(getProviderUrl("meshy")).toBe("https://www.meshy.ai");
@@ -275,6 +281,7 @@ describe("providerDisplay", () => {
       expect(getProviderUrl("Z.AI")).toBe("https://z.ai");
       expect(getProviderUrl("moonshot")).toBe("https://platform.moonshot.ai");
       expect(getProviderUrl("kimi")).toBe("https://platform.moonshot.ai");
+      expect(getProviderUrl("sarvam")).toBe("https://www.sarvam.ai");
     });
 
     it("should return URLs for additional known providers", () => {
@@ -449,6 +456,9 @@ describe("providerDisplay", () => {
       );
       expect(getModelUrl("google", "gemini-pro")).toBe(
         "https://ai.google.dev/models"
+      );
+      expect(getModelUrl("google_flow", "veo-3.1-lite")).toBe(
+        "https://flow.google.com"
       );
     });
 

@@ -2,6 +2,14 @@
 
 namespace vsthost {
 
+bool renderWithState(Instance& inst, bool applyState, const juce::String& state,
+                     double sampleRate, juce::int64 frames, const std::vector<NoteEvent>& events,
+                     juce::AudioBuffer<float>& out, juce::String& error) {
+    std::lock_guard<std::recursive_mutex> guard(inst.lock);
+    if (applyState && !inst.setState(state, error)) return false;
+    return inst.render(sampleRate, frames, events, out, error);
+}
+
 juce::FileSearchPath defaultSearchPath() {
     juce::VST3PluginFormat format;
     return format.getDefaultLocationsToSearch();
@@ -29,6 +37,7 @@ std::vector<PluginInfo> scan(const juce::StringArray& extraDirs, bool instrument
 }
 
 bool Instance::load(const juce::String& path, const juce::String& uid, juce::String& error) {
+    // native-rules #2: naked new, ownership passes to the JUCE format manager
     if (formats_.getNumFormats() == 0) formats_.addFormat(new juce::VST3PluginFormat());
     juce::OwnedArray<juce::PluginDescription> descs;
     juce::VST3PluginFormat format;

@@ -11,14 +11,19 @@ export {
   initPostgresDb,
   initTestDb,
   migrateSqliteDb,
+  initMigratedDb,
   getPortableDb,
+  inTransaction,
+  withTransaction,
   getDb,
   getDatabase,
   getDbType,
   getPostgresClient,
   getRawDb,
+  openSqliteFile,
   pingDb,
-  closeDb
+  closeDb,
+  setTestDatabaseConnection
 } from "./db.js";
 export type { DbDialect, DatabaseConnection } from "./db.js";
 
@@ -55,7 +60,14 @@ export {
   externalIdentities,
   userEvents,
   analyticsEvents,
-  analyticsDaily
+  analyticsDaily,
+  applications,
+  games,
+  scripts,
+  jsScripts,
+  searchItems,
+  searchChunks,
+  searchLeases
 } from "./schema/index.js";
 
 // ── Drizzle Schema (PostgreSQL) ─────────────────────────────────────
@@ -145,7 +157,13 @@ export type {
   TableErasureReport
 } from "./personal-data.js";
 
-export { Workflow } from "./workflow.js";
+export { Workflow, setWorkflowFileSync } from "./workflow.js";
+export { DocumentFileMoveError } from "./document-file-sync.js";
+export type {
+  DocumentFileLocation,
+  DocumentFileRow,
+  DocumentFileSync
+} from "./document-file-sync.js";
 export type {
   AccessLevel,
   WorkflowGraph,
@@ -153,12 +171,18 @@ export type {
 } from "./workflow.js";
 
 export { WorkflowVersion } from "./workflow-version.js";
+export type { KeepRevision } from "./kept-revision.js";
 export {
   WorkflowCollaborator,
   isCollaboratorRole,
   type CollaboratorRole
 } from "./workflow-collaborator.js";
-export { WorkflowShare, type ShareRole } from "./workflow-share.js";
+export {
+  WorkflowShare,
+  applyShareOptions,
+  type ShareRole,
+  type ShareOptions
+} from "./workflow-share.js";
 export {
   DocumentCollaborator,
   DocumentShare,
@@ -167,19 +191,45 @@ export {
   removeDocumentSharing,
   type SharedDocumentType
 } from "./document-sharing.js";
+export { ShareRoleLimit } from "./share-role-limit.js";
+export {
+  DocumentRefs,
+  type DocumentRefScopeValue,
+  type DocumentRefSetFiles,
+  type DocumentRefSetRow
+} from "./document-refs.js";
+export {
+  getUserSharing,
+  listPublicWorkflows,
+  type UserSharing
+} from "./sharing-admin.js";
 
-export { Asset } from "./asset.js";
-export type { AssetRow, AssetInsert } from "./asset.js";
+export {
+  Asset,
+  moveTargetOf,
+  saveAssetInProject,
+  setAssetFileMover
+} from "./asset.js";
+export type {
+  AssetRow,
+  AssetInsert,
+  AssetFileMove,
+  AssetFileMover,
+  AssetFilePlacement
+} from "./asset.js";
 export { entityFromAsset } from "./entity.js";
 
 export {
   Message,
   COMPACTION_EVENT_TYPE,
   compactionMessageContent,
-  isCompactionMessage
+  isCompactionMessage,
+  turnContextText,
+  type MessageFork,
+  type TurnContextSection
 } from "./message.js";
 
-export { Thread } from "./thread.js";
+export { Thread, type ThreadKind } from "./thread.js";
 
 export { Memory, memorySearchTerms } from "./memory.js";
 export type {
@@ -196,8 +246,33 @@ export {
   hasSecret,
   getSecretSync,
   clearSecretCache,
-  clearAllSecretCache
+  clearAllSecretCache,
+  credentialSource
 } from "./secret-helper.js";
+export type { CredentialSource } from "./secret-helper.js";
+export {
+  userSettingCatalog,
+  refusedHostSettingKeys,
+  hostSettingsRefusalMessage
+} from "./host-settings.js";
+export {
+  isOnePasswordReference,
+  parseOnePasswordReference,
+  resolveOnePasswordReference,
+  resolveUserSecretValue,
+  userReferencesAllowed,
+  clearOnePasswordCache,
+  onePasswordAccount,
+  onePasswordBackend,
+  onePasswordBrowser,
+  buildOnePasswordReference,
+  ONEPASSWORD_ACCOUNT_KEY
+} from "./onepassword.js";
+export type {
+  OnePasswordReference,
+  OnePasswordBackendName,
+  OnePasswordFieldOption
+} from "./onepassword.js";
 
 export { Setting } from "./setting.js";
 
@@ -235,6 +310,7 @@ export type {
 export {
   TimelineSequence,
   TimelineSequenceConflictError,
+  setTimelineFileSync,
   timelineDocumentDurationMs
 } from "./timeline-sequence.js";
 export type {
@@ -245,13 +321,18 @@ export type {
 export { TimelineSequenceVersion } from "./timeline-sequence-version.js";
 export type { TimelineSequenceSaveType } from "./timeline-sequence-version.js";
 
-export { ImageDocument, ImageDocumentConflictError } from "./image-document.js";
+export {
+  ImageDocument,
+  ImageDocumentConflictError,
+  setImageDocumentFileSync
+} from "./image-document.js";
 export { ImageDocumentVersion } from "./image-document-version.js";
 export type { ImageDocumentSaveType } from "./image-document-version.js";
 export {
   Storyboard,
   StoryboardConflictError,
-  emptyStoryboardDocument
+  emptyStoryboardDocument,
+  setStoryboardFileSync
 } from "./storyboard.js";
 export type {
   StoryboardDocument,
@@ -264,13 +345,15 @@ export {
   ApplicationIdInUseError,
   InvalidApplicationIdError,
   normalizeApplicationId,
+  isApplicationId,
   deriveCapabilities,
   publishApplication,
   listApplicationVersions,
   releasedApplicationVersion,
   releasedApplicationRelease,
   applicationReleaseVersion,
-  releaseApplicationVersion
+  releaseApplicationVersion,
+  setApplicationFileSync
 } from "./application.js";
 export type {
   ApplicationCapabilities,
@@ -307,7 +390,8 @@ export {
   Project,
   LOOSE_PROJECT_ID,
   PERSONAL_PROJECT_KIND,
-  PERSONAL_PROJECT_NAME
+  PERSONAL_PROJECT_NAME,
+  setPersonalFolderProvider
 } from "./project.js";
 export type { PersonalMigrationReport, ProjectResponse } from "./project.js";
 export {
@@ -324,6 +408,7 @@ export {
 } from "./project-summary.js";
 export type {
   CategorySpend,
+  ProjectDocumentListEntry,
   ProjectDocumentPage,
   ProjectDocumentRef,
   ProjectEntitySummary,
@@ -341,6 +426,17 @@ export type {
   TimelineStatus
 } from "./project-summary.js";
 export { listDocumentIndex } from "./document-index.js";
+export {
+  DOCUMENT_FILE_MISSING,
+  documentFileOf,
+  findDocumentByFile,
+  listDocumentFiles
+} from "./document-file-state.js";
+export type {
+  DocumentOfFile,
+  FileDocumentType,
+  ProjectDocumentFile
+} from "./document-file-state.js";
 export type {
   DocumentIndex,
   DocumentIndexEntry,
@@ -373,13 +469,33 @@ export {
   Script,
   ScriptConflictError,
   emptyScriptDocument,
-  countScriptLines
+  countScriptLines,
+  setScriptFileSync
 } from "./script.js";
-export { JsScript, JsScriptConflictError } from "./js-script.js";
+export {
+  JsScript,
+  JsScriptConflictError,
+  setJsScriptFileSync
+} from "./js-script.js";
 export type { JsScriptResponse } from "./js-script.js";
 export { Skill, SkillConflictError } from "./skill.js";
 export type { SkillResponse, SkillListItem } from "./skill.js";
 export { JsScriptVersion } from "./js-script-version.js";
+export {
+  TextDocumentVersion,
+  TEXT_DOCUMENT_SAVE_TYPES,
+  textDocumentContentHash,
+  type TextDocumentSaveType
+} from "./text-document-version.js";
+export {
+  documentAssetIdOf,
+  documentReferencesInGraph,
+  workflowsReferencingDocument
+} from "./document-index.js";
+export type {
+  DocumentReference,
+  DocumentReferencingWorkflow
+} from "./document-index.js";
 export type { JsScriptSaveType } from "./js-script-version.js";
 export { createJsScriptResolver } from "./js-script-resolver.js";
 export type {
@@ -424,6 +540,7 @@ export type {
 } from "./prediction.js";
 
 export { Workspace } from "./workspace.js";
+export type { WorkspaceOrigin } from "./workspace.js";
 export { Game, AmbiguousGameIdError, InvalidGameDocumentError, MissingGameDraftSourceError } from "./game.js";
 
 export { RunEvent } from "./run-event.js";
@@ -520,11 +637,33 @@ export {
   McpOauthToken,
   MCP_OAUTH_ACCESS_TTL_MS,
   MCP_OAUTH_REFRESH_TTL_MS,
+  MCP_OAUTH_REFRESH_REUSE_GRACE_MS,
   MCP_OAUTH_CLIENT_ID_PREFIX,
   MCP_OAUTH_ACCESS_TOKEN_PREFIX,
   MCP_OAUTH_REFRESH_TOKEN_PREFIX
 } from "./mcp-oauth.js";
-export type { McpOauthClientRow, McpOauthGrantRow } from "./mcp-oauth.js";
+export type {
+  McpOauthClientRow,
+  McpOauthGrantRow,
+  RefreshRotation,
+  RevocationHandleOutcome
+} from "./mcp-oauth.js";
+export {
+  NATIVE_ACCESS_TOKEN_PREFIX,
+  NATIVE_ACCESS_TTL_MS,
+  NATIVE_CLIENT_ID,
+  NATIVE_CLIENT_NAME,
+  NATIVE_REFRESH_IDLE_TTL_MS,
+  NATIVE_REVOCATION_HANDLE_PREFIX,
+  NATIVE_SCOPE,
+  type OauthGrantKind
+} from "./native-session-constants.js";
+export {
+  OauthPending,
+  OAUTH_PENDING_TTL_MS,
+  type OauthPendingCode,
+  type OauthPendingPayload
+} from "./oauth-pending.js";
 
 // ── Seeds ────────────────────────────────────────────────────────────
 export { runSeeds, seedCostData, COST_SEED_USER_ID } from "./seeds/index.js";
@@ -594,6 +733,69 @@ export { commitFinishedStoryboard, findFinishResourceIds } from "./finish-storyb
 export { storyboards } from "./schema/storyboards.js";
 export { assertStoryboardClipGenerationAllowed } from "./storyboard-generation-policy.js";
 
+export {
+  USER_ROLES,
+  USER_STATUSES,
+  getUserAccount,
+  getUserAccounts,
+  isUserRole,
+  isUserStatus,
+  listUserAccounts,
+  recordSignIn,
+  touchUserLastSeen,
+  updateUserAccount
+} from "./user-account.js";
+export type {
+  SignInRecord,
+  UserAccount,
+  UserAccountChanges,
+  UserAccountListOptions,
+  UserAccountPage,
+  UserRole,
+  UserStatus
+} from "./user-account.js";
+export { userAccounts } from "./schema/user-accounts.js";
+export { oauthPendingEntries } from "./schema/mcp-oauth.js";
+
+export {
+  DEFAULT_QUOTA_SUBJECT,
+  QUOTA_PERIODS,
+  clearQuota,
+  getEffectiveQuota,
+  getProviderCredentialKeyResolver,
+  getQuota,
+  isQuotaPeriod,
+  providerKeySource,
+  quotaUsage,
+  setProviderCredentialKeyResolver,
+  setQuota
+} from "./user-quota.js";
+export type {
+  EffectiveQuota,
+  ProviderCredentialKey,
+  QuotaChange,
+  QuotaPeriod,
+  QuotaUsage,
+  UserQuota
+} from "./user-quota.js";
+export { userQuotas } from "./schema/user-quotas.js";
+export {
+  DEFAULT_PERMISSION_SUBJECT,
+  PERMISSION_FLAGS,
+  getEffectivePermissions,
+  getPermissionOverrides,
+  isPermissionFlag,
+  resolvePermissions,
+  setPermissionOverrides
+} from "./user-permissions.js";
+export type {
+  EffectivePermissions,
+  PermissionFlag,
+  PermissionOverrides,
+  Permissions
+} from "./user-permissions.js";
+export { userPermissions } from "./schema/user-permissions.js";
+
 export * from "./app-instance.js";
 
 export { listRunTraceOwners, registerRunTrace, getRunTrace, getRegisteredRunTrace, getRegisteredTrace, setRunTraceRoot, settleRunTrace, registerRunTraceParent, registerRunTraceParents, writeRunTraceUpdate, listRunTraceRecords, markRunTraceIncomplete, eraseRunTraceParentContent, deleteRunTrace, pruneRunTraces, sanitizeRunTraceRecord, RunTraceError } from "./run-trace.js";
@@ -607,3 +809,188 @@ export { listAppInstanceMetadata } from "./app-instance-list.js";
 export { openResourceChangeChannel, openResourceChangeChannelWithFallback, resolveResourceChangeListenerUrl, NOTIFY_PAYLOAD_LIMIT, MAX_PENDING_NOTIFICATIONS, RESYNC_MESSAGE, packResourceChangeMessages, encodeResourceChangeGroup } from "./resource-change-channel.js";
 
 export { NativeGameStore } from "./native-game.js";
+export { CloudLocalStore } from "./cloud-local-store.js";
+export type {
+  AcceptOutcome,
+  CloudBase,
+  CloudDocumentRef,
+  CloudDraftRow,
+  CloudLocalScope,
+  CloudOpenStateRow
+} from "./cloud-local-store.js";
+export type { CloudDocumentOptions } from "./schema/cloud-local.js";
+export {
+  setDocumentRetentionDays,
+  documentRetentionDays,
+  listDeletedDocuments,
+  restoreDeletedDocument,
+  endDeletedDocumentRestorePeriod,
+  purgeDeletedDocuments,
+  deletedDocumentExists,
+  retainDeletedProject,
+  projectMembers,
+  leaveDeletedProject,
+  interruptedProjectRestores,
+  registerDeletedDocumentKind,
+  type TransactionStep,
+  type RetainedRows,
+  type DeletedDocumentEntry,
+  type DeletedDocumentMember,
+  type DeletedDocumentKind,
+  type DeletedDocumentPayload,
+  type DeletedDocumentRow,
+  type RestoreDeletedOutcome
+} from "./deleted-document.js";
+export {
+  BLOB_HASH_PATTERN,
+  BLOB_LOCK_TIMEOUT_MS,
+  STAGED_BLOB_LIFETIME_MS,
+  commitProjectBlobs,
+  committedHashesOfOwner,
+  committedSizeOfOwner,
+  deleteExpiredStagedBlobs,
+  deleteStagedBlobsOfTransfer,
+  isBlobHashNamed,
+  deleteUnnamedBlob,
+  readableProjectBlob,
+  stageProjectBlob,
+  withBlobLock,
+  type ProjectBlobRow
+} from "./project-blob.js";
+export {
+  assetIdsWithContentHash,
+  deleteProjectBlobRows,
+  deleteStagedErasedBlobs,
+  deletedDocumentsOfProject,
+  erasedFilesOf,
+  getErasedFile,
+  deleteProjectWorkspaceHashes,
+  listErasedFiles,
+  listMissingFiles,
+  listProjectWorkspaceHashes,
+  projectFilesWithContentHash,
+  recordErasedFile,
+  recordMissingFiles,
+  removeErasedFile,
+  removeMissingFiles,
+  setProjectWorkspaceHash,
+  type MissingFileReason,
+  type ProjectErasedFileRow,
+  type ProjectMissingFileRow,
+  type ProjectWorkspaceHashRow
+} from "./project-file-lists.js";
+export {
+  STORAGE_WARNING_FRACTION,
+  exceedsStorageAllowance,
+  parseStorageAllowance,
+  stageExceedsStorageAllowance,
+  transferAddedBytes,
+  setStorageAllowanceBytes,
+  storageAllowanceBytes,
+  storageFiles,
+  deletedDocumentRefFiles,
+  storageAllowanceStatus,
+  storageUse,
+  type StorageFile,
+  type StorageHolder,
+  type StorageAllowanceStatus,
+  type StorageUse
+} from "./storage-accounting.js";
+export {
+  bumpAccessEpochs,
+  changingAccess,
+  lockAccessEpochs,
+  projectAccessKey,
+  type AccessKey
+} from "./access-epoch.js";
+export {
+  declaredTransferFiles,
+  findCloudTransferAttempt,
+  getCloudTransfer,
+  listCloudTransferAttempts,
+  lockCloudTransfer,
+  lockTransferDocumentRow,
+  openCloudTransfer,
+  recordCloudTransferAttempt,
+  setCloudTransferState,
+  type CloudTransferAttemptRow,
+  type CloudTransferRow,
+  type CloudTransferState,
+  type DeclaredTransferFiles
+} from "./cloud-transfer.js";
+export {
+  addTransferPlacements,
+  deleteTransferPlacement,
+  listRecoveryCopies,
+  listTransferPlacements,
+  lockProjectFiles,
+  pendingPlacementPaths,
+  projectsWithStalePlacements,
+  recordRecoveryCopy,
+  RECOVERY_COPY_LIFETIME_MS,
+  type NewRecoveryCopy,
+  type NewTransferPlacement,
+  type RecoveryCopyRow,
+  type TransferPlacementRow,
+  findTransferredConversation,
+  recordTransferredConversation
+} from "./transfer-files.js";
+export {
+  appendDocumentActivity,
+  listDocumentActivity,
+  type DocumentActivityEntry,
+  type DocumentActivityType
+} from "./document-activity.js";
+export {
+  addRevisionSetEntry,
+  addRevisionSetWorkspaceFile,
+  createRevisionSet,
+  deleteExpiredRevisionSets,
+  deleteRevisionSet,
+  getLiveRevisionSet,
+  getRevisionSet,
+  getRevisionSetEntry,
+  isHashInLiveRevisionSet,
+  removeRevisionSetWorkspaceFile,
+  revisionSetFilesWithHash,
+  revisionSetWorkspaceFilesWithHash,
+  REVISION_SET_LIFETIME_MS,
+  type RevisionSetEntryInput,
+  type RevisionSetEntryRow,
+  type RevisionSetFileRow,
+  type RevisionSetRow,
+  type RevisionSetWorkspaceFileRow
+} from "./revision-set.js";
+export {
+  createCloudLink,
+  createCloudReceive,
+  createCloudSend,
+  deleteCloudLinkDocument,
+  deleteCloudLinkWorkspaceFile,
+  deleteCloudReceive,
+  deleteCloudSend,
+  getCloudLink,
+  getCloudLinkById,
+  getCloudLinkDocumentByCloudId,
+  getCloudLinkDocumentByLocalId,
+  getCloudLinkFile,
+  getCloudReceive,
+  getCloudSend,
+  listCloudLinkDocuments,
+  listCloudLinkWorkspaceFiles,
+  listCloudReceives,
+  listCloudSends,
+  setCloudLinkDocumentBase,
+  setCloudLinkFileBase,
+  setCloudLinkWorkspaceFileBase,
+  updateCloudReceive,
+  updateCloudSend,
+  type CloudLinkDocumentRow,
+  type CloudLinkFileRow,
+  type CloudLinkRow,
+  type CloudLinkWorkspaceFileRow,
+  type CloudReceiveRow,
+  type CloudReceiveState,
+  type CloudSendRow,
+  type CloudSendState
+} from "./cloud-link.js";

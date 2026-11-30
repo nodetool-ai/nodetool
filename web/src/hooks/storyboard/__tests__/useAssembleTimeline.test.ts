@@ -19,6 +19,8 @@ import {
 import { trpcClient } from "../../../trpc/client";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { queryClient } from "../../../queryClient";
+import type { Query, QueryKey } from "@tanstack/react-query";
+import { asMock, stub } from "../../../test-utils/doubles";
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {
@@ -32,10 +34,19 @@ jest.mock("../../../trpc/client", () => ({
   }
 }));
 
-const getQuery = trpcClient.timeline.get.query as jest.Mock;
-const createMutate = trpcClient.timeline.create.mutate as jest.Mock;
-const updateMutate = trpcClient.timeline.update.mutate as jest.Mock;
-const scriptQuery = trpcClient.scripts.get.query as jest.Mock;
+const mustPredicate = (
+  predicate: ((query: Query) => boolean) | undefined
+): ((query: { queryKey: QueryKey }) => boolean) => {
+  if (!predicate) {
+    throw new Error("invalidateQueries was called without a predicate.");
+  }
+  return (query) => predicate(stub<Query>(query));
+};
+
+const getQuery = asMock(trpcClient.timeline.get.query);
+const createMutate = asMock(trpcClient.timeline.create.mutate);
+const updateMutate = asMock(trpcClient.timeline.update.mutate);
+const scriptQuery = asMock(trpcClient.scripts.get.query);
 const mediaDurations = new Map<string, number>();
 const createElement = document.createElement.bind(document);
 
@@ -127,7 +138,7 @@ const seedLinkedPair = (boardId: string, scriptId: string): void => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  (trpcClient.storyboards.get.query as jest.Mock).mockResolvedValue({
+  asMock(trpcClient.storyboards.get.query).mockResolvedValue({
     projectId: "proj-1"
   });
   mediaDurations.clear();
@@ -136,7 +147,8 @@ beforeEach(() => {
     .mockImplementation((tagName, options) => {
       const element = createElement(tagName, options);
       if (tagName !== "video") return element;
-      const video = element as HTMLVideoElement;
+      if (!(element instanceof HTMLVideoElement)) return element;
+      const video = element;
       let src = "";
       Object.defineProperties(video, {
         duration: { get: () => mediaDurations.get(src) ?? 30 },
@@ -162,7 +174,7 @@ beforeEach(() => {
   });
   jest
     .spyOn(useWorkspaceTabsStore.getState(), "openTab")
-    .mockImplementation(() => undefined as never);
+    .mockImplementation(() => "tab-1");
 });
 
 afterEach(() => {
@@ -223,9 +235,7 @@ describe("useAssembleTimeline", () => {
     // F5: the cached `timeline.get` query for the new sequence must be
     // invalidated, or the "Appears in" chip keeps rendering nothing.
     expect(invalidateSpy).toHaveBeenCalledTimes(1);
-    const predicate = invalidateSpy.mock.calls[0][0]?.predicate as (query: {
-      queryKey: unknown;
-    }) => boolean;
+    const predicate = mustPredicate(invalidateSpy.mock.calls[0][0]?.predicate);
     expect(
       predicate({
         queryKey: [["timeline", "get"], { input: { id: "tl-new" } }]
@@ -430,9 +440,7 @@ describe("useAssembleTimeline", () => {
     // otherwise the "Appears in" chip can point at a clip id that no longer
     // exists.
     expect(invalidateSpy).toHaveBeenCalledTimes(1);
-    const predicate = invalidateSpy.mock.calls[0][0]?.predicate as (query: {
-      queryKey: unknown;
-    }) => boolean;
+    const predicate = mustPredicate(invalidateSpy.mock.calls[0][0]?.predicate);
     expect(
       predicate({ queryKey: [["timeline", "get"], { input: { id: "tl-1" } }] })
     ).toBe(true);
@@ -568,7 +576,7 @@ describe("useAssembleTimeline", () => {
       activeProjectId: "project-a",
       projectSessions: {}
     });
-    (trpcClient.storyboards.get.query as jest.Mock).mockImplementation(
+    asMock(trpcClient.storyboards.get.query).mockImplementation(
       async () => {
         useWorkspaceTabsStore.getState().setActiveProjectId("project-b");
         return { projectId: "board-project" };

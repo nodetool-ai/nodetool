@@ -17,14 +17,44 @@ import type { CapabilityCoverageEntry } from "./capability-coverage.js";
 
 export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
   {
+    name: "list_presets",
+    module: "presets",
+    impl: "packages/agents/src/capabilities/presets.ts",
+    contract: "5e6dfff89d77",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-presets.test.ts",
+    ],
+  },
+  {
+    name: "get_preset",
+    module: "presets",
+    impl: "packages/agents/src/capabilities/presets.ts",
+    contract: "71dd887aea22",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-presets.test.ts",
+    ],
+  },
+  {
+    name: "compile_presets",
+    module: "presets",
+    impl: "packages/agents/src/capabilities/presets.ts",
+    contract: "48f8dad1ff5d",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-presets.test.ts",
+    ],
+  },
+  {
     name: "list_workflows",
     module: "workflows",
     impl: "packages/agents/src/capabilities/workflows.ts",
-    contract: "21550fd305ce",
+    contract: "a0405c643c4d",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-dispatcher.test.ts",
-      "packages/agents/tests/mcp-tools.test.ts",
+      "packages/agents/tests/capabilities-search.test.ts",
     ],
     evals: [
       {
@@ -62,8 +92,8 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "136f6a0d501f",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-workflow-short-ids.test.ts",
       "packages/agents/tests/capabilities-document-rename.test.ts",
-      "packages/agents/tests/capabilities-lifecycle.test.ts",
     ],
   },
   {
@@ -73,6 +103,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "4d0ce00d0c90",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-workflow-short-ids.test.ts",
       "packages/agents/tests/capabilities-workflow-links.test.ts",
     ],
   },
@@ -83,6 +114,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "490c7dd1e6a6",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-workflow-short-ids.test.ts",
       "packages/agents/tests/capabilities-workflow-links.test.ts",
     ],
   },
@@ -153,6 +185,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "66f81d2fb2c7",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-workflow-short-ids.test.ts",
       "packages/agents/tests/capabilities-lifecycle.test.ts",
     ],
   },
@@ -203,11 +236,11 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "validate_workflow",
     module: "workflows",
     impl: "packages/agents/src/capabilities/workflows.ts",
-    contract: "7af3e305f546",
+    contract: "4f4d26e7374f",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-workflow-source-lines.test.ts",
       "packages/agents/tests/nodetool-api-workflows.test.ts",
-      "packages/agents/tests/mcp-tools.test.ts",
     ],
     evals: [
       {
@@ -240,6 +273,16 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/mcp-tools.test.ts",
+    ],
+  },
+  {
+    name: "search_examples",
+    module: "workflows",
+    impl: "packages/agents/src/capabilities/workflows.ts",
+    contract: "b89525fa60bf",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/nodetool-api-workflows.test.ts",
     ],
   },
   {
@@ -336,7 +379,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "find_model",
     module: "models",
     impl: "packages/agents/src/capabilities/models.ts",
-    contract: "0830e70672b0",
+    contract: "5ca2c6b39f11",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-models.test.ts",
@@ -376,6 +419,16 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
+    name: "list_providers",
+    module: "models",
+    impl: "packages/agents/src/capabilities/models.ts",
+    contract: "0d92c4851cba",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-models.test.ts",
+    ],
+  },
+  {
     name: "generate_text",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
@@ -389,7 +442,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "generate_image",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "f500c24bccdb",
+    contract: "10fe16a1f15e",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -410,7 +463,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "edit_image",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "0ba76865f4a4",
+    contract: "bbafa580cf81",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -431,7 +484,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "generate_video",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "8dac8cdc0840",
+    contract: "102cdf7cad02",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -442,7 +495,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "animate_image",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "e1b1dc701776",
+    contract: "63b2518ee929",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -481,6 +534,17 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
+    name: "generate_batch",
+    module: "media",
+    impl: "packages/agents/src/capabilities/media.ts",
+    contract: "d705466cc8dd",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-generate-batch.test.ts",
+      "packages/agents/tests/capabilities-run-agent.test.ts",
+    ],
+  },
+  {
     name: "transcribe_audio",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
@@ -505,13 +569,10 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
     contract: "57305485ad36",
-    gap:
-      "`media-read-bytes.test.ts` drives it from a chat action by " +
-      "guest import, but the `capability-suites` selfcheck's filter " +
-      "list (packages/cli-harness/src/harness/registry.ts) does not run that " +
-      "file, and a suite named here must be one it runs. Adding " +
-      "`media-read-bytes` to that command and to the sync script's " +
-      "extras would credit it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/media-read-bytes.test.ts",
+    ],
   },
   {
     name: "critique_image",
@@ -642,6 +703,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-collections.test.ts",
+      "packages/agents/tests/capabilities-collections-lifecycle.test.ts",
     ],
   },
   {
@@ -689,22 +751,20 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     module: "collections",
     impl: "packages/agents/src/capabilities/collections.ts",
     contract: "4fd457fa1ff6",
-    gap:
-      "`capabilities-collections.test.ts` snapshots the module's wire " +
-      "names and builds Tools for the readers and indexers; neither " +
-      "lifecycle call has a case. A case that creates a collection, " +
-      "indexes into it and deletes it would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-collections-lifecycle.test.ts",
+    ],
   },
   {
     name: "delete_collection",
     module: "collections",
     impl: "packages/agents/src/capabilities/collections.ts",
     contract: "eb59236a182f",
-    gap:
-      "`capabilities-collections.test.ts` snapshots the module's wire " +
-      "names and builds Tools for the readers and indexers; neither " +
-      "lifecycle call has a case. A case that creates a collection, " +
-      "indexes into it and deletes it would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-collections-lifecycle.test.ts",
+    ],
   },
   {
     name: "get_cost_summary",
@@ -714,6 +774,63 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-lifecycle.test.ts",
+    ],
+  },
+  {
+    name: "search",
+    module: "search",
+    impl: "packages/agents/src/capabilities/search.ts",
+    contract: "40b2a11a2a7e",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-search.test.ts",
+      "packages/agents/tests/apify-capabilities.test.ts",
+    ],
+    evals: [
+      {
+        file: "packages/agents/src/evals/codeact-api-search.ts",
+        cases: ["api-search-answer-from-pdf", "api-search-asset-by-prompt"],
+      },
+    ],
+  },
+  {
+    name: "search_read",
+    module: "search",
+    impl: "packages/agents/src/capabilities/search.ts",
+    contract: "5d731159adc3",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-search.test.ts",
+    ],
+  },
+  {
+    name: "list_workers",
+    module: "workers",
+    impl: "packages/agents/src/capabilities/workers.ts",
+    contract: "f5b61b2ae34c",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-workers.test.ts",
+    ],
+  },
+  {
+    name: "get_worker_status",
+    module: "workers",
+    impl: "packages/agents/src/capabilities/workers.ts",
+    contract: "ea27affc592c",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-workers.test.ts",
+    ],
+  },
+  {
+    name: "stop_worker",
+    module: "workers",
+    impl: "packages/agents/src/capabilities/workers.ts",
+    contract: "08363e9c263b",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-workers.test.ts",
     ],
   },
   {
@@ -730,7 +847,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "search_nodes",
     module: "nodes",
     impl: "packages/agents/src/capabilities/nodes.ts",
-    contract: "600f8b51d0d0",
+    contract: "61ab73e9aee7",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-nodes.test.ts",
@@ -1030,7 +1147,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "asset_search",
     module: "assets",
     impl: "packages/agents/src/capabilities/assets.ts",
-    contract: "48cf8b892c51",
+    contract: "7825b4f9e558",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-assets.test.ts",
@@ -1072,7 +1189,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "update_asset",
     module: "assets",
     impl: "packages/agents/src/capabilities/assets.ts",
-    contract: "8dfc3e1b4b9e",
+    contract: "598b24b0dd60",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-assets.test.ts",
@@ -1097,6 +1214,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-browser.test.ts",
+      "packages/agents/tests/capabilities-browser-page.test.ts",
     ],
   },
   {
@@ -1104,24 +1222,20 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     module: "browser",
     impl: "packages/agents/src/capabilities/browser.ts",
     contract: "9660cd6b5c02",
-    gap:
-      "`capabilities-browser.test.ts` reaches this action only by " +
-      "iterating the module's exports (dispatch by name, category, " +
-      "argument pass-through); no test calls it by name with real " +
-      "arguments. A case that drives it against the recorded page " +
-      "fixture and asserts the action's own result would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-browser-page.test.ts",
+    ],
   },
   {
     name: "browser_restart",
     module: "browser",
     impl: "packages/agents/src/capabilities/browser.ts",
     contract: "defb85a11e39",
-    gap:
-      "`capabilities-browser.test.ts` reaches this action only by " +
-      "iterating the module's exports (dispatch by name, category, " +
-      "argument pass-through); no test calls it by name with real " +
-      "arguments. A case that drives it against the recorded page " +
-      "fixture and asserts the action's own result would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-browser-page.test.ts",
+    ],
   },
   {
     name: "browser_click",
@@ -1148,72 +1262,60 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     module: "browser",
     impl: "packages/agents/src/capabilities/browser.ts",
     contract: "1a36915fa601",
-    gap:
-      "`capabilities-browser.test.ts` reaches this action only by " +
-      "iterating the module's exports (dispatch by name, category, " +
-      "argument pass-through); no test calls it by name with real " +
-      "arguments. A case that drives it against the recorded page " +
-      "fixture and asserts the action's own result would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-browser-page.test.ts",
+    ],
   },
   {
     name: "browser_press_key",
     module: "browser",
     impl: "packages/agents/src/capabilities/browser.ts",
     contract: "d1b1b2fc95c9",
-    gap:
-      "`capabilities-browser.test.ts` reaches this action only by " +
-      "iterating the module's exports (dispatch by name, category, " +
-      "argument pass-through); no test calls it by name with real " +
-      "arguments. A case that drives it against the recorded page " +
-      "fixture and asserts the action's own result would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-browser-page.test.ts",
+    ],
   },
   {
     name: "browser_select_option",
     module: "browser",
     impl: "packages/agents/src/capabilities/browser.ts",
     contract: "73c53d222990",
-    gap:
-      "`capabilities-browser.test.ts` reaches this action only by " +
-      "iterating the module's exports (dispatch by name, category, " +
-      "argument pass-through); no test calls it by name with real " +
-      "arguments. A case that drives it against the recorded page " +
-      "fixture and asserts the action's own result would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-browser-page.test.ts",
+    ],
   },
   {
     name: "browser_scroll",
     module: "browser",
     impl: "packages/agents/src/capabilities/browser.ts",
     contract: "e2012b881bd6",
-    gap:
-      "`capabilities-browser.test.ts` reaches this action only by " +
-      "iterating the module's exports (dispatch by name, category, " +
-      "argument pass-through); no test calls it by name with real " +
-      "arguments. A case that drives it against the recorded page " +
-      "fixture and asserts the action's own result would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-browser-page.test.ts",
+    ],
   },
   {
     name: "browser_console_exec",
     module: "browser",
     impl: "packages/agents/src/capabilities/browser.ts",
     contract: "7add1995b4bc",
-    gap:
-      "`capabilities-browser.test.ts` reaches this action only by " +
-      "iterating the module's exports (dispatch by name, category, " +
-      "argument pass-through); no test calls it by name with real " +
-      "arguments. A case that drives it against the recorded page " +
-      "fixture and asserts the action's own result would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-browser-page.test.ts",
+    ],
   },
   {
     name: "browser_console_view",
     module: "browser",
     impl: "packages/agents/src/capabilities/browser.ts",
     contract: "daf5f59b767f",
-    gap:
-      "`capabilities-browser.test.ts` reaches this action only by " +
-      "iterating the module's exports (dispatch by name, category, " +
-      "argument pass-through); no test calls it by name with real " +
-      "arguments. A case that drives it against the recorded page " +
-      "fixture and asserts the action's own result would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-browser-page.test.ts",
+    ],
   },
   {
     name: "browser_capture_media",
@@ -1307,7 +1409,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "extract_pdf_text",
     module: "documents",
     impl: "packages/agents/src/capabilities/documents.ts",
-    contract: "6d8881cf9905",
+    contract: "5767bd800ce8",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-documents.test.ts",
@@ -1323,7 +1425,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "extract_pdf_tables",
     module: "documents",
     impl: "packages/agents/src/capabilities/documents.ts",
-    contract: "0d944ee5e9a8",
+    contract: "c13151d4273f",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-documents.test.ts",
@@ -1339,7 +1441,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "convert_pdf_to_markdown",
     module: "documents",
     impl: "packages/agents/src/capabilities/documents.ts",
-    contract: "307e69f736e9",
+    contract: "bf73cd8ed7a9",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-documents.test.ts",
@@ -1366,59 +1468,11 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "convert_document",
     module: "documents",
     impl: "packages/agents/src/capabilities/documents.ts",
-    contract: "b3aca7b16b74",
+    contract: "70fe027a7e36",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-documents.test.ts",
       "packages/agents/tests/capabilities-documents-convert.test.ts",
-    ],
-  },
-  {
-    name: "search_email",
-    module: "email",
-    impl: "packages/agents/src/capabilities/email.ts",
-    contract: "009d8426f54e",
-    selfcheck: "capability-suites",
-    suites: [
-      "packages/agents/tests/capabilities-email.test.ts",
-    ],
-    evals: [
-      {
-        file: "packages/agents/src/evals/codeact-api-surfaces.ts",
-        cases: ["email-triage"],
-      },
-    ],
-  },
-  {
-    name: "archive_email",
-    module: "email",
-    impl: "packages/agents/src/capabilities/email.ts",
-    contract: "cd1a4980a2db",
-    selfcheck: "capability-suites",
-    suites: [
-      "packages/agents/tests/capabilities-email.test.ts",
-    ],
-    evals: [
-      {
-        file: "packages/agents/src/evals/codeact-api-surfaces.ts",
-        cases: ["email-triage"],
-      },
-    ],
-  },
-  {
-    name: "add_label_to_email",
-    module: "email",
-    impl: "packages/agents/src/capabilities/email.ts",
-    contract: "e6eadbfd482c",
-    selfcheck: "capability-suites",
-    suites: [
-      "packages/agents/tests/capabilities-email.test.ts",
-    ],
-    evals: [
-      {
-        file: "packages/agents/src/evals/codeact-api-surfaces.ts",
-        cases: ["email-triage"],
-      },
     ],
   },
   {
@@ -1440,6 +1494,16 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
         file: "packages/agents/src/evals/surfaces/memory.ts",
         cases: ["generate-and-remember"],
       },
+    ],
+  },
+  {
+    name: "memory_get",
+    module: "memory",
+    impl: "packages/agents/src/capabilities/memory.ts",
+    contract: "dee3a2a0f890",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-memory.test.ts",
     ],
   },
   {
@@ -1548,7 +1612,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "web_search",
     module: "web",
     impl: "packages/agents/src/capabilities/web.ts",
-    contract: "e4946512515e",
+    contract: "bde144792395",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-web.test.ts",
@@ -1564,7 +1628,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "image_search",
     module: "web",
     impl: "packages/agents/src/capabilities/web.ts",
-    contract: "3c50d887acb1",
+    contract: "a020118f52f6",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-web.test.ts",
@@ -1662,7 +1726,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-files.test.ts",
-      "packages/agents/tests/capabilities-files-token-counter.test.ts",
+      "packages/agents/tests/capabilities-files-reserved-dir.test.ts",
     ],
   },
   {
@@ -1673,7 +1737,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-files.test.ts",
-      "packages/agents/tests/capabilities-files-virtual.test.ts",
+      "packages/agents/tests/capabilities-files-reserved-dir.test.ts",
     ],
   },
   {
@@ -1684,7 +1748,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-files.test.ts",
-      "packages/agents/tests/capabilities-files-virtual.test.ts",
+      "packages/agents/tests/capabilities-files-reserved-dir.test.ts",
     ],
   },
   {
@@ -1754,6 +1818,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-agents.test.ts",
+      "packages/agents/tests/capabilities-search.test.ts",
     ],
   },
   {
@@ -1812,240 +1877,200 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "5eb13fc29956",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_drive_read_file",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "0faf5cd573c3",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_drive_get_file",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "afdc399211bb",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_drive_create_file",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "cd4796152389",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "gmail_search",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "c95cdb216e9c",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "gmail_get_message",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "f05758fd1d38",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "gmail_send_message",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "9bd61587642a",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "gmail_modify_labels",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "3817260faa01",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "gmail_list_labels",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "0e9627c9efcd",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_docs_read",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "26bd47cd6a0f",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_docs_create",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "456bad82acbc",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_docs_append",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "eb73d01f558b",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_sheets_read",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "3a21bbb8c59f",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_sheets_append",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "f0f81493694e",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_sheets_update",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "47e7930f9810",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_sheets_create",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "ba23cc1b88c6",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_calendar_list_calendars",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "151e73884ee0",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_calendar_list_events",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "539122030fbd",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_calendar_create_event",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "7e6f8ec90cbc",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "google_calendar_delete_event",
     module: "google",
     impl: "packages/agents/src/capabilities/google.ts",
     contract: "cf6421e03cd2",
-    gap:
-      "`capabilities-google.test.ts` reaches this call only by " +
-      "iterating the module's exports through the missing-token path " +
-      "and pinning its category; the call itself needs a live Google " +
-      "token and has no fixture. A case that replays a recorded " +
-      "response through the client would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-google.test.ts",
+    ],
   },
   {
     name: "list_threads",
@@ -2116,6 +2141,36 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
+    name: "get_project",
+    module: "projects",
+    impl: "packages/agents/src/capabilities/projects.ts",
+    contract: "852fcd8ed8de",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-projects.test.ts",
+    ],
+  },
+  {
+    name: "summarize_projects",
+    module: "projects",
+    impl: "packages/agents/src/capabilities/projects.ts",
+    contract: "b90ad8ad4093",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-projects.test.ts",
+    ],
+  },
+  {
+    name: "create_project",
+    module: "projects",
+    impl: "packages/agents/src/capabilities/projects.ts",
+    contract: "656a87ab3dc2",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-projects.test.ts",
+    ],
+  },
+  {
     name: "update_project",
     module: "projects",
     impl: "packages/agents/src/capabilities/projects.ts",
@@ -2126,13 +2181,187 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
-    name: "delete_project",
+    name: "move_to_project",
     module: "projects",
     impl: "packages/agents/src/capabilities/projects.ts",
-    contract: "d1c6eda0786e",
+    contract: "97bd5ccd1c6c",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-projects.test.ts",
+    ],
+  },
+  {
+    name: "delete_project",
+    module: "projects",
+    impl: "packages/agents/src/capabilities/projects.ts",
+    contract: "c1d4a3f30b18",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-projects.test.ts",
+    ],
+  },
+  {
+    name: "list_deleted_documents",
+    module: "trash",
+    impl: "packages/agents/src/capabilities/trash.ts",
+    contract: "2b845dae241b",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-trash.test.ts",
+    ],
+  },
+  {
+    name: "restore_deleted_document",
+    module: "trash",
+    impl: "packages/agents/src/capabilities/trash.ts",
+    contract: "e9db2af2477b",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-trash.test.ts",
+    ],
+  },
+  {
+    name: "create_document",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "819fbe0128d1",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+  },
+  {
+    name: "read_document",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "2c7dfb12374f",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+    evals: [
+      {
+        file: "packages/agents/src/evals/surfaces/text-documents.ts",
+        cases: ["revise-launch-plan"],
+      },
+    ],
+  },
+  {
+    name: "edit_document",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "da6ea7a451f9",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+    evals: [
+      {
+        file: "packages/agents/src/evals/surfaces/text-documents.ts",
+        cases: ["revise-launch-plan"],
+      },
+    ],
+  },
+  {
+    name: "list_document_versions",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "2470b4fa4242",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+    evals: [
+      {
+        file: "packages/agents/src/evals/surfaces/text-documents.ts",
+        cases: ["restore-earlier-price"],
+      },
+    ],
+  },
+  {
+    name: "create_document_version",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "79b2aa737476",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+  },
+  {
+    name: "rename_document_version",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "163825afb678",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+  },
+  {
+    name: "delete_document_version",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "d34dc5bb594e",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+  },
+  {
+    name: "restore_document_version",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "a8024d61d309",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+    evals: [
+      {
+        file: "packages/agents/src/evals/surfaces/text-documents.ts",
+        cases: ["restore-earlier-price"],
+      },
+    ],
+  },
+  {
+    name: "import_document",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "1d06c5bb1795",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+  },
+  {
+    name: "export_document",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "5743fd49f53e",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+  },
+  {
+    name: "import_google_doc",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "f38a1d7bb96b",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
+    ],
+  },
+  {
+    name: "export_google_doc",
+    module: "text-documents",
+    impl: "packages/agents/src/capabilities/text-documents.ts",
+    contract: "17db2467c3c7",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-text-documents.test.ts",
     ],
   },
   {
@@ -2169,10 +2398,11 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "list_timelines",
     module: "timelines",
     impl: "packages/agents/src/capabilities/timelines.ts",
-    contract: "60d09f71d39c",
+    contract: "e0f85ce8de9b",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-timelines.test.ts",
+      "packages/agents/tests/capabilities-search.test.ts",
     ],
   },
   {
@@ -2257,11 +2487,11 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "edit_timeline",
     module: "timelines",
     impl: "packages/agents/src/capabilities/timelines.ts",
-    contract: "b276aab5160e",
+    contract: "9df666b3132a",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-timelines.test.ts",
-      "packages/agents/tests/capabilities-timelines-grain.test.ts",
+      "packages/agents/tests/capabilities-timelines-blockout.test.ts",
     ],
     evals: [
       {
@@ -2299,13 +2529,14 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-timelines.test.ts",
+      "packages/agents/tests/capabilities-project-asset-copies.test.ts",
     ],
   },
   {
     name: "preview_timeline_frame",
     module: "timelines",
     impl: "packages/agents/src/capabilities/timelines.ts",
-    contract: "de9bcce846ee",
+    contract: "acc2575169c5",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-timeline-preview.test.ts",
@@ -2313,7 +2544,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     evals: [
       {
         file: "packages/agents/src/evals/surfaces/timeline.ts",
-        cases: ["looked-before-done", "three-d-turntable"],
+        cases: ["blockout-free-camera-move", "looked-before-done", "three-d-turntable"],
       },
     ],
   },
@@ -2479,13 +2710,44 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
+    name: "list_fonts",
+    module: "fonts",
+    impl: "packages/agents/src/capabilities/fonts.ts",
+    contract: "70617d11f8ca",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-fonts.test.ts",
+    ],
+  },
+  {
+    name: "download_hf_model",
+    module: "hf-downloads",
+    impl: "packages/agents/src/capabilities/hf-downloads.ts",
+    contract: "689e5aba1f52",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-hf-downloads.test.ts",
+    ],
+  },
+  {
+    name: "get_hf_download",
+    module: "hf-downloads",
+    impl: "packages/agents/src/capabilities/hf-downloads.ts",
+    contract: "5dfc3af8cc5a",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-hf-downloads.test.ts",
+    ],
+  },
+  {
     name: "list_sketches",
     module: "sketches",
     impl: "packages/agents/src/capabilities/sketches.ts",
-    contract: "be444e7d7d9a",
+    contract: "cbb21ebf11c0",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-sketches.test.ts",
+      "packages/agents/tests/capabilities-search.test.ts",
     ],
   },
   {
@@ -2496,6 +2758,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-sketches.test.ts",
+      "packages/agents/tests/capabilities-project-asset-copies.test.ts",
     ],
   },
   {
@@ -2648,7 +2911,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "get_model3d",
     module: "model3d",
     impl: "packages/agents/src/capabilities/model3d.ts",
-    contract: "4405bcfef4c1",
+    contract: "ad4e1b347025",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-model3d.test.ts",
@@ -2658,7 +2921,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "edit_model3d",
     module: "model3d",
     impl: "packages/agents/src/capabilities/model3d.ts",
-    contract: "1cb386cf7cbd",
+    contract: "ee6b1acb9f68",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-model3d.test.ts",
@@ -2858,6 +3121,16 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     suites: [
       "packages/agents/tests/capabilities-game3d.test.ts",
       "packages/agents/tests/capabilities-game-autoplay.test.ts",
+    ],
+  },
+  {
+    name: "list_native_games",
+    module: "game",
+    impl: "packages/agents/src/capabilities/game.ts",
+    contract: "b3883cfc86fe",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-game.test.ts",
     ],
   },
   {
@@ -3171,7 +3444,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "render_storyboard_stills",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "da01cbd62dfc",
+    contract: "4907665b8ce9",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboards.test.ts",
@@ -3188,7 +3461,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "render_storyboard_clips",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "568457bf299c",
+    contract: "cdaec61a300b",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboards.test.ts",
@@ -3205,7 +3478,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "revise_storyboard_clip",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "6ffde89a2dee",
+    contract: "7c3b8a89f07b",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboards.test.ts",
@@ -3241,11 +3514,11 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "edit_storyboard",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "2388528aeec0",
+    contract: "bf74cb5e9ef6",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboards.test.ts",
-      "packages/agents/tests/capabilities-document-rename.test.ts",
+      "packages/agents/tests/capabilities-storyboard-still-sources.test.ts",
     ],
     evals: [
       {
@@ -3289,7 +3562,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "get_storyboard_one_take",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "312a31bed7e2",
+    contract: "04db6bbdec7c",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboard-one-take.test.ts",
@@ -3303,6 +3576,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboard-one-take.test.ts",
+      "packages/agents/tests/capabilities-storyboard-revision-conflict.test.ts",
     ],
   },
   {
@@ -3419,7 +3693,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "run_code",
     module: "code",
     impl: "packages/agents/src/capabilities/code.ts",
-    contract: "ff41dab56c40",
+    contract: "f1d500e1777a",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/code-capabilities.test.ts",
@@ -3429,7 +3703,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "test_code",
     module: "code",
     impl: "packages/agents/src/capabilities/code.ts",
-    contract: "8db4b25f2583",
+    contract: "dd32f0edff38",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/code-capabilities.test.ts",
@@ -3480,10 +3754,11 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "list_js_scripts",
     module: "js-scripts",
     impl: "packages/agents/src/capabilities/js-scripts.ts",
-    contract: "d212a2c14484",
+    contract: "99e5f283df38",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/js-scripts-capabilities.test.ts",
+      "packages/agents/tests/capabilities-search.test.ts",
     ],
   },
   {
@@ -3630,7 +3905,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "ui_get_graph",
     module: "ui",
     impl: "packages/agents/src/capabilities/ui.ts",
-    contract: "d3925ec6efe2",
+    contract: "36f194f62b3e",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-declared-workflow-contracts.test.ts",
@@ -3771,6 +4046,16 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
+    name: "ui_apply_graph_patch",
+    module: "ui",
+    impl: "packages/agents/src/capabilities/ui.ts",
+    contract: "966ffff451ba",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/capabilities-graph-patch.test.ts",
+    ],
+  },
+  {
     name: "search_apify_actors",
     module: "apify",
     impl: "packages/agents/src/capabilities/apify.ts",
@@ -3785,11 +4070,10 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     module: "apify",
     impl: "packages/agents/src/capabilities/apify.ts",
     contract: "09ec9f55bd63",
-    gap:
-      "The Apify suites cover search, schema, run, abort, and the " +
-      "dataset reader; fetching one actor's record has no case. A " +
-      "read-only case against the recorded actor fixture would close " +
-      "it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/apify-capabilities.test.ts",
+    ],
   },
   {
     name: "get_apify_actor_schema",
@@ -3846,10 +4130,10 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     module: "apify",
     impl: "packages/agents/src/capabilities/apify.ts",
     contract: "73208a1ca49b",
-    gap:
-      "The dataset reader is covered, the key-value reader is not. A " +
-      "case that runs an actor writing to the store and reads one " +
-      "record back would close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/apify-capabilities.test.ts",
+    ],
   },
   {
     name: "list_serpapi_engines",
@@ -3886,11 +4170,10 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     module: "serpapi",
     impl: "packages/agents/src/capabilities/serpapi.ts",
     contract: "4bb30a68b979",
-    gap:
-      "The SerpAPI suites cover engine discovery, schema, search, and " +
-      "locations; the account/quota read has no case. A case that " +
-      "reads the remaining searches before a budgeted fan-out would " +
-      "close it.",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/serpapi-capabilities.test.ts",
+    ],
   },
   {
     name: "get_serpapi_locations",

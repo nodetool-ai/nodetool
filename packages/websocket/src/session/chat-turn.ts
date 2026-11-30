@@ -1,5 +1,5 @@
 import { registerChatRunTrace, registerWorkflowRunTrace, withRegisteredRunTrace, settleRegisteredRunTrace } from "@nodetool-ai/execution";
-import { getRunTraceScope, suppressRunTraceContent } from "@nodetool-ai/runtime";
+import { APPROVAL_DECISIONS, getRunTraceScope, suppressRunTraceContent } from "@nodetool-ai/runtime";
 import {
   TRACE_RESTRICTED_CAPABILITY_MODULES,
   missingPackDetailsOf,
@@ -8,6 +8,7 @@ import {
 import { trace, SpanStatusCode } from "@opentelemetry/api";
 import { settleRunTrace, registerRunTraceParent, registerRunTraceParents, threadHasTraceContentTools } from "@nodetool-ai/models";
 import { capabilityModuleOf, listCapabilitySpecs } from "@nodetool-ai/agents";
+import { loadAlwaysAllowedTools, setToolRule } from "../tool-permission-rules.js";
 import { createLogger } from "@nodetool-ai/config";
 import { randomUUID } from "node:crypto";
 import {
@@ -17,17 +18,19 @@ import {
 import { attachChatPredictionForwarder } from "../chat-prediction-forwarder.js";
 import { dispatchClientTool } from "./client-tool-gate.js";
 import { admitSpend } from "../credit-gate.js";
+import { admitQuota } from "../quota-gate.js";
 import { isGoogleWorkspaceEnabled } from "@nodetool-ai/config";
 import {
   isFunctionValue,
-  isNonEmptyString,
   isNumber,
   isObjectLike,
   isRecord,
   isString
 } from "../lib/wire-values.js";
-import { storeAssetWithThumbnail } from "../lib/thumbnail.js";
+import { saveProjectAsset } from "@nodetool-ai/asset-services/project-asset";
 import {
+  compileMediaPresets,
+  mediaPresetSettings,
   createGenerationRun,
   generateSpeechBytes,
   generateMusicBytes
@@ -52,7 +55,8 @@ import {
   Thread,
   Memory,
   Workflow,
-  type MemoryResource
+  type MemoryResource,
+  type TurnContextSection
 } from "@nodetool-ai/models";
 import { WORKFLOW_DOCUMENT_TOOL_NAMES } from "@nodetool-ai/node-sdk";
 import type {
@@ -68,11 +72,11 @@ import type {
   TextToImageParams,
   ImageToImageParams,
   ImageToVideoParams,
-  PromptAssetRef
+  PromptAssetRef,
+  Workspace
 } from "@nodetool-ai/runtime";
 import {
   ACTIVE_MODEL_CONTEXT_KEY,
-  DIRECT_TOOL_NAMES,
   RUN_BUDGET_CONTEXT_KEY,
   createRunBudget,
   detectImageMime,
@@ -89,6 +93,7 @@ import {
   mediaResolverFor,
   providerFailureDetail,
   resolveContextWindow,
+  splitToolResultImages,
   type ActiveModelSelection,
   type ContextWindow,
   type RunBudget
@@ -96,7 +101,7 @@ import {
 import {
   isModelSelection,
   isReasoningEffort,
-  supportsReasoningEffort,
+  reasoningEffortLevels,
   PROVIDER_IDS,
   NO_MODEL_SELECTED_MESSAGE,
   noMediaModelSelectedMessage
@@ -113,10 +118,12 @@ import {
   whenBackgroundGenerationsSettle
 } from "@nodetool-ai/agents";
 import {
+  chatDirectToolNames,
   createChatCodeActSession,
   createSandboxClock,
+  NODETOOL_FOCUS_NAMESPACES,
   sandboxPackagesForChat,
-  CODEACT_RESIDENT_TOOL_NAMES,
+  surfaceServerTools,
   EXECUTE_CODE_TOOL_NAME,
   type ChatCodeActSession,
   type ChatCodeActToolCall
@@ -126,7 +133,9 @@ import {
   GOOGLE_WORKSPACE_TOOL_NAMES,
   APIFY_TOOL_NAMES,
   SERPAPI_TOOL_NAMES,
+  capabilityAlwaysAsks,
   capabilityForName,
+  capabilitySpec,
   capabilityProviderTool,
   type CapabilitySpec,
   getAllMcpCapabilitySpecs,
@@ -137,7 +146,11 @@ import {
   BackgroundSubtaskRegistry,
   PERMISSION_GATE_CONTEXT_KEY,
   GAME_ASSET_NODE_RUNNER_CONTEXT_KEY,
+  STAGED_DOCUMENT_EDITS_CONTEXT_KEY,
+  blockWorkspaceMarkdownWrites,
+  stageWorkspaceDocument,
   type GameAssetNodeRunner,
+  type StagedDocumentEditHandler,
   extractInjectableImages,
   registerTemporaryImageHandle,
   type CapabilityRun,
@@ -153,15 +166,19 @@ import { mcpToolHostDeps } from "../mcp-tool-deps.js";
 import { externalMcpToolsFor } from "../external-mcp.js";
 import {
   formatSkillCatalogForPrompt,
+  formatUserSkillsForPrompt,
   mergeSystemSkills,
   formatMemoriesForPrompt
 } from "@nodetool-ai/agents";
 import { RunNodeTool } from "../agent/run-node-tool.js";
 import { extractEmbeddedImage } from "./asset-autosave.js";
 import {
-  buildChatAgentSystemPrompt,
+  CHAT_AGENT_SYSTEM_PROMPT,
   buildUiContextSection,
+  buildUiGuidanceSection,
   focusedUiToolNames,
+  permissionModeSection,
+  workflowGuidanceForTurn,
   normalizeToolCallName,
   RESIDENT_TOOL_NAMES,
   unroutableToolMessage
@@ -169,14 +186,20 @@ import {
 import { createRuntimeContext } from "./model-interfaces.js";
 import { getSetting } from "../settings-registry.js";
 import {
-  appendContextToLastUser,
+  appendTurnContext,
   createWorkflowResponseContent,
   dbMessageToProviderMessage,
   extractTextContent,
   historySinceCompaction,
   invokedSkillsSection,
+  lastSentTurnContext,
+  storableViewedImage,
   toolResultDisplayText,
-  type SkillEntry
+  viewedImageMessage,
+  turnContextDelta,
+  turnContextText,
+  type SkillEntry,
+  type TurnContextCandidate
 } from "./chat-history.js";
 import {
   chooseCompactionCut,
@@ -196,6 +219,7 @@ import type {
   ToolBridge,
   WebSocketClientSessionOptions
 } from "../websocket-client-session.js";
+import { registerDslFlowBackend } from "../flow-backend.js";
 
 function restrictedTraceToolNames(): string[] {
   const modules = new Set<string>(TRACE_RESTRICTED_CAPABILITY_MODULES);
@@ -220,14 +244,87 @@ function seedStoredToolProvenance(messages: readonly Message[]): void {
 
 const log = createLogger("nodetool.websocket.runner");
 
+/**
+ * The chat app tool whose call the client renders as the step's card. See the
+ * direct tool set in `handlePersistedChatTurn`.
+ */
+const APP_RUN_SHOW_STEP_TOOL = "ui_app_run_show_step";
+
+/**
+ * The `nodetool.*` namespace of the focused document, whose full entry the
+ * turn context carries. Undefined for a focus type with none.
+ */
+function focusNamespace(uiContext: UiContext | null | undefined): string | undefined {
+  const type = uiContext?.focused?.type;
+  return type !== undefined && Object.hasOwn(NODETOOL_FOCUS_NAMESPACES, type)
+    ? NODETOOL_FOCUS_NAMESPACES[type]
+    : undefined;
+}
+
 /** Providers whose credential is an account sign-in, not an API key. */
 const SIGN_IN_PROVIDER_LABELS: Record<string, string> = {
   [PROVIDER_IDS.CODEX]: "Codex",
   [PROVIDER_IDS.CLAUDE_AGENT_SDK]: "Claude"
 };
 
+/**
+ * Providers that issue separate keys for an international and a mainland
+ * China host. A key sent to the other region's host is rejected as invalid.
+ */
+const REGION_SETTINGS: Record<string, string> = {
+  [PROVIDER_IDS.ALIBABA]: "DASHSCOPE_REGION",
+  [PROVIDER_IDS.MOONSHOT]: "KIMI_REGION",
+  [PROVIDER_IDS.MINIMAX]: "MINIMAX_REGION",
+  [PROVIDER_IDS.ZAI]: "ZAI_REGION",
+  [PROVIDER_IDS.KLING]: "KLING_REGION"
+};
+
 const GENERIC_CHAT_ERROR =
   "Something went wrong while processing your request. Please try again.";
+
+/**
+ * Stands in for an assistant reply that carried no text and no tool call.
+ * Free routed models (`openrouter/free`) sometimes end a completion without
+ * any content; saved as is, the user's message looked unanswered.
+ */
+export const EMPTY_REPLY_NOTE =
+  "The model sent back an empty reply. Send your message again, or pick another model.";
+
+/**
+ * How long a turn may go without producing anything, outside a running tool,
+ * before it is stopped. `NODETOOL_CHAT_IDLE_TIMEOUT_MS` overrides it.
+ */
+const CHAT_TURN_IDLE_LIMIT_MS = 3 * 60 * 1000;
+
+function chatTurnIdleLimitMs(): number {
+  const raw = Number(process.env.NODETOOL_CHAT_IDLE_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : CHAT_TURN_IDLE_LIMIT_MS;
+}
+
+/** The note a turn stopped for silence leaves in the thread. */
+export function idleStopNote(limitMs: number): string {
+  const minutes = Math.round(limitMs / 60_000);
+  const span =
+    minutes >= 1
+      ? `${minutes} minute${minutes === 1 ? "" : "s"}`
+      : `${Math.max(1, Math.round(limitMs / 1000))} seconds`;
+  return `Stopped: the model sent nothing for ${span}. Send your message again, or pick another model.`;
+}
+
+/** Whether an assistant message would render as nothing at all. */
+export function isEmptyAssistantReply(message: ProviderMessage): boolean {
+  if (Array.isArray(message.toolCalls) && message.toolCalls.length > 0) {
+    return false;
+  }
+  const { content } = message;
+  if (content === null || content === undefined) return true;
+  if (isString(content)) return content.trim().length === 0;
+  if (!Array.isArray(content)) return false;
+  return content.every(
+    (block) =>
+      block.type === "text" && (!isString(block.text) || block.text.trim() === "")
+  );
+}
 
 /**
  * Keep implementation details out of the client error envelope. Provider
@@ -258,6 +355,12 @@ interface GeminiFailureSummary {
   readonly message: string | null;
 }
 
+function httpStatusOrNull(value: unknown): number | null {
+  const isStatus =
+    isNumber(value) && Number.isInteger(value) && value >= 100 && value <= 599;
+  return isStatus ? value : null;
+}
+
 /**
  * Gemini wraps JSON failures in a plain Error (`Gemini API error 429: …`), so
  * the shared status helper cannot see the status when the wrapper says
@@ -268,7 +371,8 @@ function geminiFailureSummary(
   error: unknown,
   providerId: string
 ): GeminiFailureSummary | null {
-  if (providerId.toLowerCase() !== "gemini") {
+  const id = providerId.toLowerCase();
+  if (id !== "gemini" && id !== "gemini_vertex") {
     return null;
   }
   const text = error instanceof Error ? error.message : "";
@@ -277,28 +381,15 @@ function geminiFailureSummary(
     return null;
   }
 
-  const wrapperStatus = Number(wrapper[1]);
-  let status = wrapperStatus >= 100 && wrapperStatus <= 599 ? wrapperStatus : null;
+  let status = httpStatusOrNull(Number(wrapper[1]));
   let message = wrapper[2].trim();
   try {
     const parsed: unknown = JSON.parse(wrapper[2]);
     if (isObjectLike(parsed)) {
-      const root = parsed;
-      const nested = isObjectLike(root.error) ? root.error : root;
-      if (isObjectLike(nested)) {
-        const code = nested.code;
-        if (
-          status === null &&
-          isNumber(code) &&
-          Number.isInteger(code) &&
-          code >= 100 &&
-          code <= 599
-        ) {
-          status = code;
-        }
-        if (isString(nested.message)) {
-          message = nested.message;
-        }
+      const nested = isObjectLike(parsed.error) ? parsed.error : parsed;
+      status ??= httpStatusOrNull(nested.code);
+      if (isString(nested.message)) {
+        message = nested.message;
       }
     }
   } catch {
@@ -334,6 +425,10 @@ function geminiFailureSummary(
   };
 }
 
+/** Provider wordings for an account whose prepaid balance is used up. */
+const CREDITS_EXHAUSTED =
+  /no credits remaining|insufficient[_ ]quota|exceeded your current quota|credit balance is too low/i;
+
 function providerFailureMessage(
   error: unknown,
   providerId: string,
@@ -343,6 +438,7 @@ function providerFailureMessage(
   const groq = groqRequestFailureMessage(error);
   const status = httpStatusFromError(error) ?? gemini?.status ?? null;
   const statusCode = status ?? undefined;
+  const statusErrorType = status === null ? "error" : "http_status_error";
   const rawMessage = groq ?? gemini?.message ?? safeClientErrorText(error);
 
   const body = isObjectLike(error) ? (error.body ?? error.response) : undefined;
@@ -353,14 +449,29 @@ function providerFailureMessage(
       ? safeClientErrorText(bodyError.message)
       : null;
   const bodyMessage = bodyText === GENERIC_CHAT_ERROR ? null : bodyText;
+  const detailText = bodyMessage ?? rawMessage;
 
   if (
     providerId.toLowerCase() === "openai" &&
-    /\borganization must be verified\b/i.test(bodyMessage ?? rawMessage)
+    /\borganization must be verified\b/i.test(detailText)
   ) {
     return {
-      errorType: status === null ? "error" : "http_status_error",
+      errorType: statusErrorType,
       message: "This model requires a verified OpenAI organization. Verify your provider organization or choose a model your account can access.",
+      statusCode
+    };
+  }
+  // An empty provider balance arrives as a 429 next to real rate limits, so
+  // the status alone advises waiting, which never helps. Name the account.
+  const bodyCode =
+    isObjectLike(bodyError) && isString(bodyError.code) ? bodyError.code : null;
+  if (
+    bodyCode === "insufficient_quota" ||
+    CREDITS_EXHAUSTED.test(detailText)
+  ) {
+    return {
+      errorType: statusErrorType,
+      message: `The ${providerId} account behind this model has no credits left. Add credits to that ${providerId} account, or choose a model from another provider.`,
       statusCode
     };
   }
@@ -376,9 +487,13 @@ function providerFailureMessage(
   if (detail?.code === "provider_auth") {
     const signIn = SIGN_IN_PROVIDER_LABELS[detail.provider];
     const remedy = signIn ? `Sign in to ${signIn} again` : "Check the API key";
+    const region = REGION_SETTINGS[detail.provider];
+    const regionHint = region
+      ? ` A key from the mainland China console also needs ${region} set to china in Settings → Integrations → Other.`
+      : "";
     return {
       errorType: "error",
-      message: `Authentication failed: ${detail.provider} rejected the configured credentials. ${remedy} in Settings → Models & Providers.`,
+      message: `Authentication failed: ${detail.provider} rejected the configured credentials. ${remedy} in Settings → Models & Providers.${regionHint}`,
       statusCode
     };
   }
@@ -387,6 +502,16 @@ function providerFailureMessage(
   }
 
   const modelName = model || "requested";
+  // OpenRouter-backed routes (fal_ai, openrouter) answer a text-only model
+  // sent an image with 404 "No endpoints found that support image input",
+  // which the status class below would report as a missing model.
+  if (/\bimage input\b/i.test(detailText)) {
+    return {
+      errorType: "http_status_error",
+      message: `Model ${modelName} on ${providerId} does not accept images. Remove the image or choose a model that supports image input.`,
+      statusCode
+    };
+  }
   let message: string;
   if (gemini?.kind === "quota") {
     message = `Account quota exhausted for ${providerId}/${model}. Check your ${providerId} quota or billing and try again later.`;
@@ -395,7 +520,7 @@ function providerFailureMessage(
   } else if (gemini?.kind === "tools") {
     message = `Model ${modelName} does not support the requested tools on ${providerId}. Choose a model with tool support or disable tools.`;
   } else if (status === 400) {
-    message = `Bad request: ${groq ?? bodyMessage ?? rawMessage}`;
+    message = `Bad request: ${groq ?? detailText}`;
   } else if (status === 401) {
     message = "Authentication failed: Invalid API key or token";
   } else if (status === 402) {
@@ -406,12 +531,11 @@ function providerFailureMessage(
   } else if (status === 404) {
     message = `Model ${modelName} was not found or is unavailable on ${providerId}. Choose another model or check account access.`;
   } else if (status === 413) {
-    const bodyDetail = bodyMessage ?? rawMessage;
     message =
       groq ??
-      (bodyDetail === GENERIC_CHAT_ERROR
+      (detailText === GENERIC_CHAT_ERROR
         ? "Request is too large for the provider. Shorten the conversation or remove some attachments and try again."
-        : `Request is too large for the provider (${bodyDetail}). Shorten the conversation or remove some attachments and try again.`);
+        : `Request is too large for the provider (${detailText}). Shorten the conversation or remove some attachments and try again.`);
   } else if (status === 429) {
     message =
       groq ??
@@ -795,31 +919,41 @@ export class ChatTurnHandler {
   }
 
   /**
-   * Which workflow decides where this conversation's files go.
+   * The project a turn in this thread works in: the thread's own project.
    *
-   * The workspace must not move between turns of one conversation: a file
-   * written in the previous message has to still be there in the next. The
-   * message's own `workflow_id` is not stable enough to key it on — the client
-   * attaches the id it has when it sends, so a turn sent before the thread list
-   * loaded carries none, resolves the default workspace instead of the
-   * workflow's, and the files the agent wrote a moment ago read as wiped. The
-   * thread's binding is the durable one, so it fills in whenever the message
-   * omits it.
+   * `findByThread` answers null both for a loose thread and for one whose
+   * project is gone. Only the first falls through to Personal: the thread's
+   * own `project_id` is passed on, so a deleted project fails the turn rather
+   * than sending its files somewhere else.
    */
-  private async threadWorkspaceWorkflowId(
+  private async threadProjectId(
     userId: string,
     threadId: string,
-    messageWorkflowId: string | null
+    chatProjectId: string | undefined
   ): Promise<string | null> {
-    if (messageWorkflowId) return messageWorkflowId;
+    if (chatProjectId) return chatProjectId;
     if (!threadId) return null;
-    try {
-      const thread = await Thread.find(userId, threadId);
-      return isNonEmptyString(thread?.workflow_id) ? thread.workflow_id : null;
-    } catch (err) {
-      this.session.logError("thread workspace lookup failed", err);
-      return null;
+    return (await Thread.find(userId, threadId))?.project_id ?? null;
+  }
+
+  /**
+   * The folder a turn reads and writes in, resolved once when the turn
+   * starts. Null workspace only when the host wired no resolver.
+   */
+  private async resolveTurnWorkspace(
+    userId: string,
+    projectId: string | null
+  ): Promise<
+    | { ok: true; workspace: Workspace | null; projectId: string | null }
+    | { ok: false; reason: string }
+  > {
+    if (!this.session.workspaceResolver) {
+      return { ok: true, workspace: null, projectId: null };
     }
+    const folder = await this.session.workspaceResolver(projectId, userId);
+    return folder.ok
+      ? { ok: true, workspace: folder.workspace, projectId: folder.projectId }
+      : { ok: false, reason: folder.reason };
   }
 
   private async ensureThreadExists(
@@ -847,6 +981,9 @@ export class ChatTurnHandler {
     // history) to this caller.
     if (await Thread.get(threadId)) {
       throw new Error("Thread not found");
+    }
+    if (projectId && projectId !== "default") {
+      await Project.requireOwned(userId, projectId);
     }
     const thread = await Thread.create({
       id: threadId,
@@ -926,31 +1063,22 @@ export class ChatTurnHandler {
         continue;
       }
       const mimeType = isString(image.mimeType) ? image.mimeType : "image/png";
-      const ext = IMAGE_MIME_TO_EXT[mimeType] ?? "png";
       // Per-block isolation: a storage failure must not abort the whole turn —
       // the image is already generated (and billed), and the assistant text
       // plus any sibling images should still reach the user. Degrade the
       // failed block to a text notice; never fall back to raw base64.
       try {
-        const asset = new Asset({
-          user_id: userId,
-          workflow_id: workflowId ?? null,
-          project_id: projectId,
+        // One file in `Generated/` of the chat's project, and its row.
+        const asset = await saveProjectAsset({
+          projectId,
+          userId,
           name: `image_${Date.now()}`,
-          content_type: mimeType,
-          // Home — see the chat media generation path.
-          parent_id: userId
-        });
-        const fileName = `${asset.id}.${ext}`;
-        await storeAssetWithThumbnail(
-          asset.user_id,
-          asset.id,
-          fileName,
+          contentType: mimeType,
           bytes,
-          mimeType
-        );
-        asset.size = bytes.length;
-        await asset.save();
+          provenance: { workflow_id: workflowId ?? null },
+          // Home — see the chat media generation path.
+          parentId: userId
+        });
         // The DB / wire shape mirrors handleMediaGenerationMessage: an asset_id
         // reference (never raw bytes). resolveContentUrls / resolveContentForProvider
         // dereference asset_id on the way out and on the next turn.
@@ -1252,6 +1380,36 @@ export class ChatTurnHandler {
   }
 
   /**
+   * The user's saved "Always allow" rules. A read failure is logged and
+   * answered with no rules, so every tool asks rather than the turn failing.
+   */
+  private async loadToolRules(userId: string): Promise<Set<string>> {
+    try {
+      return await loadAlwaysAllowedTools(userId);
+    } catch (err) {
+      log.warn("Saved tool rules unavailable for this turn", {
+        error: err instanceof Error ? err.message : String(err)
+      });
+      return new Set<string>();
+    }
+  }
+
+  /**
+   * Save an "Always allow" answer. The call it answered runs either way: a
+   * failed write costs the user a prompt next chat, not this action.
+   */
+  private async saveAlwaysAllow(userId: string, ruleKey: string): Promise<void> {
+    try {
+      await setToolRule(userId, ruleKey, "always_allow");
+    } catch (err) {
+      log.warn("Could not save an Always allow rule", {
+        rule: ruleKey,
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+
+  /**
    * Round-trip a permission approval to the client and resolve with the
    * user's decision. Emits a `tool_approval_request`, then waits for the
    * matching `tool_approval_response` (resolved via {@link approvalBridge}).
@@ -1280,14 +1438,7 @@ export class ChatTurnHandler {
         threadId
       );
       const decision = response.decision;
-      if (
-        decision === "allow" ||
-        decision === "allow_for_chat" ||
-        decision === "deny"
-      ) {
-        return decision;
-      }
-      return "deny";
+      return APPROVAL_DECISIONS.find((known) => known === decision) ?? "deny";
     } catch {
       // Cancelled (generation stopped) — treat as a denial.
       return "deny";
@@ -1348,7 +1499,9 @@ export class ChatTurnHandler {
     userId: string,
     projectId: string | null = null,
     /** The calling turn's gate, when a chat turn is what started this node. */
-    gate: PermissionGateOptions | null = null
+    gate: PermissionGateOptions | null = null,
+    /** The calling turn's folder. A node never resolves one of its own. */
+    workspace: Workspace | null = null
   ): Promise<unknown> {
     const jobId = randomUUID();
     const nodeId = "node_0";
@@ -1393,9 +1546,7 @@ export class ChatTurnHandler {
       workflowId: null,
       projectId,
       userId,
-      workspace: this.session.workspaceResolver
-        ? await this.session.workspaceResolver(null, userId)
-        : null,
+      workspace,
       assetOutputMode: this.session.mode === "text" ? "data_uri" : "temp_url"
     });
     context.runTraceContext = getRunTraceScope() ?? null;
@@ -1715,11 +1866,38 @@ export class ChatTurnHandler {
       return;
     }
 
+    // Route to media generation when the client requests a text-to-image or
+    // text-to-video turn. Resolve the media payload before spend admission so
+    // a media override (`media_generation.provider` / `media_generation.model`)
+    // is checked against the user's credits and model whitelist instead of the
+    // top-level chat selection.
+    const mediaGeneration = isObjectLike(data.media_generation)
+      ? (data.media_generation as Record<string, unknown>)
+      : null;
+    const mediaTurn =
+      mediaGeneration !== null &&
+      isString(mediaGeneration.mode) &&
+      mediaGeneration.mode !== "chat";
+
     // The managed provider spends NodeTool's own keys against the user's
     // credits. Every other managed entry point admits against the balance and
-    // the operator's model whitelist first, and so does a chat turn.
-    if (providerId === "nodetool") {
-      const decision = await admitSpend(userId, 0, [model]);
+    // the operator's model whitelist first, and so does a chat or media turn.
+    const effectiveProviderId =
+      mediaTurn &&
+      mediaGeneration &&
+      isString(mediaGeneration.provider) &&
+      mediaGeneration.provider.length > 0
+        ? mediaGeneration.provider
+        : providerId;
+    const effectiveModel =
+      mediaTurn &&
+      mediaGeneration &&
+      isString(mediaGeneration.model) &&
+      mediaGeneration.model.length > 0
+        ? mediaGeneration.model
+        : model;
+    if (effectiveProviderId === "nodetool") {
+      const decision = await admitSpend(userId, 0, [effectiveModel]);
       if (!decision.allowed) {
         await settleRegisteredRunTrace(rootContext, "failed", decision.reason);
         await this.session.send({
@@ -1745,19 +1923,30 @@ export class ChatTurnHandler {
       return;
     }
 
-    // Route to media generation when the client requests a text-to-image or
-    // text-to-video turn. The composer attaches a `media_generation` field
-    // with mode + params; when mode is a media mode we invoke the provider's
-    // textToImage / textToVideo instead of a regular LLM round and return an
-    // assistant message containing MessageImageContent / MessageVideoContent.
-    const mediaGeneration = isObjectLike(data.media_generation)
-      ? (data.media_generation as Record<string, unknown>)
-      : null;
-    if (
-      mediaGeneration &&
-      isString(mediaGeneration.mode) &&
-      mediaGeneration.mode !== "chat"
-    ) {
+    // A self-hosted server's admin can cap each user's spend on the server's
+    // keys. A turn on a provider key the user saved never counts.
+    const quota = await admitQuota(
+      userId,
+      mediaTurn && mediaGeneration
+        ? [
+            {
+              kind: "media",
+              provider: String(mediaGeneration.provider ?? providerId)
+            }
+          ]
+        : [{ kind: "tokens", provider: providerId }]
+    );
+    if (!quota.allowed) {
+      await settleRegisteredRunTrace(rootContext, "failed", quota.reason);
+      await this.session.send({
+        type: "error",
+        message: quota.reason,
+        thread_id: threadId
+      });
+      return;
+    }
+
+    if (mediaTurn && mediaGeneration) {
       await this.handleMediaGenerationMessage(
         data,
         mediaGeneration,
@@ -1778,16 +1967,17 @@ export class ChatTurnHandler {
         ? data.permission_mode
         : "default";
 
-    // The composer's reasoning level. Only models that accept it receive it,
-    // so a stale pick from another model is dropped rather than sent.
+    // The composer's reasoning level. Only models that accept that level
+    // receive it, so a stale pick from another model is dropped rather than
+    // sent (an "xhigh" picked for Gemini 4 Hydrogen never reaches Claude).
     const reasoningEffort =
       isReasoningEffort(data.reasoning_effort) &&
-      supportsReasoningEffort(providerId, model)
+      reasoningEffortLevels(providerId, model).includes(data.reasoning_effort)
         ? data.reasoning_effort
         : undefined;
 
-    // A surface can send a context-specific system-prompt addendum (e.g. the
-    // App Builder's build-an-app-UI guidance), layered after the base prompt.
+    // A surface can send its own guidance (e.g. the App Builder's
+    // build-an-app-UI guidance). It rides in the turn context, see below.
     const extraSystemPrompt = isString(data.system_prompt)
       ? data.system_prompt
       : null;
@@ -1812,15 +2002,23 @@ export class ChatTurnHandler {
     // here because the resume `loadFullHistory` thunk and the prepend both run
     // after tool resolution.
     let codeactPromptSection = "";
-    // The user's skills, read once. The catalog goes into the system prompt
-    // below because it is stable — it changes only when the skills table does,
-    // so a provider's prefix cache keeps it across turns. The body of an
-    // invoked skill is volatile and rides at the tail instead.
+    // The user's skills, read once. The shipped skills' catalog goes into the
+    // system prompt: it changes only with the install. The user's own skills
+    // change when a turn creates or edits one, so their list rides in the
+    // turn context and is resent only when it changed. The body of an invoked
+    // skill rides there too.
     const userSkills = await this.loadUserSkills(userId);
-    const skillCatalogSection = formatSkillCatalogForPrompt(userSkills);
+    const skillCatalogSection = formatSkillCatalogForPrompt(
+      mergeSystemSkills([])
+    );
+    const userSkillCatalogSection = formatUserSkillsForPrompt(
+      userSkills.filter((skill) => !("system" in skill && skill.system))
+    );
+    // The system message is the same for every surface, every turn and every
+    // permission mode (I1): a surface's own guidance (`system_prompt`) and the
+    // mode's rules are turn context as well.
     const buildSystemContent = (): string => {
-      const base = buildChatAgentSystemPrompt(permissionMode, extraSystemPrompt);
-      const sections = [base];
+      const sections = [CHAT_AGENT_SYSTEM_PROMPT];
       if (codeactPromptSection) sections.push(codeactPromptSection);
       if (skillCatalogSection) sections.push(skillCatalogSection);
       return sections.join("\n\n");
@@ -1833,22 +2031,56 @@ export class ChatTurnHandler {
       threadId: null
     });
     const copiedMessageIds = new Set<string>();
+    // The turn context each converted user message carries, appended after
+    // media resolution (see `withTurnContext`). Keyed by the message object,
+    // because resolution builds new ones in the same order.
+    const turnContextOf = new WeakMap<ProviderMessage, string>();
+    // The stored row each converted message came from.
+    const rowIdOf = new WeakMap<ProviderMessage, string>();
     const convertDbMessages = (rows: Message[]): ProviderMessage[] => {
       const out: ProviderMessage[] = [];
+      // The provider loop sends a round's `view_image` pixels in user
+      // messages after all of that round's tool results, so a stored image
+      // message is replayed after the last tool row of its run.
+      let viewed: ProviderMessage[] = [];
       for (const m of rows) {
         copiedMessageIds.add(m.id);
         seedStoredToolProvenance([m]);
         const pm = dbMessageToProviderMessage(m, this.session.userId);
-        if (pm) out.push(pm);
+        if (!pm) continue;
+        if (pm.role !== "tool" && viewed.length > 0) {
+          out.push(...viewed);
+          viewed = [];
+        }
+        const image = viewedImageMessage(m);
+        if (image) viewed.push(image);
+        const stored =
+          m.id === turnMessage.id
+            ? currentTurnContext
+            : turnContextText(m.turn_context);
+        if (stored) turnContextOf.set(pm, stored);
+        rowIdOf.set(pm, m.id);
+        out.push(pm);
       }
+      out.push(...viewed);
       // A thread that took an interleave before this was fixed still holds a
       // tool call with no result. Anthropic 400s on one, so loading such a
       // thread under a different provider or model would fail every turn from
       // here on. Patch the history we send; the stored rows are left alone.
       return repairOrphanedToolCalls(out);
     };
+    /** Each message with the turn context it carries appended, unresolved. */
+    const withStoredTurnContext = (
+      messages: ProviderMessage[]
+    ): ProviderMessage[] =>
+      messages.map((m) => appendTurnContext(m, turnContextOf.get(m) ?? ""));
 
     let chatHistory: ProviderMessage[];
+    // The rows `chatHistory` replays, for deciding which turn-context blocks
+    // the thread already sent. On the resume path it is the probe window.
+    let contextRows: Message[] = [];
+    // The text this turn appends to its own message; set once computed.
+    let currentTurnContext = "";
     let priorSession: ProviderSession | null = null;
     // The provider calls this only on a priming fallback; null on the full path.
     let loadFullHistory: (() => Promise<ProviderMessage[]>) | null = null;
@@ -1893,15 +2125,14 @@ export class ChatTurnHandler {
         // COMPACTED path: the summary row plus everything after it, already in
         // hand from the probe. No session resumes across a compaction, so
         // `priorSession` stays null and the provider rebuilds from these rows.
-        chatHistory = convertDbMessages([
-          probeCompaction,
-          ...sinceMarkerNewestFirst.reverse()
-        ]);
+        contextRows = [probeCompaction, ...sinceMarkerNewestFirst.reverse()];
+        chatHistory = convertDbMessages(contextRows);
       } else if (probeSession) {
         // RESUME fast path: the SDK already holds the prior turns, so send only
         // the messages since the session — no full-thread load.
         const newTurns = convertDbMessages(sinceMarkerNewestFirst.reverse());
         chatHistory = newTurns;
+        contextRows = historySinceCompaction([...recent].reverse());
         // The single system message prepended below sits at index 0, so the new
         // turns begin at index 1 (the provider's relative resume checkpoint).
         priorSession = {
@@ -1918,7 +2149,9 @@ export class ChatTurnHandler {
           probeSession.checkpoint + 1 + newTurns.length;
         loadFullHistory = async () => {
           const rows = await loadRecentThreadRows(threadId);
-          const full = convertDbMessages(historySinceCompaction(rows));
+          const full = withStoredTurnContext(
+            convertDbMessages(historySinceCompaction(rows))
+          );
           full.unshift(systemChatMessage());
           const scope = getRunTraceScope();
           if (scope) { await registerRunTraceParents(userId, scope.runId, [...copiedMessageIds].map((id) => ({ kind: "message" as const, id }))); }
@@ -1927,6 +2160,7 @@ export class ChatTurnHandler {
       } else if (probeHasWholeThread) {
         // The whole thread fit in the probe window — reuse it, no second query.
         const rows = historySinceCompaction([...recent].reverse());
+        contextRows = rows;
         chatHistory = convertDbMessages(rows);
         priorSession = lastMatchingProviderSession(rows, providerId, model);
       } else {
@@ -1936,6 +2170,7 @@ export class ChatTurnHandler {
         // compacted slice is what keeps the newest marker winning here too.
         const rows = await loadRecentThreadRows(threadId);
         const kept = historySinceCompaction(rows);
+        contextRows = kept;
         chatHistory = convertDbMessages(kept);
         priorSession = lastMatchingProviderSession(kept, providerId, model);
       }
@@ -1960,6 +2195,23 @@ export class ChatTurnHandler {
     // and everything the turn spends is billed to it.
     const chatProjectId =
       (await Project.findByThread(userId, threadId))?.id ?? undefined;
+    // The thread's project folder, read once for the whole turn: a turn
+    // started in one project keeps writing there even when the user switches
+    // projects while it runs. An unreachable folder refuses the turn.
+    const turnFolder = await this.resolveTurnWorkspace(
+      userId,
+      await this.threadProjectId(userId, threadId, chatProjectId)
+    );
+    if (!turnFolder.ok) {
+      await settleRegisteredRunTrace(rootContext, "failed", turnFolder.reason);
+      await this.session.send({
+        type: "error",
+        message: turnFolder.reason,
+        thread_id: threadId
+      });
+      return;
+    }
+    const chatWorkspace = turnFolder.workspace;
     // The permission gate the belt is wrapped in below. Built before the belt
     // because the Apify tools carry it into their own run: in discovery mode
     // the actor policy asks this gate to approve an actor the install has not
@@ -1976,15 +2228,31 @@ export class ChatTurnHandler {
     const codeactClock = createSandboxClock();
     const liveMode = { value: permissionMode };
     this.chatTurnPermissionMode.set(threadId, liveMode);
+    // The user's saved "Always allow" rules, read once per turn so a change on
+    // the Settings page reaches the next message. An "Always allow" answered
+    // during this turn adds to the same set as well as saving the rule.
+    const alwaysAllow = await this.loadToolRules(userId);
     const chatGate: PermissionGateOptions = {
       get mode() {
         return liveMode.value;
       },
       sessionAllow,
+      alwaysAllow,
       requestApproval: async (
         request: ApprovalRequest
-      ): Promise<ApprovalDecision> =>
-        this.requestToolApproval(threadId, request),
+      ): Promise<ApprovalDecision> => {
+        const decision = await this.requestToolApproval(threadId, request);
+        const spec = capabilitySpec(request.toolName);
+        if (
+          decision === "allow_always" &&
+          !(spec && capabilityAlwaysAsks(spec, request.args))
+        ) {
+          const ruleKey = request.ruleKey ?? request.toolName;
+          alwaysAllow.add(ruleKey);
+          await this.saveAlwaysAllow(userId, ruleKey);
+        }
+        return decision;
+      },
       clock: codeactClock
     };
     // The single-node runner is a closure only this package can build, so
@@ -1994,7 +2262,14 @@ export class ChatTurnHandler {
     // inside the node finds no gate and runs headless, and approving
     // `run_node` becomes approval for whatever the node then calls.
     const runNodeTool = new RunNodeTool((nodeType, inputs) =>
-      this.runSingleNode(nodeType, inputs, userId, chatProjectId, chatGate)
+      this.runSingleNode(
+        nodeType,
+        inputs,
+        userId,
+        chatProjectId,
+        chatGate,
+        chatWorkspace
+      )
     );
     // The bounds this turn runs under, created once and shared by everything
     // it starts (invariant I-2). A loop that made its own would hand every
@@ -2026,7 +2301,13 @@ export class ChatTurnHandler {
         specsByName.set(spec.name, spec);
       }
     }
-    const baseSpecs = [...specsByName.values()];
+    // A surface that does its own editing and rendering (the native timeline
+    // editor) limits the server tools, and the capability runs below refuse
+    // the rest, so a sandbox import cannot reach them either.
+    const surfaceTools = surfaceServerTools(uiContext?.source);
+    const baseSpecs = [...specsByName.values()].filter(
+      (spec) => !surfaceTools || surfaceTools.has(spec.name)
+    );
     const legacyByName = new Map(legacyCapabilities.map((entry) => [entry.spec.name, entry]));
     // Delegated executors still consume Tool[]. Adapt only at that boundary.
     // Each child context owns a separate run so its memory and depth are local.
@@ -2038,7 +2319,8 @@ export class ChatTurnHandler {
           context, gate: chatGate, nodeRegistry: this.session.nodeRegistry,
           providers: chatProviders, budget: turnBudget,
           availableSecrets: contextSecretAvailability(context),
-          ...mcpToolHostDeps(), capabilities: legacyCapabilities
+          ...mcpToolHostDeps(), capabilities: legacyCapabilities,
+          allowedNames: surfaceTools ?? undefined
         });
         childRuns.set(context, run);
       }
@@ -2181,7 +2463,7 @@ export class ChatTurnHandler {
     const useCodeAct = allSchemas.length > 0;
 
     // The tool list handed to the provider: `execute_code`, the direct tools
-    // (DIRECT_TOOL_NAMES) and `view_image`, pushed once the session exists.
+    // (`chatDirectToolNames`) and `view_image`, pushed once the session exists.
     const providerToolSchemas: ProviderTool[] = [];
     log.info("Provider tool schemas", {
       permissionMode,
@@ -2190,23 +2472,123 @@ export class ChatTurnHandler {
       codeact: useCodeAct
     });
 
-    // Create a processing context for tool execution
-    // A chat turn without a workflow still resolves a workspace — the user's
-    // default one. It used to fall back to the whole OS temp dir, which is
-    // neither bounded nor anywhere the user would look for what an agent wrote.
-    const chatWorkspace = this.session.workspaceResolver
-      ? await this.session.workspaceResolver(
-          await this.threadWorkspaceWorkflowId(userId, threadId, workflowId),
-          userId
-        )
-      : null;
+    // Create a processing context for tool execution, in the turn's folder.
+    const turnJobId = randomUUID();
+    let stagedHandler: StagedDocumentEditHandler | null = null;
+    let effectiveWorkspace: Workspace | null = chatWorkspace;
+    if (
+      uiContext?.focused?.type === "document" &&
+      uiContext.document_edit_mode !== "direct"
+    ) {
+      const focusedDocId = isString(uiContext.focused.id)
+        ? uiContext.focused.id.trim()
+        : "";
+      let focusedAsset: Asset | null = null;
+      let lookupFailed = false;
+      if (focusedDocId.length > 0) {
+        try {
+          focusedAsset = await Asset.find(userId, focusedDocId);
+        } catch (err) {
+          lookupFailed = true;
+          log.warn("Failed to resolve focused document for staged approval", {
+            userId,
+            focusedDocId,
+            error: err instanceof Error ? err.message : String(err)
+          });
+        }
+      }
+      if (!focusedAsset) {
+        if (!lookupFailed) {
+          log.warn(
+            "Focused document unavailable for staged approval; blocking direct Markdown writes",
+            { userId, focusedDocId }
+          );
+        }
+        const refuseReason =
+          "Focused document could not be loaded for staged approval; direct writes are blocked.";
+        stagedHandler = {
+          assetId: focusedDocId,
+          workspacePath: null,
+          projectId: chatProjectId ?? null,
+          refuseReason,
+          currentContent: null,
+          baseContent: null,
+          onProposal: () => {}
+        };
+        if (chatWorkspace) {
+          effectiveWorkspace = blockWorkspaceMarkdownWrites(
+            chatWorkspace,
+            refuseReason
+          );
+        }
+      } else {
+        stagedHandler = {
+          assetId: focusedAsset.id,
+          workspacePath: focusedAsset.workspace_path ?? null,
+          projectId: focusedAsset.project_id ?? chatProjectId ?? null,
+          currentContent: null,
+          baseContent: null,
+          onProposal: (proposal) => {
+            void this.session
+              .send({
+                type: "document_proposal",
+                proposal_id: proposal.proposalId,
+                asset_id: proposal.assetId,
+                thread_id: threadId,
+                turn_id: turnJobId,
+                base_content: proposal.baseContent,
+                proposed_content: proposal.proposedContent
+              })
+              .catch((err) => this.session.logError("document_proposal", err));
+          }
+        };
+        const stagedSameProject =
+          !stagedHandler.projectId ||
+          !turnFolder.projectId ||
+          stagedHandler.projectId === turnFolder.projectId;
+        const stagedWorkspacePath =
+          isString(stagedHandler.workspacePath) &&
+          stagedHandler.workspacePath.trim().length > 0
+            ? stagedHandler.workspacePath
+            : null;
+        const canStageWorkspace = Boolean(
+          chatWorkspace && stagedWorkspacePath !== null && stagedSameProject
+        );
+        if (canStageWorkspace && chatWorkspace && stagedWorkspacePath !== null) {
+          effectiveWorkspace = stageWorkspaceDocument(
+            chatWorkspace,
+            stagedWorkspacePath,
+            stagedHandler
+          );
+        } else if (chatWorkspace) {
+          log.warn(
+            "Focused document workspace could not be mapped for staged approval; blocking direct Markdown writes",
+            {
+              userId,
+              focusedDocId,
+              assetProjectId: stagedHandler.projectId,
+              turnProjectId: turnFolder.projectId,
+              workspacePath: stagedHandler.workspacePath
+            }
+          );
+          const workspaceRefuseReason =
+            "Focused document path could not be mapped in this workspace while staged approval is active; direct Markdown writes are blocked.";
+          stagedHandler.workspaceRefuseReason = workspaceRefuseReason;
+          effectiveWorkspace = blockWorkspaceMarkdownWrites(
+            chatWorkspace,
+            workspaceRefuseReason
+          );
+        }
+      }
+    }
+
     const ctx = createRuntimeContext({
-      jobId: randomUUID(),
+      jobId: turnJobId,
       workflowId,
       threadId: threadId || null,
       projectId: chatProjectId,
       userId,
-      workspace: chatWorkspace,
+      workspace: effectiveWorkspace,
       authToken: this.deps.authToken()
     });
     ctx.runTraceContext = rootContext.runTraceContext;
@@ -2244,6 +2626,9 @@ export class ChatTurnHandler {
     // The object is shared by reference: `chatGate.mode` reads `liveMode`, so
     // a mid-turn `set_permission_mode` reaches a node that started before it.
     ctx.set(PERMISSION_GATE_CONTEXT_KEY, chatGate);
+    if (stagedHandler) {
+      ctx.set(STAGED_DOCUMENT_EDITS_CONTEXT_KEY, stagedHandler);
+    }
 
     // The capability run for this turn: the same gate the belt is wrapped in,
     // this context, and the singletons the tool constructors take today. Every
@@ -2262,7 +2647,8 @@ export class ChatTurnHandler {
       budget: turnBudget,
       secretPrompt: (request) => this.requestSecretEntry(threadId, request),
       ...mcpToolHostDeps(),
-      capabilities: legacyCapabilities
+      capabilities: legacyCapabilities,
+      allowedNames: surfaceTools ?? undefined
     });
     const gameAssetRun = this.chatCapabilityRun;
     const gameAssetNodeRunner: GameAssetNodeRunner = (args) => gameAssetRun.invoke("run_node", args);
@@ -2277,22 +2663,25 @@ export class ChatTurnHandler {
       | null = null;
     let codeactSession: ChatCodeActSession | null = null;
     if (useCodeAct) {
-      // The core set (file, search, fetch, todo, delegation) and discovery
-      // (which providers, models and node types this install has) are also
-      // plain tool calls: one question with one answer, which routing through
-      // a sandbox action only delays. They stay on the belt so code can still
-      // compose them; the prompt documents the direct call.
-      // `create_plan` joins them in plan mode: the plan is that turn's whole
-      // deliverable, and a deliverable reached only by writing a sandbox action
-      // to import it is one the model routinely does not reach for.
-      // `execute_plan` is direct for the same reason, in every other mode:
-      // running the plan the user just approved is that turn's whole point.
-      const directNames = new Set<string>(DIRECT_TOOL_NAMES);
-      if (permissionMode === "plan") directNames.add("create_plan");
-      else directNames.add("execute_plan");
+      // Besides `execute_code` and `view_image`, a chat turn offers only
+      // `todo_write` and the plan tool as provider tools (`create_plan` in plan
+      // mode, `execute_plan` in every other). Everything else, the file, web,
+      // delegation and discovery tools included, is an import inside an
+      // action: their schemas were most of every request, and models almost
+      // never called them top level. The set depends on the mode alone, never
+      // on the focus, so the tool list stays the same across a thread (I1).
+      const directNames = new Set<string>(chatDirectToolNames(permissionMode));
+      // The client renders a chat app's step as a card in place of a
+      // top-level `ui_app_run_show_step` call, so that one tool stays direct.
+      // It is direct on every turn the client registered it, whatever the
+      // focus: a tool list that changed with the focus would invalidate the
+      // provider's cached prefix (I1). The other `ui_app_run_*` tools are
+      // imports, listed in the turn context while a chat app has focus.
+      directNames.add(APP_RUN_SHOW_STEP_TOOL);
       const directSchemas = allSchemas.filter(
         (s) => s.name !== "view_image" && directNames.has(s.name)
       );
+      registerDslFlowBackend();
       codeactSession = createChatCodeActSession({
         includeProductKnowledge: false,
         tools: allSchemas
@@ -2302,14 +2691,11 @@ export class ChatTurnHandler {
             description: s.description,
             inputSchema: s.inputSchema
           })),
-        // The surface's packages hold for the thread. The focused
-        // document's are the turn's, so a change of focus does not change
-        // the system prompt and invalidate the prompt cache.
-        sandboxPackages: sandboxPackagesForChat({
-          source: uiContext?.source,
-          catalog: getProcessSandboxModuleCatalog()
-        }),
+        // The packages a surface or the focused document grants are the
+        // turn's, documented in the turn context, so neither changes the
+        // system prompt and invalidates the prompt cache.
         turnSandboxPackages: sandboxPackagesForChat({
+          source: uiContext?.source,
           focusedType: uiContext?.focused?.type,
           catalog: getProcessSandboxModuleCatalog()
         }),
@@ -2324,16 +2710,18 @@ export class ChatTurnHandler {
             args: call.args
           });
         },
-        residentToolNames: [
-          ...CODEACT_RESIDENT_TOOL_NAMES,
-          ...RESIDENT_TOOL_NAMES
-        ],
-        // Same reason: the focused document's tools are documented with the
-        // turn's message rather than in the system prompt.
+        // Only the chat's own resident set. The step executor's
+        // (`CODEACT_RESIDENT_TOOL_NAMES`) documents the workspace file tools
+        // in full, which a chat turn rarely calls: they are listed by name.
+        residentToolNames: RESIDENT_TOOL_NAMES,
+        // Same reason: the focused document's tools and its `nodetool.*`
+        // namespace are documented with the turn's message rather than in the
+        // system prompt.
         turnToolNames: focusedUiToolNames(
           uiContext,
           allSchemas.map((schema) => schema.name)
         ),
+        turnNamespace: focusNamespace(uiContext),
         context: ctx,
         signal,
         clock: codeactClock,
@@ -2402,36 +2790,93 @@ export class ChatTurnHandler {
     // rounds and message assembly from here.
     let messagesToSend = [...chatHistory];
 
-    // Everything turn-scoped, gathered in one place and appended once, after
-    // media resolution, to the last user message. None of it is persisted, so
-    // whatever is injected here is absent from the history a later turn sends
-    // — which is exactly why it must sit behind every byte a later turn will
-    // reuse. See `appendContextToLastUser`.
-    const volatileContext: string[] = [];
-    // What the user is looking at (focus, open tabs, selection) changes from
-    // turn to turn, so it rides here rather than in the system prompt.
-    const uiContextSection = buildUiContextSection(uiContext, workflowId);
-    if (uiContextSection) volatileContext.push(uiContextSection);
-    // The focused document's tool signatures and packages, for the same
-    // reason.
-    if (codeactSession?.turnPromptSection) {
-      volatileContext.push(codeactSession.turnPromptSection);
-    }
+    // Everything turn-scoped, gathered in one place: each kind of block this
+    // turn would send. Only the blocks that changed since the thread last sent
+    // them go out (I3), appended after media resolution to this turn's own
+    // message, and they are stored on that message so every later turn
+    // replays the same bytes (I2). See `appendTurnContext`.
+    const turnCandidates: TurnContextCandidate[] = [];
+    // A surface's own guidance (the App Builder's, a chat app's), which the
+    // system message no longer carries.
+    const surfaceGuidance = extraSystemPrompt?.trim() ?? "";
+    // The permission mode's rules. A mode switch changes this block, not the
+    // system message.
+    turnCandidates.push({
+      key: "permission",
+      text: permissionModeSection(permissionMode)
+    });
+    turnCandidates.push({
+      key: "surface",
+      text: surfaceGuidance
+        ? `## Instructions for this surface\n\n${surfaceGuidance}`
+        : ""
+    });
+    // What the user is looking at (focus, open tabs, selection). It changes
+    // with every selection, so the fixed guidance for the open surfaces is a
+    // block of its own and is not resent with it.
+    turnCandidates.push({
+      key: "ui",
+      text: buildUiContextSection(uiContext, workflowId),
+      cleared: "## What the user is looking at\n\nNo document is open."
+    });
+    turnCandidates.push({
+      key: "ui_guidance",
+      text: buildUiGuidanceSection(uiContext)
+    });
+    // The focused document's tool signatures and packages.
+    turnCandidates.push({
+      key: "tools",
+      text: codeactSession?.turnPromptSection ?? ""
+    });
+    // The workflow-building guide, only on turns that can build a workflow.
+    turnCandidates.push({
+      key: "guide",
+      text: workflowGuidanceForTurn(uiContext) ?? ""
+    });
+    // The skills the user wrote. The shipped ones are in the system message.
+    turnCandidates.push({ key: "skills", text: userSkillCatalogSection });
     // Durable memories (memory_* tools), so the agent starts each turn aware
     // of what it recorded — project facts, decisions, and the assets it
     // generated for reuse. This thread's in full, the rest as a count it can
-    // search. Deterministic and always-on.
+    // search.
     if (threadId) {
-      const memoryBlock = await this.buildMemoryBlock(userId, threadId);
-      if (memoryBlock) volatileContext.push(memoryBlock);
-      const generationBlock = await this.buildGenerationBlock(userId, threadId);
-      if (generationBlock) volatileContext.push(generationBlock);
+      turnCandidates.push({
+        key: "memory",
+        text: await this.buildMemoryBlock(userId, threadId)
+      });
+      turnCandidates.push({
+        key: "generations",
+        text: await this.buildGenerationBlock(userId, threadId)
+      });
     }
+    // The bodies of any skills the message invoked with `/<name>`.
+    turnCandidates.push({
+      key: "invoked_skills",
+      text: invokedSkillsSection(userSkills, userContent)
+    });
 
-    // The bodies of any skills the message invoked with `/<name>`. The catalog
-    // half is stable and already sits in the system prompt.
-    const invokedSkills = invokedSkillsSection(userSkills, userContent);
-    if (invokedSkills) volatileContext.push(invokedSkills);
+    /**
+     * Decide this turn's blocks against `rows`, the history the provider is
+     * sent, and store them on this turn's message.
+     */
+    const recordTurnContext = async (rows: readonly Message[]): Promise<void> => {
+      const sections: TurnContextSection[] = turnContextDelta(
+        turnCandidates,
+        lastSentTurnContext(rows.filter((row) => row.id !== turnMessage.id))
+      );
+      currentTurnContext = turnContextText(sections);
+      // This turn's message is in the history it loaded. Should a load path
+      // ever miss it, the context goes on the last user message, where it
+      // always went. A history rebuilt by compaction converts the row again
+      // and reads `currentTurnContext` there.
+      const target =
+        chatHistory.find((m) => rowIdOf.get(m) === turnMessage.id) ??
+        [...chatHistory].reverse().find((m) => m.role === "user");
+      if (target) turnContextOf.set(target, currentTurnContext);
+      turnMessage.turn_context = sections.length > 0 ? sections : null;
+      await turnMessage.save();
+    };
+    await recordTurnContext(contextRows);
 
     // Expand any `asset://<id>.<ext>` references the composer or a prior turn
     // attached and dereference the URIs to data the provider can consume.
@@ -2442,17 +2887,17 @@ export class ChatTurnHandler {
     // decoded contents. Without this step the provider would see literal
     // `asset://…` text and never look at the referenced media.
     //
-    // The volatile block is appended after resolution, so a memory's
-    // `asset://` reference stays a reference instead of being inlined as a
-    // data URI. Both steps are one closure because compaction rebuilds the
-    // wire messages from a shortened history and must reproduce them exactly.
+    // Each user message's turn context is appended after resolution, so a
+    // memory's `asset://` reference stays a reference instead of being
+    // inlined as a data URI. Both steps are one closure because compaction
+    // rebuilds the wire messages from a shortened history and must reproduce
+    // them exactly. Resolution keeps the order and count of the messages.
     const withTurnContext = async (
       base: ProviderMessage[]
     ): Promise<ProviderMessage[]> => {
+      const contexts = base.map((m) => turnContextOf.get(m) ?? "");
       const resolved = await ctx.resolveMessageMediaUris(base);
-      return volatileContext.length > 0
-        ? appendContextToLastUser(resolved, volatileContext.join("\n\n"))
-        : resolved;
+      return resolved.map((m, i) => appendTurnContext(m, contexts[i] ?? ""));
     };
     messagesToSend = await withTurnContext(messagesToSend);
 
@@ -2461,6 +2906,9 @@ export class ChatTurnHandler {
     // ToolBridge), and asset materialization; the provider's loop orchestrates.
     // Image results (e.g. ui_3d_capture_view) return MessageContent blocks so
     // vision providers can see them; everything else returns result text.
+    // `view_image` results by tool call id: the image message the loop sends
+    // after that call's round, stored on the call's tool row.
+    const viewedImages = new Map<string, MessageContent[]>();
     const executeTool = async (
       toolCall: ProviderToolCall
     ): Promise<string | MessageContent[]> => {
@@ -2538,7 +2986,18 @@ export class ChatTurnHandler {
       if (toolCall.name === "view_image") {
         const injected = extractInjectableImages(toolResult);
         if (injected) {
-          return [{ type: "text", text: injected.text }, ...injected.images];
+          const result: MessageContent[] = [
+            { type: "text", text: injected.text },
+            ...injected.images
+          ];
+          // The loop sends the pixels in a user message after the round's
+          // tool results. Keep that message's content, so the tool row can
+          // store it and a later turn replays the same request prefix (I2).
+          const { imageMessage } = splitToolResultImages(result);
+          if (imageMessage && Array.isArray(imageMessage.content)) {
+            viewedImages.set(toolCall.id, imageMessage.content);
+          }
+          return result;
         }
       }
 
@@ -2689,7 +3148,16 @@ export class ChatTurnHandler {
         provider: providerId,
         model
       } satisfies Record<string, unknown>;
-      await this.saveMessageToDb(toolMsgData);
+      // A `view_image` row also stores the image message the provider was
+      // sent after it, as uris, never bytes. A later turn replays it after
+      // the row (`viewedImageMessage`), so the history it sends is the request
+      // this turn sent. The client is not sent it.
+      const viewed = isString(m.toolCallId)
+        ? storableViewedImage(viewedImages.get(m.toolCallId))
+        : null;
+      await this.saveMessageToDb(
+        viewed ? { ...toolMsgData, output_files: viewed } : toolMsgData
+      );
       if (echo) await this.session.send(toolMsgData);
     };
 
@@ -2767,9 +3235,15 @@ export class ChatTurnHandler {
             COMPACTION_SUMMARY_MAX_TOKENS -
             estimatePromptTokens([systemChatMessage()]) -
             estimatePromptTokens([
-              { role: "user", content: volatileContext.join("\n\n") }
+              {
+                role: "user",
+                content: turnContextText(
+                  turnContextDelta(turnCandidates, new Map())
+                )
+              }
             ]),
-          countTokens: (row) => estimatePromptTokens(convertDbMessages([row]))
+          countTokens: (row) =>
+            estimatePromptTokens(withStoredTurnContext(convertDbMessages([row])))
         }
       );
       if (!cut) return false;
@@ -2821,6 +3295,9 @@ export class ChatTurnHandler {
           ? new Date(boundary - 1).toISOString()
           : cut.keep[0].created_at
       });
+      // The cut dropped the turns that sent the earlier blocks, so this turn
+      // decides its blocks again against what survives (I4).
+      await recordTurnContext([record, ...cut.keep]);
       messagesToSend = await withTurnContext([
         systemChatMessage(),
         ...convertDbMessages([record, ...cut.keep])
@@ -2877,12 +3354,57 @@ export class ChatTurnHandler {
       }
     }
 
+    // ── Idle watchdog (A13) ──────────────────────────────────────────────
+    // A model that stops sending mid-turn left the user watching a spinner
+    // until the run deadline, half an hour later. The turn runs on its own
+    // signal, linked to the caller's, so silence can stop it with a reason.
+    // A running tool is not silence: generation tools legitimately take
+    // minutes, so the clock only runs while the model itself is answering.
+    const idleLimitMs = chatTurnIdleLimitMs();
+    const turnAbort = new AbortController();
+    const forwardAbort = (): void => turnAbort.abort(signal?.reason);
+    if (signal?.aborted) forwardAbort();
+    else signal?.addEventListener("abort", forwardAbort, { once: true });
+    const turnSignal = turnAbort.signal;
+    let stoppedForSilence = false;
+    let toolsRunning = 0;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const armIdleTimer = (): void => {
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
+      if (toolsRunning > 0 || turnSignal.aborted) return;
+      idleTimer = setTimeout(() => {
+        stoppedForSilence = true;
+        log.warn("Chat turn stopped: no output", { threadId, idleLimitMs });
+        turnAbort.abort("idle");
+      }, idleLimitMs);
+    };
+    const watchedExecuteTool = async (
+      call: ProviderToolCall
+    ): Promise<string | MessageContent[]> => {
+      toolsRunning++;
+      clearTimeout(idleTimer);
+      try {
+        return await effectiveExecuteTool(call);
+      } finally {
+        toolsRunning--;
+        armIdleTimer();
+      }
+    };
+    const persistIdleStop = async (): Promise<void> => {
+      await persistTurnMessage(
+        { role: "assistant", content: idleStopNote(idleLimitMs) },
+        true
+      );
+    };
+
     /**
      * One pass of the provider's tool-calling loop over the current
      * `messagesToSend`. A function rather than a statement so the reactive
      * compaction below can run it a second time against a shortened history.
      */
     const streamTurn = async (): Promise<void> => {
+      armIdleTimer();
       for await (const item of provider.generateLoop({
         messages: messagesToSend,
         model,
@@ -2890,7 +3412,7 @@ export class ChatTurnHandler {
         threadId,
         providerSession: capturedSession,
         loadFullHistory: loadFullHistory ?? undefined,
-        executeTool: useTools ? effectiveExecuteTool : undefined,
+        executeTool: useTools ? watchedExecuteTool : undefined,
         maxIterations: MAX_TOOL_ROUNDS,
         turnBudget,
         effort: reasoningEffort,
@@ -2898,7 +3420,7 @@ export class ChatTurnHandler {
         workspaceDir: chatWorkspace?.localDir ?? undefined,
         skills: skillsForProvider,
         resolveMedia: mediaResolverFor(ctx),
-        signal
+        signal: turnSignal
       })) {
         // A newer turn has taken over. Stop driving the client, but do NOT
         // drop what this turn already produced: the provider checks its abort
@@ -2906,6 +3428,7 @@ export class ChatTurnHandler {
         // flight runs to completion and its result is arriving right now.
         // Discarding it left the model blind to a side effect it had already
         // caused, and it silently redid the work.
+        armIdleTimer();
         if (
           !superseded &&
           requestSeq !== undefined &&
@@ -2958,6 +3481,8 @@ export class ChatTurnHandler {
               { role: "assistant", content: `Stopped: ${detail}` },
               true
             );
+          } else if (stoppedForSilence) {
+            await persistIdleStop();
           } else if (signal?.reason === "shutdown") {
             // …except a shutdown, which nobody asked for either. The reply
             // stops mid-sentence and, said nowhere, reads as the model
@@ -2979,7 +3504,16 @@ export class ChatTurnHandler {
         }
 
         if (isProviderMessageEvent(item)) {
-          await persistTurnMessage(item.message, true);
+          // A Stop leaves the cut-short turn empty on purpose. Anything else
+          // ending with nothing to show gets a note, so the message never
+          // reads as unanswered.
+          const message =
+            item.message.role === "assistant" &&
+            !turnSignal.aborted &&
+            isEmptyAssistantReply(item.message)
+              ? { ...item.message, content: EMPTY_REPLY_NOTE }
+              : item.message;
+          await persistTurnMessage(message, true);
           continue;
         }
 
@@ -3058,24 +3592,6 @@ export class ChatTurnHandler {
         chatProjectId ?? null
       );
 
-      // What the run spent, where the user can see it. A number only the
-      // server log carries is a number nobody reads; `unpricedTurns` rides
-      // along when there were any, so the total reads as the lower bound it
-      // is rather than as the whole bill (invariant I-4).
-      const spentUsd = turnBudget.turns.spentUsd;
-      const unpricedTurns = turnBudget.turns.unpricedTurns;
-      await this.session.send({
-        type: "log_update",
-        node_id: "",
-        node_name: "budget",
-        content:
-          unpricedTurns > 0
-            ? `Run spent at least $${spentUsd.toFixed(4)} (${unpricedTurns} turn(s) on a model with no catalog price)`
-            : `Run spent $${spentUsd.toFixed(4)}`,
-        severity: "info",
-        thread_id: threadId
-      });
-
       // Signal completion — matches Python's done chunk.
       await sendTerminalDone();
 
@@ -3088,6 +3604,13 @@ export class ChatTurnHandler {
         stoppedBy: turnBudget.exhausted?.kind ?? null
       });
     } catch (err) {
+      // The watchdog aborted a provider that throws on abort rather than
+      // ending its stream. Its error is the abort, not the reason.
+      if (stoppedForSilence && !superseded) {
+        await persistIdleStop();
+        await sendTerminalDone();
+        return;
+      }
       // Stop and supersede are expected control flow. Their provider errors
       // must not become durable assistant failures or a second terminal frame.
       if (
@@ -3166,6 +3689,8 @@ export class ChatTurnHandler {
       await this.saveMessageToDb(errorMsgData);
       await this.session.send(errorMsgData);
     } finally {
+      clearTimeout(idleTimer);
+      signal?.removeEventListener("abort", forwardAbort);
       // A background generation outlives the turn that started it. Its
       // terminal message closes its row, so keep listening until it settles.
       void whenBackgroundGenerationsSettle(ctx).finally(() => {
@@ -3389,9 +3914,16 @@ export class ChatTurnHandler {
       // Entity expansion and provider resolution are part of the guarded
       // setup. A missing entity or provider must follow the same error path as
       // a provider call and leave a durable assistant failure row.
+      const sourceVideoImage = mode === "video"
+        ? await this.deps.resolveSourceImageBytes(data, mediaGeneration, userId) : null;
+      const presetMode = mode === "video" && sourceVideoImage?.length ? "image_to_video" : mode === "retake" ? "video_edit" : mode;
+      const presets = compileMediaPresets(mediaGeneration.preset_ids, providerId, modelId, presetMode, prompt);
+      const settings = mediaPresetSettings(presets, presetMode);
+      mediaGeneration = { ...mediaGeneration, ...settings,
+        ...(typeof settings.duration_seconds === "number" && { duration: settings.duration_seconds }) };
       const { prompt: expandedPrompt, referenceImages } =
         await expandEntitiesForGeneration(
-          prompt,
+          presets.prompt,
           this.deps.entityRefResolver(userId)
         );
       const entityImageBytes = await this.deps.resolveEntityReferenceImages(
@@ -3409,6 +3941,7 @@ export class ChatTurnHandler {
         seamAssetId,
         storeAsset: storeMediaAsset
       } = createGenerationRun({
+        presets,
         userId,
         providerId,
         modelId,
@@ -3430,10 +3963,10 @@ export class ChatTurnHandler {
       });
 
       if (mode === "image") {
-        const variations = Math.max(
-          1,
-          Math.min(Number(mediaGeneration.variations ?? 1), 8)
-        );
+        const rawVariations = Number(mediaGeneration.variations ?? 1);
+        const variations = Number.isFinite(rawVariations)
+          ? Math.max(1, Math.min(Math.trunc(rawVariations), 8))
+          : 1;
         const width = isNumber(mediaGeneration.width)
           ? mediaGeneration.width
           : undefined;
@@ -3450,6 +3983,9 @@ export class ChatTurnHandler {
           prompt: expandedPrompt,
           width,
           height,
+          ...(typeof settings.seed === "number" && { seed: settings.seed }),
+          ...(typeof settings.aspect_ratio === "string" && { aspectRatio: settings.aspect_ratio }),
+          ...(typeof settings.resolution === "string" && { resolution: settings.resolution }),
           signal
         };
 
@@ -3487,6 +4023,9 @@ export class ChatTurnHandler {
                       prompt: expandedPrompt,
                       targetWidth: width ?? null,
                       targetHeight: height ?? null,
+                      ...(typeof settings.seed === "number" && { seed: settings.seed }),
+                      ...(typeof settings.aspect_ratio === "string" && { aspectRatio: settings.aspect_ratio }),
+                      ...(typeof settings.resolution === "string" && { resolution: settings.resolution }),
                       signal: abort
                     },
                     variations
@@ -3573,11 +4112,7 @@ export class ChatTurnHandler {
         // route to image-to-video so the image actually reaches the provider.
         // Many "video" models (e.g. fal-ai/stable-video) in fact require an
         // image and reject a text-only request with an opaque 422.
-        const sourceBytes = await this.deps.resolveSourceImageBytes(
-          data,
-          mediaGeneration,
-          userId
-        );
+        const sourceBytes = sourceVideoImage;
         const videoParams = {
           prompt: expandedPrompt,
           aspect_ratio: aspectRatio,
@@ -3597,7 +4132,7 @@ export class ChatTurnHandler {
                     aspectRatio,
                     resolution,
                     durationSeconds: duration,
-                    numInferenceSteps: null,
+                    numInferenceSteps: isNumber(mediaGeneration.num_inference_steps) ? mediaGeneration.num_inference_steps : null,
                     signal: abort
                   })
               )
@@ -3612,6 +4147,7 @@ export class ChatTurnHandler {
                     aspectRatio,
                     resolution,
                     durationSeconds: duration,
+                    numInferenceSteps: isNumber(mediaGeneration.num_inference_steps) ? mediaGeneration.num_inference_steps : null,
                     signal: abort
                   })
               );
@@ -3722,6 +4258,7 @@ export class ChatTurnHandler {
                 aspectRatio,
                 resolution,
                 durationSeconds: duration,
+                numInferenceSteps: isNumber(mediaGeneration.num_inference_steps) ? mediaGeneration.num_inference_steps : null,
                 useReferenceVideoAudio,
                 signal: abort
               }
@@ -3913,10 +4450,10 @@ export class ChatTurnHandler {
         });
 
         if (mode === "image_edit") {
-          const variations = Math.max(
-            1,
-            Math.min(Number(mediaGeneration.variations ?? 1), 8)
-          );
+          const rawVariations = Number(mediaGeneration.variations ?? 1);
+          const variations = Number.isFinite(rawVariations)
+            ? Math.max(1, Math.min(Math.trunc(rawVariations), 8))
+            : 1;
           const targetWidth = isNumber(mediaGeneration.width)
             ? (mediaGeneration.width as number)
             : undefined;
@@ -3943,7 +4480,10 @@ export class ChatTurnHandler {
             targetHeight: targetHeight ?? null,
             strength: strength ?? null,
             numInferenceSteps: numInferenceSteps ?? null,
-            signal
+            signal,
+            ...(typeof settings.seed === "number" && { seed: settings.seed }),
+            ...(typeof settings.aspect_ratio === "string" && { aspectRatio: settings.aspect_ratio }),
+            ...(typeof settings.resolution === "string" && { resolution: settings.resolution }),
           };
           if (requestSeq !== undefined && requestSeq !== this.chatRequestSeq)
             return;
@@ -4280,6 +4820,14 @@ export class ChatTurnHandler {
       if (!workflow) {
         throw new Error(`Workflow ${workflowId} not found`);
       }
+      // The thread's project folder, read once before the run starts.
+      const turnFolder = await this.resolveTurnWorkspace(
+        userId,
+        await this.threadProjectId(userId, threadId, chatProjectId)
+      );
+      if (!turnFolder.ok) {
+        throw new Error(turnFolder.reason);
+      }
 
       const rawGraph = workflow.graph as {
         nodes: Array<Record<string, unknown>>;
@@ -4359,15 +4907,12 @@ export class ChatTurnHandler {
       }
 
       // Create processing context
-      const workspace = this.session.workspaceResolver
-        ? await this.session.workspaceResolver(workflowId, userId)
-        : null;
       const context = createRuntimeContext({
         jobId,
         workflowId,
         projectId: chatProjectId,
         userId,
-        workspace,
+        workspace: turnFolder.workspace,
         assetOutputMode: this.session.mode === "text" ? "data_uri" : "temp_url"
       });
 

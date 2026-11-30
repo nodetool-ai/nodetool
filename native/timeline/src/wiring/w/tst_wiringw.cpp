@@ -3,6 +3,8 @@
 #include "app/Menus/ShellMenus.h"
 #include "edit/Keymap.h"
 #include "export/ExportController.h"
+#include "export/ExportQueue.h"
+#include <QScopeGuard>
 #include <QAccessible>
 #include <QElapsedTimer>
 #include <QJSValue>
@@ -55,7 +57,7 @@ class TestWiringW : public WiringFixture {
         return nullptr;
     }
     QJsonArray effects(const QString& id = "a") const { return track(id).value("effects").toArray(); }
-    QString effectId(int index = 0) const { return effects()[index].toObject().value("id").toString(); }
+    QString effectId(int index = 0) const { return effects().at(index).toObject().value("id").toString(); }
     void add(const QString& type) { click("fx-add-a"); click("fx-add-type-a-" + type); }
 private slots:
     void initTestCase() {
@@ -93,6 +95,12 @@ private slots:
     void cleanup() {
         const bool failed = QTest::currentTestFailed();
         checkpoint("assertions");
+        // On a platform with no native file dialog this is a modal popup, which would take every
+        // click of the next case.
+        if (auto* saveDialog = object("exportSaveDialog"); saveDialog && saveDialog->property("visible").toBool()) {
+            QVERIFY(QMetaObject::invokeMethod(saveDialog, "close"));
+            QTRY_VERIFY(!saveDialog->property("visible").toBool());
+        }
         // Close dialogs, menus and the shortcut sheet through their real keys.
         QTest::keyClick(view.get(), Qt::Key_Escape);
         QTest::keyClick(view.get(), Qt::Key_Escape);
@@ -111,7 +119,11 @@ private slots:
         auto* button = item("exportButton");
         QCOMPARE(button->property("text").toString(), QString("Export"));
         auto* bar = item("documentBar"); QVERIFY(bar);
-        QCOMPARE(button->mapToItem(bar, {button->width(), 0}).x(), bar->width() - 8);
+        // Export sits to the left of the project settings, the last control in the bar.
+        QTRY_VERIFY(item("projectSettingsButton"));
+        auto* settings = item("projectSettingsButton");
+        QVERIFY(button->mapToItem(bar, {button->width(), 0}).x() < settings->mapToItem(bar, {0, 0}).x());
+        QCOMPARE(settings->mapToItem(bar, {settings->width(), 0}).x(), bar->width() - 8);
         QVERIFY(button->height() >= 28.0);
         auto* controller = qobject_cast<ExportController*>(object("exportController")); QVERIFY(controller);
         QSignalSpy opened(controller, &ExportController::openRequested);
@@ -120,20 +132,27 @@ private slots:
         QVERIFY(object("exportVideoDialog")->property("visible").toBool());
         QTest::keyClick(view.get(), Qt::Key_Escape);
         // A process fixture keeps running without rendering, network or audio.
+        // The queue runs it in the background, and the editor keeps its Export button.
+        auto* queue = qobject_cast<ExportQueue*>(object("exportQueue")); QVERIFY(queue);
         QTemporaryDir temporary;
-        controller->setExecutable(QCoreApplication::applicationFilePath());
-        controller->start(temporary.filePath("out.wav"), "wav");
-        QTRY_VERIFY(controller->running());
-        QTRY_COMPARE(button->property("text").toString(), QString("Exporting…"));
+        queue->setExecutable(QCoreApplication::applicationFilePath());
+        const auto id = queue->enqueue(temporary.filePath("out.wav"), {{"format", "wav"}});
+        QVERIFY2(!id.isEmpty(), qPrintable(queue->lastError()));
+        QTRY_VERIFY(queue->running());
+        QCOMPARE(button->property("text").toString(), QString("Export"));
         QVERIFY(button->isEnabled());
-        QVERIFY(button->property("loading").toBool());
+        QVERIFY(!button->property("loading").toBool());
         click("exportButton");
-        QCOMPARE(opened.count(), 1);
-        controller->cancel();
-        QTRY_VERIFY(!controller->running());
+        QCOMPARE(opened.count(), 2);
+        QVERIFY(object("exportVideoDialog")->property("visible").toBool());
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        queue->cancel(id);
+        QTRY_VERIFY(!queue->running());
     }
     void exportMenu() {
-        const auto menus = nt::app::shellMenuDescription("nodetool");
+        // Premiere binds Ctrl+M to Add Marker at In and Out, so the export key
+        // is checked under the Final Cut preset.
+        const auto menus = nt::app::shellMenuDescription("fcp");
         const auto& items = menus.front().items;
         QVERIFY(items.size() >= 3);
         const auto recentItem = items.begin();
@@ -144,7 +163,7 @@ private slots:
         QCOMPARE(recentItem->label, QString("Open Recent"));
         QCOMPARE(exportItem->label, QString("Export…"));
         QCOMPARE(exportItem->action, QString("exportVideo"));
-        QVERIFY(exportItem->sequence.isEmpty());
+        QCOMPARE(exportItem->sequence, QKeySequence(Qt::CTRL | Qt::Key_M));
         QCOMPARE(settingsItem->label, QString("Settings…"));
         QVERIFY(recentItem < exportItem);
         QVERIFY(exportItem < settingsItem);
@@ -155,6 +174,68 @@ private slots:
         QVERIFY(menu->trigger("exportVideo"));
         QCOMPARE(opened.count(), 1);
         QVERIFY(object("exportVideoDialog")->property("visible").toBool());
+    }
+    void exportShortcutRangeAndPresets() {
+        auto* panel = object("exportPanel"); QVERIFY(panel);
+        auto* dialog = object("exportVideoDialog"); QVERIFY(dialog);
+        const auto settings = [&] {
+            QVariant value;
+            QMetaObject::invokeMethod(panel, "currentSettings", Q_RETURN_ARG(QVariant, value));
+            return value.value<QJSValue>().toVariant().toMap();
+        };
+        // Ctrl+M opens the full dialog where the preset leaves it free. With no marks it exports the whole timeline.
+        gestures()->setKeyboardPreset("fcp");
+        const auto restorePreset = qScopeGuard([this] { gestures()->setKeyboardPreset("premiere"); });
+        clock.clearRange();
+        QTest::keyClick(view.get(), Qt::Key_M, Qt::ControlModifier);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QCOMPARE(panel->property("rangeMode").toString(), QString("all"));
+        QCOMPARE(settings().value("startMs").toDouble(), 0.0);
+        QCOMPARE(settings().value("endMs").toDouble(), -1.0);
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        // With marks it defaults to In to Out, and a preset sets the picture.
+        clock.setRangeIn(1000);
+        clock.setRangeOut(2500);
+        QTest::keyClick(view.get(), Qt::Key_M, Qt::ControlModifier);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QCOMPARE(panel->property("rangeMode").toString(), QString("inout"));
+        QCOMPARE(settings().value("startMs").toDouble(), 1000.0);
+        QCOMPARE(settings().value("endMs").toDouble(), 2500.0);
+        QVERIFY(QMetaObject::invokeMethod(panel, "applyPreset", Q_ARG(QVariant, QString("vertical-9x16"))));
+        QCOMPARE(settings().value("width").toInt(), 1080);
+        QCOMPARE(settings().value("height").toInt(), 1920);
+        QCOMPARE(panel->property("presetId").toString(), QString("vertical-9x16"));
+        QVERIFY(panel->setProperty("format", "webm"));
+        QCOMPARE(panel->property("presetId").toString(), QString());
+        QCOMPARE(panel->property("rangeSummary").toString().contains("45 frames"), true);
+        QSignalSpy requested(panel, SIGNAL(exportRequested(QVariant)));
+        QVERIFY(QMetaObject::invokeMethod(panel, "confirmExport"));
+        QCOMPARE(requested.count(), 1);
+        // Without a native file dialog this is a modal popup over the editor, as on any platform's offscreen plugin.
+        auto* saveDialog = object("exportSaveDialog"); QVERIFY(saveDialog);
+        QTRY_VERIFY(saveDialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(saveDialog, "close"));
+        QTRY_VERIFY(!saveDialog->property("visible").toBool());
+        const auto sent = requested.first().first().toMap();
+        QCOMPARE(sent.value("format").toString(), QString("webm"));
+        QCOMPARE(sent.value("startMs").toDouble(), 1000.0);
+        QCOMPARE(sent.value("height").toInt(), 1920);
+        QCOMPARE(sent.value("scaleMode").toString(), QString("fit"));
+        // The Quick Export button repeats the last settings over the marked range.
+        QVERIFY(item("quickExportButton"));
+        requested.clear();
+        click("quickExportButton");
+        QCOMPARE(requested.count(), 1);
+        const auto quick = requested.first().first().toMap();
+        QCOMPARE(quick.value("format").toString(), QString("webm"));
+        QCOMPARE(quick.value("width").toInt(), 1080);
+        QCOMPARE(quick.value("startMs").toDouble(), 1000.0);
+        QCOMPARE(quick.value("endMs").toDouble(), 2500.0);
+        QTRY_VERIFY(saveDialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(saveDialog, "close"));
+        QTRY_VERIFY(!saveDialog->property("visible").toBool());
+        clock.clearRange();
     }
     void panelPlacement() {
         QVERIFY(item("track-fx-a"));
@@ -201,11 +282,20 @@ private slots:
         QTest::mousePress(view.get(), Qt::LeftButton, Qt::NoModifier, from);
         QTest::mouseMove(view.get(), from - QPoint(0, 10), 20);
         QVERIFY(knob->property("dragging").toBool());
+        QVERIFY(doc() != before);
+        QCOMPARE(model.undoStack()->count(), undoCount);
         knob->setEnabled(false);
         QTest::mouseRelease(view.get(), Qt::LeftButton, Qt::NoModifier, from - QPoint(0, 10));
         QCOMPARE(doc(), before);
         QCOMPARE(model.undoStack()->count(), undoCount);
         knob->setEnabled(true);
+        QTest::mousePress(view.get(), Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(view.get(), from - QPoint(0, 10), 20);
+        QVERIFY(doc() != before);
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        QTest::mouseRelease(view.get(), Qt::LeftButton, Qt::NoModifier, from - QPoint(0, 10));
+        QCOMPARE(doc(), before);
+        QCOMPARE(model.undoStack()->count(), undoCount);
     }
     void cancelCurveDragRestoresDraft_data() {
         QTest::addColumn<QString>("effectType");
@@ -282,6 +372,7 @@ private slots:
         QTest::mouseMove(view.get(), from - QPoint(0, 10), 20);
         QTest::mouseMove(view.get(), from - QPoint(0, 20), 20);
         QCOMPARE(model.undoStack()->count(), 3);
+        QVERIFY(effects()[0].toObject().value("gainDb").toDouble() != 0);
         QTest::mouseRelease(view.get(), Qt::LeftButton, Qt::NoModifier, from - QPoint(0, 20));
         QTRY_VERIFY(effects()[0].toObject().value("gainDb").toDouble() != 0);
         QCOMPARE(model.undoStack()->count(), 4);
@@ -315,6 +406,9 @@ private slots:
         QTest::newRow("EQ curve") << QString("a") << QString("eq3") << QString("midGainDb");
         QTest::newRow("Compressor curve") << QString("a") << QString("compressor") << QString("thresholdDb");
         QTest::newRow("Color") << QString("v") << QString("colorCorrection") << QString("brightness");
+        QTest::newRow("Exposure") << QString("v") << QString("colorCorrection") << QString("exposure");
+        QTest::newRow("Highlight roll-off") << QString("v") << QString("colorCorrection") << QString("rolloff");
+        QTest::newRow("Whites") << QString("v") << QString("colorCorrection") << QString("whites");
         QTest::newRow("Blur") << QString("v") << QString("videoBlur") << QString("radius");
         QTest::newRow("Sharpen") << QString("v") << QString("sharpen") << QString("amount");
         QTest::newRow("Vignette") << QString("v") << QString("vignette") << QString("intensity");
@@ -347,6 +441,51 @@ private slots:
         QTRY_VERIFY(effects(trackId)[0].toObject().value(field) != effect.value(field));
         QCOMPARE(model.undoStack()->count(), 2);
         click("undoButton"); QCOMPARE(doc(), before);
+    }
+    void softVignettePreset() {
+        click("track-fx-v"); click("fx-add-v"); click("fx-add-type-v-vignette");
+        QTRY_COMPARE(effects("v").size(),1);
+        const auto effect=effects("v")[0].toObject();
+        const auto before=doc();
+        click("fx-soft-vignette-"+effect["id"].toString());
+        const auto changed=effects("v")[0].toObject();
+        QCOMPARE(changed["radius"].toDouble(),1.5); QCOMPARE(changed["softness"].toDouble(),1.0);
+        QCOMPARE(changed["intensity"],effect["intensity"]);
+        QCOMPARE(model.undoStack()->count(),2);
+        click("undoButton"); QCOMPARE(doc(),before);
+    }
+    void numericParameterEditing() {
+        click("track-fx-a"); add("gain");
+        const auto id = effectId();
+        const auto fieldName = "fx-value-" + id + "-gainDb";
+        const int before = model.undoStack()->count();
+        const auto typeValue = [&](const QByteArray& text) {
+            QTRY_VERIFY(item(fieldName));
+            click(fieldName);
+            QTest::keyClick(view.get(), Qt::Key_A, Qt::ControlModifier);
+            for (const char ch : text) { QTest::keyClick(view.get(), ch); }
+        };
+        typeValue("3.5");
+        QCOMPARE(effects()[0].toObject()["gainDb"].toDouble(), 3.5);
+        QCOMPARE(model.undoStack()->count(), before);
+        QTest::keyClick(view.get(), Qt::Key_Return);
+        QCOMPARE(model.undoStack()->count(), before + 1);
+        model.undoStack()->undo(); QCOMPARE(effects()[0].toObject()["gainDb"].toDouble(), 0.0);
+        model.undoStack()->redo(); QCOMPARE(effects()[0].toObject()["gainDb"].toDouble(), 3.5);
+        typeValue("999");
+        QTest::keyClick(view.get(), Qt::Key_Return);
+        QCOMPARE(model.undoStack()->count(), before + 1);
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        QCOMPARE(effects()[0].toObject()["gainDb"].toDouble(), 3.5);
+        typeValue("-2.4");
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        QCOMPARE(effects()[0].toObject()["gainDb"].toDouble(), 3.5);
+        const bool wasPlaying = clock.playing();
+        click(fieldName);
+        QTest::keyClick(view.get(), Qt::Key_Space);
+        QCOMPARE(clock.playing(), wasPlaying);
+        QTest::keyClick(view.get(), Qt::Key_Escape);
+        QCOMPARE(model.undoStack()->count(), before + 1);
     }
     void speedDuration() {
         click("timeRuler"); QTest::keyClick(view.get(), Qt::Key_R, Qt::ControlModifier);

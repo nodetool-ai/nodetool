@@ -3,15 +3,13 @@ layout: page
 title: "Agent CLI"
 ---
 
-The `nodetool agent` command runs one CodeAct turn from the terminal. It takes
-an objective, hands it to the model as the user message, and prints the final
-answer. The model acts by writing sandboxed JavaScript over the toolbelt — the
-same loop the chat runs — so what it does is up to it: call a tool, decompose
-the objective with `create_plan` and run the DAG with `execute_plan`, or answer
-straight away. Every run streams a live trace of tool calls, plan events, and
-task events to stderr.
+`nodetool agent run` gives the NodeTool agent one objective, lets it work with the same tools as chat, and prints the final answer to stdout. Progress (tool calls, plans, and tasks) streams to stderr, so you can pipe the answer into a file or another command. There is no configuration file.
 
-There is no configuration file. Everything the command needs is an argument.
+Agent commands ship in the `cli-chat` command feature. Install it once:
+
+```bash
+nodetool packs add cli-chat --yes
+```
 
 ## Subcommands
 
@@ -21,9 +19,6 @@ nodetool agent diagnose <job_id>       # aggregate a failed run into one report
 ```
 
 ### `nodetool agent run`
-
-The objective comes from `-o, --objective` or, when that is absent, from piped
-stdin.
 
 ```bash
 nodetool agent run -p anthropic -m claude-sonnet-5 \
@@ -35,30 +30,27 @@ echo "Research the latest AI trends" | \
 
 **Options:**
 
-- `-o, --objective <text>` — Objective for the agent (else read from stdin)
+- `-o, --objective <text>` — Objective for the agent. Without it, read from piped stdin
 - `-p, --provider <id>` — Provider id (required)
 - `-m, --model <id>` — Model id (required)
 - `-w, --workspace <path>` — Workspace dir for file tools (default: cwd)
 - `--max-iterations <n>` — Tool-calling rounds in the turn (default 25)
 - `--permission-mode <default|auto|plan>` — How tool calls are gated (see [Permission mode](#permission-mode))
 - `--cost-cap <usd>` — Ceiling on provider spend for the whole run; `0` lifts it
-- `--timeout <s>` — Wall-clock bound on the run in seconds; `0` leaves it none
+- `--timeout <s>` — Wall-clock bound on the run in seconds; `0` gives the run no time, so it stops before its first model call
 - `--json` — Emit each agent event as a JSON line on **stderr**
 - `-v, --verbose` — Include low-level chunk and other events in the trace
 
 ### Run budget
 
-`--cost-cap` and `--timeout` override two of the five `NODETOOL_AGENT_*`
-settings a chat turn reads (`NODETOOL_AGENT_TURN_COST_CAP_USD`,
-`NODETOOL_AGENT_TURN_DEADLINE_MS`); concurrency, total turns, and the
-unpriced-token ceiling come from the settings alone.
+`--cost-cap` and `--timeout` override the per-turn defaults
+`NODETOOL_AGENT_TURN_COST_CAP_USD` and `NODETOOL_AGENT_TURN_DEADLINE_MS`. The
+other `NODETOOL_AGENT_*` limits come from your settings only.
 
-The run holds one budget and shares it downward — a sub-agent, an
-`execute_plan` DAG, an `AgentNode` reached through `run_node` — so the ceiling
-bounds the run, not each loop. A cap is admission: a turn whose worst case
-would cross it is refused before the call, not noticed after the money is
-spent. A model with no catalog price has no worst case and is admitted against
-a prompt-token ceiling instead, never as free.
+The budget covers the whole run, including any sub-agents and plans the agent
+starts. The agent checks the cap before each model call and refuses a call
+that could cross it, so the run never spends past the cap. A model with no
+known price is limited by prompt size instead.
 
 A ceiling that stops the run prints its reason and exits non-zero
 (`agent stopped: turn budget of $0.01 reached`); with `--json` the same reason
@@ -70,53 +62,27 @@ nodetool agent run -p openai -m gpt-5.4-mini -o "Research AI trends" \
   --cost-cap 0.50 --timeout 120
 ```
 
-The final result goes to **stdout** and the trace goes to **stderr**, so you can
-capture the result on its own:
-
-```bash
-nodetool agent run -p openai -m gpt-5.4-mini \
-  -o "Summarize NodeTool" > result.txt
-```
-
 ### Permission mode
 
-Every tool call passes one gate. `default` runs reads and asks before each
-write, execute, or external call. `auto` runs everything. `plan` runs reads and
-blocks the rest. An unrecognized value is an error.
-
-With a terminal on stdin, the default mode is `default`. The prompt goes to
+The modes are defined in the [CLI reference](cli.md#permission-mode). An
+unrecognized value is an error. With a terminal on stdin, the default mode is `default`. The prompt goes to
 stderr and takes `y` (this call), `n` (refuse), or `a` (this tool for the rest
 of the run). When the objective arrives down a pipe nobody can answer, so the
 run uses the headless gate (`auto`), prints a notice once, and denies anything
 the gate escalates. An explicit `--permission-mode` still applies. With
-`--json` the notice and any prompt arrive as `log_update` events. See
-[Permission mode](cli.md#permission-mode) in the CLI reference.
+`--json` the notice and any prompt arrive as `log_update` events.
 
 ### Tools
 
-The agent gets the default toolbelt: files, search, browser, PDF, vision,
-critique, memory, assets, todo, plus the platform tools — workflows,
-nodes, jobs, apps, models, and media generation. This is the same belt the chat
-agent and the MCP bridge assemble, so the surfaces cannot drift. The belt is not
-narrowable from the command line — `nodetool agent run` has no `--tools` flag.
+The agent gets the same tools as chat: files, search, browser, PDF, vision,
+critique, memory, assets, and todo lists, plus the NodeTool tools for workflows,
+nodes, jobs, apps, models, and media generation. You cannot narrow the set from
+the command line, because `nodetool agent run` has no `--tools` flag.
 
-The belt is assembled by `buildCliAgentBelt`, shared with the CLI's own chat,
-and carries the capabilities that spawn loops of their own: `run_subtask`,
-`start_subtask`, `wait_subtasks`, `run_search`, and — here, unlike chat — both
-`create_plan` and `execute_plan`. The provider itself is offered `execute_code`
-plus the direct tools; the rest of the belt lives in the sandbox.
-
-### What the planner used to do
-
-`agent run` used to plan a task DAG up front, execute it, and have a compiler
-model write the final answer. The model now decides: it calls `create_plan` when
-the objective wants decomposing, and `execute_plan` runs that DAG on the same
-executor. Four things went with the old pipeline and have no replacement flag:
-the plan approval prompt (the permission gate on `execute_plan` is the
-approval), checkpoints and the plan cache, the separate planning and reasoning
-models, and skill auto-selection by word overlap (the model loads a skill
-itself). `--max-steps` is gone with them; `--max-iterations` now bounds
-tool-calling rounds in the turn rather than action rounds per step.
+For a large objective the agent can write a plan, run its tasks, and start
+sub-agents. Running a plan asks for permission like any other external action,
+so in `default` mode that prompt is your plan approval. `--max-iterations`
+bounds the tool-calling rounds of the main turn.
 
 ### `nodetool agent diagnose`
 

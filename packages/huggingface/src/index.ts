@@ -5,11 +5,14 @@ export {
   getHfToken,
   resolveHfToken,
   clearHfTokenCache,
-  resolveWorkerHfToken
+  resolveWorkerHfToken,
+  resolveStoredHfEndpoint,
+  resolveHfHubAccess,
+  isSharedHfHost
 } from "./hf-auth.js";
-export type { SecretReader } from "./hf-auth.js";
+export type { SecretReader, HfHubAccess, HfHubUse } from "./hf-auth.js";
 
-export { HfFastCache, getDefaultHfCacheDir } from "./hf-cache.js";
+export { HfFastCache } from "./hf-cache.js";
 
 export type { UnifiedModel } from "./hf-models.js";
 export {
@@ -52,25 +55,26 @@ export { getHuggingfaceFileInfos } from "./hf-file-info.js";
 export {
   asyncHfDownload,
   hfHubFileUrl,
-  hfCacheRoot,
   hfRepoCacheDir
 } from "./hf-downloader.js";
 
 export type {
   DownloadUpdate,
   ProgressCallback,
-  DownloadStateSnapshot
+  DownloadStateSnapshot,
+  HfDownloadPlan,
+  HfDownloadPlanOptions
 } from "./hf-download-manager.js";
 export {
   ALWAYS_IGNORE_PATTERNS,
   DownloadManager,
+  planHfDownload,
   getDownloadManager,
   getExistingDownloadManager,
   hfDownloadConcurrency
 } from "./hf-download-manager.js";
 
 export {
-  getLlamaCppCacheDir,
   getLlamaCppModelFilename,
   getLlamaCppModelPath,
   isLlamaCppModelCached,

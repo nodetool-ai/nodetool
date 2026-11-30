@@ -4,10 +4,9 @@
 import * as yaml from "js-yaml";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import {
-  getApiKey,
   isRefSet,
-  kieExecuteTask,
-  kieExecuteOmniDirect,
+  kieCapability,
+  kieExecute,
   kieImageRef,
   reportKieProviderCost,
   uploadAudioInput,
@@ -15,6 +14,7 @@ import {
   uploadVideoInput,
   buildVideoClipsFromRefs
 } from "@nodetool-ai/kie-nodes";
+import type { KieExecuteRequest } from "@nodetool-ai/kie-nodes";
 import type { TypeMetadata } from "@nodetool-ai/node-sdk";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 
@@ -125,6 +125,16 @@ export interface ResolvedKieDynamicSchema {
 }
 
 const HIDDEN_PARAMS = new Set(["upload_method", "callBackUrl", "callback_url"]);
+const DISALLOWED_PARAM_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+  "model_info"
+]);
+
+function isSafeParamKey(key: string): boolean {
+  return Boolean(key) && !key.startsWith("_") && !DISALLOWED_PARAM_KEYS.has(key);
+}
 
 function asRecord(value: unknown): JsonRecord | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -778,6 +788,9 @@ export function resolveKieDynamicSchema(
 
   for (const param of bundle.params) {
     const fieldName = fieldNameForParam(param);
+    if (!isSafeParamKey(param.name) || !isSafeParamKey(fieldName)) {
+      continue;
+    }
     dynamic_properties[fieldName] = defaultDynamicValue(param);
     const slot: ResolvedKieDynamicSchema["dynamic_inputs"][string] = {
       ...mapParamType(param),
@@ -846,7 +859,6 @@ export class KieAINode extends BaseNode {
     const modelInfo = this.model_info.trim();
     if (!modelInfo)
       throw new Error("model_info is empty. Paste kie.ai API documentation.");
-    const apiKey = getApiKey(this._secrets);
     const bundle = parseKieDocs(modelInfo);
 
     const apiInput: Record<string, unknown> = {};
@@ -857,12 +869,24 @@ export class KieAINode extends BaseNode {
     // among them — routing through it drops every such parameter.
     const self = this as Record<string, unknown>;
     for (const p of bundle.params) {
+      if (!isSafeParamKey(p.name)) continue;
       const fieldName = fieldNameForParam(p);
-      const val =
-        this.getDynamic(fieldName) ??
-        self[fieldName] ??
-        this.getDynamic(p.name) ??
-        self[p.name];
+      let val: unknown;
+      for (const key of [fieldName, p.name]) {
+        if (!isSafeParamKey(key)) continue;
+        const dyn = this.getDynamic(key);
+        if (dyn !== undefined) {
+          val = dyn;
+          break;
+        }
+        if (Object.prototype.hasOwnProperty.call(self, key)) {
+          const own = self[key];
+          if (typeof own !== "function") {
+            val = own;
+            break;
+          }
+        }
+      }
       if (val === undefined || val === null) {
         if (p.required) throw new Error(`Missing required input: ${fieldName}`);
         continue;
@@ -870,7 +894,7 @@ export class KieAINode extends BaseNode {
 
       if (p.isVideoClipList) {
         const clips = await buildVideoClipsFromRefs(
-          (ref) => uploadVideoInput(apiKey, ref, context),
+          (ref) => uploadVideoInput(ref, context),
           val
         );
         if (clips.length) apiInput[p.name] = clips;
@@ -886,7 +910,7 @@ export class KieAINode extends BaseNode {
         const urls: string[] = [];
         for (const item of items) {
           if (isRefSet(item)) {
-            urls.push(await uploadFn(apiKey, item, context));
+            urls.push(await uploadFn(item, context));
           } else if (typeof item === "string" && item) {
             urls.push(item);
           }
@@ -904,7 +928,7 @@ export class KieAINode extends BaseNode {
               ? uploadVideoInput
               : uploadImageInput;
         if (isRefSet(val)) {
-          apiInput[p.name] = await uploadFn(apiKey, val, context);
+          apiInput[p.name] = await uploadFn(val, context);
         } else if (typeof val === "string" && val) {
           apiInput[p.name] = val;
         }
@@ -913,33 +937,22 @@ export class KieAINode extends BaseNode {
       }
     }
 
-    let result: Awaited<ReturnType<typeof kieExecuteTask>>;
+    const request: KieExecuteRequest = {
+      model: bundle.modelId,
+      input: apiInput,
+      capability: kieCapability(bundle.outputType),
+      nodeId: this.__node_id || KieAINode.nodeType
+    };
     if (bundle.execution.mode === "omniDirect") {
       if (!bundle.execution.submitEndpoint || !bundle.execution.responseIdKey) {
         throw new Error(
           `Omni model ${bundle.modelId} is missing direct endpoint config`
         );
       }
-      result = await kieExecuteOmniDirect(
-        apiKey,
-        bundle.execution.submitEndpoint,
-        apiInput,
-        bundle.execution.responseIdKey,
-        context?.signal
-      );
-    } else {
-      result = await kieExecuteTask(
-        apiKey,
-        bundle.modelId,
-        apiInput,
-        2000,
-        300,
-        undefined,
-        undefined,
-        undefined,
-        context?.signal
-      );
+      request.directEndpoint = bundle.execution.submitEndpoint;
+      request.responseIdKey = bundle.execution.responseIdKey;
     }
+    const result = await kieExecute(context, request);
 
     reportKieProviderCost(context, result.creditsConsumed);
 

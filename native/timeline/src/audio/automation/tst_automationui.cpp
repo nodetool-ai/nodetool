@@ -1,3 +1,4 @@
+#include "../../../tests/TestAssetCacheRoot.h"
 #include "audio/automation/Automation.h"
 #include "model/TimelineModel.h"
 #include "model/TimelineJson.h"
@@ -15,6 +16,7 @@
 
 class TestAutomationUi : public QObject {
     Q_OBJECT
+    TestAssetCacheRoot m_testCache;
     TimelineModel model;
     PlaybackClock clock;
     std::unique_ptr<QQmlEngine> engine;
@@ -39,8 +41,9 @@ class TestAutomationUi : public QObject {
     }
     bool open(const QByteArray& body, QVariantMap properties = {}) {
         engine=std::make_unique<QQmlEngine>();
+        m_testCache.install(*engine);
         QQmlComponent component(engine.get());
-        component.setData("import QtQuick\nimport NodeTool.Timeline\n"+body,QUrl());
+        component.setData("import QtQuick\nimport NodeTool.Timeline\nimport NodeTool.TimelinePlayer\n"+body,QUrl());
         properties.insert("timeline",QVariant::fromValue(&model));
         root.reset(component.createWithInitialProperties(properties));
         if (!root) { qWarning().noquote()<<component.errorString(); return false; }
@@ -303,16 +306,18 @@ ChannelStrip { x:130; width:120; height:360; timeline:parent.timeline; master:tr
     }
     void mountedSlots() {
         QFETCH(bool, popupWindow);
-        QVERIFY(open(R"(Item { width:800; height:900; required property TimelineModel timeline
+        QVERIFY(open(R"(Item { width:800; height:640; required property TimelineModel timeline
  required property PlaybackClock clock
  MixerToolbar { timeline:parent.timeline }
  PanelSlot { slot:"bottom"; y:100; width:parent.width }
- TracksRegion { y:460; width:800; height:400; timeline:parent.timeline; clock:parent.clock }
+ TracksRegion { y:100; width:800; height:400; visible: !AutomationUIState.mixerOpen; timeline:parent.timeline; clock:parent.clock }
  Component.onCompleted: { AutomationUIState.mixerOpen=false; AutomationUIState.shownAutomationTrackIds=[] }
 })",{{"clock",QVariant::fromValue(&clock)}}));
         click("mixer-toggle");
         QTRY_VERIFY(item("mixer-strip-a"));
         QVERIFY(item("mixer-strip-a")->isVisible());
+        click("mixer-toggle");
+        QTRY_VERIFY(!item("mixer-strip-a")->isVisible());
         click("track-automation-a");
         QTRY_VERIFY(item("automation-lane-lane"));
         QCOMPARE(item("automation-lane-lane")->height(),56.);
@@ -344,7 +349,9 @@ ChannelStrip { x:130; width:120; height:360; timeline:parent.timeline; master:tr
         QVERIFY(QRegularExpression("^[0-9a-f]{32}$").match(lane["id"].toString()).hasMatch());
         QCOMPARE(lane["target"].toObject()["param"].toString(),"volumeDb");
         auto* picker=item("automation-picker-a"); QVERIFY(picker);
-        QTest::mouseClick(window.get(),Qt::LeftButton,Qt::NoModifier,point(picker,picker->width()-8,picker->height()/2));
+        const auto reopenPoint = point(picker,picker->width()-8,picker->height()/2);
+        QVERIFY(QRect(QPoint(), window->size()).contains(reopenPoint));
+        QTest::mouseClick(window.get(),Qt::LeftButton,Qt::NoModifier,reopenPoint);
         QTRY_VERIFY(item("automation-option-mixer:pan"));
     }
     void effectCurveCancellationRestoresWithoutUndo_data() {

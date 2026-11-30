@@ -9,10 +9,12 @@ export type PageTabKey =
   | "models"
   | "packages"
   | "collections"
-  | "workspaces"
   | "entities"
+  | "lipsync"
+  | "effects"
   | "memory"
-  | "settings";
+  | "settings"
+  | "admin";
 
 export const PAGE_TAB_TITLES = {
   assets: "Assets",
@@ -22,10 +24,12 @@ export const PAGE_TAB_TITLES = {
   models: "Model manager",
   packages: "Package manager",
   collections: "Collections",
-  workspaces: "Workspaces",
-  entities: "Entities",
+  entities: "References",
+  lipsync: "Lipsync",
+  effects: "Effects",
   memory: "Memory",
-  settings: "Settings"
+  settings: "Settings",
+  admin: "Admin"
 } satisfies Record<PageTabKey, string>;
 
 export const isPageTabKey = (value: string): value is PageTabKey =>

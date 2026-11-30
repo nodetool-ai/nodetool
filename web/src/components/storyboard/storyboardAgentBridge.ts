@@ -1,4 +1,5 @@
 import { createAgentHandlerRegistry } from "../../lib/tools/agentHandlerRegistry";
+import { shortResourceId } from "@nodetool-ai/protocol";
 /**
  * storyboardAgentBridge
  *
@@ -35,7 +36,9 @@ export interface StoryboardShotNode {
   index: number;
   slug?: string;
   action: string;
+  /** Free-text direction plus an optional camera.preset_ids stack (max three). */
   camera?: CameraDirection;
+  look_preset_ids?: string[];
   motion?: string;
   graphics?: ShotGraphics;
   production?: ProductionRequirement;
@@ -79,6 +82,7 @@ export interface StoryboardSnapshot {
   title: string;
   brief: string;
   style: string;
+  look_preset_ids?: string[];
   aspectRatio: string;
   /** Where the board sits in the guided setup; "done" once it is finished. */
   setupStage: StoryboardSetupStage;
@@ -130,7 +134,9 @@ export interface StoryboardAddShotInput {
   action: string;
   /** Short human title for the shot, e.g. "Lighthouse at dusk". */
   slug?: string;
+  /** Free-text direction plus an optional camera.preset_ids stack (max three). */
   camera?: CameraDirection;
+  look_preset_ids?: string[];
   motion?: string;
   graphics?: ShotGraphics;
   production?: ProductionRequirement;
@@ -195,7 +201,9 @@ export interface StoryboardUpdateShotPatch {
   action?: string;
   /** Short human title for the shot, e.g. "Lighthouse at dusk". */
   slug?: string;
+  /** Free-text direction plus an optional camera.preset_ids stack (max three). */
   camera?: CameraDirection;
+  look_preset_ids?: string[];
   motion?: string;
   graphics?: ShotGraphics | null;
   production?: ProductionRequirement | null;
@@ -264,6 +272,7 @@ export interface StoryboardAgentHandler {
   setStyle: (input: {
     entityId?: string;
     descriptor?: string;
+    look_preset_ids?: string[];
   }) => StoryboardSnapshot;
   /** Select one of a shot's preserved stills or takes. */
   selectVersion: (
@@ -369,7 +378,7 @@ export function getStoryboardAgentHandler(
     throw new Error(
       `No storyboard "${boardId}" is open. ` +
         (open.length > 0
-          ? `Open storyboards: ${open.join(", ")}. `
+          ? `Open storyboards: ${open.map(shortResourceId).join(", ")}. `
           : "No storyboards are currently open. ") +
         "Not open in the editor. Use edit_storyboard to edit it, or ui_open_document to show it to the user."
     );

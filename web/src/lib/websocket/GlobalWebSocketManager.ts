@@ -11,12 +11,15 @@ import { FrontendToolRegistry } from "../tools/frontendTools";
 import { getFrontendToolRuntimeState } from "../tools/frontendToolRuntimeState";
 import { validateInboundMessage } from "./validateInboundMessage";
 import { getAppSessionToken } from "../appSession";
+import { cloudSocketFactory, desktopCloudSocketBridge } from "../cloud/CloudWebSocket";
+import { isCloudWindow } from "../cloud/cloudWindow";
 import {
   isProviderCallFailed,
   type RendererRegisteredMessage,
   type RendererToolCallMessage
 } from "@nodetool-ai/protocol";
 import { recordProviderCallFailure } from "../../stores/ProviderCallFailureStore";
+import { markModelUnavailable } from "../../stores/UnavailableModelStore";
 
 /**
  * Base shape of every message routed through the WebSocket.
@@ -237,7 +240,8 @@ class GlobalWebSocketManager extends EventEmitter<GlobalWebSocketEvents> {
         urlProvider: () => this.buildAuthenticatedUrl(),
         binaryType: "arraybuffer",
         reconnect: true,
-        reconnectInterval: RECONNECT_INTERVAL_MS
+        reconnectInterval: RECONNECT_INTERVAL_MS,
+        createSocket: cloudWindowSocketFactory()
       });
 
       this.wsManager.on("open", () => {
@@ -262,6 +266,8 @@ class GlobalWebSocketManager extends EventEmitter<GlobalWebSocketEvents> {
       });
 
       this.wsManager.on("message", (data: unknown) => {
+        // SAFETY: the WebSocketManager emitter types "message" payloads as
+        // unknown. Every frame is a msgpack/JSON-decoded object routed by `type`.
         const message = data as WebSocketMessage;
         validateInboundMessage(message);
         if (isRendererRegistered(message)) {
@@ -356,6 +362,10 @@ class GlobalWebSocketManager extends EventEmitter<GlobalWebSocketEvents> {
     // no routing key, so a per-key subscriber would never see it.
     if (isProviderCallFailed(message)) {
       recordProviderCallFailure(message);
+      // A model the provider does not serve to this key leaves the pickers.
+      if (message.kind === "not_found" && message.model) {
+        markModelUnavailable(message.provider, message.model);
+      }
     }
 
     const routingKeys = new Set<string>();
@@ -755,12 +765,10 @@ class GlobalWebSocketManager extends EventEmitter<GlobalWebSocketEvents> {
       params.set("api_key", appSession);
     } else {
       try {
-        const { supabase } = await import("../supabaseClient");
-        const {
-          data: { session }
-        } = await supabase.auth.getSession();
-        if (session?.access_token) {
-          params.set("api_key", session.access_token);
+        const { getAccessSession } = await import("../auth");
+        const session = await getAccessSession();
+        if (session?.token) {
+          params.set("api_key", session.token);
         }
       } catch (error) {
         console.error(
@@ -789,6 +797,15 @@ class GlobalWebSocketManager extends EventEmitter<GlobalWebSocketEvents> {
     const query = params.toString();
     return query ? `${UNIFIED_WS_URL}?${query}` : UNIFIED_WS_URL;
   }
+}
+
+/**
+ * In the desktop app's cloud window, the socket is the signed-in server's
+ * `/ws`, opened by the main process with the account's token (D27).
+ */
+function cloudWindowSocketFactory(): ((url: string) => WebSocket) | undefined {
+  const bridge = isCloudWindow() ? desktopCloudSocketBridge() : null;
+  return bridge ? cloudSocketFactory(bridge) : undefined;
 }
 
 export const globalWebSocketManager = GlobalWebSocketManager.getInstance();

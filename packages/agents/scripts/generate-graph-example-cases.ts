@@ -1,0 +1,164 @@
+/**
+ * Generate the `graph-examples` eval cases from the shipped nodetool-base
+ * examples: `npm run generate:graph-example-cases --workspace=packages/agents`.
+ *
+ * Each case asks the author to build what one example does, from the
+ * example's description and its input/output contract, and is scored like any
+ * `graph-e2e` case: the graph must validate, run, and satisfy the judge. The
+ * example graph is the case's reference, never its answer key: nothing scores
+ * similarity to it, and retrieval hides it (and every held-out reference)
+ * while the case runs.
+ *
+ * Selection is deterministic: native graphs (no ComfyUI nodes) with at least
+ * one output node, no control edges, at most MAX_NODES nodes, and input values
+ * small enough to carry in a case. The split is a stable hash of the name.
+ * Pass `--check` to fail when the checked-in file is out of date.
+ */
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { scanExampleNeeds } from "@nodetool-ai/protocol";
+import { exampleDocumentFromWorkflow } from "../src/examples/example-search.js";
+import type { GraphExampleEvalCase } from "../src/evals/graph-examples-cases-types.js";
+
+const PACKAGE_DIR = resolve(import.meta.dirname, "..");
+const EXAMPLES_DIR = resolve(
+  PACKAGE_DIR,
+  "../base-nodes/nodetool/examples/nodetool-base"
+);
+const OUT_FILE = join(PACKAGE_DIR, "src/evals/graph-examples-cases.ts");
+const MAX_NODES = 20;
+const MAX_CASES = 100;
+const MAX_INPUT_CHARS = 2000;
+/** Of every ten cases, this many are dev; the rest are held out. */
+const DEV_PER_TEN = 6;
+
+function fnv1a(text: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
+}
+
+function slug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function props(node: Record<string, unknown>): Record<string, unknown> {
+  const p = node["properties"] ?? node["data"];
+  return p && typeof p === "object" ? (p as Record<string, unknown>) : {};
+}
+
+function inputTypeLabel(type: string): string {
+  return type
+    .replace(/^nodetool\.input\./, "")
+    .replace(/Input$/, "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase();
+}
+
+function buildCase(file: string): GraphExampleEvalCase | null {
+  const workflow = JSON.parse(readFileSync(join(EXAMPLES_DIR, file), "utf8")) as Record<string, unknown>;
+  const doc = exampleDocumentFromWorkflow(workflow);
+  if (!doc || !doc.description.trim()) return null;
+  const { nodes, edges } = doc.graph;
+  if (nodes.length === 0 || nodes.length > MAX_NODES) return null;
+  if (doc.nodeTypes.some((t) => t.startsWith("comfy."))) return null;
+  if (edges.some((e) => e["edge_type"] === "control")) return null;
+
+  const inputNodes = nodes.filter((n) => String(n["type"]).startsWith("nodetool.input."));
+  const outputNodes = nodes.filter((n) => String(n["type"]).startsWith("nodetool.output."));
+  const outputNames = [
+    ...new Set(outputNodes.map((n) => props(n)["name"]).filter((v): v is string => typeof v === "string" && v.length > 0))
+  ];
+  if (outputNames.length === 0) return null;
+
+  const inputs: Record<string, unknown> = {};
+  const inputLines: string[] = [];
+  for (const node of inputNodes) {
+    const p = props(node);
+    const name = p["name"];
+    if (typeof name !== "string" || !name) continue;
+    inputs[name] = p["value"] ?? null;
+    const description = typeof p["description"] === "string" && p["description"] ? ` — ${p["description"]}` : "";
+    inputLines.push(`- ${name} (${inputTypeLabel(String(node["type"]))})${description}`);
+  }
+  if (JSON.stringify(inputs).length > MAX_INPUT_CHARS) return null;
+
+  const contract = [
+    inputLines.length > 0
+      ? `The workflow takes these inputs, each read by a nodetool.input node with that exact name:\n${inputLines.join("\n")}`
+      : "The workflow takes no inputs.",
+    `It ends in output nodes named exactly: ${outputNames.join(", ")}.`
+  ].join("\n\n");
+
+  const needs = scanExampleNeeds(doc.graph);
+  const key = `${doc.packageName}/${doc.name}`;
+  return {
+    id: `ex-${slug(doc.name)}`,
+    description: doc.name,
+    split: fnv1a(key) % 10 < DEV_PER_TEN ? "dev" : "held-out",
+    referenceExample: key,
+    objective: `${doc.description.trim()}\n\n${contract}`,
+    goal:
+      `${doc.description.trim()} Every named output (${outputNames.join(", ")}) ` +
+      "holds the result the description promises for the given inputs.",
+    inputs,
+    ...(needs.modelKinds.length > 0 ? { needsModelProviders: true } : {}),
+    expectGraph: {
+      ...(inputLines.length > 0 ? { requiredInputNames: Object.keys(inputs) } : {}),
+      minOutputNodes: outputNames.length,
+      requireConnected: true
+    },
+    expect: {
+      requiredOutputNames: outputNames,
+      requireNonEmptyOutputs: true
+    }
+  };
+}
+
+function render(cases: GraphExampleEvalCase[]): string {
+  return `// GENERATED by scripts/generate-graph-example-cases.ts — do not edit.
+// Regenerate with: npm run generate:graph-example-cases --workspace=packages/agents
+
+import type { GraphExampleEvalCase } from "./graph-examples-cases-types.js";
+
+export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = ${JSON.stringify(cases, null, 2)};
+`;
+}
+
+const files = readdirSync(EXAMPLES_DIR)
+  .filter((f) => f.endsWith(".json"))
+  .sort((a, b) => a.localeCompare(b));
+const eligible: GraphExampleEvalCase[] = [];
+const seen = new Set<string>();
+for (const file of files) {
+  const c = buildCase(file);
+  if (!c || seen.has(c.id)) continue;
+  seen.add(c.id);
+  eligible.push(c);
+}
+// More eligible examples than cases: keep a hash-ordered sample, so the cut
+// does not fall on the end of the alphabet.
+const cases = [...eligible]
+  .sort((a, b) => fnv1a(`sample:${a.id}`) - fnv1a(`sample:${b.id}`))
+  .slice(0, MAX_CASES)
+  .sort((a, b) => a.id.localeCompare(b.id));
+process.stdout.write(`${eligible.length} eligible examples\n`);
+const source = render(cases);
+if (process.argv.includes("--check")) {
+  const current = readFileSync(OUT_FILE, "utf8");
+  if (current !== source) {
+    process.stderr.write(`${OUT_FILE} is out of date. Run npm run generate:graph-example-cases --workspace=packages/agents\n`);
+    process.exit(1);
+  }
+  process.stdout.write(`graph-examples cases up to date (${cases.length})\n`);
+} else {
+  writeFileSync(OUT_FILE, source);
+  const dev = cases.filter((c) => c.split === "dev").length;
+  process.stdout.write(`wrote ${cases.length} cases (${dev} dev, ${cases.length - dev} held-out) to ${OUT_FILE}\n`);
+}

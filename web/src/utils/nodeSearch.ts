@@ -10,6 +10,7 @@ import { getProviderKindForNamespace } from "./nodeProvider";
 import { rankNodeMetadata, searchTermsFromQuery } from "./nodeRanking";
 import { QUICK_ACTION_NODE_TYPES } from "../config/quickActionNodeTypes";
 import { BM25Index, buildNodeBM25Index } from "./bm25";
+import { matchBasicNodes } from "../config/basicNodes";
 
 export type SearchResultGroup = {
   title: string;
@@ -181,6 +182,20 @@ function ensureIndexes(nodes: NodeMetadata[]) {
   globalSearchEntries = entries;
   globalIndexesHash = nodesHash;
   return { prefixTree, bm25, entries };
+}
+
+/**
+ * Build the search indexes for `metadata` ahead of the first query.
+ *
+ * Building them takes a few hundred milliseconds for the full catalog. Done
+ * lazily, that cost landed on the first keystroke in the node menu and pushed
+ * the first results past the 400 ms Doherty threshold.
+ */
+export function warmSearchIndexes(metadata: NodeMetadata[]): void {
+  const nodes = withoutDefaultNamespace(metadata);
+  if (nodes.length > 0) {
+    ensureIndexes(nodes);
+  }
 }
 
 function ensureBM25Index(nodes: NodeMetadata[]): BM25Index {
@@ -379,6 +394,45 @@ export function rankSearchNodes(
   }));
 }
 
+/**
+ * Moves the basic operations the query names (see `matchBasicNodes`) to the
+ * top, in their fixed order, and marks them `pinnedAsBasic`. "text"
+ * otherwise ranks dozens of specialized text nodes above the plain Text node.
+ * A basic node the filters excluded stays excluded.
+ */
+export function pinBasicNodes(
+  ranked: NodeMetadata[],
+  available: NodeMetadata[],
+  term: string
+): NodeMetadata[] {
+  const basics = matchBasicNodes(term);
+  if (basics.length === 0) {
+    return ranked;
+  }
+  const pinned: NodeMetadata[] = [];
+  const pinnedTypes = new Set<string>();
+  for (const basic of basics) {
+    const node =
+      ranked.find((candidate) => candidate.node_type === basic.nodeType) ??
+      available.find(
+        (candidate) =>
+          candidate.node_type === basic.nodeType && !candidate.hidden
+      );
+    if (!node) {
+      continue;
+    }
+    pinned.push({
+      ...node,
+      searchInfo: { ...node.searchInfo, pinnedAsBasic: true }
+    });
+    pinnedTypes.add(node.node_type);
+  }
+  return [
+    ...pinned,
+    ...ranked.filter((node) => !pinnedTypes.has(node.node_type))
+  ];
+}
+
 export function computeSearchResults(
   metadata: NodeMetadata[],
   term: string,
@@ -446,10 +500,10 @@ export function computeSearchResults(
     };
   }
 
-  const sortedResults = rankSearchNodes(
+  const sortedResults = pinBasicNodes(
+    rankSearchNodes(pathFilteredMetadata, term, recentNodeTypes),
     pathFilteredMetadata,
-    term,
-    recentNodeTypes
+    term
   );
 
   return {

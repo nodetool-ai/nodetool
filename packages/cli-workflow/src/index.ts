@@ -18,7 +18,10 @@ import {
   Secret,
   getSecret
 } from "@nodetool-ai/models";
-import { initMasterKey } from "@nodetool-ai/security";
+import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
+import { registerExamplesCommand } from "./commands/examples.js";
+import { registerInitCommand } from "./commands/workflow-project.js";
+import { registerDslCommands } from "./commands/dsl.js";
 import { getDefaultDbPath, getDefaultAssetsPath } from "@nodetool-ai/config";
 import { ExecutionSession, type RawGraphInput } from "@nodetool-ai/execution";
 import {
@@ -36,7 +39,7 @@ import {
   initTelemetry
 } from "@nodetool-ai/runtime";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
-import type { AssetOutputMode } from "@nodetool-ai/runtime";
+import type { AssetOutputMode, Workspace } from "@nodetool-ai/runtime";
 import { mkdirSync } from "node:fs";
 import {
   addSupervisorOptions,
@@ -53,10 +56,12 @@ import { registerValidateCommand } from "./commands/validate.js";
 import { registerNodeCommands } from "./commands/node.js";
 import { registerGenerateCommand } from "./commands/generate.js";
 import { registerCollectionCommands } from "./commands/collections.js";
+import { registerSearchCommands } from "./commands/search.js";
 import { registerCostsCommands } from "./commands/costs.js";
 import { registerErrorsCommands } from "./commands/errors.js";
 import { registerGenerationsCommands } from "./commands/generations.js";
 import { registerRunsCommands } from "./commands/runs.js";
+import { registerTriggerCommands } from "./commands/triggers.js";
 import { registerProjectCommands } from "./commands/projects.js";
 
 import {
@@ -110,8 +115,12 @@ export async function createProgram(): Promise<CommanderCommand> {
   // skips master-key unlocking (no secret decryption needed to list/read rows),
   // so it never emits a keychain warning. Idempotent — initDb() is a no-op once
   // a connection is open.
-  function ensureDb(): void {
-    initDb(getDefaultDbPath());
+  async function ensureDb(): Promise<void> {
+    const dbPath = getDefaultDbPath();
+    // initDb applies only the baseline schema, so a fresh database misses
+    // later columns (nodetool_assets.favorite) until migrated.
+    await migrateSqliteDb(dbPath);
+    initDb(dbPath);
   }
 
   async function setupDb(): Promise<void> {
@@ -126,6 +135,8 @@ export async function createProgram(): Promise<CommanderCommand> {
     try {
       await initMasterKey();
     } catch (err) {
+      // A missing keychain module matters only when a stored secret is read.
+      if (err instanceof Error && isKeychainBackendMissing(err)) return;
       const msg = err instanceof Error ? err.message : String(err);
       process.stderr.write(
         `Could not unlock the secret store: ${msg}\n` +
@@ -386,6 +397,10 @@ export async function createProgram(): Promise<CommanderCommand> {
     .command("workflows")
     .description("Workflow management");
 
+  registerExamplesCommand(workflows);
+  registerInitCommand(workflows, CLI_VERSION);
+  registerDslCommands(program);
+
   addSupervisorOptions(
     workflows
       .command("run <workflow_id_or_file>")
@@ -403,7 +418,7 @@ export async function createProgram(): Promise<CommanderCommand> {
       )
       .option(
         "--workspace <dir>",
-        "Workspace directory for workspace-mode asset output (default: ./nodetool-output)"
+        "Directory the run reads and writes files in (default: the project folder)"
       )
       .option(
         "--trigger-event <json>",
@@ -510,13 +525,16 @@ export async function createProgram(): Promise<CommanderCommand> {
         // Resolve asset URIs (e.g. /api/storage/<key>) against the local
         // assets directory, so workflows referencing stored assets run the
         // same decode path the server does.
-        // Apply the workflow's assigned workspace (if any) so file ops and
-        // workspace-driving nodes land in the same directory as a server run.
-        const { resolveWorkflowWorkspace } =
+        // The run works in its project's folder, as a server run does: a
+        // stored workflow's project, else Personal for a file with no record.
+        const { ensurePersonalProject, resolveProjectWorkspace } =
           await import("@nodetool-ai/execution/service");
-        const assignedWorkspace = workflowId
-          ? await resolveWorkflowWorkspace(workflowId, "1")
+        const storedWorkflow = workflowId
+          ? await Workflow.find(LOCAL_USER_ID, workflowId)
           : null;
+        const runProjectId =
+          storedWorkflow?.project_id ??
+          (await ensurePersonalProject(LOCAL_USER_ID)).id;
         const ASSET_OUTPUT_MODES = [
           "native",
           "raw",
@@ -534,25 +552,21 @@ export async function createProgram(): Promise<CommanderCommand> {
           );
         }
 
-        // `--workspace <dir>` wins, then whatever the workflow is assigned.
-        // `workspace` asset mode writes each output into <workspace>/assets, so
-        // it needs somewhere to write even when the run has no saved workflow (a
-        // JSON or DSL file target). Fall back to ./nodetool-output so a bare
-        // `workflows run file.json --asset-output-mode workspace` produces files
-        // in the current directory rather than failing.
-        const overrideWorkspaceDir =
-          opts.workspace ??
-          (assignedWorkspace
-            ? null
-            : assetOutputMode === "workspace"
-              ? resolve(process.cwd(), "nodetool-output")
-              : null);
+        // `--workspace <dir>` wins. Otherwise the project's folder, and a run
+        // whose folder is unreachable does not start.
+        const overrideWorkspaceDir = opts.workspace ?? null;
+        let runWorkspace: Workspace;
         if (overrideWorkspaceDir) {
           mkdirSync(overrideWorkspaceDir, { recursive: true });
+          runWorkspace = createLocalWorkspace(overrideWorkspaceDir);
+        } else {
+          const folder = await resolveProjectWorkspace(
+            runProjectId,
+            LOCAL_USER_ID
+          );
+          if (!folder.ok) throw new Error(folder.reason);
+          runWorkspace = folder.workspace;
         }
-        const runWorkspace = overrideWorkspaceDir
-          ? createLocalWorkspace(overrideWorkspaceDir)
-          : assignedWorkspace;
 
         const assetStorage = new FileStorageAdapter(getDefaultAssetsPath());
         const context = new ProcessingContext({
@@ -744,7 +758,7 @@ export async function createProgram(): Promise<CommanderCommand> {
             graph = (raw.graph ?? raw) as typeof graph;
             name = isString(raw.name) ? raw.name : null;
           } else {
-            ensureDb();
+            await ensureDb();
             const wf = await Workflow.find(LOCAL_USER_ID, idOrFile);
             if (!wf) throw new Error(`Workflow not found: ${idOrFile}`);
             graph = wf.getGraph();
@@ -814,7 +828,7 @@ export async function createProgram(): Promise<CommanderCommand> {
               `/api/workflows/${idOrFile}/dsl-export`
             );
           } else {
-            ensureDb();
+            await ensureDb();
             const wf = await Workflow.find(LOCAL_USER_ID, idOrFile);
             if (!wf) throw new Error(`Workflow not found: ${idOrFile}`);
             const graph = wf.getGraph();
@@ -917,7 +931,7 @@ export async function createProgram(): Promise<CommanderCommand> {
               : [];
             graph = wf.graph as typeof graph;
           } else {
-            ensureDb();
+            await ensureDb();
             const wf = await Workflow.find(LOCAL_USER_ID, idOrFile);
             if (!wf) throw new Error(`Workflow not found: ${idOrFile}`);
             name = isString(wf.name) ? wf.name : "workflow";
@@ -1059,7 +1073,7 @@ export async function createProgram(): Promise<CommanderCommand> {
 
           const useServer = Boolean(opts.apiUrl);
           const apiUrl = opts.apiUrl ? trimTrailingSlashes(opts.apiUrl) : "";
-          if (!useServer) ensureDb();
+          if (!useServer) await ensureDb();
           const workflowsToPack: BundleWf[] = [];
           for (const idOrFile of idsOrFiles) {
             const isFile =
@@ -1336,6 +1350,7 @@ export async function createProgram(): Promise<CommanderCommand> {
   registerNodeCommands(program);
   registerGenerateCommand(program);
   registerCollectionCommands(program);
+  registerSearchCommands(program);
   registerCostsCommands(program);
   registerErrorsCommands(program);
   registerGenerationsCommands(program);
@@ -1344,6 +1359,7 @@ export async function createProgram(): Promise<CommanderCommand> {
     ensureDb: setupDb,
     localUserId: LOCAL_USER_ID
   });
+  registerTriggerCommands(program);
   return program;
 }
 export async function run(argv: readonly string[]): Promise<void> {

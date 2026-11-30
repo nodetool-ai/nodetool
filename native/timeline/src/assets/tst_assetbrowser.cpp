@@ -1,3 +1,4 @@
+#include "../../tests/TestAssetCacheRoot.h"
 #include "assets/AssetBrowser.h"
 #include "aiassist/CandidatePreview.h"
 #include <QBuffer>
@@ -7,18 +8,23 @@
 #include "app/EditRegistry.h"
 #include "edit/tracks/TrackEdits.h"
 #include "edit/sourceEdit/SourceViewerState.h"
+#include "edit/sourceEdit/SourceEdit.h"
 #include "edit/targeting/TrackTargeting.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
 #include "server/ServerSource.h"
+#include "server/projectfolder/ProjectFolderState.h"
 #include "../../tests/TestHttpServer.h"
+#include "../../tests/TrickleHttpServer.h"
+#include <QDir>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QLockFile>
 #include <QTimer>
 #include <QTemporaryDir>
+#include <QUndoStack>
 #include <QUrlQuery>
 #include <QScopeGuard>
 #include <cstdio>
@@ -42,7 +48,101 @@ QQuickItem* itemNamed(QQuickItem* root, const QString& name) {
 
 class TestAssetBrowser : public QObject {
     Q_OBJECT
+    TestAssetCacheRoot m_testCache;
 private slots:
+    void qmlBrowserProtectsMediaInHostRegistry() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const nt::server::AssetCacheRoot cache(directory.path());
+        const QString path = directory.filePath("leased.mp4");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("media"), 5);
+        file.close();
+
+        qmlRegisterType<AssetBrowser>("CacheInjectionTest", 1, 0, "AssetBrowser");
+        QQmlEngine engine;
+        nt::server::TimelineAssetCacheContext::install(engine, cache);
+        QQmlComponent component(&engine);
+        component.setData("import CacheInjectionTest 1.0; AssetBrowser {}", QUrl());
+        auto browser = std::unique_ptr<QObject>(component.create());
+        QVERIFY2(browser, qPrintable(component.errorString()));
+        auto* controller = qobject_cast<AssetBrowser*>(browser.get());
+        QVERIFY(controller);
+        controller->mediaProtection()->reset({path});
+        cache.evict(1, {});
+        QVERIFY(QFileInfo::exists(path));
+
+        browser.reset();
+        cache.evict(1, {});
+        QVERIFY(!QFileInfo::exists(path));
+    }
+
+    void pollResultsDiffTheAssetModel() {
+        AssetBrowser browser(m_testCache.root());
+        auto* model = browser.assetModel();
+        const auto row = [](const char* id, const char* name) {
+            return QJsonObject{{"id", id}, {"name", name}, {"content_type", "video/mp4"}, {"proxy_status", "running"}};
+        };
+        const auto poll = [&](const QJsonArray& assets) {
+            AssetBrowser::Result result;
+            result.assets = assets;
+            result.replace = true;
+            browser.receive(result);
+        };
+        poll({row("a", "one"), row("b", "two"), row("c", "three")});
+        QCOMPARE(model->rowCount(), 3);
+        QSignalSpy resets(model, &QAbstractItemModel::modelReset);
+        QSignalSpy inserted(model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(model, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy moved(model, &QAbstractItemModel::rowsMoved);
+        QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
+        QSignalSpy assetsChanged(&browser, &AssetBrowser::assetsChanged);
+        const auto structural = [&] { return resets.count() + inserted.count() + removed.count() + moved.count(); };
+
+        poll({row("a", "one"), row("b", "two"), row("c", "three")});
+        QCOMPARE(structural(), 0);
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(assetsChanged.count(), 0);
+
+        poll({row("a", "one"), row("b", "renamed"), row("c", "three")});
+        QCOMPARE(structural(), 0);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed.first().at(0).toModelIndex().row(), 1);
+        QCOMPARE(changed.first().at(1).toModelIndex().row(), 1);
+        QCOMPARE(model->get("b").value("name").toString(), QString("renamed"));
+        QCOMPARE(assetsChanged.count(), 1);
+
+        changed.clear();
+        poll({row("new", "fresh"), row("a", "one"), row("b", "renamed"), row("c", "three")});
+        QCOMPARE(resets.count(), 0);
+        QCOMPARE(inserted.count(), 1);
+        QCOMPARE(inserted.first().at(1).toInt(), 0);
+        QCOMPARE(inserted.first().at(2).toInt(), 0);
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(model->indexOf("a"), 1);
+
+        poll({row("c", "three"), row("new", "fresh"), row("b", "renamed")});
+        QCOMPARE(resets.count(), 0);
+        QCOMPARE(removed.count(), 1);
+        QCOMPARE(model->rowCount(), 3);
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(model->data(model->index(i), AssetListModel::IdRole).toString(),
+                     QStringList({"c", "new", "b"}).at(i));
+        }
+        QCOMPARE(browser.assets().size(), 3);
+    }
+    void destructionCancelsTricklingQuery() {
+        TrickleHttpServer http;
+        auto browser = std::make_unique<AssetBrowser>(m_testCache.root());
+        browser->m_target = nt::server::SaveTarget{http.base(), {}, {}, {}, {}};
+        browser->refresh();
+        QTRY_VERIFY(http.requests() > 0 && http.chunks() >= 2);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        browser.reset();
+        QVERIFY2(elapsed.elapsed() < 1000, "Browser destruction waited for the trickling response");
+    }
     void resolvesExistingMatteAfterEdit_data() {
         QTest::addColumn<QString>("reference");
         QTest::addColumn<bool>("resolves");
@@ -89,10 +189,12 @@ private slots:
         nt::server::SaveTarget target;
         target.server = http.base();
         target.backupDir = dir.filePath("server/user/timelines");
-        nt::motion::MatteResolver resolver(model, target);
+        const nt::server::AssetCacheRoot root(dir.path());
+        nt::motion::MatteResolver resolver(model,
+            nt::server::MediaSource{target.server, target.token, {}, target.expectedInstance}, root);
         std::vector<std::unique_ptr<AssetBrowser>> browsers;
         for (int i = 0; i < browserCount; ++i) {
-            auto browser = std::make_unique<AssetBrowser>();
+            auto browser = std::make_unique<AssetBrowser>(root);
             browser->m_target = target;
             browser->setTimeline(&model);
             browsers.push_back(std::move(browser));
@@ -147,11 +249,11 @@ private slots:
         gestures.setClock(&clock);
         nt::targeting::TrackTargeting::current().setTrackTargeted("v", true);
         nt::targeting::TrackTargeting::current().setTrackTargeted("a", true);
-        AssetBrowser browser;
+        AssetBrowser browser{nt::server::AssetCacheRoot(cache.path())};
         browser.setTimeline(&model);
         browser.m_target = nt::server::SaveTarget{http.base(), {}, "seq",
             cache.filePath("server/user/timelines"), {}};
-        SourceViewerState source;
+        SourceViewerState source(m_testCache.root());
         source.setMediaBrowser(&browser);
         source.setAsset({{"id", "0123456789abcdef0123456789abcdef"}, {"name", "Fresh"},
             {"content_type", media + (media == "image" ? "/png" : media == "audio" ? "/wav" : "/mp4")},
@@ -203,10 +305,11 @@ private slots:
         second.timeline->clips.front().audioPath = QDir::current().relativeFilePath(paths[2]).toStdString();
         TimelineModel model;
         model.setTimeline(std::move(*first.timeline));
-        AssetBrowser browser;
+        const nt::server::AssetCacheRoot root(dir.path());
+        AssetBrowser browser(root);
         browser.setTimeline(&model);
         bool switched = false;
-        browser.m_mediaProtection->evict(dir.path(), 1024 * 1024, paths[3], [&] {
+        root.evict(1024 * 1024, paths[3], [&] {
             model.setTimeline(std::move(*second.timeline));
             switched = true;
         });
@@ -239,18 +342,93 @@ private slots:
             QCOMPARE(file.write(QByteArray(700000, 'b')), 700000);
             QVERIFY(file.setFileTime(QDateTime::fromSecsSinceEpoch(paths.size() + 1),
                                      QFileDevice::FileModificationTime));
+            QVERIFY(file.setFileTime(QDateTime::fromSecsSinceEpoch(paths.size() + 1),
+                                     QFileDevice::FileAccessTime));
             paths.append(path);
         }
         QLockFile held(dir.filePath("locked/.lock"));
         held.setStaleLockTime(0);
         QVERIFY(held.tryLock(0));
-        nt::assets::MediaProtection protection;
+        nt::assets::MediaProtection protection{nt::server::AssetCacheRoot(dir.path())};
         protection.protect(QDir::current().relativeFilePath(paths[0]));
-        protection.evict(dir.path(), budget, paths[4]);
+        protection.cache().evict(budget, paths[4]);
         QCOMPARE(QFileInfo::exists(paths[2]), !evicted);
         for (const auto& path : paths) {
             if (path != paths[2]) { QVERIFY2(QFileInfo::exists(path), qPrintable(path)); }
         }
+    }
+    void mediaLeasesReleaseWithOwner() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QStringList paths;
+        for (const auto& name : {"document.png", "export.png", "new.png"}) {
+            const QString path = dir.filePath(name);
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(QByteArray(700000, 'b')), 700000);
+            paths.append(path);
+        }
+        const nt::server::AssetCacheRoot cache(dir.path());
+        nt::assets::MediaProtection document(cache);
+        document.reset({paths[0]});
+        auto exportLeases = nt::assets::MediaProtection::leasePaths(cache, {paths[1]});
+        cache.evict(700000, paths[2]);
+        QVERIFY(QFileInfo::exists(paths[0]));
+        QVERIFY(QFileInfo::exists(paths[1]));
+        document.reset({});
+        exportLeases.clear();
+        cache.evict(700000, paths[2]);
+        QVERIFY(!QFileInfo::exists(paths[0]));
+        QVERIFY(!QFileInfo::exists(paths[1]));
+        QVERIFY(QFileInfo::exists(paths[2]));
+    }
+    void proxyVideoRetainsOriginalPicturePath() {
+        TestHttpServer http;
+        QVERIFY(http.base().port() > 0);
+        http.setFile("/proxy.mp4", ServedFile{QByteArray(400000, 'p')});
+        http.setFile("/original.mp4", ServedFile{QByteArray(700000, 'o')});
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        nt::server::ServerClient client(http.base());
+        nt::assets::MediaProtection protection{nt::server::AssetCacheRoot(dir.path())};
+        const QJsonObject asset{{"id", "video"}, {"get_url", "/original.mp4"},
+            {"size", 700000}, {"content_type", "video/mp4"},
+            {"proxy_status", "ready"}, {"proxy_url", "/proxy.mp4?v=proxy1"}};
+        const auto media = nt::assets::resolveDroppedMedia(client, asset,
+            {{"id", "clip"}, {"mediaType", "video"}}, protection, protection.generation());
+        const QString preview = QString::fromStdString(media.mediaPath);
+        const QString original = QString::fromStdString(media.originalMediaPath);
+        QVERIFY(QFileInfo::exists(preview));
+        QVERIFY(QFileInfo::exists(original));
+        QVERIFY(preview != original);
+        QCOMPARE(media.audioPath, media.originalMediaPath);
+    }
+    void sourcePlacementQueuesAndSettlesRangedAudio() {
+        auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
+            "tracks":[{"id":"v","type":"video","index":0},{"id":"a","type":"audio","index":1}],"clips":[]})");
+        QVERIFY(parsed.timeline);
+        TimelineModel model; model.setTimeline(std::move(*parsed.timeline));
+        AssetBrowser browser(m_testCache.root()); browser.setTimeline(&model); browser.m_target = nt::server::SaveTarget{};
+        QThread occupiedWorker; browser.m_thread = &occupiedWorker;
+        const auto clearWorker = qScopeGuard([&browser] { browser.m_thread.clear(); });
+        nt::sourceedit::Placement p;
+        p.asset = {{"id", "video"}, {"name", "Take"}, {"content_type", "video/mp4"}, {"duration", 20}};
+        p.videoTrackId = "v"; p.audioTrackId = "a"; p.inMs = 1000; p.outMs = 3000; p.mode = "overlap";
+        QVERIFY(browser.placeSource(nt::sourceedit::placementToJson(p)));
+        QCOMPARE(model.undoStack()->count(), 1); QCOMPARE(model.clipCount(), 2);
+        QCOMPARE(browser.m_requests.size(), size_t(2));
+        auto completion = std::move(browser.m_requests.back().done); browser.m_requests.clear(); QVERIFY(completion);
+        AssetBrowser::Result result;
+        result.settlement = {{"outcome", "audio"}, {"asset", QJsonObject{{"id", "extracted"}, {"duration", 20}}}};
+        completion(result);
+        const auto audio = model.clipsJson().last().toObject();
+        QCOMPARE(audio.value("status").toString(), QString("generated"));
+        QCOMPARE(audio.value("durationMs").toDouble(), 2000.0);
+        QCOMPARE(audio.value("inPointMs").toDouble(), 1000.0);
+        QCOMPARE(audio.value("outPointMs").toDouble(), 3000.0);
+        QCOMPARE(browser.m_requests.size(), size_t(1)); QCOMPARE(model.undoStack()->count(), 1);
+        model.undoStack()->undo(); QCOMPARE(model.clipCount(), 0);
+        model.undoStack()->redo(); QCOMPARE(model.clipsJson().last().toObject(), audio);
     }
     void linkedAudioTrackedDeletion_data() {
         QTest::addColumn<QString>("outcome");
@@ -264,7 +442,7 @@ private slots:
         QVERIFY(parsed.timeline);
         TimelineModel model;
         model.setTimeline(std::move(*parsed.timeline));
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&model);
         browser.m_target = nt::server::SaveTarget{};
         QThread occupiedWorker;
@@ -320,7 +498,7 @@ private slots:
         QVERIFY(parsed.timeline);
         TimelineModel model;
         model.setTimeline(std::move(*parsed.timeline));
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&model);
         browser.m_target = nt::server::SaveTarget{};
         QThread occupiedWorker;
@@ -365,13 +543,13 @@ private slots:
             const auto audio = model.clipsJson().last().toObject();
             QCOMPARE(audio.value("status").toString(), outcome == "failed" ? QString("failed") : QString("generated"));
         }
-        const auto protection = browser.m_mediaProtection;
+        const auto protection = browser.mediaProtection();
         const auto protectionGeneration = protection->generation();
         auto replacement = nt::parseTimelineJson(model.documentJson());
         QVERIFY(replacement.timeline);
         model.setTimeline(std::move(*replacement.timeline));
         QVERIFY(browser.m_settlements.isEmpty());
-        QCOMPARE(browser.m_mediaProtection, protection);
+        QCOMPARE(browser.mediaProtection(), protection);
         QVERIFY(protection->generation() != protectionGeneration);
     }
     void linkedSilentSettlementPreservesLaterTrack() {
@@ -380,7 +558,7 @@ private slots:
         QVERIFY(parsed.timeline);
         TimelineModel model;
         model.setTimeline(std::move(*parsed.timeline));
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&model);
         browser.m_target = nt::server::SaveTarget{};
         QThread occupied;
@@ -451,7 +629,7 @@ private slots:
         second.timeline->clips.front().audioPath = paths[2].toStdString();
         TimelineModel model;
         model.setTimeline(std::move(*first.timeline));
-        AssetBrowser browser;
+        AssetBrowser browser{nt::server::AssetCacheRoot(dir.path())};
         browser.setTimeline(&model);
         nt::server::SaveTarget target;
         target.server = http.base();
@@ -552,7 +730,7 @@ private slots:
         }
         TimelineModel model;
         model.setTimeline(std::move(*parsed.timeline));
-        AssetBrowser browser;
+        AssetBrowser browser{nt::server::AssetCacheRoot(dir.path())};
         browser.setTimeline(&model);
         nt::server::SaveTarget target;
         target.server = http.base();
@@ -577,6 +755,11 @@ private slots:
             const auto path = QString::fromStdString(result.media->mediaType == nt::MediaType::Audio
                 ? result.media->audioPath : result.media->mediaPath);
             QVERIFY2(QFileInfo::exists(path), qPrintable(path));
+            if (result.media->mediaType == nt::MediaType::Video) {
+                QCOMPARE(result.media->originalMediaPath, result.media->audioPath);
+            } else if (result.media->mediaType == nt::MediaType::Image) {
+                QCOMPARE(result.media->originalMediaPath, result.media->mediaPath);
+            }
             paths.append(path);
             if (request.done) { request.done(result); }
         }
@@ -598,7 +781,7 @@ private slots:
         TimelineModel model;
         model.setTimeline(*parsed.timeline);
         const auto before = model.timeline().raw;
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&model);
         browser.m_target = nt::server::SaveTarget{};
         QThread occupiedWorker;
@@ -672,7 +855,7 @@ private slots:
         original.setTimeline(std::move(*first.timeline));
         replacement.setTimeline(std::move(*second.timeline));
         QThread occupiedWorker; // Hold uploads in the queue without starting a server or thread.
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         browser.m_target = nt::server::SaveTarget{};
         browser.m_thread = &occupiedWorker;
         browser.setTimeline(&original);
@@ -694,10 +877,11 @@ private slots:
         browser.m_thread.clear();
     }
     void foldersOpenWithKeyboardAndMouse() {
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         QVERIFY2(browser.property("folderId").isValid(), "AssetBrowser must expose current folderId");
         QQmlEngine engine;
-        QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/assets/AssetItem.qml"));
+        m_testCache.install(engine);
+        QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Media/qml/AssetItem.qml"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> object(component.createWithInitialProperties({
             {"asset", QVariantMap{{"id", "footage"}, {"name", "Footage"}, {"content_type", "folder"}}},
@@ -727,7 +911,7 @@ private slots:
         QCOMPARE(model.undoStack()->count(), 0);
     }
     void noServer() {
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         QVERIFY(!browser.configured());
         QVERIFY(!browser.busy());
         QVERIFY(browser.assets().isEmpty());
@@ -742,6 +926,7 @@ private slots:
         model.setTimeline(std::move(*parsed.timeline));
         PlaybackClock clock;
         QQmlEngine engine;
+        m_testCache.install(engine);
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/TimelineEditor.qml"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> editor(component.createWithInitialProperties({
@@ -765,6 +950,13 @@ private slots:
         QTRY_VERIFY(itemNamed(root, "timelineStoryboardPanel"));
         auto* story = itemNamed(root, "timelineScriptPanel");
         QVERIFY(itemNamed(story, "storyWorkspaceEditor"));
+        // The shared StoryWorkspace from NodeTool.Storyboard holds each panel's drafts.
+        for (const auto& [name, drafts] : {std::pair{"timelineStoryboardPanel", "storyboardDrafts"}, std::pair{"timelineScriptPanel", "scriptDrafts"}}) {
+            auto* workspace = itemNamed(root, name)->findChild<QObject*>(drafts);
+            QVERIFY(workspace);
+            QCOMPARE(QString(workspace->metaObject()->className()), QString("StoryWorkspace"));
+            QVERIFY(workspace->property("controller").value<QObject*>());
+        }
         for (auto* child : story->findChildren<QObject*>()) {
             const auto text = child->property("text").toString();
             QVERIFY(text != "Production" && text != "Workspace");
@@ -829,6 +1021,7 @@ private slots:
         const auto undoCount = model.undoStack()->count();
         PlaybackClock clock;
         QQmlEngine engine;
+        m_testCache.install(engine);
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/TimelineEditor.qml"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> editor(component.createWithInitialProperties({
@@ -850,8 +1043,7 @@ private slots:
         auto* explorer = itemNamed(root, "assetExplorer");
         auto* browser = explorer->findChild<AssetBrowser*>();
         QVERIFY(browser);
-        browser->m_assets = QJsonArray{QJsonObject{{"id", "picture"}, {"name", "still.png"}, {"content_type", "image/png"}}};
-        emit browser->assetsChanged();
+        browser->applyAssets(QJsonArray{QJsonObject{{"id", "picture"}, {"name", "still.png"}, {"content_type", "image/png"}}});
         auto* grid = itemNamed(root, "libraryGrid");
         QVERIFY(grid);
         QTRY_VERIFY(grid->isVisible());
@@ -908,6 +1100,154 @@ private slots:
         model.undoStack()->redo();
         QCOMPARE(model.clipCount(), 1);
     }
+    // Match Frame finds an asset's folder by asking for that one asset.
+    void locateAssetReportsTheAsset() {
+        TestHttpServer http;
+        http.setJson([](const QByteArray&, const QUrl& url) {
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+            if (input.value("id") != "known") {
+                return QJsonDocument(QJsonObject{{"error", QJsonObject{{"message", "Not found"}}}}).toJson();
+            }
+            const QJsonObject asset{{"id", "known"}, {"name", "Take"}, {"parent_id", "folder-1"}, {"content_type", "video/mp4"}};
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson();
+        });
+        AssetBrowser browser(m_testCache.root());
+        browser.m_target = nt::server::SaveTarget{http.base(), {}, {}, {}, {}};
+        QSignalSpy located(&browser, &AssetBrowser::assetLocated);
+        browser.locateAsset("known");
+        QTRY_COMPARE(located.size(), 1);
+        const auto asset = located.first().first().toMap();
+        QCOMPARE(asset.value("id").toString(), QString("known"));
+        QCOMPARE(asset.value("parent_id").toString(), QString("folder-1"));
+        browser.locateAsset("gone");
+        QTRY_VERIFY(!browser.busy());
+        QCOMPARE(located.size(), 1);
+        AssetBrowser noServer(m_testCache.root());
+        QSignalSpy nothing(&noServer, &AssetBrowser::assetLocated);
+        noServer.locateAsset("known");
+        QVERIFY(!noServer.busy());
+        QCOMPARE(nothing.size(), 0);
+    }
+    void workspacePushRefreshesRows() {
+        TestHttpServer http;
+        QJsonArray rows{QJsonObject{{"id", "a"}, {"name", "take.mp4"}, {"content_type", "video/mp4"}, {"parent_id", ""}}};
+        http.setJson([&](const QByteArray& path, const QUrl&) {
+            if (path != "/trpc/assets.search") { return QByteArray(); }
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", QJsonObject{
+                {"assets", rows}, {"next_cursor", QJsonValue::Null}}}}}}).toJson();
+        });
+        QTemporaryDir cache;
+        QUndoStack undo;
+        const QJsonObject raw{{"id", "seq"}};
+        nt::server::AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {http.base(), {}, "seq", cache.path(), {}}, &undo, [&] { return raw; }, "u0");
+        save.setExternalSync(false);
+        save.setAutosave(false);
+        AssetBrowser browser(m_testCache.root());
+        browser.m_target = nt::server::SaveTarget{http.base(), {}, {}, {}, {}};
+        browser.setAutosave(&save);
+        const auto searches = [&] { return http.countRequests("GET", "/trpc/assets.search"); };
+        // A view that never listed has nothing to refresh.
+        emit save.workspaceFilesChanged("ws-1");
+        QTest::qWait(50);
+        QCOMPARE(searches(), 0);
+        browser.refresh();
+        QTRY_COMPARE(browser.assetModel()->rowCount(), 1);
+        QTRY_VERIFY(!browser.busy());
+        // An outside rename and an outside delete: the next push shows both.
+        rows = {QJsonObject{{"id", "a"}, {"name", "renamed.mp4"}, {"content_type", "video/mp4"}, {"parent_id", ""}, {"offline", true}}};
+        // Unknown workspace: every push refreshes.
+        emit save.workspaceFilesChanged("ws-other");
+        QTRY_COMPARE(searches(), 2);
+        QTRY_VERIFY(!browser.busy());
+        QCOMPARE(browser.assetModel()->get("a").value("name").toString(), QString("renamed.mp4"));
+        QVERIFY(browser.assetModel()->get("a").value("offline").toBool());
+        // Known workspace: only its own pushes refresh.
+        browser.setFolderWorkspaceId("ws-1");
+        emit save.workspaceFilesChanged("ws-other");
+        QTest::qWait(50);
+        QCOMPARE(searches(), 2);
+        emit save.workspaceFilesChanged("ws-1");
+        QTRY_COMPARE(searches(), 3);
+        QTRY_VERIFY(!browser.busy());
+        browser.setAutosave(nullptr);
+        emit save.workspaceFilesChanged("ws-1");
+        QTest::qWait(50);
+        QCOMPARE(searches(), 3);
+    }
+    void projectListsItsDirectories() {
+        // In a project the Library lists one directory of the project folder through assets.list,
+        // as the web Library does. Directories have no rows, so assets.search would never return them.
+        TestHttpServer http;
+        const QString footage = "dir:p1:Footage";
+        QJsonArray asked;
+        http.setJson([&](const QByteArray& path, const QUrl& url) {
+            if (path != "/trpc/assets.list") { return QByteArray(); }
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+            asked.append(input);
+            const bool home = !input.contains("parent_id");
+            const QJsonArray rows = home
+                ? QJsonArray{QJsonObject{{"id", footage}, {"name", "Footage"}, {"content_type", "folder"},
+                      {"parent_id", "dir:p1:"}, {"user_id", "u"}, {"project_id", "p1"}}}
+                : QJsonArray{QJsonObject{{"id", "take"}, {"name", "take.mp4"}, {"content_type", "video/mp4"},
+                      {"parent_id", footage}, {"user_id", "u"}, {"project_id", "p1"}}};
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", QJsonObject{
+                {"assets", rows}, {"next", QJsonValue::Null}}}}}}).toJson();
+        });
+        TimelineModel model;
+        model.setTimeline(*nt::parseTimeline(QJsonObject{{"projectId", "p1"}, {"fps", 30}, {"width", 640},
+            {"height", 360}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}}).timeline);
+        AssetBrowser browser(m_testCache.root());
+        browser.m_target = nt::server::SaveTarget{http.base(), {}, {}, {}, {}};
+        browser.setTimeline(&model);
+        browser.refresh();
+        QTRY_COMPARE(browser.assetModel()->rowCount(), 1);
+        QTRY_VERIFY(!browser.busy());
+        QCOMPARE(browser.assetModel()->get(footage).value("name").toString(), QString("Footage"));
+        browser.openFolder(footage);
+        QTRY_VERIFY(browser.assetModel()->get("take").contains("name"));
+        QTRY_VERIFY(!browser.busy());
+        QCOMPARE(browser.assetModel()->rowCount(), 1);
+        QCOMPARE(asked.last().toObject(), (QJsonObject{{"project_id", "p1"}, {"parent_id", footage}}));
+        QCOMPARE(asked.first().toObject(), (QJsonObject{{"project_id", "p1"}}));
+        QCOMPARE(http.countRequests("GET", "/trpc/assets.search"), 0);
+    }
+    void relinkOfflineAsset() {
+        TestHttpServer http;
+        QByteArray answer;
+        QList<QJsonObject> posts;
+        http.setJson([&](const QByteArray& path, const QUrl&) {
+            if (path != "/trpc/assets.search") { return QByteArray(); }
+            const QJsonArray rows{QJsonObject{{"id", "a"}, {"name", "take.mp4"}, {"content_type", "video/mp4"},
+                                              {"parent_id", ""}, {"offline", true}}};
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", QJsonObject{
+                {"assets", rows}, {"next_cursor", QJsonValue::Null}}}}}}).toJson();
+        });
+        http.setPost([&](const QByteArray& path, const QByteArray& body) {
+            if (path == "/trpc/assets.relinkExternal") { posts.append(QJsonDocument::fromJson(body).object()); }
+            return answer;
+        });
+        AssetBrowser browser(m_testCache.root());
+        browser.m_target = nt::server::SaveTarget{http.base(), {}, {}, {}, {}};
+        browser.refresh();
+        QTRY_COMPARE(browser.assetModel()->rowCount(), 1);
+        QTRY_VERIFY(!browser.busy());
+        QTemporaryDir dir;
+        const auto file = dir.filePath("take.mp4");
+        answer = QJsonDocument(QJsonObject{{"error", QJsonObject{{"message", "Path is outside the allowed folders"},
+            {"data", QJsonObject{{"code", "FORBIDDEN"}}}}}}).toJson();
+        browser.relinkAsset("a", QUrl::fromLocalFile(file));
+        QTRY_COMPARE(browser.error(), QString("Relink failed: Path is outside the allowed folders"));
+        QCOMPARE(posts.size(), 1);
+        QCOMPARE(posts[0], (QJsonObject{{"id", "a"}, {"path", file}}));
+        QVERIFY(browser.assetModel()->get("a").value("offline").toBool());
+        answer = QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", QJsonObject{
+            {"id", "a"}, {"name", "take.mp4"}, {"content_type", "video/mp4"}, {"parent_id", ""}, {"linked", true}}}}}}).toJson();
+        browser.relinkAsset("a", QUrl::fromLocalFile(file));
+        QTRY_VERIFY(!browser.assetModel()->get("a").value("offline").toBool());
+        QVERIFY(browser.assetModel()->get("a").value("linked").toBool());
+        QVERIFY(browser.error().isEmpty());
+        QCOMPARE(browser.assetModel()->rowCount(), 1);
+    }
     void thumbnailRequestsUseAssetMetadata_data() {
         QTest::addColumn<bool>("hasThumbnail");
         QTest::newRow("thumbnail") << true;
@@ -928,7 +1268,7 @@ private slots:
             return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson();
         });
         TimelineModel timeline;
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&timeline);
         browser.m_target = nt::server::SaveTarget{http.base(), {}, {}, {}, {}};
         const auto before = timeline.documentJson();
@@ -972,13 +1312,14 @@ private slots:
             return QByteArray(R"({"result":{"data":{}}})");
         });
         TimelineModel timeline;
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&timeline);
         browser.m_target = nt::server::SaveTarget{http.base(), {}, {}, {}, {}};
-        browser.m_assets = QJsonArray{asset, folder};
+        browser.applyAssets(QJsonArray{asset, folder});
         const auto before = timeline.documentJson();
         QQmlEngine engine;
-        QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/assets/AssetGrid.qml"));
+        m_testCache.install(engine);
+        QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Media/qml/AssetGrid.qml"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> object(component.createWithInitialProperties({
             {"browser", QVariant::fromValue(&browser)}, {"width", 400}, {"height", 180}}));
@@ -1017,6 +1358,43 @@ private slots:
         QCOMPARE(timeline.undoStack()->count(), 0);
         QVERIFY(!itemNamed(window.contentItem(), "assetDragPreview"));
     }
+    // A small resize keeps the thumbnail decode size, and a pooled tile drops its fade.
+    void tileThumbnailKeepsCacheBucket() {
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import NodeTool.Timeline
+import NodeTool.Media
+Item {
+    width: 200; height: 200
+    AssetBrowser { id: browser }
+    AssetItem {
+        objectName: "tile"
+        width: 84; height: 84
+        browser: browser
+        asset: ({id: "asset", name: "still.png", content_type: "image/png", thumb_url: ""})
+    }
+})", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* tile = object->findChild<QQuickItem*>(QStringLiteral("tile"));
+        QVERIFY(tile);
+        auto* image = itemNamed(tile, "assetPosterImage");
+        QVERIFY(image);
+        auto* icon = itemNamed(tile, "assetTypeIcon");
+        QVERIFY(icon);
+        QVERIFY(icon->isVisible());
+        const QSize before = image->property("sourceSize").toSize();
+        QVERIFY(before.width() >= 128);
+        QCOMPARE(before.width() % 128, 0);
+        tile->setSize(QSizeF(90, 90));
+        QCOMPARE(image->property("sourceSize").toSize(), before);
+        image->setProperty("fadeIn", true);
+        QMetaObject::invokeMethod(tile, "resetForReuse");
+        QCOMPARE(image->property("fadeIn").toBool(), false);
+    }
     void tileDragCarriesSingleAsset_data() {
         QTest::addColumn<bool>("folder");
         QTest::newRow("media") << false;
@@ -1025,9 +1403,11 @@ private slots:
     void tileDragCarriesSingleAsset() {
         QFETCH(bool, folder);
         QQmlEngine engine;
+        m_testCache.install(engine);
         QQmlComponent component(&engine);
         component.setData(R"(import QtQuick
 import NodeTool.Timeline
+import NodeTool.Media
 Item {
     id: root
     width: 400; height: 120
@@ -1177,6 +1557,7 @@ Item {
         const auto before = cut.documentJson();
         const auto generation = cut.documentGeneration();
         QQmlEngine engine;
+        m_testCache.install(engine);
         QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../../qml/assets/AssetExplorer.qml")));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> object(component.createWithInitialProperties({{"timeline", QVariant::fromValue(&cut)}, {"width", 320}, {"height", 640}}));
@@ -1193,28 +1574,29 @@ Item {
         QTRY_VERIFY(!browser->busy() && browser->assets().size() == 2);
         const QString pictureId = "11111111111111111111111111111111";
         panel->setProperty("selectedId", pictureId);
-        auto* tags = panel->findChild<QObject*>("libraryTagEditor");
-        QVERIFY(tags);
         QTRY_COMPARE(panel->property("selectedId").toString(), pictureId);
-        QTRY_COMPARE(tags->property("text").toString(), QString("old"));
-        qobject_cast<QQuickItem*>(tags)->forceActiveFocus();
-        QTest::keyClick(&window, Qt::Key_A, Qt::ControlModifier);
-        for (const QChar letter : QStringLiteral("hero, reference")) {
-            QTest::keyClick(&window, static_cast<Qt::Key>(letter.toUpper().unicode()),
-                letter.isUpper() ? Qt::ShiftModifier : Qt::NoModifier);
-        }
-        auto* save = panel->findChild<QObject*>("librarySaveTags");
-        QVERIFY(save);
-        qobject_cast<QQuickItem*>(save)->forceActiveFocus(); QTest::keyClick(&window, Qt::Key_Space);
-        QTRY_VERIFY(!browser->busy() && browser->error().contains("Tag write failed"));
-        QCOMPARE(tags->property("text").toString(), QString("hero, reference"));
-        qobject_cast<QQuickItem*>(save)->forceActiveFocus(); QTest::keyClick(&window, Qt::Key_Space);
-        QTRY_VERIFY(!browser->busy() && browser->error().isEmpty());
-        QTRY_COMPARE(browser->assets().first().toMap().value("metadata").toMap().value("tags").toStringList(), QStringList({"hero", "reference"}));
-        QVERIFY(QMetaObject::invokeMethod(panel, "renameSelected"));
         auto* dialog = panel->findChild<QObject*>("libraryActionDialog");
         auto* input = panel->findChild<QObject*>("libraryActionInput");
         QVERIFY(dialog && input);
+        const auto editTags = [&](const QString& shown) {
+            QVERIFY(QMetaObject::invokeMethod(panel, "editTagsSelected"));
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            QCOMPARE(input->property("text").toString(), shown);
+            qobject_cast<QQuickItem*>(input)->forceActiveFocus();
+            QTest::keyClick(&window, Qt::Key_A, Qt::ControlModifier);
+            for (const QChar letter : QStringLiteral("hero, reference")) {
+                QTest::keyClick(&window, static_cast<Qt::Key>(letter.toUpper().unicode()),
+                    letter.isUpper() ? Qt::ShiftModifier : Qt::NoModifier);
+            }
+            QTest::keyClick(&window, Qt::Key_Return);
+        };
+        editTags(QStringLiteral("old"));
+        QTRY_VERIFY(!browser->busy() && browser->error().contains("Tag write failed"));
+        // A failed write keeps the typed tags for the next try.
+        editTags(QStringLiteral("hero, reference"));
+        QTRY_VERIFY(!browser->busy() && browser->error().isEmpty());
+        QTRY_COMPARE(browser->assets().first().toMap().value("metadata").toMap().value("tags").toStringList(), QStringList({"hero", "reference"}));
+        QVERIFY(QMetaObject::invokeMethod(panel, "renameSelected"));
         QTRY_VERIFY(dialog->property("opened").toBool());
         qobject_cast<QQuickItem*>(input)->forceActiveFocus();
         QTest::keyClick(&window, Qt::Key_A, Qt::ControlModifier);
@@ -1224,9 +1606,7 @@ Item {
         }
         QTest::keyClick(&window, Qt::Key_Return);
         QTRY_VERIFY(!browser->busy() && browser->assets().first().toMap().value("name").toString() == "renamed image");
-        auto* favorite = panel->findChild<QObject*>("libraryFavorite");
-        QVERIFY(favorite);
-        qobject_cast<QQuickItem*>(favorite)->forceActiveFocus(); QTest::keyClick(&window, Qt::Key_Space);
+        QVERIFY(QMetaObject::invokeMethod(panel, "toggleFavoriteSelected"));
         QTRY_VERIFY(!browser->busy() && browser->assets().first().toMap().value("favorite").toBool());
         auto* create = panel->findChild<QObject*>("libraryCreateFolder");
         QVERIFY(create);
@@ -1261,6 +1641,21 @@ Item {
         QVERIFY(preview);
         QVERIFY(QMetaObject::invokeMethod(preview, "closePreview"));
         QVERIFY(!review->ready());
+        auto* gallery = panel->findChild<QObject*>("assetGallery");
+        QVERIFY(gallery);
+        QVERIFY(QMetaObject::invokeMethod(gallery, "openAsset", Q_ARG(QVariant, asset)));
+        QTRY_VERIFY(gallery->property("opened").toBool());
+        QCOMPARE(gallery->property("index").toInt(), 0);
+        const int galleryCount = gallery->property("items").toList().size();
+        QVERIFY(galleryCount > 0);
+        QVERIFY(QMetaObject::invokeMethod(gallery, "step", Q_ARG(QVariant, 1)));
+        QCOMPARE(gallery->property("index").toInt(), qMin(1, galleryCount - 1));
+        QVERIFY(QMetaObject::invokeMethod(gallery, "wheelStep", Q_ARG(QVariant, 60)));
+        QCOMPARE(gallery->property("index").toInt(), qMin(1, galleryCount - 1));
+        QVERIFY(QMetaObject::invokeMethod(gallery, "wheelStep", Q_ARG(QVariant, 60)));
+        QCOMPARE(gallery->property("index").toInt(), 0);
+        QVERIFY(QMetaObject::invokeMethod(gallery, "close"));
+        QTRY_COMPARE(gallery->property("index").toInt(), -1);
         QCOMPARE(cut.documentJson(), before);
         QCOMPARE(cut.documentGeneration(), generation);
         QCOMPARE(cut.undoStack()->count(), 0);
@@ -1271,6 +1666,224 @@ Item {
         }
     }
 
+    void libraryShowsFolderAndFileState() {
+        TestHttpServer http;
+        QTemporaryDir root;
+        const auto here = root.path();
+        bool accessible = false;
+        const auto projectRow = [&] {
+            return QJsonObject{{"id", "p1"}, {"name", "Film"}, {"isPersonal", false},
+                {"folder", QJsonObject{{"workspace_id", "ws-p1"}, {"path", accessible ? here : here + "/away"},
+                                       {"origin", "created"}, {"is_accessible", accessible}, {"on_delete", "trash"}}}};
+        };
+        http.setJson([&](const QByteArray& path, const QUrl&) {
+            QJsonValue data;
+            if (path == "/trpc/projects.list") { data = QJsonArray{projectRow()}; }
+            if (path == "/trpc/projects.documents") { data = QJsonArray{}; }
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}}).toJson();
+        });
+        http.setPost([](const QByteArray&, const QByteArray&) {
+            return QByteArray(R"({"error":{"message":"Opening a folder is available on local installs only","data":{"code":"FORBIDDEN"}}})");
+        });
+        TimelineModel model;
+        model.setTimeline(*nt::parseTimeline(QJsonObject{{"id", "seq"}, {"projectId", "p1"}, {"fps", 30},
+            {"width", 640}, {"height", 360}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}}).timeline);
+        ProjectFolderState folder;
+        folder.setTarget({http.base(), {}, "seq", {}, {}});
+        folder.setTimeline(&model);
+        folder.refresh();
+        QTRY_VERIFY(folder.loaded());
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        QQmlComponent hostComponent(&engine);
+        hostComponent.setData("import QtQuick\nItem { property var timeline: null; property var clock: ({});"
+            " property var projectFolder: null; property var saver: null }", QUrl());
+        std::unique_ptr<QObject> hostObject(hostComponent.create());
+        QVERIFY2(hostObject, qPrintable(hostComponent.errorString()));
+        auto* host = qobject_cast<QQuickItem*>(hostObject.get());
+        host->setProperty("projectFolder", QVariant::fromValue(static_cast<QObject*>(&folder)));
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../../qml/assets/AssetExplorer.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({{"width", 320}, {"height", 640}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* explorer = qobject_cast<QQuickItem*>(object.get());
+        explorer->setParentItem(host);
+        QQuickWindow window;
+        window.resize(480, 640);
+        host->setSize(QSizeF(480, 640));
+        host->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* browser = explorer->findChild<AssetBrowser*>();
+        QVERIFY(browser);
+        QTRY_COMPARE(browser->folderWorkspaceId(), QString("ws-p1"));
+        const auto named = [&](const char* name) { return explorer->findChild<QQuickItem*>(QString::fromLatin1(name)); };
+        QVERIFY(named("projectFolderNotFound"));
+        QTRY_VERIFY(named("projectFolderNotFound")->isVisible());
+        QVERIFY(named("projectFolderNotFound")->property("message").toString().startsWith("Folder not found. The folder of Film was moved"));
+        QVERIFY(!named("projectFolderReveal")->isVisible());
+        folder.locate(QUrl::fromLocalFile(here));
+        QTRY_VERIFY(named("projectFolderLocateError")->isVisible());
+        QCOMPARE(named("projectFolderLocateError")->property("text").toString(),
+                 QString("Could not locate the folder: Opening a folder is available on local installs only"));
+        accessible = true;
+        folder.refresh();
+        QTRY_VERIFY(named("projectFolderPath")->isVisible());
+        QVERIFY(!named("projectFolderNotFound")->isVisible());
+        QCOMPARE(named("projectFolderPath")->property("text").toString(), here);
+        QVERIFY(named("projectFolderReveal")->isVisible());
+        QCOMPARE(named("projectFolderReveal")->property("text").toString(), ProjectFolderState::revealLabel());
+        // The selected asset's file state.
+        browser->applyAssets(QJsonArray{
+            QJsonObject{{"id", "gone"}, {"name", "take.mp4"}, {"content_type", "video/mp4"}, {"offline", true}},
+            QJsonObject{{"id", "outside"}, {"name", "music.wav"}, {"content_type", "audio/wav"}, {"linked", true}},
+            QJsonObject{{"id", "plain"}, {"name", "still.png"}, {"content_type", "image/png"}}});
+        explorer->setProperty("selectedId", QString("plain"));
+        QTRY_VERIFY(!named("libraryFileState")->isVisible());
+        explorer->setProperty("selectedId", QString("gone"));
+        QTRY_VERIFY(named("libraryFileState")->isVisible());
+        QCOMPARE(named("libraryFileStateChip")->property("text").toString(), QString("Missing"));
+        QVERIFY(named("libraryRelink")->isVisible());
+        QVERIFY(explorer->findChild<QObject*>("libraryRelinkAction")->property("enabled").toBool());
+        explorer->setProperty("selectedId", QString("outside"));
+        QTRY_COMPARE(named("libraryFileStateChip")->property("text").toString(), QString("Linked"));
+        QVERIFY(!named("libraryRelink")->isVisible());
+        QVERIFY(!explorer->findChild<QObject*>("libraryRelinkAction")->property("enabled").toBool());
+    }
+    void documentFileBannerRestores() {
+        TestHttpServer http;
+        QJsonObject file{{"path", "Timelines/Opening.timeline.json"}, {"state", "invalid"}, {"error", "\"document\" must be an object"}};
+        http.setJson([&](const QByteArray& path, const QUrl&) {
+            QJsonValue data;
+            if (path == "/trpc/projects.list") {
+                data = QJsonArray{QJsonObject{{"id", "p1"}, {"name", "Film"}, {"folder", QJsonValue::Null}}};
+            }
+            if (path == "/trpc/projects.documents") {
+                data = QJsonArray{QJsonObject{{"type", "timeline"}, {"ref", "seq"}, {"name", "Opening"}, {"file", file}}};
+            }
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}}).toJson();
+        });
+        int restores = 0;
+        http.setPost([&](const QByteArray& path, const QByteArray&) {
+            if (path == "/trpc/projects.restoreDocumentFile") { ++restores; }
+            file = {{"path", "Timelines/Opening.timeline.json"}, {"state", "ok"}, {"error", QJsonValue::Null}};
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", QJsonObject{
+                {"type", "timeline"}, {"ref", "seq"}, {"name", "Opening"}, {"updatedAt", "x"}, {"file", file}}}}}}).toJson();
+        });
+        TimelineModel model;
+        model.setTimeline(*nt::parseTimeline(QJsonObject{{"id", "seq"}, {"projectId", "p1"}, {"fps", 30},
+            {"width", 640}, {"height", 360}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}}).timeline);
+        ProjectFolderState folder;
+        folder.setTarget({http.base(), {}, "seq", {}, {}});
+        folder.setTimeline(&model);
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/DocumentFileBanner.qml"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({{"width", 480},
+            {"folder", QVariant::fromValue(&folder)}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* banner = qobject_cast<QQuickItem*>(object.get());
+        QQuickWindow window;
+        window.resize(480, 240);
+        banner->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(!banner->isVisible());  // nothing before the state is known
+        folder.refresh();
+        const auto named = [&](const char* name) { return banner->findChild<QQuickItem*>(QString::fromLatin1(name)); };
+        QTRY_VERIFY(named("documentFileInvalid")->isVisible());
+        QCOMPARE(named("documentFileInvalid")->property("message").toString(),
+                 QString("This file has an error. Timelines/Opening.timeline.json was not loaded: \"document\" must be an object. "
+                         "The last valid version stays open and still runs."));
+        QVERIFY(!named("documentFileMissing")->isVisible());
+        file = {{"path", "Timelines/Opening.timeline.json"}, {"state", "missing"}, {"error", QJsonValue::Null}};
+        folder.refresh();
+        QTRY_VERIFY(named("documentFileMissing")->isVisible());
+        QVERIFY(!named("documentFileInvalid")->isVisible());
+        auto* restore = named("documentFileMissing")->findChild<QQuickItem*>("bannerActionButton");
+        QVERIFY(restore && restore->isVisible());
+        QCOMPARE(restore->property("text").toString(), QString("Restore"));
+        QVERIFY(QMetaObject::invokeMethod(restore, "clicked"));
+        QTRY_COMPARE(restores, 1);
+        QTRY_VERIFY(!banner->isVisible());
+    }
+    void libraryOffersEntityActions() {
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        // A stand-in for the editor, which is what the Library menu hands an image to.
+        QQmlComponent hostComponent(&engine);
+        hostComponent.setData("import QtQuick\nItem { property var timeline: null; property var clock: ({}); property var calls: []\n"
+            "function openEntityEditor(id, existing) { calls = calls.concat([[id, existing]]) } }", QUrl());
+        std::unique_ptr<QObject> hostObject(hostComponent.create());
+        QVERIFY2(hostObject, qPrintable(hostComponent.errorString()));
+        auto* host = qobject_cast<QQuickItem*>(hostObject.get());
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../../qml/assets/AssetExplorer.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({{"width", 320}, {"height", 640}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* explorer = qobject_cast<QQuickItem*>(object.get());
+        explorer->setParentItem(host);
+        QQuickWindow window;
+        window.resize(480, 640);
+        host->setSize(QSizeF(480, 640));
+        host->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* browser = explorer->findChild<AssetBrowser*>();
+        QVERIFY(browser);
+        QTest::qWait(100);
+        const QJsonObject entity{{"kind", "character"}, {"name", "Mara"}, {"descriptor", "A captain."}};
+        browser->applyAssets(QJsonArray{
+            QJsonObject{{"id", "plain"}, {"name", "Plain image"}, {"content_type", "image/png"}},
+            QJsonObject{{"id", "tagged"}, {"name", "Mara"}, {"content_type", "image/png"}, {"metadata", QJsonObject{{"nodetool_entity", entity}}}},
+            QJsonObject{{"id", "broken"}, {"name", "Odd tag"}, {"content_type", "image/png"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "monster"}}}}}},
+            QJsonObject{{"id", "sound"}, {"name", "Voice"}, {"content_type", "audio/wav"}}});
+        auto* item = explorer->findChild<QObject*>("libraryEntityAction");
+        QVERIFY(item);
+        auto select = [&](const char* id) {
+            explorer->setProperty("selectedId", QString::fromLatin1(id));
+            QTRY_COMPARE(explorer->property("selectedId").toString(), QString::fromLatin1(id));
+        };
+        select("plain");
+        QCOMPARE(item->property("text").toString(), QString("Use as entity…"));
+        QVERIFY(item->property("enabled").toBool());
+        select("tagged");
+        QCOMPARE(item->property("text").toString(), QString("Edit entity…"));
+        QVERIFY(item->property("enabled").toBool());
+        select("broken");
+        QCOMPARE(item->property("text").toString(), QString("Use as entity…"));
+        select("sound");
+        QCOMPARE(item->property("text").toString(), QString("Use as entity…"));
+        QVERIFY(!item->property("enabled").toBool());
+        select("plain");
+        QVERIFY(QMetaObject::invokeMethod(item, "triggered"));
+        select("tagged");
+        QVERIFY(QMetaObject::invokeMethod(item, "triggered"));
+        // The editor opens after the menu has had its turn to close.
+        QCOMPARE(host->property("calls").toList().size(), 0);
+        QTRY_COMPARE(host->property("calls").toList().size(), 2);
+        const auto calls = host->property("calls").toList();
+        QCOMPARE(calls[0].toList(), QVariantList({"plain", false}));
+        QCOMPARE(calls[1].toList(), QVariantList({"tagged", true}));
+        const auto capture = qEnvironmentVariable("NT_ENTITY_CAPTURE_DIR");
+        if (capture.isEmpty()) return;
+        QDir().mkpath(capture);
+        auto* theme = engine.singletonInstance<QObject*>("NodeTool.UiPrimitives", "Theme");
+        QVERIFY(theme);
+        auto* grid = explorer->findChild<QObject*>("libraryGrid");
+        QVERIFY(grid);
+        select("plain");
+        for (const auto& [name, preference] : {std::pair{QString("dark"), 2}, std::pair{QString("light"), 3}}) {
+            theme->setProperty("preference", preference);
+            QVERIFY(QMetaObject::invokeMethod(grid, "actionsRequested", Q_ARG(QVariant, browser->assets().first())));
+            QTest::qWait(300);
+            QVERIFY(window.grabWindow().save(QDir(capture).filePath(name + "-library-menu-use-as-entity.png")));
+            QTest::keyClick(&window, Qt::Key_Escape);
+            QTest::qWait(100);
+        }
+        theme->setProperty("preference", 2);
+    }
 };
 int main(int argc, char** argv) {
     const bool probeLibrary = argc > 1 && QByteArray(argv[1]) == "--probe-library";
@@ -1289,7 +1902,15 @@ int main(int argc, char** argv) {
     if (listFolder) {
         const auto target = nt::server::serverSaveTarget();
         if (!target || target->server.port() == 7777) { return 2; }
-        AssetBrowser browser;
+        const nt::server::AssetCacheRoot cache(nt::server::timelineCacheDirectory());
+        AssetBrowser browser(cache);
+        // An optional project, carried by the open timeline as in the Library.
+        TimelineModel model;
+        if (const auto project = app.arguments().value(3); !project.isEmpty()) {
+            model.setTimeline(*nt::parseTimeline(QJsonObject{{"projectId", project}, {"fps", 30}, {"width", 640},
+                {"height", 360}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}}).timeline);
+            browser.setTimeline(&model);
+        }
         QEventLoop loop;
         QObject::connect(&browser, &AssetBrowser::stateChanged, &loop, [&] {
             if (!browser.busy()) { loop.quit(); }
@@ -1317,7 +1938,8 @@ int main(int argc, char** argv) {
         if (!parsed.timeline) { return 2; }
         TimelineModel model;
         model.setTimeline(std::move(*parsed.timeline));
-        AssetBrowser browser;
+        const nt::server::AssetCacheRoot cache(nt::server::timelineCacheDirectory());
+        AssetBrowser browser(cache);
         browser.setTimeline(&model);
         const auto before = model.documentJson();
         const auto scenario = args.value(3);

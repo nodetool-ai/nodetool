@@ -13,6 +13,7 @@
  */
 
 import { sourceRate } from "./sourceRate.js";
+import { isHoldRemap } from "./timeRemap.js";
 import { trimClip } from "./trimClip.js";
 import type { TimelineClip } from "./types.js";
 
@@ -22,6 +23,8 @@ const TOUCH_MS = 1;
 const endOf = (c: TimelineClip): number => c.startMs + c.durationMs;
 
 export interface AudioCrossfadeOptions {
+  /** Whether fades or timing may change, including on unselected neighbours. */
+  canEdit?: (clip: TimelineClip) => boolean;
   /** Whether the clip may be lengthened under its neighbour. */
   canExtend?: (clip: TimelineClip) => boolean;
   /** The clip's source length in ms, when known. Unknown is not capped. */
@@ -33,7 +36,7 @@ function tailHandleMs(
   clip: TimelineClip,
   sourceDurationMs: number | undefined
 ): number {
-  if (sourceDurationMs === undefined) return Number.POSITIVE_INFINITY;
+  if (isHoldRemap(clip) || sourceDurationMs === undefined) return Number.POSITIVE_INFINITY;
   const rate = sourceRate(clip);
   const outMs = clip.outPointMs ?? (clip.inPointMs ?? 0) + clip.durationMs * rate;
   return Math.max(0, (sourceDurationMs - outMs) / rate);
@@ -50,11 +53,13 @@ export function applyAudioCrossfades(
   options: AudioCrossfadeOptions = {}
 ): readonly TimelineClip[] {
   if (!(durationMs > 0)) return clips;
+  const canEdit = (clip: TimelineClip): boolean =>
+    !clip.locked && (options.canEdit?.(clip) ?? true);
   const canExtend = options.canExtend ?? (() => true);
   const next = new Map<string, TimelineClip>();
   const current = (c: TimelineClip): TimelineClip => next.get(c.id) ?? c;
   const audio = clips.filter((c) => c.mediaType === "audio");
-  const chosen = audio.filter((c) => clipIds.has(c.id));
+  const chosen = audio.filter((c) => clipIds.has(c.id) && canEdit(c));
 
   // Each cut once, even when both of its clips are chosen.
   const cuts = new Map<string, [TimelineClip, TimelineClip]>();
@@ -90,6 +95,9 @@ export function applyAudioCrossfades(
   }
 
   for (const [outgoing, incoming] of cuts.values()) {
+    if (!canEdit(outgoing) || !canEdit(incoming)) {
+      continue;
+    }
     const a = current(outgoing);
     const b = current(incoming);
     const handleMs = canExtend(a)
@@ -103,7 +111,7 @@ export function applyAudioCrossfades(
       try {
         extended = trimClip(a, "end", overlapMs);
       } catch {
-        // A time-remapped clip cannot be trimmed; leave this cut alone.
+        // A remap curve cannot be trimmed.
         continue;
       }
       next.set(a.id, {

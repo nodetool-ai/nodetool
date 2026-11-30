@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import { createLogger } from "@nodetool-ai/config";
 import { getModelUnitPrice } from "@nodetool-ai/model-pricing";
-import { Asset, Prediction, Project, TimelineSequence, findFinishResourceIds, assertStoryboardClipGenerationAllowed } from "@nodetool-ai/models";
+import { Asset, Prediction, Project, Thread, TimelineSequence, findFinishResourceIds, assertStoryboardClipGenerationAllowed } from "@nodetool-ai/models";
 import { extractPricingParams } from "@nodetool-ai/node-sdk/pricing-params";
 import { resolveNodetoolDelegate } from "@nodetool-ai/protocol";
-import { GenerationAlreadyAcceptedError } from "@nodetool-ai/runtime";
+import { GenerationAlreadyAcceptedError, rasterizeSvgInput } from "@nodetool-ai/runtime";
 import {
   calculateChatCost,
   detectImageMime,
@@ -36,6 +36,7 @@ import type {
 } from "@nodetool-ai/runtime";
 
 import { admitSpend, releaseSpend, reserveSpend } from "../credit-gate.js";
+import { admitQuota, type QuotaNeed } from "../quota-gate.js";
 import { retrieveAssetBytes } from "../lib/asset-paths.js";
 import { trimVideoWindow } from "../lib/media.js";
 import { resolveImageSize } from "../lib/media-size.js";
@@ -43,6 +44,8 @@ import { getAssetAdapter } from "../lib/storage.js";
 import { isFiniteNumber, isRecord, isString } from "../lib/wire-values.js";
 import type { ClientSession } from "./client-session.js";
 import {
+  compileMediaPresets,
+  mediaPresetSettings,
   createGenerationRun,
   generateSpeechBytes,
   generateMusicBytes
@@ -51,6 +54,7 @@ import {
 const log = createLogger("nodetool.websocket.runner");
 
 export interface DirectMediaGenerationRequest {
+  presetIds?: string[];
   mode:
     | "image"
     | "image_edit"
@@ -58,6 +62,7 @@ export interface DirectMediaGenerationRequest {
     | "upscale"
     | "outpaint"
     | "video"
+    | "audio_to_video"
     | "video_edit"
     | "video_extend"
     | "audio"
@@ -66,6 +71,8 @@ export interface DirectMediaGenerationRequest {
   model: string;
   prompt: string;
   sourceAssetId?: string;
+  audioAssetId?: string;
+  personConsent?: { real_person: boolean; confirmed: boolean };
   maskAssetId?: string;
   width?: number;
   height?: number;
@@ -120,6 +127,12 @@ export interface DirectMediaGenerationRequest {
   useReferenceVideoAudio?: boolean;
   /** Project captured when the request was accepted. */
   projectId?: string | null;
+  /**
+   * The thread the take belongs to: a Create session, or a chat whose takes
+   * a Create tab shows. Recorded on the generation row so the tab can list
+   * its takes again after a reload.
+   */
+  threadId?: string;
   destination?: GenerationRequest["destination"];
 }
 
@@ -257,9 +270,21 @@ const ESTIMATE_DEFAULT_OUTPUT_TOKENS = 4096;
 const IMAGE_ESTIMATE_CHARS = 4000;
 
 /** Characters a message contributes to the estimate, text blocks included. */
-function messageChars(content: DirectTextContent): number {
+function messageChars(
+  content:
+    | DirectTextContent
+    | ReadonlyArray<{ type: string; text?: string | null }>
+    | null
+    | undefined
+): number {
+  if (!content) {
+    return 0;
+  }
   if (typeof content === "string") {
     return content.length;
+  }
+  if (!Array.isArray(content)) {
+    return 0;
   }
   // A block's shape is only checked as `{ type: string }` + passthrough on the
   // wire, so a `{ type: "text" }` with no `text` reaches here. Reading `.length`
@@ -288,7 +313,12 @@ function messageChars(content: DirectTextContent): number {
 export function estimateDirectTextSpend(req: {
   provider: string;
   model: string;
-  messages: Array<{ content: DirectTextContent }>;
+  messages: ReadonlyArray<{
+    content?:
+      | DirectTextContent
+      | ReadonlyArray<{ type: string; text?: string | null }>
+      | null;
+  }>;
   maxTokens?: number;
 }): number {
   const delegate =
@@ -396,7 +426,7 @@ export async function resolveEntityReferenceImages(
       asset.content_type
     );
     if (!bytes || bytes.length === 0) continue;
-    out.push(bytes);
+    out.push(await generationImageBytes(bytes, asset.content_type));
   }
   return out;
 }
@@ -424,7 +454,24 @@ export async function retrieveSourceAssetBytes(
   if (!bytes) {
     throw new Error(`Source asset bytes not found: ${assetId}`);
   }
-  return bytes;
+  return generationImageBytes(bytes, asset.content_type);
+}
+
+/**
+ * An asset's bytes as a generation model reads them. Image and video models
+ * take raster frames only, so an SVG image is rendered to PNG first. Every
+ * other asset, video and audio included, passes through unchanged.
+ */
+async function generationImageBytes(
+  bytes: Uint8Array,
+  contentType: string
+): Promise<Uint8Array> {
+  return contentType.startsWith("image/") ? rasterizeSvgInput(bytes) : bytes;
+}
+
+/** The MIME type an image asset reaches a provider as, after {@link generationImageBytes}. */
+function generationImageMime(contentType: string): string {
+  return contentType === "image/svg+xml" ? "image/png" : contentType;
 }
 
 async function resolveReferenceAssets(
@@ -452,7 +499,7 @@ async function resolveReferenceAssets(
     if (!bytes || bytes.length === 0) {
       throw new Error(`Reference ${kind} asset ${assetId} is empty`);
     }
-    resolved.push(bytes);
+    resolved.push(await generationImageBytes(bytes, asset.content_type));
   }
   return resolved;
 }
@@ -516,6 +563,12 @@ async function assertTextToImageModel(
         "Choose a model that creates images from text."
     );
   }
+}
+
+/** Clamp a requested variation count into [1, 8], defaulting non-finite values to 1. */
+function clampVariations(raw: unknown): number {
+  const n = Number(raw ?? 1);
+  return Number.isFinite(n) ? Math.max(1, Math.min(Math.trunc(n), 8)) : 1;
 }
 
 /**
@@ -593,34 +646,87 @@ export class DirectInferenceHandler {
       })
       .filter((t) => t.name.length > 0);
 
-    const provider = await this.session.resolveProvider(
-      providerId,
-      this.session.requireUserId()
-    );
-    for await (const item of provider.generateMessagesTraced({
-      messages,
-      model,
-      tools: tools.length > 0 ? tools : undefined,
-      signal
-    })) {
-      if (requestSeq !== this.deps.currentRequestSeq()) break; // cancelled
-      if (isToolCall(item)) {
-        log.info("Tool call", { tool: item.name, args: item.args });
-        await this.session.send({
-          type: "tool_call",
-          id: item.id,
-          name: item.name,
-          args: item.args,
-          seq: requestSeq
-        });
-      } else if (item.type === "chunk") {
-        await this.session.send({ ...item, seq: requestSeq });
-      }
+    const userId = this.session.requireUserId();
+    const quota = await admitQuota(userId, [
+      { kind: "tokens", provider: providerId }
+    ]);
+    if (!quota.allowed) {
+      await this.session.send({ type: "error", message: quota.reason });
+      return;
     }
 
-    if (requestSeq === this.deps.currentRequestSeq()) {
-      log.debug("Inference complete");
-      await this.session.send({ type: "inference_done", seq: requestSeq });
+    let reservationKey: string | null = null;
+    if (providerId === "nodetool") {
+      const estimatedUsd = estimateDirectTextSpend({
+        provider: providerId,
+        model,
+        messages
+      });
+      const decision = await admitSpend(userId, estimatedUsd, [model]);
+      if (!decision.allowed) {
+        await this.session.send({ type: "error", message: decision.reason });
+        return;
+      }
+      reservationKey = `inference:${randomUUID()}`;
+      reserveSpend(userId, reservationKey, estimatedUsd);
+    }
+
+    try {
+      const provider = await this.session.resolveProvider(providerId, userId);
+      try {
+        for await (const item of provider.generateMessagesTraced({
+          messages,
+          model,
+          tools: tools.length > 0 ? tools : undefined,
+          signal
+        })) {
+          if (requestSeq !== this.deps.currentRequestSeq()) break; // cancelled
+          if (isToolCall(item)) {
+            log.info("Tool call", { tool: item.name, args: item.args });
+            await this.session.send({
+              type: "tool_call",
+              id: item.id,
+              name: item.name,
+              args: item.args,
+              seq: requestSeq
+            });
+          } else if (item.type === "chunk") {
+            await this.session.send({ ...item, seq: requestSeq });
+          }
+        }
+      } finally {
+        if (providerId === "nodetool" && typeof provider.getTotalCost === "function") {
+          const cost = provider.getTotalCost();
+          if (cost > 0) {
+            try {
+              await Prediction.create<Prediction>({
+                user_id: userId,
+                provider: "nodetool",
+                model,
+                node_type: "direct.inference",
+                cost,
+                currency: "USD",
+                billing_unit: "tokens",
+                quantity: 1,
+                workflow_id: null,
+                node_id: "",
+                status: "completed"
+              });
+            } catch (err) {
+              this.session.logError("direct inference cost persistence failed", err);
+            }
+          }
+        }
+      }
+
+      if (requestSeq === this.deps.currentRequestSeq()) {
+        log.debug("Inference complete");
+        await this.session.send({ type: "inference_done", seq: requestSeq });
+      }
+    } finally {
+      if (reservationKey !== null) {
+        releaseSpend(userId, reservationKey);
+      }
     }
   }
 
@@ -650,7 +756,9 @@ export class DirectInferenceHandler {
     const userId = this.session.requireUserId();
     const provider = await this.session.resolveProvider(req.provider, userId);
     if (req.provider !== "nodetool") {
-      // BYOK: the user's own keys, never metered.
+      // Outside the managed provider, only a self-hosted server's quota
+      // applies, and only when the server's key pays.
+      await this.requireQuota(userId, [{ kind: "tokens", provider: req.provider }]);
       return this.runDirectTextGenerationInner(req, provider);
     }
 
@@ -761,9 +869,19 @@ export class DirectInferenceHandler {
     if (!req.model) {
       throw new Error("model is required");
     }
+    if (req.personConsent?.real_person && !req.personConsent.confirmed) {
+      throw new Error("Confirm the person's consent before generating.");
+    }
+    if (req.mode === "audio_to_video" && (!req.sourceAssetId || !req.audioAssetId)) {
+      throw new Error("audio_to_video requires source_asset_id and audio_asset_id");
+    }
     // An upscale or a reframe works from the image alone; the prompt is an
-    // optional hint there.
-    const promptOptional = req.mode === "upscale" || req.mode === "outpaint";
+    // optional hint there. A preset supplies its own text, so a request that
+    // names one needs no prompt of its own (the effects gallery sends none).
+    const promptOptional =
+      req.mode === "upscale" ||
+      req.mode === "outpaint" ||
+      Boolean(req.presetIds?.length);
     if (!promptOptional && (!req.prompt || !req.prompt.trim())) {
       throw new Error("prompt is required");
     }
@@ -800,9 +918,29 @@ export class DirectInferenceHandler {
         "Reference inputs require the reference_to_video capability"
       );
     }
+    const presetMode = req.capability === "reference_to_video" ? "reference_to_video"
+      : req.mode === "video" && req.sourceAssetId ? "image_to_video" : req.mode;
+    const presets = compileMediaPresets(req.presetIds, req.provider, req.model, presetMode, req.prompt);
+    const settings = mediaPresetSettings(presets, presetMode);
+    req = { ...req, prompt: presets.prompt,
+      ...(typeof settings.width === "number" && { width: settings.width }),
+      ...(typeof settings.height === "number" && { height: settings.height }),
+      ...(typeof settings.aspect_ratio === "string" && { aspectRatio: settings.aspect_ratio }),
+      ...(typeof settings.resolution === "string" && { resolution: settings.resolution }),
+      ...(typeof settings.duration_seconds === "number" && { durationSeconds: settings.duration_seconds }),
+      ...(typeof settings.strength === "number" && { strength: settings.strength }),
+      ...(typeof settings.num_inference_steps === "number" && { numInferenceSteps: settings.num_inference_steps }),
+      ...(typeof settings.seed === "number" && { seed: settings.seed })
+    };
     const userId = this.session.requireUserId();
     if (req.projectId && req.projectId !== "default") {
       await Project.requireOwned(userId, req.projectId);
+    }
+    if (req.threadId) {
+      const thread = await Thread.find(userId, req.threadId);
+      if (!thread) {
+        throw new Error("Thread not found");
+      }
     }
     await assertTimelineGenerationAllowed(userId, req);
     const videoEditReferenceIds = req.mode === "video_edit"
@@ -823,16 +961,17 @@ export class DirectInferenceHandler {
       if (!req.sourceAssetId) {
         throw new Error(`source_asset_id is required for ${req.mode}`);
       }
+      // Without a source window the whole clip is extended: the Create view
+      // extends a library clip, the timeline a trimmed span of one.
       if (
         extension &&
-        (!context ||
-          (req.extensionMode !== "start" && req.extensionMode !== "end") ||
+        ((req.extensionMode !== "start" && req.extensionMode !== "end") ||
           !Number.isFinite(req.durationSeconds) ||
           (req.durationSeconds ?? 0) <= 0 ||
           (req.variations !== undefined && req.variations !== 1))
       ) {
         throw new Error(
-          "video_extend requires source_context, start/end extension_mode, a positive duration and one variation"
+          "video_extend requires start/end extension_mode, a positive duration and one variation"
         );
       }
       if (context && context.sourceAssetId !== req.sourceAssetId) {
@@ -876,9 +1015,17 @@ export class DirectInferenceHandler {
       }
     }
     if (req.provider !== "nodetool") {
-      // BYOK: the user's own keys, never metered.
+      // Outside the managed provider, only a self-hosted server's quota
+      // applies, and only when the server's key pays.
+      await this.requireQuota(userId, [
+        {
+          kind: "media",
+          provider: req.provider,
+          estimatedUsd: this.estimateMediaUsd(req)
+        }
+      ]);
       try {
-        return await this.runDirectMediaGenerationInner(req, provider, undefined, videoEditReferences);
+        return await this.runDirectMediaGenerationInner(req, provider, presets, undefined, videoEditReferences);
       } catch (error) {
         if (error instanceof GenerationAlreadyAcceptedError) {
           return {
@@ -896,7 +1043,7 @@ export class DirectInferenceHandler {
     // balance actually decrements. Cost is the larger of the delegate's own
     // tracked cost and the unit-price estimate — fal-style delegates bill
     // per unit and track nothing themselves.
-    const variations = Math.max(1, Math.min(Number(req.variations ?? 1), 8));
+    const variations = clampVariations(req.variations);
     const effectiveDurationSeconds =
       req.mode === "video_extend"
         ? req.durationSeconds
@@ -936,7 +1083,7 @@ export class DirectInferenceHandler {
       const generationIds: string[] = [];
       let result: DirectMediaGenerationResult;
       try {
-        result = await this.runDirectMediaGenerationInner(req, provider, {
+        result = await this.runDirectMediaGenerationInner(req, provider, presets, {
           generationIds,
           statedCost: (tracked) => {
             const cost = Math.max(tracked, estimatedUsd);
@@ -983,6 +1130,7 @@ export class DirectInferenceHandler {
   private async runDirectMediaGenerationInner(
     req: DirectMediaGenerationRequest,
     provider: BaseProvider,
+    presets: ReturnType<typeof compileMediaPresets>,
     metering?: {
       /** The charge to state on the row, given what the delegate tracked. */
       statedCost: (
@@ -994,16 +1142,21 @@ export class DirectInferenceHandler {
     videoEditReferences?: VideoEditReferences
   ): Promise<DirectMediaGenerationResult> {
     const userId = this.session.requireUserId();
-    const variations = Math.max(1, Math.min(Number(req.variations ?? 1), 8));
+    const variations = clampVariations(req.variations);
 
     req.signal?.throwIfAborted();
     const { generate, seamAssetId, storeAsset } = createGenerationRun({
+      presets,
       userId,
       providerId: req.provider,
       signal: req.signal,
       modelId: req.model,
       provider,
-      origin: { surface: "rpc", request_id: req.requestId ?? null },
+      origin: {
+        surface: "rpc",
+        request_id: req.requestId ?? null,
+        ...(req.threadId && { thread_id: req.threadId })
+      },
       workflowId: null,
       projectId: req.projectId ?? null,
       assetNamePrefix: req.mode,
@@ -1108,6 +1261,7 @@ export class DirectInferenceHandler {
                 durationSeconds: req.durationSeconds ?? null,
                 aspectRatio: req.aspectRatio ?? null,
                 resolution: req.resolution ?? null,
+                numInferenceSteps: req.numInferenceSteps ?? null,
                 useReferenceVideoAudio: req.useReferenceVideoAudio,
                 signal: abort
               }
@@ -1126,7 +1280,8 @@ export class DirectInferenceHandler {
           references: videoReferences,
           aspectRatio: req.aspectRatio ?? null,
           resolution: req.resolution ?? null,
-          durationSeconds: req.durationSeconds ?? null
+          durationSeconds: req.durationSeconds ?? null,
+          numInferenceSteps: req.numInferenceSteps ?? null
         };
         generated = await generate(
           "image_to_video",
@@ -1140,7 +1295,10 @@ export class DirectInferenceHandler {
           model: videoModel,
           prompt,
           references: videoReferences,
-          durationSeconds: req.durationSeconds ?? null
+          durationSeconds: req.durationSeconds ?? null,
+          aspectRatio: req.aspectRatio ?? null,
+          resolution: req.resolution ?? null,
+          numInferenceSteps: req.numInferenceSteps ?? null
         };
         generated = await generate(
           "text_to_video",
@@ -1153,6 +1311,29 @@ export class DirectInferenceHandler {
         seamAssetId(generated) ??
         (await storeAsset(generated.output, "video/mp4", "mp4"));
       return { asset_ids: [assetId] };
+    }
+
+    if (req.mode === "audio_to_video") {
+      if (!req.sourceAssetId || !req.audioAssetId) {
+        throw new Error("audio_to_video requires source_asset_id and audio_asset_id");
+      }
+      const source = await Asset.find(userId, req.sourceAssetId);
+      const audio = await Asset.find(userId, req.audioAssetId);
+      if (!source?.content_type.startsWith("image/") || !audio?.content_type.startsWith("audio/")) {
+        throw new Error("Lipsync requires an owned image and audio asset");
+      }
+      const [imageBytes, audioBytes] = await Promise.all([
+        retrieveSourceAssetBytes(userId, source.id),
+        retrieveSourceAssetBytes(userId, audio.id)
+      ]);
+      const generated = await generate("lip_sync", {
+        prompt, source_asset_id: source.id, audio_asset_id: audio.id,
+        person_consent: req.personConsent, duration_seconds: req.durationSeconds
+      }, { mime: "video/mp4" }, () => provider.lipSync(imageBytes, {
+        model: { id: req.model, name: req.model, provider: req.provider },
+        audio: audioBytes, visualMimeType: generationImageMime(source.content_type), audioMimeType: audio.content_type
+      }));
+      return { asset_ids: [seamAssetId(generated) ?? await storeAsset(generated.output, "video/mp4", "mp4")] };
     }
 
     if (req.mode === "video_edit" || req.mode === "video_extend") {
@@ -1195,7 +1376,7 @@ export class DirectInferenceHandler {
             source_context: req.sourceContext
           },
           { mime: "video/mp4" },
-          () => provider.extendVideo(editSource, params)
+          (abort) => provider.extendVideo(editSource, { ...params, signal: abort })
         );
         const assetId =
           seamAssetId(generated) ??
@@ -1278,6 +1459,7 @@ export class DirectInferenceHandler {
           ? { prompt, duration_seconds: req.durationSeconds }
           : {
               text: prompt,
+              person_consent: req.personConsent,
               voice: req.voice,
               speed: req.speed,
               language: req.language,
@@ -1335,7 +1517,8 @@ export class DirectInferenceHandler {
         aspectRatio: req.aspectRatio ?? null,
         resolution: req.resolution ?? null,
         strength: req.strength ?? null,
-        numInferenceSteps: req.numInferenceSteps ?? null
+        numInferenceSteps: req.numInferenceSteps ?? null,
+        seed: req.seed ?? null
       };
       generated = await generate(
         "image_to_image",
@@ -1447,7 +1630,7 @@ export class DirectInferenceHandler {
         throw new Error(`Source asset not found: ${req.sourceAssetId}`);
       if (!maskAsset)
         throw new Error(`Mask asset not found: ${req.maskAssetId}`);
-      const [sourceBytes, maskBytes] = await Promise.all([
+      const [rawSourceBytes, maskBytes] = await Promise.all([
         retrieveAssetBytes(
           adapter,
           userId,
@@ -1461,10 +1644,14 @@ export class DirectInferenceHandler {
           maskAsset.content_type
         )
       ]);
-      if (!sourceBytes)
+      if (!rawSourceBytes)
         throw new Error(`Source asset bytes not found: ${req.sourceAssetId}`);
       if (!maskBytes)
         throw new Error(`Mask asset bytes not found: ${req.maskAssetId}`);
+      const sourceBytes = await generationImageBytes(
+        rawSourceBytes,
+        sourceAsset.content_type
+      );
       const params: InpaintingParams = {
         model: imageModel,
         prompt,
@@ -1503,15 +1690,19 @@ export class DirectInferenceHandler {
       if (!sourceAsset) {
         throw new Error(`Source asset not found: ${req.sourceAssetId}`);
       }
-      const sourceBytes = await retrieveAssetBytes(
+      const rawSourceBytes = await retrieveAssetBytes(
         getAssetAdapter(),
         userId,
         sourceAsset.id,
         sourceAsset.content_type
       );
-      if (!sourceBytes) {
+      if (!rawSourceBytes) {
         throw new Error(`Source asset bytes not found: ${req.sourceAssetId}`);
       }
+      const sourceBytes = await generationImageBytes(
+        rawSourceBytes,
+        sourceAsset.content_type
+      );
       // Style or subject references ride after the source, so a
       // multi-image edit model reads the first image as the one to change.
       const referenceBytes = await resolveReferenceAssets(
@@ -1528,7 +1719,8 @@ export class DirectInferenceHandler {
         aspectRatio: req.aspectRatio ?? null,
         resolution: req.resolution ?? null,
         strength: req.strength ?? null,
-        numInferenceSteps: req.numInferenceSteps ?? null
+        numInferenceSteps: req.numInferenceSteps ?? null,
+        seed: req.seed ?? null
       };
       generated = await generate(
         "image_to_image",
@@ -1575,6 +1767,32 @@ export class DirectInferenceHandler {
    * one shot. Timestamps are returned in milliseconds relative to the start of
    * the audio.
    */
+  /** Throw the quota refusal as the call's error, so the caller sees why. */
+  private async requireQuota(
+    userId: string,
+    needs: readonly QuotaNeed[]
+  ): Promise<void> {
+    const decision = await admitQuota(userId, needs);
+    if (!decision.allowed) throw new Error(decision.reason);
+  }
+
+  /** The catalog price of a direct media request, or 0 when it has none. */
+  private estimateMediaUsd(req: DirectMediaGenerationRequest): number {
+    const variations = clampVariations(req.variations);
+    const unit = getModelUnitPrice(
+      { id: req.model, provider: req.provider },
+      extractPricingParams({
+        resolution: req.resolution,
+        duration_seconds: req.durationSeconds,
+        width: req.width,
+        height: req.height
+      })
+    );
+    return unit && !unit.declined && isFiniteNumber(unit.unit_price)
+      ? unit.unit_price * variations
+      : 0;
+  }
+
   async runDirectTranscription(req: {
     provider: string;
     model: string;
@@ -1600,6 +1818,8 @@ export class DirectInferenceHandler {
       if (!creditDecision.allowed) {
         throw new Error(creditDecision.reason);
       }
+    } else {
+      await this.requireQuota(userId, [{ kind: "media", provider: req.provider }]);
     }
     const asset = await Asset.find(userId, req.assetId);
     if (!asset) {

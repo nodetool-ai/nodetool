@@ -20,7 +20,7 @@ Ui.Surface {
         const active = ["running", "scheduled", "queued", "pending", "submitted", "processing", "cancelling", "recovering", "needs_attention", "accepted", "submitting", "submission_unknown"].indexOf(row.status) >= 0
         return matchesText && (panel.filterState === "All" || (panel.filterState === "Active" ? active : row.status === "failed" || row.status === "error" || ["interrupted", "unobserved", "needs_attention", "unavailable"].indexOf(row.status) >= 0))
     })
-    ActivityController { id: serverActivity; timeline: panel.timeline }
+    ActivityController { id: serverActivity; timeline: panel.timeline; active: panel.visible }
     LocalActivity { id: localActivity; timeline: panel.timeline }
     function bindTimeline() {
         let ancestor = panel.parent
@@ -123,12 +123,10 @@ Ui.Surface {
                 }
                 Ui.EditorButton {
                     Layout.alignment: Qt.AlignHCenter
-                    visible: !panel.controller.busy
-                    text: panel.allRows.length ? "Clear filters" : "Refresh activity"
-                    onClicked: {
-                        if (panel.allRows.length) { search.clear(); panel.filterState = "All" }
-                        else panel.controller.refresh()
-                    }
+                    // The header already has a refresh button, so only filtered rows need an action here.
+                    visible: !panel.controller.busy && panel.allRows.length > 0
+                    text: "Clear filters"
+                    onClicked: { search.clear(); panel.filterState = "All" }
                 }
             }
         }

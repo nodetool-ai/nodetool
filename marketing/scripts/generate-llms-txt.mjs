@@ -31,6 +31,7 @@ import { recipeEntries } from "../src/data/recipes.ts";
 import * as gamedev from "../src/data/gamedevPage.ts";
 import * as video from "../src/data/videoEditorPage.ts";
 import * as image from "../src/data/imageEditorPage.ts";
+import * as indian from "../src/data/indianLanguagesPage.ts";
 import * as mcp from "../src/data/mcpPage.ts";
 import * as agents from "../src/data/agentsPage.ts";
 import * as marketing from "../src/data/marketingPage.ts";
@@ -77,12 +78,15 @@ const KEY_PAGE_BLURBS = {
   "/marketing": "hand a brief to an agent; campaign assets at volume.",
   "/gamedev": "the open-source 2D and 3D game engine agents build in: tools, editor, export, and limits.",
   "/ai-image-editor": "layered image editing where one generated layer is regenerated without touching the rest.",
+  "/indian-languages": "voiceover in 10 Indian languages and transcription in 22 with Sarvam, SRT captions, dubbing, and 9:16 cuts.",
   "/ai-video-editor": "storyboard, shots, voiced script, and an editable multi-track timeline, built by an agent.",
+  "/3d-blockout": "stage a shot as a grey 3D set, film it with a free camera on the timeline, and send it to a video model as the camera reference.",
   "/mcp": "the MCP server for Claude Code, Codex, OpenCode, and Cursor: install, tools, transports, and keys.",
   "/download": "installers for macOS, Windows, and Linux.",
   "/models": "every supported image, video, audio, and language model, by provider.",
   "/node-based-ai": "build AI workflows with nodes instead of prompts.",
   "/node-based-workflows": "node-based workflows you can check, run, and rerun.",
+  "/demo": "the timeline editor and node editor running in the browser, with no download or sign-in.",
 };
 
 const KEY_PAGE_LABELS = {
@@ -95,12 +99,15 @@ const KEY_PAGE_LABELS = {
   "/marketing": "For marketing teams",
   "/gamedev": "Game development",
   "/ai-image-editor": "AI image editor",
+  "/indian-languages": "Indian languages",
   "/ai-video-editor": "AI video editor",
+  "/3d-blockout": "3D blockout",
   "/mcp": "MCP server",
   "/download": "Download",
   "/models": "AI model directory",
   "/node-based-ai": "Node-based AI",
   "/node-based-workflows": "Node-based workflows",
+  "/demo": "Live demo",
 };
 
 function link(label, path, blurb) {
@@ -229,6 +236,47 @@ ${faqMarkdown(image.IMAGE_FAQ)}
 ${linksMarkdown(image.IMAGE_LINKS)}`;
 }
 
+/** The /indian-languages page as Markdown, from its data module. */
+function indianMarkdown() {
+  return `${indian.INDIAN_LEAD}
+
+## Voice languages
+
+${indian.VOICE_LANGUAGES.join(", ")}.
+
+## Sarvam voices on your own key
+
+${indian.VOICE_FEATURES.map((f) => `- **${f.title}**: ${f.body}`).join("\n")}
+
+## From script to captioned cut
+
+${indian.FLOW_STEPS.map((s, i) => `${i + 1}. **${s.title}**: ${s.body}`).join("\n")}
+
+## Transcribe 22 Indian languages
+
+${indian.TRANSCRIBE_LANGUAGES.join(", ")}.
+
+## Dubs, translations and vertical cuts
+
+${indian.MORE_JOBS.map((j) => `- **${j.title}**: ${j.body} [${j.linkLabel}](${BASE_URL}${j.href})`).join("\n")}
+
+## What it costs
+
+${indian.COST_POINTS.map((p) => `- ${p}`).join("\n")}
+
+## Good to know
+
+${indian.INDIAN_LIMITS.map((l) => `- ${l}`).join("\n")}
+
+## Questions
+
+${faqMarkdown(indian.INDIAN_FAQ)}
+
+## Read more
+
+${linksMarkdown(indian.INDIAN_LINKS)}`;
+}
+
 /** The /ai-video-editor page as Markdown, from its data module. */
 function videoMarkdown() {
   return `${video.VIDEO_LEAD}
@@ -316,11 +364,17 @@ function surfaceFaqMarkdown(surface) {
 function agentsMarkdown() {
   return `${agents.AGENTS_LEAD}
 
-## Build. Run. Inspect. Repair.
+## Build. Validate. Run. Inspect. Repair.
 
 A chat assistant answers once and stops. Inside the harness, the agent works on a saved workflow, so it can see which step failed and fix that step.
 
 ${agents.LOOP_STAGES.map((s) => `- **${s.title}** (\`${s.tool}\`): ${s.body}`).join("\n")}
+
+## The graph is checked before it runs
+
+${agents.VALIDATION_NOTE} \`validate_workflow\` reports:
+
+${agents.VALIDATION_CHECKS.map((c) => `- ${c}`).join("\n")}
 
 ## Eight editors the agent can work in
 
@@ -328,7 +382,9 @@ The agent edits the same documents you open in Studio. When it stops, the work i
 
 ${agents.SURFACES.map((s) => `- **${s.title}**: ${s.body}`).join("\n")}
 
-## Your models and your keys
+## Every step is on the record
+
+Read what the agent did, and take the work back at any point.
 
 ${agents.CONTROLS.map((c) => `- **${c.title}**: ${c.body}`).join("\n")}
 
@@ -338,15 +394,7 @@ ${agents.APPROVAL_MODES_INTRO}
 
 ${agents.APPROVAL_MODES.map((m) => `- **${m.title}**: ${m.body}`).join("\n")}
 
-## Connect your coding agent over MCP
-
-\`\`\`bash
-${mcp.MCP_INSTALL}
-\`\`\`
-
-${agents.MCP_STEPS.map((s) => `- **${s.title}**: ${s.body}`).join("\n")}
-
-For Cursor, Claude Desktop, or another MCP client, run \`nodetool-mcp config\` and paste the block it prints. See ${BASE_URL}/mcp for every tool.
+Connect Claude Code, Codex, or Cursor with one command. The setup, the CLI, and the HTTP API are at ${BASE_URL}/developers.md.
 
 ## Questions
 
@@ -357,18 +405,24 @@ ${surfaceFaqMarkdown("agents")}`;
 function marketingMarkdown() {
   return `${marketing.MARKETING_LEAD}
 
-## Start from a product page link
+## One brief. Four deliverables.
 
-${marketing.FROM_LINK_INTRO}
+${marketing.CAMPAIGN_CASE.intro}
 
-${marketing.FROM_LINK_ROUTES.map((r) => `- **${r.title}**: ${r.body}`).join("\n")}
+- **Hero, 16:9**: ${marketing.CAMPAIGN_CASE.hero}
+- **Social, 1:1 and story, 9:16**: ${marketing.CAMPAIGN_CASE.formats}
+- **Revision**: ${marketing.CAMPAIGN_CASE.revisionNote} ${marketing.CAMPAIGN_CASE.revision}
 
-## See the work
+${marketing.CAMPAIGN_CASE.limitation} Follow the recipe at ${BASE_URL}/recipes/directed-campaign-kit.
 
-- [Editable video ad templates](${BASE_URL}/ad-library): short vertical ad concepts, each with its beats, timing, copy budget, and a rendered example.
-- [Example AI storyboards](${BASE_URL}/storyboards): finished commercials and films with every shot they were built from.
-- [Guided recipes](${BASE_URL}/recipes): campaign kits, UGC videos, product commercials, and catalogue images, step by step.
-- [AI video editor](${BASE_URL}/ai-video-editor.md): the storyboard and timeline the agent builds.`;
+## More for ad teams
+
+${marketing.MORE_FOR_AD_TEAMS.map((m) => `- [${m.title}](${BASE_URL}${m.href}): ${m.body}`).join("\n")}
+- [AI video editor](${BASE_URL}/ai-video-editor.md): the storyboard and timeline the agent builds.
+
+## AI ad creative: common questions
+
+${marketing.MARKETING_FAQ.map((f) => `**${f.question}** ${f.answer}`).join("\n\n")}`;
 }
 
 /** The /studio page as Markdown, from its data module. */
@@ -376,11 +430,7 @@ function studioMarkdown() {
   const facts = (items) => items.map((f) => `- **${f.term}**: ${f.description}`).join("\n");
   return `NodeTool Studio is the free desktop edition of NodeTool for macOS, Windows, and Linux.
 
-## A brief becomes a project you can reopen
-
-${studio.STUDIO_PROJECT}
-
-## Your files. Your models. Your keys.
+## Your projects stay on your computer
 
 Studio keeps the project on your computer. It only goes online when you use an online AI provider or service.
 
@@ -464,12 +514,12 @@ const MARKDOWN_PAGES = {
   "index.md": {
     title: "NodeTool",
     description: "Open-source agent-first creative workspace.",
-    body: `NodeTool is an open-source agent-first creative workspace. Create and edit images, video, audio, and text with agents that work alongside you. Describe what you want, let the agent build it, then take over whenever you like. You get an editable project, not just a finished file: your workflows, assets, and edits stay together. Every editor is exposed to [agents](${BASE_URL}/agents.md) as tools: an agent can build the workflow, run it, and repair what fails. The canvas connects image, video, audio, language, agent, and data models on a node-based graph.
+    body: `NodeTool turns one sentence into a short film you can edit. The agent writes the story, draws a still for every shot, and cuts the clips on a timeline. Approve each still before you pay for its clip, reshoot any shot on its own, and save what works as a workflow you can run again. Underneath every project is a node graph: run it on the next episode or twenty ad variants, bring a ComfyUI workflow you already have, or ask the agent to build the graph. In Studio, sign in with your ChatGPT or Claude plan and the agent runs on it, or add your own provider keys and pay list price. Studio saves projects on your computer.
 
 ## Editions
 
-- [NodeTool Studio](${BASE_URL}/studio.md) is the free desktop application for macOS, Windows, and Linux.
-- [NodeTool Cloud](${BASE_URL}/cloud.md) is the hosted browser application.
+- [NodeTool Studio](${BASE_URL}/studio.md) is the free, open-source desktop application for macOS, Windows, and Linux. Connect a supported provider account or run supported models locally. Provider charges may apply.
+- [NodeTool Cloud](${BASE_URL}/cloud.md) is the hosted browser application, currently in alpha.
 
 ## Start here
 
@@ -523,6 +573,11 @@ Read the [MCP setup guide](https://docs.nodetool.ai/mcp-server), the [workflow A
     title: "NodeTool AI Image Editor",
     description: image.IMAGE_DESCRIPTION,
     body: imageMarkdown(),
+  },
+  "indian-languages.md": {
+    title: "AI Voiceover and Captions in Indian Languages",
+    description: indian.INDIAN_DESCRIPTION,
+    body: indianMarkdown(),
   },
   "ai-video-editor.md": {
     title: "NodeTool AI Video Editor",
@@ -592,6 +647,7 @@ const CAPABILITY_LINKS = [
   ["Game Editor guide", "https://docs.nodetool.ai/game-editor", "scene tree, inspector, scripts, play mode, publishing, and export."],
   ["Native Game Engine reference", "https://docs.nodetool.ai/game-engine/", "game documents, scripts, physics, assets, agent authoring, and current coverage."],
   ["AI storyboard generator", "/storyboards", "turn a brief into scenes and shots, render each shot, and assemble a timeline. Example films with every shot shown."],
+  ["Preset previews", "/presets", "camera move, look and effect presets, each with a short preview render and the model that made it."],
   ["Storyboard Editor guide", "https://docs.nodetool.ai/storyboard-editor", "scenes and shots, still and clip renders, takes, and assembling a timeline."],
   ["Video Editor guide", "https://docs.nodetool.ai/video-editor", "multi-track timeline editing and export."],
   ["Video ad templates", "/ad-library", "editable vertical video ad templates, each with beats, timing, and formats, and each shipped as a mini app."],

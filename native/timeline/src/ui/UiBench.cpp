@@ -1,3 +1,4 @@
+#include "server/TimelineAssetCacheContext.h"
 #include "ui/UiBench.h"
 
 #include "ui/BenchMedia.h"
@@ -13,12 +14,14 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QImage>
 #include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNativeGestureEvent>
 #include <QQmlComponent>
+#include <QQmlDebuggingEnabler>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickRenderControl>
@@ -48,6 +51,7 @@ double nowMs() {
 
 const QPointingDevice* touchpad() {
     static const QPointingDevice* device = [] {
+        // native-rules #2: naked new QPointingDevice with no parent, leaked into a static pointer
         auto* d = new QPointingDevice(QStringLiteral("ui-bench touchpad"), 4243, QInputDevice::DeviceType::TouchPad,
                                       QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 2, 0);
         QWindowSystemInterface::registerInputDevice(d);
@@ -91,6 +95,21 @@ struct Script {
         }
     }
 };
+
+int countItems(QQuickItem* item, bool* anyHidden = nullptr) {
+    int n = 1;
+    for (QQuickItem* child : item->childItems()) n += countItems(child);
+    return n;
+}
+
+// NT_UIBENCH_ITEMS: prints the item count of each large subtree.
+void dumpItems(QQuickItem* item, int depth) {
+    const int n = countItems(item);
+    if (n < 400 || depth > 14) return;
+    std::fprintf(stderr, "%*s%d %s %s visible=%d\n", depth * 2, "", n, item->metaObject()->className(),
+                 qPrintable(item->objectName()), int(item->isVisible()));
+    for (QQuickItem* child : item->childItems()) dumpItems(child, depth + 1);
+}
 
 int countClipItems(QQuickItem* item) {
     int n = item->objectName().startsWith(QLatin1String("clip-")) ? 1 : 0;
@@ -223,12 +242,18 @@ void keepPlaying(PlaybackClock& clock) {
     if (clock.time() > 14000.0) clock.seek(0.0);
 }
 
-int runOffscreen(TimelineModel& model, PlaybackClock& clock, const UiBenchOptions& options) {
+int runOffscreen(TimelineModel& model, PlaybackClock& clock, const nt::server::AssetCacheRoot& cache, const UiBenchOptions& options) {
     QQuickRenderControl control;
     QQuickWindow window(&control);
     hw::prepareWindow(&window);
     window.resize(options.size);
+    // NT_UIBENCH_QMLPROF=PORT: wait for `qmlprofiler --attach` on PORT.
+    if (const int port = qEnvironmentVariableIntValue("NT_UIBENCH_QMLPROF"); port > 0) {
+        QQmlDebuggingEnabler::enableDebugging(true);
+        QQmlDebuggingEnabler::startTcpDebugServer(port, QQmlDebuggingEnabler::WaitForClient);
+    }
     QQmlEngine engine;
+    nt::server::TimelineAssetCacheContext::install(engine, cache);
     QQmlComponent component(&engine);
     component.loadFromModule("NodeTool.Timeline", "TimelineEditor");
     std::unique_ptr<QObject> rootObject(component.createWithInitialProperties(
@@ -265,7 +290,10 @@ int runOffscreen(TimelineModel& model, PlaybackClock& clock, const UiBenchOption
         return 2;
     }
     Script script{&window, area, options.frames, 0};
+    const bool resize = qEnvironmentVariableIsSet("NT_UIBENCH_RESIZE");
     Samples s;
+    compositor->setPlaybackResolution(options.previewResolution);
+    compositor->setPausedResolution(options.previewResolution);
     compositor->setCollectFrameStats(true);
     clock.seek(0.0);
     clock.play();
@@ -296,7 +324,19 @@ int runOffscreen(TimelineModel& model, PlaybackClock& clock, const UiBenchOption
         const double t0 = nowMs();
         keepPlaying(clock);
         clock.tick();
-        if (f >= 0) script.step(f);
+        if (f >= 0) {
+            // NT_UIBENCH_RESIZE: a live window resize in place of the gestures.
+            // The root item narrows and widens by 8 px steps (the render target
+            // keeps its size), so polish and sync measure the relayout.
+            if (resize) {
+                const int span = 600;
+                const int k = f % (2 * span);
+                const int d = k < span ? k : 2 * span - k;
+                root->setSize(QSizeF(options.size.width() - d, options.size.height() - d / 3));
+            } else {
+                script.step(f);
+            }
+        }
         QCoreApplication::processEvents();
         const double t1 = nowMs();
         compositor->update();
@@ -318,13 +358,31 @@ int runOffscreen(TimelineModel& model, PlaybackClock& clock, const UiBenchOption
         s.frameMs.push_back(t4 - t0);
         observe(s, root, view, model, clock.time());
     }
+    if (qEnvironmentVariableIsSet("NT_UIBENCH_ITEMS")) dumpItems(window.contentItem(), 0);
+    // NT_UIBENCH_SHOT=PATH: save the last frame as an image.
+    if (const QString shot = qEnvironmentVariable("NT_UIBENCH_SHOT"); !shot.isEmpty()) {
+        QRhiReadbackResult readback;
+        control.polishItems();
+        control.beginFrame();
+        control.sync();
+        control.render();
+        QRhiResourceUpdateBatch* batch = rhi->nextResourceUpdateBatch();
+        batch->readBackTexture(QRhiReadbackDescription(target.get()), &readback);
+        control.commandBuffer()->resourceUpdate(batch);
+        control.endFrame();
+        QImage image(reinterpret_cast<const uchar*>(readback.data.constData()), readback.pixelSize.width(),
+                     readback.pixelSize.height(), QImage::Format_RGBA8888_Premultiplied);
+        if (rhi->isYUpInFramebuffer()) image = image.mirrored();
+        std::fprintf(stderr, "screenshot %s: %s\n", qPrintable(shot), image.copy().save(shot) ? "saved" : "FAILED");
+    }
     clock.pause();
     return report(options, model, s, script.events, view->flushCount() - flushesAtStart,
                   view->clipWindowUpdates() - windowUpdatesAtStart);
 }
 
-int runWindowed(TimelineModel& model, PlaybackClock& clock, const UiBenchOptions& options) {
+int runWindowed(TimelineModel& model, PlaybackClock& clock, const nt::server::AssetCacheRoot& cache, const UiBenchOptions& options) {
     QQuickView window;
+    nt::server::TimelineAssetCacheContext::install(*window.engine(), cache);
     hw::prepareWindow(&window);
     window.setResizeMode(QQuickView::SizeRootObjectToView);
     window.setFlags(window.flags() | Qt::WindowDoesNotAcceptFocus);
@@ -338,12 +396,15 @@ int runWindowed(TimelineModel& model, PlaybackClock& clock, const UiBenchOptions
     auto* view = root->findChild<TimelineViewState*>(QStringLiteral("timelineViewState"));
     auto* compositor = root->findChild<PreviewCompositor*>(QStringLiteral("previewCompositor"));
     if (!area || !view || !compositor) return 2;
+    compositor->setPlaybackResolution(options.previewResolution);
+    compositor->setPausedResolution(options.previewResolution);
     compositor->setCollectFrameStats(true);
     QElapsedTimer warmupTimer;
     warmupTimer.start();
 
     Script script{&window, area, options.frames, 0};
     Samples s;
+    // native-rules #10: mutex does not say which sample data it guards
     std::mutex mutex;
     std::atomic<double> frameStart{0.0};
     std::atomic<double> inputMs{0.0};
@@ -424,8 +485,8 @@ int runWindowed(TimelineModel& model, PlaybackClock& clock, const UiBenchOptions
 
 }  // namespace
 
-int runUiBench(TimelineModel& model, PlaybackClock& clock, const UiBenchOptions& options) {
-    return options.windowed ? runWindowed(model, clock, options) : runOffscreen(model, clock, options);
+int runUiBench(TimelineModel& model, PlaybackClock& clock, const nt::server::AssetCacheRoot& cache, const UiBenchOptions& options) {
+    return options.windowed ? runWindowed(model, clock, cache, options) : runOffscreen(model, clock, cache, options);
 }
 
 }  // namespace nt::ui

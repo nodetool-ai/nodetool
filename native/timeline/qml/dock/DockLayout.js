@@ -2,11 +2,53 @@
 
 var regions = ["left", "right", "bottom", "viewport"];
 var workspaces = ["Editing", "Script", "Assistant", "Review"];
-var sidePanels = ["inspector", "shot", "instruments", "assistant", "history", "code"];
+// Presets only this editor has, so they stay out of the port below. The web list
+// above must match TIMELINE_WORKSPACES, which dock-conformance.mjs checks.
+var nativeWorkspaces = ["Color", "Audio"];
+var sidePanels = ["inspector", "effectControls", "motion", "color", "shot", "instruments", "assistant", "ai", "history", "code"];
 var requiredPanels = ["program", "tracks"];
+// Panels only this editor has, which a ported preset would otherwise show. Review leaves the
+// right side empty for the picture, and the port above keeps its own list of what it hides.
+var nativeHidden = {Review: ["effectControls", "effects", "motion", "ai", "color", "audio"]};
+// The tab a native panel takes its place beside when a layout first meets it. A panel the layout
+// already places, as a saved layout may, stays where it is.
+var nativeNeighbours = {effectControls: "inspector", motion: "effectControls", effects: "assets", ai: "assistant"};
 
 // Field-for-field port of TimelineDockLayout.ts, checked by dock-conformance.mjs.
 function createLayout(name) {
+    var layout = createWebLayout(name);
+    if (nativeWorkspaces.indexOf(name) >= 0) { applyNativePreset(layout, name); }
+    return layout;
+}
+function workspaceNames() { return workspaces.concat(nativeWorkspaces); }
+function webWorkspaceNames() { return workspaces; }
+// A panel that is not built yet is simply not shown: the group falls back to its
+// next panel, and an empty group takes no room. Listing the left panels makes
+// them part of the preset, so they can be hidden. "color", "scopes" and "audio"
+// are the ids of the panels the two workspaces are for.
+function applyNativePreset(layout, name) {
+    var leftPanels = ["transcript", "storyboard", "script", "entities", "markers", "files", "assets", "effects"];
+    var workArea = name === "Color" ? "scopes" : "mixer";
+    var controls = name === "Color" ? "color" : "audio";
+    layout.regions.left[0].panels = leftPanels;
+    layout.regions.left[0].activePanelId = leftPanels[0];
+    layout.regions.right[0].panels = [controls].concat(sidePanels.filter(function(id) { return id !== controls; }));
+    layout.regions.right[0].activePanelId = controls;
+    layout.regions.viewport[1].panels = ["source", workArea];
+    layout.regions.viewport[1].activePanelId = workArea;
+    layout.sizes = {left: 320, right: 400, bottom: 280};
+    layout.hidden = leftPanels.concat(["source"]);
+}
+// What a native preset hides is its own choice. Leaving it would hide those
+// panels in the next workspace too, the first time that one opens.
+function presetFromWorkspace(layout, from, name) {
+    var next = clone(layout);
+    var own = nativeWorkspaces.indexOf(from) >= 0 ? createLayout(from).hidden : (nativeHidden[from] || []);
+    next.hidden = next.hidden.filter(function(id) { return own.indexOf(id) < 0; });
+    return presetWithExtensions(next, name);
+}
+
+function createWebLayout(name) {
     var layout = {
         version: 1,
         regions: {
@@ -90,7 +132,7 @@ function checked(layout) {
     return layout;
 }
 function hydrate(value) { return valid(value) ? clone(value) : createLayout(); }
-function registerMissingPanels(layout, panels) {
+function registerMissingPanels(layout, panels, workspace) {
     var next = clone(layout);
     var placed = new Set(allGroups(next).reduce(function(ids, group) { return ids.concat(group.panels); }, []));
     var ids = new Set(allGroups(next).map(function(group) { return group.id; }));
@@ -101,11 +143,23 @@ function registerMissingPanels(layout, panels) {
         var id = panel.defaultRegion + "-extension-" + index;
         while (ids.has(id)) { ++index; id = panel.defaultRegion + "-extension-" + index; }
         ids.add(id);
-        if (entries.length) { entries[0].panels.push(panel.id); }
+        var neighbour = groupOfPanel(next, nativeNeighbours[panel.id]);
+        if (neighbour) { neighbour.panels.splice(neighbour.panels.indexOf(nativeNeighbours[panel.id]) + 1, 0, panel.id); }
+        else if (entries.length) { entries[0].panels.push(panel.id); }
         else { entries.push({id: id, panels: [panel.id], activePanelId: panel.id}); }
         placed.add(panel.id);
+        // A saved workspace gets the same answer its preset would give.
+        if ((nativeHidden[workspace] || []).indexOf(panel.id) >= 0) { next.hidden.push(panel.id); }
     });
     return checked(next);
+}
+function placeBesideNeighbours(layout) {
+    Object.keys(nativeNeighbours).forEach(function(id) {
+        var group = groupOfPanel(layout, id);
+        if (!group || group !== groupOfPanel(layout, nativeNeighbours[id])) { return; }
+        group.panels.splice(group.panels.indexOf(id), 1);
+        group.panels.splice(group.panels.indexOf(nativeNeighbours[id]) + 1, 0, id);
+    });
 }
 function presetWithExtensions(layout, name) {
     var preset = createLayout(name);
@@ -125,7 +179,11 @@ function presetWithExtensions(layout, name) {
                 activePanelId: panels.indexOf(prior.activePanelId) >= 0 ? prior.activePanelId : panels[0]});
         });
     });
+    placeBesideNeighbours(preset);
     preset.hidden = preset.hidden.concat(layout.hidden.filter(function(id) { return !builtIn.has(id); }));
+    (nativeHidden[name] || []).forEach(function(id) {
+        if (groupOfPanel(preset, id) && preset.hidden.indexOf(id) < 0) { preset.hidden.push(id); }
+    });
     return checked(preset);
 }
 function applyTransition(layout, action) {

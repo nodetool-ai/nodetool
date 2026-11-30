@@ -1,0 +1,33 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "dist"
+  ],
+  "references": [
+    {
+      "path": "../asset-services"
+    },
+    {
+      "path": "../config"
+    },
+    {
+      "path": "../document-processing"
+    },
+    {
+      "path": "../models"
+    },
+    {
+      "path": "../protocol"
+    },
+    {
+      "path": "../vectorstore"
+    }
+  ]
+}

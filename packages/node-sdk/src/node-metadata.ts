@@ -16,6 +16,7 @@ import type {
 } from "./metadata.js";
 import { normalizePlatforms } from "@nodetool-ai/protocol";
 import type { DeclaredPropertyMetadata } from "./decorators.js";
+import { isPropertyRequired } from "./validation.js";
 import {
   CorrelationMetadataError,
   validateOutputCorrelation
@@ -194,7 +195,7 @@ function getDecoratedProperties(nodeClass: NodeClass): PropertyMetadata[] {
     const result: PropertyMetadata = {
       name: entry.name,
       type,
-      required: opts.required ?? false,
+      required: isPropertyRequired(opts),
       title: opts.title,
       description: opts.description,
       min: opts.min,
@@ -290,6 +291,7 @@ export function getNodeMetadata(
     is_join_node: nodeClass.isJoinNode || undefined,
     is_trigger: nodeClass.isTrigger || undefined,
     always_emit_output_updates: nodeClass.alwaysEmitOutputUpdates || undefined,
+    audio_sink: nodeClass.audioSink,
     supports_dynamic_inputs: nodeClass.supportsDynamicInputs || false,
     allowed_dynamic_slot_types: nodeClass.allowedDynamicSlotTypes?.map(
       toMetadataType

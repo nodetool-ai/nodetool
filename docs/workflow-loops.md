@@ -100,8 +100,13 @@ of a bool.
 The model answers through one structured tool call (`decision_result` with a
 boolean `decision` and a string `reason`), the same mechanism `Classifier` and
 `Extractor` use. Image and audio values are attached to the message, so a
-Decision can judge a generated image. An answer that is not a yes/no fails
-the node.
+Decision can judge a generated image. A video value is attached as four frames
+spread evenly from start to end (`VIDEO_REVIEW_FRAMES` in
+`packages/llm-nodes/src/nodes/video-frames.ts`), and a video with no decodable
+picture fails the node before the model is called. An answer that is not a
+yes/no fails the node. For reviewing generated media against brand
+guidelines, see
+[Pattern 9 · Review against brand guidelines](cookbook/patterns.md#pattern-9-brand-review).
 
 Every output carries the invocation lineage, so inside a loop body the
 Decision answers once per iteration and `decision` can feed `Loop.condition`

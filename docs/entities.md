@@ -1,15 +1,23 @@
 ---
 layout: page
-title: "Entities"
+title: "References"
 permalink: /entities
-description: "Save characters, locations, styles, and props as reusable entities with a reference image and a fixed descriptor, then reuse them across storyboards, prompts, and workflows."
+description: "Save a character, location, style, or prop once so it stays consistent across shots, storyboards, prompts, and workflows."
 ---
 
-An entity is a named, reusable thing that should look the same every time you generate it: a character, a location, a visual style, or a prop such as a product. Each entity has a reference image and a descriptor, a short description that NodeTool pastes verbatim into every prompt that uses the entity. The verbatim descriptor and the reference image are what keep a character's look steady across shots.
+Save a character, location, style, or prop once so it stays consistent across shots. A reference is an image with a kind, a name, and a descriptor. When a prompt uses the reference, NodeTool adds the descriptor to the prompt and passes the image to models that accept reference images.
 
-Entities support the Creative Agent and storyboards. See [Creative Agent](creative-agent.md#entities-reusable-ingredients) for how they fit into a production.
+```
+Consistency references:
+- Nova: A young astronaut with cropped black hair and a worn orange flight suit
+```
 
-## Entity kinds
+> **Runs:** locally. Creating, editing, and applying a reference makes no model call. **Needs:** no API key, except to generate a reference image with a hosted image model. **Costs:** only that optional image generation.
+{: .callout-note}
+
+References feed storyboards and the Creative Agent. See [Creative Agent](creative-agent.md#references-reusable-ingredients).
+
+## Reference kinds
 
 | Kind | Use it for |
 |------|-----------|
@@ -22,82 +30,65 @@ Only a character has the optional **Voice id** field, which holds a provider-spe
 
 ## Open the library
 
-There are two places to manage entities.
+![Reference library with character, location and product cards](assets/screenshots/entity-library.png)
 
-![Entity library with character, location and product cards](assets/screenshots/entity-library.png)
+- **Sidebar panel.** Open **References** in the left sidebar. It lists the references for the active project as a grid of cards. The **Open in full page** button in the panel header opens the full library as a workspace tab.
+- **Full-page library.** The page titled **References** shows every reference and has an **Add reference** button. With none it shows "No references yet".
 
-- **Sidebar panel.** Open **Entities** in the left sidebar. It lists the entities for the active project as a grid of cards. The **Open in full page** button in the panel header opens the full library as a workspace tab.
-- **Full-page library.** The page titled **Entities** shows every entity you have, with the caption "Reusable characters, locations, styles, and props". It has an **Add entity** button. With no entities it shows "No entities yet".
+Each card shows the reference image, the name, a kind chip, and the first two lines of the descriptor. Two buttons sit on the card: **Edit reference** and **Remove reference**.
 
-Each card shows the reference image, the name, a kind chip, and the first two lines of the descriptor. Two buttons sit on the card: **Edit entity** and **Remove entity**.
-
-## Create an entity
-
-Every entity is built on an image. There are two ways to start.
+## Create a reference
 
 ### From the full-page library
 
-**Add entity** opens a three-step flow. **Back to entities** returns to the grid.
+**Add reference** opens a three-step flow. **Back to references** returns to the grid.
 
-1. **Details.** Pick the **Entity type**, enter a **Name**, a **Descriptor**, and optional **Tags** (comma-separated). Name and descriptor are required. Describe only stable visual traits in the descriptor, for example "A young astronaut with cropped black hair and a worn orange flight suit". The step also offers **Start with a blank reference**, which makes a plain white canvas the reference image and jumps to the review step. It fills the name with "Untitled entity" and the descriptor with "A reusable visual entity." only where you left them empty.
-2. **Reference.** Choose the reference image. **Choose from assets** picks an existing image from your assets. **Generate with AI** opens **Generate a reference image**, where you pick a view, edit the prompt, and choose an image model. The views depend on the kind. A character offers Full body, Portrait, and Character sheet. A location offers Establishing view, Detail view, and Location sheet. A style offers Style sample, Style sheet, and Texture detail. A prop offers Product view, Detail view, and Turnaround sheet. An image that is already an entity cannot be picked again.
-3. **Review.** Check the image, name, kind, descriptor, and tags, then choose **Create entity**.
+1. **Details.** Pick the **Reference type**, enter a **Name**, a **Descriptor**, and optional **Tags** (comma-separated). Name and descriptor are required. Describe only stable visual traits, for example "A young astronaut with cropped black hair and a worn orange flight suit". The step also offers **Start with a blank reference**, which makes a plain white canvas the reference image and jumps to the review step. It fills the name with "Untitled reference" and the descriptor with "A reusable visual reference." only where you left them empty.
+2. **Reference.** Choose the reference image. **Choose from assets** picks an existing image from your assets. **Generate with AI** opens **Generate a reference image**, where you pick a view, edit the prompt, and choose an image model. The views depend on the kind. A character offers Full body, Portrait, and Character sheet. A location offers Establishing view, Detail view, and Location sheet. A style offers Style sample, Style sheet, and Texture detail. A prop offers Product view, Detail view, and Turnaround sheet. An image that is already a reference cannot be picked again.
+3. **Review.** Check the image, name, kind, descriptor, and tags, then choose **Create reference**.
 
-NodeTool keeps an unfinished flow as a draft, so leaving the page does not lose your input.
+An unfinished flow is kept as a draft.
 
 ### From an existing image
 
-In the sidebar panel, the **New entity** button (+) opens **Pick a reference image**. Choose an image and the **New entity** dialog opens with the image, **Kind**, **Name**, **Descriptor**, **Voice id (optional)** for characters, and **Tags (comma-separated)**. **Create** stays disabled until name and descriptor are filled.
+In the sidebar panel, the **New reference** button (+) opens **Pick a reference image**. Choose an image and the **New reference** dialog opens with the image, **Kind**, **Name**, **Descriptor**, **Voice id (optional)** for characters, and **Tags (comma-separated)**. **Create** stays disabled until name and descriptor are filled.
 
 If you have no images, the picker says "No images". Generate or upload one first.
 
-## Edit or remove an entity
+## Edit or remove a reference
 
-**Edit entity** opens the **Edit entity** dialog with the same fields. **Change image** swaps the reference image. The entity keeps its id when you swap, so storyboards and scripts that already use it stay linked. Choose **Save** to apply the change.
+**Edit reference** opens the **Edit reference** dialog with the same fields. **Change image** swaps the reference image. Storyboards and scripts that already use the reference stay linked when you swap the image. Choose **Save** to apply the change.
 
-**Remove entity** removes the entity but leaves the image in your assets. Script speakers linked to a removed entity keep the stale id until you clear it.
+**Remove reference** removes the reference but leaves the image in your assets. Script speakers linked to a removed reference stay linked to something that no longer exists until you clear the speaker's reference.
 
 ## Reference images
 
-The first reference image is the primary one. When an entity is used in a generation, its reference image goes along with the prompt as an image reference for models that accept one. An entity is stored on its image asset as metadata, so it needs no separate storage and appears wherever assets do.
+The first reference image is the primary one. A reference lives on its image asset, so it appears wherever your assets do.
 
-## How entities are used in generation
+## How references are used in generation
 
-When an entity applies to a prompt, NodeTool appends a block to it:
+The rule for which references apply is the same on every surface.
 
-```
-Consistency references:
-- Nova: A young astronaut with cropped black hair and a worn orange flight suit
-```
-
-The rule for which entities apply is the same on every surface.
-
-- With explicit entities selected, exactly those apply.
-- With none selected, an entity applies when its name appears in the prompt text, ignoring case.
-- With an empty prompt, every entity applies.
-- An entity with an empty descriptor is skipped.
+- With explicit references selected, exactly those apply.
+- With none selected, a reference applies when its name appears in the prompt text, ignoring case.
+- With an empty prompt, every reference applies.
+- A reference with an empty descriptor is skipped.
 
 Where this happens:
 
 | Surface | What it does |
 |---------|--------------|
-| Storyboard | The **Entities** field under **Board settings** pins a cast to the board. Styles and locations season every shot. Characters and props apply to shots that name them. Each shot's **Edit** view shows the cast as chips you can include or exclude for that shot. See [Creative Agent](creative-agent.md#entities-reusable-ingredients). |
-| `@` mentions | The mention picker in the chat composer and the Prompt node lists entities first. A picked entity carries its descriptor and reference image into the generation. |
+| Storyboard | The **References** field under **Board settings** pins a cast to the board. Styles and locations season every shot. Characters and props apply to shots that name them. Each shot's **Edit** view shows the cast as chips you can include or exclude for that shot. See [Creative Agent](creative-agent.md#references-reusable-ingredients). |
+| `@` mentions | The mention picker in the chat composer and the Prompt node lists references first. A picked reference carries its descriptor and reference image into the generation. |
+| Prompt boxes | Type `@` in a storyboard shot's **Description**, **Motion**, or **End** field, in the Sketch Editor's prompt boxes, and in the timeline's image and video prompts. These pickers list references only. In a shot, the reference joins **In this shot**. In the timeline's **Generate** dialog for video, it joins the clip's references. Elsewhere the picked reference is expanded into its descriptor and reference image when the prompt is sent. |
 | Workflow nodes | `nodetool.creative.ApplyEntities` injects descriptors into a prompt and outputs `prompt` and `reference_images`. `LoadEntity`, `ListEntities`, and `CreateEntity` read and write the library. See [the node table in Creative Agent](creative-agent.md). |
-| Entity picker | Entity properties on workflow nodes open a picker titled **Pick an entity**. It has a search box ("Search entities by name, kind, or tag") and filters for All, Characters, Locations, Styles, and Props. |
+| Reference picker | Reference properties on workflow nodes open a picker titled **Pick a reference**. It has a search box ("Search references by name, kind, or tag") and filters for All, Characters, Locations, Styles, and Props. |
 
-## Agent tools
+## Ask the assistant
 
-The agent and the in-browser assistant use these tools.
+- "Save this render as a character called Nova with a descriptor of a young astronaut in an orange flight suit."
+- "List my location references."
+- "Rewrite this prompt so it includes Nova and the Harbor location: Nova opens the airlock."
+- "Change the descriptor of Nova to say she now wears a blue suit."
 
-| Tool | What it does |
-|------|--------------|
-| `list_entities` | Lists entities with id, name, kind, and descriptor. Filters by kind, text in the name or descriptor, and project. |
-| `get_entity` | Reads one entity in full, including tags, reference images, voice, palette, and LoRA. |
-| `apply_entities` | Returns a prompt seasoned with descriptors, plus the asset ids of the reference images. |
-| `create_entity` | Tags an image asset as an entity. The image must exist already, so generate it first. |
-| `update_entity` | Changes any field, or swaps the picture. Only the fields you pass change. |
-| `delete_entity` | Removes the entity marker and keeps the image. |
-| `ui_entity_list`, `ui_entity_apply` | The same list and apply behavior from the browser. |
-
-Tools take the entity id, which is the id of its image asset.
+Builders driving this from code or MCP: see [Creative Agent Tools](developer/creative-agent-tools.md#entities).

@@ -18,6 +18,46 @@ async function goto(page: Page, url: string): Promise<void> {
   await waitForAppReady(page);
 }
 
+/**
+ * Shows the project's Files panel. The rail button toggles, and the app
+ * remembers whether the panel was open.
+ */
+export async function showProjectFiles(page: Page): Promise<Locator> {
+  const button = page.getByRole("button", { name: "Files", exact: true });
+  await button.waitFor({ state: "visible" });
+  if ((await button.getAttribute("aria-pressed")) !== "true") {
+    await button.click();
+  }
+  const tree = page.getByLabel("Project files", { exact: true });
+  await tree.waitFor({ state: "visible" });
+  return tree;
+}
+
+/** A file row in the Files panel, by its path in the project folder. */
+export function projectFileRow(page: Page, path: string): Locator {
+  return page
+    .getByLabel("Project files", { exact: true })
+    .locator(`[role="treeitem"][data-itemid="${path}"]`);
+}
+
+/**
+ * Opens a document from the Files panel the way a user does: expand its
+ * folder, then double-click the file. Workflows live under `Workflows/`, apps
+ * under `Apps/`, storyboards under `Storyboards/`.
+ */
+export async function openProjectFile(
+  page: Page,
+  folder: string,
+  fileName: string
+): Promise<void> {
+  await showProjectFiles(page);
+  const row = projectFileRow(page, `${folder}/${fileName}`);
+  if (!(await row.isVisible())) {
+    await projectFileRow(page, folder).click();
+  }
+  await row.dblclick({ timeout: 30_000 });
+}
+
 /** The workflow editor: the graph canvas, the node menu and the run controls. */
 export class EditorPage {
   constructor(private readonly page: Page) {}
@@ -314,25 +354,23 @@ export class ChatPage {
  * A mini app, opened the way a user opens one.
  *
  * An app is its own resource: there is no standalone `/apps/<id>` route any
- * more. A user reaches one from the editor's left rail — Documents → the app —
- * which opens it as a workspace tab in Design mode, then switches that tab to
- * Run. Apps are grouped under Documents with the other project documents.
+ * more. A user reaches one from the Files panel — Apps → `<name>.app.json` —
+ * which opens it as a workspace tab.
  */
 export class MiniAppPage {
   constructor(private readonly page: Page) {}
 
-  /** Open the app named `appName`. A tab opens in View mode, on the Run surface. */
+  /**
+   * Open the app named `appName` on its Run surface. The Files panel opens an
+   * app in Design mode, and the toolbar's Run opens its default instance.
+   */
   async open(appName: string): Promise<void> {
     await goto(this.page, "/workspace");
+    await openProjectFile(this.page, "Apps", `${appName}.app.json`);
     await this.page
-      .getByRole("button", { name: "Documents", exact: true })
+      .getByRole("toolbar", { name: `${appName} document` })
+      .getByRole("button", { name: "Run", exact: true })
       .click();
-    await this.page
-      .locator('[role="treeitem"][aria-level="1"]')
-      .filter({ hasText: /^Apps/ })
-      .locator('[role="treeitem"][aria-level="2"]')
-      .filter({ hasText: appName })
-      .click({ timeout: 30_000 });
 
     await this.runButton().waitFor({ state: "visible", timeout: 30_000 });
   }
@@ -370,45 +408,36 @@ export class MiniAppPage {
 }
 
 /**
- * The workflow library — the editor's Documents tree.
+ * The workflow library: the Workflows folder in the project's Files panel.
  *
- * This is the surface that actually lists a user's saved workflows. The
- * dashboard's own list is a different thing: it leads with templates and
- * starters, and in the seeded fixture it renders an empty state, so asserting
- * against it would test the fixture rather than the app.
+ * This is the surface that lists a user's saved workflows. Each one is a
+ * `Workflows/<name>.workflow.json` file in the project folder.
  */
 export class LibraryPage {
   constructor(private readonly page: Page) {}
 
-  /** Open the editor on `workflowId`, then open the Documents panel. */
+  /** Open the editor on `workflowId`, then show the Workflows folder. */
   async open(workflowId: string): Promise<void> {
     const editor = new EditorPage(this.page);
     await editor.open(workflowId);
-    await this.page
-      .getByRole("button", { name: "Documents", exact: true })
-      .click();
-    await this.searchBox().waitFor({ state: "visible", timeout: 30_000 });
-  }
-
-  searchBox(): Locator {
-    return this.page.getByPlaceholder("Search documents").first();
-  }
-
-  async search(query: string): Promise<void> {
-    await this.searchBox().fill(query);
+    await showProjectFiles(this.page);
+    const children = this.page
+      .getByLabel("Project files", { exact: true })
+      .locator('[role="treeitem"][data-itemid^="Workflows/"]');
+    // The row carries no expanded state, and the app remembers open folders.
+    if ((await children.count()) === 0) {
+      await projectFileRow(this.page, "Workflows").click();
+    }
+    await children.first().waitFor({ state: "visible", timeout: 30_000 });
   }
 
   /** A workflow entry in the panel, by name. */
   entry(name: string): Locator {
-    return this.page
-      .getByRole("tree", { name: "Project documents" })
-      .locator('[role="treeitem"][aria-level="2"]')
-      .filter({ hasText: name })
-      .first();
+    return projectFileRow(this.page, `Workflows/${name}.workflow.json`);
   }
 
   async openWorkflow(name: string): Promise<void> {
-    await this.entry(name).first().click();
+    await this.entry(name).dblclick();
   }
 }
 
@@ -422,7 +451,7 @@ export class AssetsPage {
   }
 
   searchBox(): Locator {
-    return this.page.getByPlaceholder("Search current folder...").first();
+    return this.page.getByRole("textbox", { name: "Search all assets" });
   }
 
   async search(query: string): Promise<void> {
@@ -440,8 +469,7 @@ export class StoryboardPage {
 
   async open(name: string): Promise<void> {
     await goto(this.page, "/workspace");
-    await this.page.getByRole("button", { name: "Documents", exact: true }).click();
-    await this.page.getByRole("treeitem", { name: `${name} Storyboard`, exact: true }).click();
+    await openProjectFile(this.page, "Storyboards", `${name}.storyboard.json`);
   }
 
   firstShot(): Locator {
@@ -479,7 +507,125 @@ export class TextFilePage {
   }
 }
 
-/** Home actions must work at their first painted positions, without scrolling. */
+/** The Create view, opened from the New menu. */
+export class CreatePage {
+  constructor(private readonly page: Page) {}
+
+  /** Start the image model on the hermetic provider's, as Settings would. */
+  async seedImageModel(): Promise<void> {
+    await this.page.addInitScript(() => {
+      window.localStorage.setItem(
+        "nodetool-media-generation",
+        JSON.stringify({
+          state: {
+            image: {
+              model: {
+                type: "image_model",
+                id: "test-image-model",
+                provider: "openai",
+                name: "Test Image Model",
+                path: ""
+              },
+              resolution: "1K",
+              aspectRatio: "1:1",
+              variations: 1
+            }
+          },
+          version: 5
+        })
+      );
+    });
+  }
+
+  /** New → Image, from the workspace home: a new Create tab for images. */
+  async open(): Promise<void> {
+    await goto(this.page, "/workspace");
+    await this.page.getByRole("button", { name: "Open or create a tab" }).click();
+    await this.page.getByRole("menuitem", { name: /^Image/ }).click();
+    await this.prompt().waitFor({ state: "visible", timeout: 30_000 });
+  }
+
+  prompt(): Locator {
+    return this.page.getByRole("textbox", { name: "Describe what to create" });
+  }
+
+  async generate(prompt: string): Promise<void> {
+    await this.prompt().fill(prompt);
+    await this.page.getByRole("button", { name: "Generate" }).click();
+  }
+
+  /** The finished tiles, by the prompt each was made from. */
+  tile(prompt: string): Locator {
+    return this.page
+      .getByTestId("create-grid-item")
+      .filter({ hasText: prompt })
+      .filter({ has: this.page.getByRole("button", { name: /^Retake / }) });
+  }
+}
+
+/** The Effects gallery: one picture, one effect, one result. */
+export class EffectsPage {
+  constructor(private readonly page: Page) {}
+
+  /** The video model the run starts on, as the model chip's remembered default. */
+  static async rememberVideoModel(page: Page, provider: string, model: string): Promise<void> {
+    await page.addInitScript(({ provider, model }) => {
+      localStorage.setItem("nodetool-last-models:v1", JSON.stringify({
+        state: { byKind: { video: { provider, model } }, byTask: {} },
+        version: 0
+      }));
+    }, { provider, model });
+  }
+
+  /** New → "Add an effect to a photo", from the workspace home. */
+  async open(): Promise<void> {
+    await goto(this.page, "/workspace");
+    await this.page.getByRole("button", { name: "Open or create a tab" }).click();
+    await this.page.getByRole("menuitem", { name: /Add an effect to a photo/ }).click();
+    await this.gallery().waitFor({ state: "visible" });
+  }
+
+  gallery(): Locator {
+    return this.page.getByTestId("effects-gallery");
+  }
+
+  applyButton(): Locator {
+    return this.gallery().getByRole("button", { name: /^Apply effect$|^Applying/ });
+  }
+
+  card(name: string): Locator {
+    return this.gallery().getByRole("button", { name, exact: true });
+  }
+
+  result(): Locator {
+    return this.gallery().getByTestId("effects-result");
+  }
+
+  /** Drop an image onto the picture target the way a file from the desktop lands. */
+  async dropPicture(file: { name: string; mimeType: string; buffer: Buffer }): Promise<void> {
+    const zone = this.gallery().getByTestId("effects-drop-zone");
+    await zone.evaluate(async (element, payload) => {
+      const bytes = Uint8Array.from(atob(payload.base64), (char) => char.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], payload.name, { type: payload.mimeType }));
+      for (const type of ["dragenter", "dragover", "drop"]) {
+        element.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+      }
+    }, { base64: file.buffer.toString("base64"), name: file.name, mimeType: file.mimeType });
+  }
+
+  /** Open the bottom panel's Generations view. */
+  async openGenerations(): Promise<Locator> {
+    await this.page.getByRole("tab", { name: /^Generations/ }).click();
+    return this.page.getByRole("list", { name: "Generations" });
+  }
+}
+
+/**
+ * The creation entries must work at their first painted positions, without
+ * scrolling. Game and 3D model creation sit in the Open menu: the tab bar's
+ * `+` button opens it.
+ */
 export class HomePage {
   constructor(private readonly page: Page) {}
 
@@ -500,18 +646,22 @@ export class HomePage {
       }));
     }, { projectId, mode });
     await goto(this.page, "/workspace");
-    await this.actions().waitFor({ state: "visible" });
+    const opener = this.page.getByRole("button", { name: "Open or create a tab", exact: true });
+    await opener.waitFor({ state: "visible" });
     if (projectId) {
-      await expect(this.page.getByRole("button", { name: "Selected project: Scrapheart", exact: true })).toBeVisible();
+      await expect(this.page.getByRole("button", { name: /^Open project home: Scrapheart/i })).toBeVisible();
     }
+    await opener.click();
+    await this.actions().waitFor({ state: "visible" });
   }
 
   actions(): Locator {
-    return this.page.getByRole("group", { name: "Create a game or 3D model", exact: true });
+    return this.page.getByRole("menu");
   }
 
+  /** A guided flow carries a description under its title, so match the title as a prefix. */
   action(name: "Game" | "New 3D model"): Locator {
-    return this.actions().getByRole("button", { name, exact: true });
+    return this.actions().getByRole("menuitem", { name: name === "Game" ? /^Game\b/ : /^New 3D model$/ });
   }
 
   async firstScreenGeometry(name: "Game" | "New 3D model"): Promise<{
@@ -554,6 +704,124 @@ export class HomePage {
   }
 
   modelMoveTool(): Locator {
-    return this.page.getByRole("button", { name: "Move tool", exact: true });
+    return this.page.getByRole("button", { name: "Move", exact: true });
+  }
+}
+
+/** Home for someone who has not seen a first result yet. */
+export class FirstRunHomePage {
+  constructor(private readonly page: Page) {}
+
+  async open(): Promise<void> {
+    await this.page.addInitScript(() => {
+      // Only the first page load starts fresh. A later load in the same test
+      // must keep what the journey recorded, such as a first result.
+      if (sessionStorage.getItem("first-run-journey-seeded")) {
+        return;
+      }
+      sessionStorage.setItem("first-run-journey-seeded", "1");
+      localStorage.removeItem("nodetool-onboarding");
+      localStorage.setItem(
+        "workspace-tabs-storage",
+        JSON.stringify({
+          version: 4,
+          state: {
+            tabs: [],
+            activeTabId: null,
+            activeProjectId: null,
+            personalProjectId: null,
+            projectSessions: {}
+          }
+        })
+      );
+    });
+    await this.page.goto("/workspace", { waitUntil: "domcontentloaded" });
+    await this.starters().waitFor({ state: "visible", timeout: 60_000 });
+  }
+
+  starters(): Locator {
+    return this.page.getByRole("region", { name: "Start with a result", exact: true });
+  }
+
+  firstTask(): Locator {
+    return this.starters().getByRole("button", { name: "Send it", exact: true });
+  }
+
+  card(title: "Make a tiny game" | "Storyboard a short film" | "Run a template"): Locator {
+    return this.starters().getByText(title, { exact: true });
+  }
+
+  /** Whether the page can be panned sideways, the way a thumb would. */
+  async pansSideways(): Promise<boolean> {
+    return this.page.evaluate(() => {
+      const root = document.scrollingElement ?? document.documentElement;
+      return root.scrollWidth > root.clientWidth;
+    });
+  }
+
+  /** The onboarding store's record that a first result was seen. */
+  async firstResultRecorded(): Promise<boolean> {
+    return this.page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("nodetool-onboarding") ?? "{}").state?.firstResult === true
+    );
+  }
+}
+
+/** The Files section of the left rail: the open project's folder on disk. */
+export class ProjectFilesPage {
+  constructor(private readonly page: Page) {}
+
+  /** Opens `/workspace` with `projectId` as the active project. */
+  async open(projectId: string): Promise<void> {
+    await this.page.addInitScript(({ projectId }) => {
+      localStorage.setItem("workspace-tabs-storage", JSON.stringify({
+        version: 4,
+        state: {
+          tabs: [],
+          activeTabId: null,
+          activeProjectId: projectId,
+          personalProjectId: null,
+          projectSessions: { [projectId]: { tabIds: [], activeTabId: null, selectedChatThreadId: null } }
+        }
+      }));
+    }, { projectId });
+    await goto(this.page, "/workspace");
+  }
+
+  railButton(name: "Chats" | "Files"): Locator {
+    return this.page.getByRole("button", { name, exact: true });
+  }
+
+  heading(projectName: string): Locator {
+    return this.page.getByRole("heading", { name: projectName, exact: true });
+  }
+
+  tree(): Locator {
+    return this.page.getByLabel("Project files", { exact: true });
+  }
+
+  /** Shows the Files section. The rail button toggles, and the app remembers it. */
+  async showFiles(): Promise<void> {
+    const button = this.railButton("Files");
+    await button.waitFor({ state: "visible" });
+    if ((await button.getAttribute("aria-pressed")) !== "true") {
+      await button.click();
+    }
+    await this.tree().waitFor({ state: "visible" });
+  }
+
+  /** Lists the folder again. Files does not follow changes made outside NodeTool. */
+  async refresh(): Promise<void> {
+    await this.page.getByRole("button", { name: "Refresh", exact: true }).click();
+  }
+
+  /** Expands the directory `name` in Files unless it is expanded already. */
+  async expand(name: string): Promise<void> {
+    const label = this.tree().getByText(name, { exact: true });
+    const item = label.locator("xpath=ancestor::li[@role='treeitem'][1]");
+    if ((await item.getAttribute("aria-expanded")) !== "true") {
+      await label.click();
+    }
   }
 }

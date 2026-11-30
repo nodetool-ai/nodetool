@@ -4,7 +4,10 @@ This directory contains the Next.js marketing site, generated catalogs, recipe
 guides, and public production media. Follow the repository
 [development standards](../docs/DEVELOPMENT_STANDARDS.md),
 [writing style](../docs/WRITING_STYLE.md), and
-[brand guidelines](../docs/BRAND.md).
+[brand guidelines](../docs/BRAND.md). Page copy follows
+[NARRATIVE.md](NARRATIVE.md) for the message and
+[site-editorial.spec.md](site-editorial.spec.md) for which page owns which
+argument. Read both before adding a section to a page.
 
 ## Recipe Sources
 
@@ -20,26 +23,51 @@ guides, and public production media. Follow the repository
 - Record only measured media facts. Read dimensions, duration, frame rate,
   codecs, and audio channels from the final files before updating claims.
 
-## Guided Step Images
+## Preset Showcase
 
-Every recipe step must have an image that explains that step. Prefer a real
-NodeTool screen showing the named stage, entity, storyboard, rendered clip,
-review state, or timeline. A finished beauty shot alone does not explain how
-the project was made.
+`/presets` lists every camera, look and effect preset that has a preview, with
+the poster, a hover or focus loop and the model that rendered it.
 
-- Place the image in the active step panel, below the step navigation and
-  before the short instruction. The image should occupy the panel area that
-  would otherwise be empty.
-- Use one image per step and give it an accurate alt text and a short caption.
-- Store the exact intrinsic width and height in the guide data.
-- Use landscape UI captures around 1960 pixels wide when possible. Preserve
-  enough of the NodeTool chrome to identify the product and stage.
-- Do not display a full 9:16 screenshot at unrestricted height. Use a bounded
-  presentation or a crop that keeps the relevant UI readable.
+- Treat `src/data/presetShowcase.generated.ts` as generated output. Run
+  `npm run gen:presets` after changing `packages/presets/catalog` or
+  `packages/presets/runs`. Verify drift with `npm run gen:presets -- --check`,
+  which `npm run seo:check` also runs.
+- The generator builds each entry from an allow-list of fields. Run records
+  hold `output_path` (a local path), `credits` and `cost_usd`, and none of them
+  may reach the page or the generated file. Dreamina credits are not a list
+  price. `npm run test:preset-showcase` pins this.
+- The previews are drafts or edits rendered on Dreamina, mostly at 480p. State
+  only what the record holds: the model, the resolution and the render mode.
+  Make no quality, resolution or cost claim beyond that, and no BYOK claim.
+- A video restyle renders as reference-to-video from another preset's preview
+  (`source_url`), not as the `VideoToVideo` graph that eject builds. The page
+  says so.
+- A model id the generator has no display name for fails the run. Add its name
+  to `MODEL_LABELS` in `scripts/generate-preset-showcase.mjs`.
+
+## Guided Step Diagrams
+
+Every recipe step shows a diagram that explains what the step does: what goes
+in, where in NodeTool it happens and what it does, and what comes out. Each
+recipe has its own file in `src/components/recipeSteps/`, keyed by the guide
+step ids in `scripts/recipe-guides.mjs`, and registered by slug in
+`src/components/recipeSteps/index.ts`. Build diagrams from the shared parts in
+`StepDiagram.tsx`.
+
+- Ground every picture and value in the recipe's accepted run. Pictures are
+  frames or resizes of run files, made by
+  `scripts/build-recipe-step-media.sh` into `public/recipes/step-media/`.
+  Quoted fields, shot text, lines and timings come from the run's documents.
+- Draw timelines to scale from recorded start and end times. Mark planned or
+  pending work as planned, and say when a step happened outside NodeTool.
+- Name a model or provider only when the run record names it.
 - Keep each step description to one or two short sentences and each action to
   one direct verb phrase. Move production history into the example note.
-- Add an end-to-end assertion that opens every step, finds its image, and
-  checks that `naturalWidth` is greater than zero.
+- A step may keep an `image` in the guide data when it is a real capture of
+  that step. The page links to it below the diagram. Store its exact
+  intrinsic width and height.
+- `tests/e2e/smoke.spec.ts` opens every step of every recipe and checks that
+  the diagram is visible and its pictures load.
 
 ## Production Media
 
@@ -71,6 +99,17 @@ For AtlasCloud enhancement:
   video codec, audio codec, and channel count with FFprobe.
 - Update `scripts/recipes.mjs` with the actual enhanced dimensions and measured
   media facts, then regenerate the recipe catalog.
+
+## Web Image Copies
+
+Pages show resized WebP copies of large stills, not the source PNG or JPEG.
+`scripts/generate-web-images.mjs` lists each source, its copy and the copy's
+width. Run `npm run gen:web-images` after adding an entry, and delete a copy to
+regenerate it after its source changes. Point share images (`ogImage`) at the
+source file. Keep any image a page loads under 400 KB, which
+`tests/e2e/image-weight.spec.ts` checks on the pages Search Console flagged
+for slow mobile LCP. Give a video with controls `preload="none"`, so the
+file does not load before the reader presses play.
 
 ## Ad Library Videos
 
@@ -104,6 +143,77 @@ when its rendered film exists in
   scale the planned shot lengths to the measured duration.
 - Add `StoryboardTeaser` to a landing page with a hand-picked `slugs` list that
   matches the page's topic.
+
+## Timeline Editor Demo
+
+`/studio` loads the app's real timeline editor, read-only, in an iframe when
+the reader opens it. The page is `web/timeline-embed.html`, its code is in
+`web/src/demo/timeline/embed/`, and it shows the Kite, Serein and Cadence
+example timelines.
+
+- Treat `public/embed/timeline/` as generated output. After a change to the
+  timeline editor or the embed, run `npm run build:packages` at the root,
+  then `npm run build:timeline-embed` in `web/`, and commit the result.
+- `web/vite.timeline-embed.config.ts` writes only the chunks the demo loads.
+  A film that needs another lazy chunk must add its module to
+  `RUNTIME_LAZY_MODULES`. A film with media needs its files served from this
+  site, so the three films hold shapes and text only.
+- `tests/e2e/timeline-editor-demo.spec.ts` checks that nothing loads before
+  the reader opens the editor and that an edit is put back.
+
+## Translated Pages
+
+`/zh/<route>`, `/ja/<route>` and `/ko/<route>` pages translate English pages
+into Simplified Chinese, Japanese and Korean. They are data:
+`src/i18n/routes.ts` lists the translated routes per locale,
+`src/i18n/<locale>/pages/` holds one content file per page, and
+`components/localized/LocalizedPage.tsx` renders all of them. The language overviews (`/ja`, `/zh`, …) are a separate
+set in `src/data/languagePages.ts` and pair with the home page.
+
+- Add a page: its English route in `TRANSLATED_ROUTES`, a content file in
+  `src/i18n/<locale>/pages/` registered in `src/i18n/<locale>/index.ts`, and
+  a route file under `src/app/<locale>/`. Pass `languageAlternates(route)` as
+  the English page's `alternates.languages`. `tests/e2e/zh-pages.spec.ts` and
+  `tests/e2e/ja-ko-pages.spec.ts` check all four.
+- Chinese and Japanese have more translated routes than Korean
+  (`SECOND_PAGES` in `routes.ts`). The `demo` section kind renders the
+  timeline or node editor demo with translated words around it. The editor
+  inside the frame stays English.
+- Translate published English copy. Read prices and counts through the
+  `{token}` placeholders in `LocalizedPage.tsx`, never as typed numbers.
+- Chinese pages only: lead provider lines with DeepSeek, Qwen (DashScope) and GLM, and reuse the
+  mainland notes in `src/i18n/zh/shared.ts`. They name the `*_REGION` and
+  `HF_ENDPOINT` settings, which the spec checks against the setting catalog.
+  ChatGPT and Claude plans are not sold in mainland China, so only
+  `/zh/pricing` mentions plan sign-in. BytePlus stays 国际版 until it has a
+  mainland host.
+- Japanese and Korean pages follow the English provider lines, including
+  ChatGPT, Claude and Gemini plan sign-in, which is sold in both countries.
+  The app UI in both languages is machine translated and partial, so say so
+  where a page mentions the interface language.
+- Links name English routes. The renderer sends a link to the translated page
+  when there is one and marks the rest `hrefLang="en"` with the locale's
+  `englishSuffix`.
+- The header, footer, announcement bar and demo player read the locale from
+  the path. Their strings are in `src/i18n/<locale>/chrome.ts`, and the
+  catalog card words are in `LocalizedCatalog.tsx`. An English page shows a
+  switch to each of its translations.
+- An inline script in `app/layout.tsx` sets `<html lang>` from the path, and
+  unlayered `:lang()` rules at the end of `globals.css` give CJK text system
+  fonts, normal tracking and Japanese phrase wrapping in headings. Translated
+  pages share `public/preview-<locale>.png` (from
+  `scripts/generate-localized-share-images.mjs`) and the keywords in
+  `src/i18n/keywords.ts`. `tests/e2e/cjk-pages.spec.ts` checks all three.
+- Detail pages (`/<locale>/storyboards/<slug>`, `/<locale>/recipes/<slug>`,
+  `/<locale>/ad-library/<slug>`, in Chinese, Japanese and Korean) render the English
+  page's component with a translated entry. `src/i18n/details.ts` picks each
+  entry's visible text, the translation in `src/i18n/<locale>/details/*.json`
+  holds that shape per slug, and the page's fixed words are in
+  `src/i18n/<locale>/detailLabels.ts`.
+  `TRANSLATED_DETAIL_SECTIONS` lists the sections.
+  `tests/e2e/localized-detail-pages.spec.ts` fails when an English entry gains,
+  loses or renames a shot, beat, step or slug, so translate the change in the
+  same PR. Recipe step diagrams and example briefs stay in the run's English.
 
 ## Page and Film Dates
 
@@ -149,6 +259,27 @@ texture, use, or intent.
   across cuts, and add short fades at joins. Add music, narration, and titles
   only when the brief calls for them.
 
+## Node Editor Demo
+
+`/node-based-workflows` loads the app's real node editor in an iframe when the
+reader opens it. The page is `web/node-editor-embed.html` and its code is in
+`web/src/demo/nodeEditor/`. Run uses the app's own run path, and a fake
+server in the page answers it: generation nodes return the sample stills and
+clips in `public/node-editor-demo/`, picked by words in the prompt. No model
+runs, and the page says so.
+
+- Treat `public/embed/node-editor/` as generated output. After a change to the
+  node editor or the demo, run `npm run build:packages` at the root, then
+  `npm run build:node-editor-embed` in `web/`, and commit the result.
+- The node types come from the node catalog through
+  `npm run generate:node-editor-demo-metadata` in `web/`. A node type the demo
+  adds also needs a case in `web/src/demo/nodeEditor/fakeRunPlan.ts`.
+- The build writes only the chunks the demo loads. A lazy import the demo
+  reaches must be added to `RUNTIME_LAZY_MODULES` in
+  `web/vite.node-editor-embed.config.ts`.
+- `tests/e2e/node-editor-demo.spec.ts` checks that nothing loads before the
+  reader opens the editor and that Run shows the sample still and clip.
+
 ## Local Development and Verification
 
 The development server and a production build both write `marketing/.next`.
@@ -174,3 +305,13 @@ Run the repository-level checks required by the root
 If an unrelated working-tree change expands `test:affected` to the full suite,
 report that scope and rerun any isolated failure before attributing it to the
 marketing change.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

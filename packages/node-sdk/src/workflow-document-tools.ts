@@ -132,9 +132,11 @@ function outputType(
 ): TypeMeta | undefined {
   const declared = metadata.outputs.find((output) => output.name === handle);
   if (declared) return declared.type;
-  const dynamic = isRecord(node.dynamic_outputs)
-    ? node.dynamic_outputs[handle]
-    : undefined;
+  const dynamic =
+    isRecord(node.dynamic_outputs) &&
+    Object.hasOwn(node.dynamic_outputs, handle)
+      ? node.dynamic_outputs[handle]
+      : undefined;
   if (isRecord(dynamic)) return dynamic;
   if (
     isJsCodeNodeType(String(node.type ?? "")) &&
@@ -160,8 +162,12 @@ function inputType(
   const dynamicProperties = isRecord(node.dynamic_properties)
     ? node.dynamic_properties
     : {};
-  if (handle in dynamicInputs || handle in dynamicProperties) {
-    const dynamic = dynamicInputs[handle] ?? dynamicProperties[handle];
+  const hasDynamicInput = Object.hasOwn(dynamicInputs, handle);
+  const hasDynamicProp = Object.hasOwn(dynamicProperties, handle);
+  if (hasDynamicInput || hasDynamicProp) {
+    const dynamic = hasDynamicInput
+      ? dynamicInputs[handle]
+      : dynamicProperties[handle];
     if (isRecord(dynamic) && isRecord(dynamic.type)) return dynamic.type;
     if (isRecord(dynamic) && isString(dynamic.type)) return dynamic;
     return ANY_TYPE;
@@ -195,7 +201,7 @@ function canDeclareDynamicInput(
     handle.trim() !== "" &&
     !isJsCodeNodeType(type) &&
     !isDynamicSchemaNodeType(type) &&
-    !(handle in dynamicOutputs)
+    !Object.hasOwn(dynamicOutputs, handle)
   );
 }
 
@@ -230,10 +236,24 @@ function applyInferredCodeHandles(node: GraphNode): void {
     ? { ...node.dynamic_outputs }
     : {};
   for (const name of inferredCodeInputNames(code)) {
-    if (!(name in dynProps)) dynProps[name] = "";
+    if (!Object.hasOwn(dynProps, name)) {
+      Object.defineProperty(dynProps, name, {
+        value: "",
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
+    }
   }
   for (const name of inferredCodeOutputNames(code)) {
-    if (!(name in dynOuts)) dynOuts[name] = { type: "any" };
+    if (!Object.hasOwn(dynOuts, name)) {
+      Object.defineProperty(dynOuts, name, {
+        value: { type: "any" },
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
+    }
   }
   node.dynamic_properties = dynProps;
   node.dynamic_outputs = dynOuts;
@@ -285,6 +305,9 @@ export function applyWorkflowDocumentTool(
   args: Record<string, unknown>,
   options: WorkflowDocumentToolOptions
 ): WorkflowDocumentToolResult {
+  if (name === "ui_apply_graph_patch") {
+    return applyGraphPatch(source, args, options);
+  }
   const graph = structuredClone(source);
   if (name === "ui_get_graph") {
     return {
@@ -310,7 +333,7 @@ export function applyWorkflowDocumentTool(
     const properties: Record<string, unknown> = { ...provided };
     const warnings: string[] = [];
     for (const property of metadata.properties) {
-      if (!(property.name in properties)) {
+      if (!Object.hasOwn(properties, property.name)) {
         properties[property.name] = property.default;
       } else if (
         valueIncompatibleWithType(
@@ -325,7 +348,7 @@ export function applyWorkflowDocumentTool(
       const value = properties[property.name];
       if (
         property.required &&
-        !(property.name in provided) &&
+        !Object.hasOwn(provided, property.name) &&
         (value === null || value === undefined || value === "")
       ) {
         warnings.push(
@@ -510,6 +533,19 @@ export function applyWorkflowDocumentTool(
 
   const update = isRecord(args.data) ? args.data : {};
   const { properties, title, ...rest } = update;
+  const unknown = Object.keys(rest).filter(
+    (key) => !DYNAMIC_NODE_DATA_FIELDS.has(key) && !UI_NODE_DATA_FIELDS.has(key)
+  );
+  if (unknown.length > 0) {
+    // Dropping these reported success for an edit that changed nothing: a
+    // property set at `data.prompt` instead of `data.properties.prompt`.
+    throw new Error(
+      `ui_update_node_data: unknown data keys ${unknown.join(", ")}. ` +
+        "Node property values go under data.properties " +
+        `(data: {properties: {${unknown[0]}: …}}). data also accepts: ` +
+        `${[...UI_NODE_DATA_FIELDS, ...DYNAMIC_NODE_DATA_FIELDS].join(", ")}.`
+    );
+  }
   const propertyPatch = isRecord(properties) ? properties : {};
   node.data = { ...nodeData(node), ...propertyPatch };
   const uiPatch: Record<string, unknown> = {};
@@ -526,4 +562,57 @@ export function applyWorkflowDocumentTool(
   }
   applyInferredCodeHandles(node);
   return { graph, result: { ok: true, node_id: nodeId }, changed: true };
+}
+
+/** The patch keys in the order they apply, with the single-edit tool each uses. */
+const GRAPH_PATCH_STEPS = [
+  ["delete_edge_ids", "ui_delete_edge", (value: unknown) => ({ edge_id: value })],
+  ["delete_node_ids", "ui_delete_node", (value: unknown) => ({ node_id: value })],
+  ["add_nodes", "ui_add_node", (value: unknown) => value],
+  ["update_nodes", "ui_update_node_data", (value: unknown) => value],
+  ["move_nodes", "ui_move_node", (value: unknown) => value],
+  ["add_edges", "ui_connect_nodes", (value: unknown) => value]
+] as const;
+
+/**
+ * Apply several single edits in order. Each runs on the previous result, so a
+ * failure throws before the caller sees any graph and nothing is changed.
+ */
+function applyGraphPatch(
+  source: Graph,
+  args: Record<string, unknown>,
+  options: WorkflowDocumentToolOptions
+): WorkflowDocumentToolResult {
+  let graph = source;
+  let changed = false;
+  const applied: Array<Record<string, unknown>> = [];
+  for (const [key, tool, toArgs] of GRAPH_PATCH_STEPS) {
+    const entries = args[key];
+    if (entries === undefined) continue;
+    if (!Array.isArray(entries)) {
+      throw new Error(`${key} must be an array.`);
+    }
+    entries.forEach((entry: unknown, index: number) => {
+      const entryArgs = toArgs(entry);
+      if (!isRecord(entryArgs)) {
+        throw new Error(`${key}[${index}] must be an object.`);
+      }
+      let step: WorkflowDocumentToolResult;
+      try {
+        step = applyWorkflowDocumentTool(graph, tool, entryArgs, options);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`${key}[${index}]: ${message} No change was applied.`);
+      }
+      graph = step.graph;
+      changed ||= step.changed;
+      const { ok: _ok, ...result } = step.result;
+      applied.push({ op: key, ...result });
+    });
+  }
+  return {
+    graph: changed ? graph : structuredClone(source),
+    result: { ok: true, applied },
+    changed
+  };
 }

@@ -19,10 +19,14 @@ QtObject {
     readonly property real dialogWidth: 640 * Theme.uiScale
     readonly property real dialogCompactWidth: 444 * Theme.uiScale
     readonly property real dialogNarrowInset: 16 * Theme.uiScale
+    readonly property real panelWidth: 320 * Theme.uiScale
     readonly property real compact: 28 * Theme.uiScale
     readonly property real standard: 32 * Theme.uiScale
     readonly property real small: 24 * Theme.uiScale
     readonly property real comfortable: 36 * Theme.uiScale
+    // Node editor inspector field: horizontal text inset and row height.
+    readonly property real nodeFieldPadding: 10 * Theme.uiScale
+    readonly property real nodeFieldHeight: 34 * Theme.uiScale
     readonly property real touch: 44 * Theme.uiScale
     readonly property real iconXs: 14 * Theme.uiScale
     readonly property real iconSm: 16 * Theme.uiScale

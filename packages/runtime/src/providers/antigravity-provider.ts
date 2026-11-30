@@ -9,11 +9,20 @@
  * stream (`init`, `step_update`, `result`). See
  * https://antigravity.google/docs/cli/headless/.
  *
- * The CLI runs its own agent with its own tools, so NodeTool tools are not
- * offered to it. It runs in a dedicated empty scratch directory, never the
+ * The CLI runs its own agent with its own tools. A turn that offers NodeTool
+ * tools runs on `agy acp` instead, where the tools are served to the CLI as an
+ * MCP server (see acp-session.ts). Those turns select the `nodetool-mcp`
+ * agent, written into the scratch workspace, which has no built-in tools. The
+ * host rejects any call to them, and a rejected call ends the turn without a
+ * reply. Every other turn uses `stream-json`, which cannot add tools. Images
+ * also go through `agy acp`, by way of the CLI's `image-generator` subagent
+ * (see `generateImageViaAcp`). It runs in a dedicated empty scratch directory, never the
  * server's working directory, because headless runs auto-allow file reads and
  * writes inside the active workspace. Shell commands stay soft-denied: the
- * provider never passes `--dangerously-skip-permissions`.
+ * provider never passes `--dangerously-skip-permissions`. Web searches
+ * (`webSearch`) are one `stream-json` turn on the default agent, in their own
+ * empty scratch directory, that must run the CLI's `search_web` tool and
+ * no other.
  */
 
 import {
@@ -22,26 +31,122 @@ import {
 } from "@nodetool-ai/config";
 import { PROVIDER_IDS, isString } from "@nodetool-ai/protocol";
 import { z } from "zod";
-import { BaseProvider } from "./base-provider.js";
+import type { AcpProcess, AcpSpawner } from "./acp-session.js";
+import {
+  AcpCliProvider,
+  assertTextOnly,
+  buildFreshPrompt,
+  extractSystemPrompt,
+  scratchWorkspace,
+  textOf
+} from "./acp-cli-provider.js";
+import type { ProviderCapability } from "./base-provider.js";
+import { generateImageViaAcp } from "./antigravity-image.js";
 import { hashSystemPrompt } from "./provider-session.js";
 import {
   isProviderMessageEvent,
   isProviderSessionUpdate,
   isProviderStop,
+  type ImageModel,
   type LanguageModel,
   type Message,
-  type MessageTextContent,
   type ProviderEffort,
   type ProviderSession,
   type ProviderStreamItem,
   type ProviderTool,
+  type TextToImageParams,
   type ToolCall
 } from "./types.js";
+
+export { buildFreshPrompt };
 
 const log = createLogger("nodetool.runtime.providers.antigravity");
 
 /** Where the official installer places `agy` on macOS and Linux. */
 const INSTALLER_BIN_DIR = [".local", "bin"];
+
+/** The one image model. The CLI picks the underlying model itself. */
+export const IMAGE_MODEL_ID = "image-generator";
+
+/** The `agy` agent for ACP tool turns. It has none of the CLI's own tools. */
+export const ACP_AGENT_NAME = "nodetool-mcp";
+
+/** `agy` reads workspace agents from `.agents/agents/<name>/agent.md`. */
+export const ACP_AGENT_FILE = `---
+name: ${ACP_AGENT_NAME}
+description: NodeTool ACP host agent with built-in tools disabled
+mainAgent: true
+tools: []
+---
+Use only the MCP tools provided by the \`nodetool\` server.
+`;
+
+/** `agy acp` flags for a tool turn: the tool-less agent and nothing else. */
+export const ACP_TOOL_TURN_ARGS = [
+  "acp",
+  "--agent",
+  ACP_AGENT_NAME,
+  "--include-default-customizations=false"
+];
+
+/**
+ * Image generation runs in its own scratch directory on plain `agy acp`: it
+ * needs the CLI's default `image-generator` subagent, and must not see the
+ * tool-less agent written for tool turns.
+ */
+const IMAGE_SCRATCH_NAME = "nodetool-antigravity-image";
+
+/**
+ * Web searches run in their own empty scratch directory, so the CLI's file
+ * tools see nothing of the server or of chat turns.
+ */
+const SEARCH_SCRATCH_NAME = "nodetool-antigravity-search";
+
+/** How long one web search may run before it is stopped. */
+const SEARCH_TIMEOUT_MS = 180_000;
+
+/** The CLI's built-in Google Search tool. */
+export const AGY_WEB_SEARCH_TOOL = "search_web";
+
+/** The structured output a web search must return, passed as `--json-schema`. */
+export const WEB_SEARCH_OUTPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    answer: {
+      type: "string",
+      description: "What the pages the search returned say about the query."
+    },
+    results: {
+      type: "array",
+      description: "Each page the answer relied on, most relevant first.",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          url: { type: "string" },
+          snippet: { type: "string" }
+        },
+        required: ["title", "url", "snippet"]
+      }
+    }
+  },
+  required: ["answer", "results"]
+} as const;
+
+/** One page an Antigravity web search relied on. */
+export interface AntigravitySearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+/** One Antigravity web search: the prose answer and the pages behind it. */
+export interface AntigravityWebSearch {
+  answer: string;
+  results: AntigravitySearchResult[];
+  /** The `result` event as the CLI sent it. */
+  raw: unknown;
+}
 
 /** How long a finished run may take to exit before it is stopped. */
 const RESULT_EXIT_GRACE_MS = 30_000;
@@ -57,6 +162,8 @@ const cliEventSchema = z.object({
   event: lenient(z.string()),
   conversation_id: lenient(z.string()),
   step_type: lenient(z.string()),
+  tool_name: lenient(z.string()),
+  tool_info: lenient(z.object({ name: lenient(z.string()) })),
   text_delta: lenient(z.string()),
   status: lenient(z.string()),
   response: lenient(z.string()),
@@ -75,6 +182,20 @@ const cliEventSchema = z.object({
 });
 type CliEvent = z.infer<typeof cliEventSchema>;
 
+/** The fields of a web search's structured output this provider reads. */
+const webSearchOutputSchema = z.object({
+  answer: z.string().catch(""),
+  results: z
+    .array(
+      z.object({
+        title: lenient(z.string()),
+        url: lenient(z.string()),
+        snippet: lenient(z.string())
+      })
+    )
+    .catch([])
+});
+
 /** One spawned `agy` process: its stdout lines and how it ended. */
 export interface AntigravityCliRun {
   /** Stdout, split into lines. Ends when the process closes stdout. */
@@ -83,17 +204,35 @@ export interface AntigravityCliRun {
   exit: Promise<{ code: number | null; stderr: string }>;
   /** Stop the process. Safe to call after it exited. */
   kill(): void;
+  /** Writes one more stdin line. Present only on an `interactive` run. */
+  write?(line: string): void;
 }
 
 /** Spawns `agy` with `args`, writing `stdin` and then closing it. */
 export type AntigravityCliRunner = (
   args: string[],
-  options: { stdin: string; cwd: string | null }
+  options: {
+    stdin: string;
+    cwd: string | null;
+    signal?: AbortSignal;
+    /** Keep stdin open after `stdin`, for a protocol that needs replies. */
+    interactive?: boolean;
+  }
 ) => Promise<AntigravityCliRun>;
 
 export interface AntigravityProviderOptions {
   /** Replaces the real subprocess, for tests. */
   runCli?: AntigravityCliRunner;
+  /** Replaces the `agy acp` subprocess, for tests. Used for images too. */
+  spawnAcp?: AcpSpawner;
+  /** Where `agy` saves generated images. Defaults to the CLI's own directory. */
+  imageBrainDir?: string;
+  /** How long to wait for a generated image, in milliseconds. */
+  imageTimeoutMs?: number;
+  /** How often to look for the generated file, in milliseconds. */
+  imagePollMs?: number;
+  /** How long the file must stop growing before it is read, in milliseconds. */
+  imageSettleMs?: number;
 }
 
 /** A failed `agy` run. Its message names the remedy. */
@@ -104,13 +243,25 @@ class AntigravityCliError extends Error {
   }
 }
 
-export class AntigravityProvider extends BaseProvider {
+export class AntigravityProvider extends AcpCliProvider {
   static requiredSecrets(): string[] {
     // Auth lives in the CLI's own credential cache, not in a NodeTool secret.
     return [];
   }
 
   private readonly runCli: AntigravityCliRunner;
+  protected readonly spawnAcp: AcpSpawner;
+  protected readonly cliName = "Antigravity CLI";
+  protected readonly cliLabel = "agy";
+  protected readonly acpArgs = ACP_TOOL_TURN_ARGS;
+  protected override readonly hostToolsOnlyPrompt = true;
+  /** Spawns plain `agy acp`, which keeps the `image-generator` subagent. */
+  private readonly spawnImageAcp: AcpSpawner;
+  protected readonly scratchName = "nodetool-antigravity";
+  private readonly imageOptions: Pick<
+    AntigravityProviderOptions,
+    "imageBrainDir" | "imageTimeoutMs" | "imagePollMs" | "imageSettleMs"
+  >;
   /**
    * Within-process cache of the active conversation per thread. The persisted
    * `provider_session` column is the source of truth; this only covers callers
@@ -125,6 +276,34 @@ export class AntigravityProvider extends BaseProvider {
   ) {
     super(PROVIDER_IDS.ANTIGRAVITY);
     this.runCli = options.runCli ?? spawnAgy;
+    this.imageOptions = {
+      imageBrainDir: options.imageBrainDir,
+      imageTimeoutMs: options.imageTimeoutMs,
+      imagePollMs: options.imagePollMs,
+      imageSettleMs: options.imageSettleMs
+    };
+    this.spawnAcp = options.spawnAcp ?? this.acpSpawner(ACP_TOOL_TURN_ARGS);
+    this.spawnImageAcp = options.spawnAcp ?? this.acpSpawner(["acp"]);
+  }
+
+  private acpSpawner(args: string[]): AcpSpawner {
+    return async ({ cwd, signal }) => {
+      const run = await this.runCli(args, {
+        stdin: "",
+        cwd,
+        signal,
+        interactive: true
+      });
+      const write = run.write;
+      if (!write) throw new AntigravityCliError("The runner cannot keep stdin open");
+      return { lines: run.lines, exit: run.exit, kill: run.kill, write } satisfies AcpProcess;
+    };
+  }
+
+  /** Writes the tool-less `nodetool-mcp` agent that tool turns select. */
+  protected override async prepareAcpWorkspace(cwd: string | null): Promise<void> {
+    if (!cwd) return;
+    await writeAcpAgent(cwd);
   }
 
   /** The CLI's credentials never leave this process. */
@@ -132,9 +311,14 @@ export class AntigravityProvider extends BaseProvider {
     return {};
   }
 
-  /** `agy` runs its own tools. NodeTool tools are not forwarded to it. */
+  /** Images come from the CLI's `image-generator` subagent over ACP. */
+  protected override declaredCapabilities(): readonly ProviderCapability[] {
+    return ["text_to_image"];
+  }
+
+  /** Tools reach `agy` through `generateLoop`, over its ACP server. */
   override async hasToolSupport(): Promise<boolean> {
-    return false;
+    return true;
   }
 
   override async unavailableReason(): Promise<string | null> {
@@ -250,6 +434,164 @@ export class AntigravityProvider extends BaseProvider {
     });
   }
 
+  /**
+   * One model: the CLI's own image generator. It is listed only when the CLI
+   * is installed and signed in, which `agy models` reports.
+   */
+  override async getAvailableImageModels(): Promise<ImageModel[]> {
+    const models = await this.getAvailableLanguageModels();
+    if (models.length === 0) return [];
+    return [
+      {
+        id: IMAGE_MODEL_ID,
+        name: "Antigravity Image Generator",
+        provider: PROVIDER_IDS.ANTIGRAVITY,
+        supportedTasks: ["text_to_image"]
+      }
+    ];
+  }
+
+  /**
+   * Generate one image through `agy acp`. The CLI exposes no size or seed
+   * controls, so only the prompt, negative prompt and aspect ratio are passed.
+   */
+  override async textToImage(params: TextToImageParams): Promise<Uint8Array> {
+    const prompt = params.prompt.trim();
+    if (!prompt) throw new AntigravityCliError("The input prompt cannot be empty.");
+    const negative = params.negativePrompt?.trim();
+    const run = await generateImageViaAcp({
+      spawn: this.spawnImageAcp,
+      cwd: await scratchWorkspace(IMAGE_SCRATCH_NAME),
+      prompt: negative ? `${prompt}\nAvoid: ${negative}` : prompt,
+      aspectRatio: params.aspectRatio,
+      signal: params.signal,
+      brainDir: this.imageOptions.imageBrainDir,
+      timeoutMs: this.imageOptions.imageTimeoutMs,
+      pollMs: this.imageOptions.imagePollMs,
+      settleMs: this.imageOptions.imageSettleMs
+    });
+    return run.bytes;
+  }
+
+  /**
+   * Search the web with the CLI's built-in Google Search tool.
+   *
+   * Runs one headless turn on the CLI's default agent in an empty scratch
+   * directory, with a `--json-schema` that makes the final result an answer
+   * plus the pages it relied on. A run in which no `search_web` step ran is
+   * an error: its "results" would be the model's memory, not a search. A run
+   * in which any other tool ran is an error too.
+   */
+  async webSearch(
+    query: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<AntigravityWebSearch> {
+    const text = query.trim();
+    if (!text) throw new AntigravityCliError("The search query cannot be empty.");
+    const timeout = AbortSignal.timeout(SEARCH_TIMEOUT_MS);
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, timeout])
+      : timeout;
+    const cliArgs = [
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--disable-slash-commands",
+      "--json-schema",
+      JSON.stringify(WEB_SEARCH_OUTPUT_SCHEMA)
+    ];
+    const prompt = buildWebSearchPrompt(text);
+    this.recordRequestPayload({ args: cliArgs, prompt });
+    const run = await this.runCli(cliArgs, {
+      stdin: `${JSON.stringify({ event: "user", message: { content: prompt } })}\n`,
+      cwd: await scratchWorkspace(SEARCH_SCRATCH_NAME),
+      signal
+    });
+    const onAbort = () => run.kill();
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    const toolNames: string[] = [];
+    let result: CliEvent | null = null;
+    try {
+      for await (const line of run.lines) {
+        const event = parseEvent(line);
+        if (!event) continue;
+        if (event.event === "step_update" && event.step_type === "tool") {
+          const name = event.tool_name ?? event.tool_info?.name;
+          if (name && !toolNames.includes(name)) toolNames.push(name);
+          continue;
+        }
+        if (event.event === "result") {
+          result = event;
+          break;
+        }
+      }
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+      if (result) {
+        setTimeout(() => run.kill(), RESULT_EXIT_GRACE_MS).unref?.();
+      } else {
+        run.kill();
+      }
+    }
+
+    if (!result) {
+      if (timeout.aborted) {
+        throw new AntigravityCliError(
+          `Antigravity web search timed out after ${SEARCH_TIMEOUT_MS / 1000} s`
+        );
+      }
+      options.signal?.throwIfAborted();
+      const { code, stderr } = await run.exit;
+      throw cliFailure(`agy exited (${code ?? "signal"}) without a result`, stderr);
+    }
+    if (result.status !== "SUCCESS") {
+      const error = result.error;
+      const detail = isString(error) ? error : (error?.message ?? "");
+      throw cliFailure(`agy returned ${result.status ?? "no status"}`, detail);
+    }
+    if (!toolNames.includes(AGY_WEB_SEARCH_TOOL)) {
+      // A soft-denied tool leaves its notice on stderr, which names the remedy.
+      const { stderr } = await Promise.race([
+        run.exit,
+        new Promise<{ stderr: string }>((resolve) =>
+          setTimeout(() => resolve({ stderr: "" }), 1_000).unref?.()
+        )
+      ]);
+      const ran = toolNames.length ? toolNames.join(", ") : "no tools";
+      throw new AntigravityCliError(
+        `agy answered without running ${AGY_WEB_SEARCH_TOOL} (ran ${ran})` +
+          (stderr.trim() ? `: ${stderr.trim()}` : "")
+      );
+    }
+    const otherTools = toolNames.filter((name) => name !== AGY_WEB_SEARCH_TOOL);
+    if (otherTools.length > 0) {
+      // The search turn may only search. An answer that also used other
+      // tools is not returned.
+      throw new AntigravityCliError(
+        `agy ran tools other than ${AGY_WEB_SEARCH_TOOL} during the search (${otherTools.join(", ")})`
+      );
+    }
+
+    const output = webSearchOutputSchema.safeParse(result.structured_output);
+    if (!output.success) {
+      throw new AntigravityCliError("agy returned no structured search results");
+    }
+    const results: AntigravitySearchResult[] = [];
+    for (const item of output.data.results) {
+      const url = item.url?.trim();
+      if (!url || !/^https?:\/\//i.test(url)) continue;
+      if (results.some((r) => r.url === url)) continue;
+      results.push({
+        title: item.title?.trim() || url,
+        url,
+        snippet: item.snippet?.trim() ?? ""
+      });
+    }
+    return { answer: output.data.answer.trim(), results, raw: result };
+  }
+
   /** Run one `agy` turn and translate its event stream into stream items. */
   private async *runTurn(plan: {
     prompt: string;
@@ -268,9 +610,11 @@ export class AntigravityProvider extends BaseProvider {
     const cliArgs = buildCliArgs(plan);
     this.recordRequestPayload({ args: cliArgs, prompt: plan.prompt });
     const cwd = await scratchWorkspace();
+    if (plan.signal?.aborted) return;
     const run = await this.runCli(cliArgs, {
       stdin: `${JSON.stringify({ event: "user", message: { content: plan.prompt } })}\n`,
-      cwd
+      cwd,
+      signal: plan.signal
     });
     const onAbort = () => run.kill();
     plan.signal?.addEventListener("abort", onAbort, { once: true });
@@ -278,6 +622,7 @@ export class AntigravityProvider extends BaseProvider {
     let sessionSent = false;
     let result: CliEvent | null = null;
     try {
+      if (plan.signal?.aborted) return;
       for await (const line of run.lines) {
         const event = parseEvent(line);
         if (!event) continue;
@@ -405,6 +750,19 @@ export class AntigravityProvider extends BaseProvider {
   }
 }
 
+/** The prompt for one web search. */
+export function buildWebSearchPrompt(query: string): string {
+  return [
+    `Search the web for the query below with your ${AGY_WEB_SEARCH_TOOL} tool. Do not use any other tool.`,
+    "Answer only from the pages the search returned.",
+    "In `answer`, summarise what those pages say about the query.",
+    "In `results`, list each page you used, most relevant first, with its exact URL, its title and a one or two sentence snippet from it.",
+    "Never list a URL the search did not return.",
+    "",
+    `Query: ${query}`
+  ].join("\n");
+}
+
 /** The `agy` flags for one headless turn. */
 export function buildCliArgs(plan: {
   model: string;
@@ -428,6 +786,23 @@ export function buildCliArgs(plan: {
     );
   }
   return args;
+}
+
+/**
+ * Writes the `nodetool-mcp` agent into `workspace`. Rewritten on every turn so
+ * a stale or edited copy cannot re-enable built-in tools.
+ */
+export async function writeAcpAgent(workspace: string): Promise<string> {
+  const [fs, path] = await Promise.all([
+    importNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises"),
+    importNodeBuiltin<typeof import("node:path")>("node:path")
+  ]);
+  if (!fs || !path) throw new AntigravityCliError("The Antigravity provider requires Node.js");
+  const dir = path.join(workspace, ".agents", "agents", ACP_AGENT_NAME);
+  await fs.mkdir(dir, { recursive: true });
+  const file = path.join(dir, "agent.md");
+  await fs.writeFile(file, ACP_AGENT_FILE, "utf8");
+  return file;
 }
 
 /** Every stdout line of a short-lived `agy` command. */
@@ -477,8 +852,24 @@ function parseEvent(line: string): CliEvent | null {
     log.debug("Skipping non-JSON agy output line");
     return null;
   }
-  const parsed = cliEventSchema.safeParse(json);
+  const parsed = cliEventSchema.safeParse(flattenEvent(json));
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * `agy` 1.5.3 nests a step update or result under a key named after the event
+ * (`{"event":"result","result":{...}}`). Earlier versions put the fields on
+ * the event itself. Hoist the nested fields so both shapes parse the same.
+ */
+function flattenEvent(json: unknown): unknown {
+  if (typeof json !== "object" || json === null) return json;
+  const record = json as Record<string, unknown>;
+  const name = record.event;
+  const nested = typeof name === "string" ? record[name] : undefined;
+  if (typeof nested !== "object" || nested === null || Array.isArray(nested)) {
+    return json;
+  }
+  return { ...record, ...nested };
 }
 
 /**
@@ -495,36 +886,6 @@ function cliFailure(summary: string, detail: string): AntigravityCliError {
   return new AntigravityCliError(text ? `${summary}: ${text}` : summary);
 }
 
-/** Flatten a message's content to plain text (text blocks only). */
-function textOf(content: Message["content"]): string {
-  if (content == null) return "";
-  if (isString(content)) return content;
-  return content
-    .filter((c): c is MessageTextContent => c.type === "text")
-    .map((c) => c.text)
-    .join("");
-}
-
-/** `agy` accepts only text prompts. Refuse images rather than drop them. */
-function assertTextOnly(messages: readonly Message[]): void {
-  const withMedia = messages.some(
-    (m) => Array.isArray(m.content) && m.content.some((c) => c.type !== "text")
-  );
-  if (withMedia) {
-    throw new AntigravityCliError(
-      "The Antigravity CLI accepts text prompts only. Remove the attached images or media, or pick another provider."
-    );
-  }
-}
-
-function extractSystemPrompt(messages: readonly Message[]): string {
-  return messages
-    .filter((m) => m.role === "system")
-    .map((m) => textOf(m.content))
-    .filter(Boolean)
-    .join("\n\n");
-}
-
 /**
  * The user messages added since the checkpoint. Assistant turns in the slice
  * came from the resumed conversation itself, so they are not replayed.
@@ -539,52 +900,6 @@ export function buildResumeDelta(
     .map((m) => textOf(m.content))
     .filter(Boolean)
     .join("\n\n");
-}
-
-/**
- * The prompt for a fresh conversation. `agy` has no system-prompt flag and
- * cannot import earlier turns, so instructions and prior history are sent as
- * delimited blocks ahead of the new user turn.
- */
-export function buildFreshPrompt(
-  messages: readonly Message[],
-  systemPrompt: string
-): string {
-  const convo = messages.filter((m) => m.role === "user" || m.role === "assistant");
-  assertTextOnly(convo);
-  const last = convo[convo.length - 1];
-  const newTurn = last?.role === "user" ? textOf(last.content) : "";
-  const prior = last?.role === "user" ? convo.slice(0, -1) : convo;
-  const transcript = prior
-    .map((m) => {
-      const text = textOf(m.content);
-      return text ? `${m.role === "assistant" ? "Assistant" : "User"}: ${text}` : "";
-    })
-    .filter(Boolean)
-    .join("\n\n");
-  return [
-    systemPrompt ? `<instructions>\n${systemPrompt}\n</instructions>` : "",
-    transcript ? `<conversation_so_far>\n${transcript}\n</conversation_so_far>` : "",
-    newTurn
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-/**
- * The empty directory `agy` runs in. Headless runs may read and write inside
- * their workspace, so it must never be the server's own working directory.
- */
-async function scratchWorkspace(): Promise<string | null> {
-  const [fs, os, path] = await Promise.all([
-    importNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises"),
-    importNodeBuiltin<typeof import("node:os")>("node:os"),
-    importNodeBuiltin<typeof import("node:path")>("node:path")
-  ]);
-  if (!fs || !os || !path) return null;
-  const dir = path.join(os.tmpdir(), "nodetool-antigravity");
-  await fs.mkdir(dir, { recursive: true });
-  return dir;
 }
 
 /** The real runner: spawns `agy` with `~/.local/bin` appended to PATH. */
@@ -642,7 +957,11 @@ const spawnAgy: AntigravityCliRunner = async (args, options) => {
   child.stdin.on("error", () => {
     // The process may exit before reading stdin; its exit code reports why.
   });
-  child.stdin.end(options.stdin);
+  if (options.interactive) {
+    if (options.stdin) child.stdin.write(options.stdin);
+  } else {
+    child.stdin.end(options.signal?.aborted ? undefined : options.stdin);
+  }
   const lines = readline.createInterface({
     input: child.stdout,
     crlfDelay: Infinity
@@ -652,6 +971,9 @@ const spawnAgy: AntigravityCliRunner = async (args, options) => {
     exit,
     kill: () => {
       if (child.exitCode === null && child.signalCode === null) child.kill();
+    },
+    write: (line) => {
+      if (!child.stdin.destroyed && child.stdin.writable) child.stdin.write(line);
     }
   };
 };

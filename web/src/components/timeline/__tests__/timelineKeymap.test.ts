@@ -3,6 +3,7 @@ import {
   formatActionShortcut,
   withActionShortcut,
   resolveTimelineAction,
+  PREMIERE_ONLY_ACTIONS,
   TIMELINE_KEYMAPS,
   TIMELINE_KEYBOARD_PRESETS,
   type KeyEventLike
@@ -18,18 +19,22 @@ const ev = (key: string, mods: Partial<KeyEventLike> = {}): KeyEventLike => ({
 });
 
 describe("resolveTimelineAction", () => {
-  it("resolves the NodeTool layout", () => {
-    expect(resolveTimelineAction(ev("s"), "nodetool")).toBe("splitAtPlayhead");
+  it("resolves the Premiere edit keys", () => {
     expect(
-      resolveTimelineAction(ev("K", { ctrlKey: true, shiftKey: true }), "nodetool")
+      resolveTimelineAction(ev("k", { ctrlKey: true, altKey: true }), "premiere")
+    ).toBe("splitAtPlayhead");
+    expect(
+      resolveTimelineAction(ev("K", { ctrlKey: true, shiftKey: true }), "premiere")
     ).toBe("cutAllTracks");
-    expect(resolveTimelineAction(ev("Delete", { shiftKey: true }), "nodetool")).toBe(
+    expect(resolveTimelineAction(ev("Delete", { shiftKey: true }), "premiere")).toBe(
       "rippleDeleteSelected"
     );
-    expect(resolveTimelineAction(ev("ArrowLeft"), "nodetool")).toBe("nudgeLeft");
-    expect(resolveTimelineAction(ev("ArrowLeft", { shiftKey: true }), "nodetool")).toBe(
-      "nudgeLeftLarge"
+    expect(resolveTimelineAction(ev("ArrowLeft", { altKey: true }), "premiere")).toBe(
+      "nudgeLeft"
     );
+    expect(
+      resolveTimelineAction(ev("ArrowLeft", { altKey: true, shiftKey: true }), "premiere")
+    ).toBe("nudgeLeftLarge");
   });
 
   it("resolves the Premiere layout", () => {
@@ -84,9 +89,9 @@ describe("resolveTimelineAction", () => {
   });
 
   it("prefers the binding with more modifiers", () => {
-    expect(resolveTimelineAction(ev("z", { ctrlKey: true }), "nodetool")).toBe("undo");
+    expect(resolveTimelineAction(ev("z", { ctrlKey: true }), "premiere")).toBe("undo");
     expect(
-      resolveTimelineAction(ev("Z", { ctrlKey: true, shiftKey: true }), "nodetool")
+      resolveTimelineAction(ev("Z", { ctrlKey: true, shiftKey: true }), "premiere")
     ).toBe("redo");
   });
 
@@ -97,7 +102,7 @@ describe("resolveTimelineAction", () => {
   });
 
   it("returns null for an unbound key", () => {
-    expect(resolveTimelineAction(ev("q"), "nodetool")).toBeNull();
+    expect(resolveTimelineAction(ev("p"), "premiere")).toBeNull();
   });
 
   it("leaves Ctrl/Cmd+K to the command menu in every preset", () => {
@@ -107,13 +112,42 @@ describe("resolveTimelineAction", () => {
     }
   });
 
-  it("binds every action in every preset", () => {
-    const actions = Object.keys(TIMELINE_KEYMAPS.nodetool);
-    for (const preset of TIMELINE_KEYBOARD_PRESETS) {
-      for (const action of actions) {
-        expect(TIMELINE_KEYMAPS[preset][action as keyof typeof TIMELINE_KEYMAPS.nodetool].length).toBeGreaterThan(0);
-      }
+  it("binds every action in Premiere, and in Final Cut all but the Premiere-only keys", () => {
+    const actions = Object.keys(TIMELINE_KEYMAPS.premiere) as (keyof typeof TIMELINE_KEYMAPS.premiere)[];
+    for (const action of actions) {
+      expect(TIMELINE_KEYMAPS.premiere[action].length).toBeGreaterThan(0);
+      expect(TIMELINE_KEYMAPS.fcp[action].length > 0).toBe(!PREMIERE_ONLY_ACTIONS.includes(action));
     }
+  });
+
+  it("binds Premiere's navigation, marker, track and panel keys", () => {
+    const premiere = (key: string, mods: Partial<KeyEventLike> = {}) =>
+      resolveTimelineAction(ev(key, mods), "premiere");
+    expect(premiere("Home")).toBe("goToSequenceStart");
+    expect(premiere("End", { shiftKey: true })).toBe("goToSelectedEnd");
+    expect(premiere("ArrowDown", { shiftKey: true })).toBe("nextCutAnyTrack");
+    expect(premiere("ArrowUp", { ctrlKey: true })).toBe("selectPrevClip");
+    expect(premiere(":", { shiftKey: true, code: "Semicolon" })).toBe("nextGap");
+    expect(premiere(";")).toBe("liftRange");
+    expect(premiere("L", { shiftKey: true })).toBe("slowShuttleForward");
+    expect(premiere("L", { ctrlKey: true, shiftKey: true })).toBe("toggleLoop");
+    expect(premiere("K", { shiftKey: true })).toBe("playAround");
+    expect(premiere(" ", { shiftKey: true })).toBe("playInToOutWithRoll");
+    expect(premiere("ArrowLeft", { ctrlKey: true })).toBe("nudgeLeft");
+    expect(premiere("x", { altKey: true })).toBe("clearRange");
+    expect(premiere("m", { ctrlKey: true })).toBe("addMarkerInOut");
+    expect(premiere("+", { shiftKey: true, code: "Equal" })).toBe("expandAllTracks");
+    expect(premiere("]")).toBe("clipVolumeUp");
+    expect(premiere("}", { shiftKey: true, code: "BracketRight" })).toBe("clipVolumeUpMore");
+    expect(premiere("@", { shiftKey: true, code: "Digit2" })).toBe("panelSource");
+    expect(premiere(">", { ctrlKey: true, shiftKey: true, code: "Period" })).toBe("nextPanel");
+    // Alt+M stays the Video/DAW switch rather than Premiere's Clear Marker.
+    expect(premiere("m", { altKey: true })).toBe("toggleDawMode");
+  });
+
+  it("Home and End reach the sequence ends in Final Cut too", () => {
+    expect(resolveTimelineAction(ev("Home"), "fcp")).toBe("goToSequenceStart");
+    expect(resolveTimelineAction(ev("End"), "fcp")).toBe("goToSequenceEnd");
   });
 
   it("no two actions share a binding inside a preset", () => {
@@ -144,20 +178,28 @@ describe("bindingKeys", () => {
 describe("physical-key matching (macOS and US layouts)", () => {
   it("fires Option+T as fades even though the key is a dagger", () => {
     expect(
-      resolveTimelineAction(ev("†", { altKey: true, code: "KeyT" }), "nodetool")
+      resolveTimelineAction(ev("†", { altKey: true, code: "KeyT" }), "premiere")
     ).toBe("applyFades");
   });
 
   it("fires Option+K and Option+Shift+K as keyframe actions", () => {
     expect(
-      resolveTimelineAction(ev("˚", { altKey: true, code: "KeyK" }), "nodetool")
+      resolveTimelineAction(ev("˚", { altKey: true, code: "KeyK" }), "premiere")
     ).toBe("addKeyframe");
     expect(
       resolveTimelineAction(
         ev("", { altKey: true, shiftKey: true, code: "KeyK" }),
-        "nodetool"
+        "premiere"
       )
     ).toBe("nextKeyframe");
+  });
+
+  it("fires Option+C as key camera in both presets", () => {
+    for (const preset of TIMELINE_KEYBOARD_PRESETS) {
+      expect(
+        resolveTimelineAction(ev("ç", { altKey: true, code: "KeyC" }), preset)
+      ).toBe("keyCamera");
+    }
   });
 
   it("fires Final Cut Shift+, and Option+, from their physical key", () => {
@@ -180,7 +222,7 @@ describe("physical-key matching (macOS and US layouts)", () => {
   });
 
   it("still matches on key when the event has no code", () => {
-    expect(resolveTimelineAction(ev("t", { altKey: true }), "nodetool")).toBe(
+    expect(resolveTimelineAction(ev("t", { altKey: true }), "premiere")).toBe(
       "applyFades"
     );
   });
@@ -188,14 +230,14 @@ describe("physical-key matching (macOS and US layouts)", () => {
 
 describe("formatActionShortcut", () => {
   it("names the key the preset binds, so tooltips match the keymap", () => {
-    expect(formatActionShortcut("nodetool", "stepFrameBack")).toBe("Alt+←");
+    expect(formatActionShortcut("fcp", "nudgeLeft")).toBe(",");
     expect(formatActionShortcut("premiere", "stepFrameBack")).toBe("←");
     expect(formatActionShortcut("fcp", "selectTool")).toBe("A");
     expect(formatActionShortcut("premiere", "toggleSnap")).toBe("S");
   });
 
   it("appends the shortcut to a label only when the action is bound", () => {
-    expect(withActionShortcut("Next clip boundary", "nodetool", "nextCut")).toBe(
+    expect(withActionShortcut("Next clip boundary", "premiere", "nextCut")).toBe(
       "Next clip boundary (↓)"
     );
   });

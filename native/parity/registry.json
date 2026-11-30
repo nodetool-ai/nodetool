@@ -1,0 +1,3178 @@
+{
+  "version": 1,
+  "outOfScope": {
+    "chain-view": {
+      "reason": "The linear chain editor (Graph and Chain switch). Decided 2026-11-07 (scope change SC5) and again 2026-11-13.",
+      "web": [
+        "web/src/components/chain_editor",
+        "web/src/components/workspace/WorkflowChainSurface.tsx"
+      ]
+    },
+    "3d-editor": {
+      "reason": "The 3D model editor and embedded 3D viewers. Matthias, 2026-11-13: the native app has two editors, the node editor and the compositor. Picking a 3D generation model on a node stays in scope.",
+      "web": [
+        "web/src/components/model_editor"
+      ]
+    },
+    "game-editor": {
+      "reason": "The game editor. Matthias, 2026-11-13: the native app has two editors, the node editor and the compositor.",
+      "web": [
+        "web/src/components/game"
+      ]
+    },
+    "sketch-editor": {
+      "reason": "The sketch (image document) editor and sketch bodies on cards. Matthias, 2026-11-13: the native app has two editors, the node editor and the compositor.",
+      "web": [
+        "web/src/components/sketch"
+      ]
+    },
+    "timeline-editor": {
+      "reason": "The timeline editor and timeline bodies on cards. Matthias, 2026-11-13: the native app has two editors, the node editor and the compositor. Keyframe inputs of video model nodes stay in scope.",
+      "web": [
+        "web/src/components/timeline"
+      ]
+    },
+    "web-share-pages": {
+      "reason": "Browser routes opened from a link: the public workflow page (/public/:id) and the share invitation landing page (/share/:token). They are web pages outside the editor, so the native app has nothing to port. Proposed in the workflow list parity work, 2026-11-13, pending Matthias's confirmation.",
+      "web": [
+        "web/src/components/workflows/PublicWorkflowPage.tsx",
+        "web/src/components/workflows/AcceptSharePage.tsx"
+      ]
+    }
+  },
+  "shortcuts": {
+    "copy": {
+      "native": "Copy"
+    },
+    "cut": {
+      "native": "Cut"
+    },
+    "paste": {
+      "native": "Paste"
+    },
+    "undo": {
+      "native": "Undo"
+    },
+    "redo": {
+      "native": "Redo"
+    },
+    "selectAll": {
+      "native": "Select all"
+    },
+    "align": {
+      "native": "Align"
+    },
+    "alignWithSpacing": {
+      "native": "Align with spacing"
+    },
+    "duplicate": {
+      "native": "Duplicate"
+    },
+    "duplicateVertical": {
+      "native": "Duplicate vertical"
+    },
+    "fitView": {
+      "native": "Fit"
+    },
+    "deleteNode": {
+      "native": "Delete"
+    },
+    "deleteNodeBackspace": {
+      "native": "Delete"
+    },
+    "resetDefault": {
+      "native": "removeValue()"
+    },
+    "groupSelected": {
+      "native": "Group selection"
+    },
+    "moveLeft": {
+      "native": "Move left"
+    },
+    "moveRight": {
+      "native": "Move right"
+    },
+    "moveUp": {
+      "native": "Move up"
+    },
+    "moveDown": {
+      "native": "Move down"
+    },
+    "bypassNode": {
+      "native": "Disable toggle"
+    },
+    "toggleNodeCollapsed": {
+      "native": "Toggle collapse"
+    },
+    "selectConnectedAll": {
+      "native": "Select all connected"
+    },
+    "selectConnectedInputs": {
+      "native": "Select inputs"
+    },
+    "selectConnectedOutputs": {
+      "native": "Select outputs"
+    },
+    "alignLeft": {
+      "native": "Align left"
+    },
+    "alignCenter": {
+      "native": "Align center"
+    },
+    "alignRight": {
+      "native": "Align right"
+    },
+    "alignTop": {
+      "native": "Align top"
+    },
+    "alignMiddle": {
+      "native": "Align middle"
+    },
+    "alignBottom": {
+      "native": "Align bottom"
+    },
+    "distributeHorizontal": {
+      "native": "Distribute horizontally"
+    },
+    "stackSelected": {
+      "native": "Stack selection"
+    },
+    "arrangeGrid": {
+      "native": "Arrange grid"
+    },
+    "addPromptNode": {
+      "native": "Add Prompt"
+    },
+    "addTextToImageNode": {
+      "native": "Add Text to Image"
+    },
+    "addTextToVideoNode": {
+      "native": "Add Text to Video"
+    },
+    "addAgentNode": {
+      "native": "Add Agent"
+    },
+    "deleteSelected": {
+      "native": "Delete"
+    },
+    "nodeInfo": {
+      "native": "Node info"
+    },
+    "openNodeMenu": {
+      "native": "Add node"
+    },
+    "toggleWorkflows": {
+      "native": "Workflows"
+    },
+    "toggleAssets": {
+      "missing": "No native binding"
+    },
+    "toggleInspector": {
+      "native": "Toggle inspector"
+    },
+    "toggleWorkflowSettings": {
+      "native": "Workflow metadata",
+      "note": "Opens the workflow metadata dialog. The web toggles a side panel with the same fields."
+    },
+    "toggleOperator": {
+      "missing": "No native binding"
+    },
+    "newChat": {
+      "native": "newChatConversation()",
+      "note": "Tools menu New Conversation. It opens the chat when it is closed. On the web, ChatView handles the key and the canvas chat window has no binding."
+    },
+    "focusChatComposer": {
+      "native": "focusChatComposer()",
+      "note": "Tools menu Focus Chat Composer. It opens the chat when it is closed and, as ChatView.tsx, never takes a keystroke from a text field."
+    },
+    "runWorkflow": {
+      "native": "Run"
+    },
+    "saveWorkflow": {
+      "native": "Save"
+    },
+    "newWorkflow": {
+      "native": "newTab()"
+    },
+    "closeWorkflow": {
+      "native": "closeTab(activeTab())"
+    },
+    "prevTab": {
+      "native": "selectAdjacentTab(-1)"
+    },
+    "nextTab": {
+      "native": "selectAdjacentTab(1)"
+    },
+    "switchToTab1": {
+      "native": "activateTab(0)"
+    },
+    "switchToTab2": {
+      "native": "activateTab(1)"
+    },
+    "switchToTab3": {
+      "native": "activateTab(2)"
+    },
+    "switchToTab4": {
+      "native": "activateTab(3)"
+    },
+    "switchToTab5": {
+      "native": "activateTab(4)"
+    },
+    "switchToTab6": {
+      "native": "activateTab(5)"
+    },
+    "switchToTab7": {
+      "native": "activateTab(6)"
+    },
+    "switchToTab8": {
+      "native": "activateTab(7)"
+    },
+    "switchToTab9": {
+      "native": "activateTab(8)"
+    },
+    "renameAsset": {
+      "missing": "No native binding"
+    },
+    "assetSelectRange": {
+      "missing": "No native binding"
+    },
+    "assetToggleSelect": {
+      "missing": "No native binding"
+    },
+    "assetViewerPrevJump": {
+      "missing": "No native binding"
+    },
+    "assetViewerNextJump": {
+      "missing": "No native binding"
+    },
+    "clearAssetSearch": {
+      "missing": "No native binding"
+    },
+    "showKeyboardShortcuts": {
+      "native": "Keyboard shortcuts"
+    },
+    "openSettings": {
+      "native": "Settings"
+    },
+    "findInWorkflow": {
+      "native": "Find node"
+    },
+    "resetZoom": {
+      "native": "Reset zoom"
+    },
+    "zoomIn": {
+      "native": "Zoom in"
+    },
+    "zoomOut": {
+      "native": "Zoom out"
+    },
+    "zoom50": {
+      "native": "Zoom to 50%"
+    },
+    "zoom100": {
+      "native": "Zoom to 100%"
+    },
+    "zoom200": {
+      "native": "Zoom to 200%"
+    },
+    "navigateNextNode": {
+      "native": "Focus next node"
+    },
+    "navigatePrevNode": {
+      "native": "Focus previous node"
+    },
+    "selectFocusedNode": {
+      "native": "Select focused node"
+    },
+    "focusNodeUp": {
+      "native": "Focus node above"
+    },
+    "focusNodeDown": {
+      "native": "Focus node below"
+    },
+    "focusNodeLeft": {
+      "native": "Focus node left"
+    },
+    "focusNodeRight": {
+      "native": "Focus node right"
+    },
+    "goBack": {
+      "native": "Focus back"
+    },
+    "exitFullscreen": {
+      "native": "Cancel gesture"
+    },
+    "stopWorkflow": {
+      "native": "Cancel gesture"
+    },
+    "stopChatGeneration": {
+      "native": "session.stop()"
+    },
+    "assetViewerPrev": {
+      "missing": "No native asset viewer"
+    },
+    "assetViewerNext": {
+      "missing": "No native asset viewer"
+    },
+    "exitNavigationMode": {
+      "accepted": "The web never enters navigation mode (nothing calls enterNavigationMode), so this Escape binding never fires. Native keeps Escape for Cancel gesture."
+    }
+  },
+  "propertyTypes": {
+    "enum": {
+      "native": "PropertyFields.h propertyOptions reads the enum values, and propertyKind returns choice"
+    },
+    "select": {
+      "native": "PropertyFields.h: a str with json_schema_extra.type select becomes a choice with options from the node"
+    },
+    "tool_name": {
+      "native": "PropertyFields.h: list[tool_name] becomes the tools kind"
+    },
+    "keyframe": {
+      "partial": "The web shows only the label and handle. Native marks the property unsupported and preserves its value."
+    },
+    "video_element": {
+      "partial": "The web shows only the label and handle. Native marks the property unsupported and preserves its value."
+    },
+    "shot": {
+      "partial": "The web shows only the label and handle. Native marks the property unsupported and preserves its value."
+    },
+    "text": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "text_list": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_automatic_speech_recognition_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_audio_classification_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_image_classification_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_text_classification_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_summarization_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_text_to_image_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_translation_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_text_to_text_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_text_to_speech_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_text_to_audio_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_text_generation_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_image_to_image_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    },
+    "inference_provider_image_segmentation_model": {
+      "accepted": "No node in the catalog declares this type, so the web case is unreachable"
+    }
+  },
+  "components": {
+    "web/src/components/context_menus/AssetGridContextMenu.tsx": {
+      "missing": "Asset library grid menu. Native has no library panel (rail Library is disabled).",
+      "inventory": "C2"
+    },
+    "web/src/components/context_menus/AssetInfoPanel.tsx": {
+      "missing": "Asset info panel of the library. Native has no library panel.",
+      "inventory": "C2"
+    },
+    "web/src/components/context_menus/AssetItemContextMenu.tsx": {
+      "missing": "Asset item menu of the library. Native has no library panel.",
+      "inventory": "C2"
+    },
+    "web/src/components/context_menus/ConnectableNodes.tsx": {
+      "native": [
+        "native/node-editor/qml/CompatibleNodePicker.qml",
+        "native/node-editor/src/graph/CompatibleNodePicker.cpp"
+      ],
+      "note": "The AI rows create the seeded Code node and open the chat with a draft that names it. The Code assistant dialog is missing natively.",
+      "inventory": "F03"
+    },
+    "web/src/components/context_menus/ConnectionMatchMenu.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CompatibleNodePicker.cpp",
+        "native/node-editor/qml/CompatibleNodePicker.qml"
+      ],
+      "note": "A wire dropped on a card body that fits several ports lists those ports in the picker (CompatibleNodePicker::openBody), with search and arrow keys. One fitting port connects at once.",
+      "inventory": "F03"
+    },
+    "web/src/components/context_menus/ContextMenuItem.tsx": {
+      "native": [
+        "native/node-editor/qml/ContextMenuPanel.qml"
+      ],
+      "inventory": "F14"
+    },
+    "web/src/components/context_menus/ContextMenus.tsx": {
+      "native": [
+        "native/node-editor/qml/ContextMenuPanel.qml",
+        "native/node-editor/src/ui/EditorMenus.cpp"
+      ],
+      "inventory": "F14"
+    },
+    "web/src/components/context_menus/EdgeContextMenu.tsx": {
+      "native": [
+        "native/node-editor/src/ui/EditorMenus.cpp"
+      ],
+      "note": "Includes reroute insertion and deletion.",
+      "inventory": "F14"
+    },
+    "web/src/components/context_menus/InputContextMenu.tsx": {
+      "native": [
+        "native/node-editor/qml/CompatibleNodePicker.qml",
+        "native/node-editor/src/graph/CompatibleNodePicker.cpp"
+      ],
+      "note": "Constant, Input, Prompt and Create value with AI rows. The AI row opens the chat instead of the Code assistant dialog.",
+      "inventory": "F03"
+    },
+    "web/src/components/context_menus/NodeContextMenu.tsx": {
+      "native": [
+        "native/node-editor/src/ui/EditorMenus.cpp"
+      ],
+      "inventory": "F14"
+    },
+    "web/src/components/context_menus/OutputContextMenu.tsx": {
+      "native": [
+        "native/node-editor/qml/CompatibleNodePicker.qml",
+        "native/node-editor/src/graph/CompatibleNodePicker.cpp"
+      ],
+      "note": "Preview, Output, Reroute, Save, Transform this output and the quick actions, and deletes dynamic outputs. The AI row opens the chat instead of the Code assistant dialog.",
+      "inventory": "F03"
+    },
+    "web/src/components/context_menus/PaneContextMenu.tsx": {
+      "native": [
+        "native/node-editor/src/ui/EditorMenus.cpp"
+      ],
+      "inventory": "F14"
+    },
+    "web/src/components/context_menus/PropertyContextMenu.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml",
+        "native/node-editor/qml/DynamicPorts.qml"
+      ],
+      "status": "partial",
+      "note": "Reset uses Ctrl or Cmd with right click and slot types use the card chip. There is no property right-click menu, and multi-node reset is open.",
+      "inventory": "F16"
+    },
+    "web/src/components/context_menus/SelectionContextMenu.tsx": {
+      "native": [
+        "native/node-editor/src/ui/EditorMenus.cpp"
+      ],
+      "inventory": "F14"
+    },
+    "web/src/components/context_menus/SidebarDocumentContextMenu.tsx": {
+      "missing": "Menu of the documents tree. Native has no documents tree.",
+      "inventory": "C7"
+    },
+    "web/src/components/context_menus/WorkflowContextMenu.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowBrowser.qml"
+      ],
+      "status": "match",
+      "note": "Favorite, Edit, Duplicate and Delete open on right-click, the Menu key or the row's more button. Native adds Rename. The web's Open as app entry needs a caller that WorkflowList does not pass.",
+      "inventory": "F34"
+    },
+    "web/src/components/node_editor/Alert.tsx": {
+      "native": [
+        "native/node-editor/qml/NotificationsPanel.qml",
+        "native/node-editor/src/interfaces/Notifications.cpp"
+      ],
+      "status": "partial",
+      "note": "Errors become bell notifications. The web shows top-right toasts with one action; native has no toast.",
+      "inventory": "W16"
+    },
+    "web/src/components/node_editor/AxisMarker.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/CanvasStyle.cpp"
+      ],
+      "note": "CanvasStyle paints the one-pixel origin axes using c_editor_axis_color."
+    },
+    "web/src/components/node_editor/ConnectionLine.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/WirePainter.cpp"
+      ],
+      "note": "Glow, width, control dash and pointer dot match.",
+      "inventory": "F03"
+    },
+    "web/src/components/node_editor/ControlEdge.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/WirePainter.cpp"
+      ],
+      "note": "Control handle visibility rules remain open.",
+      "inventory": "F11"
+    },
+    "web/src/components/node_editor/CustomEdge.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/WirePainter.cpp"
+      ],
+      "inventory": "W32"
+    },
+    "web/src/components/node_editor/FindInWorkflowDialog.tsx": {
+      "native": [
+        "native/node-editor/qml/FindPanel.qml"
+      ],
+      "inventory": "F14"
+    },
+    "web/src/components/node_editor/FirstWorkflowGuide.tsx": {
+      "native": [
+        "native/node-editor/qml/SetupGuide.qml",
+        "native/node-editor/src/interfaces/FirstWorkflowGuide.cpp"
+      ],
+      "inventory": "F38"
+    },
+    "web/src/components/node_editor/LinkLayer.tsx": {
+      "native": [
+        "native/node-editor/src/graph/LineageLayer.cpp"
+      ],
+      "inventory": "F11"
+    },
+    "web/src/components/node_editor/NodeEditor.tsx": {
+      "native": [
+        "native/node-editor/src/ui/EditorWindow.cpp",
+        "native/node-editor/src/canvas/GraphCanvas.cpp"
+      ],
+      "status": "partial",
+      "note": "Canvas host. Platform input, accessibility and latency acceptance is unverified.",
+      "inventory": "F42"
+    },
+    "web/src/components/node_editor/NodeInfoPanel.tsx": {
+      "native": [
+        "native/node-editor/qml/NodeInfoPanel.qml",
+        "native/node-editor/src/interfaces/NodeInfo.cpp"
+      ],
+      "inventory": "F40"
+    },
+    "web/src/components/node_editor/RuntimeInstallDialog.tsx": {
+      "native": [
+        "native/node-editor/src/server/PackSetup.cpp",
+        "native/node-editor/qml/SetupPanel.qml"
+      ],
+      "status": "partial",
+      "note": "Local CLI runtimes install. Electron-only provider installs are out of reach.",
+      "inventory": "F38"
+    },
+    "web/src/components/node_editor/SelectionActionToolbar.tsx": {
+      "native": [
+        "native/node-editor/qml/SelectionToolbar.qml",
+        "native/node-editor/src/layout/SelectionLayout.cpp"
+      ],
+      "inventory": "F12"
+    },
+    "web/src/components/node_editor/ViewportStatusIndicator.tsx": {
+      "native": [
+        "native/node-editor/qml/ViewportIndicator.qml"
+      ],
+      "status": "partial",
+      "note": "Step buttons animate 200 ms where the web uses 100 ms, and the 400/800 ms fits differ.",
+      "inventory": "F40"
+    },
+    "web/src/components/node_menu/CategorySearchBar.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml",
+        "native/node-editor/src/graph/CatalogSearch.cpp"
+      ],
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/FavoritesTiles.tsx": {
+      "native": [
+        "native/node-editor/qml/NodeMenu.qml"
+      ],
+      "status": "partial",
+      "note": "Home tiles exist. Layout differs from the web (node-menu.search-add screenshot).",
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/HistoryTilesPanel.tsx": {
+      "missing": "Left-panel History view. Native recent nodes are on the menu home only.",
+      "inventory": "C5"
+    },
+    "web/src/components/node_menu/MissingKeyNodesNotice.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml"
+      ],
+      "inventory": "W17"
+    },
+    "web/src/components/node_menu/NamespaceIcon.tsx": {
+      "native": [
+        "native/node-editor/qml/TypeIcon.qml",
+        "native/node-editor/src/graph/CatalogCategories.cpp"
+      ],
+      "inventory": "W17"
+    },
+    "web/src/components/node_menu/NamespaceItem.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml",
+        "native/node-editor/src/graph/CatalogCategories.cpp"
+      ],
+      "inventory": "W17"
+    },
+    "web/src/components/node_menu/NamespaceList.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml",
+        "native/node-editor/src/graph/CatalogCategories.cpp"
+      ],
+      "inventory": "W17"
+    },
+    "web/src/components/node_menu/NamespacePanel.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml"
+      ],
+      "inventory": "W17"
+    },
+    "web/src/components/node_menu/NodeInfo.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml"
+      ],
+      "status": "partial",
+      "note": "Node description shows in the catalog. Per-node examples and the info card layout are not compared.",
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/NodeItem.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml"
+      ],
+      "status": "partial",
+      "note": "Rows exist with favorite stars. Result rows look different (node-menu.search-add screenshot).",
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/NodeLibrary.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml",
+        "native/node-editor/qml/LibraryPanel.qml"
+      ],
+      "status": "partial",
+      "note": "Toolbar Add node and the sidebar open the docked library without the menu layout.",
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/NodeLibraryRow.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml"
+      ],
+      "status": "partial",
+      "note": "See NodeItem.",
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/NodeMenu.tsx": {
+      "native": [
+        "native/node-editor/qml/NodeMenu.qml"
+      ],
+      "status": "partial",
+      "note": "Scenario node-menu.search-add: search results, highlight and the add intent match. The home layout and result rows look different.",
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/NodeProviderFilter.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml"
+      ],
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/OptionalPacksSection.tsx": {
+      "native": [
+        "native/node-editor/qml/OptionalPacksSection.qml"
+      ],
+      "inventory": "F38"
+    },
+    "web/src/components/node_menu/QuickAccessSidebar.tsx": {
+      "native": [
+        "native/node-editor/qml/Rail.qml"
+      ],
+      "status": "partial",
+      "note": "Projects is disabled natively (C1). Entities and More are left out of the native rail (C3 and C5).",
+      "inventory": "W25"
+    },
+    "web/src/components/node_menu/QuickActionTiles.constants.tsx": {
+      "native": [
+        "native/node-editor/qml/NodeMenu.qml"
+      ],
+      "status": "partial",
+      "note": "Script, snippet and AI palette materialization remains open.",
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/QuickActionTiles.tsx": {
+      "native": [
+        "native/node-editor/qml/NodeMenu.qml"
+      ],
+      "status": "partial",
+      "note": "Tiles use output type icons where the web uses its own art.",
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/RecentNodesTiles.tsx": {
+      "native": [
+        "native/node-editor/qml/NodeMenu.qml"
+      ],
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/RenderNamespaces.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml"
+      ],
+      "inventory": "W17"
+    },
+    "web/src/components/node_menu/RenderNodes.tsx": {
+      "native": [
+        "native/node-editor/qml/Catalog.qml"
+      ],
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/SearchResultItem.tsx": {
+      "native": [
+        "native/node-editor/qml/NodeMenu.qml"
+      ],
+      "status": "partial",
+      "note": "Result rows look different (node-menu.search-add screenshot).",
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/SearchResultsPanel.tsx": {
+      "native": [
+        "native/node-editor/qml/NodeMenu.qml",
+        "native/node-editor/src/graph/CatalogSearch.cpp"
+      ],
+      "note": "Ranking is a port of rankSearchNodes.",
+      "inventory": "F01"
+    },
+    "web/src/components/node_menu/TypeFilterChips.tsx": {
+      "native": [
+        "native/node-editor/qml/NodeMenu.qml"
+      ],
+      "status": "partial",
+      "note": "The Filters popover is two inline menus.",
+      "inventory": "F01"
+    },
+    "web/src/components/node_types/code_assistant/CodeAssistantChatPanel.tsx": {
+      "missing": "Code node AI assistant. Not found in native sources."
+    },
+    "web/src/components/node_types/code_assistant/CodeAssistantDialog.tsx": {
+      "missing": "Code node AI assistant. Not found in native sources."
+    },
+    "web/src/components/node_types/CodeBody.tsx": {
+      "native": [
+        "native/node-editor/qml/CodePropertyEditor.qml",
+        "native/node-editor/src/properties/CodeInference.cpp"
+      ],
+      "status": "partial",
+      "note": "Native shows the code as a row on the card, not the web Monaco body. Completion and diagnostics are web-only.",
+      "inventory": "F18"
+    },
+    "web/src/components/node_types/CodeNodeScriptLink.tsx": {
+      "missing": "Code node script-link header (pick a script, lift the body into one). Not found in native sources."
+    },
+    "web/src/components/node_types/ContentCardBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/AdjustmentBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/AdjustmentSlider.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/BlurBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/CanvasResizeBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "note": "Mode toggle, Fixed size boxes, Scale slider, padding unit and edge boxes match. The preview shows the incoming image before a run, with the dashed placement rectangle and the canvas size badge.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ChannelsBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ChromaKeyBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/CollectionBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "status": "partial",
+      "note": "Drop and pick files or assets, one locked type, image thumbnails, index badges, remove and clear. Video and audio tiles show an icon instead of a frame, and the output handle keeps its declared any type.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ColorOverlayBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp",
+        "native/node-editor/qml/InlinePropertyEditor.qml"
+      ],
+      "status": "match",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/CompositorBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/canvas/CanvasInteraction.cpp",
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp",
+        "native/node-editor/src/properties/CompositorLayoutEditor.cpp",
+        "native/node-editor/src/ui/CompositorLayoutDialog.cpp",
+        "native/node-editor/qml/CompositorLayoutPanel.qml"
+      ],
+      "status": "partial",
+      "note": "Layer handles, live composite, layer rows, Add another layer and the Edit layout dialog (move, scale and rotate gizmo, transform fields, canvas size, layer stack) are native. The dialog's layer rows show each layer's image as a thumbnail, as LayerRow.tsx does.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ConstantSketchBody.tsx": {
+      "outOfScope": "sketch-editor",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ConstantTimelineBody.tsx": {
+      "outOfScope": "timeline-editor",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/CropBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp",
+        "native/node-editor/src/canvas/CanvasInteraction.cpp",
+        "native/node-editor/src/graph/InlinePropertyPresenter.cpp",
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "status": "match",
+      "note": "The incoming image with the darkened outside, thirds grid, crop rectangle, eight handles, move and resize drags, size badge, aspect select with its drag lock, width and height boxes and Reset match.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/CurvesBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/canvas/CanvasInteraction.cpp"
+      ],
+      "status": "partial",
+      "note": "Tonal and RGB Midtones sliders and Reset match. The Red, Green and Blue labels are not tinted, because the canvas theme has no error or info color.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/DropShadowBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ExtractVideoFrameBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "status": "partial",
+      "note": "Video handle, previous and next frame, the time box and the frame and timecode readouts at 30 fps. No in-card player, scrubber, play, mute or frame download: the preview shows the extracted frame after a run.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/FitBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/GeneratorBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/GetVariableBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/HSLAdjustBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ImagePreview.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/LayerRow.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "status": "match",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/LevelsBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/canvas/CanvasInteraction.cpp"
+      ],
+      "status": "match",
+      "note": "Histogram with its R, G, B and L view toggle, channel toggle, Black, Gamma and White sliders and Reset match. The histogram counts the 512 px result preview rather than the full-size image.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ListGeneratorBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "status": "partial",
+      "note": "Numbered rows of the settled list that open to their full text, Copy and the model chip. Items appear when the list output arrives, not one by one while streaming, and an open item shows plain text instead of rendered markdown.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/MaskBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/MasksExtractorBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp",
+        "native/node-editor/src/canvas/CanvasInteraction.cpp"
+      ],
+      "status": "partial",
+      "note": "Image and Mask tabs, the incoming image and Recalculate mask match. The running button shows a darker fill without the web's spinner.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/OffsetBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/OutlineBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/PadBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/PainterBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp",
+        "native/node-editor/src/canvas/CanvasInteraction.cpp",
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp",
+        "native/node-editor/qml/InlinePropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Canvas over the incoming image, brush and eraser strokes into mask_data, color, Undo, Redo, Clear, size, opacity, canvas size and background opacity match. The brush cursor circle follows the pointer, but the system cursor still shows over the canvas. An image file dropped on the canvas uploads and becomes the image property, which sizes the canvas through the incoming image instead of writing canvas_width and canvas_height.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/PasteBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "status": "partial",
+      "note": "The preview shows the base image before a run, with the dashed rectangle where the pasted image lands. The result size badge is missing because run results carry no size natively.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/AssetDropPlugin.tsx": {
+      "missing": "Prompt composer @asset and @entity mentions. The native composer has variable chips only.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/AssetMentionChip.tsx": {
+      "missing": "Prompt composer @asset and @entity mentions. The native composer has variable chips only.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/AssetMentionMenu.tsx": {
+      "missing": "Prompt composer @asset and @entity mentions. The native composer has variable chips only.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/AssetMentionNode.tsx": {
+      "missing": "Prompt composer @asset and @entity mentions. The native composer has variable chips only.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/AssetMentionPlugin.tsx": {
+      "missing": "Prompt composer @asset and @entity mentions. The native composer has variable chips only.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/EntityMentionChip.tsx": {
+      "missing": "Prompt composer @asset and @entity mentions. The native composer has variable chips only.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/EntityMentionNode.tsx": {
+      "missing": "Prompt composer @asset and @entity mentions. The native composer has variable chips only.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/MentionAssetTile.tsx": {
+      "missing": "Prompt composer @asset and @entity mentions. The native composer has variable chips only.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/MentionEntityTile.tsx": {
+      "missing": "Prompt composer @asset and @entity mentions. The native composer has variable chips only.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/VariableChip.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/promptComposer/VariableNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/PromptComposerBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ResizeBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ResizeImageBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/RotateAndFlipBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/ScaleBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/editing/SimpleFilterBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/PlaceholderNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "status": "partial",
+      "note": "Unknown-metadata cards warn. The disabled-pack enable action of the placeholder is not compared.",
+      "inventory": "F38"
+    },
+    "web/src/components/node_types/SaveToMyNodesDialog.tsx": {
+      "missing": "Code node Save to My Nodes. Not found in native sources."
+    },
+    "web/src/components/node_types/synth/AdsrPreview.tsx": {
+      "native": [
+        "native/node-editor/src/graph/SynthModules.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/synth/AudioOutBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/SynthModules.cpp"
+      ],
+      "status": "partial",
+      "note": "Label strip, chunk jack and idle hint match. The live player is the shared canvas audio playback, not the web transport and visualizer on the faceplate.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/synth/SynthKnob.tsx": {
+      "native": [
+        "native/node-editor/src/graph/SynthModules.cpp",
+        "native/node-editor/src/canvas/CanvasInteraction.cpp"
+      ],
+      "status": "partial",
+      "note": "Drag, Shift fine drag and double-click reset match. Knobs take no keyboard focus, so arrow, Home and End keys do nothing.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/synth/SynthModuleBody.tsx": {
+      "native": [
+        "native/node-editor/src/graph/SynthModules.cpp",
+        "native/node-editor/resources/synth/modules.json"
+      ],
+      "status": "partial",
+      "note": "Faceplate, jacks, toggles and knobs match. A knob drag schedules the instant rerun instead of pushing values into the running job.",
+      "inventory": "W4"
+    },
+    "web/src/components/node_types/synth/WaveformSelector.tsx": {
+      "native": [
+        "native/node-editor/src/graph/SynthModules.cpp"
+      ],
+      "status": "partial",
+      "note": "Glyphs and selection match. The buttons show no hover fill or tooltip.",
+      "inventory": "W4"
+    },
+    "web/src/components/node/AddDynamicOutputButton.tsx": {
+      "native": [
+        "native/node-editor/qml/DynamicPorts.qml",
+        "native/node-editor/src/properties/DynamicPortsController.cpp"
+      ],
+      "inventory": "F04"
+    },
+    "web/src/components/node/AddDynamicOutputDialog.tsx": {
+      "native": [
+        "native/node-editor/qml/DynamicPortDialog.qml"
+      ],
+      "inventory": "F04"
+    },
+    "web/src/components/node/ApiKeyValidation.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "status": "partial",
+      "note": "Generic card bodies show the missing-key band and Connect provider, which opens the server's provider settings. Bespoke bodies do not show it, and native does not open provider onboarding at the key.",
+      "inventory": "F20"
+    },
+    "web/src/components/node/AppNode/AppLoader.tsx": {
+      "native": [
+        "native/node-editor/src/ui/ChildSourceLoader.cpp",
+        "native/node-editor/src/document/ChildSources.cpp",
+        "native/node-editor/qml/InlinePropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Lists the apps, loads the picked app's operation and workflow, and stores the id and copy in one undo step. An app with several operations runs the stored or first one: there is no Operation select. Errors are notifications.",
+      "inventory": "F09"
+    },
+    "web/src/components/node/AppNode/AppNode.tsx": {
+      "native": [
+        "native/node-editor/src/document/ChildPorts.cpp",
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "status": "partial",
+      "note": "The card leads with the app select. F09 remains partial.",
+      "inventory": "F09"
+    },
+    "web/src/components/node/AppNode/AppNodeContent.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp",
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "note": "The app select without a handle, the derived inputs as handles without fields, and the outputs. The app_json copy has no row or handle.",
+      "inventory": "W4"
+    },
+    "web/src/components/node/ArrayView.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "note": "dtype, shape and the first 100 values as code text."
+    },
+    "web/src/components/node/BaseNode.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp",
+        "native/node-editor/src/graph/NodeLayout.cpp"
+      ],
+      "status": "partial",
+      "note": "Open: handle drop shadow, overview-zoom disabled handles, Focused badge, ambient ring for another run's node, control handle tone.",
+      "inventory": "F39"
+    },
+    "web/src/components/node/BitmapCanvas.tsx": {
+      "accepted": "Transport for the in-browser runner's ImageBitmap previews. Native previews in process."
+    },
+    "web/src/components/node/BypassGroupButton.tsx": {
+      "native": [
+        "native/node-editor/qml/AuthoredControls.qml",
+        "native/node-editor/src/ui/EditorWindow.cpp"
+      ],
+      "note": "Disable all and Enable all act on the group's direct children.",
+      "inventory": "F07"
+    },
+    "web/src/components/node/CalendarEventView.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "status": "partial",
+      "note": "Title, time span, location, calendar and notes as Markdown. No icons."
+    },
+    "web/src/components/node/ChunkDisplay.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp",
+        "native/node-editor/src/run/NodeRuntimeModel.cpp"
+      ],
+      "inventory": "F26"
+    },
+    "web/src/components/node/Column.tsx": {
+      "native": [
+        "native/node-editor/qml/ColumnsEditor.qml"
+      ],
+      "inventory": "F17"
+    },
+    "web/src/components/node/ColumnsManager.tsx": {
+      "native": [
+        "native/node-editor/qml/ColumnsEditor.qml"
+      ],
+      "inventory": "F17"
+    },
+    "web/src/components/node/CommentNode.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp",
+        "native/node-editor/src/graph/InlineTitlePresenter.cpp"
+      ],
+      "status": "partial",
+      "note": "Rich-text editing and the format toolbar, the 500 ms save delay and width refit are open.",
+      "inventory": "F08"
+    },
+    "web/src/components/node/CompareImagesNode/CompareImagesNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/src/graph/CardBodyPainter.cpp",
+        "native/node-editor/src/canvas/CanvasInteraction.cpp"
+      ],
+      "status": "partial",
+      "note": "The comparer is on the card with labels, sizes and the mode toggle. The divider follows a drag where the web follows hover, and the card compares the incoming images where the web waits for the run's comparison.",
+      "inventory": "W4"
+    },
+    "web/src/components/node/ConstantStringNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "status": "partial",
+      "note": "Open editor expands inline where the web opens a modal.",
+      "inventory": "F39"
+    },
+    "web/src/components/node/DataTable/DataTable.tsx": {
+      "native": [
+        "native/node-editor/qml/DataTableEditor.qml",
+        "native/node-editor/qml/DataTable.js"
+      ],
+      "status": "partial",
+      "note": "Columns do not resize, and rows move with Alt+Up and Alt+Down instead of dragging. A dataframe card shows a summary, and its cells edit in the inspector.",
+      "inventory": "F17"
+    },
+    "web/src/components/node/DataTable/DataTableEditors.tsx": {
+      "native": [
+        "native/node-editor/qml/DataTableEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Integer, float and date cells are text fields that validate on commit. Dates have no picker.",
+      "inventory": "F17"
+    },
+    "web/src/components/node/DataTable/DictTable.tsx": {
+      "native": [
+        "native/node-editor/qml/DataTableEditor.qml",
+        "native/node-editor/qml/DataTable.js"
+      ],
+      "inventory": "F17"
+    },
+    "web/src/components/node/DataTable/ListTable.tsx": {
+      "native": [
+        "native/node-editor/qml/DataTableEditor.qml",
+        "native/node-editor/qml/DataTable.js"
+      ],
+      "status": "partial",
+      "note": "Rows move with Alt+Up and Alt+Down instead of dragging.",
+      "inventory": "F17"
+    },
+    "web/src/components/node/DataTable/TableActions.tsx": {
+      "native": [
+        "native/node-editor/qml/DataTableEditor.qml",
+        "native/node-editor/qml/DataTable.js"
+      ],
+      "status": "partial",
+      "note": "Export copies the CSV to the clipboard instead of downloading a file. The table has no undo and redo buttons of its own.",
+      "inventory": "F17"
+    },
+    "web/src/components/node/DynamicComfySchemaNode/ComfyWorkflowLoader.tsx": {
+      "native": [
+        "native/node-editor/qml/ComfyWorkflowDialog.qml",
+        "native/node-editor/src/properties/ComfyWorkflowLoader.cpp",
+        "native/node-editor/src/document/ChildSources.cpp"
+      ],
+      "status": "partial",
+      "note": "Paste, choose or drop a .json or .png, the summary, the parameters to expose, and Apply in one undo step that drops edges on removed slots. A workflow set without the loader, such as over the API, gets no slots until it is loaded here."
+    },
+    "web/src/components/node/DynamicComfySchemaNode/DynamicComfySchemaContent.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp",
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "note": "The hint until the workflow gives the node slots, and only the derived inputs, without rename, remove or add controls. The runner's own properties stay in the inspector.",
+      "inventory": "W4"
+    },
+    "web/src/components/node/DynamicComfySchemaNode/DynamicComfySchemaNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp",
+        "native/node-editor/src/canvas/NodePainter.cpp"
+      ],
+      "note": "The ComfyUI accent on the edge and selection, and the Load workflow button at the right of the header.",
+      "inventory": "W4"
+    },
+    "web/src/components/node/DynamicFalSchemaNode/DynamicFalSchemaContent.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node/DynamicFalSchemaNode/DynamicFalSchemaNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "status": "partial",
+      "note": "Shell matches. The pricing chip is ProviderPriceChip.qml.",
+      "inventory": "W4"
+    },
+    "web/src/components/node/DynamicFalSchemaNode/FalSchemaLoader.tsx": {
+      "missing": "No native schema loader, so no reload button."
+    },
+    "web/src/components/node/DynamicKieSchemaNode/DynamicKieSchemaContent.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node/DynamicKieSchemaNode/DynamicKieSchemaNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "status": "partial",
+      "note": "Shell matches. The credits chip is ProviderPriceChip.qml.",
+      "inventory": "W4"
+    },
+    "web/src/components/node/DynamicKieSchemaNode/KieSchemaLoader.tsx": {
+      "missing": "No native schema loader, so no reload button."
+    },
+    "web/src/components/node/DynamicReplicateNode/DynamicReplicateContent.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node/DynamicReplicateNode/DynamicReplicateNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node/DynamicReplicateNode/ReplicateSchemaLoader.tsx": {
+      "missing": "No native schema loader, so no reload button."
+    },
+    "web/src/components/node/DynamicSchemaNodeShell.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "status": "partial",
+      "note": "No schema loader, so no reload button. A stored dynamic property hides the hint.",
+      "inventory": "F39"
+    },
+    "web/src/components/node/DynamicSlotTypePicker.tsx": {
+      "native": [
+        "native/node-editor/qml/DynamicPorts.qml"
+      ],
+      "inventory": "F04"
+    },
+    "web/src/components/node/EditableTitle.tsx": {
+      "native": [
+        "native/node-editor/src/graph/InlineTitlePresenter.cpp",
+        "native/node-editor/qml/InlineTitleEditor.qml"
+      ],
+      "inventory": "F06"
+    },
+    "web/src/components/node/ExposedLabeledInputs.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "inventory": "F05"
+    },
+    "web/src/components/node/FalPricingFooter.tsx": {
+      "native": [
+        "native/node-editor/qml/ProviderPriceChip.qml",
+        "native/node-editor/src/graph/ProviderPricing.cpp",
+        "native/node-editor/src/ui/EditorPriceChip.cpp"
+      ],
+      "status": "partial",
+      "note": "The chip under the selected card, from the metadata or the bundled list price, and its popover with the pricing lines, the per-run estimate, the account credits, the API keys link and View on fal.ai. Native shows it for a single selected card only, does not fetch live prices, has no inspector variant, and draws the chip in the tone's text color instead of a filled tone."
+    },
+    "web/src/components/node/GhostNode.tsx": {
+      "native": [
+        "native/node-editor/src/ui/EditorWindow.cpp"
+      ],
+      "status": "partial",
+      "note": "Pointer placement is armed natively. A ghost preview of the node under the pointer was not found.",
+      "inventory": "F01"
+    },
+    "web/src/components/node/GroupNode.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/EditorCanvasScene.cpp"
+      ],
+      "status": "partial",
+      "note": "Open: exact icon ink.",
+      "inventory": "F07"
+    },
+    "web/src/components/node/HandleColumn.tsx": {
+      "native": [
+        "native/node-editor/src/graph/NodeLayout.cpp"
+      ],
+      "inventory": "W1"
+    },
+    "web/src/components/node/HandleOnlyField.tsx": {
+      "native": [
+        "native/node-editor/src/graph/NodeLayout.cpp"
+      ],
+      "inventory": "W1"
+    },
+    "web/src/components/node/ImageDimensions.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodyPainter.cpp"
+      ],
+      "inventory": "F19"
+    },
+    "web/src/components/node/ImageRefPreview.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardMedia.cpp",
+        "native/node-editor/src/media/MediaResolver.cpp"
+      ],
+      "inventory": "F19"
+    },
+    "web/src/components/node/ImageView.tsx": {
+      "native": [
+        "native/node-editor/qml/ImageViewer.qml",
+        "native/node-editor/qml/MediaPreview.qml"
+      ],
+      "inventory": "F28"
+    },
+    "web/src/components/node/InputNodeNameWarning.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "status": "partial",
+      "note": "Name required and Duplicate name bands. The tooltip is missing."
+    },
+    "web/src/components/node/InputProperty.tsx": {
+      "native": [
+        "native/node-editor/src/graph/NodeLayout.cpp"
+      ],
+      "inventory": "W1"
+    },
+    "web/src/components/node/KeyboardConnectionPicker.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CompatibleNodePicker.cpp",
+        "native/node-editor/src/ui/EditorWindow.cpp",
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "note": "With a node focused (Ctrl+Alt+N), Tab and Shift+Tab walk its handles and Enter or Space opens the picker: compatible ports on existing nodes first, then the catalog, and Disconnect when the handle has wires. It opens beside the handle rather than as a dialog.",
+      "inventory": "F42"
+    },
+    "web/src/components/node/KeyframeTimingStrip.tsx": {
+      "missing": "Time axis under keyframe model nodes. Native marks keyframe lists unsupported."
+    },
+    "web/src/components/node/KieCreditsFooter.tsx": {
+      "native": [
+        "native/node-editor/qml/ProviderPriceChip.qml",
+        "native/node-editor/src/graph/ProviderPricing.cpp",
+        "native/node-editor/src/ui/EditorPriceChip.cpp"
+      ],
+      "status": "partial",
+      "note": "The chip on every selected KIE card, \"KIE credits\" without a bundled price, and its popover with the pricing lines or the no-price note, the account credits, the API keys link, View pricing and Top up. The Last run cost row is missing, and the FAL footer's differences apply."
+    },
+    "web/src/components/node/MediaAspectResizeControl.tsx": {
+      "missing": "Media aspect resize is open.",
+      "inventory": "F06"
+    },
+    "web/src/components/node/MediaOverlayContext.tsx": {
+      "accepted": "Web plumbing with no user-facing surface of its own."
+    },
+    "web/src/components/node/MiniMapNavigator.tsx": {
+      "native": [
+        "native/node-editor/qml/MiniMapControls.qml",
+        "native/node-editor/qml/MiniMapPopups.qml"
+      ],
+      "status": "partial",
+      "note": "React Flow's drag geometry on the mini-map is not matched. No Show legend flag.",
+      "inventory": "F40"
+    },
+    "web/src/components/node/ModelSetupCallout.tsx": {
+      "missing": "Callout under a model selector after a run fails for a missing model. Not found natively.",
+      "inventory": "F20"
+    },
+    "web/src/components/node/NodeChunkDisplay.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp"
+      ],
+      "inventory": "F26"
+    },
+    "web/src/components/node/NodeContent.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp",
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "inventory": "F26"
+    },
+    "web/src/components/node/NodeDependencyWarning.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "inventory": "F38"
+    },
+    "web/src/components/node/NodeErrors.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp",
+        "native/node-editor/src/run/BugReport.cpp"
+      ],
+      "status": "partial",
+      "note": "Report opens the prefilled, redacted GitHub issue the web dialog opens. The dialog's description fields and report bundle are missing.",
+      "inventory": "F26"
+    },
+    "web/src/components/node/NodeExecutionTime.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp"
+      ],
+      "status": "partial",
+      "note": "Not compared against the web pill.",
+      "inventory": "F26"
+    },
+    "web/src/components/node/NodeHeader.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp",
+        "native/node-editor/src/graph/NodeLayout.cpp"
+      ],
+      "inventory": "W31"
+    },
+    "web/src/components/node/NodeHistoryViewer.tsx": {
+      "native": [
+        "native/node-editor/qml/GenerationHistory.qml",
+        "native/node-editor/src/run/GenerationHistory.cpp"
+      ],
+      "status": "partial",
+      "note": "List, not the web grouped thumbnail grid or single-view pager. History download and quick actions are open.",
+      "inventory": "F32"
+    },
+    "web/src/components/node/NodeInputs.tsx": {
+      "native": [
+        "native/node-editor/src/graph/NodeLayout.cpp",
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "inventory": "F05"
+    },
+    "web/src/components/node/NodeLogs.tsx": {
+      "native": [
+        "native/node-editor/qml/TraceLogList.qml"
+      ],
+      "status": "partial",
+      "note": "Logs show in the trace dock. No per-node logs dialog.",
+      "inventory": "F32"
+    },
+    "web/src/components/node/NodeModelChips.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp",
+        "native/node-editor/qml/ModelPropertyEditor.qml"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/node/NodeOutput.tsx": {
+      "native": [
+        "native/node-editor/src/graph/NodeLayout.cpp"
+      ],
+      "inventory": "W6"
+    },
+    "web/src/components/node/NodeOutputs.tsx": {
+      "native": [
+        "native/node-editor/src/graph/NodeLayout.cpp"
+      ],
+      "inventory": "W6"
+    },
+    "web/src/components/node/NodeProgress.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp"
+      ],
+      "inventory": "W12"
+    },
+    "web/src/components/node/NodePropertyForm.tsx": {
+      "native": [
+        "native/node-editor/qml/Inspector.qml",
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F16"
+    },
+    "web/src/components/node/NodeResizeHandle.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/CanvasInteraction.cpp"
+      ],
+      "inventory": "F06"
+    },
+    "web/src/components/node/NodeResizer.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/CanvasInteraction.cpp"
+      ],
+      "inventory": "F06"
+    },
+    "web/src/components/node/NodeSelectionToolbar.tsx": {
+      "native": [
+        "native/node-editor/qml/SelectionToolbar.qml"
+      ],
+      "inventory": "F06"
+    },
+    "web/src/components/node/NodeStatus.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp"
+      ],
+      "inventory": "W11"
+    },
+    "web/src/components/node/NodeToolButtons.tsx": {
+      "native": [
+        "native/node-editor/qml/SelectionToolbar.qml"
+      ],
+      "inventory": "F25"
+    },
+    "web/src/components/node/output/Actions.tsx": {
+      "native": [
+        "native/node-editor/qml/RichOutput.qml",
+        "native/node-editor/qml/MediaPreview.qml"
+      ],
+      "note": "Copy on hover over text, JSON and value outputs. Preview cards keep their own Copy.",
+      "inventory": "F30"
+    },
+    "web/src/components/node/output/AgentStatusRenderer.tsx": {
+      "native": [
+        "native/node-editor/qml/RichOutput.qml",
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "note": "Accent bar, icon, kind label and message, colored by kind and severity."
+    },
+    "web/src/components/node/output/ArrayRenderer.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "note": "dtype, shape and the first 100 values as code text."
+    },
+    "web/src/components/node/output/AssetGrid.tsx": {
+      "native": [
+        "native/node-editor/qml/MediaGallery.qml"
+      ],
+      "note": "Hover Copy, Download and Open, Select mode with Compare and Clear. Native adds Download of the selection into a folder.",
+      "inventory": "F30"
+    },
+    "web/src/components/node/output/BooleanRenderer.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/ChunkRenderer.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/DataframeRenderer.tsx": {
+      "native": [
+        "native/node-editor/qml/DataframeOutput.qml"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/DatetimeRenderer.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/EmailRenderer.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/ImageComparisonRenderer.tsx": {
+      "native": [
+        "native/node-editor/qml/ImageComparisonOutput.qml"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/JSONRenderer.tsx": {
+      "native": [
+        "native/node-editor/qml/RichOutput.qml",
+        "native/node-editor/qml/CodeSyntax.qml"
+      ],
+      "status": "partial",
+      "note": "Copy and token colors. Keys and string values share one color, where Prism colors them apart.",
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/markdown.tsx": {
+      "native": [
+        "native/node-editor/qml/TextOutput.qml"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/ObjectRenderer.tsx": {
+      "native": [
+        "native/node-editor/qml/ObjectOutput.qml"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/PlotlyChart.tsx": {
+      "accepted": "Plotly charts are deprecated (Matthias, 2026-11-13). Native keeps the configuration and data fallback."
+    },
+    "web/src/components/node/output/PlotlyRenderer.tsx": {
+      "accepted": "Plotly charts are deprecated (Matthias, 2026-11-13). Native keeps the configuration and data fallback."
+    },
+    "web/src/components/node/output/RealtimeAudioOutput.tsx": {
+      "native": [
+        "native/node-editor/src/media/PcmStream.cpp"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/StreamPcm16Player.tsx": {
+      "native": [
+        "native/node-editor/src/media/PcmStream.cpp"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/svg.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "status": "match",
+      "note": "svg_element outputs render to a PNG through QSvgRenderer, after the same element and attribute filter.",
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/TextRenderer.tsx": {
+      "native": [
+        "native/node-editor/qml/TextOutput.qml"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/output/ToolCallRenderer.tsx": {
+      "native": [
+        "native/node-editor/qml/RichOutput.qml"
+      ],
+      "inventory": "F31"
+    },
+    "web/src/components/node/OutputNode/OutputNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node/OutputQuickActionButtons.tsx": {
+      "native": [
+        "native/node-editor/qml/MediaPreview.qml"
+      ],
+      "status": "partial",
+      "note": "Copy and Download exist. Grid hover actions, multi-select compare, batch download and the viewer's edit, transform and open-workflow actions are open.",
+      "inventory": "F30"
+    },
+    "web/src/components/node/OutputRenderer.tsx": {
+      "native": [
+        "native/node-editor/qml/RichOutput.qml",
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "status": "partial",
+      "note": "html renders as formatted text with images removed, and a stored html or document output links to its URL. PDF and inline document previews are missing. Task, task plan, calendar event, message and np_array outputs render as text. Sketch, timeline and model_3d viewers are out of scope.",
+      "inventory": "F31"
+    },
+    "web/src/components/node/PlanningUpdateDisplay.tsx": {
+      "missing": "Agent planning updates on the card. Not found natively."
+    },
+    "web/src/components/node/PreviewImageGrid.tsx": {
+      "native": [
+        "native/node-editor/qml/MediaGallery.qml",
+        "native/node-editor/src/media/MediaGalleryModel.cpp"
+      ],
+      "inventory": "F30"
+    },
+    "web/src/components/node/PreviewNode/PreviewActions.tsx": {
+      "native": [
+        "native/node-editor/qml/MediaPreview.qml"
+      ],
+      "status": "partial",
+      "note": "See OutputQuickActionButtons.",
+      "inventory": "F30"
+    },
+    "web/src/components/node/PreviewNode/PreviewNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "inventory": "W4"
+    },
+    "web/src/components/node/PropertyField.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F15"
+    },
+    "web/src/components/node/PropertyInput.resolver.tsx": {
+      "native": [
+        "native/node-editor/src/properties/PropertyFields.h"
+      ],
+      "status": "partial",
+      "note": "See the propertyTypes inventory.",
+      "inventory": "F15"
+    },
+    "web/src/components/node/PropertyInput.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F15"
+    },
+    "web/src/components/node/PropertyLabel.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "W19"
+    },
+    "web/src/components/node/ReactFlowWrapper.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/GraphCanvas.cpp",
+        "native/node-editor/src/ui/EditorWindow.cpp"
+      ],
+      "inventory": "F02"
+    },
+    "web/src/components/node/RequiredSettingsWarning.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "status": "partial",
+      "note": "Warns for required settings the server lists as secrets. Non-secret required settings are not checked, and a key the provider key band already names is not repeated."
+    },
+    "web/src/components/node/RerouteNode.tsx": {
+      "native": [
+        "native/node-editor/src/graph/RerouteTypes.cpp",
+        "native/node-editor/src/canvas/NodePainter.cpp"
+      ],
+      "inventory": "F10"
+    },
+    "web/src/components/node/RunGroupButton.tsx": {
+      "native": [
+        "native/node-editor/qml/AuthoredControls.qml",
+        "native/node-editor/src/ui/EditorWindow.cpp"
+      ],
+      "note": "Runs the group's direct children, as the web does.",
+      "inventory": "F25"
+    },
+    "web/src/components/node/SaveDestinationHint.tsx": {
+      "missing": "Where a Save node's file goes. Not found natively."
+    },
+    "web/src/components/node/SketchNode/SketchNode.tsx": {
+      "outOfScope": "sketch-editor",
+      "inventory": "W4"
+    },
+    "web/src/components/node/StepView.tsx": {
+      "missing": "Agent step output. Not found natively."
+    },
+    "web/src/components/node/SubgraphNode/SubgraphNode.tsx": {
+      "native": [
+        "native/node-editor/src/document/ChildPorts.cpp",
+        "native/node-editor/src/document/GroupIntoSubgraph.cpp"
+      ],
+      "status": "partial",
+      "note": "F09 remains partial.",
+      "inventory": "F09"
+    },
+    "web/src/components/node/SubgraphNode/SubgraphNodeContent.tsx": {
+      "native": [
+        "native/node-editor/src/canvas/NodePainter.cpp",
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "note": "Open subgraph footer with the inner node count, editable dynamic inputs and Add output. The graph property has no row or handle.",
+      "inventory": "F09"
+    },
+    "web/src/components/node/SubgraphNode/SubgraphSync.tsx": {
+      "native": [
+        "native/node-editor/src/document/ChildPorts.cpp"
+      ],
+      "inventory": "F09"
+    },
+    "web/src/components/node/TaskPlanView.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "status": "partial",
+      "note": "Plan title over each task as Markdown."
+    },
+    "web/src/components/node/TaskUpdateDisplay.tsx": {
+      "missing": "Agent task updates on the card. Not found natively."
+    },
+    "web/src/components/node/TaskView.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "status": "partial",
+      "note": "Title, description and a step checklist as Markdown."
+    },
+    "web/src/components/node/ThreadMessageList.tsx": {
+      "native": [
+        "native/node-editor/src/run/RunOutputModel.cpp"
+      ],
+      "status": "partial",
+      "note": "Role and text parts as Markdown. Tool calls show their name only."
+    },
+    "web/src/components/node/WorkflowNode/WorkflowLoader.tsx": {
+      "native": [
+        "native/node-editor/src/ui/ChildSourceLoader.cpp",
+        "native/node-editor/src/document/ChildSources.cpp",
+        "native/node-editor/qml/InlinePropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Selects one of the first 200 workflows, stores its id and graph in one undo step and refuses a workflow that runs the host. The select has no clear button and does not leave out the host workflow, and a load error is a notification instead of a caption under the select.",
+      "inventory": "F09"
+    },
+    "web/src/components/node/WorkflowNode/WorkflowNode.tsx": {
+      "native": [
+        "native/node-editor/src/document/ChildPorts.cpp",
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "status": "partial",
+      "note": "The card leads with the workflow select. F09 remains partial.",
+      "inventory": "F09"
+    },
+    "web/src/components/node/WorkflowNode/WorkflowNodeContent.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp",
+        "native/node-editor/src/graph/CardBodies.cpp"
+      ],
+      "status": "partial",
+      "note": "The workflow select, the derived inputs as handles without fields, Add input and Add output, and the outputs. The derived handles sit above the select, the web's workflow_id text field under the select is replaced by the select, and the empty caption strip under the outputs is not drawn.",
+      "inventory": "W4"
+    },
+    "web/src/components/panels/AppPagesList.tsx": {
+      "missing": "App pages (Settings, Help, Downloads) of the rail logo menu. The native logo has no menu.",
+      "inventory": "C6"
+    },
+    "web/src/components/panels/CanvasChatWindow.tsx": {
+      "native": [
+        "native/node-editor/qml/EditorChat.qml",
+        "native/node-editor/src/ui/EditorChat.cpp"
+      ],
+      "status": "partial",
+      "note": "Not accepted.",
+      "inventory": "F36"
+    },
+    "web/src/components/panels/CanvasMediaComposer.tsx": {
+      "native": [
+        "native/node-editor/qml/EditorChat.qml"
+      ],
+      "status": "partial",
+      "note": "Media modes and setting chips send the web payloads. Not accepted.",
+      "inventory": "F36"
+    },
+    "web/src/components/panels/ComfyTargetSelector.tsx": {
+      "native": [
+        "native/node-editor/qml/Toolbar.qml",
+        "native/node-editor/src/ui/EditorComfy.cpp",
+        "native/node-editor/src/server/ComfyBackend.cpp"
+      ],
+      "status": "partial",
+      "note": "The toolbar control in a Comfy workflow opens Comfy Cloud, the running workers and the ComfyUI server, and a change reloads the target's nodes. The menu also shows the saved server's status. The server URL is typed in a dialog instead of a field inside the menu."
+    },
+    "web/src/components/panels/DocumentsTree.tsx": {
+      "missing": "Native rail Documents opens the workflow browser, which lists workflows only.",
+      "inventory": "C7"
+    },
+    "web/src/components/panels/FloatingToolBar.tsx": {
+      "native": [
+        "native/node-editor/qml/Toolbar.qml"
+      ],
+      "inventory": "W14"
+    },
+    "web/src/components/panels/FrontendToolRuntimeSync.tsx": {
+      "native": [
+        "native/node-editor/src/ui/EditorChatTools.cpp"
+      ],
+      "inventory": "F36"
+    },
+    "web/src/components/panels/generations/GenerationsPanel.tsx": {
+      "native": [
+        "native/node-editor/qml/GenerationsPanel.qml",
+        "native/node-editor/src/interfaces/GenerationActivity.cpp"
+      ],
+      "status": "partial",
+      "note": "Lists workflow-run predictions and the generations.list history, not chat media turns or generate_media requests, which the native editor does not send.",
+      "inventory": "C8"
+    },
+    "web/src/components/panels/generations/GenerationTile.tsx": {
+      "native": [
+        "native/node-editor/qml/GenerationsPanel.qml"
+      ],
+      "status": "partial",
+      "note": "Video and audio tiles show their kind icon, not a frame or waveform. Stop is absent, as it is on the web for a workflow prediction.",
+      "inventory": "C8"
+    },
+    "web/src/components/panels/generations/OpenAsWorkflowAction.tsx": {
+      "native": [
+        "native/node-editor/src/run/GenerationWorkflow.cpp",
+        "native/node-editor/src/interfaces/GenerationActivity.cpp"
+      ],
+      "status": "partial",
+      "note": "Only the recorded-request path. A generation with presets and no recorded request needs the web preset catalog. History records carry no preset ids, so only live generations offer the action.",
+      "inventory": "C8"
+    },
+    "web/src/components/panels/HidePanelOnAssetOpen.tsx": {
+      "accepted": "Web plumbing with no user-facing surface of its own."
+    },
+    "web/src/components/panels/jobs/JobItem.tsx": {
+      "native": [
+        "native/node-editor/qml/QueueOverlay.qml",
+        "native/node-editor/src/server/AccountJobs.cpp"
+      ],
+      "status": "partial",
+      "note": "History rows show the status tile, short job id, duration, output count and output thumbnails, open their workflow on click and offer Report on failure. Thumbnails open the output in the browser, as the web opens a new tab.",
+      "inventory": "F24"
+    },
+    "web/src/components/panels/jobs/QueuePanel.tsx": {
+      "native": [
+        "native/node-editor/qml/QueuePanel.qml",
+        "native/node-editor/qml/QueueOverlay.qml"
+      ],
+      "status": "partial",
+      "note": "The status bar Queue tab opens the panel in the bottom dock at any time, with the Active and History sections, filters, day groups and the Could not load jobs state. It shows no loading spinner before the first jobs page.",
+      "inventory": "C11"
+    },
+    "web/src/components/panels/LogPanel.tsx": {
+      "native": [
+        "native/node-editor/qml/TraceLogList.qml"
+      ],
+      "status": "partial",
+      "note": "The stored-log list is open.",
+      "inventory": "F32"
+    },
+    "web/src/components/panels/MobileRailLauncher.tsx": {
+      "accepted": "Mobile layout. The native editor is desktop only."
+    },
+    "web/src/components/panels/MorePanel.tsx": {
+      "missing": "Rail More is disabled natively.",
+      "inventory": "C5"
+    },
+    "web/src/components/panels/NotificationButton.tsx": {
+      "native": [
+        "native/node-editor/qml/NotificationsPanel.qml",
+        "native/node-editor/src/run/BugReport.cpp"
+      ],
+      "status": "partial",
+      "note": "Report opens the prefilled, redacted GitHub issue the web dialog opens. The dialog's description fields and report bundle are missing.",
+      "inventory": "W16"
+    },
+    "web/src/components/panels/PanelBottom.tsx": {
+      "native": [
+        "native/node-editor/qml/RunOutput.qml",
+        "native/node-editor/qml/StatusBar.qml"
+      ],
+      "status": "partial",
+      "note": "Status bar gaps C8 to C13.",
+      "inventory": "W23"
+    },
+    "web/src/components/panels/PanelLeft.tsx": {
+      "native": [
+        "native/node-editor/qml/LibraryPanel.qml",
+        "native/node-editor/qml/Rail.qml",
+        "native/node-editor/qml/ExamplesPanel.qml"
+      ],
+      "status": "partial",
+      "note": "Entities and More views are missing.",
+      "inventory": "W25"
+    },
+    "web/src/components/panels/PanelRight.tsx": {
+      "native": [
+        "native/node-editor/qml/Inspector.qml"
+      ],
+      "note": "Cost table and unsaved-edit pricing are open.",
+      "inventory": "W20"
+    },
+    "web/src/components/panels/QueueOverlay.tsx": {
+      "native": [
+        "native/node-editor/qml/QueueOverlay.qml"
+      ],
+      "status": "partial",
+      "note": "The drag, the grip's keys, the canvas clamp and the stored position match. Pinned focus and acceptance are open.",
+      "inventory": "F24"
+    },
+    "web/src/components/panels/RailAppMenu.tsx": {
+      "missing": "The native logo has no menu.",
+      "inventory": "C6"
+    },
+    "web/src/components/panels/SettingsHeaderButton.tsx": {
+      "native": [
+        "native/node-editor/qml/TabBar.qml"
+      ],
+      "inventory": "W16"
+    },
+    "web/src/components/panels/StatusMessage.tsx": {
+      "native": [
+        "native/node-editor/qml/StatusBar.qml"
+      ],
+      "status": "partial",
+      "note": "Runner status messages are not shown natively.",
+      "inventory": "W24"
+    },
+    "web/src/components/panels/TracePanel.tsx": {
+      "native": [
+        "native/node-editor/qml/RunTracePanel.qml",
+        "native/node-editor/src/run/RunTraceController.cpp"
+      ],
+      "status": "partial",
+      "note": "Popup sizing, status pills and the richer run picker are open.",
+      "inventory": "F32"
+    },
+    "web/src/components/panels/TriggerActivationButton.tsx": {
+      "missing": "Arms a workflow's trigger nodes. Not found natively."
+    },
+    "web/src/components/panels/useAppMenuActions.tsx": {
+      "missing": "The native logo has no menu.",
+      "inventory": "C6"
+    },
+    "web/src/components/properties/ASRModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/properties/AssetProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/AssetPropertyEditor.qml",
+        "native/node-editor/src/properties/AssetPickerController.cpp"
+      ],
+      "inventory": "F19"
+    },
+    "web/src/components/properties/AudioListProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/MediaListPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Recording, connected upstream-list previews and list drop zones on the card are open.",
+      "inventory": "F19"
+    },
+    "web/src/components/properties/AudioProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/AssetPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Recording and trim are open.",
+      "inventory": "F19"
+    },
+    "web/src/components/properties/AudioToAudioModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/properties/BoolProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F15"
+    },
+    "web/src/components/properties/CodeProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/CodePropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Monaco completion and semantic diagnostics are web-only.",
+      "inventory": "F18"
+    },
+    "web/src/components/properties/CollectionProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/CollectionPropertyEditor.qml"
+      ],
+      "inventory": "F21"
+    },
+    "web/src/components/properties/ColorProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/ColorPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Saved swatches, history, harmony and contrast tools, eyedropper and gradients are missing.",
+      "inventory": "F23"
+    },
+    "web/src/components/properties/ConnectedBadge.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F16"
+    },
+    "web/src/components/properties/curated/CuratedModelSelect.tsx": {
+      "missing": "Studio curated selects are open.",
+      "inventory": "F20"
+    },
+    "web/src/components/properties/DataframeEditorModal.tsx": {
+      "native": [
+        "native/node-editor/qml/DataTableEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Expand adds the dialog's search, duplicate, paste and CSV actions in place. It opens no separate resizable window.",
+      "inventory": "F17"
+    },
+    "web/src/components/properties/DataframeProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/DataTableEditor.qml",
+        "native/node-editor/qml/ColumnsEditor.qml"
+      ],
+      "status": "partial",
+      "note": "The inspector edits columns and cells. The card keeps Add column, the drop zone and a summary of the table.",
+      "inventory": "F17"
+    },
+    "web/src/components/properties/DictProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/DataTableEditor.qml"
+      ],
+      "inventory": "F17"
+    },
+    "web/src/components/properties/DocumentPickerProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/DocumentPropertyEditor.qml",
+        "native/node-editor/src/properties/DocumentPickerController.cpp"
+      ],
+      "status": "partial",
+      "note": "No creation or refresh controls.",
+      "inventory": "F22"
+    },
+    "web/src/components/properties/DocumentProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/AssetPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "No embedded PDF or HTML viewer (scope change SC3).",
+      "inventory": "F21"
+    },
+    "web/src/components/properties/EmbeddingModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/properties/EntityProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/RemainingResourcePropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Entity-library create and open have no native host.",
+      "inventory": "F21"
+    },
+    "web/src/components/properties/EnumProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F15"
+    },
+    "web/src/components/properties/FilePathProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/PathPropertyEditor.qml"
+      ],
+      "inventory": "F23"
+    },
+    "web/src/components/properties/FileProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/FilePropertyEditor.qml"
+      ],
+      "inventory": "F23"
+    },
+    "web/src/components/properties/FloatProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F15"
+    },
+    "web/src/components/properties/FolderPathProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/PathPropertyEditor.qml"
+      ],
+      "inventory": "F23"
+    },
+    "web/src/components/properties/FolderProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/RemainingResourcePropertyEditor.qml"
+      ],
+      "inventory": "F21"
+    },
+    "web/src/components/properties/FontProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/RemainingResourcePropertyEditor.qml"
+      ],
+      "inventory": "F23"
+    },
+    "web/src/components/properties/HuggingFaceModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/properties/ImageListProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/MediaListPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Connected upstream-list previews and list drop zones on the card are open.",
+      "inventory": "F19"
+    },
+    "web/src/components/properties/ImageModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/properties/ImageProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/AssetPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Crop and internal library drag payloads are open.",
+      "inventory": "F19"
+    },
+    "web/src/components/properties/ImageSizePresetsMenu.tsx": {
+      "native": [
+        "native/node-editor/qml/ImageSizePropertyEditor.qml"
+      ],
+      "inventory": "F23"
+    },
+    "web/src/components/properties/ImageSizeProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/ImageSizePropertyEditor.qml"
+      ],
+      "inventory": "F23"
+    },
+    "web/src/components/properties/InferenceProviderModelSelect.tsx": {
+      "accepted": "No node in the catalog declares an inference_provider_* type."
+    },
+    "web/src/components/properties/IntegerProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F15"
+    },
+    "web/src/components/properties/JSONProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/StructuredPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "JSON copy and expand buttons are missing.",
+      "inventory": "F17"
+    },
+    "web/src/components/properties/LanguageModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/properties/ListProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/DataTableEditor.qml"
+      ],
+      "inventory": "F17"
+    },
+    "web/src/components/properties/LlamaModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "note": "Lists models.ollama and stores {type: llama_model, repo_id}.",
+      "inventory": "F20"
+    },
+    "web/src/components/properties/MediaPickerProperties.tsx": {
+      "native": [
+        "native/node-editor/qml/MediaParameterPropertyEditor.qml"
+      ],
+      "inventory": "F23"
+    },
+    "web/src/components/properties/Model3DModelSelect.tsx": {
+      "native": [
+        "native/model-picker/src/CatalogRules.h",
+        "native/node-editor/qml/ModelPropertyEditor.qml"
+      ],
+      "status": "match",
+      "note": "Both list models.model3d / models.model3dByProvider from providers with text_to_3d or image_to_3d and store id, provider and name.",
+      "inventory": "F20"
+    },
+    "web/src/components/properties/Model3DProperty.tsx": {
+      "outOfScope": "3d-editor",
+      "native": [
+        "native/node-editor/qml/Model3DPropertyEditor.qml"
+      ],
+      "inventory": "F22"
+    },
+    "web/src/components/properties/ModelProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/node-editor/src/properties/ModelPickerController.cpp"
+      ],
+      "status": "partial",
+      "note": "Open: recommended_models and model_packs, worker-scoped downloads, provider enable and disable, rail counts, size filter, curated selects, 32 px rows.",
+      "inventory": "F20"
+    },
+    "web/src/components/properties/MusicModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/properties/NumberProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F15"
+    },
+    "web/src/components/properties/PropertyDropzone.tsx": {
+      "native": [
+        "native/node-editor/qml/AssetPropertyEditor.qml"
+      ],
+      "inventory": "F19"
+    },
+    "web/src/components/properties/PropertyListThumb.tsx": {
+      "native": [
+        "native/node-editor/qml/MediaListPropertyEditor.qml"
+      ],
+      "inventory": "F19"
+    },
+    "web/src/components/properties/PropertyVisibilityToggle.tsx": {
+      "native": [
+        "native/node-editor/src/graph/WorkflowGraphModel.cpp"
+      ],
+      "status": "partial",
+      "note": "Native reads exposed_inputs_labeled and exposed_inputs_hidden. The inspector toggle that sets them was not found.",
+      "inventory": "F05"
+    },
+    "web/src/components/properties/RecordTypeProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/RecordTypeEditor.qml",
+        "native/node-editor/qml/ColumnsEditor.qml"
+      ],
+      "inventory": "F17"
+    },
+    "web/src/components/properties/RerankModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/properties/ScriptProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/DocumentPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Opens Studio in the external browser.",
+      "inventory": "F22"
+    },
+    "web/src/components/properties/SelectProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F15"
+    },
+    "web/src/components/properties/shared/BasePathProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/PathPropertyEditor.qml"
+      ],
+      "inventory": "F23"
+    },
+    "web/src/components/properties/shared/ModelSelectButton.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Row and execution chip styling differ.",
+      "inventory": "F20"
+    },
+    "web/src/components/properties/SketchProperty.tsx": {
+      "outOfScope": "sketch-editor",
+      "native": [
+        "native/node-editor/qml/DocumentPropertyEditor.qml"
+      ],
+      "inventory": "F22"
+    },
+    "web/src/components/properties/StoryboardProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/DocumentPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Opens Studio in the external browser.",
+      "inventory": "F22"
+    },
+    "web/src/components/properties/StringListProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/StructuredPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "The string list editor is outside the native structured slice.",
+      "inventory": "F17"
+    },
+    "web/src/components/properties/StringProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/PropertyField.qml"
+      ],
+      "inventory": "F15"
+    },
+    "web/src/components/properties/TextAssetDisplay.tsx": {
+      "native": [
+        "native/node-editor/qml/AssetPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Plain text only.",
+      "inventory": "F21"
+    },
+    "web/src/components/properties/TextEditorModal.tsx": {
+      "native": [
+        "native/node-editor/qml/InlinePropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Native expands the text inline instead of a modal editor.",
+      "inventory": "F05"
+    },
+    "web/src/components/properties/TextListProperty.tsx": {
+      "accepted": "No node in the catalog declares list[text]."
+    },
+    "web/src/components/properties/TextProperty.tsx": {
+      "accepted": "No node in the catalog declares the text type. Native maps text in unions to str."
+    },
+    "web/src/components/properties/TimelineProperty.tsx": {
+      "outOfScope": "timeline-editor",
+      "native": [
+        "native/node-editor/qml/DocumentPropertyEditor.qml"
+      ],
+      "inventory": "F22"
+    },
+    "web/src/components/properties/ToolsListProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/ToolsPropertyEditor.qml"
+      ],
+      "inventory": "F21"
+    },
+    "web/src/components/properties/TransformersJsModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "status": "partial",
+      "note": "Lists models.transformersJsByType and stores {type, repo_id, path}. The web main list shows downloaded models only and offers the rest as recommended downloads; native lists every model the server returns.",
+      "inventory": "F20"
+    },
+    "web/src/components/properties/TTSModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/properties/VideoListProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/MediaListPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Connected upstream-list previews and list drop zones on the card are open.",
+      "inventory": "F19"
+    },
+    "web/src/components/properties/VideoModelSelect.tsx": {
+      "native": [
+        "native/node-editor/qml/ModelPropertyEditor.qml",
+        "native/model-picker/src/ModelPickerCatalog.cpp"
+      ],
+      "inventory": "F20"
+    },
+    "web/src/components/properties/VideoProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/AssetPropertyEditor.qml"
+      ],
+      "status": "partial",
+      "note": "Recording and trim are open.",
+      "inventory": "F19"
+    },
+    "web/src/components/properties/WorkflowListProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowPropertyEditor.qml"
+      ],
+      "inventory": "F21"
+    },
+    "web/src/components/properties/WorkflowProperty.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowPropertyEditor.qml"
+      ],
+      "inventory": "F21"
+    },
+    "web/src/components/version/GraphVisualDiff.tsx": {
+      "native": [
+        "native/node-editor/qml/VersionGraphPreview.qml"
+      ],
+      "inventory": "F37"
+    },
+    "web/src/components/version/VersionDiff.tsx": {
+      "native": [
+        "native/node-editor/qml/VersionHistoryPanel.qml",
+        "native/node-editor/src/server/WorkflowVersions.cpp"
+      ],
+      "inventory": "F37"
+    },
+    "web/src/components/version/VersionHistoryPanel.tsx": {
+      "native": [
+        "native/node-editor/qml/VersionHistoryPanel.qml"
+      ],
+      "inventory": "F37"
+    },
+    "web/src/components/version/VersionListItem.tsx": {
+      "native": [
+        "native/node-editor/qml/VersionHistoryPanel.qml"
+      ],
+      "inventory": "F37"
+    },
+    "web/src/components/version/WorkflowGraphPreview.tsx": {
+      "native": [
+        "native/node-editor/qml/VersionGraphPreview.qml"
+      ],
+      "inventory": "F37"
+    },
+    "web/src/components/version/WorkflowMiniPreview.tsx": {
+      "native": [
+        "native/node-editor/qml/VersionGraphPreview.qml"
+      ],
+      "inventory": "F37"
+    },
+    "web/src/components/examples/ExamplesPanel.tsx": {
+      "native": [
+        "native/node-editor/qml/ExamplesPanel.qml",
+        "native/node-editor/src/interfaces/ExampleGallery.cpp"
+      ],
+      "status": "partial",
+      "note": "Workflow and ComfyUI examples, plus the native bundled examples. Apps, storyboard, timeline, sketch, 3D model and game examples are left out, since only workflow examples belong in the node editor. Dragging a card onto the canvas pastes a copy of its graph with the first node at the drop point."
+    },
+    "web/src/components/workspaces/WorkspaceTree.tsx": {
+      "native": [
+        "native/files/qml/FilesPanel.qml",
+        "native/files/src/ProjectFiles.cpp"
+      ],
+      "status": "partial",
+      "note": "The rail's Files dock: lazy folders, natural sort, refresh on workspace file pushes, keyboard navigation and Reveal for a local folder. Native has no file viewer, so opening a file only emits openFileRequested. Drop upload, the breadcrumb and Open externally are missing."
+    },
+    "web/src/components/workspaces/useFolderPicker.tsx": {
+      "native": [
+        "native/node-editor/qml/ProjectFolderNotice.qml"
+      ],
+      "status": "partial",
+      "note": "Native locates a missing folder with a platform FolderDialog. The web server-side folder browser for a remote server has no native counterpart."
+    },
+    "web/src/components/chat/ChatListPanel.tsx": {
+      "native": [
+        "native/chat/qml/ThreadList.qml",
+        "native/chat/qml/Main.qml"
+      ],
+      "status": "partial",
+      "note": "Thread sidebar of the chat workspace. The standalone native chat app lists threads. The editor chat lists them in EditorChat.qml."
+    },
+    "web/src/components/chat/assistant/AssistantChatPanel.tsx": {
+      "native": [
+        "native/chat/qml/ChatPanel.qml"
+      ],
+      "status": "partial",
+      "note": "Agent panel embedded in other editors. The native timeline embeds ChatPanel. In the node editor only the Code assistant uses it, and that dialog is missing natively."
+    },
+    "web/src/components/chat/assistant/ResizableSideDock.tsx": {
+      "missing": "Side dock that holds an assistant chat beside the text editor modal and the Code assistant. The native text editor has no assistant dock."
+    },
+    "web/src/components/chat/composer/ComposerAttachDialog.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml"
+      ],
+      "status": "partial",
+      "note": "The plus button opens a file dialog. The web dialog also picks library assets, workflows and other references in tabs. Typing @ picks assets in both."
+    },
+    "web/src/components/chat/composer/FilePreview.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml"
+      ],
+      "status": "partial",
+      "note": "Attachments show name, upload progress and remove as a text row, without thumbnails."
+    },
+    "web/src/components/chat/composer/MediaAspectRatioMenu.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml",
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ],
+      "status": "partial",
+      "note": "Aspect ratios are a chip menu of labels, without the ratio shapes."
+    },
+    "web/src/components/chat/composer/MediaChatComposer.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml",
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ],
+      "status": "partial",
+      "note": "Enter sends, Shift+Enter adds a line, Escape stops, Up and Down recall prompts, and chips go icon-first below 520 px. Slash commands and skills, dictation, the cost estimate and the provider setup banner are missing. Scenario chat-composer.keys matches every intent and state check. Its screenshot differs because the web composer is one row with the send button beside the chips, and the Qt composer puts the send button on its own row."
+    },
+    "web/src/components/chat/composer/MediaControlChip.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml"
+      ],
+      "status": "partial",
+      "note": "Chips are Ui.MenuButton and Ui.ChipMenu. Menu rows show no secondary descriptions."
+    },
+    "web/src/components/chat/composer/MediaCostEstimate.tsx": {
+      "missing": "The list price next to Generate. Native does not query generation prices."
+    },
+    "web/src/components/chat/composer/MediaModeMenu.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml",
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ],
+      "status": "partial",
+      "note": "Same modes and disabled Soon rows. Rows have no secondary descriptions, which needs a Ui.MenuItem change."
+    },
+    "web/src/components/chat/composer/MediaOptionMenu.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml",
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ]
+    },
+    "web/src/components/chat/composer/MediaSettingChips.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml",
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ]
+    },
+    "web/src/components/chat/composer/MentionedEntities.tsx": {
+      "missing": "Entity mentions in the prompt. The native @ picker lists assets only."
+    },
+    "web/src/components/chat/composer/ModeChips.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml",
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ],
+      "status": "partial",
+      "note": "Same chips in web order with the web defaults. Presets are missing."
+    },
+    "web/src/components/chat/composer/ModeProviderSetupBanner.tsx": {
+      "missing": "The banner that offers provider setup when the selected mode has no configured provider."
+    },
+    "web/src/components/chat/composer/ModeSelectChip.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml"
+      ]
+    },
+    "web/src/components/chat/composer/ModelChip.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml",
+        "native/model-picker/qml/ModelPicker.qml"
+      ]
+    },
+    "web/src/components/chat/composer/OptionChip.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml"
+      ]
+    },
+    "web/src/components/chat/composer/PermissionSelector.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml",
+        "native/chat/src/runtime/ChatSession.cpp"
+      ],
+      "status": "partial",
+      "note": "Plan, Default and Auto per thread, kept across sessions, sent with set_permission_mode, and Auto allows pending tool approvals. The menu has no subheader or secondary descriptions and the dot has one tone."
+    },
+    "web/src/components/chat/composer/ReasoningSelector.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml",
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ]
+    },
+    "web/src/components/chat/composer/SelectModelBanner.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml"
+      ],
+      "status": "partial",
+      "note": "A caption names the missing model and a refused send opens the picker. The web banner carries the picker inline."
+    },
+    "web/src/components/chat/composer/StopGenerationButton.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml"
+      ]
+    },
+    "web/src/components/chat/composer/TaskDock.tsx": {
+      "missing": "The agent task list docked above the composer of the chat workspace (ChatView). The canvas chat has none on the web either."
+    },
+    "web/src/components/chat/composer/imageModelOptions.tsx": {
+      "native": [
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ]
+    },
+    "web/src/components/chat/composer/mediaModes.tsx": {
+      "native": [
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ]
+    },
+    "web/src/components/chat/composer/useTextareaAssetMention.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml",
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ],
+      "status": "partial",
+      "note": "Recent and Saved assets with keys as on the web, without thumbnails, entities or rename."
+    },
+    "web/src/components/chat/composer/useTextareaSkillMention.tsx": {
+      "missing": "The / menu of commands (/model, /mode) and skills."
+    },
+    "web/src/components/chat/composer/videoModelOptions.tsx": {
+      "native": [
+        "native/chat/src/runtime/ComposerRules.cpp"
+      ]
+    },
+    "web/src/components/chat/composer/voice/RecordingWaveform.tsx": {
+      "missing": "Dictation. Native has no voice input."
+    },
+    "web/src/components/chat/composer/voice/VoiceInputControl.tsx": {
+      "missing": "Dictation. Native has no voice input."
+    },
+    "web/src/components/chat/composer/voice/VoiceRecordingBar.tsx": {
+      "missing": "Dictation. Native has no voice input."
+    },
+    "web/src/components/chat/containers/ChatErrorBanner.tsx": {
+      "native": [
+        "native/chat/qml/ChatPanel.qml",
+        "native/chat/qml/ConversationView.qml"
+      ],
+      "status": "partial",
+      "note": "Turn errors and Retry show in the conversation. The thread list shows session errors."
+    },
+    "web/src/components/chat/containers/ChatInputSection.tsx": {
+      "native": [
+        "native/chat/qml/ChatComposer.qml"
+      ]
+    },
+    "web/src/components/chat/containers/ChatPanelHeader.tsx": {
+      "native": [
+        "native/node-editor/qml/EditorChat.qml"
+      ],
+      "status": "partial",
+      "note": "The editor chat header has title, threads, new conversation and close. Expand is hidden because native has no chat workspace tab."
+    },
+    "web/src/components/chat/containers/ChatView.tsx": {
+      "native": [
+        "native/chat/qml/ChatPanel.qml",
+        "native/chat/qml/Main.qml"
+      ],
+      "status": "partial",
+      "note": "The chat workspace. The standalone native chat app is its counterpart. The task dock and slash commands are missing."
+    },
+    "web/src/components/chat/containers/WelcomePlaceholder.tsx": {
+      "native": [
+        "native/chat/qml/ConversationView.qml"
+      ],
+      "status": "partial",
+      "note": "The empty conversation uses the web strings without suggestions."
+    },
+    "web/src/components/chat/controls/ScrollToBottomButton.tsx": {
+      "native": [
+        "native/chat/qml/ConversationView.qml"
+      ]
+    },
+    "web/src/components/chat/feedback/MediaPredictionStatus.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml"
+      ],
+      "status": "partial",
+      "note": "Progress, cost and errors as rows, without shimmer. See native/chat/docs/WEB_PARITY.md."
+    },
+    "web/src/components/chat/feedback/Progress.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml"
+      ]
+    },
+    "web/src/components/chat/message/AgentExecutionView.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/MessageModel.cpp"
+      ],
+      "status": "partial",
+      "note": "Tasks, steps, durations, the plan summary and the planning log, without the task inspector. See native/chat/docs/WEB_PARITY.md."
+    },
+    "web/src/components/chat/message/ChatMarkdown.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/Markdown.cpp",
+        "native/chat/src/model/RichContent.cpp"
+      ],
+      "status": "partial",
+      "note": "Sanitized HTML, images, highlighting and math, with math rendered as Unicode text instead of KaTeX. See native/chat/docs/WEB_PARITY.md."
+    },
+    "web/src/components/chat/message/CompactionCard.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml"
+      ]
+    },
+    "web/src/components/chat/message/GenerationBatchProgress.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/MessageModel.cpp",
+        "native/chat/src/model/RichContent.cpp"
+      ]
+    },
+    "web/src/components/chat/message/InlineResourcePreview.tsx": {
+      "accepted": "Previews sketch, timeline, 3D and game documents, whose editors are out of native scope (outOfScope). Native shows the resource chip."
+    },
+    "web/src/components/chat/message/MediaOutputGroup.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/qml/ChatMediaPlayer.qml"
+      ],
+      "status": "partial",
+      "note": "Image grid and embedded playback. No canvas insertion or drag. See native/chat/docs/WEB_PARITY.md."
+    },
+    "web/src/components/chat/message/MessageContentRenderer.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/MessageModel.cpp"
+      ]
+    },
+    "web/src/components/chat/message/MessageView.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/MessageModel.cpp"
+      ],
+      "status": "partial",
+      "note": "Rewind, regeneration and sent-message editing are deferred. See native/chat/docs/WEB_PARITY.md."
+    },
+    "web/src/components/chat/message/PlanApprovalCard.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml"
+      ],
+      "status": "partial",
+      "note": "Run, revise and reject work, with single-line feedback. See native/chat/docs/WEB_PARITY.md."
+    },
+    "web/src/components/chat/message/PlanDocument.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/PlanDocument.cpp"
+      ]
+    },
+    "web/src/components/chat/message/ResourceChip.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/Markdown.cpp"
+      ],
+      "status": "partial",
+      "note": "Markdown-link, bare and backticked resource URIs are chips. Legacy mentions are not. See native/chat/docs/WEB_PARITY.md."
+    },
+    "web/src/components/chat/message/SecretRequestCard.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/runtime/ChatSession.cpp"
+      ]
+    },
+    "web/src/components/chat/message/ToolApprovalCard.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/MessageModel.cpp"
+      ]
+    },
+    "web/src/components/chat/message/markdown_elements/CodeBlock.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/Markdown.cpp",
+        "native/chat/src/runtime/CodeHighlighter.cpp"
+      ]
+    },
+    "web/src/components/chat/message/markdown_elements/PreRenderer.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/Markdown.cpp"
+      ]
+    },
+    "web/src/components/chat/message/thought/ThoughtSection.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml"
+      ]
+    },
+    "web/src/components/chat/message/toolCallIcon.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml"
+      ],
+      "status": "partial",
+      "note": "Tool rows use buttons and surfaces instead of the web rail icons."
+    },
+    "web/src/components/chat/message/toolResults/SearchResults.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/MessageModel.cpp",
+        "native/chat/src/model/RichContent.cpp"
+      ]
+    },
+    "web/src/components/chat/message/toolResults/ToolResult.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml",
+        "native/chat/src/model/MessageModel.cpp"
+      ]
+    },
+    "web/src/components/chat/message/toolResults/ToolResultJson.tsx": {
+      "native": [
+        "native/chat/qml/MessageDelegate.qml"
+      ]
+    },
+    "web/src/components/chat/thread/ChatThreadView.tsx": {
+      "native": [
+        "native/chat/qml/ConversationView.qml",
+        "native/chat/qml/MessageDelegate.qml"
+      ]
+    },
+    "web/src/components/chat/thread/EmptyThreadList.tsx": {
+      "native": [
+        "native/node-editor/qml/EditorChat.qml",
+        "native/chat/qml/ThreadList.qml"
+      ]
+    },
+    "web/src/components/chat/thread/ThreadItem.tsx": {
+      "native": [
+        "native/node-editor/qml/EditorChat.qml"
+      ],
+      "status": "partial",
+      "note": "Select and delete with the web confirmation and exit motion. Rename is missing."
+    },
+    "web/src/components/chat/thread/ThreadList.tsx": {
+      "native": [
+        "native/node-editor/qml/EditorChat.qml",
+        "native/chat/src/runtime/ChatSession.cpp"
+      ],
+      "status": "partial",
+      "note": "Search, date groups and delete. Thread headings follow the web eyebrow style."
+    },
+    "web/src/components/workflows/CreateWorkflowButton.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowBrowser.qml"
+      ],
+      "status": "partial",
+      "note": "The browser's name field and Create button make an empty workflow in the list's project and open it. The web button creates an untitled workflow in one click.",
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/SendToWorkflowMenu.tsx": {
+      "missing": "The native library has no Send to workflow entry. Its storyboard, script and timeline callers are out of scope.",
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/ShareWorkflowDialog.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowDetails.qml"
+      ],
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/WorkflowDeleteDialog.tsx": {
+      "native": [
+        "native/node-editor/src/ui/EditorWindow.cpp",
+        "native/node-editor/src/server/WorkflowBrowser.cpp"
+      ],
+      "status": "partial",
+      "note": "A confirmation for one workflow or the selection. Every delete runs and the failures are counted in the browser's error. The web also moves the editor off a deleted open workflow.",
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/WorkflowForm.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowBrowser.qml"
+      ],
+      "status": "partial",
+      "note": "Name, description, tags, run mode, workspace and tool name, each saved when its field commits. Tags are a comma-separated field without the web's suggestions, and the workspace is an ID field instead of a picker.",
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/WorkflowFormModal.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowBrowser.qml"
+      ],
+      "status": "partial",
+      "note": "The settings form opens inside the browser above the list instead of in a dialog.",
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/WorkflowList.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowBrowser.qml",
+        "native/node-editor/src/server/WorkflowBrowser.cpp"
+      ],
+      "status": "match",
+      "note": "Name search, project filter, favorites only, tag filters that need every tag, the empty states, Retry, duplicate as Name (n), rename and bulk delete. Native loads pages of 100 with Load more where the web loads 1000 at once, and keeps a create field in the panel.",
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/WorkflowListItem.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowBrowser.qml",
+        "native/node-editor/src/server/WorkflowBrowser.cpp"
+      ],
+      "status": "partial",
+      "note": "Click opens after the double-click interval, double-click renames in place, the checkbox in selection mode, the favorite star, the relative date in name order and the current-workflow highlight. The hover tooltip shows the name, description and tags as text, without the web's tag chips and mini graph.",
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/WorkflowListView.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowBrowser.qml",
+        "native/node-editor/src/server/WorkflowBrowser.cpp"
+      ],
+      "status": "match",
+      "note": "Newest first with Today, Yesterday, N days ago and relative week, month and year headers, or by name without headers, and the graph preview mode.",
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/WorkflowShareDialogHost.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowDetails.qml"
+      ],
+      "status": "partial",
+      "note": "The Share workflow command opens sharing for the open workflow. Nothing opens it for another workflow.",
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/WorkflowToolbar.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowBrowser.qml"
+      ],
+      "status": "match",
+      "note": "Tag filter menu, delete selected, selection checkboxes, favorites only, graph preview and the sort menu, then the active tag chips with Clear all. Sort, preview, tags and favorites persist in QSettings.",
+      "inventory": "F34"
+    },
+    "web/src/components/workflows/WorkflowTriggerIndicator.tsx": {
+      "native": [
+        "native/node-editor/qml/WorkflowBrowser.qml",
+        "native/node-editor/src/server/WorkflowBrowser.cpp"
+      ],
+      "status": "match",
+      "note": "The badge and its label from jobs.triggersRunning, in the error tone when a trigger failed or was disarmed.",
+      "inventory": "F34"
+    }
+  }
+}

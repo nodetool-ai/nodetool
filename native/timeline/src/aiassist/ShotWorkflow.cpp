@@ -3,7 +3,7 @@
 #include "aiassist/AssistDocument.h"
 #include "aiassist/LinkedWorkflow.h"
 #include "app/EditRegistry.h"
-#include "edit/speed/TimeRemap.h"
+#include "scene/TimeRemap.h"
 #include "edit/EditActions.h"
 #include "server/ServerSource.h"
 #include "server/ServerClient.h"
@@ -42,6 +42,7 @@ QJsonObject acceptanceSnapshot(const QJsonObject& raw, const QJsonObject& payloa
     }
     return {{"clips", clips}, {"locks", locks}};
 }
+// native-rules #9: atomic flag is set by the UI thread and read by a worker, no affinity comment
 struct AcceptanceGuard {
     std::atomic_bool current{true};
     QMetaObject::Connection changed;
@@ -55,7 +56,11 @@ const bool registered = [] {
     return true;
 }();
 }
-ShotWorkflow::ShotWorkflow(QObject* parent) : QObject(parent), m_protection(std::make_shared<nt::assets::MediaProtection>()), m_transport(this), m_poll(this) {
+ShotWorkflow::ShotWorkflow(const nt::server::AssetCacheRoot& cache, QObject* parent) : ShotWorkflow(parent) {
+    setCacheRoot(cache);
+}
+
+ShotWorkflow::ShotWorkflow(QObject* parent) : TimelineMediaConsumer(parent), m_transport(this), m_poll(this) {
     m_poll.setInterval(3000);
     connect(&m_poll, &QTimer::timeout, this, &ShotWorkflow::lookup);
     connect(&m_transport, &nt::ai::GenerationTransport::response, this, &ShotWorkflow::receive);
@@ -89,7 +94,7 @@ void ShotWorkflow::setTimeline(TimelineModel* timeline) {
 void ShotWorkflow::resetProtection() {
     QSet<QString> paths;
     if (m_timeline) { for (const auto& clip : m_timeline->timeline().clips) { if (!clip.mediaPath.empty()) { paths.insert(QString::fromStdString(clip.mediaPath)); } if (!clip.audioPath.empty()) { paths.insert(QString::fromStdString(clip.audioPath)); } } }
-    m_protection->reset(paths);
+    mediaProtection()->reset(paths);
 }
 void ShotWorkflow::fail(const QString& error) { m_poll.stop(); m_state = "failed"; m_error = error; emit changed(); }
 QVariantList ShotWorkflow::candidates(const QJsonObject& board, const QString& shotId, const QString& kind) const {
@@ -107,7 +112,12 @@ QVariantList ShotWorkflow::candidates(const QJsonObject& board, const QString& s
 }
 bool ShotWorkflow::checkpoint() {
     if (!m_target || !QDir().mkpath(m_target->backupDir)) { return false; }
-    if (m_checkpoint.isEmpty()) { m_checkpoint = QDir(m_target->backupDir).filePath("shot-render-" + m_requestId + ".json"); }
+    if (m_checkpoint.isEmpty()) {
+        // Request identities contain colons. Keep the identity in the journal,
+        // and use a bounded, filesystem-safe digest for its filename.
+        const auto key = QCryptographicHash::hash(m_requestId.toUtf8(), QCryptographicHash::Sha256).toHex();
+        m_checkpoint = QDir(m_target->backupDir).filePath("shot-render-" + QString::fromLatin1(key) + ".json");
+    }
     QSaveFile file(m_checkpoint);
     const auto bytes = QJsonDocument(QJsonObject{{"board", m_board}, {"shotId", m_shotId}, {"kind", m_kind}, {"request", m_request}, {"renderInputs", m_renderInputs}, {"requestId", m_requestId}, {"candidate", m_candidate}, {"requests", m_requests}, {"productionCandidates", m_productionCandidates}, {"requestIndex", m_requestIndex}, {"dispatched", m_dispatched}, {"stopQueue", m_stopQueue}}).toJson(QJsonDocument::Compact);
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
@@ -267,9 +277,10 @@ void ShotWorkflow::receive(const QJsonObject& frame) {
 }
 void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdit) {
     if (!current() || !m_target || m_worker || board.value("updatedAt").toString().isEmpty()) { fail("Reload the storyboard before saving this change."); return; }
-    const auto protection = m_protection; const auto mediaGeneration = protection->generation(); const auto resolver = m_mediaResolver;
+    const auto protection = mediaProtection(); const auto mediaGeneration = protection->generation(); const auto resolver = m_mediaResolver;
     QJsonArray mediaClips;
     QJsonObject expectedAcceptance;
+    // native-rules #1: std::shared_ptr AcceptanceGuard shared with a worker, no justification comment
     std::shared_ptr<AcceptanceGuard> acceptance;
     if (localEdit.value("edit").toString() == "shot.accept") {
         const auto payload = localEdit.value("payload").toObject();
@@ -301,9 +312,9 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
             const auto raw = value.toObject(); const auto assetId = raw.value("currentAssetId").toString();
             const auto asset = call ? call(false, "assets.get", {{"id", assetId}}) : server.getAsset(assetId);
             if (!asset.ok()) { mediaError = asset; break; }
-            const auto root = QDir::cleanPath(QDir(target.backupDir).absoluteFilePath("../../.."));
-            auto media = resolver ? resolver(server, root, asset.data.toObject(), raw, *protection, mediaGeneration)
-                : nt::assets::resolveDroppedMedia(server, root, asset.data.toObject(), raw, *protection, mediaGeneration);
+
+            auto media = resolver ? resolver(server, protection->cache().path(), asset.data.toObject(), raw, *protection, mediaGeneration)
+                : nt::assets::resolveDroppedMedia(server, asset.data.toObject(), raw, *protection, mediaGeneration);
             const auto path = QString::fromStdString(raw.value("mediaType") == "audio" ? media.audioPath : media.mediaPath);
             if (path.isEmpty() || !QFileInfo::exists(path)) { mediaError.error = {"Selected shot media could not be resolved", "MEDIA_UNAVAILABLE", {}, 0}; break; }
             resolvedMedia.push_back(std::move(media));
@@ -379,6 +390,12 @@ bool ShotWorkflow::link(const QJsonObject& board, const QString& clipId, const Q
     return m_timeline->applyEdit("shot.link", {{"clipId", clipId}, {"boardId", board.value("id")}, {"shotId", *resolved}}) != 0;
 }
 bool ShotWorkflow::unlink(const QString& clipId) { return m_timeline && !busy() && m_timeline->applyEdit("shot.link", {{"clipId", clipId}, {"unlink", true}}) != 0; }
+QString ShotWorkflow::prompt(const QJsonObject& document, const QJsonObject& shot, const QString& kind) const {
+    auto text = nt::aiassist::composeShotPrompt(document, shot, kind);
+    const auto direction = shot.value("production").toObject().value("local_direction").toString();
+    if (kind == "video" && !direction.trimmed().isEmpty()) { text += "\n\n" + direction; }
+    return text;
+}
 void ShotWorkflow::cancel() {
     if ((m_state == "rendering" || m_state == "recovering") && m_transport.ready()) { m_transport.send("cancel_generation", {{"request_ids", QJsonArray{m_requestId}}}, id()); }
     m_stopQueue = true;

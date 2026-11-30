@@ -17,7 +17,10 @@ vi.mock("@nodetool-ai/models", async (orig) => {
 import { Secret } from "@nodetool-ai/models";
 import kieCreditsRoute from "../src/routes/kie-credits.js";
 
-type MockSecret = { getDecryptedValue: () => Promise<string> };
+type MockSecret = {
+  getDecryptedValue: () => Promise<string>;
+  getResolvedValue: () => Promise<string | null>;
+};
 const secretFind = Secret.find as unknown as ReturnType<typeof vi.fn>;
 
 function mockSecret(apiKey: string | null): void {
@@ -27,6 +30,7 @@ function mockSecret(apiKey: string | null): void {
   }
   const stub: MockSecret = {
     getDecryptedValue: vi.fn().mockResolvedValue(apiKey),
+    getResolvedValue: vi.fn().mockResolvedValue(apiKey),
   };
   secretFind.mockResolvedValue(stub);
 }
@@ -141,5 +145,19 @@ describe("GET /api/kie/credits", () => {
       "Bearer env-kie-key",
     );
     expect(res.statusCode).toBe(200);
+  });
+
+  it("withholds the operator's env key on the cloud profile", async () => {
+    mockSecret(null);
+    process.env.KIE_API_KEY = "operator-kie-key";
+    vi.stubEnv("NODETOOL_NODE_PROFILE", "cloud");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      const res = await app.inject({ method: "GET", url: "/api/kie/credits" });
+      expect(res.statusCode).toBe(204);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

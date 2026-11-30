@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 const routes = [
   {
     path: "/studio",
-    heading: "Make media with an AI agent. Keep every project.",
+    heading: "Create with an AI agent. Save your projects locally.",
     primary: /Download Studio/,
   },
   {
@@ -13,7 +13,7 @@ const routes = [
   },
   {
     path: "/agents",
-    heading: "The open-source creative harness for your agent.",
+    heading: "Give Claude Code a creative harness.",
     primary: /Download Studio/,
   },
 ];

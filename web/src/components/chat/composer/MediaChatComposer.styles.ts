@@ -109,6 +109,13 @@ export const createMediaComposerStyles = (theme: Theme) =>
       flexWrap: "nowrap"
     },
 
+    // A mid-width card shrinks the truncating chips before it wraps: a row
+    // that only just misses fitting would otherwise drop one chip onto a
+    // second line while space is left beside it.
+    ".media-chip-row.shrink .media-chip-main": {
+      flexWrap: "nowrap"
+    },
+
     ".media-chip-row .divider-dot": {
       width: 4,
       height: 4,
@@ -146,11 +153,17 @@ export const createMediaComposerStyles = (theme: Theme) =>
     },
 
     // The primary send/generate action, a row sibling of the chip cluster.
+    // The model chip shares this cluster with Send and truncates before
+    // the button loses its place.
     ".media-primary-action": {
       display: "inline-flex",
       alignItems: "center",
       gap: theme.spacing(1),
-      flexShrink: 0
+      minWidth: 0,
+      flexShrink: 1,
+      "> :not(.media-control-chip-grow):not(.media-control-chip)": {
+        flexShrink: 0
+      }
     },
 
     // The list price of the next generation. Quiet enough to ignore, close

@@ -3,6 +3,7 @@ import { makeClip, makeTrack } from "../src/index.js";
 import type { TimelineClip, TimelineTrack } from "../src/index.js";
 
 import {
+  captionCues,
   clipSourceTimeSec,
   computeActiveLayers,
   computeActiveLayersWithHorizon,
@@ -499,6 +500,34 @@ describe("resolveCaptionAtTime", () => {
   });
 });
 
+describe("captionCues", () => {
+  const word = (text: string, startMs: number, cue?: "start" | "continue") => ({
+    word: text,
+    startMs,
+    endMs: startMs + 100,
+    ...(cue ? { cue } : {})
+  });
+  const cues = (words: ReturnType<typeof word>[]) =>
+    captionCues({ caption: { words }, durationMs: 60000 }).map((run) =>
+      run.map((w) => w.word).join(" ")
+    );
+
+  it("ends a cue at a long pause or after ten words when no word has a mark", () => {
+    const many = Array.from({ length: 12 }, (_, i) => word(`w${i}`, i * 100));
+    expect(cues([...many, word("far", 2000)])).toEqual([
+      "w0 w1 w2 w3 w4 w5 w6 w7 w8 w9",
+      "w10 w11",
+      "far"
+    ]);
+  });
+
+  it("lets a start mark begin a cue and a continue mark keep one going", () => {
+    expect(
+      cues([word("a", 0), word("b", 100, "start"), word("c", 200), word("d", 5000, "continue")])
+    ).toEqual(["a", "b c d"]);
+  });
+});
+
 describe("text clips", () => {
   it("adds a drawable text layer without an asset id", () => {
     const tracks = [track({ id: "overlay", type: "overlay", index: 0 })];
@@ -726,5 +755,57 @@ describe("resolveCaptionAtTime cues", () => {
     expect(resolveCaptionAtTime(c, 100)!.words.map((w) => w.text)).toEqual([
       "kept"
     ]);
+  });
+});
+
+
+describe("matte fade redraw", () => {
+  it.each(["alpha", "luma"] as const)("redraws a still %s matte through both fades", (mode) => {
+    const tracks = [track({ id: "v" })];
+    const clips = [
+      clip({ id: "picture", trackId: "v", mediaType: "image", durationMs: 4000, matte: { sourceClipId: "matte", mode } }),
+      clip({ id: "matte", trackId: "v", mediaType: "image", durationMs: 4000, fadeInMs: 1000, fadeOutMs: 1000 })
+    ];
+    const canvas = { width: 100, height: 100 };
+    for (const [ms, opacity] of [[250, 0.25], [750, 0.75], [3250, 0.75], [3750, 0.25]]) {
+      const layers = computeActiveLayers(tracks, clips, ms);
+      expect(layers.map((layer) => layer.clipId)).toEqual(["picture"]);
+      expect(layers[0].matte?.layer.opacity).toBeCloseTo(opacity);
+      expect(hasActiveAnimation(layers, ms, canvas, undefined, clips)).toBe(true);
+    }
+    const settled = computeActiveLayers(tracks, clips, 2000);
+    expect(hasActiveAnimation(settled, 2000, canvas, undefined, clips)).toBe(false);
+  });
+});
+
+describe("param curves in the render plan", () => {
+  it("draws keyed crop and radius at the frame and recomputes the next frame", () => {
+    const tracks = [track({ id: "v", index: 0 })];
+    const clips = [
+      clip({
+        id: "c",
+        trackId: "v",
+        startMs: 0,
+        durationMs: 1000,
+        paramCurves: [
+          { property: "cropTop", keyframes: [{ t: 0, value: 0 }, { t: 1, value: 0.5 }] },
+          { property: "borderRadius", keyframes: [{ t: 0, value: 0 }, { t: 1, value: 20 }] }
+        ]
+      })
+    ];
+    const result = computeActiveLayersWithHorizon(tracks, clips, 500);
+    expect(result.layers[0].crop).toEqual({ left: 0, right: 0, top: 0.25, bottom: 0 });
+    expect(result.layers[0].borderRadius).toBe(10);
+    expect(result.nextChangeMs).toBe(501);
+  });
+
+  it("orders a track's layers by keyed depth", () => {
+    const tracks = [track({ id: "v", index: 0 })];
+    const clips = [
+      clip({ id: "a", trackId: "v", startMs: 0, durationMs: 1000 }),
+      clip({ id: "b", trackId: "v", startMs: 0, durationMs: 1000,
+        paramCurves: [{ property: "depthPx", keyframes: [{ t: 0, value: 0 }, { t: 1, value: -200 }] }] })
+    ];
+    expect(computeActiveLayers(tracks, clips, 100).map((l) => l.clipId)).toEqual(["b", "a"]);
   });
 });

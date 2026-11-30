@@ -1,5 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+
+const execFileMock = vi.hoisted(() => vi.fn());
+vi.mock("node:child_process", async (orig) => ({
+  ...(await orig<typeof import("node:child_process")>()),
+  execFile: execFileMock
+}));
 import { setMasterKey } from "@nodetool-ai/security";
+import { isCloudProfileActive } from "@nodetool-ai/protocol";
+import { isCloudProfileEnv, registerUserCredentialKey } from "@nodetool-ai/config";
 import { initTestDb } from "../src/db.js";
 import { Secret } from "../src/secret.js";
 import { Setting } from "../src/setting.js";
@@ -32,6 +40,115 @@ describe("secret-helper", () => {
     it("returns env value when DB has no row", async () => {
       process.env.TEST_ENV_SECRET = "from-env";
       expect(await getSecret("TEST_ENV_SECRET", "user-1")).toBe("from-env");
+    });
+
+    describe("provider credentials on the cloud profile", () => {
+      const KEY = "LEAK_TEST_PROVIDER_API_KEY";
+      beforeEach(() => {
+        registerUserCredentialKey(KEY);
+        process.env[KEY] = "server-key";
+      });
+      afterEach(() => {
+        delete process.env[KEY];
+        delete process.env.NODETOOL_NODE_PROFILE;
+      });
+
+      it("withholds the server's key from a user who saved none", async () => {
+        process.env.NODETOOL_NODE_PROFILE = "cloud";
+        expect(await getSecret(KEY, "user-1")).toBeNull();
+        expect(await hasSecret(KEY, "user-1")).toBe(false);
+      });
+
+      it("still serves the user's own saved key", async () => {
+        process.env.NODETOOL_NODE_PROFILE = "cloud";
+        await Secret.upsert({ userId: "user-1", key: KEY, value: "user-key" });
+        expect(await getSecret(KEY, "user-1")).toBe("user-key");
+      });
+
+      it("falls back to the server's key off the cloud profile", async () => {
+        process.env.NODETOOL_NODE_PROFILE = "full";
+        expect(await getSecret(KEY, "user-1")).toBe("server-key");
+      });
+
+      it("keeps the environment fallback for keys nothing registered", async () => {
+        process.env.NODETOOL_NODE_PROFILE = "cloud";
+        process.env.TEST_ENV_SECRET = "from-env";
+        expect(await getSecret("TEST_ENV_SECRET", "user-1")).toBe("from-env");
+      });
+
+      it("detects the cloud profile exactly as the protocol does", () => {
+        for (const [profile, env] of [
+          [undefined, undefined],
+          [undefined, "production"],
+          ["cloud", undefined],
+          ["full", "production"],
+          ["", "production"],
+          ["other", undefined]
+        ] as const) {
+          expect(
+            isCloudProfileEnv({ NODETOOL_NODE_PROFILE: profile, NODETOOL_ENV: env })
+          ).toBe(isCloudProfileActive(profile, env));
+        }
+      });
+    });
+
+    describe("program paths on a shared server", () => {
+      const KEY = "CLAUDE_CLI_PATH";
+      const DEPLOYMENT = [
+        "NODETOOL_NODE_PROFILE",
+        "NODETOOL_ENV",
+        "OIDC_ISSUER",
+        "OIDC_CLIENT_ID",
+        "SUPABASE_KEY",
+        KEY
+      ];
+      const saved: Record<string, string | undefined> = {};
+      beforeEach(async () => {
+        for (const name of DEPLOYMENT) {
+          saved[name] = process.env[name];
+          delete process.env[name];
+        }
+        process.env.NODETOOL_NODE_PROFILE = "full";
+        await Setting.upsert({ userId: "user-1", key: KEY, value: "/home/u/claude" });
+      });
+      afterEach(() => {
+        for (const name of DEPLOYMENT) {
+          if (saved[name] === undefined) delete process.env[name];
+          else process.env[name] = saved[name];
+        }
+      });
+
+      it("serves the user's own path on a single-user install", async () => {
+        expect(await getSecret(KEY, "user-1")).toBe("/home/u/claude");
+        expect(await hasSecret(KEY, "user-1")).toBe(true);
+      });
+
+      it("reads only the environment on the cloud profile", async () => {
+        process.env.NODETOOL_NODE_PROFILE = "cloud";
+        await Secret.upsert({ userId: "user-1", key: KEY, value: "/home/u/other" });
+        expect(await getSecret(KEY, "user-1")).toBeNull();
+        expect(await hasSecret(KEY, "user-1")).toBe(false);
+        process.env[KEY] = "/usr/local/bin/claude";
+        expect(await getSecret(KEY, "user-1")).toBe("/usr/local/bin/claude");
+      });
+
+      it("reads only the environment when auth is enforced", async () => {
+        process.env.OIDC_ISSUER = "https://sso.example";
+        process.env.OIDC_CLIENT_ID = "nodetool";
+        expect(await getSecret(KEY, "user-1")).toBeNull();
+        process.env[KEY] = "/usr/local/bin/claude";
+        expect(await getSecret(KEY, "user-1")).toBe("/usr/local/bin/claude");
+      });
+
+      it("keeps the user's value for a setting that names no program", async () => {
+        process.env.NODETOOL_NODE_PROFILE = "cloud";
+        await Setting.upsert({
+          userId: "user-1",
+          key: "AUTOSAVE_INTERVAL_MINUTES",
+          value: "3"
+        });
+        expect(await getSecret("AUTOSAVE_INTERVAL_MINUTES", "user-1")).toBe("3");
+      });
     });
 
     it("returns default when neither DB nor env has it", async () => {
@@ -173,6 +290,100 @@ describe("secret-helper", () => {
     it("returns default when env missing", () => {
       expect(getSecretSync("MISSING", "d")).toBe("d");
       expect(getSecretSync("MISSING")).toBeNull();
+    });
+  });
+
+  describe("1Password references", () => {
+    const REF = "op://Dev/OpenAI/credential";
+
+    beforeEach(() => {
+      execFileMock.mockReset();
+      execFileMock.mockImplementation(
+        (
+          _bin: string,
+          args: string[],
+          _opts: unknown,
+          cb: (e: Error | null, out: string, err: string) => void
+        ) => {
+          cb(null, `resolved:${args[2]}`, "");
+        }
+      );
+    });
+    afterEach(() => {
+      delete process.env.SUPABASE_KEY;
+      delete process.env.NODETOOL_1PASSWORD_USER_REFERENCES;
+    });
+
+    function sharedDeployment(): void {
+      process.env.SUPABASE_URL = "https://x.supabase.co";
+      process.env.SUPABASE_KEY = "anon";
+    }
+
+    it("resolves a reference in the environment", async () => {
+      process.env.TEST_ENV_SECRET = REF;
+      expect(await getSecret("TEST_ENV_SECRET", "user-1")).toBe(
+        `resolved:${REF}`
+      );
+    });
+
+    it("resolves an environment reference on a shared deployment", async () => {
+      sharedDeployment();
+      process.env.TEST_ENV_SECRET = REF;
+      expect(await getSecret("TEST_ENV_SECRET", "user-1")).toBe(
+        `resolved:${REF}`
+      );
+    });
+
+    it("resolves a stored reference on a local install", async () => {
+      await Secret.upsert({ userId: "user-1", key: "DB_KEY", value: REF });
+      expect(await getSecret("DB_KEY", "user-1")).toBe(`resolved:${REF}`);
+      // A cache hit resolves again through the 1Password cache.
+      expect(await getSecret("DB_KEY", "user-1")).toBe(`resolved:${REF}`);
+      expect(execFileMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("resolves a reference saved as a setting", async () => {
+      await Setting.upsert({ userId: "user-1", key: "LLAMA_CPP_URL", value: REF });
+      expect(await getSecret("LLAMA_CPP_URL", "user-1")).toBe(
+        `resolved:${REF}`
+      );
+    });
+
+    it("refuses a stored reference on a shared deployment", async () => {
+      sharedDeployment();
+      await Secret.upsert({ userId: "user-1", key: "DB_KEY", value: REF });
+      expect(await hasSecret("DB_KEY", "user-1")).toBe(false);
+      expect(await getSecret("DB_KEY", "user-1")).toBeNull();
+      expect(execFileMock).not.toHaveBeenCalled();
+    });
+
+    it("resolves stored references on a shared deployment when the operator opts in", async () => {
+      sharedDeployment();
+      process.env.NODETOOL_1PASSWORD_USER_REFERENCES = "true";
+      await Secret.upsert({ userId: "user-1", key: "DB_KEY", value: REF });
+      expect(await getSecret("DB_KEY", "user-1")).toBe(`resolved:${REF}`);
+    });
+
+    it("Secret.getResolvedValue resolves while getDecryptedValue keeps the reference", async () => {
+      await Secret.upsert({ userId: "user-1", key: "DB_KEY", value: REF });
+      const row = await Secret.find("user-1", "DB_KEY");
+      expect(await row?.getDecryptedValue()).toBe(REF);
+      expect(await row?.getResolvedValue()).toBe(`resolved:${REF}`);
+    });
+
+    it("reads as null when 1Password cannot be read", async () => {
+      execFileMock.mockImplementation(
+        (
+          _bin: string,
+          _args: string[],
+          _opts: unknown,
+          cb: (e: Error | null, out: string, err: string) => void
+        ) => {
+          cb(new Error("exit 1"), "", "not signed in");
+        }
+      );
+      process.env.TEST_ENV_SECRET = REF;
+      expect(await getSecret("TEST_ENV_SECRET", "user-1")).toBeNull();
     });
   });
 });

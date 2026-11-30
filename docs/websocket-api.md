@@ -4,11 +4,13 @@ title: "WebSocket API"
 description: "Run workflows, stream results, and receive real-time updates over NodeTool's single WebSocket endpoint (MessagePack or JSON)."
 ---
 
-This document describes the WebSocket API used to run workflows, stream results, and receive real-time updates from the NodeTool backend.
+One WebSocket endpoint carries workflow runs, chat, and live updates. Clients connect once and multiplex many concurrent runs over the connection.
+
+```json
+{ "command": "run_job", "data": { "workflow_id": "<uuid>", "params": {} } }
+```
 
 ## Overview
-
-NodeTool exposes a single WebSocket endpoint for workflow execution and live updates. Clients connect once and multiplex commands and responses for many concurrent workflows over that connection.
 
 - **Endpoint**: `ws(s)://<host>/ws`
 - **Auth**: Send `Authorization: Bearer <token>` on the handshake (preferred) or append `?api_key=<token>` to the URL. Tokens are optional in `local`/`none` auth modes. The connection's identity comes from the handshake. A `run_job` frame needs no token of its own.
@@ -206,6 +208,7 @@ implement is answered with `{"error": "Unknown command"}`.
 | [`get_status`](#get_status) | Report active runs |
 | [`set_mode`](#set_mode) | Choose binary or text frames |
 | [`clear_models`](#clear_models) | Unload cached models |
+| [`set_open_project`](#set_open_project) | Name the project this connection has open |
 | [`chat_message`](#chat_message), [`resume_chat`](#resume_chat), [`list_chat_turns`](#list_chat_turns), [`set_permission_mode`](#set_permission_mode) | Chat turns, see [Chat API](chat-api.md) |
 | [`inference`](#inference), [`stop`](#stop) | Direct streaming inference and stopping work |
 | [RPC commands](#rpc-commands) | `list_workflows`, `get_workflow`, `list_assets`, `get_asset`, `list_nodes`, `get_node`, `generate_media`, `generate_text`, `transcribe_audio`, `lookup_generations` |
@@ -422,6 +425,32 @@ nothing, because model lifetime belongs to the provider implementations.
 { "command": "clear_models", "data": {} }
 ```
 
+### `set_open_project`
+
+Name the project this connection has open. `project_id` is a project ID,
+`"default"` for the Personal project, or `null` for none. A connection has one
+project open at a time, so a later command replaces the earlier one, and
+closing the connection clears it.
+
+While at least one connection has a project open, the server watches that
+project's folder and updates the asset index within seconds of a change made
+by another app. It stops watching when no connection has the project open. A
+folder in object storage is not watched. See
+[the asset index follows the folder](developer/project-folders.md#the-asset-index-follows-the-folder).
+
+```json
+{ "command": "set_open_project", "data": { "project_id": "<project-id>" } }
+```
+
+```json
+{ "message": "Open project set", "project_id": "<project-id>" }
+```
+
+A missing or malformed `project_id` gets
+`{ "error": "project_id must be a project id or null" }`. A project the caller
+does not own, or whose folder cannot be reached, is acknowledged and not
+watched.
+
 ### `chat_message`
 
 Start one chat turn on a thread. `thread_id` is required. The server saves the
@@ -454,7 +483,7 @@ A plain chat turn without a `provider` and `model` pair is answered with an
 | `media_generation` | `{ "mode": ... }` where a mode other than `"chat"` produces an image, video, or audio message instead of an LLM reply |
 | `permission_mode` | `"plan"`, `"default"` (the fallback), or `"auto"`. Governs whether gated tool calls run, ask, or are blocked |
 | `reasoning_effort` | `"low"`, `"medium"`, or `"high"`. Sent only to models that `supportsReasoningEffort` in `@nodetool-ai/protocol` accepts, and dropped for the rest. Omit it for the provider default |
-| `system_prompt` | Extra system prompt text layered after the base prompt |
+| `system_prompt` | A surface's own instructions. They go with the turn's message, not into the system message, and are sent again only when they change |
 | `ui_context` | Which documents the user has open and which has focus |
 
 A new `chat_message` on a thread supersedes a turn still running there. Turns
@@ -568,7 +597,7 @@ so a client that handles chat or the editor bridge sends them.
 |---|---|---|
 | `ping` | | Server replies `pong` |
 | `tool_result` | `tool_call` | `tool_call_id`, `result` |
-| `tool_approval_response` | `tool_approval_request` | `approval_id`, `decision` (`"allow"`, `"allow_for_chat"`, or `"deny"`) |
+| `tool_approval_response` | `tool_approval_request` | `approval_id`, `decision` (`"allow"`, `"allow_always"`, `"allow_for_chat"`, or `"deny"`) |
 | `plan_approval_response` | | `approval_id`. Resolves a waiting approval by id. The server sends no plan approval request frame today |
 | `secret_request_response` | `secret_request` | `approval_id`, `status` (`"saved"` or `"declined"`). The secret value never travels in this frame |
 | `client_tools_manifest` | | `tools`, the frontend tools this editor offers |
@@ -1004,17 +1033,27 @@ Client                              Server
   |                                   |
 ```
 
-## Error Handling
+## Errors
 
-- A command that fails validation or is refused gets an acknowledgement frame
-  with an `error` field. See [Command replies](#command-replies).
-- Run failures arrive as `job_update` with `status: "failed"` and an `error`
-  field, and chat failures arrive as `error` frames with a `thread_id`.
-- Per-node errors arrive via `node_update` with an `error` field set.
-- Reconnection is the client's job. The server never reopens a connection.
-- The reference client in `examples/workflow_runner` applies a 120-second
-  timeout to each `run_job` call and rejects the promise if no terminal
-  `job_update` arrives.
+| Where | What you see | Cause |
+|---|---|---|
+| Handshake | HTTP `401` with no body, then the socket closes | Missing or invalid token on a server that requires auth |
+| Handshake | HTTP `503` with no body | The server is [draining](#draining). Retry reaches another machine |
+| Command ack | `{ "error": "job_id is required" }` | `cancel_job`, `reconnect_job`, `stream_input`, `end_input_stream`, or `update_node_properties` without a `job_id` |
+| Command ack | `{ "error": "No active job/context" }` | `stream_input` or `end_input_stream` for a run this connection does not hold |
+| Command ack | `{ "error": "Unknown command" }` | The `command` name is not implemented |
+| Command ack | `{ "error": "invalid_frame" \| "invalid_message" \| "invalid_command", ... }` | The frame failed validation. See [Command replies](#command-replies) |
+| Command ack | `{ "error": "This command is not available for a published app" }` | A published-app session sent a command outside its allowed set |
+| `job_update` | `status: "failed"`, `error: "Job id already in use"`, `error_code: "ALREADY_EXISTS"` | `run_job` named a `job_id` that belongs to another user |
+| `job_update` | `status: "failed"`, `error_code: "BUDGET_EXCEEDED"` | An app's spend budget refused the run |
+| `job_update` | `status: "failed"` with an `error` string | A run that cannot start, such as a missing provider key, or a node that fails |
+| Socket close | code `1008` | Inbound rate limit or undelivered-frame limit exceeded |
+| Socket close | code `1012` | The server is draining |
+
+- Per-node errors arrive as `node_update` with `status: "error"` and an `error` field.
+- Chat failures arrive as `error` frames with a `thread_id`.
+- The server never reopens a connection. Reconnecting is the client's job.
+- The reference client in `examples/workflow_runner` applies a 120-second timeout to each `run_job` call and rejects the promise if no terminal `job_update` arrives.
 
 ## Other WebSocket Endpoints
 

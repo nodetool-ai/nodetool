@@ -10,16 +10,27 @@
 #include <memory>
 
 class ClipGestureController;
+class PlaybackClock;
 
 namespace nt::app {
 class Preferences : public QObject {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QString keyboardLayout READ keyboardLayout WRITE setKeyboardLayout NOTIFY changed)
+    // False until a layout is chosen, so the first launch can offer the choice.
+    Q_PROPERTY(bool keyboardLayoutChosen READ keyboardLayoutChosen NOTIFY changed)
     Q_PROPERTY(QString cacheFolder READ cacheFolder WRITE setCacheFolder NOTIFY changed)
     Q_PROPERTY(qint64 cacheBudgetMb READ cacheBudgetMb WRITE setCacheBudgetMb NOTIFY changed)
+    Q_PROPERTY(double prerollSeconds READ prerollSeconds WRITE setPrerollSeconds NOTIFY changed)
+    Q_PROPERTY(double postrollSeconds READ postrollSeconds WRITE setPostrollSeconds NOTIFY changed)
     Q_PROPERTY(QString decoderMode READ decoderMode WRITE setDecoderMode NOTIFY changed)
     Q_PROPERTY(QString audioDevice READ audioDevice WRITE setAudioDevice NOTIFY changed)
+    Q_PROPERTY(double trackHeaderWidth READ trackHeaderWidth WRITE setTrackHeaderWidth NOTIFY changed)
+    // Playback audio. Both default to on. PlaybackClock carries the live values.
+    // The Program monitor's transport buttons the Button Editor hides.
+    Q_PROPERTY(QStringList hiddenTransportButtons READ hiddenTransportButtons WRITE setHiddenTransportButtons NOTIFY changed)
+    Q_PROPERTY(bool scrubAudio READ scrubAudio WRITE setScrubAudio NOTIFY changed)
+    Q_PROPERTY(bool shuttleKeepsPitch READ shuttleKeepsPitch WRITE setShuttleKeepsPitch NOTIFY changed)
     Q_PROPERTY(QString themePreference READ themePreference WRITE setThemePreference NOTIFY changed)
     Q_PROPERTY(double uiScale READ uiScale WRITE setUiScale NOTIFY changed)
     Q_PROPERTY(double textScale READ textScale WRITE setTextScale NOTIFY changed)
@@ -31,10 +42,17 @@ class Preferences : public QObject {
 public:
     explicit Preferences(QObject* parent = nullptr);
     QString keyboardLayout() const;
+    bool keyboardLayoutChosen() const;
     QString cacheFolder() const;
     qint64 cacheBudgetMb() const;
+    double prerollSeconds() const;
+    double postrollSeconds() const;
     QString decoderMode() const;
     QString audioDevice() const;
+    double trackHeaderWidth() const;
+    QStringList hiddenTransportButtons() const;
+    bool scrubAudio() const;
+    bool shuttleKeepsPitch() const;
     QString themePreference() const;
     double uiScale() const;
     double textScale() const;
@@ -44,8 +62,14 @@ public:
     void setKeyboardLayout(const QString& value);
     void setCacheFolder(const QString& value);
     void setCacheBudgetMb(qint64 value);
+    void setPrerollSeconds(double value);
+    void setPostrollSeconds(double value);
     void setDecoderMode(const QString& value);
     void setAudioDevice(const QString& value);
+    void setTrackHeaderWidth(double value);
+    void setHiddenTransportButtons(const QStringList& value);
+    void setScrubAudio(bool value);
+    void setShuttleKeepsPitch(bool value);
     void setThemePreference(const QString& value);
     void setUiScale(double value);
     void setTextScale(double value);
@@ -55,6 +79,9 @@ public:
     QVariantList recentTimelines() const;
     void addRecentFile(const QString& label, const QString& path);
     void addRecentServer(const QString& label, const nt::server::SaveTarget& target);
+    // A cloud timeline, reopened with the role the Open list gave it. The
+    // server still checks the role on every save.
+    void addRecentCloud(const QString& label, const nt::server::CloudSource& cloud);
     Q_INVOKABLE void clearRecentTimelines();
     bool hasCacheFolder() const;
     bool hasCacheBudget() const;
@@ -74,7 +101,8 @@ void applyCachePreferences(const Preferences& preferences);
 QStringList recentTimelineArguments(const QVariantMap& entry);
 bool interactiveTimelineRun(const QStringList& arguments);
 bool recordOpenedTimeline(Preferences& preferences, const QStringList& arguments, bool active,
-                          const QString& label, const std::optional<nt::server::SaveTarget>& target = std::nullopt);
+                          const QString& label, const std::optional<nt::server::SaveTarget>& target = std::nullopt,
+                          const std::optional<nt::server::CloudSource>& cloud = std::nullopt);
 
 class ShellPreferences : public QObject {
     Q_OBJECT
@@ -107,5 +135,6 @@ private:
     QPointer<QQuickItem> m_anchor;
     QPointer<Preferences> m_store;
     QList<QPointer<ClipGestureController>> m_controllers;
+    QList<QPointer<PlaybackClock>> m_clocks;
 };
 }

@@ -19,14 +19,20 @@ import {
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
+import type { AuthKind } from "../src/auth-kind.js";
 import { pendingStore } from "../src/oauth/pending-store.js";
 import type { PendingAuthorizeRequest } from "../src/oauth/pending-store.js";
 
 const createCaller = createCallerFactory(appRouter);
 
-function makeCtx(userId: string | null): Context {
+function makeCtx(
+  userId: string | null,
+  authKind: AuthKind | null = "session"
+): Context {
   return {
     userId,
+    // A browser sign-in session by default, the caller the settings UI runs as.
+    authKind,
     registry: {} as never,
     apiOptions: { metadataRoots: [], registry: {} as never } as never,
     pythonBridge: {} as never,
@@ -192,7 +198,7 @@ describe("agentAccess mcpConnection", () => {
  * does, so the tRPC procedures under test have something to act on. */
 function parkRequest(
   overrides: Partial<Omit<PendingAuthorizeRequest, "id" | "createdAt">> = {}
-): string {
+): Promise<string> {
   return pendingStore.putRequest({
     clientId: "ntc_abc123",
     clientName: "Test Client",
@@ -212,7 +218,7 @@ describe("agentAccess OAuth consent", () => {
 
   it("reports a pending request's details without consuming it", async () => {
     const caller = createCaller(makeCtx("user-a"));
-    const requestId = parkRequest({ state: "xyz" });
+    const requestId = await parkRequest({ state: "xyz" });
 
     const first = await caller.agentAccess.getOauthRequest({
       request_id: requestId
@@ -221,7 +227,10 @@ describe("agentAccess OAuth consent", () => {
       client_name: "Test Client",
       redirect_host: "client.example.com",
       scope: "mcp",
-      loopback_only: false
+      loopback_only: false,
+      kind: "mcp",
+      app_name: null,
+      device_name: null
     });
 
     // Reading again still works — get does not consume.
@@ -240,7 +249,7 @@ describe("agentAccess OAuth consent", () => {
 
   it("approves a request: mints a grant, and the redirect carries code, state, and iss", async () => {
     const caller = createCaller(makeCtx("user-a"));
-    const requestId = parkRequest({ state: "s1" });
+    const requestId = await parkRequest({ state: "s1" });
 
     const { redirect_url } = await caller.agentAccess.approveOauthRequest({
       request_id: requestId
@@ -266,7 +275,7 @@ describe("agentAccess OAuth consent", () => {
 
   it("omits state from the redirect when the client never sent one", async () => {
     const caller = createCaller(makeCtx("user-a"));
-    const requestId = parkRequest();
+    const requestId = await parkRequest();
 
     const { redirect_url } = await caller.agentAccess.approveOauthRequest({
       request_id: requestId
@@ -276,7 +285,7 @@ describe("agentAccess OAuth consent", () => {
 
   it("denies a request without minting a grant, redirecting with access_denied", async () => {
     const caller = createCaller(makeCtx("user-a"));
-    const requestId = parkRequest({ state: "s2" });
+    const requestId = await parkRequest({ state: "s2" });
 
     const { redirect_url } = await caller.agentAccess.denyOauthRequest({
       request_id: requestId
@@ -321,7 +330,7 @@ describe("agentAccess OAuth consent — iss and grant uniqueness", () => {
   it("preserves a sub-path in iss (RFC 9207 string comparison)", async () => {
     process.env.NODETOOL_PUBLIC_URL = "https://nodetool.example.com/base";
     const caller = createCaller(makeCtx("user-a"));
-    const requestId = parkRequest();
+    const requestId = await parkRequest();
     const { redirect_url } = await caller.agentAccess.approveOauthRequest({
       request_id: requestId
     });
@@ -336,10 +345,10 @@ describe("agentAccess OAuth consent — iss and grant uniqueness", () => {
     process.env.NODETOOL_PUBLIC_URL = "https://nodetool.example.com";
     const caller = createCaller(makeCtx("user-a"));
     await caller.agentAccess.approveOauthRequest({
-      request_id: parkRequest()
+      request_id: await parkRequest()
     });
     await caller.agentAccess.approveOauthRequest({
-      request_id: parkRequest()
+      request_id: await parkRequest()
     });
     const { grants } = await caller.agentAccess.listOauthGrants();
     const forClient = grants.filter((g) => g.client_id === "ntc_abc123");
@@ -392,5 +401,61 @@ describe("agentAccess OAuth grants", () => {
       await owner.agentAccess.revokeOauthGrant({ grant_id: grantId })
     ).toEqual({ ok: true });
     expect((await owner.agentAccess.listOauthGrants()).grants).toHaveLength(0);
+  });
+});
+
+describe("agentAccess credential creation needs an interactive sign-in", () => {
+  const nonInteractive: AuthKind[] = [
+    "access_token",
+    "native",
+    "mcp",
+    "app_session",
+    "delegated"
+  ];
+  const interactive: AuthKind[] = ["session", "local", "server_token", "api_user"];
+
+  beforeEach(() => {
+    process.env.NODETOOL_PUBLIC_URL = "https://nodetool.example.com";
+  });
+
+  it.each(nonInteractive)("refuses createToken to a %s caller", async (kind) => {
+    const caller = createCaller(makeCtx("user-a", kind));
+    await expect(caller.agentAccess.createToken({ name: "x" })).rejects.toMatchObject({
+      code: "FORBIDDEN"
+    });
+    expect(await AccessToken.listForUser("user-a")).toHaveLength(0);
+  });
+
+  it.each(nonInteractive)(
+    "refuses to approve or deny an OAuth request for a %s caller",
+    async (kind) => {
+      const caller = createCaller(makeCtx("user-a", kind));
+      const requestId = await parkRequest();
+      await expect(
+        caller.agentAccess.approveOauthRequest({ request_id: requestId })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        caller.agentAccess.denyOauthRequest({ request_id: requestId })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(await McpOauthGrant.listForUser("user-a")).toHaveLength(0);
+    }
+  );
+
+  it("refuses a caller whose credential kind is unknown", async () => {
+    const caller = createCaller(makeCtx("user-a", null));
+    await expect(caller.agentAccess.createToken({ name: "x" })).rejects.toMatchObject({
+      code: "FORBIDDEN"
+    });
+  });
+
+  it.each(interactive)("accepts createToken and approval from a %s caller", async (kind) => {
+    const caller = createCaller(makeCtx("user-a", kind));
+    const minted = await caller.agentAccess.createToken({ name: "x" });
+    expect(minted.token).toMatch(/^ntk_/);
+    const requestId = await parkRequest();
+    const { redirect_url } = await caller.agentAccess.approveOauthRequest({
+      request_id: requestId
+    });
+    expect(new URL(redirect_url).searchParams.get("code")).toBeTruthy();
   });
 });

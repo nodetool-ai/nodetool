@@ -12,7 +12,14 @@ import {
   recordGenerationProviderResult,
   recordGenerationReceiptAsync
 } from "../generation-receipt.js";
-import { BaseProvider, type ProviderCapability } from "./base-provider.js";
+import {
+  BaseProvider,
+  type EndpointCallRequest,
+  type EndpointCallResult,
+  type EndpointProgress,
+  type MediaUpload,
+  type ProviderCapability
+} from "./base-provider.js";
 import {
   falGetGeneration,
   falListGenerations,
@@ -32,6 +39,11 @@ import type {
   VideoModel,
   TTSModel,
   MusicModel,
+  MusicCoverParams,
+  MusicExtendParams,
+  MusicInpaintParams,
+  MusicSourceParams,
+  MusicTask,
   EncodedAudioResult,
   Message,
   ProviderStreamItem,
@@ -72,6 +84,8 @@ import {
   loadTTSModels,
   loadVideoModels,
   selectPrimaryImageInput,
+  selectEndFrameInput,
+  endFrameUnsupportedError,
   sizeEnumToAspect,
   type ModelImageInput
 } from "./manifest-models.js";
@@ -80,6 +94,7 @@ import {
   getModelReferenceInputs
 } from "./manifest-models.js";
 import { sniffAudioMime } from "./audio-mime.js";
+import { probeDurationSec } from "../media/probe.js";
 import { snapToGptImage2Size } from "./gpt-image-size.js";
 import { detectImageMime } from "./image-mime.js";
 import { sniffMediaMime } from "./media-mime.js";
@@ -113,6 +128,49 @@ function combineSignals(
 }
 
 const FAL_MANIFEST_PKG = "@nodetool-ai/fal-nodes";
+
+interface FalMusicEditEndpoint {
+  name: string;
+  task: Exclude<MusicTask, "text_to_music" | "stem_separation">;
+  /**
+   * Which request schema the endpoint takes: ACE-Step's `tags`/`lyrics`, or
+   * Stable Audio's `prompt` with `mask_start`/`mask_end` (2.5, integers) or
+   * `mask_start_seconds`/`mask_end_seconds` (3).
+   */
+  schema: "ace_step" | "stable_audio_25" | "stable_audio_3";
+}
+
+/**
+ * Song-editing endpoints and the music task each performs. Field names were
+ * read from each endpoint's fal.ai API page on 2026-11-29.
+ */
+const FAL_MUSIC_EDIT_ENDPOINTS: Record<string, FalMusicEditEndpoint> = {
+  "fal-ai/ace-step/audio-to-audio": {
+    name: "ACE-Step Remix",
+    task: "music_cover",
+    schema: "ace_step"
+  },
+  "fal-ai/ace-step/audio-outpaint": {
+    name: "ACE-Step Extend",
+    task: "music_extend",
+    schema: "ace_step"
+  },
+  "fal-ai/ace-step/audio-inpaint": {
+    name: "ACE-Step Inpaint",
+    task: "music_inpaint",
+    schema: "ace_step"
+  },
+  "fal-ai/stable-audio-25/inpaint": {
+    name: "Stable Audio 2.5 Inpaint",
+    task: "music_inpaint",
+    schema: "stable_audio_25"
+  },
+  "fal-ai/stable-audio-3/medium/audio-inpainting": {
+    name: "Stable Audio 3 Medium Inpaint",
+    task: "music_inpaint",
+    schema: "stable_audio_3"
+  }
+};
 const FAL_MANIFEST_PATH = "fal-manifest.json";
 
 /** fal's OpenAI-compatible chat route (`openrouter/router`). */
@@ -130,6 +188,7 @@ interface OpenRouterCatalogRow {
 type FalQueueUpdate = {
   status: string;
   logs?: Array<{ message: string }>;
+  queue_position?: number;
 };
 
 type FalClient = {
@@ -142,7 +201,7 @@ type FalClient = {
       /** Aborts the queued request — see @fal-ai/client RunOptions. */
       abortSignal?: AbortSignal;
     }
-  ): Promise<{ data?: Record<string, unknown> }>;
+  ): Promise<{ data?: Record<string, unknown>; requestId?: string }>;
   storage: {
     upload(file: Blob): Promise<string>;
   };
@@ -163,6 +222,7 @@ interface FalManifestField {
   default?: unknown;
   enumValues?: string[];
   acceptsObject?: boolean;
+  required?: boolean;
   /** Declared bounds. Numeric for int/float fields, a length for str/list. */
   min?: number;
   max?: number;
@@ -353,6 +413,45 @@ function setOutpaintPadding(
 }
 
 /**
+ * Put the requested voice in an endpoint's `voice` or `speaker` field. A voice
+ * the endpoint does not list fails before the paid request, with the list. A
+ * required voice field with no voice requested gets its default or first value.
+ */
+function setVoiceField(
+  b: FalArgsBuilder,
+  modelId: string,
+  name: string,
+  voice: string | undefined
+): void {
+  const field = b.fieldFor(name);
+  if (!field) {
+    b.set(name, voice);
+    return;
+  }
+  const choices = field.enumValues ?? [];
+  if (voice) {
+    if (choices.length > 0) {
+      const match = choices.find((c) => c.toLowerCase() === voice.toLowerCase());
+      if (!match) {
+        throw new Error(
+          `${modelId} has no voice "${voice}". Use --voice with one of: ${choices.join(", ")}`
+        );
+      }
+      b.set(name, match);
+      return;
+    }
+    b.set(name, voice);
+    return;
+  }
+  if (!field.required) return;
+  const fallback =
+    typeof field.default === "string" && field.default !== ""
+      ? field.default
+      : choices[0];
+  if (fallback) b.set(name, fallback);
+}
+
+/**
  * Helper bound to one endpoint that adds keys only when the manifest declares
  * them, and attaches asset URLs to whatever field name/shape the endpoint
  * actually expects. Falls back to permissive behavior when the endpoint isn't
@@ -383,6 +482,18 @@ class FalArgsBuilder {
   /** True only when the manifest describes this endpoint and lists `apiName`. */
   declares(apiName: string): boolean {
     return this.known && this.accepted.has(apiName);
+  }
+
+  /** Required fields the endpoint declares that the args do not set. */
+  missingRequired(): string[] {
+    return this.fields
+      .filter((f) => f.required && !((f.apiParamName ?? f.name) in this.args))
+      .map((f) => f.apiParamName ?? f.name);
+  }
+
+  /** The manifest field for `apiName`, when the endpoint declares it. */
+  fieldFor(apiName: string): FalManifestField | undefined {
+    return this.accepted.get(apiName);
   }
 
   /** propType for a manifest field by API name, lowercased. */
@@ -559,6 +670,24 @@ class FalArgsBuilder {
       this.args[fallbackApiName ?? `${kind}_url`] = urls[0];
     }
     return this;
+  }
+
+  /**
+   * The field the endpoint declares for the last frame of an image-to-video
+   * clip, whatever its declared type. Throws when the endpoint declares none
+   * or is not in the manifest, so an end frame is never dropped without a
+   * word.
+   */
+  endFrameField(): ModelImageInput {
+    const field = selectEndFrameInput(
+      this.fields.map((f) => ({
+        apiName: f.apiParamName ?? f.name,
+        name: f.name,
+        isList: f.propType.toLowerCase().startsWith("list[")
+      }))
+    );
+    if (!field) throw endFrameUnsupportedError("FAL", this.modelId);
+    return field;
   }
 
   referenceAssetInputs(kind: "image" | "video"): ModelImageInput[] {
@@ -791,6 +920,9 @@ export class FalProvider extends BaseProvider {
       "lip_sync",
       "text_to_speech",
       "text_to_music",
+      "music_cover",
+      "music_extend",
+      "music_inpaint",
       "audio_to_audio",
       "list_generations",
       "get_generation"
@@ -929,7 +1061,14 @@ export class FalProvider extends BaseProvider {
               Array.isArray(observation.rawStatus.logs)
                 ? observation.rawStatus.logs
                 : undefined;
-            opts.onQueueUpdate?.({
+            const queuePosition =
+              typeof observation.rawStatus === "object" &&
+              observation.rawStatus !== null &&
+              "queue_position" in observation.rawStatus &&
+              typeof observation.rawStatus.queue_position === "number"
+                ? observation.rawStatus.queue_position
+                : undefined;
+            const update: FalQueueUpdate = {
               status,
               logs: logs?.filter(
                 (entry): entry is { message: string } =>
@@ -938,7 +1077,11 @@ export class FalProvider extends BaseProvider {
                   "message" in entry &&
                   typeof entry.message === "string"
               )
-            });
+            };
+            if (queuePosition !== undefined) {
+              update.queue_position = queuePosition;
+            }
+            opts.onQueueUpdate?.(update);
           }
         });
         recordGenerationProviderResult(result.data);
@@ -947,6 +1090,51 @@ export class FalProvider extends BaseProvider {
       storage: client.storage
     };
     return this._client;
+  }
+
+  override supportsEndpointCalls(): boolean {
+    return true;
+  }
+
+  /**
+   * Run one FAL endpoint with the caller's input, unchanged, through the
+   * queue. The output is the endpoint's JSON. Queue positions and log lines
+   * reach `onProgress`. FAL has one endpoint family, so a `route` is refused.
+   */
+  override async callEndpoint(
+    req: EndpointCallRequest
+  ): Promise<EndpointCallResult> {
+    if (req.route !== undefined) {
+      throw new Error(`fal_ai does not accept an endpoint route: ${req.route}`);
+    }
+    this.requireApiKey();
+    const client = await this.getClient();
+    const options: Parameters<FalClient["subscribe"]>[1] = {
+      input: req.input,
+      logs: true
+    };
+    const onProgress = req.onProgress;
+    if (onProgress) {
+      options.onQueueUpdate = (update) => forwardQueueUpdate(update, onProgress);
+    }
+    if (req.signal) options.abortSignal = req.signal;
+    const result = await client.subscribe(req.model, options);
+    return {
+      output: result.data ?? result,
+      requestId: result.requestId ?? null
+    };
+  }
+
+  /** Upload bytes to FAL storage and return the hosted URL. */
+  override async uploadMedia(upload: MediaUpload): Promise<string> {
+    this.requireApiKey();
+    upload.signal?.throwIfAborted();
+    return this.upload(upload.bytes, upload.mimeType);
+  }
+
+  /** The endpoint path fails here instead of sending an unauthenticated call. */
+  private requireApiKey(): void {
+    if (!this.apiKey) throw new Error("FAL_API_KEY is not configured");
   }
 
   /** How the platform-API client reaches FAL: this provider's fetch, its signal. */
@@ -1004,8 +1192,149 @@ export class FalProvider extends BaseProvider {
     return loadTTSModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai");
   }
 
+  /**
+   * The manifest's music endpoints, plus the song-editing endpoints listed in
+   * {@link FAL_MUSIC_EDIT_ENDPOINTS} under the task each one performs.
+   */
   override async getAvailableMusicModels(): Promise<MusicModel[]> {
-    return loadMusicModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai");
+    const generators = loadMusicModels(
+      FAL_MANIFEST_PKG,
+      FAL_MANIFEST_PATH,
+      "fal_ai"
+    ).filter((m) => !(m.id in FAL_MUSIC_EDIT_ENDPOINTS));
+    const editors: MusicModel[] = Object.entries(FAL_MUSIC_EDIT_ENDPOINTS).map(
+      ([id, endpoint]) => ({
+        id,
+        name: endpoint.name,
+        provider: "fal_ai",
+        supportedTasks: [endpoint.task]
+      })
+    );
+    return [...generators, ...editors];
+  }
+
+  /** The edit endpoint for `modelId`, or an error naming the ones that fit. */
+  private musicEditEndpoint(modelId: string, task: MusicTask): FalMusicEditEndpoint {
+    const endpoint = FAL_MUSIC_EDIT_ENDPOINTS[modelId];
+    if (!endpoint || endpoint.task !== task) {
+      const fits = Object.entries(FAL_MUSIC_EDIT_ENDPOINTS)
+        .filter(([, e]) => e.task === task)
+        .map(([id]) => id);
+      throw new Error(
+        `fal model ${modelId} does not support ${task}. Use one of: ${fits.join(", ")}`
+      );
+    }
+    return endpoint;
+  }
+
+  /** Upload the source, run one edit endpoint and download its audio. */
+  private async runMusicEdit(
+    modelId: string,
+    source: Uint8Array,
+    params: MusicSourceParams,
+    fields: Record<string, unknown>
+  ): Promise<EncodedAudioResult> {
+    if (source.byteLength === 0) throw new Error("source audio is empty");
+    const signal = combineSignals(params.signal, params.timeoutSeconds);
+    signal?.throwIfAborted();
+    const url = await this.upload(
+      source,
+      params.sourceMimeType || sniffAudioMime(source)
+    );
+    signal?.throwIfAborted();
+    // The edit endpoints' schemas are known (FAL_MUSIC_EDIT_ENDPOINTS), so
+    // the body is written directly: unset fields are left out.
+    const input: Record<string, unknown> = { audio_url: url };
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined && value !== null && value !== "") input[key] = value;
+    }
+    if (params.seed != null && params.seed >= 0) input.seed = Math.trunc(params.seed);
+    this.recordRequestPayload(input);
+    log.debug("FAL music edit", { model: modelId });
+    const client = await this.getClient();
+    const result = await client.subscribe(modelId, {
+      input,
+      logs: true,
+      onQueueUpdate: this.makeQueueUpdateHandler(),
+      abortSignal: signal
+    });
+    const data = (result.data ?? result) as Record<string, unknown>;
+    const bytes = await downloadBytes(extractAudioUrl(data), signal);
+    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+  }
+
+  /**
+   * ACE-Step remix (`fal-ai/ace-step/audio-to-audio`). The endpoint edits from
+   * the source's tags and lyrics to the target ones; without source tags the
+   * target style stands in for them.
+   */
+  override async musicCover(
+    source: Uint8Array,
+    params: MusicCoverParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    this.musicEditEndpoint(modelId, "music_cover");
+    const tags = params.prompt?.trim();
+    if (!tags) throw new Error("A cover needs a target style prompt");
+    return this.runMusicEdit(modelId, source, params, {
+      edit_mode: "remix",
+      tags,
+      original_tags: params.sourcePrompt?.trim() || tags,
+      lyrics: params.lyrics,
+      original_lyrics: params.sourceLyrics
+    });
+  }
+
+  /** ACE-Step outpaint (`fal-ai/ace-step/audio-outpaint`). */
+  override async musicExtend(
+    source: Uint8Array,
+    params: MusicExtendParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    this.musicEditEndpoint(modelId, "music_extend");
+    if (params.continueAtSeconds != null) {
+      throw new Error(`fal ${modelId} extends from the ends only; continueAtSeconds is not supported`);
+    }
+    const tags = params.prompt?.trim();
+    if (!tags) throw new Error("Extending needs a style prompt");
+    return this.runMusicEdit(modelId, source, params, {
+      tags,
+      lyrics: params.lyrics,
+      extend_before_duration: params.extendBeforeSeconds,
+      extend_after_duration: params.extendAfterSeconds
+    });
+  }
+
+  /**
+   * Regenerate a window: ACE-Step (`start_time`/`end_time`) or Stable Audio
+   * (`mask_start`/`mask_end` on 2.5, `mask_*_seconds` on 3). Only `replace`.
+   */
+  override async musicInpaint(
+    source: Uint8Array,
+    params: MusicInpaintParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    const endpoint = this.musicEditEndpoint(modelId, "music_inpaint");
+    const mode = params.mode ?? "replace";
+    if (mode !== "replace") {
+      throw new Error(`fal ${modelId} supports inpaint mode "replace" only, not "${mode}"`);
+    }
+    const prompt = params.prompt?.trim();
+    if (!prompt) throw new Error("Inpainting needs a style prompt");
+    const start = params.startSeconds ?? 0;
+    const end =
+      params.endSeconds ??
+      (await probeDurationSec(source, { signal: params.signal }));
+    if (end == null || !(end > start)) {
+      throw new Error("Inpainting needs an end time after the start time");
+    }
+    const fields: Record<string, unknown> =
+      endpoint.schema === "ace_step"
+        ? { tags: prompt, lyrics: params.lyrics, start_time: start, end_time: end }
+        : endpoint.schema === "stable_audio_25"
+          ? { prompt, mask_start: Math.floor(start), mask_end: Math.ceil(end) }
+          : { prompt, mask_start_seconds: start, mask_end_seconds: end };
+    return this.runMusicEdit(modelId, source, params, fields);
   }
 
   override async getAvailableAudioToAudioModels(): Promise<
@@ -1029,7 +1358,10 @@ export class FalProvider extends BaseProvider {
     params: AudioToAudioParams
   ): Promise<EncodedAudioResult> {
     const modelId = params.model.id;
+    const signal = combineSignals(params.signal, params.timeoutSeconds);
+    signal?.throwIfAborted();
     const url = await this.upload(audio, "audio/mpeg");
+    signal?.throwIfAborted();
     const b = new FalArgsBuilder(modelId);
     b.attachAsset("audio", url)
       .set("prompt", params.prompt)
@@ -1042,10 +1374,11 @@ export class FalProvider extends BaseProvider {
     const result = await client.subscribe(modelId, {
       input: b.args,
       logs: true,
-      onQueueUpdate: this.makeQueueUpdateHandler()
+      onQueueUpdate: this.makeQueueUpdateHandler(),
+      abortSignal: signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data));
+    const bytes = await downloadBytes(extractAudioUrl(data), signal);
     return { data: bytes, mimeType: sniffAudioMime(bytes) };
   }
 
@@ -1157,9 +1490,18 @@ export class FalProvider extends BaseProvider {
         .set("gen_text", params.text)
         .set("input", params.text);
     }
-    b.set("voice", params.voice).set("speaker", params.voice);
+    for (const name of ["voice", "speaker"]) {
+      setVoiceField(b, modelId, name, params.voice);
+    }
     if (params.speed != null) b.set("speed", params.speed);
     b.set("language", params.language).set("instructions", params.instructions);
+    const missing = b.missingRequired();
+    if (missing.length > 0) {
+      throw new Error(
+        `${modelId} also needs ${missing.join(", ")}, which text-to-speech cannot supply. ` +
+          "Pick a speech model that needs only text."
+      );
+    }
     return b.args;
   }
 
@@ -1342,8 +1684,14 @@ export class FalProvider extends BaseProvider {
     const urls = await this.uploadImages(images);
 
     const b = new FalArgsBuilder(modelId);
-    b.attachAssets("image", urls)
-      .set("prompt", params.prompt)
+    b.attachAssets("image", urls);
+    if (params.endImage?.length) {
+      // Resolved before the upload, so a model without one fails first.
+      const field = b.endFrameField();
+      const [endUrl] = await this.uploadImages([params.endImage]);
+      if (endUrl) b.args[field.apiName] = field.isList ? [endUrl] : endUrl;
+    }
+    b.set("prompt", params.prompt)
       .set("negative_prompt", params.negativePrompt)
       .set("num_frames", params.numFrames)
       .set("duration", params.durationSeconds)
@@ -1969,11 +2317,11 @@ export class FalProvider extends BaseProvider {
   ): Promise<Uint8Array> {
     const modelId = params.model.id;
     const [videoUrl, audioUrl] = await Promise.all([
-      this.upload(video, "video/mp4"),
-      this.upload(params.audio, "audio/mpeg")
+      this.upload(video, params.visualMimeType ?? "video/mp4"),
+      this.upload(params.audio, params.audioMimeType ?? "audio/mpeg")
     ]);
     const b = new FalArgsBuilder(modelId);
-    b.attachAsset("video", videoUrl).attachAsset("audio", audioUrl);
+    b.attachAsset(params.visualMimeType?.startsWith("image/") ? "image" : "video", videoUrl).attachAsset("audio", audioUrl);
     if (params.seed != null && params.seed !== -1) b.set("seed", params.seed);
     log.debug("FAL lipSync", { model: modelId });
     return this.runVideoEndpoint(modelId, b.args);
@@ -2343,6 +2691,17 @@ export function extractAudioUrl(result: Record<string, unknown>): string {
   if (isString(result.audio_url)) return result.audio_url;
   if (isString(result.url)) return result.url;
   throw new Error(`Unexpected FAL audio response: ${JSON.stringify(result)}`);
+}
+
+/** Report a queue update as endpoint progress: the queue position, then each log line. */
+function forwardQueueUpdate(
+  update: FalQueueUpdate,
+  onProgress: (event: EndpointProgress) => void
+): void {
+  if (update.status === "IN_QUEUE" && update.queue_position !== undefined) {
+    onProgress({ message: `Queued at position ${update.queue_position}` });
+  }
+  for (const entry of update.logs ?? []) onProgress({ message: entry.message });
 }
 
 async function downloadBytes(

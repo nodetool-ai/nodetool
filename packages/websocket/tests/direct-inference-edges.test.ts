@@ -252,6 +252,71 @@ describe("handleInference", () => {
       { type: "chunk", content: "first", seq: 5 }
     ]);
   });
+
+  it("refuses a managed inference call the credit gate denies before resolving the provider", async () => {
+    const userId = "cg-deny-inference";
+    reserveSpend(userId, "blocker", 1_000_000_000);
+    try {
+      let resolved = false;
+      const provider = asProvider({
+        getTotalCost: () => 0,
+        async *generateMessagesTraced() {
+          yield { type: "chunk", content: "should not run" };
+        }
+      });
+      const { handler, session } = makeHandler(provider, {
+        userId,
+        onResolve: () => {
+          resolved = true;
+        }
+      });
+      await handler.handleInference(
+        {
+          provider: "nodetool",
+          model: "nodetool/director",
+          messages: [{ role: "user", content: "hi" }]
+        },
+        1
+      );
+      expect(resolved).toBe(false);
+      expect(session.messages).toHaveLength(1);
+      expect(session.messages[0].type).toBe("error");
+      expect(String(session.messages[0].message)).toMatch(/credit/i);
+    } finally {
+      releaseSpend(userId, "blocker");
+    }
+  });
+
+  it("holds a reservation during managed inference, releases it, and records Prediction cost", async () => {
+    const userId = "cg-hold-inference";
+    let reservedDuringCall = 0;
+    const provider = asProvider({
+      getTotalCost: () => 0.08,
+      async *generateMessagesTraced() {
+        reservedDuringCall = reservedSpendUsd(userId);
+        yield { type: "chunk", content: "ok" };
+      }
+    });
+    const { handler, session } = makeHandler(provider, { userId });
+    await handler.handleInference(
+      {
+        provider: "nodetool",
+        model: "nodetool/director",
+        messages: [{ role: "user", content: "hi" }]
+      },
+      1
+    );
+    expect(reservedDuringCall).toBeGreaterThan(0);
+    expect(reservedSpendUsd(userId)).toBe(0);
+    expect(session.messages).toEqual([
+      { type: "chunk", content: "ok", seq: 1 },
+      { type: "inference_done", seq: 1 }
+    ]);
+    const [rows] = await Prediction.paginate(userId, { provider: "nodetool" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].cost).toBeCloseTo(0.08);
+    expect(rows[0].node_type).toBe("direct.inference");
+  });
 });
 
 describe("runDirectTextGeneration", () => {
@@ -583,6 +648,55 @@ describe("runDirectMediaGeneration", () => {
     expect(mid.asset_ids).toHaveLength(3);
     const row = await Asset.find("1", mid.asset_ids[0]);
     expect(row?.content_type).toBe("image/png");
+  });
+
+  it("defaults NaN variations to 1 without poisoning credit reservations", async () => {
+    const userId = "cg-nan-variations";
+    let seenCount = 0;
+    let reservedDuringCall = -1;
+    const provider = asProvider({
+      getTotalCost: () => 0.01,
+      async textToImages(_params: unknown, n: number) {
+        seenCount = n;
+        reservedDuringCall = reservedSpendUsd(userId);
+        return Array.from({ length: n }, () => PNG_1x1);
+      }
+    });
+    const { handler } = makeHandler(provider, { userId });
+    const result = await handler.runDirectMediaGeneration(
+      mediaReq({ provider: "nodetool", model: "nodetool/flux-schnell", variations: Number.NaN })
+    );
+    expect(seenCount).toBe(1);
+    expect(Number.isFinite(reservedDuringCall)).toBe(true);
+    expect(reservedSpendUsd(userId)).toBe(0);
+    expect(result.asset_ids).toHaveLength(1);
+  });
+
+  it("forwards the abort signal to provider.extendVideo in video_extend mode", async () => {
+    const sourceId = await createStoredAsset("1", "video/mp4", new Uint8Array([9, 9]));
+    let receivedSignal: AbortSignal | undefined;
+    const controller = new AbortController();
+    const provider = asProvider({
+      getTotalCost: () => 0,
+      async extendVideo(_source: Uint8Array, params: { signal?: AbortSignal }) {
+        receivedSignal = params.signal;
+        return new Uint8Array([1, 2, 3]);
+      }
+    });
+    const { handler } = makeHandler(provider);
+    await handler.runDirectMediaGeneration(
+      mediaReq({
+        mode: "video_extend",
+        sourceAssetId: sourceId,
+        extensionMode: "end",
+        durationSeconds: 5,
+        signal: controller.signal
+      })
+    );
+    expect(receivedSignal).toBeDefined();
+    expect(receivedSignal?.aborted).toBe(false);
+    controller.abort(new Error("cancelled"));
+    expect(receivedSignal?.aborted).toBe(true);
   });
 
   it("routes video without a source through textToVideo and with one through imageToVideo", async () => {
@@ -996,7 +1110,7 @@ describe("runDirectMediaGeneration", () => {
     ).rejects.toThrow("padding or aspect_ratio is required for outpaint");
   });
 
-  it("stores provider-encoded audio under its own mime, defaulting an unknown one to .flac", async () => {
+  it("stores provider-encoded audio under its own mime as one file in Generated/", async () => {
     const provider = asProvider({
       getTotalCost: () => 0,
       async textToSpeechEncoded(args: { audioFormat?: string }) {
@@ -1011,11 +1125,56 @@ describe("runDirectMediaGeneration", () => {
     );
     const row = await Asset.find("1", asset_ids[0]);
     expect(row?.content_type).toBe("audio/x-strange");
-    // The unknown-mime fallback stored the file with the flac extension.
+    // A type with no known extension is a `.bin` file in the project folder,
+    // which is the name readers ask for, so the id-based key resolves to it.
+    expect(row?.workspace_path).toMatch(/^Generated\/[^/]+\.bin$/);
     const adapter = getAssetAdapter();
     expect(
-      await adapter.exists(adapter.uriForKey(`1/${asset_ids[0]}.flac`))
+      await adapter.exists(adapter.uriForKey(`1/${asset_ids[0]}.bin`))
     ).toBe(true);
+  });
+
+  it("names a generated file after its prompt, with a numeric suffix for a repeat", async () => {
+    const provider = asProvider({
+      getTotalCost: () => 0,
+      async textToImages(_params: unknown, n: number) {
+        return Array.from({ length: n }, () => PNG_1x1);
+      }
+    });
+    const { handler } = makeHandler(provider);
+    const req = mediaReq({ prompt: "A red fox, in the snow!" });
+    const first = await handler.runDirectMediaGeneration(req);
+    const second = await handler.runDirectMediaGeneration(req);
+    const paths = await Promise.all(
+      [first, second].map(
+        async (r) => (await Asset.find("1", r.asset_ids[0]))?.workspace_path
+      )
+    );
+    expect(paths).toEqual([
+      "Generated/A-red-fox-in-the-snow.png",
+      "Generated/A-red-fox-in-the-snow-2.png"
+    ]);
+    expect((await Asset.find("1", first.asset_ids[0]))?.name).toBe(
+      "A red fox in the snow.png"
+    );
+  });
+
+  it("names two variations of one prompt as two files", async () => {
+    const provider = asProvider({
+      getTotalCost: () => 0,
+      async textToImages(_params: unknown, n: number) {
+        return Array.from({ length: n }, () => PNG_1x1);
+      }
+    });
+    const { handler } = makeHandler(provider);
+    const { asset_ids } = await handler.runDirectMediaGeneration(
+      mediaReq({ prompt: "blue door", variations: 2 })
+    );
+    const paths = (
+      await Promise.all(asset_ids.map((id) => Asset.find("1", id)))
+    ).map((row) => row?.workspace_path);
+    expect(new Set(paths).size).toBe(2);
+    for (const path of paths) expect(path).toMatch(/^Generated\/blue-door(-\d)?\.png$/);
   });
 
   it("wraps the streaming-PCM fallback in a WAV container at the chunks' sample rate", async () => {
@@ -1335,6 +1494,19 @@ describe("entity reference helpers", () => {
     expect(Array.from(bytes)).toEqual(Array.from(PNG_1x1));
   });
 
+  it("retrieveSourceAssetBytes renders an SVG still to PNG for the model", async () => {
+    const svg = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="red"/></svg>'
+    );
+    const id = await createStoredAsset("1", "image/svg+xml", svg);
+    const bytes = await retrieveSourceAssetBytes("1", id);
+    expect(Array.from(bytes.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    const out = await resolveEntityReferenceImages("1", [
+      imageRef(`asset://${id}.svg`)
+    ]);
+    expect(Array.from(out[0].subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  });
+
   it("retrieveSourceAssetBytes names the asset in both failure modes", async () => {
     await expect(retrieveSourceAssetBytes("1", "ghost")).rejects.toThrow(
       "Source asset not found: ghost"
@@ -1343,5 +1515,35 @@ describe("entity reference helpers", () => {
     await expect(retrieveSourceAssetBytes("1", rowOnly)).rejects.toThrow(
       `Source asset bytes not found: ${rowOnly}`
     );
+  });
+});
+
+describe("direct lipsync", () => {
+  const mediaReq = (overrides: Partial<DirectMediaGenerationRequest>): DirectMediaGenerationRequest => ({
+    mode: "audio_to_video", provider: "fake", model: "fake-video", prompt: "Hello", ...overrides
+  });
+  beforeEach(() => { closeDb(); initTestDb(); });
+  it("requires consent and both owned inputs before calling a provider", async () => {
+    const { handler } = makeHandler(asProvider({}));
+    await expect(handler.runDirectMediaGeneration(mediaReq({ mode: "audio_to_video", personConsent: { real_person: true, confirmed: false } }))).rejects.toThrow("consent");
+    await expect(handler.runDirectMediaGeneration(mediaReq({ mode: "audio_to_video" }))).rejects.toThrow("audio_asset_id");
+  });
+  it("refuses foreign or wrongly typed inputs", async () => {
+    const foreign = await createStoredAsset("2", "image/png", PNG_1x1);
+    const audio = await createStoredAsset("1", "audio/wav", new Uint8Array([1, 2]));
+    const { handler } = makeHandler(asProvider({}));
+    await expect(handler.runDirectMediaGeneration(mediaReq({ sourceAssetId: foreign, audioAssetId: audio }))).rejects.toThrow("owned image and audio");
+    await expect(handler.runDirectMediaGeneration(mediaReq({ sourceAssetId: audio, audioAssetId: audio }))).rejects.toThrow("owned image and audio");
+  });
+  it("passes the image MIME and records full input ids and consent on the ledger", async () => {
+    const image = await createStoredAsset("1", "image/png", PNG_1x1);
+    const audio = await createStoredAsset("1", "audio/wav", new Uint8Array([1, 2]));
+    let mime: string | undefined;
+    const { handler } = makeHandler(asProvider({ lipSync: async (_bytes: Uint8Array, params: { visualMimeType: string }) => { mime = params.visualMimeType; return PNG_1x1; } }));
+    const result = await handler.runDirectMediaGeneration(mediaReq({ mode: "audio_to_video", sourceAssetId: image, audioAssetId: audio, personConsent: { real_person: true, confirmed: true } }));
+    expect(result.asset_ids).toHaveLength(1);
+    expect(mime).toBe("image/png");
+    const [rows] = await Prediction.paginate("1", {});
+    expect(rows[0].parameters).toMatchObject({ source_asset_id: image, audio_asset_id: audio, person_consent: { real_person: true, confirmed: true } });
   });
 });

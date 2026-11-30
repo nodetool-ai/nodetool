@@ -31,7 +31,8 @@ import {
   Storyboard,
   secrets,
   closeDb,
-  clearAllSecretCache
+  clearAllSecretCache,
+  Setting
 } from "@nodetool-ai/models";
 import {
   initMasterKey,
@@ -59,6 +60,7 @@ import { tmpdir } from "node:os";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const USER_ID = "1";
+const PERSONAL_PROJECT_ID = `personal:${USER_ID}`;
 const PORT = Number(process.env.PORT ?? 7777);
 const HOST = process.env.HOST ?? "127.0.0.1";
 
@@ -1552,7 +1554,13 @@ if (VECTOR_DIR) {
 
 async function seedDatabase(): Promise<void> {
   // Workflows
-  for (const wf of [...MOCK_WORKFLOWS, ...MOCK_TEMPLATES]) {
+  // A user's workflows belong to their personal project, so each one has a
+  // file under Workflows/ in that project's folder, as a saved workflow does.
+  // Files is the panel that lists them.
+  for (const wf of MOCK_WORKFLOWS) {
+    await Workflow.create({ ...wf, project_id: PERSONAL_PROJECT_ID });
+  }
+  for (const wf of MOCK_TEMPLATES) {
     await Workflow.create(wf);
   }
 
@@ -1708,6 +1716,17 @@ async function seedDatabase(): Promise<void> {
 
   const projectCount = await seedProjects(USER_ID);
   await seedDocsExtras(USER_ID);
+  // The seeded assets predate project folders, so the app would open on the
+  // "Move your projects into folders" question. Record it as answered.
+  await Setting.upsert({
+    userId: USER_ID,
+    key: "PROJECT_FOLDER_MIGRATION",
+    value: JSON.stringify({
+      state: "done",
+      nothing_to_move: true,
+      dismissed: true
+    })
+  });
 
   console.log(
     `[screenshot-server] Seeded ${MOCK_WORKFLOWS.length} workflows, ${MOCK_TEMPLATES.length} templates, ${MOCK_APPLICATIONS.length} applications, ${MOCK_THREADS.length} threads, ${MOCK_MESSAGES.length} messages, ${MOCK_ASSETS.length} assets, 1 sketch document, 3 timeline sequences, ${projectCount} projects, ${demoSecrets.length} secrets (asset bytes in ${ASSET_ROOT})`

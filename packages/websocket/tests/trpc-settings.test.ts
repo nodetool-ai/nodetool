@@ -24,7 +24,8 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       listForUser: vi.fn(),
       deleteSecret: vi.fn()
     },
-    clearSecretCache: vi.fn()
+    clearSecretCache: vi.fn(),
+    resolveUserSecretValue: vi.fn()
   };
 });
 
@@ -39,12 +40,28 @@ vi.mock("@nodetool-ai/runtime", async (orig) => {
   };
 });
 
-import { Setting, Secret, clearSecretCache } from "@nodetool-ai/models";
+import {
+  Setting,
+  Secret,
+  clearSecretCache,
+  resolveUserSecretValue
+} from "@nodetool-ai/models";
 import {
   clearProviderCache,
   checkCredential,
   readCredentialEnv
 } from "@nodetool-ai/runtime";
+
+/** The settings lookup the router hands checkCredential for region-aware probes. */
+const SETTINGS_LOOKUP = expect.objectContaining({ getSetting: expect.any(Function) });
+
+// Permission flags are covered in permissions.test.ts. Here every flag is held.
+vi.mock("../src/lib/permissions.js", () => ({
+  requirePermission: async () => undefined,
+  permissionsFor: async () => new Proxy({}, { get: () => true }),
+  permissionRefusal: (flag: string) => flag,
+  forgetPermissions: () => undefined
+}));
 
 const createCaller = createCallerFactory(appRouter);
 
@@ -77,6 +94,7 @@ function makeSecretStub(opts: {
   description: string;
   toSafeObject: () => Record<string, unknown>;
   getDecryptedValue: () => Promise<string>;
+  getResolvedValue: () => Promise<string | null>;
 } {
   // Mirror the real Secret model: `key` lives at the top level AND appears
   // in toSafeObject(). The router's secrets.list Map is keyed by top-level
@@ -95,6 +113,9 @@ function makeSecretStub(opts: {
       updated_at: "2026-04-17T00:00:00Z"
     }),
     getDecryptedValue: opts.isUnreadable
+      ? vi.fn().mockRejectedValue(new Error("decrypt failed"))
+      : vi.fn().mockResolvedValue(opts.decryptedValue ?? "plain-value"),
+    getResolvedValue: opts.isUnreadable
       ? vi.fn().mockRejectedValue(new Error("decrypt failed"))
       : vi.fn().mockResolvedValue(opts.decryptedValue ?? "plain-value")
   };
@@ -193,6 +214,40 @@ describe("settings router", () => {
       const caller = createCaller(makeCtx());
       await caller.settings.update({ settings: { AUTOSAVE_ENABLED: "false" } });
       expect(Setting.upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses to store a host setting through secrets.upsert", async () => {
+      const caller = createCaller(makeCtx());
+      await expect(
+        caller.settings.secrets.upsert({
+          key: "CLAUDE_CLI_PATH",
+          value: "/usr/local/bin/claude"
+        })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(Secret.upsert).not.toHaveBeenCalled();
+    });
+
+    it("still stores provider keys and custom secrets through secrets.upsert", async () => {
+      (Secret.upsert as ReturnType<typeof vi.fn>).mockImplementation(
+        async ({ key }: { key: string }) => makeSecretStub({ id: key, key })
+      );
+      const caller = createCaller(makeCtx());
+      await caller.settings.secrets.upsert({ key: "OPENAI_API_KEY", value: "sk-1" });
+      await caller.settings.secrets.upsert({ key: "MY_SERVICE_TOKEN", value: "t" });
+      expect(Secret.upsert).toHaveBeenCalledTimes(2);
+    });
+
+    it("stores a host setting through secrets.upsert on a full profile", async () => {
+      process.env["NODETOOL_NODE_PROFILE"] = "full";
+      (Secret.upsert as ReturnType<typeof vi.fn>).mockResolvedValue(
+        makeSecretStub({ id: "s1", key: "CLAUDE_CLI_PATH" })
+      );
+      const caller = createCaller(makeCtx());
+      await caller.settings.secrets.upsert({
+        key: "CLAUDE_CLI_PATH",
+        value: "/usr/local/bin/claude"
+      });
+      expect(Secret.upsert).toHaveBeenCalledTimes(1);
     });
 
     it("keeps everything for a self-hosted full profile", async () => {
@@ -433,7 +488,7 @@ describe("settings router", () => {
       const caller = createCaller(makeCtx());
       const result = await caller.settings.secrets.upsert({
         key: "OPENAI_API_KEY",
-        value: "sk-123",
+        value: "  sk-123\n",
         description: "my key"
       });
       expect(Secret.upsert).toHaveBeenCalledWith({
@@ -509,7 +564,8 @@ describe("settings router", () => {
 
       expect(checkCredential).toHaveBeenCalledWith(
         "OPENAI_API_KEY",
-        "sk-candidate"
+        "sk-candidate",
+        SETTINGS_LOOKUP
       );
       expect(Secret.find).not.toHaveBeenCalled();
       expect(res).toEqual({
@@ -537,9 +593,53 @@ describe("settings router", () => {
         key: "GROQ_API_KEY"
       });
 
-      expect(checkCredential).toHaveBeenCalledWith("GROQ_API_KEY", "stored-key");
+      expect(checkCredential).toHaveBeenCalledWith("GROQ_API_KEY", "stored-key", SETTINGS_LOOKUP);
       expect(res.status).toBe("invalid");
       expect(res.valid).toBe(false);
+    });
+
+    it("probes the value a typed 1Password reference resolves to", async () => {
+      (resolveUserSecretValue as ReturnType<typeof vi.fn>).mockResolvedValue(
+        "sk-from-1password"
+      );
+      mockCheck().mockResolvedValue({
+        status: "valid",
+        message: "OpenAI accepted the key."
+      });
+
+      const caller = createCaller(makeCtx());
+      const res = await caller.settings.secrets.validate({
+        key: "OPENAI_API_KEY",
+        value: "op://Dev/OpenAI/credential"
+      });
+
+      expect(resolveUserSecretValue).toHaveBeenCalledWith(
+        "OPENAI_API_KEY",
+        "op://Dev/OpenAI/credential",
+        "user-1"
+      );
+      expect(checkCredential).toHaveBeenCalledWith(
+        "OPENAI_API_KEY",
+        "sk-from-1password",
+        SETTINGS_LOOKUP
+      );
+      expect(res.valid).toBe(true);
+    });
+
+    it("reports an unreadable 1Password reference as invalid", async () => {
+      (resolveUserSecretValue as ReturnType<typeof vi.fn>).mockResolvedValue(
+        null
+      );
+
+      const caller = createCaller(makeCtx());
+      const res = await caller.settings.secrets.validate({
+        key: "OPENAI_API_KEY",
+        value: "op://Dev/OpenAI/credential"
+      });
+
+      expect(res.status).toBe("invalid");
+      expect(res.message).toMatch(/1Password/);
+      expect(checkCredential).not.toHaveBeenCalled();
     });
 
     it("reports a provider with no probe as unverifiable, not valid", async () => {
@@ -610,9 +710,32 @@ describe("settings router", () => {
 
       expect(checkCredential).toHaveBeenCalledWith(
         "MISTRAL_API_KEY",
-        "env-key"
+        "env-key",
+        SETTINGS_LOOKUP
       );
       expect(res.valid).toBe(true);
+    });
+
+    it("saves the region a key was accepted in", async () => {
+      (Setting.upsert as ReturnType<typeof vi.fn>).mockResolvedValue({});
+      mockCheck().mockResolvedValue({
+        status: "valid",
+        message: "Alibaba Cloud accepted the key on its china host, so DASHSCOPE_REGION is now china.",
+        region: { setting: "DASHSCOPE_REGION", value: "china" }
+      });
+
+      const caller = createCaller(makeCtx());
+      const res = await caller.settings.secrets.validate({
+        key: "DASHSCOPE_API_KEY",
+        value: "sk-mainland"
+      });
+
+      expect(Setting.upsert).toHaveBeenCalledWith({
+        userId: "user-1",
+        key: "DASHSCOPE_REGION",
+        value: "china"
+      });
+      expect(res.region).toEqual({ setting: "DASHSCOPE_REGION", value: "china" });
     });
 
     it("rejects unauthenticated callers", async () => {
@@ -620,6 +743,78 @@ describe("settings router", () => {
       await expect(
         caller.settings.secrets.validate({ key: "OPENAI_API_KEY" })
       ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    });
+  });
+  describe("toolPermissions", () => {
+    const toolsIn = (groups: { tools: { name: string; rule: string }[] }[]) =>
+      new Map(groups.flatMap((group) => group.tools.map((tool) => [tool.name, tool.rule])));
+
+    it("lists only tools that can ask, with every rule Ask by default", async () => {
+      vi.mocked(Setting.find).mockResolvedValueOnce(null);
+      const caller = createCaller(makeCtx());
+      const { groups } = await caller.settings.toolPermissions.list();
+      const tools = toolsIn(groups);
+      expect(groups.length).toBeGreaterThan(1);
+      expect(tools.get("execute_code")).toBe("ask");
+      expect(tools.get("write_file")).toBe("ask");
+      // Read-class tools never ask, so a rule for one would change nothing.
+      expect(tools.has("read_file")).toBe(false);
+      expect(groups[0].title).toBe("Code");
+    });
+
+    it("shows a saved rule, including one for a key no tool owns", async () => {
+      vi.mocked(Setting.find).mockResolvedValueOnce({
+        value: JSON.stringify(["write_file", "run_apify_actor:apify/web"])
+      } as never);
+      const caller = createCaller(makeCtx());
+      const { groups } = await caller.settings.toolPermissions.list();
+      const tools = toolsIn(groups);
+      expect(tools.get("write_file")).toBe("always_allow");
+      expect(tools.get("run_apify_actor:apify/web")).toBe("always_allow");
+      expect(groups.at(-1)?.title).toBe("Other");
+    });
+
+    it("reads a malformed row as no saved rules", async () => {
+      vi.mocked(Setting.find).mockResolvedValueOnce({ value: "{not json" } as never);
+      const caller = createCaller(makeCtx());
+      const { groups } = await caller.settings.toolPermissions.list();
+      expect(toolsIn(groups).get("write_file")).toBe("ask");
+    });
+
+    it("saves Always allow and Ask under the caller's user", async () => {
+      vi.mocked(Setting.find).mockResolvedValueOnce({
+        value: JSON.stringify(["generate_image"])
+      } as never);
+      const caller = createCaller(makeCtx());
+      const { groups } = await caller.settings.toolPermissions.set({
+        name: "write_file",
+        rule: "always_allow"
+      });
+      expect(Setting.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: "user-1",
+          key: "tool_permissions.always_allow",
+          value: JSON.stringify(["generate_image", "write_file"])
+        })
+      );
+      expect(toolsIn(groups).get("write_file")).toBe("always_allow");
+
+      vi.mocked(Setting.upsert).mockClear();
+      vi.mocked(Setting.find).mockResolvedValueOnce({
+        value: JSON.stringify(["generate_image", "write_file"])
+      } as never);
+      await caller.settings.toolPermissions.set({ name: "write_file", rule: "ask" });
+      expect(Setting.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ value: JSON.stringify(["generate_image"]) })
+      );
+    });
+
+    it("does not write when the rule is unchanged", async () => {
+      vi.mocked(Setting.find).mockResolvedValueOnce(null);
+      vi.mocked(Setting.upsert).mockClear();
+      const caller = createCaller(makeCtx());
+      await caller.settings.toolPermissions.set({ name: "write_file", rule: "ask" });
+      expect(Setting.upsert).not.toHaveBeenCalled();
     });
   });
 });

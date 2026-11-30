@@ -146,15 +146,16 @@ describe("AlibabaProvider", () => {
     expect(await provider.getAvailableLanguageModels()).toEqual([]);
   });
 
-  it("suppresses inherited OpenAI media and embedding models", async () => {
+  it("serves its own media catalog instead of OpenAI's", async () => {
     const provider = new AlibabaProvider(
       { DASHSCOPE_API_KEY: "k" },
       { client: {} as any }
     );
-    expect(await provider.getAvailableTTSModels()).toEqual([]);
+    const ids = (models: { id: string }[]) => models.map((m) => m.id);
+    expect(ids(await provider.getAvailableTTSModels())).toEqual(["qwen3-tts-flash"]);
+    expect(ids(await provider.getAvailableVideoModels())).toContain("wan2.7-t2v");
+    expect(ids(await provider.getAvailableImageModels())).toContain("qwen-image-3.0");
     expect(await provider.getAvailableASRModels()).toEqual([]);
-    expect(await provider.getAvailableVideoModels()).toEqual([]);
-    expect(await provider.getAvailableImageModels()).toEqual([]);
     expect(await provider.getAvailableEmbeddingModels()).toEqual([]);
   });
 
@@ -210,5 +211,23 @@ describe("AlibabaProvider", () => {
     }
 
     expect(items.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("Alibaba provider registration", () => {
+  // The registry resolves optional settings before construction. A non-empty
+  // DASHSCOPE_BASE_URL fallback would hide DASHSCOPE_REGION.
+  it.each([
+    [{}, undefined],
+    [{ DASHSCOPE_REGION: "china" }, "https://dashscope.aliyuncs.com/compatible-mode/v1"],
+    [
+      { DASHSCOPE_REGION: "china", DASHSCOPE_BASE_URL: "https://example.aliyuncs.com/compatible-mode/v1" },
+      "https://example.aliyuncs.com/compatible-mode/v1"
+    ]
+  ])("resolves settings %j to base URL %s", async (settings, baseURL) => {
+    const { getProvider } = await import("../../src/providers/index.js");
+    const stored: Record<string, string> = { DASHSCOPE_API_KEY: "k", ...settings };
+    const provider = await getProvider("alibaba", async (key) => stored[key] ?? null);
+    expect(provider.getContainerEnv()["DASHSCOPE_BASE_URL"]).toBe(baseURL);
   });
 });

@@ -22,7 +22,8 @@ export const LIST_WORKFLOWS_SCHEMA: JsonSchema = {
     },
     query: {
       type: "string",
-      description: "Optional search query to filter workflows"
+      description:
+        "Only workflows matching these words in the name, description, tags or the text of their nodes, best match first."
     },
     limit: {
       type: "number",
@@ -240,9 +241,12 @@ export const VALIDATE_WORKFLOW_SCHEMA: JsonSchema = {
     code: {
       type: "string",
       description:
-        "A graph program in the legacy untyped DSL — node(type, " +
-        "properties) and ref.output(slot?), ending with `return graph();`. " +
-        "Evaluated in the sandbox, then validated. Takes precedence over `graph`."
+        "A graph program written with @nodetool-ai/sandbox-dsl: import node " +
+        "factories from its namespaces and end with `return " +
+        "workflow(...terminals);`. Evaluated in the sandbox, then validated; " +
+        "each issue about a node carries `line`, the line of its factory " +
+        "call. The old node(type, properties) form still evaluates, with a " +
+        "deprecation warning. Takes precedence over `graph`."
     }
   }
 };
@@ -584,8 +588,8 @@ export const validateWorkflowSpec: CapabilitySpec = {
     "it: unknown node types, missing required properties, unselected models, " +
     "model properties naming an unregistered provider or a model id that " +
     "provider does not offer, and dangling or mis-typed edges. Pass `code` to " +
-    "check a graph DSL program (node(type, properties) calls ending with " +
-    "`return graph();`), an inline " +
+    "check a @nodetool-ai/sandbox-dsl program ending with `return " +
+    "workflow(...)` (issues name the line of the node at fault), an inline " +
     "`graph` to check a graph you are building, or `workflow_id` to validate " +
     "a saved one. Run this before saving or running to catch breakage in " +
     "milliseconds.",
@@ -647,6 +651,37 @@ export const getExampleWorkflowSpec: CapabilitySpec = {
   category: "read",
   userMessage: (params) =>
     `Loading example ${params["package_name"]}/${params["example_name"]}`
+};
+
+export const searchExamplesSpec: CapabilitySpec = {
+  name: "search_examples",
+  description:
+    "Find shipped example workflows similar to what you are about to build, " +
+    "returned as @nodetool-ai/sandbox-dsl programs. Ranks every example by " +
+    "its name, description, notes and node types against the query, and " +
+    "returns the best few with the program that rebuilds each graph. Read " +
+    "one before authoring a graph from scratch: it shows which nodes do the " +
+    "job and how they are wired.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      query: {
+        type: "string",
+        description:
+          "What the workflow should do, in plain words: \"transcribe a " +
+          "meeting and list action items\", \"resize and watermark images\"."
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 5,
+        description: "How many examples to return. Defaults to 3."
+      }
+    },
+    required: ["query"]
+  },
+  category: "read",
+  userMessage: (params) => `Searching examples for "${params["query"]}"`
 };
 
 export const exportWorkflowDigraphSpec: CapabilitySpec = {
@@ -1040,6 +1075,7 @@ export const workflowsSpecs: readonly CapabilitySpec[] = [
   validateWorkflowSpec,
   startBackgroundJobSpec,
   getExampleWorkflowSpec,
+  searchExamplesSpec,
   exportWorkflowDigraphSpec,
   setWorkflowSetupSpec,
   planWorkflowSpec,

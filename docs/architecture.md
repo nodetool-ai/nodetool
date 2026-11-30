@@ -1,19 +1,30 @@
 ---
 layout: page
 title: "Architecture & Lifecycle"
-description: "How NodeTool's streaming architecture enables real-time feedback, cancellation, and deployment portability."
+description: "Packages, the actor-based execution engine, run messages, providers, storage, and the Python worker bridge."
 ---
 
-Two core principles:
+A workflow run is a set of actors, one per node, that pass values to each other through inboxes and stream status messages to the client while they work.
 
-1. **Streaming-first execution** — results stream as they generate; long-running jobs can be cancelled.
-2. **Unified runtime** — the same workflow JSON runs in the desktop app, headless server, RunPod endpoint, or Cloud Run.
+One run, as the client sees it over the WebSocket (`run_job`, then the messages defined in `packages/protocol/src/messages.ts`):
 
----
+```text
+Client                              Server
+  |--- run_job ---------------------->|
+  |<------------- job_update (queued) |   only when the run waits for a slot
+  |<------------ job_update (running) |
+  |<---- node_update (node A running) |
+  |<--- node_progress (node A 1/10)   |
+  |<-- node_update (node A completed) |
+  |<---- node_update (node B running) |
+  |<-------------- output_update (B)  |
+  |<-- node_update (node B completed) |
+  |<-------- job_update (completed)   |
+```
+
+A failing node arrives as `node_update` with `status: "error"`. A client that drops sends `reconnect_job` with the job id to resume the stream, and `cancel_job` stops the run. The full command and message schemas are in the [WebSocket API](websocket-api.md#typical-message-sequence).
 
 ## System Components
-
-NodeTool is organized into distinct packages, each responsible for a specific layer of the system:
 
 ### Core Packages
 
@@ -52,19 +63,12 @@ See [Packages](packages.md) for how node packages are structured and registered.
 | **electron** | Desktop app that runs the backend and the web UI |
 | **mobile** | React Native / Expo app |
 
----
 
 ## Execution Engine
 
 ### WorkflowRunner
 
-The `WorkflowRunner` is the DAG orchestrator that executes workflow graphs. It handles:
-
-- **Graph validation** -- Ensures all connections are valid and the graph is acyclic
-- **Node actor spawning** -- Creates a `NodeActor` for each node in the graph
-- **Input dispatch** -- Routes initial data to the correct input nodes
-- **Edge counting and EOS propagation** -- Tracks when nodes have received all inputs and propagates End-Of-Stream signals through the graph
-- **Concurrent execution** -- Runs independent nodes in parallel when their inputs are ready
+`WorkflowRunner` validates the graph, spawns a `NodeActor` per node, dispatches initial data to the input nodes, counts edges, and propagates End-Of-Stream (EOS) signals. Independent nodes run in parallel when their inputs are ready. The step order is in [Execution Strategies](execution-strategies.md).
 
 ### NodeActor
 
@@ -79,21 +83,12 @@ Each node in a workflow runs as a `NodeActor` with one of four execution modes. 
 
 ### Correlation-Aware Scheduling
 
-There is no `sync_mode` setting (the old `zip_all`/`on_any`/`sticky` modes were
-removed). Instead, the scheduler is **correlation-aware**: every value carries a
-correlation lineage describing which iteration/branch it came from, and the
+There is no `sync_mode` setting. Every value carries a correlation lineage, and the
 buffered actor path (`_runCorrelated` in `NodeActor`) fires a node once per
-*matched set* of correlated inputs.
-
-- Inputs that share a correlation token are matched and processed together —
-  this is what the old `zip_all` mode approximated, but it is now driven by the
-  actual lineage of each value rather than a static flag.
-- Outputs declare how they relate to their inputs via **`outputCorrelation`**
-  (`forward`, `iteration`, `chunk`, `aggregate`, `single`), which tells the
-  scheduler whether an output is a passthrough, a new per-item iteration, a
-  chunk of one logical item, a collapse of a stream, or a one-shot value. Join
-  nodes like `Zip` and `Cross` pair values from independent iteration sources
-  within their common parent scope.
+matched set of correlated inputs. Outputs declare how they relate to their
+inputs with **`outputCorrelation`** (`forward`, `iteration`, `chunk`,
+`aggregate`, `single`). Join nodes like `Zip` and `Cross` pair values from
+independent iteration sources within their common parent scope.
 
 See [correlation-design.md](https://github.com/nodetool-ai/nodetool/blob/main/docs/correlation-design.md) for the full model.
 
@@ -108,18 +103,10 @@ The `ProcessingContext` provides the runtime environment for node execution:
 - **Asset output modes** -- `native` (the default), `data_uri`, `temp_url`, `storage_url`, `workspace`, `raw`
 - **User context** -- Authentication tokens, user data, workspace information
 
----
 
 ## Job Lifecycle (run, stream, reconnect, cancel)
 
-Workflow execution uses the actor model: `WorkflowRunner` validates the graph,
-spawns one `NodeActor` per node, and routes values between actors over inboxes.
-Each actor runs in one of the four modes described above (Buffered, Streaming
-input, Streaming output, Controlled). The editor runs workflows over the
-WebSocket with `run_job`. `POST /api/workflows/{id}/run` is the HTTP route for
-agents and the CLI. There is no separate
-`JobExecutionManager` class or pluggable threaded/subprocess/docker "execution
-strategy" — actors run in-process and stream their results out.
+`WorkflowRunner` validates the graph, spawns one `NodeActor` per node, and routes values between actors over inboxes. The editor runs workflows over the WebSocket with `run_job`. `POST /api/workflows/{id}/run` is the HTTP route for agents and the CLI. Actors run in-process and stream their results out.
 
 {% mermaid %}
 sequenceDiagram
@@ -160,11 +147,10 @@ The protocol layer (`packages/protocol/src/messages.ts`) defines the messages a 
 
 The file also defines `planning_update`, `chunk`, `notification`, `error`, and more. Each message type has a Zod schema.
 
----
 
 ## Agent System
 
-One loop drives every agent. A host (a chat turn, `nodetool agent run`, an MCP client) builds a **CodeAct session** over a gated toolbelt and hands it the user's message. The model acts by writing JavaScript that runs in the QuickJS [sandbox](javascript-sandbox.md). Decomposition is something the model can ask for, not a stage the host imposes.
+A host (a chat turn, `nodetool agent run`, an MCP client) builds a **CodeAct session** over a gated toolbelt. The model acts by writing JavaScript that runs in the QuickJS [sandbox](javascript-sandbox.md). Decomposition happens only when the model asks for it.
 
 ### Components
 
@@ -179,9 +165,8 @@ Each task's result goes to `context.memory` under `task:<id>`. There is no synth
 
 ### Tools
 
-Tools are grouped into capability modules under `packages/agents/src/capabilities/`. Examples: `web`, `browser`, `files`, `assets`, `workflows`, `jobs`, `models`, `collections`, `documents`, `email`, `google`, `memory`, `shared`, `apps`, and `timelines`. The model calls them as imports from `@nodetool-ai/sandbox-nodetool/<namespace>`. External MCP servers add more through the same belt.
+Tools are grouped into capability modules under `packages/agents/src/capabilities/`. Examples: `web`, `browser`, `files`, `assets`, `workflows`, `jobs`, `models`, `collections`, `documents`, `google`, `memory`, `shared`, `apps`, and `timelines`. The model calls them as imports from `@nodetool-ai/sandbox-nodetool/<namespace>`. External MCP servers add more through the same belt.
 
----
 
 ## Providers
 
@@ -191,28 +176,48 @@ Model providers share one interface (`BaseProvider` in `packages/runtime/src/pro
 |------|-----------|
 | **Cloud text and multimodal** | OpenAI, Anthropic, Google Gemini, xAI, DeepSeek, Mistral, Groq, Cerebras, Cohere, Alibaba Cloud, GMI Cloud, Moonshot, MiniMax, Together |
 | **Media and model hosts** | FAL, Replicate, Hugging Face, Kie.ai, AtlasCloud, ElevenLabs, Topaz, Reve, Higgsfield |
-| **Routers** | OpenRouter, Requesty, Opper, API Route |
+| **Routers** | OpenRouter, Requesty, Opper, API Route, Cheaper Inference, Runcrate, Standard Compute, UberLLM |
 | **Local and self-hosted** | Ollama, LM Studio, vLLM, llama.cpp, and Python-bridge providers such as MLX |
 | **Agent and OAuth backends** | Claude Agent SDK, Codex |
 | **Custom** | OpenAI-compatible endpoints you register |
 
-A built-in cost calculator tracks usage across providers. Credentials resolve from the secret store first, then from environment variables.
+Credentials resolve from the secret store first, then from environment variables.
 
----
 
 ## Storage Architecture
 
-NodeTool uses a pluggable storage system with three backends. An in-memory adapter also exists for tests:
+Storage has three backends. An in-memory adapter also exists for tests.
 
-| Backend | Use Case | Pros | Cons |
-|---------|----------|------|------|
-| **Local filesystem** | Desktop app, development | Zero config, fast, private | Single machine only |
-| **S3-compatible** | Production (AWS, MinIO) | Scalable, durable, multi-region | Requires cloud account, network latency |
-| **Supabase Storage** | Supabase deployments | Integrated auth + storage, managed | Requires Supabase project |
+| Backend | Use case |
+|---------|----------|
+| **Local filesystem** | Desktop app, development. Single machine only |
+| **S3-compatible** | Production (AWS, MinIO) |
+| **Supabase Storage** | Supabase deployments |
 
 `NODETOOL_STORAGE_BACKEND` selects the backend (`file`, `s3`, or `supabase`, default `file`). Assets and temp files use the same backend with separate buckets: `ASSET_BUCKET` for permanent assets and `TEMP_BUCKET` for intermediate results. See [Storage](storage.md) for configuration details.
 
----
+
+## API server modules
+
+The full server (`nodetool server serve`, or `npm run dev:server` from a
+checkout) lives in the `@nodetool-ai/websocket` package. Its entry point is
+`packages/websocket/src/server.ts`. The main modules:
+
+| Module | What it does |
+|---|---|
+| `server.ts` | Fastify entry point. Registers CORS, rate limiting, auth, the WebSocket plugin, tRPC, and the route plugins, then starts the listener |
+| `routes/` | Fastify route plugins, one per area: health, workflows, assets, nodes, storage, files, collections, applications, timelines, storyboards, OAuth, provider webhooks, `/v1` |
+| `trpc/` | The tRPC router mounted at `/trpc`. JSON list, metadata, and delete operations live here |
+| `websocket-client-session.ts` | WebSocket connections for workflow execution and chat |
+| `http-api.ts` | Shared request handler and options (`handleApiRequest`, `getUserId`) that route plugins call |
+| `models-api.ts` | Model management and provider registration |
+| `settings-registry.ts` | Reads setting values from the database. The setting definitions live in `@nodetool-ai/config` |
+| `storage-api.ts` | Binary `GET` and `HEAD` for stored assets |
+| `mcp-server.ts` | Model Context Protocol server, mounted at `/mcp` |
+| `openai-api.ts` | OpenAI-compatible `/v1/chat/completions` and `/v1/models` |
+
+`npm run dev:server` runs `scripts/dev-server.mjs`, which starts the server from
+TypeScript source under `tsx watch`. Run `npm run build:packages` first.
 
 ## Python Worker Bridge
 
@@ -227,9 +232,8 @@ See [Python Bridge Protocol](python-bridge-protocol.md) for the full wire protoc
 
 ## Notes
 
-- All endpoints and examples use `http://127.0.0.1:7777` by default; update host/port when deploying.
-- The WebSocket uses MessagePack by default and can switch to JSON. See [Chat API](chat-api.md) for protocol details.
-- Execution strategies are detailed in [Execution Strategies](execution-strategies.md).
+- The server listens on `http://127.0.0.1:7777` by default.
+- The WebSocket uses MessagePack by default and can switch to JSON. See [Chat API](chat-api.md).
 
 ## Related
 

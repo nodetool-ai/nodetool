@@ -215,6 +215,7 @@ function makeManager(overrides: Partial<WorkerManagerDeps> = {}) {
     ...settings.deps,
     getSecret,
     providerFactory: (_target, _apiKey) => provider,
+    fetchGpuAvailability: async () => [],
     ...overrides,
   };
   const manager = new WorkerManager(deps);
@@ -849,5 +850,114 @@ describe("WorkerManager — reconcile", () => {
         else process.env.VAST_API_KEY = prevVast;
       }
     });
+  });
+});
+
+describe("gpuAvailability", () => {
+  it("reuses one reading and skips the fetch without a key", async () => {
+    const fetchGpuAvailability = vi.fn(async () => []);
+    const { manager } = makeManager({ fetchGpuAvailability });
+    await manager.gpuAvailability();
+    await manager.gpuAvailability();
+    expect(fetchGpuAvailability).toHaveBeenCalledTimes(1);
+    expect(fetchGpuAvailability).toHaveBeenCalledWith("default-api-key");
+
+    const noKey = makeManager({
+      fetchGpuAvailability,
+      getSecret: vi.fn(async () => null),
+    });
+    const saved = process.env.RUNPOD_API_KEY;
+    delete process.env.RUNPOD_API_KEY;
+    try {
+      await expect(noKey.manager.gpuAvailability()).resolves.toEqual([]);
+    } finally {
+      if (saved !== undefined) process.env.RUNPOD_API_KEY = saved;
+    }
+    expect(fetchGpuAvailability).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("startComfyPreset", () => {
+  function setup(
+    failures: string[],
+    fetchGpuAvailability: WorkerManagerDeps["fetchGpuAvailability"] = async () => []
+  ) {
+    const { manager, provider } = makeManager({ fetchGpuAvailability });
+    const provision = vi
+      .spyOn(provider, "provision")
+      .mockImplementation(async (spec: WorkerSpec): Promise<ProvisionResult> => {
+        const failure = failures.shift();
+        if (failure) {
+          throw new Error(failure);
+        }
+        return {
+          providerRef: `pod-${spec.gpu}`,
+          wsUrl: "wss://pod-8188.proxy.runpod.net",
+          status: "running",
+        };
+      });
+    return { manager, provision };
+  }
+
+  it("tries the next GPU only when RunPod has no capacity", async () => {
+    const { manager, provision } = setup(["There are no instances currently available"]);
+    const instance = await manager.startComfyPreset("minimax-h3");
+    expect(provision.mock.calls.map(([spec]) => spec.gpu)).toEqual([
+      "NVIDIA RTX PRO 4500 Blackwell",
+      "NVIDIA GeForce RTX 5090",
+    ]);
+    expect(provision.mock.calls[1][0]).toMatchObject({
+      comfyPort: 8188,
+      templateId: "dunz9ocpnc",
+      token: undefined,
+    });
+    await expect(manager.comfyEndpoint(instance.id)).resolves.toBe(
+      "https://pod-8188.proxy.runpod.net"
+    );
+  });
+
+  it("stops at any other provider error", async () => {
+    const { manager, provision } = setup(["invalid API key"]);
+    await expect(manager.startComfyPreset("minimax-h3")).rejects.toThrow("invalid API key");
+    expect(provision).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports when no GPU has capacity", async () => {
+    const { manager } = setup(["no instances", "no instances"]);
+    await expect(manager.startComfyPreset("minimax-h3")).rejects.toThrow("no capacity");
+  });
+
+  it("tries the GPU with the most stock first", async () => {
+    const { manager, provision } = setup([], async () => [
+      {
+        id: "NVIDIA RTX PRO 4500 Blackwell",
+        displayName: "RTX PRO 4500",
+        secure: null,
+        community: null,
+      },
+      {
+        id: "NVIDIA GeForce RTX 5090",
+        displayName: "RTX 5090",
+        secure: "Low",
+        community: null,
+      },
+    ]);
+    await manager.startComfyPreset("minimax-h3");
+    expect(provision.mock.calls.map(([spec]) => spec.gpu)).toEqual([
+      "NVIDIA GeForce RTX 5090",
+    ]);
+  });
+
+  it("keeps the preset order when the stock read fails", async () => {
+    const { manager, provision } = setup([], async () => {
+      throw new Error("graphql down");
+    });
+    await manager.startComfyPreset("minimax-h3");
+    expect(provision.mock.calls[0][0].gpu).toBe("NVIDIA RTX PRO 4500 Blackwell");
+  });
+
+  it("rejects an unknown preset", async () => {
+    const { manager } = setup([]);
+    await expect(manager.startComfyPreset("nope")).rejects.toThrow("Unknown");
   });
 });

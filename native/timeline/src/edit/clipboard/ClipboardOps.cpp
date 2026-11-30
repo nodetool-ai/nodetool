@@ -1,5 +1,6 @@
 #include "edit/clipboard/ClipboardOps.h"
 #include "edit/clipboard/RawDocument.h"
+#include "scene/ParamCurves.h"
 #include "app/EditRegistry.h"
 #include <QHash>
 #include <algorithm>
@@ -8,6 +9,7 @@
 
 namespace nt::edit::clipboard {
 namespace {
+// native-rules #14: mutable namespace-scope clipboard shared by every caller
 ClipList clipboard;
 const QMap<QString, QStringList> fields{{"motion", {"transform", "crop", "borderRadius"}},
                                         {"opacity", {"opacity", "blendMode"}},
@@ -201,6 +203,42 @@ bool attributeGroupApplies(const QString &group, const QJsonObject &target) {
     }
     return type != u"audio" && type != u"midi";
 }
+namespace {
+// The Paste Attributes group whose parameter a param curve keys.
+QString curveGroup(const QString &property) {
+    if (scene::parseEffectCurveName(property)) {
+        return QStringLiteral("effects");
+    }
+    return property == u"volumeDb" ? QStringLiteral("volume") : QStringLiteral("animations");
+}
+// Param curves travel with the group they belong to. So a volume key reaches a sound clip, which
+// takes no animations, an effect's keys arrive with the effect, and pasting animations leaves the
+// target's own volume and effect keys alone. `pasteAttributes.ts` does the same on the web.
+void patchParamCurves(AttributePatch &patch, const QJsonObject &source, const QJsonObject &target, const IdSet &groups) {
+    const auto sourceCurves = source.value("paramCurves").toArray();
+    const auto targetCurves = target.value("paramCurves").toArray();
+    if (sourceCurves.isEmpty() && targetCurves.isEmpty()) {
+        return;
+    }
+    const auto taken = [&](const QJsonValue &curve) {
+        const auto group = curveGroup(curve.toObject().value("property").toString());
+        return groups.count(group) > 0 && attributeGroupApplies(group, target);
+    };
+    QJsonArray curves;
+    for (const auto &value : targetCurves) {
+        if (!taken(value)) {
+            curves.append(value);
+        }
+    }
+    for (const auto &value : sourceCurves) {
+        if (taken(value)) {
+            curves.append(value);
+        }
+    }
+    // An undefined value removes the field when the patch is applied.
+    patch.insert("paramCurves", curves.isEmpty() ? QJsonValue(QJsonValue::Undefined) : QJsonValue(curves));
+}
+}  // namespace
 AttributePatch attributePatch(const QJsonObject &source, const QJsonObject &target, const IdSet &groups) {
     AttributePatch patch;
     for (const auto &group : groups) {
@@ -211,6 +249,7 @@ AttributePatch attributePatch(const QJsonObject &source, const QJsonObject &targ
             patch.insert(field, source.value(field));
         }
     }
+    patchParamCurves(patch, source, target, groups);
     return patch;
 }
 QStringList marqueeSelection(const ClipList &clips, const std::vector<TrackBounds> &rows, double startMs, double endMs,
@@ -300,8 +339,15 @@ QJsonObject applyClipboardEdit(const QString &name, QJsonObject raw, const QJson
         for (auto &clip : copies) {
             clip.insert("startMs", clipStartMs(clip) + spanMs + offset);
         }
+        IdSet copyIds;
+        for (const auto &clip : copies) {
+            copyIds.insert(clipId(clip));
+        }
         doc.clips.insert(doc.clips.end(), copies.begin(), copies.end());
-        return structure::withClips(std::move(raw), doc.clips);
+        // The copies drop like a paste, in the timeline's drop mode, so they never
+        // cover the clip that follows the selection. Without a mode they overwrite.
+        return settleDrop(structure::withClips(std::move(raw), doc.clips), p, copyIds,
+                          p.value("mode").toString("overwrite"));
     }
     if (name == u"altDragCopy") {
         const auto primaryId = p.value("clipId").toString();

@@ -1,4 +1,6 @@
+#include "../../../tests/TestAssetCacheRoot.h"
 #include "ShellMenus.h"
+#include "app/MenuRegistry.h"
 #include "app/Preferences/Preferences.h"
 #include "app/PanelRegistry.h"
 #include <QScopeGuard>
@@ -12,6 +14,9 @@
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QGuiApplication>
+#include <QClipboard>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QJsonArray>
 #include <QJSValue>
 #include <QQuickView>
@@ -19,10 +24,93 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <algorithm>
 #include <limits>
+#include <memory>
+#include <private/qguiapplication_p.h>
+#include <qpa/qplatformmenu.h>
+#include <qpa/qplatformtheme.h>
 using namespace nt::app;
+namespace {
+// A platform menu bar that records what ShellMenus builds. No QPA plugin on
+// this machine has one, so the native path would otherwise run on macOS only.
+class RecordingItem : public QPlatformMenuItem {
+    Q_OBJECT
+public:
+    QString text;
+    QPlatformMenu* submenu = nullptr;
+    QKeySequence shortcut;
+    bool separator = false, checkable = false, checked = false, enabled = true;
+    void setText(const QString& value) override { text = value; }
+    void setIcon(const QIcon&) override {}
+    void setMenu(QPlatformMenu* value) override { submenu = value; }
+    void setVisible(bool) override {}
+    void setIsSeparator(bool value) override { separator = value; }
+    void setFont(const QFont&) override {}
+    void setRole(MenuRole) override {}
+    void setCheckable(bool value) override { checkable = value; }
+    void setChecked(bool value) override { checked = value; }
+    void setShortcut(const QKeySequence& value) override { shortcut = value; }
+    void setEnabled(bool value) override { enabled = value; }
+    void setIconSize(int) override {}
+};
+class RecordingMenu : public QPlatformMenu {
+    Q_OBJECT
+public:
+    QString text;
+    QList<RecordingItem*> items;
+    int synced = 0;
+    void insertMenuItem(QPlatformMenuItem* item, QPlatformMenuItem*) override { items.append(static_cast<RecordingItem*>(item)); }
+    void removeMenuItem(QPlatformMenuItem* item) override { items.removeAll(static_cast<RecordingItem*>(item)); }
+    void syncMenuItem(QPlatformMenuItem*) override { ++synced; }
+    void syncSeparatorsCollapsible(bool) override {}
+    void setText(const QString& value) override { text = value; }
+    void setIcon(const QIcon&) override {}
+    void setEnabled(bool) override {}
+    void setVisible(bool) override {}
+    QPlatformMenuItem* menuItemAt(int position) const override { return items.value(position); }
+    QPlatformMenuItem* menuItemForTag(quintptr) const override { return nullptr; }
+    // native-rules #4: returns a raw owning pointer that the caller must free
+    QPlatformMenuItem* createMenuItem() const override { return new RecordingItem; }
+    RecordingItem* named(const QString& label) const {
+        for (auto* item : items) {
+            if (item->text == label) { return item; }
+        }
+        return nullptr;
+    }
+};
+class RecordingBar : public QPlatformMenuBar {
+    Q_OBJECT
+public:
+    // native-rules #14: test-only static
+    static inline QPointer<RecordingBar> last;
+    QList<RecordingMenu*> menus;
+    RecordingBar() { last = this; }
+    void insertMenu(QPlatformMenu* menu, QPlatformMenu*) override { menus.append(static_cast<RecordingMenu*>(menu)); }
+    void removeMenu(QPlatformMenu* menu) override { menus.removeAll(static_cast<RecordingMenu*>(menu)); }
+    void syncMenu(QPlatformMenu*) override {}
+    void handleReparent(QWindow*) override {}
+    QPlatformMenu* menuForTag(quintptr) const override { return nullptr; }
+    RecordingMenu* named(const QString& label) const {
+        for (auto* menu : menus) {
+            if (menu->text == label) { return menu; }
+        }
+        return nullptr;
+    }
+};
+class RecordingTheme : public QPlatformTheme {
+public:
+    // native-rules #4: returns a raw owning pointer that the caller must free
+    QPlatformMenuItem* createPlatformMenuItem() const override { return new RecordingItem; }
+    // native-rules #4: returns a raw owning pointer that the caller must free
+    QPlatformMenu* createPlatformMenu() const override { return new RecordingMenu; }
+    // native-rules #4: returns a raw owning pointer that the caller must free
+    QPlatformMenuBar* createPlatformMenuBar() const override { return new RecordingBar; }
+};
+}
 class TestAppShell : public QObject {
     Q_OBJECT
+    TestAssetCacheRoot m_testCache;
     QQuickItem* shellItem(QQuickItem* item) {
         if (item->objectName() == "appShell") {
             return item;
@@ -35,6 +123,7 @@ class TestAppShell : public QObject {
         return nullptr;
     }
     void loadEditor(QQuickView& view, TimelineModel& model, PlaybackClock& clock) {
+        m_testCache.install(*view.engine());
         view.setResizeMode(QQuickView::SizeRootObjectToView);
         QFile file(QStringLiteral(NT_FIXTURES_DIR "/av-sync.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
@@ -51,6 +140,86 @@ class TestAppShell : public QObject {
         QCoreApplication::processEvents();
     }
 private slots:
+    void editMenuKeepsTextFocus_data() {
+        QTest::addColumn<QString>("action");
+        for (const auto& action : {"cut", "copy", "paste", "selectAll", "undo", "deleteSelected"}) {
+            QTest::newRow(action) << QString::fromLatin1(action);
+        }
+    }
+    void editMenuKeepsTextFocus() {
+        QFETCH(QString, action);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import NodeTool.UiPrimitives as Ui
+Item {
+    property bool timeline: true
+    width: 300; height: 100
+    Ui.TextField { objectName: "rename"; width: 200; value: "Clip" }
+})", QUrl());
+        std::unique_ptr<QObject> surface(component.create());
+        QVERIFY2(surface, qPrintable(component.errorString()));
+        auto* root = qobject_cast<QQuickItem*>(surface.get());
+        QVERIFY(root);
+        QQuickWindow window;
+        window.resize(300, 100);
+        root->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* input = root->findChild<QQuickItem*>("rename");
+        QVERIFY(input);
+        input->forceActiveFocus();
+        QTest::keyClick(&window, Qt::Key_End);
+        QTest::keyClick(&window, Qt::Key_S);
+        QTest::keyClick(&window, Qt::Key_A, Qt::ControlModifier);
+        QGuiApplication::clipboard()->setText("Pasted");
+        ShellMenus menus;
+        menus.setAnchor(root);
+        QVERIFY(menus.trigger(action));
+        QVERIFY(input->hasActiveFocus());
+        if (action == "cut" || action == "deleteSelected") {
+            QCOMPARE(input->property("text").toString(), QString());
+        } else if (action == "paste") {
+            QCOMPARE(input->property("text").toString(), QString("Pasted"));
+        } else if (action == "undo") {
+            QCOMPARE(input->property("text").toString(), QString("Clip"));
+        } else if (action == "copy") {
+            QCOMPARE(QGuiApplication::clipboard()->text(), QString("Clips"));
+        } else {
+            QCOMPARE(input->property("selectedText").toString(), QString("Clips"));
+        }
+    }
+    void viewMenuRunsItsTimelineCommandWhileTyping() {
+        TimelineModel model;
+        PlaybackClock clock;
+        QQuickView view;
+        loadEditor(view, model, clock);
+        auto* root = view.rootObject();
+        QVERIFY(root);
+        QQmlComponent component(view.engine());
+        component.setData(R"(import QtQuick
+import NodeTool.UiPrimitives as Ui
+Ui.TextField { property string draft: "Clip"; width: 200; value: draft; onValueCommitted: next => draft = next })", QUrl());
+        std::unique_ptr<QObject> field(component.create());
+        QVERIFY2(field, qPrintable(component.errorString()));
+        auto* input = qobject_cast<QQuickItem*>(field.get());
+        QVERIFY(input);
+        input->setParentItem(root);
+        input->forceActiveFocus();
+        QTest::keyClick(&view, Qt::Key_End);
+        QTest::keyClick(&view, Qt::Key_S);
+        auto* gestures = root->findChild<ClipGestureController*>("clipGestures");
+        QVERIFY(gestures);
+        auto* state = gestures->viewState();
+        QVERIFY(state);
+        const double zoom = state->msPerPx();
+        ShellMenus menus;
+        menus.setAnchor(root);
+        QVERIFY(menus.trigger("zoomIn"));
+        QVERIFY(state->msPerPx() < zoom);
+        QVERIFY(!input->hasActiveFocus());
+        QCOMPARE(input->property("draft").toString(), QString("Clips"));
+    }
     void shellRegistration() {
         const auto panels = PanelRegistry().forSlot("overlay");
         QVariantList shellPanels;
@@ -76,28 +245,82 @@ private slots:
         QCOMPARE(shell->parentItem()->parentItem()->objectName(), QString("panelSlot_overlay"));
     }
     void menus() {
-        const auto menus = shellMenuDescription("nodetool");
-        QCOMPARE(menus.size(), size_t(5));
+        const auto menus = shellMenuDescription("premiere");
         QStringList names;
         for (const auto& menu : menus) {
             names << menu.label;
         }
-        QCOMPARE(names, QStringList({"File", "Edit", "View", "Playback", "Help"}));
-        QCOMPARE(menus[1].items[0].label, QString("Undo"));
-        QCOMPARE(menus[2].items[2].label, QString("Zoom to fit content"));
+        QCOMPARE(names, QStringList({"File", "Edit", "Clip", "Sequence", "Markers", "View", "Playback", "Window", "Help"}));
+        const auto registered = [](const ShellMenuItem& item) {
+            const auto& entries = shellMenuEntries();
+            return item.separator || !item.children.empty() ||
+                std::any_of(entries.begin(), entries.end(), [&](const auto& e) { return e.action == item.action; });
+        };
+        const auto named = [&menus](const QString& label) -> const Menu& {
+            return *std::find_if(menus.begin(), menus.end(), [&](const Menu& m) { return m.label == label; });
+        };
+        QCOMPARE(named("Edit").items[0].label, QString("Undo"));
+        const auto labels = [&named](const QString& menu) {
+            QStringList out;
+            for (const auto& item : named(menu).items) { out << item.action; }
+            return out;
+        };
+        // Marks and markers moved to Markers, and left Playback.
+        for (const auto* action : {"markIn", "markOut", "goToIn", "goToOut", "clearRange", "addMarker", "nextMarker", "prevMarker"}) {
+            QVERIFY2(labels("Markers").contains(action), action);
+            QVERIFY2(!labels("Playback").contains(action), action);
+        }
+        QVERIFY(labels("Sequence").contains("zoomFit"));
+        QVERIFY(labels("Help").contains("toggleShortcuts"));
         for (const auto& menu : menus) {
             for (const auto& item : menu.items) {
-                if (item.action == "playPause" || menu.label == "File") {
+                if (menu.label == "File" || !registered(item) || item.separator || !item.children.empty()) {
                     continue;
                 }
-                QCOMPARE(item.enabled, ClipGestureController::availableActions().contains(item.action));
-                QCOMPARE(item.shortcut, nt::edit::formatActionShortcut("nodetool", item.action));
+                const auto preset = nt::edit::formatActionShortcut("premiere", item.action);
+                if (!preset.isEmpty()) {
+                    QCOMPARE(item.shortcut, preset);
+                }
             }
+        }
+        // Nothing here is open, so an item that needs the editor is off and says why.
+        int off = 0;
+        for (const auto& menu : menus) {
+            for (const auto& item : menu.items) {
+                if (menu.label != "File" && !item.separator && item.children.empty() && !item.enabled && !item.action.startsWith("test.")) {
+                    ++off;
+                    QVERIFY2(!item.disabledReason.isEmpty(), qPrintable(item.action));
+                }
+            }
+        }
+        QVERIFY(off > 40);
+    }
+    // Two items with one key would fight over it in a native menu bar.
+    void shortcutsAreNotShared() {
+        const auto visit = [](auto&& self, const std::vector<ShellMenuItem>& items, QHash<QKeySequence, QString>& seen, QStringList& clashes) -> void {
+            for (const auto& item : items) {
+                if (!item.sequence.isEmpty()) {
+                    if (seen.contains(item.sequence)) {
+                        clashes << item.sequence.toString() + ": " + seen.value(item.sequence) + " and " + item.action;
+                    }
+                    seen.insert(item.sequence, item.action);
+                }
+                self(self, item.children, seen, clashes);
+            }
+        };
+        for (const QString preset : {"premiere", "fcp"}) {
+            QHash<QKeySequence, QString> seen;
+            QStringList clashes;
+            for (const auto& menu : shellMenuDescription(preset)) { visit(visit, menu.items, seen, clashes); }
+            QVERIFY2(clashes.isEmpty(), qPrintable(preset + ": " + clashes.join(", ")));
+            QVERIFY(seen.size() > 30);
         }
     }
     void conversions() {
         QCOMPARE(bindingCombination({"Ctrl", "Shift", "Z"}), QKeyCombination(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_Z));
         QCOMPARE(bindingCombination({"Shift", "+"}), QKeyCombination(Qt::Key_Plus));
+        QCOMPARE(bindingCombination({"Shift", "="}), QKeyCombination(Qt::ShiftModifier, Qt::Key_Equal));
+        QCOMPARE(bindingCombination({"Shift", ";"}), QKeyCombination(Qt::ShiftModifier, Qt::Key_Semicolon));
         QCOMPARE(bindingCombination({"Alt", "←"}), QKeyCombination(Qt::AltModifier, Qt::Key_Left));
         QCOMPARE(bindingCombination({"Page Down"}), QKeyCombination(Qt::Key_PageDown));
         int inspected = 0;
@@ -105,10 +328,10 @@ private slots:
             {Qt::Key_Up,"ArrowUp"},{Qt::Key_Down,"ArrowDown"},{Qt::Key_Delete,"Delete"},
             {Qt::Key_Backspace,"Backspace"},{Qt::Key_Home,"Home"},{Qt::Key_End,"End"},
             {Qt::Key_PageUp,"PageUp"},{Qt::Key_PageDown,"PageDown"},{Qt::Key_Escape,"Escape"},{Qt::Key_Space," "}};
-        for (const QString preset : {"nodetool", "premiere", "fcp"}) {
+        for (const QString preset : {"premiere", "fcp"}) {
             for (const auto& menu : shellMenuDescription(preset)) {
                 for (const auto& item : menu.items) {
-                    if (menu.label == "File" || item.action == "playPause") {
+                    if (menu.label == "File" || item.action == "playPause" || item.separator) {
                         continue;
                     }
                     for (const auto& binding : nt::edit::actionBindingKeys(preset, item.action)) {
@@ -135,25 +358,25 @@ private slots:
     }
     void preferencesStore() {
         Preferences store;
-        QCOMPARE(store.keyboardLayout(), QString("nodetool"));
+        QCOMPARE(store.keyboardLayout(), QString("premiere"));
         QCOMPARE(store.cacheBudgetMb(), qint64(20480));
         QCOMPARE(store.cacheFolder(), QString());
         QCOMPARE(store.decoderMode(), QString("sw"));
         QCOMPARE(store.audioDevice(), QString());
-        store.setKeyboardLayout("premiere");
+        store.setKeyboardLayout("fcp");
         store.setCacheFolder("/tmp/timeline-cache");
         store.setCacheBudgetMb(512);
         store.setDecoderMode("auto");
         store.setAudioDevice("Test playback device");
         Preferences loaded;
-        QCOMPARE(loaded.keyboardLayout(), QString("premiere"));
+        QCOMPARE(loaded.keyboardLayout(), QString("fcp"));
         QCOMPARE(loaded.cacheFolder(), QString("/tmp/timeline-cache"));
         QCOMPARE(loaded.cacheBudgetMb(), qint64(512));
         QCOMPARE(preferredDecodeMode(), QString("auto"));
         QCOMPARE(preferredAudioDevice(), QString("Test playback device"));
         store.setKeyboardLayout("invalid");
         store.setDecoderMode("invalid");
-        QCOMPARE(store.keyboardLayout(), QString("premiere"));
+        QCOMPARE(store.keyboardLayout(), QString("fcp"));
         QCOMPARE(store.decoderMode(), QString("auto"));
         store.setCacheBudgetMb(0);
         QCOMPARE(store.cacheBudgetMb(), qint64(0));
@@ -161,6 +384,13 @@ private slots:
         QCOMPARE(store.cacheBudgetMb(), qint64(-1));
         store.setCacheFolder("");
         QCOMPARE(store.cacheFolder(), QString());
+    }
+    void removedNodeToolLayoutFallsBackToPremiere() {
+        {
+            QSettings raw(qEnvironmentVariable("NODETOOL_TIMELINE_PREFERENCES"), QSettings::IniFormat);
+            raw.setValue("keyboardLayout", "nodetool");
+        }
+        QCOMPARE(Preferences().keyboardLayout(), QString("premiere"));
     }
     void appearancePreferences() {
         Preferences store;
@@ -225,10 +455,15 @@ private slots:
         QCOMPARE(qgetenv("NODETOOL_TIMELINE_CACHE_DIR"), QByteArray("/tmp/preferences-cache"));
         QCOMPARE(qgetenv("NODETOOL_TIMELINE_CACHE_BUDGET_MB"), QByteArray("300"));
         qputenv("NODETOOL_TIMELINE_CACHE_DIR", "/explicit");
-        qputenv("NODETOOL_TIMELINE_CACHE_BUDGET_MB", "");
+        qputenv("NODETOOL_TIMELINE_CACHE_BUDGET_MB", "450");
         applyCachePreferences(store);
         QCOMPARE(qgetenv("NODETOOL_TIMELINE_CACHE_DIR"), QByteArray("/explicit"));
-        QCOMPARE(qgetenv("NODETOOL_TIMELINE_CACHE_BUDGET_MB"), QByteArray(""));
+        QCOMPARE(qgetenv("NODETOOL_TIMELINE_CACHE_BUDGET_MB"), QByteArray("450"));
+        // The Windows CRT removes an environment variable assigned an empty value.
+        qputenv("NODETOOL_TIMELINE_CACHE_BUDGET_MB", "");
+        const QByteArray expected = qEnvironmentVariableIsSet("NODETOOL_TIMELINE_CACHE_BUDGET_MB") ? "" : "300";
+        applyCachePreferences(store);
+        QCOMPARE(qgetenv("NODETOOL_TIMELINE_CACHE_BUDGET_MB"), expected);
     }
     void keyboardSync() {
         Preferences saved;
@@ -248,10 +483,10 @@ private slots:
         preferences->setKeyboardLayout("fcp");
         QCOMPARE(gestures->keyboardPreset(), QString("fcp"));
         QCOMPARE(second.keyboardPreset(), QString("fcp"));
-        gestures->setKeyboardPreset("nodetool");
-        QCOMPARE(preferences->keyboardLayout(), QString("nodetool"));
-        QCOMPARE(second.keyboardPreset(), QString("nodetool"));
-        QCOMPARE(Preferences().keyboardLayout(), QString("nodetool"));
+        gestures->setKeyboardPreset("premiere");
+        QCOMPARE(preferences->keyboardLayout(), QString("premiere"));
+        QCOMPARE(second.keyboardPreset(), QString("premiere"));
+        QCOMPARE(Preferences().keyboardLayout(), QString("premiere"));
     }
     void preferencesDialog() {
         TimelineModel model;
@@ -304,6 +539,69 @@ private slots:
         QCOMPARE(menus->keyboardPreset(), QString("premiere"));
         QVERIFY(menus->trigger("settings"));
         QTRY_VERIFY(dialog->property("visible").toBool());
+    }
+    // Issue #7086: audio while scrubbing and pitch kept while shuttling. Both default to on.
+    void playbackAudioSwitches() {
+        QVERIFY(Preferences().scrubAudio());
+        QVERIFY(Preferences().shuttleKeepsPitch());
+        TimelineModel model;
+        PlaybackClock clock;
+        QQuickView view;
+        loadEditor(view, model, clock);
+        auto* shell = shellItem(view.contentItem());
+        QVERIFY(shell);
+        auto* preferences = shell->findChild<Preferences*>("shellPreferences");
+        auto* gestures = view.contentItem()->findChild<ClipGestureController*>();
+        QVERIFY(preferences && gestures);
+        QTRY_VERIFY(clock.scrubAudio() && clock.keepShuttlePitch());
+        // Shift+S toggles the clock, and the store keeps it.
+        QTest::keyClick(&view, Qt::Key_S, Qt::ShiftModifier);
+        QVERIFY(!clock.scrubAudio());
+        QVERIFY(!preferences->scrubAudio());
+        QVERIFY(!Preferences().scrubAudio());
+        QTest::keyClick(&view, Qt::Key_S, Qt::ShiftModifier);
+        QVERIFY(clock.scrubAudio());
+        QVERIFY(Preferences().scrubAudio());
+        // The menu shows the state and runs the same action.
+        ShellMenus menus;
+        menus.setAnchor(view.rootObject());
+        const auto find = [&](const QString& action) -> ShellMenuItem {
+            QVariantMap context{{"gestures", QVariant::fromValue<QObject*>(gestures)}, {"timeline", QVariant::fromValue<QObject*>(&model)}};
+            for (const auto& menu : shellMenuDescription("premiere", {}, context)) {
+                for (const auto& item : menu.items) {
+                    if (item.action == action) { return item; }
+                }
+            }
+            return {};
+        };
+        auto scrub = find("toggleScrubAudio");
+        QCOMPARE(scrub.action, QString("toggleScrubAudio"));
+        QVERIFY(scrub.checkable && scrub.checked);
+        QCOMPARE(scrub.shortcut, QKeySequence(Qt::SHIFT | Qt::Key_S).toString(QKeySequence::NativeText));
+        QVERIFY(menus.trigger("toggleScrubAudio"));
+        QVERIFY(!clock.scrubAudio());
+        QVERIFY(!find("toggleScrubAudio").checked);
+        QVERIFY(menus.trigger("toggleShuttleKeepsPitch"));
+        QVERIFY(!clock.keepShuttlePitch());
+        QVERIFY(!Preferences().shuttleKeepsPitch());
+        QVERIFY(!find("toggleShuttleKeepsPitch").checked);
+        // The transport button is the visible state.
+        auto* button = view.contentItem()->findChild<QQuickItem*>("transportScrubAudio");
+        QVERIFY(button);
+        QCOMPARE(button->property("active").toBool(), false);
+        QTest::mouseClick(&view, Qt::LeftButton, {}, button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+        QVERIFY(clock.scrubAudio());
+        QCOMPARE(button->property("active").toBool(), true);
+        QVERIFY(Preferences().scrubAudio());
+        // The settings dialog writes through the store to the clock.
+        auto* dialog = shell->findChild<QObject*>("preferencesDialog");
+        QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(dialog->findChild<QObject*>("scrubAudio"), "change", Q_ARG(bool, false)));
+        QVERIFY(!clock.scrubAudio());
+        QVERIFY(QMetaObject::invokeMethod(dialog->findChild<QObject*>("shuttleKeepsPitch"), "change", Q_ARG(bool, true)));
+        QVERIFY(clock.keepShuttlePitch());
+        QVERIFY(Preferences().shuttleKeepsPitch());
+        menus.setAnchor(nullptr);
     }
     void decoderLabels() {
         TimelineModel model;
@@ -371,7 +669,7 @@ private slots:
         target.server = QUrl("https://example.test");
         target.timelineId = "full-timeline-id";
         preferences.addRecentServer("Same name", target);
-        const auto menus = shellMenuDescription("nodetool", preferences.recentTimelines());
+        const auto menus = shellMenuDescription("premiere", preferences.recentTimelines());
         const auto& recent = menus[0].items[0].children;
         QCOMPARE(recent.size(), size_t(4));
         QCOMPARE(recent[0].label, QString("Same name (example.test)"));
@@ -389,11 +687,40 @@ private slots:
         QVERIFY(installer.trigger("clearRecent"));
         QVERIFY(preferences.recentTimelines().isEmpty());
     }
+    // A cloud timeline reopens with its server, id and role, and only over HTTPS.
+    void recentCloud() {
+        Preferences preferences;
+        preferences.clearRecentTimelines();
+        nt::server::CloudSource cloud{QUrl("https://user:secret@cloud.example/ignored?q=1"), "cloud-id", "viewer"};
+        QVERIFY(recordOpenedTimeline(preferences, {"timeline", "https://cloud.example#cloud_timeline=cloud-id"}, true,
+                                     "Shared cut", std::nullopt, cloud));
+        const auto entry = Preferences().recentTimelines().first().toMap();
+        QCOMPARE(entry.value("kind").toString(), QString("cloud"));
+        QCOMPARE(recentTimelineArguments(entry), QStringList({"--cloud-server", "https://cloud.example", "--cloud-timeline",
+                                                              "cloud-id", "--cloud-role", "viewer"}));
+        const auto menus = shellMenuDescription("premiere", preferences.recentTimelines());
+        QCOMPARE(menus[0].items[0].children[0].label, QString("Shared cut (cloud.example)"));
+        QVERIFY(menus[0].items[0].children[0].enabled);
+        // A plain HTTP address or an unknown role never becomes a cloud open.
+        QVERIFY(recentTimelineArguments({{"kind", "cloud"}, {"server", "http://cloud.example"}, {"timelineId", "x"},
+                                         {"role", "owner"}}).isEmpty());
+        QVERIFY(recentTimelineArguments({{"kind", "cloud"}, {"server", "https://cloud.example"}, {"timelineId", "x"},
+                                         {"role", "admin"}}).isEmpty());
+        // Opening it again moves it to the top instead of adding a second entry.
+        QVERIFY(recordOpenedTimeline(preferences, {"timeline", "x"}, true, "Shared cut", std::nullopt, cloud));
+        QCOMPARE(preferences.recentTimelines().size(), 1);
+        QFile settings(qEnvironmentVariable("NODETOOL_TIMELINE_PREFERENCES"));
+        QVERIFY(settings.open(QIODevice::ReadOnly));
+        const auto bytes = settings.readAll();
+        QVERIFY(bytes.contains("cloud-id"));
+        QVERIFY(!bytes.contains("secret"));
+        preferences.clearRecentTimelines();
+    }
     void recentBatchSafety() {
         Preferences preferences;
         const QString file = QStringLiteral(NT_FIXTURES_DIR "/av-sync.json");
         QVERIFY(!recordOpenedTimeline(preferences, {"timeline", file}, false, "Inactive"));
-        for (const QString mode : {"--dump-plan", "--bench", "--screenshot", "--stills", "--play-stills", "--dump", "--conformance", "--ui-bench", "--probe-media"}) {
+        for (const QString mode : {"--dump-plan", "--bench", "--screenshot", "--stills", "--play-stills", "--dump", "--conformance", "--ui-bench", "--probe-media", "--frame-server"}) {
             for (const auto& option : {mode, mode + "=output"}) {
                 QVERIFY2(!interactiveTimelineRun({"timeline", file, option}), qPrintable(option));
                 QVERIFY(!recordOpenedTimeline(preferences, {"timeline", file, option}, true, "Batch"));
@@ -406,6 +733,39 @@ private slots:
         QCOMPARE(preferences.recentTimelines().size(), 1);
         QCOMPARE(recentTimelineArguments(preferences.recentTimelines().first().toMap()), QStringList({file}));
     }
+    void recentBundledServer() {
+        // A timeline on the bundled server: the server takes a new port at every launch.
+        Preferences preferences;
+        preferences.clearRecentTimelines();
+        QTemporaryDir users;
+        QVERIFY(users.isValid());
+        qputenv("NT_BUNDLED_SERVER_USERS", QFile::encodeName(users.path()));
+        qputenv("NT_BUNDLED_SERVER_URL", "http://127.0.0.1:41001");
+        nt::server::SaveTarget target;
+        target.server = QUrl("http://127.0.0.1:41001");
+        target.timelineId = "0123456789abcdef0123456789abcdef";
+        preferences.addRecentServer("Bundled", target);
+        QVERIFY(preferences.recentTimelines().first().toMap().value("bundled").toBool());
+        // The next launch: the same timeline opens on the server that runs now.
+        qputenv("NT_BUNDLED_SERVER_URL", "http://127.0.0.1:52002");
+        const auto reopened = Preferences().recentTimelines();
+        QCOMPARE(recentTimelineArguments(reopened.first().toMap()),
+                 QStringList({"--server", "http://127.0.0.1:52002", "--timeline", target.timelineId}));
+        // Opening it again from the new port keeps one entry.
+        target.server = QUrl("http://127.0.0.1:52002");
+        preferences.addRecentServer("Bundled", target);
+        QCOMPARE(preferences.recentTimelines().size(), 1);
+        // Another server on this machine is not the bundled one.
+        target.server = QUrl("http://localhost:7777");
+        preferences.addRecentServer("Dev server", target);
+        QVERIFY(!preferences.recentTimelines().first().toMap().contains("bundled"));
+        qunsetenv("NT_BUNDLED_SERVER_USERS");
+        qunsetenv("NT_BUNDLED_SERVER_URL");
+        // Without a bundled server the entry keeps the address it was saved with.
+        QCOMPARE(recentTimelineArguments(preferences.recentTimelines()[1].toMap()),
+                 QStringList({"--server", "http://127.0.0.1:52002", "--timeline", "0123456789abcdef0123456789abcdef"}));
+        preferences.clearRecentTimelines();
+    }
     void dispatch() {
         QFile file(QStringLiteral(NT_FIXTURES_DIR "/av-sync.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
@@ -415,6 +775,7 @@ private slots:
         model.setTimeline(std::move(*parsed.timeline));
         PlaybackClock clock;
         QQuickView view;
+        m_testCache.install(*view.engine());
         view.setInitialProperties({{"timeline", QVariant::fromValue(&model)}, {"clock", QVariant::fromValue(&clock)}});
         view.loadFromModule("NodeTool.Timeline", "TimelineEditor");
         QVERIFY2(view.status() == QQuickView::Ready, qPrintable(view.errors().isEmpty() ? QString() : view.errors().first().toString()));
@@ -434,7 +795,7 @@ private slots:
         QVERIFY(state->msPerPx() < zoom);
         const double menuZoom = state->msPerPx();
         state->zoomTo(zoom, 0);
-        QTest::keyClick(&view, Qt::Key_Plus);
+        QTest::keyClick(&view, Qt::Key_Equal);
         QCOMPARE(state->msPerPx(), menuZoom);
         const auto before = model.documentJson();
         QVERIFY(model.applyEdit("addMarker", {{"id", "menu-test"}, {"timeMs", 100}}));
@@ -446,8 +807,184 @@ private slots:
         auto* sheet = view.contentItem()->findChild<QObject*>("shortcutsSheet");
         QVERIFY(sheet);
         QVERIFY(sheet->property("open").toBool());
-        QVERIFY(menus.trigger("pasteAttributes"));
+        // A disabled item does not run. With what it needs, it does.
+        QVERIFY(!menus.trigger("pasteAttributes"));
+        QVERIFY(!menus.trigger("linkClips"));
+        auto clips = model.clipsJson();
+        auto second = clips.first().toObject();
+        second.insert("id", "second-clip");
+        second.insert("startMs", second.value("startMs").toDouble() + second.value("durationMs").toDouble());
+        clips.append(second);
+        model.replaceClips(clips);
+        gestures->setSelection({clips.first().toObject().value("id").toString(), "second-clip"});
         QVERIFY(menus.trigger("linkClips"));
+        bool playing = clock.playing();
+        QVERIFY(menus.trigger("playPause"));
+        QCOMPARE(clock.playing(), !playing);
+        QVERIFY(menus.trigger("playPause"));
+        QCOMPARE(clock.playing(), playing);
+    }
+    void registeredEntriesRefuseBadInput() {
+        QVERIFY(!registerShellMenuItem({"Nonsense", "test.badMenu", "Bad menu"}));
+        QVERIFY(!registerShellMenuItem({"Edit", "", "No action"}));
+        QVERIFY(!registerShellMenuItem({"Edit", "test.noLabel", ""}));
+        QVERIFY(registerShellMenuItem({"Help", "test.once", "Once"}));
+        QVERIFY(!registerShellMenuItem({"Edit", "test.once", "Twice"}));
+    }
+    void registeredEntriesInDescription() {
+        // Registered out of order: the description sorts by group and order.
+        QVERIFY(registerShellMenuItem({"Markers", "test.later", "Later", "F7", {}, "second", 30}));
+        QVERIFY(registerShellMenuItem({"Markers", "test.first", "First", {}, {}, "first", 10}));
+        QVERIFY(registerShellMenuItem({"Markers", "test.alsoFirst", "Also first", {}, {}, "first", 40}));
+        QVERIFY(registerShellMenuItem({"Markers", "test.inSub", "In submenu", {}, "More", "second", 50}));
+        QVERIFY(registerShellMenuItem({"File", "test.fileItem", "Export Thing…", {}, {}, "exporting", 0}));
+        // A preset binding wins over the shortcut the entry names.
+        QVERIFY(registerShellMenuItem({"Clip", "nudgeLeft", "Link here", "F9", {}, {}, 0,
+            [](const QVariantMap& context) { return context.value("allow").toBool(); },
+            [](const QVariantMap& context) { return context.value("tick").toBool(); }}));
+        const auto menus = shellMenuDescription("premiere");
+        QStringList names;
+        for (const auto& menu : menus) {
+            names << menu.label;
+        }
+        QVERIFY2(names.indexOf("Clip") > names.indexOf("Edit") && names.indexOf("Markers") > names.indexOf("Clip") &&
+                 names.indexOf("View") > names.indexOf("Markers") && names.last() == "Help", qPrintable(names.join(',')));
+        const auto menu = [&menus](const QString& label) -> const Menu& {
+            return *std::find_if(menus.begin(), menus.end(), [&](const Menu& m) { return m.label == label; });
+        };
+        // The Markers menu also holds the items of the markers module, so only this test's items are compared.
+        QStringList markers;
+        std::vector<const ShellMenuItem*> own;
+        qsizetype separatorsBetween = 0;
+        for (const auto& item : menu("Markers").items) {
+            if (item.separator) {
+                separatorsBetween += !markers.isEmpty() && markers.last() == "Also first";
+            } else if (item.action.startsWith("test.") || item.label == "More") {
+                markers << item.label;
+                own.push_back(&item);
+            }
+        }
+        QCOMPARE(markers, QStringList({"First", "Also first", "Later", "More"}));
+        QVERIFY2(separatorsBetween >= 1, "a group of this test starts after a separator");
+        QCOMPARE(own[2]->shortcut, QString("F7"));
+        QCOMPARE(own[2]->sequence, QKeySequence(Qt::Key_F7));
+        QCOMPARE(own[3]->children.size(), size_t(1));
+        QCOMPARE(own[3]->children[0].action, QString("test.inSub"));
+        QStringList file;
+        for (const auto& item : menu("File").items) {
+            file << (item.separator ? QString("---") : item.label);
+        }
+        QCOMPARE(file.mid(3), QStringList({"---", "Export Thing…", "---", "Project Settings…", "---", "Publish to Cloud…", "Synchronize…", "---", "Settings…", "Quit"}));
+        const auto inClip = [](const Menu& clipMenu) -> const ShellMenuItem& {
+            return *std::find_if(clipMenu.items.begin(), clipMenu.items.end(), [](const ShellMenuItem& item) { return item.action == "nudgeLeft"; });
+        };
+        const auto& linkHere = inClip(menu("Clip"));
+        QCOMPARE(linkHere.shortcut, nt::edit::formatActionShortcut("premiere", "nudgeLeft"));
+        QVERIFY(linkHere.shortcut != "F9");
+        QVERIFY(linkHere.checkable);
+        QVERIFY(!linkHere.enabled);
+        QVERIFY(!linkHere.checked);
+        const auto allowed = shellMenuDescription("premiere", {}, {{"allow", true}, {"tick", true}});
+        const auto clip = std::find_if(allowed.begin(), allowed.end(), [](const Menu& m) { return m.label == "Clip"; });
+        QVERIFY(inClip(*clip).enabled);
+        QVERIFY(inClip(*clip).checked);
+    }
+    void registeredEntryDispatch() {
+        QFile file(QStringLiteral(NT_FIXTURES_DIR "/av-sync.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto parsed = nt::parseTimelineJson(file.readAll());
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        PlaybackClock clock;
+        QQuickView view;
+        loadEditor(view, model, clock);
+        ShellMenus menus;
+        menus.setAnchor(view.rootObject());
+        // The registry outlives this test, so what its entries capture must too.
+        // `run` receives the editor's objects.
+        // native-rules #14: test-only static
+        static QVariantMap seen;
+        QVERIFY(registerShellMenuItem({"Clip", "test.run", "Run", {}, {}, {}, 0, {}, {},
+            [](const QVariantMap& context) { seen = context; return true; }}));
+        QVERIFY(menus.trigger("test.run"));
+        QCOMPARE(seen.value("kind").toString(), QString("shell"));
+        QCOMPARE(seen.value("timeline").value<QObject*>(), &model);
+        QVERIFY(qobject_cast<ClipGestureController*>(seen.value("gestures").value<QObject*>()));
+        // A disabled entry does not run.
+        // native-rules #14: test-only static counter
+        static int runs = 0;
+        // native-rules #14: test-only static gate
+        static bool allowed = false;
+        QVERIFY(registerShellMenuItem({"Clip", "test.guarded", "Guarded", {}, {}, {}, 0,
+            [](const QVariantMap&) { return allowed; }, {},
+            [](const QVariantMap&) { ++runs; return true; }}));
+        QVERIFY(!menus.trigger("test.guarded"));
+        QCOMPARE(runs, 0);
+        allowed = true;
+        QVERIFY(menus.trigger("test.guarded"));
+        QCOMPARE(runs, 1);
+        // Without `run` the entry goes through the gesture dispatcher.
+        QVERIFY(registerShellMenuItem({"Sequence", "test.unknownAction", "Unknown"}));
+        QVERIFY(!menus.trigger("test.unknownAction"));
+        const auto before = model.documentJson();
+        QVERIFY(model.applyEdit("addMarker", {{"id", "shell-test"}, {"timeMs", 100}}));
+        const int index = model.undoStack()->index();
+        QVERIFY(menus.trigger("undo"));
+        QCOMPARE(model.documentJson(), before);
+        QCOMPARE(model.undoStack()->index(), index - 1);
+    }
+    void registeredEntriesInPlatformMenus() {
+        QFile file(QStringLiteral(NT_FIXTURES_DIR "/av-sync.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto parsed = nt::parseTimelineJson(file.readAll());
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        PlaybackClock clock;
+        QQuickView view;
+        loadEditor(view, model, clock);
+        RecordingTheme theme;
+        auto* original = QGuiApplicationPrivate::platform_theme;
+        QGuiApplicationPrivate::platform_theme = &theme;
+        const auto restore = qScopeGuard([original] { QGuiApplicationPrivate::platform_theme = original; });
+        // native-rules #14: test-only static gate
+        static bool on = false;
+        // native-rules #14: test-only static counter
+        static int runs = 0;
+        QVERIFY(registerShellMenuItem({"Window", "test.toggle", "Toggle thing", {}, {}, {}, 0,
+            [](const QVariantMap&) { return on; }, [](const QVariantMap&) { return on; },
+            [](const QVariantMap&) { ++runs; return true; }}));
+        ShellMenus menus;
+        menus.setAnchor(view.rootObject());
+        auto bar = RecordingBar::last;
+        QVERIFY(bar);
+        auto* window = bar->named("Window");
+        QVERIFY(window);
+        auto* toggle = window->named("Toggle thing");
+        QVERIFY(toggle);
+        QVERIFY(toggle->checkable);
+        QVERIFY(!toggle->enabled);
+        QVERIFY(!toggle->checked);
+        emit toggle->activated();
+        QCOMPARE(runs, 0);
+        // State is read again each time the menu opens, with no rebuild.
+        on = true;
+        emit window->aboutToShow();
+        QCOMPARE(RecordingBar::last.data(), bar.data());
+        QVERIFY(toggle->enabled);
+        QVERIFY(toggle->checked);
+        QVERIFY(window->synced >= 1);
+        emit toggle->activated();
+        QCOMPARE(runs, 1);
+        // Separators and submenus reach the platform menu.
+        auto* markers = bar->named("Markers");
+        QVERIFY(markers);
+        QVERIFY(std::any_of(markers->items.begin(), markers->items.end(), [](auto* item) { return item->separator; }));
+        auto* more = markers->named("More");
+        QVERIFY(more && more->submenu);
+        QVERIFY(static_cast<RecordingMenu*>(more->submenu)->named("In submenu"));
+        menus.setAnchor(nullptr);
     }
 };
 int main(int argc, char** argv) {

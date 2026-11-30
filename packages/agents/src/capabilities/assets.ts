@@ -30,6 +30,7 @@ import {
   type ProcessingContext
 } from "@nodetool-ai/runtime";
 import type { Asset as AssetRow } from "@nodetool-ai/models";
+import type { ProjectAssetFileChange } from "@nodetool-ai/asset-services/project-asset";
 import {
   SVG_MIME,
   detectImageMime as sniffImageMime,
@@ -69,6 +70,7 @@ import {
   isString
 } from "../utils/type-guards.js";
 import { resolveProjectId, resolveReadProjectId } from "./project-scope.js";
+import { storageRoutePathOfUrl } from "./storage-reference.js";
 import { hasTemporaryImageHandle } from "../tools/image-injection.js";
 
 // ---------------------------------------------------------------------------
@@ -128,7 +130,7 @@ function resolveLimit(raw: unknown): number {
     : DEFAULT_LIMIT;
 }
 
-/** The paging/filter bag `Asset.paginate` and `searchAssetsGlobal` take. */
+/** The paging/filter bag `Asset.paginate` and `searchAssets` take. */
 interface AssetQueryOptions {
   contentType?: string;
   projectId?: string;
@@ -147,12 +149,17 @@ async function findRunAsset(
 }
 
 function assetIdFromReference(value: string): string | null {
+  const routePath = storageRoutePathOfUrl(value);
   let path: string;
   if (value.startsWith("asset://")) {
     path = value.slice("asset://".length);
   } else if (value.startsWith("/api/storage/")) {
     path = value.slice("/api/storage/".length);
-  } else if (/^(?:memory|file|s3|supabase):\/\//.test(value)) {
+  } else if (value.startsWith("api/storage/")) {
+    path = value.slice("api/storage/".length);
+  } else if (routePath !== null) {
+    path = routePath.slice("/api/storage/".length);
+  } else if (/^(?:memory|file|s3|supabase):\/\//i.test(value)) {
     path = value.slice(value.indexOf("://") + 3);
   } else if (!value.includes("://") && !value.startsWith("/api/")) {
     path = value;
@@ -172,7 +179,9 @@ const scopedAssetStorageKey = (
 const requiresStoredAssetOwnership = (value: string): boolean =>
   value.startsWith("asset://") ||
   value.startsWith("/api/storage/") ||
-  /^(?:memory|file|s3|supabase):\/\//.test(value);
+  value.startsWith("api/storage/") ||
+  storageRoutePathOfUrl(value) !== null ||
+  /^(?:memory|file|s3|supabase):\/\//i.test(value);
 
 /**
  * Whether a reference names a key under the run's own project. Only the path
@@ -184,9 +193,31 @@ const isRunProjectStorageReference = (
   run: Parameters<CapabilityImpl>[0],
   value: string
 ): boolean => {
-  const path = value.split(/[?#]/)[0] ?? "";
-  if (path.split(/[\\/]/).some((segment) => segment === "..")) return false;
-  return path.includes(`projects/${resolveProjectId(run, {})}/`);
+  const routePath = storageRoutePathOfUrl(value);
+  let rawKey: string;
+  if (value.startsWith("/api/storage/")) {
+    rawKey = value.slice("/api/storage/".length);
+  } else if (value.startsWith("api/storage/")) {
+    rawKey = value.slice("api/storage/".length);
+  } else if (routePath !== null) {
+    rawKey = routePath.slice("/api/storage/".length);
+  } else if (/^(?:memory|file|s3|supabase):\/\//i.test(value)) {
+    rawKey = value.slice(value.indexOf("://") + 3);
+  } else {
+    return false;
+  }
+  // An http(s) URL is read by its parsed pathname, where `%2e%2e` is already a
+  // dot segment. A storage adapter decodes the key, so check it decoded too.
+  let key = rawKey.split(/[?#]/)[0] ?? "";
+  try {
+    key = decodeURIComponent(key);
+  } catch {
+    return false;
+  }
+  if (key.split(/[\\/]/).some((segment) => segment === ".." || segment === ".")) {
+    return false;
+  }
+  return key.startsWith(`projects/${resolveProjectId(run, {})}/`);
 };
 
 /**
@@ -228,6 +259,8 @@ interface ImageExtractOptions {
 interface ViewImageResult {
   ok: true;
   image_id: string;
+  /** The stored asset the image came from, when it came from one. */
+  asset_id?: string;
   mimeType: string | undefined;
   detail: "low" | "high";
   width?: number;
@@ -262,18 +295,15 @@ const listAssets: CapabilityExport = {
     // resolving the read project touches the database.
     const projectId = await resolveReadProjectId(run, {});
 
-    const { Asset } = await import("@nodetool-ai/models");
     if (query) {
+      const { searchAssets } = await import("@nodetool-ai/search-services");
       const search: AssetQueryOptions = { limit, projectId };
       if (contentType) search.contentType = contentType;
-      const [assets, next] = await Asset.searchAssetsGlobal(
-        userId,
-        query,
-        search
-      );
-      return { assets: assets.map(assetRecord), next: next || null };
+      const result = await searchAssets(userId, query, search);
+      return { assets: result.assets.map(assetRecord), next: result.nextCursor };
     }
 
+    const { Asset } = await import("@nodetool-ai/models");
     const page: AssetQueryOptions = { limit, projectId };
     if (contentType) page.contentType = contentType;
     const [assets, next] = await Asset.paginate(userId, page);
@@ -648,17 +678,19 @@ const assetSearch: CapabilityExport = {
     const limit = resolveLimit(params.limit);
 
     try {
-      const { Asset } = await import("@nodetool-ai/models");
+      const { searchAssets } = await import("@nodetool-ai/search-services");
       const search: AssetQueryOptions = {
         limit,
         projectId: await resolveReadProjectId(run, {})
       };
       if (contentType) search.contentType = contentType;
-      const [rows] = await Asset.searchAssetsGlobal(userId, query, search);
-      const assets = rows
-        .filter((a) => a.content_type !== "folder")
-        .map((a) => toHandle(a));
-      return { success: true, count: assets.length, assets };
+      const result = await searchAssets(userId, query, search);
+      const assets = result.assets.map((asset) => {
+        // The part of the asset the query matched, such as its prompt.
+        const field = result.hits.get(asset.id)?.matches[0]?.field;
+        return field ? { ...toHandle(asset), matched: field } : toHandle(asset);
+      });
+      return { success: true, count: assets.length, total: result.total, assets };
     } catch (e) {
       return {
         success: false,
@@ -683,18 +715,16 @@ const assetList: CapabilityExport = {
     const limit = resolveLimit(params.limit);
 
     try {
-      // `searchAssetsGlobal` with an empty query orders by created_at DESC and
-      // supports a content_type prefix — exactly a "recent assets" listing.
-      const { Asset } = await import("@nodetool-ai/models");
+      // An empty library search lists items newest first, with the content
+      // type prefix applied — exactly a "recent assets" listing.
+      const { searchAssets } = await import("@nodetool-ai/search-services");
       const recent: AssetQueryOptions = {
         limit,
         projectId: await resolveReadProjectId(run, {})
       };
       if (contentType) recent.contentType = contentType;
-      const [rows] = await Asset.searchAssetsGlobal(userId, "", recent);
-      const assets = rows
-        .filter((a) => a.content_type !== "folder")
-        .map((a) => toHandle(a));
+      const result = await searchAssets(userId, "", recent);
+      const assets = result.assets.map((a) => toHandle(a));
       return { success: true, count: assets.length, assets };
     } catch (e) {
       return {
@@ -720,10 +750,10 @@ const listImagesImpl: CapabilityImpl = async (run, params) => {
   const query = isString(params["query"]) ? params["query"].trim() : "";
 
   try {
-    // searchAssetsGlobal does a content_type prefix match, so "image/"
-    // returns the whole image family; an empty query matches all names.
-    const { Asset } = await import("@nodetool-ai/models");
-    const [rows] = await Asset.searchAssetsGlobal(userId, query, {
+    // The content type filter is a prefix match, so "image/" returns the
+    // whole image family; an empty query lists every image, newest first.
+    const { searchAssets } = await import("@nodetool-ai/search-services");
+    const { assets: rows } = await searchAssets(userId, query, {
       contentType: "image/",
       projectId: await resolveReadProjectId(run, {}),
       limit
@@ -866,6 +896,20 @@ const viewImageImpl: CapabilityImpl = async (run, params) => {
   let sourceRef: string | undefined;
   let storedAssetId: string | undefined;
 
+  // Screen a URL before the ownership check, so an unsafe storage-route URL is
+  // refused at the URL rather than looked up as an asset. The URL goes to the
+  // vision provider, not this host, but `save_asset` refuses the same URLs
+  // through `safeFetch`, and the two tools should agree.
+  if (/^https?:\/\//i.test(imageId) && !isSafePublicHttpsUrl(imageId)) {
+    return {
+      error:
+        `Refused to load image from "${imageId}". ` +
+        `Only public https:// URLs are handed to the vision provider — ` +
+        `plain http, localhost, and private or link-local addresses are refused. ` +
+        `Pass an asset id, an asset:// URI, or a data: URI instead.`
+    };
+  }
+
   if (
     requiresStoredAssetOwnership(imageId) &&
     !isRunProjectStorageReference(run, imageId)
@@ -884,22 +928,8 @@ const viewImageImpl: CapabilityImpl = async (run, params) => {
     sourceBytes = parsed.bytes;
     sourceMime = parsed.mimeType;
   } else if (/^https?:\/\//i.test(imageId)) {
-    // Screen it. This uri goes out as `image_content.uri` for the *provider* to
-    // fetch, so an unscreened one is not an SSRF against this host — the reach
-    // it buys is the provider's network, not ours. It was still the only
-    // model-supplied URL in this module that skipped the guard every other one
-    // meets: `save_asset` refuses exactly these through `safeFetch`, and a
-    // model that cannot tell which of two image tools screens its input is
-    // being taught that the boundary is arbitrary.
-    if (!isSafePublicHttpsUrl(imageId)) {
-      return {
-        error:
-          `Refused to load image from "${imageId}". ` +
-          `Only public https:// URLs are handed to the vision provider — ` +
-          `plain http, localhost, and private or link-local addresses are refused. ` +
-          `Pass an asset id, an asset:// URI, or a data: URI instead.`
-      };
-    }
+    // Screened above. This uri goes out as `image_content.uri` for the
+    // provider to fetch.
     passthroughUri = imageId;
   } else {
     try {
@@ -1072,6 +1102,7 @@ const viewImageImpl: CapabilityImpl = async (run, params) => {
     note,
     image_content: { uri: outUri, mimeType: outMime }
   };
+  if (storedAssetId) result.asset_id = storedAssetId;
   if (width) result.width = width;
   if (height) result.height = height;
   return result;
@@ -1084,7 +1115,7 @@ const viewImage: CapabilityExport = {
 
 /** Every asset capability, in the order `getAllMcpTools` offered them. */
 /**
- * Rename or re-file one of the caller's own assets.
+ * Rename, re-file or tag one of the caller's own assets.
  *
  * Deliberately narrow. `Asset.find` is user-scoped, so another user's asset
  * reads as missing; a move goes through `Asset.validateParent`, the same rule
@@ -1105,8 +1136,10 @@ const updateAsset: CapabilityExport = {
     if (refusal) return { error: refusal };
 
     let touched = false;
-    if (isString(params["name"]) && params["name"]) {
-      asset.name = params["name"];
+    const name =
+      isString(params["name"]) && params["name"] ? params["name"] : null;
+    if (name) {
+      asset.name = name;
       touched = true;
     }
     if (isString(params["parent_id"]) && params["parent_id"]) {
@@ -1121,11 +1154,35 @@ const updateAsset: CapabilityExport = {
       asset.parent_id = parentId;
       touched = true;
     }
+    if (Array.isArray(params["tags"])) {
+      const { normalizeSearchTags } = await import("@nodetool-ai/protocol");
+      asset.metadata = {
+        ...(asset.metadata ?? {}),
+        tags: normalizeSearchTags(params["tags"])
+      };
+      touched = true;
+    }
     if (!touched) {
-      return { error: "Nothing to update — pass name or parent_id." };
+      return { error: "Nothing to update — pass name, parent_id or tags." };
     }
 
-    await asset.save();
+    // An asset that is a file in its project folder is renamed on disk too.
+    // The file is copied to its new name before the row is saved and the old
+    // name removed after, so the row never names a file that is not there.
+    let renamed: ProjectAssetFileChange | null = null;
+    try {
+      if (name && asset.workspace_path) {
+        const { renameProjectAssetFile } = await import(
+          "@nodetool-ai/asset-services/project-asset"
+        );
+        renamed = await renameProjectAssetFile(asset, name);
+      }
+      await asset.save();
+    } catch (error) {
+      await renamed?.undo();
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+    await renamed?.commit();
     return assetRecord(asset);
   }
 };

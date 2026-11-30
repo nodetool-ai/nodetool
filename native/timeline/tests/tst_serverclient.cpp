@@ -4,9 +4,11 @@
 #include "server/AssetCache.h"
 #include "server/FieldAudit.h"
 #include "server/ServerClient.h"
-#include "server/ServerTimeline.h"
+#include "server/ServerTimelineProbe.h"
 #include "TestHttpServer.h"
+#include "TrickleHttpServer.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QChildEvent>
 #include <QDir>
@@ -26,6 +28,7 @@
 #include <QTemporaryDir>
 #include <QUrlQuery>
 #include <QtTest>
+#include <atomic>
 
 using namespace nt::server;
 
@@ -33,7 +36,7 @@ namespace {
 
 class UploadLifetimeProbe : public QObject {
 public:
-    UploadLifetimeProbe() { qApp->installEventFilter(this); }
+    UploadLifetimeProbe() { QCoreApplication::instance()->installEventFilter(this); }
 
     QPointer<QNetworkReply> reply;
     QPointer<QHttpMultiPart> multipart;
@@ -117,6 +120,7 @@ public:
     InstanceServer() {
         connect(&m_server, &QTcpServer::newConnection, this, [this]() {
             while (QTcpSocket* s = m_server.nextPendingConnection()) {
+                // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
                 auto buffer = std::make_shared<QByteArray>();
                 connect(s, &QTcpSocket::readyRead, s, [this, s, buffer]() {
                     buffer->append(s->readAll());
@@ -170,6 +174,101 @@ class TestServerClient : public QObject {
     Q_OBJECT
 
 private slots:
+    void auditKnowsDropFrame() {
+        for (const bool dropFrame : {false, true}) {
+            const QJsonObject sequence{{"dropFrame", dropFrame}};
+            QCOMPARE(auditTimelineFields(sequence).value(u"fields").toObject(), QJsonObject{});
+        }
+    }
+    // Native reads `paramCurves` itself, and a name it does not read does no harm.
+    void auditPassesParamCurves() {
+        const QJsonObject curve{{"property", "depthPx"}, {"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"value", 1}}}}};
+        const QJsonObject sequence{{"clips", QJsonArray{QJsonObject{{"id", "c"}, {"mediaType", "video"}, {"paramCurves", QJsonArray{curve}}}}}};
+        QCOMPARE(auditTimelineFields(sequence).value(u"fields").toObject(), QJsonObject{});
+    }
+    void inactivityTimeoutIsTypedAfterAnyHeaders_data() {
+        QTest::addColumn<bool>("headers");
+        QTest::addColumn<QString>("operation");
+        for (const auto* operation : {"query", "mutation", "asset", "upload"}) {
+            for (bool headers : {false, true}) {
+                const auto name = QByteArray(operation) + (headers ? "-headers" : "-silent");
+                QTest::newRow(name.constData()) << headers << QString::fromLatin1(operation);
+            }
+        }
+    }
+    void inactivityTimeoutIsTypedAfterAnyHeaders() {
+        QFETCH(bool, headers);
+        QFETCH(QString, operation);
+        TrickleHttpServer http(3000, {}, false, headers);
+        ServerClient client(http.base(), {}, 50);
+        client.setDeadlineMs(1000); // Force Qt's inactivity timeout to win.
+        QTemporaryDir dir;
+        QFile file(dir.filePath("upload.bin"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("fixture");
+        file.close();
+        const auto result = operation == "query" ? client.query("assets.search", {})
+            : operation == "mutation" ? client.mutate("assets.update", {})
+            : operation == "asset" ? client.createAsset({{"name", "fixture"}})
+            : client.upload({}, file.fileName(), "application/octet-stream");
+        QCOMPARE(result.error.code, QString("TIMEOUT"));
+    }
+    void queryHasAbsoluteDeadlineWhileBytesKeepArriving_data() {
+        QTest::addColumn<bool>("explicitDeadline");
+        QTest::newRow("explicit") << true;
+        QTest::newRow("default") << false;
+    }
+    void queryHasAbsoluteDeadlineWhileBytesKeepArriving() {
+        QFETCH(bool, explicitDeadline);
+        TrickleHttpServer http;
+        ServerClient client(http.base(), {}, explicitDeadline ? 1000 : 120);
+        if (explicitDeadline) { client.setDeadlineMs(120); }
+        QElapsedTimer elapsed;
+        elapsed.start();
+        const auto result = client.query("assets.search", {});
+        QCOMPARE(result.error.code, QString("TIMEOUT"));
+        QVERIFY(elapsed.elapsed() < 1000);
+        QVERIFY(http.chunks() > 0);
+    }
+    void queryRespondsToThreadInterruption_data() {
+        QTest::addColumn<bool>("write");
+        QTest::addColumn<bool>("proveInstance");
+        QTest::newRow("query") << false << false;
+        QTest::newRow("mutation") << true << false;
+        QTest::newRow("proven-mutation") << true << true;
+    }
+    void queryRespondsToThreadInterruption() {
+        QFETCH(bool, write);
+        QFETCH(bool, proveInstance);
+        TrickleHttpServer http(3000, "fixture-instance");
+        QueryResult result;
+        auto worker = std::unique_ptr<QThread>(QThread::create([&] {
+            ServerClient client(http.base(), {}, 1000);
+            if (proveInstance) { client.setExpectedInstance("fixture-instance"); }
+            result = write ? client.mutate("assets.update", {}) : client.query("assets.search", {});
+        }));
+        worker->start();
+        QTRY_VERIFY(http.requests() > 0 && http.chunks() >= 2);
+        worker->requestInterruption();
+        const bool bounded = worker->wait(1000);
+        if (!bounded) { worker->wait(5000); }
+        QVERIFY(bounded);
+        QCOMPARE(result.error.code, QString("CANCELLED"));
+    }
+    void batchDeadlinePreservesCompletedResponses() {
+        TestHttpServer fast;
+        fast.setJson([](const QByteArray&, const QUrl&) { return QByteArray("{\"result\":{\"data\":7}}"); });
+        TrickleHttpServer slow;
+        ServerClient client(fast.base(), {}, 1000);
+        client.setDeadlineMs(200);
+        const auto results = client.sendAll({{fast.base().resolved(QUrl("/trpc/fast")), false},
+                                            {slow.base().resolved(QUrl("/trpc/slow")), false}});
+        QCOMPARE(results.size(), size_t(2));
+        const auto completed = parseTrpcResponse(results[0]);
+        QVERIFY2(completed.ok(), qPrintable(completed.describe()));
+        QCOMPARE(completed.data.toInt(), 7);
+        QCOMPARE(parseTrpcResponse(results[1]).error.code, QString("TIMEOUT"));
+    }
     void createFolderJson_data() {
         QTest::addColumn<bool>("proveInstance");
         QTest::newRow("authenticated") << false;
@@ -581,6 +680,31 @@ private slots:
         QCOMPARE(audit.value(u"tracks").toArray().size(), 0);
     }
 
+    // G3: the fields the protocol schema gained for the native editor have no
+    // effect on picture or sound, so a document using them reports nothing.
+    void auditKnowsNativeEditorFields() {
+        QJsonObject clip = clipJson(QStringLiteral("c1"), QStringLiteral("audio"), 0, kReady);
+        clip.insert(QStringLiteral("audioRole"), QStringLiteral("dialogue"));
+        clip.insert(QStringLiteral("bypassedFixedEffects"), QJsonObject{{QStringLiteral("volume"), QJsonObject{{QStringLiteral("volumeDb"), -6}}}});
+        const QJsonObject marker{{QStringLiteral("id"), QStringLiteral("m1")}, {QStringLiteral("timeMs"), 1000},
+                                 {QStringLiteral("label"), QStringLiteral("Beat")}, {QStringLiteral("color"), QStringLiteral("#ff0000")},
+                                 {QStringLiteral("note"), QStringLiteral("Hold")}, {QStringLiteral("durationMs"), 2500},
+                                 {QStringLiteral("author"), QStringLiteral("Ana")}};
+        QJsonObject seq{{QStringLiteral("id"), QStringLiteral("s")}, {QStringLiteral("clips"), QJsonArray{clip}},
+                        {QStringLiteral("markers"), QJsonArray{marker}}};
+        QCOMPARE(auditTimelineFields(seq).value(u"fields").toObject(), QJsonObject{});
+
+        // The check sees inside markers: a field the schema would strip is reported once per name.
+        QJsonObject invented = marker;
+        invented.insert(QStringLiteral("inventedField"), 1);
+        seq.insert(QStringLiteral("markers"), QJsonArray{invented, invented});
+        const QJsonObject fields = auditTimelineFields(seq).value(u"fields").toObject();
+        QCOMPARE(fields.size(), 1);
+        const QJsonObject entry = fields.value(u"marker.inventedField").toObject();
+        QCOMPARE(entry.value(u"effect").toString(), QStringLiteral("unknown"));
+        QCOMPARE(entry.value(u"count").toInt(), 2);
+    }
+
     // A text clip whose animations change its text moves its flex tree every
     // frame. The layout reads the animated style (scene/TextAnimation.h), so
     // the audit puts no clip of the tree out of the plan. The animated layout
@@ -739,6 +863,7 @@ private slots:
             http.setFile(QStringLiteral("/api/storage/1/%1.mp4").arg(id).toLatin1(), ServedFile{original});
         }
         http.setFile(QStringLiteral("/api/storage/1/%1.mp4").arg(kMatte).toLatin1(), ServedFile{original});
+        http.setFile(QStringLiteral("/api/storage/1/%1_proxy.mp4").arg(kMatte).toLatin1(), ServedFile{proxy});
         http.setFile(QStringLiteral("/api/storage/1/%1.wav").arg(kAudio).toLatin1(), ServedFile{original});
         http.setFile(QStringLiteral("/api/storage/1/%1_proxy.mp4").arg(kReady).toLatin1(), ServedFile{proxy});
         ServedFile pkg{QByteArray(500, 'k')};
@@ -789,7 +914,10 @@ private slots:
                     return envelope(assetJson(id, QStringLiteral("video/mp4"), original.size(), QStringLiteral("ready"),
                                               QStringLiteral("/api/storage/1/%1_proxy.mp4?v=p1").arg(id)));
                 }
-                if (id == kMatte) return envelope(assetJson(id, QStringLiteral("video/mp4"), original.size(), {}, {}));
+                if (id == kMatte) {
+                    return envelope(assetJson(id, QStringLiteral("video/mp4"), original.size(), QStringLiteral("ready"),
+                        QStringLiteral("/api/storage/1/%1_proxy.mp4?v=p1").arg(id)));
+                }
                 if (id == kPending) return envelope(assetJson(id, QStringLiteral("video/mp4"), original.size(), QStringLiteral("queued"), {}));
                 if (id == kFailed) return envelope(assetJson(id, QStringLiteral("video/mp4"), original.size(), QStringLiteral("failed"), {}));
                 if (id == kNone) return envelope(assetJson(id, QStringLiteral("video/mp4"), original.size(), QStringLiteral("none"), {}));
@@ -803,18 +931,22 @@ private slots:
         ServerOpenOptions options;
         options.server = http.base();
         options.timelineId = QStringLiteral("seq1");
-        options.cacheRoot = dir.path();
-        const ServerOpenResult r = openServerTimeline(options);
+        options.cacheRoot = AssetCacheRoot(dir.path());
+        const ServerOpenResult r = openProbedServerTimeline(options);
         QVERIFY2(r.timeline, qPrintable(r.error));
         auto clip = [&](const char* id) -> const nt::Clip& {
             for (const nt::Clip& c : r.timeline->clips) {
                 if (c.id == id) return c;
             }
+            // native-rules #14: test-only static
             static nt::Clip none;
             return none;
         };
         auto variantOf = [](const std::string& path) { return QFileInfo(QFileInfo(QString::fromStdString(path)).absolutePath()).fileName(); };
         QCOMPARE(variantOf(clip("ready").mediaPath), QStringLiteral("proxy"));
+        QCOMPARE(variantOf(clip("ready").originalMediaPath), QStringLiteral("original"));
+        QCOMPARE(clip("ready").originalMediaPath, clip("ready").audioPath);
+        QVERIFY(clip("ready").mediaPath != clip("ready").originalMediaPath);
         QCOMPARE(variantOf(clip("ready").audioPath), QStringLiteral("original"));  // a proxy has no audio
         if (resolves) {
             QVERIFY(QFileInfo::exists(QString::fromStdString(clip("ready").generatedMattePath)));
@@ -827,6 +959,7 @@ private slots:
         QCOMPARE(variantOf(clip("failed").mediaPath), QStringLiteral("original"));
         QCOMPARE(variantOf(clip("none").mediaPath), QStringLiteral("original"));
         QCOMPARE(variantOf(clip("pkg").mediaPath), QStringLiteral("package"));
+        QCOMPARE(clip("pkg").originalMediaPath, clip("pkg").mediaPath);
         QCOMPARE(variantOf(clip("music").audioPath), QStringLiteral("original"));
         QVERIFY(clip("music").mediaPath.empty());
         QCOMPARE(clip("again").mediaPath, clip("ready").mediaPath);
@@ -838,9 +971,20 @@ private slots:
 
         const QJsonObject report = r.report;
         const QJsonArray missing = report.value(u"missingAssets").toArray();
-        QCOMPARE(missing.size(), 1);
-        QCOMPARE(missing[0].toObject().value(u"clipId").toString(), QStringLiteral("missing"));
-        QVERIFY(missing[0].toObject().value(u"reason").toString().contains(QStringLiteral("NOT_FOUND")));
+        QCOMPARE(missing.size(), resolves ? 1 : 2);
+        bool foundMissingClip = false;
+        bool foundInvalidMatte = false;
+        for (const QJsonValue& value : missing) {
+            const QJsonObject item = value.toObject();
+            if (item.value(u"clipId") == QStringLiteral("missing")) {
+                foundMissingClip = item.value(u"reason").toString().contains(QStringLiteral("NOT_FOUND"));
+            }
+            if (item.value(u"kind") == QStringLiteral("generatedMatte")) foundInvalidMatte = true;
+        }
+        QVERIFY(foundMissingClip);
+        if (!resolves) {
+            QVERIFY(foundInvalidMatte);
+        }
         // The fake bytes are not media: every picture file is rejected and named.
         QJsonArray rejected = report.value(u"rejectedMedia").toArray();
         QVERIFY(rejected.size() >= 5);
@@ -852,13 +996,14 @@ private slots:
         QCOMPARE(pendingReasons, QStringList{QStringLiteral("proxy pending (queued)")});
         QCOMPARE(report.value(u"fields").toObject().value(u"fields").toObject().value(u"clip.mediaType=text").toObject().value(u"count").toInt(), 1);
         QVERIFY(QFileInfo::exists(report.value(u"rawDocument").toString()));
-        // Two files for the ready asset, one for each other: the proxy is fetched once for two clips.
+        // A matte-only video asset skips its proxy entirely; final pixels use the original.
         QCOMPARE(report.value(u"summary").toObject().value(u"downloads").toInt(), resolves ? 8 : 7);
         QCOMPARE(http.countRequests("GET", QStringLiteral("/api/storage/1/%1_proxy.mp4").arg(kReady).toLatin1()), 1);
+        QCOMPARE(http.countRequests("GET", QStringLiteral("/api/storage/1/%1_proxy.mp4").arg(kMatte).toLatin1()), 0);
 
         // Warm cache: no byte is downloaded again.
         http.clearRequests();
-        const ServerOpenResult warm = openServerTimeline(options);
+        const ServerOpenResult warm = openProbedServerTimeline(options);
         QVERIFY(warm.timeline);
         QCOMPARE(warm.report.value(u"summary").toObject().value(u"downloads").toInt(), 0);
         QCOMPARE(http.countRequests("GET", "/api/storage/"), 0);
@@ -880,7 +1025,7 @@ private slots:
 
         ServerClient client(server.base(), QStringLiteral("secret"));
         QTemporaryDir dir(QCoreApplication::applicationDirPath() + QStringLiteral("/test-cache-XXXXXX"));
-        AssetCache cache(dir.path(), QStringLiteral("s"), QStringLiteral("u"),
+        AssetCache cache(AssetCacheRoot(dir.path()), QStringLiteral("s"), QStringLiteral("u"),
                          [&client](QNetworkRequest& r) { client.decorate(r); });
         auto fetch = [&](const QString& id, const QUrl& url, qint64 size) {
             return cache.fetch(id, QStringLiteral("original"), RemoteFile{url, QStringLiteral("v"), size, QStringLiteral("mp4")});
@@ -910,13 +1055,113 @@ private slots:
         QCOMPARE(server.requests().back().headers.value("authorization"), QByteArray("Bearer secret"));
     }
 
+    // A cloud client asks the account for each request's credential: after
+    // a sign-out the next request carries none, and a running one stops.
+    void accountAuthorizesEachRequest() {
+        TestHttpServer server;
+        server.setFile("/api/storage/1/a.mp4", ServedFile(QByteArray(100, 'a')));
+        std::atomic<bool> signedOut = false;
+        std::atomic<int> asked = 0;
+        ServerClient client(server.base(), QStringLiteral("cache-name"));
+        client.setAuthorizer([&] {
+            ++asked;
+            RequestAuthorization authorization;
+            if (!signedOut) authorization.token = QStringLiteral("fresh");
+            authorization.signedOut = [&] { return signedOut.load(); };
+            return authorization;
+        });
+        QBuffer first;
+        first.open(QIODevice::WriteOnly);
+        QCOMPARE(client.download(QStringLiteral("/api/storage/1/a.mp4"), first).status, 200);
+        QCOMPARE(server.requests().back().headers.value("authorization"), QByteArray("Bearer fresh"));
+        QCOMPARE(asked.load(), 1);
+
+        signedOut = true;
+        QNetworkRequest next(server.base().resolved(QUrl(QStringLiteral("/api/storage/1/a.mp4"))));
+        client.decorate(next);
+        QVERIFY(!next.hasRawHeader("Authorization"));
+        QCOMPARE(client.query(QStringLiteral("assets.search"), {}).error.code, QString("CANCELLED"));
+
+        // A request that is running when the account signs out stops.
+        TrickleHttpServer http(3000, "fixture-instance");
+        std::atomic<bool> trickleSignedOut = false;
+        QueryResult result;
+        auto worker = std::unique_ptr<QThread>(QThread::create([&] {
+            ServerClient trickling(http.base(), {}, 5000);
+            trickling.setAuthorizer([&] {
+                return RequestAuthorization{QStringLiteral("fresh"), [&] { return trickleSignedOut.load(); }};
+            });
+            result = trickling.query(QStringLiteral("assets.search"), {});
+        }));
+        worker->start();
+        QTRY_VERIFY(http.requests() > 0 && http.chunks() >= 2);
+        trickleSignedOut = true;
+        const bool bounded = worker->wait(1000);
+        if (!bounded) { worker->wait(5000); }
+        QVERIFY(bounded);
+        QCOMPARE(result.error.code, QString("CANCELLED"));
+    }
+
+    // Review F2: a sign-out while a timeline's media is downloading stops the
+    // download, through the whole timeline load, as it stops the client's
+    // own requests.
+    void signOutStopsAHeldMediaDownload() {
+        TestHttpServer http;
+        ServedFile slow{QByteArray(512 * 1024, 'w')};
+        slow.chunkDelayMs = 100;  // 32 chunks: about three seconds
+        const QByteArray mediaPath = QStringLiteral("/api/storage/1/%1.wav").arg(kAudio).toLatin1();
+        http.setFile(mediaPath, slow);
+        const QJsonObject doc{{QStringLiteral("id"), QStringLiteral("seq1")},
+                              {QStringLiteral("projectId"), QStringLiteral("p")},
+                              {QStringLiteral("name"), QStringLiteral("Seq")},
+                              {QStringLiteral("fps"), 30},
+                              {QStringLiteral("width"), 64},
+                              {QStringLiteral("height"), 64},
+                              {QStringLiteral("durationMs"), 1000},
+                              {QStringLiteral("tracks"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("t1")},
+                                                                                {QStringLiteral("name"), QStringLiteral("A")},
+                                                                                {QStringLiteral("type"), QStringLiteral("audio")},
+                                                                                {QStringLiteral("index"), 0},
+                                                                                {QStringLiteral("visible"), true},
+                                                                                {QStringLiteral("locked"), false}}}},
+                              {QStringLiteral("clips"), QJsonArray{clipJson(QStringLiteral("music"), QStringLiteral("audio"), 0, kAudio)}},
+                              {QStringLiteral("markers"), QJsonArray{}},
+                              {QStringLiteral("updatedAt"), QStringLiteral("y")}};
+        http.setJson([&](const QByteArray& path, const QUrl&) -> QByteArray {
+            if (path == "/trpc/timeline.get") return envelope(doc);
+            if (path == "/trpc/assets.get") return envelope(assetJson(kAudio, QStringLiteral("audio/wav"), slow.data.size(), {}, {}));
+            return trpcError(QStringLiteral("NOT_FOUND"), QStringLiteral("NOT_FOUND"), 404);
+        });
+
+        QTemporaryDir dir(QCoreApplication::applicationDirPath() + QStringLiteral("/test-cache-XXXXXX"));
+        std::atomic<bool> signedOut = false;
+        ServerOpenOptions options;
+        options.server = http.base();
+        options.timelineId = QStringLiteral("seq1");
+        options.cacheRoot = AssetCacheRoot(dir.path());
+        options.probeMedia = false;
+        options.authorizer = [&] {
+            return RequestAuthorization{signedOut ? QString() : QStringLiteral("fresh"), [&] { return signedOut.load(); }};
+        };
+        ServerOpenResult result;
+        // Owns the loading thread; joined below before `result` is read.
+        auto worker = std::unique_ptr<QThread>(QThread::create([&] { result = openProbedServerTimeline(options); }));
+        worker->start();
+        QTRY_VERIFY(http.countRequests("GET", mediaPath) >= 1);
+        signedOut = true;
+        const bool bounded = worker->wait(1500);
+        if (!bounded) { worker->wait(10000); }
+        QVERIFY2(bounded, "the media download held on after the sign-out");
+        QVERIFY(QJsonDocument(result.report).toJson().contains("cancelled"));
+    }
+
     void redirectLoopsFail() {
         TestHttpServer server;
         ServedFile loop;
         loop.redirectTo = "/loop.mp4";
         server.setFile("/loop.mp4", loop);
         QTemporaryDir dir(QCoreApplication::applicationDirPath() + QStringLiteral("/test-cache-XXXXXX"));
-        AssetCache cache(dir.path(), QStringLiteral("s"), QStringLiteral("u"));
+        AssetCache cache(AssetCacheRoot(dir.path()), QStringLiteral("s"), QStringLiteral("u"));
         const FetchResult r = cache.fetch(QStringLiteral("a"), QStringLiteral("original"),
                                           RemoteFile{server.base().resolved(QUrl(QStringLiteral("/loop.mp4"))), QStringLiteral("v"), 10, QStringLiteral("mp4")});
         QVERIFY(!r.ok());
@@ -937,8 +1182,8 @@ private slots:
         ServerOpenOptions options;
         options.server = http.base();
         options.timelineId = QStringLiteral("s1");
-        options.cacheRoot = dir.path();
-        const ServerOpenResult first = openServerTimeline(options);
+        options.cacheRoot = AssetCacheRoot(dir.path());
+        const ServerOpenResult first = openProbedServerTimeline(options);
         const QString backup = first.report.value(u"rawDocument").toString();
         QVERIFY(QFileInfo::exists(backup));
         const QByteArray before = [&] { QFile f(backup); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }();
@@ -946,9 +1191,14 @@ private slots:
 
         doc.insert(QStringLiteral("updatedAt"), QStringLiteral("v2"));
         const QString folder = QFileInfo(backup).absolutePath();
-        QVERIFY(QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
-        const ServerOpenResult second = openServerTimeline(options);
-        QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        const QString held = folder + QStringLiteral("-held");
+        QVERIFY(QDir().rename(folder, held));
+        QFile blocker(folder);
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+        const ServerOpenResult second = openProbedServerTimeline(options);
+        QVERIFY(QFile::remove(folder));
+        QVERIFY(QDir().rename(held, folder));
         QVERIFY(second.timeline);  // a backup failure is not a load error
         QVERIFY2(!second.report.contains(QStringLiteral("rawDocument")), "a failed backup must not be reported as saved");
         QVERIFY(!second.report.value(u"rawDocumentError").toString().isEmpty());
@@ -965,8 +1215,8 @@ private slots:
         ServerOpenOptions options;
         options.server = http.base();
         options.timelineId = QStringLiteral("nope");
-        options.cacheRoot = dir.path();
-        const ServerOpenResult r = openServerTimeline(options);
+        options.cacheRoot = AssetCacheRoot(dir.path());
+        const ServerOpenResult r = openProbedServerTimeline(options);
         QVERIFY(!r.timeline);
         QVERIFY2(r.error.contains(QStringLiteral("NOT_FOUND")), qPrintable(r.error));
         QVERIFY(r.report.contains(QStringLiteral("error")));

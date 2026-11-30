@@ -7,6 +7,8 @@ import type {} from "./window";
 
 // Early polyfills / globals must come before other imports.
 import "./cryptoUUIDPolyfill";
+// In the desktop app's cloud window, requests go to the cloud server (D27).
+import "./lib/cloud/installCloudWindowFetch";
 // `prismGlobal` (Prism core + 13 grammars) is NOT imported here: nothing on the
 // boot path highlights code. Every consumer — CodeBlock, CodeHighlightPlugin,
 // JSONRenderer, ToolCallRenderer — imports Prism and the grammars it needs
@@ -18,7 +20,7 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useMenuHandler } from "./hooks/useIpcRenderer";
-import type { MenuEventData } from "./window";
+import type { CloudDocumentRef, MenuEventData } from "./window";
 import ReactDOM from "react-dom/client";
 
 import {
@@ -53,6 +55,10 @@ import { loadRuntimeConfig, isAuthRequired } from "./lib/runtimeConfig";
 import { initProductAnalytics } from "./lib/analytics";
 import { initSupabaseFromConfig } from "./lib/supabaseClient";
 import { initKeyListeners } from "./stores/KeyPressedStore";
+import { isCloudWindow } from "./lib/cloud/cloudWindow";
+import { showCloudWindowDocument } from "./lib/cloud/openCloudDocument";
+import { flushCloudWindow } from "./lib/cloud/cloudWindowClosing";
+import { startOpenProjectSignal } from "./lib/websocket/openProjectSignal";
 import { useSettingsStore } from "./stores/SettingsStore";
 import useRemoteSettingsStore from "./stores/RemoteSettingStore";
 import { loadMetadata, prefetchMetadata } from "./serverState/useMetadata";
@@ -82,8 +88,15 @@ const ProviderSignInDialog = React.lazy(
 const InstallRuntimePackageDialog = React.lazy(
   () => import("./components/packages/InstallRuntimePackageDialog")
 );
-import FirstRunProviderSignIn from "./components/provider_onboarding/FirstRunProviderSignIn";
+const ProjectFolderMigrationHost = React.lazy(
+  () => import("./components/projects/ProjectFolderMigrationHost")
+);
+const CloudTransferHost = React.lazy(
+  () => import("./components/cloud/CloudTransferHost")
+);
+import GitHubStarPrompt from "./components/onboarding/GitHubStarPrompt";
 import HelpDialogHost from "./components/content/Help/HelpDialogHost";
+import GoogleDocImportDialog from "./components/documentEditor/GoogleDocImportDialog";
 import BugReportDialogHost from "./components/support/BugReportDialogHost";
 import AnalyticsConsentPrompt from "./components/privacy/AnalyticsConsentPrompt";
 import CommandMenuHost from "./components/menus/CommandMenuHost";
@@ -112,9 +125,6 @@ const IntegrationLinkPage = React.lazy(
 );
 const ModelsPage = React.lazy(
   () => import("./components/hugging_face/model_list/ModelsPage")
-);
-const WorkspacesPage = React.lazy(
-  () => import("./components/workspaces/WorkspacesPage")
 );
 const PackagesPage = React.lazy(
   () => import("./components/packages/PackagesPage")
@@ -169,6 +179,7 @@ const StudioAccountPage = React.lazy(
 );
 import {
   ChatThreadRedirect,
+  ProjectFilesRedirect,
   SettingsRedirect,
   WorkflowEditorRedirect
 } from "./components/workspace/RouteRedirects";
@@ -425,10 +436,12 @@ function getRoutes() {
       )
     },
     {
+      // The folder management page is gone: a project's folder is its Files
+      // section.
       path: "workspaces",
       element: (
         <ProtectedRoute>
-          <WorkspacesPage />
+          <ProjectFilesRedirect />
         </ProtectedRoute>
       )
     },
@@ -662,6 +675,39 @@ const MenuNavigationBridge = () => {
   return null;
 };
 
+/**
+ * The desktop app's cloud window (D27): takes the documents the local window
+ * asked for and opens each as a tab, now and for every later one.
+ */
+let cloudWindowPending: Promise<CloudDocumentRef[]> | null = null;
+
+const CloudWindowBridge = () => {
+  useEffect(() => {
+    const cloud = window.api?.cloud;
+    if (!cloud) {
+      return;
+    }
+    const show = (document: CloudDocumentRef): void => {
+      showCloudWindowDocument(document);
+      if (!router.state.location.pathname.startsWith("/workspace")) {
+        void router.navigate("/workspace");
+      }
+    };
+    const unsubscribe = cloud.onWindowDocument(show);
+    const unsubscribeClosing = cloud.onWindowClosing(() => {
+      void flushCloudWindow().finally(() => cloud.windowFlushed());
+    });
+    // Taken once per page: the main process hands them over only once.
+    cloudWindowPending ??= cloud.windowReady();
+    void cloudWindowPending.then((documents) => documents.forEach(show));
+    return () => {
+      unsubscribe();
+      unsubscribeClosing();
+    };
+  }, []);
+  return null;
+};
+
 const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
   const { t } = useTranslation();
   const [status, setStatus] = useState<string>("pending");
@@ -740,6 +786,7 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
         <MobileClassProvider>
           <MenuProvider>
             <MenuNavigationBridge />
+            {status === "success" && isCloudWindow() && <CloudWindowBridge />}
             <CustomNodeMetadataBridge />
             <WorkflowManagerProvider queryClient={queryClient}>
               <KeyboardProvider active={true}>
@@ -853,9 +900,12 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                       <SubscriptionOnboardingDialog />
                       <ProviderSignInDialog />
                       <InstallRuntimePackageDialog />
-                      <FirstRunProviderSignIn />
+                      <ProjectFolderMigrationHost />
+                      <CloudTransferHost />
+                      <GitHubStarPrompt />
                       <CommandMenuHost />
                       <ConfirmDialogHost />
+                      <GoogleDocImportDialog />
                       <AnalyticsConsentPrompt />
                     </>
                   )}
@@ -888,6 +938,8 @@ const configReady = loadRuntimeConfig().then((config) => {
   initSupabaseFromConfig(config);
   useAuth.getState().initialize();
   initKeyListeners();
+  // The server watches the folder of the project this client has open.
+  startOpenProjectSignal();
   // Opt-in analytics: sends nothing until Settings → Privacy grants consent.
   initProductAnalytics();
   return config;

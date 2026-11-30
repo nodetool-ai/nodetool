@@ -95,13 +95,30 @@ describe("CodexProvider", () => {
     }
   );
 
+  it.each([
+    ["http-error", 503, JSON.stringify({ models: [] }), "HTTP 503"],
+    ["empty", 200, JSON.stringify({ models: [] }), "no models"]
+  ])(
+    "reports a %s listing instead of the fallback catalog to callers choosing a default",
+    async (_scenario, status, body, message) => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body, { status }));
+      const provider = new CodexProvider({ CODEX_ACCESS_TOKEN: "tok" });
+      await expect(provider.listAccountLanguageModels()).rejects.toThrow(message);
+    }
+  );
+
+  it("tells the user how to sign in when no token resolves", () => {
+    expect(() => new CodexProvider({})).toThrow(/codex login/);
+  });
+
   it("advertises the gpt-image models for text_to_image", async () => {
     const provider = new CodexProvider({ CODEX_ACCESS_TOKEN: "tok" });
     const models = await provider.getAvailableImageModels();
     expect(models.map((m) => m.id)).toEqual([
+      "gpt-image-2.6-flare",
+      "gpt-image-2.6-sunburst",
       "gpt-image-2",
       "gpt-image-1.5",
-      "gpt-image-1",
       "gpt-image-1-mini"
     ]);
     expect(models.every((m) => m.supportedTasks?.includes("text_to_image"))).toBe(
@@ -346,12 +363,13 @@ describe("CodexProvider", () => {
       );
     const provider = new CodexProvider({ CODEX_ACCESS_TOKEN: "tok" });
     const [model] = await provider.getAvailableImageModels();
-    await provider.textToImage({ model, prompt: "a dot" });
+    await provider.textToImage({ model, prompt: "a dot", width: 2048, height: 1152 });
     const call = fetchSpy.mock.calls.find(([u]) =>
       String(u).endsWith("/responses")
     );
-    const sent = JSON.parse(String(call?.[1]?.body)) as { model: string };
+    const sent = JSON.parse(String(call?.[1]?.body)) as { model: string; tools: Array<{ model: string; size: string }> };
     expect(sent.model).toBe("gpt-6.1-sol");
+    expect(sent.tools[0]).toMatchObject({ model: "gpt-image-2.6-flare", size: "2048x1152" });
   });
 
   it("classifies an expired sign-in as a credential failure", async () => {
@@ -383,5 +401,84 @@ describe("CodexProvider", () => {
       provider: "codex"
     });
     expect(String(failure)).toMatch(/sign in to Codex again/);
+  });
+});
+
+describe("CodexProvider.webSearch", () => {
+  const sse = (...events: unknown[]) =>
+    events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+
+  it("sends the built-in web_search tool and returns the answer with its cited pages", async () => {
+    const body = sse(
+      { type: "response.output_item.done", item: { type: "web_search_call", status: "completed" } },
+      { type: "response.output_text.delta", delta: "It is " },
+      { type: "response.output_text.delta", delta: "sunny." },
+      {
+        type: "response.output_item.done",
+        item: {
+          type: "message",
+          content: [
+            {
+              type: "output_text",
+              text: "It is sunny.",
+              annotations: [
+                { type: "url_citation", url: "https://weather.example/a", title: "Weather" },
+                { type: "url_citation", url: "https://weather.example/a", title: "Weather" }
+              ]
+            }
+          ]
+        }
+      },
+      { type: "response.completed", response: {} }
+    );
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(body, { status: 200 }));
+    const provider = new CodexProvider({ CODEX_ACCESS_TOKEN: "tok" });
+    const result = await provider.webSearch({ query: "weather?", model: "gpt-5.5" });
+    expect(result).toEqual({
+      text: "It is sunny.",
+      sources: [{ title: "Weather", url: "https://weather.example/a" }]
+    });
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(String(url)).toBe(`${CODEX_BACKEND_BASE_URL}/responses`);
+    const sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    expect(sent.model).toBe("gpt-5.5");
+    expect(sent.tools).toEqual([{ type: "web_search" }]);
+    expect(sent.stream).toBe(true);
+    expect(sent.store).toBe(false);
+  });
+
+  it("falls back to the streamed text when no message item arrives", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(sse({ type: "response.output_text.delta", delta: "Partial" }), {
+          status: 200
+        })
+    );
+    const provider = new CodexProvider({ CODEX_ACCESS_TOKEN: "tok" });
+    const result = await provider.webSearch({ query: "q", model: "gpt-5.5" });
+    expect(result).toEqual({ text: "Partial", sources: [] });
+  });
+
+  it("surfaces a failed response", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          sse({ type: "response.failed", response: { error: { message: "tool not allowed" } } }),
+          { status: 200 }
+        )
+    );
+    const provider = new CodexProvider({ CODEX_ACCESS_TOKEN: "tok" });
+    await expect(
+      provider.webSearch({ query: "q", model: "gpt-5.5" })
+    ).rejects.toThrow("tool not allowed");
+  });
+
+  it("rejects an empty query without a request", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const provider = new CodexProvider({ CODEX_ACCESS_TOKEN: "tok" });
+    await expect(provider.webSearch({ query: "  " })).rejects.toThrow("empty");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

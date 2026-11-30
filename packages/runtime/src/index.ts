@@ -26,6 +26,9 @@ export {
   type GenerationLifecycleHooks,
   GenerationAlreadyAcceptedError,
   type InjectedTool,
+  type NodeContext,
+  type RuntimeNodeContext,
+  type RuntimeNodeContextTypes,
   type StorageAdapter,
   type StorageEntry,
   type StorageListResult,
@@ -38,7 +41,16 @@ export {
 export {
   WorkspacePathError,
   WorkspaceNotLocalError,
+  WorkspaceReservedPathError,
+  RESERVED_WORKSPACE_DIR,
+  NestedFolders,
+  WorkspaceFolderCheckError,
+  isReservedWorkspaceKey,
   observeWorkspace,
+  getProjectFolderResolver,
+  setProjectFolderResolver,
+  type ProjectFolderResolution,
+  type ProjectFolderResolver,
   type Workspace,
   type WorkspaceChange,
   type WorkspaceEntry,
@@ -46,10 +58,18 @@ export {
 } from "./workspace.js";
 export {
   StorageWorkspace,
+  assertLocalPathIsOwn,
   createWorkspace,
   createLocalWorkspace
 } from "./storage-workspace.js";
 export { PrefixedStorageAdapter } from "./prefixed-storage-adapter.js";
+export {
+  ensureRunFile,
+  runWorkspaceIsProjectFolder,
+  saveRunFileAsset,
+  type RunFileAssetContext,
+  type SavedRunFile
+} from "./run-file-asset.js";
 export {
   publishModelLoad,
   subscribeModelLoads,
@@ -269,7 +289,9 @@ export {
   encodeRawRgbaToPng,
   encodeRawImageRef,
   extractImageRegion,
-  rasterizeSvg
+  rasterizeSvg,
+  rasterizeSvgInput,
+  SVG_GENERATION_SIDE
 } from "./image-codec.js";
 export type { ImageRegion } from "./image-codec.js";
 export { loadCanvas } from "./canvas-codec.js";
@@ -279,6 +301,7 @@ export {
   resolvePythonNodeExecutor
 } from "./python-graph-resolver.js";
 export { loadMediaRefBytes, type MediaRefValue, type MediaRefContext, type MediaRefByteOptions } from "./media-ref-bytes.js";
+export { loadMediaModule } from "./media-loader.js";
 export {
   IMAGE_EDIT_TASK,
   imageModelSupportsTask,
@@ -347,12 +370,13 @@ export {
   MAX_CAPTURED_BYTES,
   MAX_ARTIFACT_BYTES,
   maxConcurrentHostBinaries,
+  withTimelineRenderSlot,
   mimeFromFilename,
   clampTimeoutSeconds,
   type HostBinaryResult,
   type RunHostBinaryOptions
 } from "./host-binaries.js";
-export { DEFAULT_YT_DLP_FORMAT, splitYtDlpFormat } from "./yt-dlp-format.js";
+export { DEFAULT_YT_DLP_FORMAT, selectedYtDlpFormats, splitYtDlpFormat } from "./yt-dlp-format.js";
 export { RECOMMENDED_MODELS } from "./recommended-models.js";
 export type { RecommendedUnifiedModel } from "./recommended-models.js";
 export {
@@ -370,10 +394,26 @@ export type {
 } from "./cost-reconciler.js";
 export * from "./google/index.js";
 export {
+  EXTERNAL_MCP_CONTEXT_KEY,
+  externalMcpAccessFor,
+  setExternalMcpResolver
+} from "./external-mcp-access.js";
+export type {
+  ExternalMcpAccess,
+  ExternalMcpCallResult,
+  ExternalMcpResolver,
+  ExternalMcpServerInfo,
+  ExternalMcpToolInfo
+} from "./external-mcp-access.js";
+export {
+  APPROVAL_DECISIONS,
   PERMISSION_GATE_CONTEXT_KEY,
   decidePermission,
+  grantsStandingApproval,
   headlessDenialReason,
-  headlessGate
+  headlessGate,
+  isApprovingDecision,
+  isPreapproved
 } from "./permission-gate.js";
 export type {
   ApprovalDecision,
@@ -399,3 +439,5 @@ export type { RunTraceScope } from "./run-trace-context.js";
 export { stringifyTraceContent } from "./run-trace-serialization.js";
 
 export { getProviderStreamTrace } from "./providers/loop-tracing.js";
+
+export { MINIMAX_H3_IMAGE_MODELS, minimaxImageData } from "./providers/minimax-image.js";

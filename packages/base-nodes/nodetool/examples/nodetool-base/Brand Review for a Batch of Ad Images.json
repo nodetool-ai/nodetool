@@ -1,0 +1,365 @@
+{
+  "id": "",
+  "access": "private",
+  "created_at": "2026-11-29T12:00:00.000Z",
+  "updated_at": "2026-11-29T12:00:00.000Z",
+  "name": "Brand Review for a Batch of Ad Images",
+  "tool_name": null,
+  "description": "Write four ad variations from one brief, render each, and check every image against your brand guidelines. Approved and rejected images land in separate lists, with one review note per image.",
+  "tags": [
+    "image",
+    "batch",
+    "approval",
+    "review",
+    "brand",
+    "marketing",
+    "example"
+  ],
+  "thumbnail": null,
+  "thumbnail_url": null,
+  "graph": {
+    "nodes": [
+      {
+        "id": "intro-comment",
+        "type": "nodetool.workflows.base_node.Comment",
+        "data": {
+          "comment": "# Brand Review for a Batch of Ad Images\n\nTurns one brief into four ad images and reviews each one against your brand guidelines. Only the images that pass end up in the Approved list.\n\n**How it works:** \"3 Variations\" writes four image prompts from \"1 Brief\". \"4 Ad image\" renders each prompt, and \"5 Brand review\" checks each image against \"2 Brand guidelines\". \"6 Collect approved\" gathers the images that passed into \"9 Approved\", \"7 Collect rejected\" gathers the rest into \"10 Needs changes\", and \"8 Collect notes\" lists every reason in \"11 Review notes\".\n\n**Try this:** Add \"one variation at a night party with cocktails\" to the prompt on \"3 Variations\". That image lands in Needs changes."
+        },
+        "ui_properties": {
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "zIndex": 0,
+          "width": 620,
+          "selectable": true,
+          "height": 370
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "brief",
+        "type": "nodetool.input.StringInput",
+        "data": {
+          "name": "brief",
+          "value": "Morning coffee moments with an Ember coffee cup for a social media campaign",
+          "description": "What the ad should show"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 0,
+            "y": 410
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "1  Brief"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "guidelines",
+        "type": "nodetool.input.StringInput",
+        "data": {
+          "name": "brand_guidelines",
+          "value": "Brand: Ember Coffee Co.\n- Palette: warm browns, cream and burnt orange. No neon, no cold blue casts.\n- Light: soft natural daylight. No harsh flash, no dark moody scenes.\n- Product: one Ember cup or bag, clearly visible and in focus.\n- People: adults only, relaxed and genuine. No alcohol, no smoking.\n- Text: no text, logos or watermarks inside the image.\n- Tone: calm, inviting, everyday. No luxury or party imagery.",
+          "description": "The rules every result must follow. Paste your own.",
+          "line_mode": "multi_line"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 0,
+            "y": 600
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "2  Brand guidelines"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "variations",
+        "type": "nodetool.generators.ListGenerator",
+        "data": {
+          "model": {
+            "type": "language_model",
+            "provider": "",
+            "id": "",
+            "name": "",
+            "path": null,
+            "supported_tasks": []
+          },
+          "prompt": "Write exactly 4 image prompts for ad photos based on the brief. Vary the setting and framing. Each prompt is one self-contained sentence.",
+          "input_text": "",
+          "max_tokens": 1024
+        },
+        "ui_properties": {
+          "position": {
+            "x": 400,
+            "y": 410
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "3  Variations"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "image",
+        "type": "nodetool.image.TextToImage",
+        "data": {
+          "model": {
+            "type": "image_model",
+            "provider": "",
+            "id": "",
+            "name": "",
+            "path": null,
+            "supported_tasks": []
+          },
+          "prompt": "",
+          "negative_prompt": "",
+          "entities": [],
+          "aspect_ratio": "4:5",
+          "resolution": "1K"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 800,
+            "y": 410
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "4  Ad image"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "review",
+        "type": "nodetool.agents.Decision",
+        "data": {
+          "model": {
+            "type": "language_model",
+            "provider": "",
+            "id": "",
+            "name": "",
+            "path": null,
+            "supported_tasks": []
+          },
+          "prompt": "Does this follow every rule in the brand guidelines? Answer no if any rule is broken or you cannot tell.",
+          "value": null
+        },
+        "ui_properties": {
+          "position": {
+            "x": 1200,
+            "y": 410
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "5  Brand review"
+        },
+        "dynamic_properties": {
+          "brand_guidelines": ""
+        },
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "collect_approved",
+        "type": "nodetool.control.Collect",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 1600,
+            "y": 360
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "6  Collect approved"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "collect_rejected",
+        "type": "nodetool.control.Collect",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 1600,
+            "y": 520
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "7  Collect rejected"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "collect_notes",
+        "type": "nodetool.control.Collect",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 1600,
+            "y": 680
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "8  Collect notes"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "approved",
+        "type": "nodetool.output.Output",
+        "data": {
+          "name": "approved_images",
+          "description": "The images the review approved"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 2000,
+            "y": 360
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "9  Approved"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "rejected",
+        "type": "nodetool.output.Output",
+        "data": {
+          "name": "rejected_images",
+          "description": "The images the review rejected"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 2000,
+            "y": 520
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "10  Needs changes"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "notes",
+        "type": "nodetool.output.Output",
+        "data": {
+          "name": "review_notes",
+          "description": "One review note per image, in render order"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 2000,
+            "y": 680
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "11  Review notes"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "brief",
+        "sourceHandle": "output",
+        "target": "variations",
+        "targetHandle": "input_text"
+      },
+      {
+        "id": "e2",
+        "source": "variations",
+        "sourceHandle": "item",
+        "target": "image",
+        "targetHandle": "prompt"
+      },
+      {
+        "id": "e3",
+        "source": "image",
+        "sourceHandle": "output",
+        "target": "review",
+        "targetHandle": "value"
+      },
+      {
+        "id": "e4",
+        "source": "guidelines",
+        "sourceHandle": "output",
+        "target": "review",
+        "targetHandle": "brand_guidelines"
+      },
+      {
+        "id": "e5",
+        "source": "review",
+        "sourceHandle": "if_true",
+        "target": "collect_approved",
+        "targetHandle": "input_item"
+      },
+      {
+        "id": "e6",
+        "source": "review",
+        "sourceHandle": "if_false",
+        "target": "collect_rejected",
+        "targetHandle": "input_item"
+      },
+      {
+        "id": "e7",
+        "source": "review",
+        "sourceHandle": "reason",
+        "target": "collect_notes",
+        "targetHandle": "input_item"
+      },
+      {
+        "id": "e8",
+        "source": "collect_approved",
+        "sourceHandle": "output",
+        "target": "approved",
+        "targetHandle": "value"
+      },
+      {
+        "id": "e9",
+        "source": "collect_rejected",
+        "sourceHandle": "output",
+        "target": "rejected",
+        "targetHandle": "value"
+      },
+      {
+        "id": "e10",
+        "source": "collect_notes",
+        "sourceHandle": "output",
+        "target": "notes",
+        "targetHandle": "value"
+      }
+    ]
+  },
+  "input_schema": null,
+  "output_schema": null,
+  "settings": null,
+  "package_name": "nodetool-base",
+  "path": null,
+  "run_mode": null
+}

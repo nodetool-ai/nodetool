@@ -1,4 +1,5 @@
 import { findMissingPacks } from "@nodetool-ai/execution/missing-packs";
+import { isComfyNodeType } from "@nodetool-ai/protocol";
 /**
  * Wires the node-sdk {@link validateGraph} to the real node registry and the
  * shared target resolver (DB id / JSON file / DSL file). Integration code —
@@ -8,6 +9,7 @@ import { findMissingPacks } from "@nodetool-ai/execution/missing-packs";
 import {
   collectSecretRequirementSites,
   validateGraph,
+  type GraphValidationIssue,
   type GraphValidationRegistry,
   type GraphValidationReport,
   type NodeRegistry
@@ -58,11 +60,49 @@ async function sharedRegistry(): Promise<NodeRegistry> {
   return cachedRegistry;
 }
 
+/**
+ * Nodes with outputs that no edge reads. The run drops their result and
+ * still reports success, so name them. Info only: saved graphs keep preview
+ * nodes that nothing reads.
+ */
+export function unreadOutputIssues(
+  graph: { nodes?: unknown; edges?: unknown },
+  registry: { getMetadata?: (type: string) => { outputs: readonly unknown[] } | undefined }
+): GraphValidationIssue[] {
+  const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+  const edges = Array.isArray(graph.edges) ? graph.edges : [];
+  if (edges.length === 0) return [];
+  const read = new Set(edges.map((edge: { source?: unknown }) => String(edge?.source ?? "")));
+  const issues: GraphValidationIssue[] = [];
+  for (const node of nodes as { id?: unknown; type?: unknown }[]) {
+    const id = String(node?.id ?? "");
+    const type = String(node?.type ?? "");
+    if (!id || !type || read.has(id)) continue;
+    let meta: { outputs: readonly unknown[] } | undefined;
+    try {
+      meta = registry.getMetadata?.(type);
+    } catch {
+      // A registry view that cannot describe the type leaves it unchecked.
+      continue;
+    }
+    if (!meta || meta.outputs.length === 0) continue;
+    issues.push({
+      severity: "info",
+      code: "unread_output",
+      nodeId: id,
+      nodeType: type,
+      message: `Nothing reads the output of node "${id}", so its result is dropped. Connect it to an Output node or to the next step.`
+    });
+  }
+  return issues;
+}
+
 export async function runValidate(
   ref: string,
   deps: ValidateDeps
 ): Promise<ValidateResult> {
   const resolved = await resolveTarget(ref, deps.loadFromDb);
+  const graph = resolved.graph;
   let registryView = deps.registry;
   if (!registryView) {
     const registry = await sharedRegistry();
@@ -92,16 +132,48 @@ export async function runValidate(
   // those names — a store round trip per requirement, not per key in the DB.
   let availableSecrets: ReadonlySet<string> | undefined;
   if (resolved.info.source === "id" && deps.availableSecrets) {
-    const sites = collectSecretRequirementSites(resolved.graph, registryView);
+    const sites = collectSecretRequirementSites(graph, registryView);
     availableSecrets = await deps.availableSecrets(
       sites.map((site) => site.key)
     );
   }
-  const report = validateGraph(resolved.graph, registryView, {
+  let graphReport = validateGraph(graph, registryView, {
     availableSecrets
   });
+  if (graph !== resolved.authoredGraph) {
+    // The remote catalog owns Comfy node properties and socket types. Keep
+    // checking local graph structure before the runner collapses those nodes.
+    const localRegistry = registryView;
+    const authored = validateGraph(resolved.authoredGraph, {
+      ...localRegistry,
+      has: (type) => isComfyNodeType(type) || localRegistry.has(type),
+      availability: (type) => isComfyNodeType(type)
+        ? "executable"
+        : localRegistry.availability?.(type) ?? "unknown",
+      getMetadata: (type) => isComfyNodeType(type) ? undefined : localRegistry.getMetadata(type),
+      validateNode: (descriptor, connected) => isComfyNodeType(descriptor.type)
+        ? []
+        : localRegistry.validateNode(descriptor, connected)
+    });
+    graphReport = {
+      ...authored,
+      ok: authored.ok && graphReport.ok,
+      issues: [...authored.issues, ...graphReport.issues],
+      counts: {
+        errors: authored.counts.errors + graphReport.counts.errors,
+        warnings: authored.counts.warnings + graphReport.counts.warnings,
+        info: authored.counts.info + graphReport.counts.info
+      }
+    };
+  }
+  const unread = unreadOutputIssues(graph, registryView);
+  const report = unread.length === 0 ? graphReport : {
+    ...graphReport,
+    issues: [...graphReport.issues, ...unread],
+    counts: { ...graphReport.counts, info: graphReport.counts.info + unread.length }
+  };
   if (registryView.availability && registryView.catalogEntry) {
-    const missing = await findMissingPacks(resolved.graph, {
+    const missing = await findMissingPacks(graph, {
       availability: (type) => registryView.availability?.(type) ?? "unknown",
       catalogEntry: (type) => registryView.catalogEntry?.(type),
       list: () => registryView.list?.() ?? [],

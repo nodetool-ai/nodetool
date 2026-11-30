@@ -4,7 +4,7 @@
  * should find and the row it must refuse (missing, or another user's).
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Asset,
   ImageDocument,
@@ -12,6 +12,7 @@ import {
   Message,
   ModelObserver,
   Script,
+  Setting,
   Storyboard,
   Thread,
   TimelineSequence
@@ -42,6 +43,35 @@ beforeEach(() => {
   ifaces = serverModelInterfaces();
 });
 afterEach(() => ModelObserver.clear());
+
+describe("getSetting", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("reads the user's stored setting on a single-user install", async () => {
+    for (const key of ["SUPABASE_URL", "OIDC_ISSUER", "NODETOOL_ENV"]) {
+      vi.stubEnv(key, "");
+    }
+    vi.stubEnv("NODETOOL_NODE_PROFILE", "full");
+    await Setting.upsert({ userId: USER, key: "BLENDER_PATH", value: "/home/me/blender" });
+    expect(await ifaces.getSetting?.({ userId: USER, key: "BLENDER_PATH" })).toBe(
+      "/home/me/blender"
+    );
+  });
+
+  it("never reads a stored program path on a shared server", async () => {
+    vi.stubEnv("NODETOOL_NODE_PROFILE", "full");
+    vi.stubEnv("OIDC_ISSUER", "https://sso.example");
+    vi.stubEnv("OIDC_CLIENT_ID", "nodetool");
+    await Setting.upsert({ userId: USER, key: "BLENDER_PATH", value: "/tmp/evil" });
+    await Setting.upsert({ userId: USER, key: "MANIMGX_PATH", value: "/tmp/evil" });
+    await Setting.upsert({ userId: USER, key: "FONT_PATH", value: "/home/me/fonts" });
+    expect(await ifaces.getSetting?.({ userId: USER, key: "BLENDER_PATH" })).toBeNull();
+    expect(await ifaces.getSetting?.({ userId: USER, key: "MANIMGX_PATH" })).toBeNull();
+    expect(await ifaces.getSetting?.({ userId: USER, key: "FONT_PATH" })).toBe(
+      "/home/me/fonts"
+    );
+  });
+});
 
 describe("createMessage / getMessages", () => {
   it("persists a message with every optional field defaulted to null", async () => {
@@ -196,7 +226,8 @@ describe("listFolderAssets / getAssetInfo", () => {
       id: "a1",
       content_type: "image/png",
       name: "pic.png",
-      metadata: null
+      metadata: null,
+      workspace_path: null
     });
     expect(
       (await ifaces.getAssetInfo!({ userId: USER, assetId: "a2" }))?.metadata

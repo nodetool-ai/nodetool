@@ -3,6 +3,8 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import NodeTool.Timeline
+import NodeTool.TimelinePlayer
+import NodeTool.Media
 import NodeTool.UiPrimitives as Ui
 import "AssetContext.js" as Context
 
@@ -11,35 +13,99 @@ Ui.Surface {
     variant: Ui.Surface.Canvas
     objectName: "assetExplorer"
     property var timeline: null
+    // The editor's ProjectFolderState and AutosaveController, when an editor hosts the Library.
+    property var projectFolder: null
+    property var saver: null
     property alias browser: browserModel
     property alias selectedId: grid.selectedId
     property var actionCallback: null
-    property string tagAssetId: ""
-    property string tagBaseText: ""
-    property string tagDraft: ""
     readonly property string libraryIdentity: browserModel.libraryScope
     onLibraryIdentityChanged: Qt.callLater(() => {
         action.close(); moveDialog.close()
         actionCallback = null
         grid.selectedId = ""
-        tagAssetId = ""; tagBaseText = ""; tagDraft = ""
         preview.closePreview()
     })
     readonly property var selectedAsset: grid.selectedAsset
-    implicitWidth: TimelineMetrics.trackHeaderWidth
-    width: implicitWidth
-    height: parent && parent.parent ? parent.parent.height : TimelineMetrics.trackHeight * 9
+    implicitWidth: Ui.Metrics.panelWidth
+    readonly property bool docked: !!parent && !!parent.dock
+    width: docked ? parent.width : implicitWidth
+    height: docked ? parent.height : parent && parent.parent ? parent.parent.height : TimelineMetrics.trackHeight * 9
     clip: true
 
+    AssetGallery {
+        id: gallery
+        browser: browserModel
+        videoPreview: Component {
+            Item {
+                id: galleryPlayer
+                property string assetId: ""
+                property string mediaType: ""
+                property real durationMs: 0
+                readonly property bool ready: galleryReview.ready
+                readonly property bool busy: galleryReview.busy
+                readonly property string error: galleryReview.error
+                readonly property bool playing: galleryReview.previewClock.playing
+                readonly property real time: galleryReview.previewClock.time
+                function togglePlay() { if (galleryReview.ready) galleryReview.togglePlay() }
+                function seek(ms) { galleryReview.previewClock.seek(ms) }
+                function load() {
+                    galleryReview.close()
+                    if (assetId !== "" && (mediaType === "video" || mediaType === "audio")) {
+                        galleryReview.preview(assetId, mediaType, durationMs)
+                    }
+                }
+                onAssetIdChanged: load()
+                onMediaTypeChanged: load()
+                Component.onCompleted: load()
+                Component.onDestruction: galleryReview.close()
+                CandidatePreview {
+                    id: galleryReview
+                    timeline: browserModel.timeline
+                    audioMode: "system"
+                }
+                FrameAnimation {
+                    running: galleryReview.previewClock.playing
+                    onTriggered: galleryReview.previewClock.tick()
+                }
+                PreviewCompositor {
+                    objectName: "assetGalleryVideo"
+                    anchors.fill: parent
+                    visible: galleryPlayer.mediaType === "video" && galleryReview.ready
+                    timeline: galleryReview.previewTimeline
+                    clock: galleryReview.previewClock
+                }
+            }
+        }
+    }
     AssetBrowser {
         id: browserModel
         timeline: explorer.timeline
+        autosave: explorer.saver
+        folderWorkspaceId: explorer.projectFolder ? explorer.projectFolder.workspaceId : ""
     }
     Component.onCompleted: Qt.callLater(() => {
         const editor = Context.editorFor(explorer)
-        if (editor) explorer.timeline = editor.timeline
+        if (editor) {
+            explorer.timeline = editor.timeline
+            explorer.projectFolder = Qt.binding(() => editor.projectFolder || null)
+            explorer.saver = Qt.binding(() => editor.saver || null)
+        }
         browserModel.refresh()
     })
+    function relinkSelected() {
+        if (selectedAsset && selectedAsset.offline) { relinkDialog.assetId = selectedAsset.id; relinkDialog.open() }
+    }
+    // Opens the asset's folder and selects it, once the server says which folder that is.
+    function revealAsset(id) { browserModel.locateAsset(id) }
+    Connections {
+        target: browserModel
+        function onAssetLocated(asset) {
+            explorer.clearFilters()
+            browserModel.folderId = asset.parent_id || ""
+            grid.selectedId = asset.id
+        }
+    }
     function clearFilters() {
         searchDelay.stop(); tagDelay.stop()
         search.text = ""; tagSearch.text = ""
@@ -52,16 +118,9 @@ Ui.Surface {
     }
     onSelectedAssetChanged: {
         if (preview && preview.asset && (!selectedAsset || preview.asset.id !== selectedAsset.id)) preview.closePreview()
-        const row = selectedAsset
-        if (!row) return
-        const tags = row.metadata ? row.metadata.tags : null
-        const loaded = tags && typeof tags.join === "function" ? tags.join(", ") : ""
-        if (row.id !== tagAssetId || tagDraft === tagBaseText || tagDraft === loaded) {
-            tagAssetId = row.id; tagBaseText = loaded; tagDraft = loaded
-            tagEditor.cancelEdit()
-        }
     }
-    function ask(title, explanation, value, callback, destructive = false, needsValue = true) {
+    function ask(title, explanation, value, callback, destructive = false, needsValue = true, allowEmpty = false, fieldLabel = "Name") {
+        action.allowEmpty = allowEmpty; action.fieldLabel = fieldLabel
         action.title = title; action.explanation = explanation; action.initialValue = value
         action.actionLabel = title; action.destructive = destructive; action.needsValue = needsValue
         action.returnFocusTo = explorer.Window.window ? explorer.Window.window.activeFocusItem : null
@@ -72,17 +131,40 @@ Ui.Surface {
         if (!row) return
         ask("Rename", "Rename “" + row.name + "”.", row.name, value => browserModel.renameAsset(row.id, value))
     }
+    function editTagsSelected() {
+        const row = selectedAsset
+        if (!row) return
+        const tags = row.metadata ? row.metadata.tags : null
+        const current = tags && typeof tags.join === "function" ? tags.join(", ") : ""
+        ask("Edit tags", "Tags for “" + row.name + "”, separated by commas.", current,
+            value => browserModel.setAssetTags(row.id, value.split(",").map(tag => tag.trim()).filter(tag => tag !== "")), false, true, true, "Tags")
+    }
+    function toggleFavoriteSelected() {
+        const row = selectedAsset
+        if (row) browserModel.setFavorite(row.id, !row.favorite)
+    }
     function deleteSelected() {
         const row = selectedAsset
         if (!row) return
         const contents = row.content_type === "folder" ? " All assets inside this folder will also be deleted." : ""
         ask("Delete", "Permanently delete “" + row.name + "” from the server?" + contents + " This cannot be undone.", "", () => browserModel.deleteAsset(row.id), true, false)
     }
+    function isEntityAsset(row) {
+        const marker = row && row.metadata ? row.metadata.nodetool_entity : null
+        return !!marker && ["character", "location", "style", "prop"].indexOf(marker.kind) >= 0
+    }
+    // Hands an image to the Entities panel, which edits it when it already is an entity.
+    function useAsEntity() {
+        const row = selectedAsset
+        const editor = row ? Context.editorFor(explorer) : null
+        if (!editor) return
+        const id = row.id, existing = isEntityAsset(row)
+        // The menu is still closing. Opening the editor now would let the menu's focus return take focus from the name field.
+        Qt.callLater(() => editor.openEntityEditor(id, existing))
+    }
     function showPreview(row) {
         preview.openAsset(row)
-        detailsExpanded = false
     }
-    property bool detailsExpanded: true
     property bool filtersExpanded: false
 
     ScrollView {
@@ -90,15 +172,26 @@ Ui.Surface {
         anchors.fill: parent
         anchors.margins: Ui.Metrics.md
         contentWidth: width
+        contentHeight: libraryColumn.height
+        // The panel sets the size. An implicit size from the content makes a height binding loop.
+        implicitHeight: 0
         ScrollBar.vertical: Ui.ScrollBar {}
         clip: true
         ColumnLayout {
+            id: libraryColumn
             width: libraryScroll.width
+            // The grid fills the panel and scrolls itself. The page scrolls only when the panel is too short.
+            height: Math.max(implicitHeight, libraryScroll.height)
             spacing: Ui.Metrics.sm
             RowLayout {
                 Layout.fillWidth: true
                 LibraryLabel { Layout.fillWidth: true; text: "Library"; tone: Ui.Text.Primary }
-                LibraryButton { iconName: "refresh"; accessibleName: "Refresh"; enabled: browserModel.configured && !browserModel.busy; onClicked: browserModel.refresh() }
+                LibraryButton {
+                    iconName: "refresh"
+                    accessibleName: "Refresh"
+                    enabled: browserModel.configured && !browserModel.busy
+                    onClicked: { browserModel.refresh(); if (explorer.projectFolder) explorer.projectFolder.refresh() }
+                }
                 LibraryButton {
                     objectName: "libraryCreateFolder"
                     iconName: "createNewFolder"
@@ -119,6 +212,33 @@ Ui.Surface {
                 onAccepted: { searchDelay.stop(); browserModel.searchText = text }
                 Timer { id: searchDelay; interval: 250; onTriggered: browserModel.searchText = search.text }
             }
+                Ui.MenuButton {
+                    id: types
+                    objectName: "libraryTypeFilter"
+                    readonly property var options: [{label:"All types",value:""},{label:"Images",value:"image"},{label:"Video",value:"video"},{label:"Audio",value:"audio"},{label:"Folders",value:"folder"},{label:"Other",value:"other"}]
+                    readonly property var current: options.find(option => option.value === browserModel.typeFilter) || options[0]
+                    density: Ui.EditorButton.Compact
+                    iconName: "categoryOutlined"
+                    active: browserModel.typeFilter !== ""
+                    accessibleName: "Asset type: " + current.label
+                    menu: typeMenu
+                    Ui.ContextMenu {
+                        id: typeMenu
+                        objectName: "libraryTypeMenu"
+                        returnFocusTo: types
+                        Repeater {
+                            model: types.options
+                            delegate: Ui.MenuItem {
+                                required property var modelData
+                                objectName: "libraryType_" + (modelData.value || "all")
+                                text: modelData.label
+                                checkable: true
+                                checked: browserModel.typeFilter === modelData.value
+                                onTriggered: browserModel.typeFilter = modelData.value
+                            }
+                        }
+                    }
+                }
                 LibraryButton { objectName: "libraryFiltersButton"; iconName: "tune"; accessibleName: "Filters"; checkable: true; checked: explorer.filtersExpanded; onClicked: explorer.filtersExpanded = checked }
             }
             RowLayout {
@@ -142,15 +262,6 @@ Ui.Surface {
                 onTextEdited: tagDelay.restart()
                 onAccepted: { tagDelay.stop(); browserModel.tagFilter = text.trim() }
                 Timer { id: tagDelay; interval: 250; onTriggered: browserModel.tagFilter = tagSearch.text.trim() }
-            }
-            Ui.Select {
-                id: types
-                objectName: "libraryTypeFilter"
-                Layout.fillWidth: true
-                options: [{label:"All types",value:""},{label:"Images",value:"image"},{label:"Video",value:"video"},{label:"Audio",value:"audio"},{label:"Folders",value:"folder"},{label:"Other",value:"other"}]
-                value: browserModel.typeFilter
-                accessibleName: "Asset type"
-                onValueCommitted: next => browserModel.typeFilter = next
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -178,6 +289,7 @@ Ui.Surface {
                 }
 
             }
+            ProjectFolderNotice { Layout.fillWidth: true; folder: explorer.projectFolder }
             LibraryLabel { Layout.fillWidth: true; visible: !browserModel.configured; text: "Open a server timeline to browse and import assets." }
             LibraryLabel { Layout.fillWidth: true; visible: browserModel.error !== ""; text: browserModel.error; tone: Ui.Text.Error }
             LibraryButton { visible: browserModel.error !== ""; text: "Retry loading"; enabled: !browserModel.busy; onClicked: browserModel.refresh() }
@@ -185,122 +297,93 @@ Ui.Surface {
             LibraryLabel { Layout.fillWidth: true; visible: grid.filtered; text: "Filters search across all folders." }
             RowLayout {
                 Layout.fillWidth: true
-                LibraryLabel { Layout.fillWidth: true; text: browserModel.assets.length + " assets" }
+                LibraryLabel { Layout.fillWidth: true; text: browserModel.assetModel.count + " assets" }
+                Ui.Slider {
+                    objectName: "libraryTileSize"
+                    Layout.preferredWidth: Ui.Metrics.comfortable * 4
+                    from: 56
+                    to: 200
+                    stepSize: 4
+                    value: grid.tileSize
+                    onValuePreviewed: next => grid.tileSize = next
+                    onValueCommitted: next => grid.tileSize = next
+                    accessibleName: "Tile size"
+                    density: Ui.EditorButton.Compact
+                }
                 LibraryButton { visible: grid.filtered; text: "Clear filters"; onClicked: explorer.clearFilters() }
             }
             AssetGrid {
                 id: grid
                 objectName: "libraryGrid"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(TimelineMetrics.trackHeight * 2, explorer.height - Ui.Metrics.comfortable * (explorer.filtersExpanded ? 10 : 8))
+                Layout.fillHeight: true
+                // A fixed preferred height keeps the column height independent of the grid content.
+                Layout.preferredHeight: TimelineMetrics.trackHeight
                 Layout.minimumHeight: TimelineMetrics.trackHeight
                 browser: browserModel
+                scrub: LibraryScrub
+                scrubOverlay: Component {
+                    Item {
+                        LibraryScrubFrame {
+                            objectName: "libraryScrubFrame"
+                            x: Ui.Metrics.border
+                            y: Ui.Metrics.border
+                            width: parent.width - 2 * Ui.Metrics.border
+                            height: parent.height - 2 * Ui.Metrics.border
+                            visible: LibraryScrub.frameReady
+                            scrub: LibraryScrub
+                        }
+                        Rectangle {
+                            objectName: "libraryScrubPlayhead"
+                            x: Math.round(LibraryScrub.fraction * (parent.width - width))
+                            width: Ui.Metrics.focus
+                            height: parent.height
+                            color: TimelineVisuals.overlay
+                        }
+                    }
+                }
                 navigateFolder: id => explorer.navigateFolder(id)
-                onPreviewRequested: row => explorer.showPreview(row)
+                onPreviewRequested: row => gallery.openAsset(row)
                 onActionsRequested: row => { selectedId = row.id; assetMenu.returnFocusTo = explorer.Window.window ? explorer.Window.window.activeFocusItem : null; assetMenu.popup() }
                 onImportRequested: files.open()
                 onClearFiltersRequested: explorer.clearFilters()
             }
+            // The selected asset's file: missing from where the asset expects it, or used in place.
             RowLayout {
-                visible: !!explorer.selectedAsset
+                objectName: "libraryFileState"
                 Layout.fillWidth: true
-                LibraryButton {
+                readonly property bool offline: !!explorer.selectedAsset && explorer.selectedAsset.offline === true
+                readonly property bool linked: !!explorer.selectedAsset && explorer.selectedAsset.linked === true
+                visible: offline || linked
+                spacing: Ui.Metrics.sm
+                Ui.Chip {
+                    id: fileStateChip
+                    objectName: "libraryFileStateChip"
+                    variant: Ui.Chip.Tone
+                    tone: parent.offline ? Ui.Text.Warning : Ui.Text.Secondary
+                    text: parent.offline ? "Missing" : "Linked"
+                    HoverHandler { id: fileStateHover }
+                    Ui.Tooltip {
+                        trigger: fileStateChip
+                        visible: fileStateHover.hovered
+                        text: fileStateChip.parent.offline
+                            ? "The file is not where this asset expects it. Relink it to the file's new location, or remove the asset."
+                            : "This asset uses a file outside the project folder in place."
+                    }
+                }
+                LibraryLabel {
                     Layout.fillWidth: true
-                    text: explorer.selectedAsset ? explorer.selectedAsset.name : ""
-                    onClicked: explorer.detailsExpanded = !explorer.detailsExpanded
-                    Accessible.name: "Show asset details"
+                    text: explorer.selectedAsset ? String(explorer.selectedAsset.name || "") : ""
+                    elide: Text.ElideRight
+                    wrapMode: Text.NoWrap
                 }
                 LibraryButton {
-                    text: "Actions"
-                    onClicked: { assetMenu.returnFocusTo = explorer.Window.window ? explorer.Window.window.activeFocusItem : null; assetMenu.popup() }
-                }
-                LibraryButton {
-                    text: explorer.selectedAsset && explorer.selectedAsset.content_type === "folder" ? "Open" : "Preview"
-                    onClicked: {
-                        const row = explorer.selectedAsset
-                        if (row.content_type === "folder") explorer.navigateFolder(row.id)
-                        else explorer.showPreview(row)
-                    }
-                }
-            }
-            ScrollView {
-                visible: !!explorer.selectedAsset && explorer.detailsExpanded
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(details.implicitHeight, explorer.height / 4)
-                contentWidth: availableWidth
-                clip: true
-                ColumnLayout {
-                    id: details
-                    width: parent.width
-                    spacing: Ui.Metrics.sm
-                    LibraryLabel {
-                        Layout.fillWidth: true
-                        text: {
-                            const row = explorer.selectedAsset
-                            if (!row) return ""
-                            let text = row.content_type || "File"
-                            if (typeof row.size === "number") text += " · " + row.size + " bytes"
-                            if (row.duration) text += " · " + row.duration + " seconds"
-                            const metadata = row.metadata || {}
-                            if (metadata.width && metadata.height) text += " · " + metadata.width + " × " + metadata.height
-                            return text
-                        }
-                    }
-                    LibraryLabel { text: "Tags (comma separated)" }
-                    LibraryField {
-                        id: tagEditor
-                        objectName: "libraryTagEditor"
-                        Layout.fillWidth: true
-                        accessibleName: "Asset tags"
-                        value: explorer.tagDraft
-                        onTextEdited: explorer.tagDraft = text
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        LibraryButton {
-                            objectName: "librarySaveTags"
-                            text: "Save tags"
-                            enabled: !browserModel.busy
-                            onClicked: browserModel.setAssetTags(grid.selectedId, tagEditor.text.split(",").map(tag => tag.trim()).filter(tag => tag !== ""))
-                        }
-                        LibraryButton {
-                            objectName: "libraryFavorite"
-                            Layout.fillWidth: true
-                            text: explorer.selectedAsset && explorer.selectedAsset.favorite ? "Unfavorite" : "Favorite"
-                            onClicked: browserModel.setFavorite(grid.selectedId, !explorer.selectedAsset.favorite)
-                        }
-                    }
-                    LibraryLabel {
-                        Layout.fillWidth: true
-                        text: explorer.selectedAsset && explorer.selectedAsset.offline ? "The original file is offline." : ""
-                        visible: text !== ""
-                        tone: Ui.Text.Warning
-                    }
-                    LibraryButton {
-                        id: moreMetadata
-                        text: "More metadata"
-                        checkable: true
-                        visible: !!explorer.selectedAsset
-                    }
-                    LibraryLabel {
-                        Layout.fillWidth: true
-                        text: explorer.selectedAsset && explorer.selectedAsset.created_at ? "Created: " + explorer.selectedAsset.created_at : ""
-                        visible: text !== ""
-                    }
-                    LibraryLabel {
-                        Layout.fillWidth: true
-                        text: explorer.selectedAsset && explorer.selectedAsset.metadata ? JSON.stringify(explorer.selectedAsset.metadata, null, 2) : ""
-                        visible: moreMetadata.checked && text !== "" && text !== "{}"
-                        role: Ui.Typography.MonoCaption
-                        wrapMode: Text.WrapAnywhere
-                    }
-                    LibraryLabel {
-                        Layout.fillWidth: true
-                        text: explorer.selectedAsset ? "ID: " + explorer.selectedAsset.id : ""
-                        visible: moreMetadata.checked
-                        role: Ui.Typography.MonoCaption
-                        wrapMode: Text.WrapAnywhere
-                    }
+                    objectName: "libraryRelink"
+                    visible: parent.offline
+                    text: "Relink"
+                    description: "Pick the file's new location"
+                    enabled: !browserModel.busy
+                    onClicked: explorer.relinkSelected()
                 }
             }
             Ui.Toggle {
@@ -348,10 +431,29 @@ Ui.Surface {
     }
     Ui.ContextMenu {
         id: assetMenu
+        Ui.MenuItem {
+            objectName: "libraryEntityAction"
+            text: explorer.isEntityAsset(explorer.selectedAsset) ? "Edit entity…" : "Use as entity…"
+            enabled: !!explorer.selectedAsset && String(explorer.selectedAsset.content_type || "").startsWith("image/") && !browserModel.busy
+            onTriggered: explorer.useAsEntity()
+        }
         Ui.MenuItem { text: "Rename"; enabled: !!explorer.selectedAsset && !browserModel.busy; onTriggered: explorer.renameSelected() }
         Ui.MenuItem { text: "Move to folder…"; enabled: !!explorer.selectedAsset && !browserModel.busy; onTriggered: moveDialog.open() }
+        Ui.MenuItem { objectName: "libraryEditTags"; text: "Edit tags…"; enabled: !!explorer.selectedAsset && !browserModel.busy; onTriggered: explorer.editTagsSelected() }
+        Ui.MenuItem {
+            objectName: "libraryFavorite"
+            text: explorer.selectedAsset && explorer.selectedAsset.favorite ? "Remove from Favorites" : "Add to Favorites"
+            enabled: !!explorer.selectedAsset && !browserModel.busy
+            onTriggered: explorer.toggleFavoriteSelected()
+        }
 
 
+        Ui.MenuItem {
+            objectName: "libraryRelinkAction"
+            text: "Relink…"
+            enabled: !!explorer.selectedAsset && explorer.selectedAsset.offline === true && !browserModel.busy
+            onTriggered: explorer.relinkSelected()
+        }
         Ui.Separator {}
         Ui.MenuItem { text: "Delete from server…"; enabled: !!explorer.selectedAsset && !browserModel.busy; onTriggered: explorer.deleteSelected() }
     }
@@ -359,6 +461,7 @@ Ui.Surface {
     AssetBrowser {
         id: destinationBrowser
         timeline: explorer.timeline
+        autosave: explorer.saver
         typeFilter: "folder"
     }
     Ui.Dialog {
@@ -366,7 +469,7 @@ Ui.Surface {
         property string movingId: ""
         property string destinationId: ""
         title: "Move asset"
-        width: Math.min(TimelineMetrics.trackHeaderWidth, parent ? parent.width - Ui.Metrics.xl * 2 : TimelineMetrics.trackHeaderWidth)
+        width: Math.min(Ui.Metrics.panelWidth, parent ? parent.width - Ui.Metrics.xl * 2 : Ui.Metrics.panelWidth)
         height: Math.min(implicitHeight, parent ? parent.height - Ui.Metrics.xl * 2 : implicitHeight)
         onOpened: { movingId = grid.selectedId; destinationId = ""; destinationBrowser.refresh() }
         ColumnLayout {
@@ -390,6 +493,13 @@ Ui.Surface {
     }
 
     LibraryActionDialog { id: action; objectName: "libraryActionDialog"; onConfirmed: value => { if (explorer.actionCallback) explorer.actionCallback(value) } }
+    FileDialog {
+        id: relinkDialog
+        property string assetId: ""
+        title: "Pick the file's new location"
+        fileMode: FileDialog.OpenFile
+        onAccepted: browserModel.relinkAsset(assetId, selectedFile)
+    }
     FileDialog { id: files; title: "Import assets"; fileMode: FileDialog.OpenFiles; onAccepted: browserModel.importFiles(selectedFiles) }
     DropArea {
         id: fileDrop

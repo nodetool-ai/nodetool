@@ -36,6 +36,9 @@ const BUILTIN_STUBS: Record<string, string> = {
   http2: `${STUBS}/empty.js`,
   perf_hooks: `${STUBS}/empty.js`,
   vm: `${STUBS}/empty.js`,
+  // Before `stream`: alias `find` strings match as path prefixes, so
+  // `node:stream/promises` would otherwise resolve to `stream-stub.js/promises`.
+  "stream/promises": `${STUBS}/stream-promises-stub.js`,
   // Not empty: memfs — pulled in by the QuickJS sandbox behind the Code node —
   // subclasses stream.Readable/Writable at module scope, and an undefined
   // super constructor throws while the chunk evaluates.
@@ -185,7 +188,11 @@ export default defineConfig({
       // then compiles `<!do…` and aborts with "expected magic word". Excluded,
       // the module is served from its own directory and the URL resolves.
       "@jitl/quickjs-ng-wasmfile-release-sync",
-      "quickjs-emscripten-core"
+      "quickjs-emscripten-core",
+      // Node's HTTP client. The MiniMax provider imports it lazily for H3
+      // requests, which never run in the browser, and its `node:util/types`
+      // import has no stub, so pre-bundling it fails the whole optimizer.
+      "undici"
     ],
     // Nothing imports mediabunny statically — the `video.*` bridge behind the
     // Code node reaches it only once a test calls it. Vite would then discover

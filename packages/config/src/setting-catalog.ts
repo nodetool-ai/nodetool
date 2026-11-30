@@ -21,6 +21,13 @@ export interface SettingCatalogEntry {
   description: string;
   enum?: string[];
   isSecret?: boolean;
+  /**
+   * The value names something on the server's own disk. `executable` is a
+   * program NodeTool later starts, `path` a file or directory it reads or
+   * writes. Changing either from an agent always asks the user, and on a
+   * shared server an executable comes only from the operator's environment.
+   */
+  hostPath?: "executable" | "path";
 }
 
 const catalog: SettingCatalogEntry[] = [];
@@ -60,6 +67,20 @@ function s(
     enum: enumValues
   });
 }
+
+/** Mark registered settings as naming something on the server's disk. */
+function markHostPath(
+  kind: NonNullable<SettingCatalogEntry["hostPath"]>,
+  envVars: readonly string[]
+): void {
+  for (const envVar of envVars) {
+    const def = settingDefinition(envVar);
+    if (def === undefined) {
+      throw new Error(`markHostPath: ${envVar} is not in the setting catalog`);
+    }
+    def.hostPath = kind;
+  }
+}
 function sec(envVar: string, group: string, description: string): void {
   registerSettingDefinition({
     packageName: "nodetool",
@@ -90,6 +111,11 @@ s(
   "MODEL_FOLDERS",
   "Folders",
   "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder."
+);
+s(
+  "PROJECTS_DIR",
+  "Folders",
+  "Folder new projects are created in. Each project gets its own folder here, named after the project. Must be an absolute path to an existing, writable folder. Defaults to ~/NodeTool. Existing projects keep their folders when this changes. Ignored on a production server."
 );
 s(
   "VECTORSTORE_DB_PATH",
@@ -222,6 +248,27 @@ s(
   "Base URL of the Ollama server (default: http://127.0.0.1:11434). Set it when Ollama runs on another host or port, for example in WSL, Docker or on another machine."
 );
 s(
+  "COMFY_SERVER_URL",
+  "ComfyUI",
+  "Address of the ComfyUI running on your computer or network, for example http://127.0.0.1:8188. Comfy workflows run there unless Comfy target says otherwise."
+);
+s(
+  "COMFY_TARGET",
+  "ComfyUI",
+  "Where Comfy workflows run: cloud (Comfy Cloud), server (the ComfyUI address above) or worker. When empty, they run on the ComfyUI address if one is set, and otherwise on Comfy Cloud.",
+  ["cloud", "server", "worker"]
+);
+s(
+  "COMFY_WORKER_URL",
+  "ComfyUI",
+  "Only for a NodeTool worker that runs ComfyUI on a remote GPU, for example wss://host/ws. Leave it empty for your own ComfyUI."
+);
+sec(
+  "COMFY_WORKER_TOKEN",
+  "ComfyUI",
+  "Bearer token of the worker in COMFY_WORKER_URL, if that worker requires one."
+);
+s(
   "OLLAMA_KEEP_ALIVE",
   "Ollama",
   "How long Ollama keeps a model loaded after a request, in Ollama's duration syntax (default: 10m). -1 keeps it loaded, 0 unloads it at once."
@@ -277,7 +324,12 @@ s("WHISPER_CPP_GPU_BACKEND", "WhisperCpp", "Backend for in-process whisper.cpp i
 s(
   "WAN2GP_MCP_URL",
   "Wan2GP",
-  "MCP endpoint of the Wan2GP server the Wan2GP nodes call (default: http://127.0.0.1:7866/mcp). A node's own server URL field overrides it. Restart the backend after changing this setting, because the Python worker reads it at start."
+  "MCP endpoint of a Wan2GP server you run, for the lib.wan2gp nodes and the wangp provider. Leave empty to use the Wan2GP installed in the Package Manager, then http://127.0.0.1:7866/mcp. A node's own server URL field overrides it."
+);
+sec(
+  "WAN2GP_MCP_TOKEN",
+  "Wan2GP",
+  "Bearer token for a Wan2GP server behind an authenticating proxy, such as the nodetool-wan2gp combined image. Leave empty for a server on your own machine."
 );
 s(
   "NODETOOL_TORCH_DEVICE",
@@ -327,12 +379,107 @@ s(
   ["true", "false"]
 );
 
+// Library search (docs/plans/library-search.md, D26 and D27). The group is
+// not "Search": that one holds the web-search providers.
+s(
+  "NODETOOL_SEARCH_SEMANTIC",
+  "Library Search",
+  "Search the library by meaning as well as by words. Needs an embedding model.",
+  ["on", "off"]
+);
+s(
+  "NODETOOL_SEARCH_EMBEDDING_PROVIDER",
+  "Library Search",
+  "Provider of the embedding model for library search, such as transformers_js for the local model or openai."
+);
+s(
+  "NODETOOL_SEARCH_EMBEDDING_MODEL",
+  "Library Search",
+  "Embedding model for library search, such as Xenova/all-MiniLM-L6-v2. Changing it rebuilds the index in the background."
+);
+s(
+  "NODETOOL_SEARCH_EXCLUDED_PROJECTS",
+  "Library Search",
+  "Comma-separated project ids whose text is never sent to an embedding model. Their items stay findable by words."
+);
+s(
+  "NODETOOL_SEARCH_DAILY_SPEND_LIMIT",
+  "Library Search",
+  "Most US dollars hosted models for library search may cost in one day: embeddings, captions and transcripts together. Empty means no limit."
+);
+s(
+  "NODETOOL_SEARCH_CAPTION_MODEL",
+  "Library Search",
+  "Model that describes images without a prompt so library search finds them by what they show, as provider:model, such as openai:gpt-4o-mini. Empty turns captions off."
+);
+s(
+  "NODETOOL_SEARCH_TRANSCRIPT_MODEL",
+  "Library Search",
+  "Speech-to-text model that transcribes audio and video for library search, as provider:model, such as openai:whisper-1. Empty turns transcripts off."
+);
+s(
+  "NODETOOL_SEARCH_IMAGE_EMBEDDING_MODEL",
+  "Library Search",
+  "Model that embeds the images themselves, so a text search and similar items match what a picture shows without a caption. It must embed text into the same space, as provider:model: transformers_js:Xenova/clip-vit-base-patch32 runs locally; jina:jina-clip-v2, voyage:voyage-multimodal-3 and cohere:embed-v4.0 send image files to the provider. Empty turns image vectors off."
+);
+
 // Search
 s(
   "SERP_PROVIDER",
   "Search",
   "Select which search provider to use for web search operations.",
-  ["serpapi", "dataforseo", "brave", "apify", "openai", "gemini"]
+  [
+    "serpapi",
+    "dataforseo",
+    "brave",
+    "apify",
+    "openai",
+    "gemini",
+    "antigravity",
+    "codex",
+    "claude"
+  ]
+);
+s(
+  "MINIMAX_REGION",
+  "MiniMax",
+  "MiniMax API host: international (api.minimax.io, the default) or china (api.minimax.cn, for keys from platform.minimaxi.com). Applies to chat, image, video, speech and music. Keys are not shared between the two",
+  ["international", "china"]
+);
+s(
+  "MINIMAX_IMAGE_REGION",
+  "MiniMax",
+  "API region for MiniMax H3 image generation. Leave empty to follow MINIMAX_REGION",
+  ["international", "china"]
+);
+s(
+  "KIMI_REGION",
+  "Kimi",
+  "Kimi (Moonshot) API host: international (api.moonshot.ai, the default) or china (api.moonshot.cn). Keys are not shared between the two",
+  ["international", "china"]
+);
+s(
+  "KLING_REGION",
+  "Kling AI",
+  "Kling AI API host: international (api-singapore.klingai.com, the default) or china (api-beijing.klingai.com). Keys are not shared between the two",
+  ["international", "china"]
+);
+s(
+  "DASHSCOPE_REGION",
+  "Alibaba Cloud",
+  "Alibaba Cloud Model Studio region: international (dashscope-intl.aliyuncs.com, Singapore, the default) or china (dashscope.aliyuncs.com, Beijing). Keys are not shared between regions. DASHSCOPE_BASE_URL, when set, takes precedence",
+  ["international", "china"]
+);
+s(
+  "HF_ENDPOINT",
+  "HF",
+  "Hugging Face Hub host for model downloads and Hub searches (default: https://huggingface.co). Set a mirror such as https://hf-mirror.com where huggingface.co is unreachable. Your HF token is sent to this host. Python node downloads read it when the worker starts, so restart the backend after changing it"
+);
+s(
+  "ZAI_REGION",
+  "ZAI",
+  "Z.ai API host: international (api.z.ai, the default) or china (open.bigmodel.cn). Keys are not shared between the two",
+  ["international", "china"]
 );
 s(
   "ZAI_USE_CODING_PLAN",
@@ -363,9 +510,29 @@ sec(
   "Opper API key for accessing multiple AI models through one EU-hosted OpenAI-compatible gateway. Get yours at https://platform.opper.ai"
 );
 sec(
+  "CHEAPER_INFERENCE_API_KEY",
+  "Cheaper Inference",
+  "Cheaper Inference API key for accessing multiple AI models through one OpenAI-compatible gateway. Get yours at https://cheaperinference.com/signup"
+);
+sec(
   "API_ROUTE_API_KEY",
   "API Route",
   "API Route key for hosted OpenAI-compatible chat models. Get yours at https://www.api-route.com/api-keys"
+);
+sec(
+  "RUNCRATE_API_KEY",
+  "Runcrate",
+  "Runcrate API key for open-weight chat models through an OpenAI-compatible API. Get yours at https://runcrate.ai/dashboard/api-keys"
+);
+sec(
+  "STANDARDCOMPUTE_API_KEY",
+  "Standard Compute",
+  "Standard Compute API key for open and frontier chat models through an OpenAI-compatible gateway. Get yours at https://standardcompute.com/dashboard/api-keys"
+);
+sec(
+  "UBERLLM_API_KEY",
+  "UberLLM",
+  "UberLLM API key for chat and image models through an OpenAI-compatible gateway. Get yours at https://uberllm.dev/signup"
 );
 sec(
   "ANTHROPIC_API_KEY",
@@ -375,12 +542,22 @@ sec(
 sec(
   "DASHSCOPE_API_KEY",
   "Alibaba Cloud",
-  "Alibaba Cloud Model Studio (DashScope) API key for accessing Qwen models through the OpenAI-compatible endpoint. Get yours at https://modelstudio.console.alibabacloud.com/"
+  "Alibaba Cloud Model Studio (DashScope) API key for Qwen chat, Qwen-Image and Wan image generation, Wan video, and Qwen TTS. Get yours at https://modelstudio.console.alibabacloud.com/"
 );
 s(
   "DASHSCOPE_BASE_URL",
   "Alibaba Cloud",
-  "Base URL for Alibaba Cloud Model Studio's OpenAI-compatible endpoint. Model Studio keys are region-scoped; set this to your region's endpoint (default: https://dashscope-intl.aliyuncs.com/compatible-mode/v1, the international/Singapore region)"
+  "Base URL for Alibaba Cloud Model Studio's OpenAI-compatible endpoint. Overrides DASHSCOPE_REGION. Model Studio keys are region-scoped; set DASHSCOPE_REGION for the Singapore or Beijing endpoint, or this for any other (default: https://dashscope-intl.aliyuncs.com/compatible-mode/v1, the international/Singapore region). Media generation uses the same host's native /api/v1 endpoint"
+);
+sec(
+  "BYTEPLUS_ARK_API_KEY",
+  "BytePlus",
+  "BytePlus ModelArk API key for Seed chat, Seedream image and Seedance video models. Create one on the API Key Management page of the ModelArk console at https://console.byteplus.com/ark"
+);
+s(
+  "BYTEPLUS_ARK_BASE_URL",
+  "BytePlus",
+  "Base URL for BytePlus ModelArk. Ark keys are region-scoped; set this to your key's region endpoint (default: https://ark.ap-southeast.bytepluses.com/api/v3, Asia-Pacific)"
 );
 sec(
   "CEREBRAS_API_KEY",
@@ -468,9 +645,9 @@ sec(
   "Groq API key for accessing ultra-fast LLM inference on Groq's LPU hardware. Get yours at https://console.groq.com/keys"
 );
 sec(
-  "ZHIPU_API_KEY",
+  "ZAI_API_KEY",
   "ZAI",
-  "Z.AI API key for accessing GLM models through Z.AI's OpenAI-compatible API. Get yours at https://open.bigmodel.cn/usercenter/apikeys"
+  "Z.ai API key for GLM chat, GLM-Image, CogVideoX and GLM-ASR. Get yours at https://z.ai/manage-apikey/apikey-list"
 );
 sec(
   "MISTRAL_API_KEY",
@@ -480,7 +657,12 @@ sec(
 sec(
   "KIMI_API_KEY",
   "Kimi",
-  "Kimi (Moonshot) API key for accessing Kimi models via the OpenAI-compatible endpoint. Get yours at https://platform.moonshot.ai/console/api-keys"
+  "Kimi (Moonshot) API key for accessing Kimi models via the OpenAI-compatible endpoint. Get an international key at https://platform.moonshot.ai/console/api-keys, or a mainland China key at https://platform.moonshot.cn/console/api-keys and set KIMI_REGION to china"
+);
+sec(
+  "SARVAM_API_KEY",
+  "Sarvam",
+  "Sarvam AI API subscription key for Token Factory chat, Bulbul text-to-speech, and Saaras speech-to-text in Indian languages. Get yours at https://dashboard.sarvam.ai/"
 );
 sec(
   "MINIMAX_API_KEY",
@@ -496,6 +678,36 @@ sec(
   "GEMINI_API_KEY",
   "Gemini",
   "Gemini API key for accessing Google's Gemini AI models. Get yours at https://aistudio.google.com/app/apikey"
+);
+sec(
+  "GOOGLE_CLOUD_PROJECT",
+  "Gemini (Google Cloud)",
+  "Google Cloud project ID that Gemini on Vertex AI bills to. The project needs billing and the Vertex AI API enabled."
+);
+sec(
+  "GOOGLE_CLOUD_LOCATION",
+  "Gemini (Google Cloud)",
+  "Vertex AI location, e.g. global, us, eu or us-central1. Defaults to global, the only location that serves preview models."
+);
+sec(
+  "GOOGLE_VERTEX_CREDENTIALS",
+  "Gemini (Google Cloud)",
+  "Service account key (the whole JSON file) for Gemini on Vertex AI. Leave empty on a local install to use `gcloud auth application-default login`."
+);
+sec(
+  "GOOGLE_VERTEX_API_KEY",
+  "Gemini (Google Cloud)",
+  "Vertex AI API key (express mode, or a Google Cloud API key bound to a service account), used instead of a service account key."
+);
+sec(
+  "GOOGLE_MAIL_USER",
+  "Google Mail",
+  "Gmail address the lib.mail nodes (Gmail Search, Add Label, Move To Archive) sign in with."
+);
+sec(
+  "GOOGLE_APP_PASSWORD",
+  "Google Mail",
+  "Google app password for the lib.mail nodes. Needs 2-step verification on the account. Create one at https://myaccount.google.com/apppasswords"
 );
 sec(
   "HF_TOKEN",
@@ -526,16 +738,6 @@ sec(
   "REPLICATE_API_TOKEN",
   "Replicate",
   "Replicate API Token for running models on Replicate's cloud infrastructure. Get yours at https://replicate.com/account/api-tokens"
-);
-sec(
-  "GOOGLE_MAIL_USER",
-  "Google",
-  "Google mail user for email integration features"
-);
-sec(
-  "GOOGLE_APP_PASSWORD",
-  "Google",
-  "Google app password for secure authentication with Google services. Manage at https://myaccount.google.com/apppasswords"
 );
 sec(
   "ELEVENLABS_API_KEY",
@@ -661,6 +863,7 @@ sec("USEAPI_API_TOKEN", "useapi.net", "API token for Google Flow and Dreamina th
 s("USEAPI_GOOGLE_FLOW_EMAIL", "useapi.net", "Google Flow account email for reference image uploads");
 s("USEAPI_DREAMINA_ACCOUNT", "useapi.net", "Dreamina account ID (region:email) for reference image uploads");
 sec("VGENV_API_KEY", "vgenv", "vgenv API key for MiniMax H3 video generation. Get yours at https://vgenv.com/api-keys");
+sec("KLING_API_KEY", "Kling AI", "Kling AI API key for Kling video and image generation. See https://kling.ai/document-api/api/get-started/authentication");
 sec("TOAPIS_API_KEY", "ToAPIs", "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/");
 sec("MESHY_API_KEY", "Meshy", "Meshy AI API key for 3D model generation. Get yours at https://app.meshy.ai/settings/api-keys");
 sec("RODIN_API_KEY", "Rodin", "Rodin AI API key for 3D model generation. Get yours at https://hyperhuman.deemos.com/");
@@ -679,3 +882,20 @@ sec(
   "Deployment",
   "Bearer auth token for securing NodeTool server endpoints in deployment. If unset, bearer auth is disabled."
 );
+
+markHostPath("executable", [
+  "BLENDER_PATH",
+  "MANIMGX_PATH",
+  "SD_CPP_SERVER_PATH",
+  "CLAUDE_CLI_PATH"
+]);
+markHostPath("path", [
+  "FONT_PATH",
+  "MODEL_FOLDERS",
+  "PROJECTS_DIR",
+  "VECTORSTORE_DB_PATH",
+  "USERS_FILE",
+  "TRANSFORMERS_JS_CACHE_DIR",
+  "NODE_LLAMA_CPP_MODELS_DIR",
+  "WHISPER_CPP_MODELS_DIR"
+]);

@@ -10,6 +10,8 @@
 
 interface SupabaseError {
   message: string;
+  /** Status of the failed request: the body's `statusCode`, else HTTP. */
+  status?: number;
 }
 
 /** Blob-compatible download payload — only `arrayBuffer()` is consumed. */
@@ -29,6 +31,7 @@ export interface SupabaseObjectInfo {
   contentType?: string;
   /** Epoch milliseconds, absent when the response has no `Last-Modified`. */
   modifiedAt?: number;
+  cacheControl?: string;
 }
 
 /** One entry from the Storage `list` endpoint. */
@@ -58,6 +61,8 @@ export interface SupabaseSignedUrlEntry {
 export interface SupabaseUploadOptions {
   contentType?: string;
   upsert?: boolean;
+  /** Stored on the object and sent back on every download of it. */
+  cacheControl?: string;
 }
 
 export interface SupabaseBucketApi {
@@ -128,8 +133,21 @@ interface StorageRequestHeaders {
   [name: string]: string;
 }
 
+/**
+ * Whether a key holds a `.` or `..` segment. `encodeURIComponent` leaves both
+ * as they are, and `fetch` collapses them while parsing the URL, so
+ * `projects/p/../../other` would request a different object, or a different
+ * bucket, with the service key.
+ */
+export function hasDotSegment(key: string): boolean {
+  return key.split("/").some((segment) => segment === "." || segment === "..");
+}
+
 /** Encode an object key path segment-by-segment (slashes stay literal). */
 function encodeKey(key: string): string {
+  if (hasDotSegment(key)) {
+    throw new Error(`Invalid storage key: ${key}`);
+  }
   return key.split("/").map(encodeURIComponent).join("/");
 }
 
@@ -163,16 +181,23 @@ interface SupabaseErrorBody {
  */
 async function readError(response: Response): Promise<SupabaseError> {
   let message = "";
+  let status = response.status;
   try {
     const body: SupabaseErrorBody = await response.json();
     message = body.message || body.error || "";
+    // Storage can answer HTTP 400 with the real status in the body.
+    const bodyStatus = Number(body.statusCode);
+    if (Number.isInteger(bodyStatus) && bodyStatus > 0) {
+      status = bodyStatus;
+    }
   } catch {
     // Non-JSON error body — use the status fallback below.
   }
   return {
     message:
       message ||
-      `Supabase Storage request failed with status ${response.status}`
+      `Supabase Storage request failed with status ${response.status}`,
+    status
   };
 }
 
@@ -205,8 +230,9 @@ function backoffMs(attempt: number): number {
  * Every request retries a thrown network error, a 429 and a 5xx. The Storage
  * service answers 5xx when its own database pool is exhausted ("Too many
  * connections issued to the database"), which clears within seconds. Every
- * operation here is safe to repeat: uploads from this package always upsert,
- * sign calls mint a fresh token, and the rest read or delete.
+ * operation here is safe to repeat: an upload upserts or, without `upsert`,
+ * is refused once an object exists, so a repeat never replaces anything. Sign
+ * calls mint a fresh token, and the rest read or delete.
  */
 export function createSupabaseStorageClient(
   supabaseUrl: string,
@@ -254,6 +280,9 @@ export function createSupabaseStorageClient(
             if (options.upsert) {
               headers["x-upsert"] = "true";
             }
+            if (options.cacheControl) {
+              headers["cache-control"] = options.cacheControl;
+            }
             const response = await send(objectUrl(key), {
               method: "POST",
               headers,
@@ -300,6 +329,8 @@ export function createSupabaseStorageClient(
               response.headers.get("last-modified") ?? ""
             );
             if (Number.isFinite(lastModified)) info.modifiedAt = lastModified;
+            const cacheControl = response.headers.get("cache-control");
+            if (cacheControl) info.cacheControl = cacheControl;
             return { data: info, error: null };
           },
 

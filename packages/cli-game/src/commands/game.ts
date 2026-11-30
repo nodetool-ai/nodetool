@@ -7,24 +7,23 @@ import type { Command } from "commander";
 import { z } from "zod";
 import { gameEvent, gameInputFrame, type GameEvent, type GameInputFrame, type GameSnapshot } from "@nodetool-ai/protocol/game.js";
 import { gameEvent3D, gameInputFrame3D, parsePackageAssetUri, type GameDocument3D, type GameEvent3D, type GameSnapshot3D } from "@nodetool-ai/protocol";
-import { createMemoryGameSaveStorage, createScriptedGameSession, createGameSession3D, decodePreparedGameCollider3D, GamePlayerSaves, hashGameSnapshot3D, validateGame, validateAnyGame } from "@nodetool-ai/game-runtime";
+import { createMemoryGameSaveStorage, createScriptedGameSession, createGameSession3D, decodePreparedGameCollider3D, gameScriptLogsOf, GamePlayerSaves, hashGameSnapshot3D, validateGame, validateAnyGame, type GameScriptLogEntry } from "@nodetool-ai/game-runtime";
 import { benchmarkNativeGame } from "./game-benchmark.js";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { checkoutPackageAssetsDir } from "@nodetool-ai/cli-common/package-assets";
 import { registerGameSmokeCommand } from "./game-smoke.js";
 import { registerNativeCppGameCommands } from "./game-native-cpp.js";
+import { registerGamePreviewCommand } from "./game-preview.js";
+import { isSweep, runSimulateSweep, type SweepOptions } from "./game-sweep.js";
+import { applyDocumentOverrides, type DocumentOverrideOptions } from "./game-overrides.js";
 
-interface SimulateOptions {
-  ticks: string;
-  seed: string;
-  inputs?: string;
+interface SimulateOptions extends SweepOptions, DocumentOverrideOptions {
   assetsDir?: string;
-  expectScore?: string;
-  expectWin?: boolean;
-  assertions?: string;
-  verifyReplay?: boolean;
   saves?: string;
-  json?: boolean;
+}
+
+function collect(value: string, previous: string[] | undefined): string[] {
+  return [...(previous ?? []), value];
 }
 
 const strictGameEvent = z.union(gameEvent.options.map((variant) => variant.strict()));
@@ -79,7 +78,7 @@ interface PerfOptions {
   json?: boolean;
 }
 
-interface CaptureOptions {
+interface CaptureOptions extends DocumentOverrideOptions {
   ticks: string;
   seed: string;
   inputs?: string;
@@ -217,6 +216,41 @@ async function headlessSaves(path: string | undefined) {
   };
 }
 
+/** A script failure in a test run, such as a broken `assert`. The tick is the one whose step failed. */
+interface ScriptFailure {
+  readonly tick: number;
+  readonly message: string;
+}
+
+/**
+ * Collects script log lines across a run and turns a failed step into a report entry, keeping the lines logged
+ * before the failure.
+ */
+function scriptRunLog() {
+  const logs: GameScriptLogEntry[] = [];
+  let failure: ScriptFailure | undefined;
+  return {
+    logs,
+    get failure() { return failure; },
+    add(lines: readonly GameScriptLogEntry[] | undefined): void { if (lines) { logs.push(...lines); } },
+    fail(tick: number, error: unknown): void {
+      logs.push(...(gameScriptLogsOf(error) ?? []));
+      failure = { tick, message: error instanceof Error ? error.message : String(error) };
+    }
+  };
+}
+
+/** Text output prints tagged lines, warnings and errors. `--json` reports every line. */
+function printScriptRun(run: ReturnType<typeof scriptRunLog>): void {
+  for (const line of run.logs) {
+    if (line.tag === undefined && line.level === "log") { continue; }
+    const tag = line.tag === undefined ? "" : `${line.tag} `;
+    const data = line.data === undefined ? "" : ` ${JSON.stringify(line.data)}`;
+    process.stdout.write(`Tick ${line.tick}${line.entityId ? ` ${line.entityId}` : ""} ${line.level}: ${tag}${line.message}${data}\n`);
+  }
+  if (run.failure) { process.stdout.write(`Script failed at tick ${run.failure.tick}: ${run.failure.message}\n`); }
+}
+
 async function readAssertions(path: string | undefined, ticks: number): Promise<{ byTick: Map<number, TickAssertion>; tolerance: number } | undefined> {
   if (!path) {
     return undefined;
@@ -306,6 +340,19 @@ function checkTick(assertion: TickAssertion | undefined, snapshot: GameSnapshot,
   return failures;
 }
 
+/** Build the standalone web player for a validated document into `outputDir`. */
+async function buildWebPlayer(
+  document: NonNullable<ReturnType<typeof validateCliDocument>["document"]>,
+  outputDir: string,
+  assetsDir: string | undefined
+): Promise<{ outputDir: string }> {
+  return document.schemaVersion === 3 ? await (await importPack<typeof import("@nodetool-ai/game-renderer/build3d")>("game", "@nodetool-ai/game-renderer/build3d")).buildStandaloneGame3D({
+    document, outputDir: resolve(outputDir), resolveAsset: (assetId) => readBuildAsset(assetsDir, assetId)
+  }) : await (await importPack<typeof import("@nodetool-ai/game-renderer/build")>("game", "@nodetool-ai/game-renderer/build")).buildStandaloneGame({
+    document, outputDir, resolveAsset: (assetId) => readBuildAsset(assetsDir, assetId)
+  });
+}
+
 function validateCliDocument(value: unknown) {
   const legacyVersion = z.object({ schemaVersion: z.union([z.literal(1), z.literal(2)]) }).safeParse(value);
   if (legacyVersion.success) { return validateGame(value); }
@@ -320,6 +367,12 @@ export function registerGameCommands(program: Command): void {
   const game = program.command("game").description("Validate and playtest native games");
   registerGameSmokeCommand(game);
   registerNativeCppGameCommands(game);
+  registerGamePreviewCommand(game, { load: async (path) => {
+    const validated = validateCliDocument(await readGameDocument(path));
+    return validated.valid && validated.document
+      ? { document: validated.document, errors: [] }
+      : { document: null, errors: [...validated.errors] };
+  }, build: buildWebPlayer });
 
   game
     .command("validate <game_file>")
@@ -382,15 +435,43 @@ export function registerGameCommands(program: Command): void {
     .option("--assertions <file>", "JSON assertions for scene, entities, and ordered events at selected ticks")
     .option("--verify-replay", "Resume at the midpoint and compare snapshots and events tick by tick")
     .option("--saves <file>", "JSON {progress?, settings?} of slot data that script loads read. Saves stay in memory")
+    .option("--bot <bot>", "2D only. Play with a bot: idle, hold, mash, random, or a skill from 0 to 1 that runs --bot-file")
+    .option("--bot-file <file>", "Bot policy for a skill bot: a function or an object with decide(view, bot)")
+    .option("--seeds <count>", "2D only. Run this many seeds from --seed and check every run")
+    .option("--end-event <event>", "With --bot or --seeds, a trigger event that ends the session besides a win. Repeatable", collect)
+    .option("--max-session-ticks <ticks>", "With --bot or --seeds, fail when a session does not end within this many ticks")
+    .option("--expect-no-win", "With --bot or --seeds, fail when any run wins")
+    .option("--expect-min-score <score>", "With --bot or --seeds, fail when any run scores lower")
+    .option("--expect-max-score <score>", "With --bot or --seeds, fail when any run scores higher")
+    .option("--param <name=value>", "Override a script parameter for this run: name=value, or entity:name=value for one entity. Repeatable", collect)
+    .option("--scene <id>", "Start in this scene instead of the entry scene, such as a debug scene")
     .option("--json", "Print a machine-readable report")
     .action(async (path: string, options: SimulateOptions) => {
       try {
-        const validated = validateCliDocument(await readGameDocument(path));
+        const validated = validateCliDocument(applyDocumentOverrides(await readGameDocument(path), options));
         if (!validated.valid || !validated.document) {
           throw new Error(validated.errors.join("\n"));
         }
         const document = validated.document;
-        if (document.schemaVersion === 3) { await simulateGame3D(document, options); return; }
+        if (!isSweep(options)) {
+          for (const [flag, used] of [["--end-event", options.endEvent], ["--max-session-ticks", options.maxSessionTicks], ["--expect-no-win", options.expectNoWin],
+            ["--expect-min-score", options.expectMinScore], ["--expect-max-score", options.expectMaxScore], ["--bot-file", options.botFile]] as const) {
+            if (used !== undefined) { throw new Error(`${flag} needs --bot or --seeds`); }
+          }
+        }
+        if (document.schemaVersion === 3) {
+          if (isSweep(options)) { throw new Error("--bot and --seeds support 2D games only"); }
+          await simulateGame3D(document, options);
+          return;
+        }
+        if (isSweep(options)) {
+          const inputs = await readInputs(options.inputs, gameInputFrame);
+          await runSimulateSweep(document, options, { inputs, createSaves: async () => {
+            const storage = await headlessSaves(options.saves);
+            return { prepare: (input) => storage.saves.withLoaded(input), after: (result, session) => storage.after(result.saveRequests, () => session.snapshot()) };
+          } });
+          return;
+        }
         const ticks = nonnegativeInteger(options.ticks, "ticks");
         const seed = nonnegativeInteger(options.seed, "seed");
         const expectedScore = options.expectScore === undefined
@@ -399,7 +480,7 @@ export function registerGameCommands(program: Command): void {
         const inputs = await readInputs(options.inputs, gameInputFrame);
         const contract = await readAssertions(options.assertions, ticks);
         const storage = await headlessSaves(options.saves);
-        const session = await createScriptedGameSession(document, seed);
+        const session = await createScriptedGameSession(document, seed, undefined, undefined, { test: true });
         let resumed: Awaited<ReturnType<typeof createScriptedGameSession>> | undefined;
         try {
           const events: GameEvent[] = [];
@@ -410,7 +491,7 @@ export function registerGameCommands(program: Command): void {
           const resumeTick = Math.floor(ticks / 2);
           let replayDivergence: AssertionFailure | undefined;
           const startReplay = async (saved: GameSnapshot): Promise<void> => {
-            resumed = await createScriptedGameSession(document, seed, saved);
+            resumed = await createScriptedGameSession(document, seed, saved, undefined, { test: true });
             const difference = firstDifference(saved, resumed.snapshot(), "snapshot");
             if (difference) {
               replayDivergence = { tick: saved.tick, ...difference };
@@ -419,10 +500,13 @@ export function registerGameCommands(program: Command): void {
           if (options.verifyReplay && resumeTick === 0) {
             await startReplay(session.snapshot());
           }
+          const scripts = scriptRunLog();
           for (let tick = 0; tick < ticks; tick += 1) {
             // The replay session steps the same frame, so a delivered load reaches both without storage.
             const input = storage.saves.withLoaded(inputs[tick] ?? EMPTY_INPUT);
-            const result = session.step(input);
+            let result: ReturnType<typeof session.step>;
+            try { result = session.step(input); } catch (error) { scripts.fail(tick + 1, error); break; }
+            scripts.add(result.scriptLogs);
             await storage.after(result.saveRequests, () => session.snapshot());
             events.push(...result.events);
             const assertion = contract?.byTick.get(result.tick);
@@ -444,6 +528,12 @@ export function registerGameCommands(program: Command): void {
               }
             }
           }
+          if (scripts.failure) {
+            const report = { ticks, seed, logs: scripts.logs, scriptFailure: scripts.failure, assertions: { scripts: false }, ok: false };
+            if (options.json) { process.stdout.write(`${JSON.stringify(report)}\n`); } else { printScriptRun(scripts); }
+            process.exitCode = 1;
+            return;
+          }
           const snapshot = session.snapshot();
           const assertions = {
             score: expectedScore === undefined || snapshot.score === expectedScore,
@@ -455,7 +545,7 @@ export function registerGameCommands(program: Command): void {
             ? { resumeTick, verified: !replayDivergence, divergence: replayDivergence }
             : undefined;
           const report = {
-            ticks, seed, snapshot, events, assertions, failures,
+            ticks, seed, snapshot, events, logs: scripts.logs, assertions, failures,
             replay,
             saves: storage.report(),
             ok: Object.values(assertions).every(Boolean)
@@ -463,6 +553,7 @@ export function registerGameCommands(program: Command): void {
           if (options.json) {
             process.stdout.write(`${JSON.stringify(report)}\n`);
           } else {
+            printScriptRun(scripts);
             process.stdout.write(`Tick ${snapshot.tick}: score ${snapshot.score}, won ${snapshot.won}\n`);
             for (const failure of failures) {
               process.stdout.write(`Tick ${failure.tick} ${failure.path}: expected ${JSON.stringify(failure.expected)}, got ${JSON.stringify(failure.actual)}\n`);
@@ -497,10 +588,12 @@ export function registerGameCommands(program: Command): void {
     .option("--backend <canvas2d|webgpu|webgl2>", "Capture backend. Defaults to WebGL2 for 3D", "canvas2d")
     .option("--assets-dir <directory>", "Local media files named <full-asset-id>.<extension>")
     .option("--fail-on-budget", "3D only. Exit 1 when the frame exceeds a performance.budgets count (draw calls, triangles, particles)")
+    .option("--param <name=value>", "Override a script parameter for this capture: name=value, or entity:name=value. Repeatable", collect)
+    .option("--scene <id>", "Start in this scene instead of the entry scene, such as a kit scene that draws every sprite")
     .option("--json", "Print a machine-readable report")
     .action(async (path: string, options: CaptureOptions, command: Command) => {
       try {
-        const validated = validateCliDocument(await readGameDocument(path));
+        const validated = validateCliDocument(applyDocumentOverrides(await readGameDocument(path), options));
         if (!validated.valid || !validated.document) {
           throw new Error(validated.errors.join("\n"));
         }
@@ -670,11 +763,7 @@ export function registerGameCommands(program: Command): void {
             : `Built desktop app project in ${project.outputDir}\n${compiled ? `Compiled ${compiled.binaryPath}\n` : "Run npm install && npm run build there to make installers.\n"}`);
           return;
         }
-        const result = validated.document.schemaVersion === 3 ? await (await importPack<typeof import("@nodetool-ai/game-renderer/build3d")>("game", "@nodetool-ai/game-renderer/build3d")).buildStandaloneGame3D({
-          document: validated.document, outputDir: resolve(options.out), resolveAsset: (assetId) => readBuildAsset(options.assetsDir, assetId)
-        }) : await (await importPack<typeof import("@nodetool-ai/game-renderer/build")>("game", "@nodetool-ai/game-renderer/build")).buildStandaloneGame({
-          document: validated.document, outputDir: options.out, resolveAsset: (assetId) => readBuildAsset(options.assetsDir, assetId)
-        });
+        const result = await buildWebPlayer(validated.document, options.out, options.assetsDir);
         process.stdout.write(options.json ? `${JSON.stringify(result)}\n` : `Built game in ${result.outputDir}\n`);
       } catch (error) {
         process.exitCode = printCommandError(error, options.json);
@@ -744,7 +833,7 @@ async function simulateGame3D(document: GameDocument3D, options: SimulateOptions
   const inputs = await readInputs(options.inputs, gameInputFrame3D);
   const contract = await readAssertions3D(options.assertions, ticks);
   const storage = await headlessSaves(options.saves);
-  const sessionOptions = sessionAssetOptions3D(options.assetsDir);
+  const sessionOptions = { ...sessionAssetOptions3D(options.assetsDir), test: true };
   const session = await createGameSession3D(document, seed, undefined, sessionOptions);
   let resumed: Awaited<ReturnType<typeof createGameSession3D>> | undefined;
   try {
@@ -759,10 +848,13 @@ async function simulateGame3D(document: GameDocument3D, options: SimulateOptions
       if (difference) { replayDivergence = { tick: snapshot.tick, ...difference }; }
     };
     if (options.verifyReplay && resumeTick === 0) { await startReplay(session.snapshot()); }
+    const scripts = scriptRunLog();
     for (let tick = 0; tick < ticks; tick++) {
       if (tick % 240 === 0) { await new Promise<void>((resolveTick) => setTimeout(resolveTick, 0)); }
       const input = storage.saves.withLoaded(inputs[tick] ?? gameInputFrame3D.parse({ pressed: [] }));
-      const result = session.step(input);
+      let result: ReturnType<typeof session.step>;
+      try { result = session.step(input); } catch (error) { scripts.fail(tick + 1, error); break; }
+      scripts.add(result.scriptLogs);
       await storage.after(result.saveRequests, () => session.snapshot());
       events.push(...result.events);
       const assertion = contract?.byTick.get(result.tick);
@@ -775,14 +867,21 @@ async function simulateGame3D(document: GameDocument3D, options: SimulateOptions
         if (difference) { replayDivergence = { tick: result.tick, ...difference }; }
       }
     }
+    if (scripts.failure) {
+      const report = { dimension: "3d", ticks, seed, logs: scripts.logs, scriptFailure: scripts.failure, assertions: { scripts: false }, ok: false };
+      if (options.json) { process.stdout.write(`${JSON.stringify(report)}\n`); } else { printScriptRun(scripts); }
+      process.exitCode = 1;
+      return;
+    }
     const snapshot = session.snapshot();
     const assertions = { score: expectedScore === undefined || snapshot.score === expectedScore, win: options.expectWin !== true || snapshot.won,
       ticks: failures.length === 0, replay: !replayDivergence };
-    const report = { dimension: "3d", ticks, seed, snapshot, state_hash: await hashGameSnapshot3D(snapshot), events, assertions, failures,
+    const report = { dimension: "3d", ticks, seed, snapshot, state_hash: await hashGameSnapshot3D(snapshot), events, logs: scripts.logs, assertions, failures,
       replay: options.verifyReplay ? { resumeTick, verified: !replayDivergence, divergence: replayDivergence } : undefined,
       saves: storage.report(), ok: Object.values(assertions).every(Boolean) };
     if (options.json) { process.stdout.write(`${JSON.stringify(report)}\n`); }
     else {
+      printScriptRun(scripts);
       process.stdout.write(`Tick ${snapshot.tick}: score ${snapshot.score}, won ${snapshot.won}\n`);
       for (const failure of failures) { process.stdout.write(`Tick ${failure.tick} ${failure.path}: expected ${JSON.stringify(failure.expected)}, got ${JSON.stringify(failure.actual)}\n`); }
       if (replayDivergence) { process.stdout.write(`Replay diverged at tick ${replayDivergence.tick} ${replayDivergence.path}\n`); }

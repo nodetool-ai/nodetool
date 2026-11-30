@@ -20,11 +20,15 @@
  * shot status.
  */
 
+import { compileShotPresets } from "@nodetool-ai/presets";
+import { presetCatalog } from "../../lib/presets/catalog";
 import { useCallback } from "react";
 import { assertProductionGenerationAllowed } from "@nodetool-ai/protocol";
+import { modelTakesReferenceVideo } from "@nodetool-ai/timeline";
 import type {
   BoardRenderContext,
   Entity,
+  ImageRef,
   Shot,
   ShotModelRef
 } from "@nodetool-ai/protocol";
@@ -52,6 +56,10 @@ import {
   type StoryboardBoard
 } from "../../stores/storyboard/StoryboardStore";
 import { boardRenderContext } from "../../lib/storyboard/boardRenderContext";
+import {
+  applyBlockoutToClipRequest,
+  type ClipBlockoutSource
+} from "../../lib/storyboard/blockoutRequest";
 import { useEntities } from "../../serverState/useEntities";
 import {
   useImageModelsByProvider,
@@ -92,14 +100,16 @@ export const __resetStartingShotsForTests = (): void => {
 };
 
 /** The stored asset id behind a media ref, when it has one. */
-const assetIdFromRef = (ref: unknown): string | undefined => {
-  if (!ref || typeof ref !== "object") return undefined;
-  const r = ref as { asset_id?: unknown; uri?: unknown };
-  if (typeof r.asset_id === "string" && r.asset_id.length > 0) {
-    return r.asset_id;
+const assetIdFromRef = (
+  ref: Partial<Pick<ImageRef, "asset_id" | "uri">> | null | undefined
+): string | undefined => {
+  if (!ref) return undefined;
+  const { asset_id: assetId, uri } = ref;
+  if (assetId && assetId.length > 0) {
+    return assetId;
   }
-  if (typeof r.uri === "string" && r.uri.startsWith("asset://")) {
-    const bare = r.uri.slice("asset://".length);
+  if (uri?.startsWith("asset://")) {
+    const bare = uri.slice("asset://".length);
     return bare.slice(0, bare.lastIndexOf("."));
   }
   return undefined;
@@ -115,7 +125,11 @@ const hasReferenceImage = (entities: Entity[]): boolean =>
   entities.some((e) => (e.reference_images?.length ?? 0) > 0);
 
 /** The model-backed changes a shot's current still can go through. */
-export type StillVariantMode = "image_edit" | "inpaint" | "upscale" | "outpaint";
+export type StillVariantMode =
+  | "image_edit"
+  | "inpaint"
+  | "upscale"
+  | "outpaint";
 
 export interface StillVariantRequest {
   mode: StillVariantMode;
@@ -146,6 +160,12 @@ const STILL_VARIANT_TASKS: Record<StillVariantMode, string> = {
 export interface ClipRenderOptions {
   /** Output resolution, e.g. "720p". Defaults to {@link CLIP_RESOLUTION}. */
   resolution?: string;
+  /**
+   * The Blockout clip linked to the shot on a timeline. A model that takes a
+   * reference video is sent its reference render, and any other model gets
+   * the camera move as prompt text (`applyBlockoutToClipRequest`).
+   */
+  blockout?: ClipBlockoutSource;
 }
 
 interface UseGenerateShotResult {
@@ -366,7 +386,13 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       const useEditModel =
         hasReferenceImage(entities) &&
         !!stillModel?.supported_tasks?.includes("image_to_image");
+      const compiled = compileShotPresets(shot, board?.look_preset_ids ?? [], {
+        catalog: presetCatalog,
+        modelId: model?.id ?? "",
+        mode: "image"
+      });
       const basePrompt = keyframePrompt(shot, {
+        ...(compiled.context.compiledCamera && { compiledCamera: { ...compiled.context.compiledCamera, clause: "" } }),
         scene: sceneForShot(shot, board?.screenplay?.scenes),
         style
       });
@@ -378,6 +404,7 @@ export const useGenerateShot = (): UseGenerateShotResult => {
             : basePrompt;
 
       const data: Record<string, unknown> = {
+        ...(compiled.applied.length > 0 && { preset_ids: compiled.applied }),
         mode: "image",
         prompt,
         aspect_ratio: aspectRatio,
@@ -455,9 +482,20 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         board?.screenplay?.script_id,
         shot
       );
+      const compiled = compileShotPresets(shot, board?.look_preset_ids ?? [], {
+        catalog: presetCatalog,
+        modelId: model?.id ?? "",
+        mode:
+          renderMode === "keyframe"
+            ? "image_to_video"
+            : renderMode === "reference"
+              ? "reference_to_video"
+              : "video"
+      });
       const prompt = clipPromptFor(
         shot,
         {
+          ...(compiled.context.compiledCamera && { compiledCamera: { ...compiled.context.compiledCamera, clause: "" } }),
           scene: sceneForShot(shot, board?.screenplay?.scenes),
           style: board?.style ?? ""
         },
@@ -513,7 +551,15 @@ export const useGenerateShot = (): UseGenerateShotResult => {
           "Reference mode requires at least one resolved reference image."
         );
       }
-      const productionRoute = productionCandidates[0]?.executionRoute;
+      const blockout = options?.blockout;
+      // A Blockout reference rides the reference route whatever the shot's
+      // own render mode is, when the model declares it takes reference video.
+      const blockoutReference =
+        blockout?.referenceAssetId !== undefined &&
+        modelTakesReferenceVideo(selectedModel?.supported_tasks);
+      const productionRoute = blockoutReference
+        ? "reference_to_video"
+        : productionCandidates[0]?.executionRoute;
       const requiredTask =
         productionRoute === "reference_to_video"
           ? "reference_to_video"
@@ -528,7 +574,8 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         recordStartFailure(shot.id, boardId, "clip", message);
         throw new Error(message);
       }
-      const data: Record<string, unknown> = {
+      let data: Record<string, unknown> = {
+        ...(compiled.applied.length > 0 && { preset_ids: compiled.applied }),
         mode: "video",
         prompt: `${productionCandidates[0]?.snapshot.prompt ?? prompt}${entityTokenSuffix(entities)}`,
         aspect_ratio: aspectRatio,
@@ -543,6 +590,21 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       }
       if (sourceAssetId && productionRoute !== "reference_to_video") {
         data.source_asset_id = sourceAssetId;
+      }
+      if (blockout) {
+        data = applyBlockoutToClipRequest({
+          data,
+          blockout,
+          supportedTasks: selectedModel?.supported_tasks,
+          referenceImageAssetIds: [
+            ...(productionCandidates[0]?.referenceAssetIds ?? []),
+            ...entities
+              .flatMap((entity) => entity.reference_images ?? [])
+              .map(assetIdFromRef)
+              .filter((id): id is string => id !== undefined),
+            ...(sourceAssetId ? [sourceAssetId] : [])
+          ]
+        }).data;
       }
       const requestedDurationMs =
         productionCandidates[0]?.snapshot.requestedDurationMs;
@@ -572,7 +634,12 @@ export const useGenerateShot = (): UseGenerateShotResult => {
             renderShot,
             "clip",
             data,
-            renderContext(board, renderShot),
+            {
+              ...renderContext(board, renderShot),
+              ...(blockout && {
+                blockout_reference_hash: blockout.referenceHash
+              })
+            },
             undefined,
             production,
             production.identity.batchId

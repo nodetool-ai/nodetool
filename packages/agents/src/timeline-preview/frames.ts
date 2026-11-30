@@ -11,19 +11,20 @@
  * It resolves the scene the same way every other render surface does
  * (`computeActiveLayers` → `resolveAnimatedLayerProps`), rasterizes the
  * text/shape/caption layers through the shared drawing rules, decodes the media
- * layers with Mediabunny, and composites on `@napi-rs/canvas` through the
- * shared Canvas 2D rules. So it needs no GPU, no ffmpeg and no browser, and it
- * runs anywhere the agent runs.
+ * layers with Mediabunny, and composites through a lazy WebGPU child.
+ * Previews use 8-bit targets and require Dawn plus an adapter.
  *
- * Effects run through CPU pixel passes matching the GPU chain. Unknown effect
+ * The CPU comparison route remains until A92. Unknown effect
  * types are reported in `effects_not_applied`, and missing render resources
  * are reported on each frame.
  */
 
+import { assertTimelineColorSpaceSupported } from "@nodetool-ai/timeline";
 import type { Canvas, loadImage } from "@napi-rs/canvas";
 import { loadCanvas } from "@nodetool-ai/runtime";
 import {
   computeModel3DBakeHash,
+  model3dFreeCameraPose,
   resolveModel3DCamera,
   type ClipModel3DCamera,
   type TimelineClip,
@@ -46,6 +47,9 @@ import type {
 import {
   accumulateBlurSample,
   clipSourceTimeSec,
+  denoiseSourceTimes,
+  hasTemporalDenoise,
+  type TemporalSources,
   computeActiveLayersWithHorizon,
   createAnimationCompileCache,
   drawTimelineFrame,
@@ -72,7 +76,9 @@ import {
   Model3DPrerenderer,
   sessionOptionsFor
 } from "./model3d.js";
+import type { Model3DRenderPass } from "@nodetool-ai/video-nodes/nodes/model3d/render3d-core";
 import { PreviewRasterizer } from "./rasterize.js";
+import type { RenderChild } from "./render-child-client.js";
 
 /**
  * Reads of one asset allowed per render pass. See `bytesFor` for why a failed
@@ -118,6 +124,9 @@ type ResolvedPreviewSample = ReturnType<typeof computeActiveLayersWithHorizon> &
 };
 
 export interface RenderTimelineFramesOptions {
+  /** Borrow one child for a batch with identical output and reference dimensions. */
+  renderChild?: RenderChild;
+  signal?: AbortSignal;
   sequence: TimelineSequence;
   /** Absolute timeline positions to composite, in milliseconds. */
   timesMs: readonly number[];
@@ -125,6 +134,13 @@ export interface RenderTimelineFramesOptions {
   width?: number;
   /** Resolve a clip's asset id to its encoded bytes, or null when unavailable. */
   loadAsset: (assetId: string) => Promise<Uint8Array | null>;
+  /**
+   * What every `model3d` layer draws: `beauty` (default), `clay`, `depth` or
+   * `normal`. A pass other than `beauty` draws the live 3D layer even when the
+   * clip has a current bake, and every other layer kind is reported as
+   * `render_pass_not_applied`, because only the 3D renderer has passes.
+   */
+  pass?: Model3DRenderPass;
   /** Draw these clips only, while resolving their layout and animations against the full sequence. */
   onlyClipIds?: readonly string[];
   /**
@@ -152,6 +168,12 @@ export interface PreviewCameraReport {
   scene_camera_name?: string;
   /** Look-at offset from the bounding-sphere center, world units. */
   target_offset?: [number, number, number];
+  /** `free` mode: the camera eye, world units. */
+  position?: [number, number, number];
+  /** `free` mode: the look-at point, world units. */
+  target?: [number, number, number];
+  /** `free` mode: roll in degrees. Positive turns the horizon clockwise. */
+  roll_deg?: number;
 }
 
 /** What one layer contributed to a frame, for the report beside the pixels. */
@@ -183,6 +205,8 @@ export interface PreviewLayerReport {
   matte?: { source_clip_id: string; mode: string; invert: boolean };
   /** The text a text or caption layer drew. */
   text?: string;
+  /** The render pass a `model3d` layer was drawn in, when it is not `beauty`. */
+  pass?: Model3DRenderPass;
   /** The camera a `model3d` layer was drawn with. */
   camera?: PreviewCameraReport;
   /**
@@ -216,7 +240,12 @@ export interface PreviewDegradation {
 export type PreviewDegradationReason =
   | Canvas2DDegradationReason
   /** A 3D layer left out because headless Chromium is missing or would not run. */
-  | "model3d_unavailable";
+  | "model3d_unavailable"
+  /**
+   * A layer that is not a `model3d` layer, drawn as it always is while the
+   * call asked for a clay, depth or normal pass.
+   */
+  | "render_pass_not_applied";
 
 /** A clip that was active at the frame's time and still did not draw. */
 export interface PreviewDroppedLayer {
@@ -335,6 +364,17 @@ function cameraReport(camera: ClipModel3DCamera): PreviewCameraReport {
   };
   if (camera.sceneCameraName) report.scene_camera_name = camera.sceneCameraName;
   if (camera.targetOffset) report.target_offset = camera.targetOffset;
+  if (camera.mode === "free") {
+    const pose = model3dFreeCameraPose(camera);
+    const rounded = (v: number[]): [number, number, number] => [
+      Number(v[0].toFixed(3)),
+      Number(v[1].toFixed(3)),
+      Number(v[2].toFixed(3))
+    ];
+    report.position = rounded(pose.position);
+    report.target = rounded(pose.target);
+    report.roll_deg = Number(pose.rollDeg.toFixed(3));
+  }
   return report;
 }
 
@@ -346,13 +386,18 @@ function clipName(sequence: TimelineSequence, clipId: string): string {
 /**
  * Composite `timesMs` and return the PNG of each, plus what each layer
  * contributed. Asset bytes are loaded once per asset across all timecodes.
+ * The legacy CPU route remains available for numerical comparison until A92.
  */
 export async function renderTimelineFrames(
-  options: RenderTimelineFramesOptions
+  options: RenderTimelineFramesOptions,
+  sharedShaders = true
 ): Promise<RenderTimelineFramesResult> {
+  options.signal?.throwIfAborted();
   const { createCanvas } = await loadCanvas();
   const { ensureGoogleFonts } = await import("@nodetool-ai/timeline/fonts/google-node");
   const { sequence, loadAsset } = options;
+  const pass: Model3DRenderPass = options.pass ?? "beauty";
+  assertTimelineColorSpaceSupported(sequence);
   const onlyClipIds = options.onlyClipIds ? new Set(options.onlyClipIds) : undefined;
   const { width, height } = frameSize(sequence, options.width);
   // Animation offsets and text sizes are authored against the sequence's own
@@ -377,6 +422,11 @@ export async function renderTimelineFrames(
     refHeight: animationCanvas.height
   };
 
+  const shared = sharedShaders
+    ? await (await import("./shared-compositor.js")).createSharedPreviewCompositor(
+        width, height, animationCanvas.width, animationCanvas.height, options.signal, options.renderChild)
+    : undefined;
+  try {
   const { unavailable: fontsUnavailable } = await ensureGoogleFonts(sequence);
   const rasterizer = await PreviewRasterizer.create(width, height);
   // Text size, tracking, and wrapping are authored in sequence pixels.
@@ -397,12 +447,17 @@ export async function renderTimelineFrames(
     mediaTracks: sequence.mediaTracks,
     camera2d: sequence.camera2d,
     tempo: sequence.tempo,
-    model3dBakeHash: (clip: TimelineClip): string =>
-      computeModel3DBakeHash(clip, {
-        fps: Math.max(1, sequence.fps || 30),
-        width: animationCanvas.width,
-        height: animationCanvas.height
-      })
+    // A bake is a beauty render, so another pass leaves the resolver out and
+    // the scene model draws the live 3D layer.
+    model3dBakeHash:
+      pass === "beauty"
+        ? (clip: TimelineClip): string =>
+            computeModel3DBakeHash(clip, {
+              fps: Math.max(1, sequence.fps || 30),
+              width: animationCanvas.width,
+              height: animationCanvas.height
+            })
+        : undefined
   };
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext(
@@ -521,6 +576,7 @@ export async function renderTimelineFrames(
   const model3d = new Model3DPrerenderer({
     width,
     height,
+    pass,
     loadAsset: bytesFor
   });
   const decodedImages = new Map<string, PreviewSource | null>();
@@ -639,7 +695,7 @@ export async function renderTimelineFrames(
     // A group's effects run on its composed surface, so they are named here
     // beside the layers' own — otherwise a group effect this path cannot draw
     // would go unreported (I7).
-    for (const type of unsupportedEffectTypes([
+    for (const type of shared ? [] : unsupportedEffectTypes([
       ...active,
       ...drawPrecomposites,
       ...drawAdjustments
@@ -669,6 +725,7 @@ export async function renderTimelineFrames(
     type LayerSource =
       | {
           source: PreviewSource;
+          temporalSources?: TemporalSources<PreviewSource>;
           width: number;
           height: number;
           untransformed?: boolean;
@@ -774,7 +831,16 @@ export async function renderTimelineFrames(
             )}ms into the source`
           };
         }
+        let temporalSources: TemporalSources<PreviewSource> | undefined;
+        if (layer.clip.mediaType === "video" && hasTemporalDenoise(anim.effects ?? layer.effects)) {
+          const times = denoiseSourceTimes(layer.clip, sourceTimeSec * 1000);
+          const before = await decodeVideoFrameAt(bytes, times.before / 1000);
+          const after = await decodeVideoFrameAt(bytes, times.after / 1000);
+          if (!before || !after) return {skipped: "noise reduction could not decode neighboring source frames"};
+          temporalSources = {before: before.canvas, after: after.canvas};
+        }
         return {
+          temporalSources,
           source: frame.canvas,
           width: frame.width,
           height: frame.height
@@ -818,6 +884,7 @@ export async function renderTimelineFrames(
       const drawn: Canvas2DLayer<PreviewSource> = {
         clipId: layer.clipId,
         source: resolved.source,
+        temporalSources: resolved.temporalSources,
         sourceWidth: resolved.width,
         sourceHeight: resolved.height,
         opacity: anim.opacity,
@@ -900,6 +967,17 @@ export async function renderTimelineFrames(
       }
       if (layer.shapeMask) report.mask = { kind: layer.shapeMask.kind };
       reports.push(report);
+      if (pass !== "beauty") {
+        if (layer.kind === "model3d") {
+          report.pass = pass;
+        } else {
+          degradedBeforeDraw.push({
+            clip_id: layer.clipId,
+            clip_name: layer.clip.name,
+            reason: "render_pass_not_applied"
+          });
+        }
+      }
 
       const drawn = await toDrawLayer(layer);
       if (typeof drawn === "string") {
@@ -917,7 +995,8 @@ export async function renderTimelineFrames(
       reportFor.set(drawn, report);
     }
 
-    const drawReport = drawTimelineFrame(ctx, drawLayers, geometry, {
+    const sharedReport = shared ? await shared.draw(canvas, drawLayers, drawPrecomposites, drawAdjustments) : undefined;
+    const drawReport = sharedReport ?? drawTimelineFrame(ctx, drawLayers, geometry, {
       maskScratch: scratchFor,
       projectiveSurface: precompositeSurfaceFor,
       effectSurface: precompositeSurfaceFor,
@@ -929,6 +1008,7 @@ export async function renderTimelineFrames(
       matteSurface: matteSurfaceFor,
       cropSurface: cropSurfaceFor
     });
+    for (const type of sharedReport?.effectsNotApplied ?? []) effectsNotApplied.add(type);
     for (const layer of drawReport.skipped) {
       const report = reportFor.get(layer);
       if (report) report.skipped = "source could not be drawn";
@@ -1025,6 +1105,7 @@ export async function renderTimelineFrames(
   }
 
   for (const { timeMs, sampleTimes, samples, blur } of frameInstants) {
+    options.signal?.throwIfAborted();
     let composed: Awaited<ReturnType<typeof composeAt>>;
     const failures = new Map<string, PreviewSampleFailure>();
     const dropped = new Map<string, PreviewDroppedLayer>();
@@ -1074,6 +1155,7 @@ export async function renderTimelineFrames(
       recordSample(composed, 0, sampleTimes[0]);
       accumulateBlurSample(blurCtx, canvas, blur.weight, geometry);
       for (const [index, sampleMs] of sampleTimes.slice(1).entries()) {
+        options.signal?.throwIfAborted();
         const sample = await composeAt(samples[index + 1]);
         recordSample(sample, index + 1, sampleMs);
         accumulateBlurSample(blurCtx, canvas, blur.weight, geometry);
@@ -1100,4 +1182,7 @@ export async function renderTimelineFrames(
     effectsNotApplied: [...effectsNotApplied].sort(),
     fontsUnavailable
   };
+  } finally {
+    await shared?.dispose();
+  }
 }

@@ -15,9 +15,18 @@ export {
   resetEnvironment
 } from "./environment.js";
 
+export { parseEnvFile, type EnvPairs } from "./env-file.js";
+
 export { getByteLimitEnv } from "./byte-limits.js";
 
-export { isAuthEnforced } from "./deployment.js";
+export {
+  isAuthEnforced,
+  isSupabaseAuthConfigured,
+  isOidcAuthConfigured,
+  OAUTH_GRANT_MAX_AGE_ENV,
+  DEFAULT_SSO_OAUTH_GRANT_MAX_AGE_DAYS,
+  oauthGrantMaxAgeMs
+} from "./deployment.js";
 
 export {
   CREDIT_MODELS_ENV,
@@ -27,6 +36,17 @@ export {
   isCreditModelAllowed,
   signupGrantCredits
 } from "./credit-policy.js";
+
+export {
+  registerUserCredentialKey,
+  isUserCredentialKey,
+  userCredentialKeyList,
+  isCloudProfileEnv,
+  mayUseServerCredential,
+  withheldServerCredentials
+} from "./server-credentials.js";
+
+export { isSharedServer, isServerEnvOnlySetting } from "./host-settings.js";
 
 export { isGoogleWorkspaceEnabled } from "./google-workspace.js";
 
@@ -57,6 +77,7 @@ export {
   runtimeBinPath,
   applyRuntimeEnv,
   isNodetoolHost,
+  nodetoolSettingsFile,
   type NodetoolHost,
   type RuntimeLocations,
   type RuntimeLocationOptions
@@ -76,6 +97,35 @@ export {
   type SdCppInstallOptions,
   type SdCppInstallStatus
 } from "./sd-cpp-runtime.js";
+
+export {
+  WAN2GP_COMMIT,
+  WAN2GP_VERSION,
+  installWan2GP,
+  uninstallWan2GP,
+  wan2gpInstallStatus,
+  type Wan2GPInstallEvent,
+  type Wan2GPInstallOptions,
+  type Wan2GPInstallStatus
+} from "./wan2gp-runtime.js";
+
+export {
+  WAN2GP_HELPER_SOURCE,
+  Wan2GPCatalogRowSchema,
+  Wan2GPHelperLineSchema,
+  Wan2GPFileStatusSchema,
+  readWan2GPCatalog,
+  runWan2GPHelper,
+  setWan2GPCatalogStatus,
+  wan2gpCatalogPath,
+  wan2gpCatalogKey,
+  wan2gpSourceIdentity,
+  writeWan2GPCatalog,
+  type Wan2GPCatalogRow,
+  type Wan2GPFileStatus,
+  type Wan2GPHelperLine,
+  type Wan2GPHelperTarget
+} from "./wan2gp-helper.js";
 
 export {
   PACKAGE_RUNTIME_ASSETS,
@@ -98,6 +148,7 @@ export {
 
 export {
   getNodetoolDataDir,
+  type PathEnv,
   getNodetoolCacheDir,
   getDefaultDbPath,
   getPostgresDatabaseUrl,
@@ -112,8 +163,17 @@ export {
   getManagedWorkspacesDir,
   getManagedWorkspaceDir,
   managedWorkspaceKey,
-  workspaceStorageKind
+  workspaceStorageKind,
+  DEFAULT_PROJECTS_DIR,
+  getProjectsDir
 } from "./paths.js";
+
+export {
+  DEFAULT_HF_ENDPOINT,
+  resolveHfEndpoint,
+  rewriteHfHubUrl,
+  stripTrailingSlashes
+} from "./hf-endpoint.js";
 
 export {
   loadAssetStorageConfig,
@@ -123,3 +183,15 @@ export {
 } from "./storage-config.js";
 
 export { createTraceTextRedactor, redactPrivateKeys, redactTraceText } from "./trace-redaction.js";
+export {
+  fetchPackageMedia,
+  findPackageMedia,
+  packageMediaCacheDir,
+  packageMediaKey,
+  readPackageMedia,
+  readPackageMediaManifest,
+  readMissingPackageMedia,
+  resetPackageMediaManifests,
+  type PackageMediaEntry,
+  type PackageMediaManifest
+} from "./package-media.js";

@@ -43,6 +43,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { usePrefersReducedMotion } from "../lib/useGridParallax";
+import { STAGE_COSTS } from "../data/stageCosts";
+import { useNearViewport } from "../lib/useNearViewport";
 
 interface Surface {
   id: string;
@@ -59,8 +61,8 @@ const SURFACES: Surface[] = [
     id: "storyboard",
     label: "Storyboard",
     icon: Clapperboard,
-    headline: "Visual storyboards",
-    body: "Plan the film one shot at a time. Generate quick still images to settle the look, then turn only the shots you approve into video.",
+    headline: "Edit a shot yourself",
+    body: "Change a shot’s description, camera or characters, then generate a new version. Preview the prompt before rendering and choose which take to use. Other shots are unchanged.",
     asset: "surface-storyboard",
   },
   {
@@ -68,7 +70,7 @@ const SURFACES: Surface[] = [
     label: "Script & voice",
     icon: FileText,
     headline: "Scripting & casting",
-    body: "Write the dialogue, pick an AI voice for each character, and compare different readings of a line. Edit a line and its recording is marked out of date, so you can see what needs recording again.",
+    body: "Cast an AI voice for each character and compare readings of a line. Change a word and that line's recording is marked out of date, so Voice all skips every line that is already up to date.",
     asset: "surface-script",
   },
   {
@@ -76,7 +78,7 @@ const SURFACES: Surface[] = [
     label: "Timeline",
     icon: Film,
     headline: "Multi-track timeline",
-    body: "Arrange, trim, and layer video and audio clips on separate tracks, down to a single frame. Ask the agent to tighten the opening and it edits the same timeline.",
+    body: "Trim and layer video and audio on separate tracks, down to a single frame. Ask for shot 3 darker with rain, and a video-to-video model renders a new take of that clip. You decide whether it replaces the old one. The rest of the cut stays as it was.",
     asset: "surface-timeline",
   },
   {
@@ -92,7 +94,7 @@ const SURFACES: Surface[] = [
     label: "3D",
     icon: BoxIcon,
     headline: "3D scene layout",
-    body: "Lay out a scene with simple 3D shapes and lights, by hand or by asking the agent. Render it from any angle and use the image as a guide for a shot.",
+    body: "Block out a scene with simple 3D shapes and lights, by hand or by asking the agent. Render it from the angle you want and use the image as the guide for a shot, so the composition is set before a model draws it.",
     asset: "surface-3d",
   },
   {
@@ -107,30 +109,44 @@ const SURFACES: Surface[] = [
     id: "nodes",
     label: "Nodes",
     icon: Workflow,
-    headline: "The node editor underneath",
-    body: "Underneath, every project is a chain of connected steps called a node graph. Connect the steps, press Run, and check the result of each one, from the first text prompt to the finished clip.",
+    headline: "Build repeatable workflows",
+    body: "Connect models and processing steps in the node editor. Swap a model, adjust settings and inspect each step’s output, then reuse the workflow in your projects.",
     asset: "surface-nodes",
   },
 ];
+
+/**
+ * The storyboard panel as the homepage tells it: the cost of a still against
+ * a clip. The homepage owns that argument (site-editorial.spec.md), so only
+ * the homepage passes it. Prices come from the calculator catalog.
+ */
+export const STORYBOARD_COST_COPY = {
+  headline: "Preview each shot before animating it",
+  body: `Try out characters and camera angles as still images before spending money on video. A ${STAGE_COSTS.stillModel} still costs ${STAGE_COSTS.stillPrice}. Five seconds of ${STAGE_COSTS.clipModel} costs ${STAGE_COSTS.clipPrice}. Only the shots you approve become clips. (${STAGE_COSTS.attribution})`,
+};
 
 interface SurfaceShowcaseProps {
   surfaceIds?: string[];
   heading?: string;
   intro?: string;
+  /** Replace a panel's headline and body on one page, keyed by surface id. */
+  copy?: Partial<Record<string, { headline: string; body: string }>>;
 }
 
 export default function SurfaceShowcase({
   surfaceIds,
-  heading = "Seven editors. One project.",
+  heading = "Seven editors. The agent works in all of them.",
   intro =
-    "Whatever the agent makes, you can open and change by hand. Each part of a project has its own editor, and the agent works in the same editors you do.",
+    "Ask the agent to shorten the opening scene or change a character's voice. It makes the changes directly in your project. You can also edit any part yourself.",
+  copy,
 }: SurfaceShowcaseProps) {
   const surfaces = useMemo(
     () =>
-      surfaceIds
+      (surfaceIds
         ? SURFACES.filter((surface) => surfaceIds.includes(surface.id))
-        : SURFACES,
-    [surfaceIds]
+        : SURFACES
+      ).map((surface) => ({ ...surface, ...copy?.[surface.id] })),
+    [surfaceIds, copy]
   );
   const [active, setActive] = useState(0);
   const [inView, setInView] = useState(false);
@@ -144,6 +160,9 @@ export default function SurfaceShowcase({
   const autoAdvance = rotating && !reducedMotion && surfaces.length > 1;
   const progressRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const sectionRef = useRef<HTMLElement>(null);
+  // Chromium starts `loading="lazy"` images up to 2,500 px early, so the
+  // poster loaded with the page on a phone. Wait until the section is near.
+  const postersNear = useNearViewport(sectionRef);
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -207,11 +226,14 @@ export default function SurfaceShowcase({
     setActive((at) => (at + 1) % surfaces.length);
   }, [surfaces.length]);
 
-  // Fallback for a refused play(): without frames there is no `ended`, so
-  // the posters rotate on the loop's length instead.
+  // Fallback for a loop that never sends `ended`. A refused play() paints no
+  // frames, so the posters rotate on the loop's length. A loop that starts and
+  // then stalls on buffering also never ends, so it gets a few seconds more
+  // than its length before the next tab opens.
   useEffect(() => {
-    if (!autoAdvance || !inView || playingIndex === active) return;
-    const timer = window.setTimeout(advance, 6000);
+    if (!autoAdvance || !inView) return;
+    const wait = playingIndex === active ? 9000 : 6000;
+    const timer = window.setTimeout(advance, wait);
     return () => window.clearTimeout(timer);
   }, [active, advance, autoAdvance, inView, playingIndex]);
 
@@ -291,7 +313,7 @@ export default function SurfaceShowcase({
       ref={sectionRef}
       id="surfaces"
       aria-labelledby="surfaces-title"
-      className="relative py-24 overflow-clip-safe"
+      className="relative py-16 sm:py-24 overflow-clip-safe"
     >
       <div className="relative z-10 mx-auto max-w-7xl px-6 lg:px-8">
         <div className="mb-10 text-center max-w-3xl mx-auto">
@@ -304,6 +326,7 @@ export default function SurfaceShowcase({
           <p className="text-lg text-slate-300">{intro}</p>
         </div>
 
+        {surfaces.length > 1 && (
         <div
           role="tablist"
           aria-label="Editing surfaces"
@@ -345,26 +368,35 @@ export default function SurfaceShowcase({
             );
           })}
         </div>
+        )}
 
+        {/* A single surface renders without tabs, as a plain figure. */}
         {surfaces.map((surface, i) => (
           <div
             key={surface.id}
-            role="tabpanel"
+            {...(surfaces.length > 1
+              ? {
+                  role: "tabpanel",
+                  "aria-labelledby": `surface-tab-${surface.id}`,
+                }
+              : {})}
             id={`surface-panel-${surface.id}`}
-            aria-labelledby={`surface-tab-${surface.id}`}
             hidden={i !== active}
           >
             <div className="relative overflow-hidden rounded-2xl bg-slate-900/60 border border-slate-800/60 ring-1 ring-white/5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={`/${surface.asset}-poster.webp`}
-                alt={`${surface.label} editor`}
-                width={1920}
-                height={1080}
-                decoding="async"
-                loading={i === 0 ? "eager" : "lazy"}
-                className="block h-auto w-full"
-              />
+              {postersNear ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={`/${surface.asset}-poster.webp`}
+                  alt={`${surface.label} editor`}
+                  width={1920}
+                  height={1080}
+                  decoding="async"
+                  className="block h-auto w-full"
+                />
+              ) : (
+                <div role="img" aria-label={`${surface.label} editor`} className="aspect-video w-full" />
+              )}
               {inView && (
                 <video
                   ref={(el) => {

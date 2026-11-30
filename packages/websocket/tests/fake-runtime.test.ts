@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AgentNode, DirectorNode } from "@nodetool-ai/base-nodes";
-import { NodeRegistry } from "@nodetool-ai/node-sdk";
+import { BaseNode, NodeRegistry, prop } from "@nodetool-ai/node-sdk";
 import {
   ProcessingContext,
   generateStructured,
@@ -82,6 +82,47 @@ describe("fake-runtime conformance gate (RELIABILITY_TASKS.md Track E, E3)", () 
         shot_count: 3
       });
       expect(resolvedProviders).toEqual([model?.provider || "openai"]);
+    });
+    it("selects the fake catalog's image and video models a template leaves empty", async () => {
+      class PickModels extends BaseNode {
+        static readonly nodeType = "test.fake.PickModels";
+        static readonly title = "Pick Models";
+        static readonly description = "Returns the models it was given";
+        static readonly metadataOutputTypes = { image: "dict", video: "dict" };
+
+        @prop({ type: "image_model", default: {} })
+        declare image_model: Record<string, unknown>;
+
+        @prop({ type: "video_model", default: {} })
+        declare video_model: Record<string, unknown>;
+
+        async process(): Promise<Record<string, unknown>> {
+          return { image: this.image_model, video: this.video_model };
+        }
+      }
+      const registry = new NodeRegistry();
+      registry.register(PickModels);
+      const empty = { provider: "", id: "", name: "" };
+      const properties = {
+        image_model: { type: "image_model", ...empty },
+        video_model: { type: "video_model", ...empty }
+      };
+      const executor = createFakeExecutorResolver(() => registry)({
+        id: "pick",
+        type: PickModels.nodeType,
+        properties
+      });
+
+      const result = await executor.process(
+        properties,
+        new ProcessingContext({ jobId: "fake-models" })
+      );
+
+      expect(result.image).toMatchObject({ provider: "openai", id: "test-image-model" });
+      expect(result.video).toMatchObject({ provider: "openai", id: "test-video-model" });
+      const catalog = new FakeProvider({}, "openai");
+      expect((await catalog.getAvailableImageModels()).map((m) => m.id)).toContain("test-image-model");
+      expect((await catalog.getAvailableVideoModels()).map((m) => m.id)).toContain("test-video-model");
     });
     it("runs an Agent with the host's fake provider instead of faking its media slots", async () => {
       const registry = new NodeRegistry();
@@ -332,6 +373,27 @@ describe("FakeProvider as a stand-in provider", () => {
     expect(new FakeProvider({}, "anthropic").getCapabilities()).not.toContain("text_to_image");
   });
 
+  it("offers a video model and a playable clip for image-to-video", async () => {
+    const openai = new FakeProvider({}, "openai");
+    expect(openai.getCapabilities()).toEqual(
+      expect.arrayContaining(["text_to_video", "image_to_video"])
+    );
+    expect(await openai.getAvailableVideoModels()).toMatchObject([
+      {
+        id: "test-video-model",
+        provider: "openai",
+        supportedTasks: expect.arrayContaining(["image_to_video"])
+      }
+    ]);
+    expect(new FakeProvider({}, "anthropic").getCapabilities()).not.toContain("image_to_video");
+    const clip = await openai.imageToVideo(new Uint8Array([1, 2, 3]), {
+      prompt: "",
+      model: { id: "test-video-model", name: "Test Video Model", provider: "openai" }
+    } as Parameters<FakeProvider["imageToVideo"]>[1]);
+    // An MP4 starts with an `ftyp` box.
+    expect(Buffer.from(clip).subarray(4, 8).toString("ascii")).toBe("ftyp");
+  });
+
   it("returns a visible PNG for an image", async () => {
     const bytes = await new FakeProvider().textToImage({
       prompt: "A fox",
@@ -399,5 +461,50 @@ describe("FakeProvider as a stand-in provider", () => {
     fakeAllProviders();
     expect(await isProviderConfigured("qa-test-provider", noSecret)).toBe(true);
     unregisterProvider("qa-test-provider");
+  });
+});
+
+describe("mainland-only fake keys", () => {
+  it("accepts the key only on the china region and saves nothing itself", async () => {
+    const { acceptCredential } = await import("../src/fake-runtime.js");
+    const { checkCredential, setCredentialCheckOverride } = await import(
+      "@nodetool-ai/runtime"
+    );
+    process.env.NODETOOL_FAKE_MAINLAND_KEYS = "sk-bj";
+    setCredentialCheckOverride(acceptCredential);
+    try {
+      const result = await checkCredential("DASHSCOPE_API_KEY", "sk-bj", {
+        getSetting: async () => null
+      });
+      expect(result.status).toBe("valid");
+      expect(result.region).toEqual({ setting: "DASHSCOPE_REGION", value: "china" });
+
+      const other = await checkCredential("DASHSCOPE_API_KEY", "sk-intl", {
+        getSetting: async () => null
+      });
+      expect(other).toEqual({ status: "valid", message: "The key was accepted." });
+    } finally {
+      setCredentialCheckOverride(null);
+      delete process.env.NODETOOL_FAKE_MAINLAND_KEYS;
+    }
+  });
+
+  it("fails a generation with a mainland key until the region is china", async () => {
+    process.env.NODETOOL_FAKE_MAINLAND_KEYS = "sk-bj";
+    try {
+      const wrong = new FakeProvider({ DASHSCOPE_API_KEY: "sk-bj" }, "alibaba");
+      await expect(
+        wrong.generateMessage({ messages: [], model: "qwen-plus" } as never)
+      ).rejects.toMatchObject({ status: 401 });
+      const right = new FakeProvider(
+        { DASHSCOPE_API_KEY: "sk-bj", DASHSCOPE_REGION: "china" },
+        "alibaba"
+      );
+      await expect(
+        right.generateMessage({ messages: [], model: "qwen-plus" } as never)
+      ).resolves.toBeDefined();
+    } finally {
+      delete process.env.NODETOOL_FAKE_MAINLAND_KEYS;
+    }
   });
 });

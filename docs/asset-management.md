@@ -1,69 +1,54 @@
 ---
 layout: page
 title: "Asset Management"
-description: "Organize, browse, and use files in your NodeTool workflows."
+description: "Browse, upload, and view assets in the Asset Explorer, drag them onto the canvas, and where they are stored."
 ---
 
-NodeTool lets you store and organize files used in your workflows. Assets can be images, audio clips, videos, PDFs, 3D models, or any other resources referenced by nodes.
+Assets are the files workflows read and write: images, audio, video, PDFs, 3D models, and anything else a node references. The Asset Explorer is the one store that workflows, sketches, and timelines share, so a file produced in one surface is usable in the others. See [Key Concepts → How everything fits together](key-concepts.md#how-everything-fits-together).
 
----
-
-## Where this fits
-
-Assets are the shared material between NodeTool's surfaces. **Workflows** read assets and write new ones; **sketches** open an asset and render an edited one back; **timelines** import assets as clips and export a finished video asset. The Asset Explorer is the one store all of them read from and write to, so a file produced in any surface is immediately usable in the others.
-
-See [Key Concepts → How everything fits together](key-concepts.md#how-everything-fits-together) for the full loop.
+![Asset Explorer](assets/screenshots/asset-explorer.png)
 
 ---
 
 ## Asset Explorer
 
-The **Asset Explorer** is the central hub for managing your files. Open **Assets** from the app menu (it opens as a tab, at `/assets`), or use the Assets view in the left panel.
-
-![Asset Explorer](assets/screenshots/asset-explorer.png)
+Open **Assets** from the app menu (a tab at `/assets`) or use the Assets view in the left panel.
 
 ### Views
 
-- **Grid view** -- Thumbnails with previews, best for visual assets like images and videos
-- **List view** -- Compact rows with metadata columns, best for large libraries
-
-Switch between views with the toggle in the toolbar.
+Grid view shows thumbnails. List view shows compact rows with metadata columns. A toggle in the toolbar switches them.
 
 ### Toolbar
 
-- **Select all** and **Deselect**
-- **Sort assets** by Name, Date, or Size
-- **Filter by file size**: All, Empty, < 1 MB, 1-10 MB, 10-100 MB, > 100 MB
-- **Type filter**: All, Images, Videos, Audio, 3D Models, Text, Documents, Other
+- Sort by Name, Date, or Size
+- File size filter: All, Empty, < 1 MB, 1-10 MB, 10-100 MB, > 100 MB
+- Type filter: All, Images, Videos, Audio, 3D Models, Text, Documents, Other
 - **Item Size** slider for the grid
-- **Create folder** and **Upload files**
+- Select all, Deselect, **Create folder**, **Upload files**
 
 The page header shows the total size, folder count, and file count of the current folder.
 
 ### Navigation
 
-- **Folder tree** -- Browse your directory hierarchy in the left panel
-- **Search** -- Matches file names only, with a substring match. The input searches the current folder (**Search current folder...**). The toggle next to it switches to **Search all assets...**, which searches every folder and shows each result's folder path. Global search starts at two characters.
+- The left panel shows the folder tree. Within a project the folders are the directories of the project folder. See [folders in the asset browser](workspaces.md#folders-in-the-asset-browser).
+- Search matches file names only, by substring. The input searches the current folder (**Search current folder...**). The toggle next to it switches to **Search all assets...**, which searches every folder and shows each result's folder path. Global search starts at two characters.
 
 ### Uploading Files
 
-- **Drag and drop** files directly into the Asset Explorer
-- Use the **Upload files** button in the toolbar
-- Drop files from your computer onto the workflow canvas. NodeTool uploads them and adds a matching constant node.
+- Drag files into the Asset Explorer, or use **Upload files**.
+- Drop files onto the workflow canvas. NodeTool uploads them and adds a matching constant node.
 
-The server rejects a single upload above `NODETOOL_MAX_UPLOAD_BYTES` (1 GiB by default).
+One upload can be up to 1 GB. A larger file is rejected with `Upload for key "<key>" exceeds maximum size`. A server operator can raise the limit, see [Storage](storage.md).
 
 ### Working with Assets in Workflows
 
-Drag any asset from the Asset Explorer onto the workflow canvas. NodeTool adds a constant node for its type, such as `nodetool.constant.Image`, `Video`, `Audio`, `Document`, or `Model3D`. Dragging several selected assets adds one node each. An unsupported type shows an "Unsupported file type" error.
+Drag any asset from the Asset Explorer onto the workflow canvas. NodeTool adds a constant node of its type: Image, Video, Audio, Document, or 3D Model. Dragging several selected assets adds one node each. An unsupported type shows an "Unsupported file type" error.
 
 ---
 
 ## Asset Viewers
 
 ![The asset viewer showing a still, with download, edit, compare and info controls and a strip of the folder's other files](assets/screenshots/asset-viewer.png)
-
-NodeTool includes specialized viewers for common file types:
 
 | File Type | Viewer Features |
 |-----------|----------------|
@@ -82,46 +67,34 @@ Open any asset in its viewer by double-clicking it in the Asset Explorer.
 
 ![Collections Explorer](assets/screenshots/collections-explorer.png)
 
-Collections hold text chunks for semantic search in RAG (Retrieval-Augmented Generation) workflows. They are separate from the asset library: a collection stores indexed text, not asset files. Open **Collections** from the app menu to create one and drop text files onto it. See [Collections](collections.md) for the upload route, its limits, and how workflows use collections.
+A collection holds the text of your documents for search by meaning. It does not hold asset files. See [Collections](collections.md).
 
 ---
 
 ## Metadata
 
-- Assets track `size`, `content_type`, and `duration` (audio and video), plus a free-form `metadata` object.
-- On the desktop app, an imported video whose longer side is at least `NODETOOL_VIDEO_PROXY_MIN_SIZE_PX` pixels (default 1920) gets a smaller preview proxy built in the background so timeline scrubbing seeks fast. Export reads the original.
-- Files at or above `NODETOOL_EXTERNAL_ASSET_THRESHOLD_BYTES` (default 1 GiB) stay at their original path and the asset references them in place. See [External assets](storage.md#external-assets).
-
----
-
-## Document Indexing
-
-Text-based files can be indexed for vector search:
-
-1. Extract text from binary formats first, for example with `lib.pdf.ExtractText`
-2. Index the text into a **Collection** with an index node, or drop text files onto the collection tile
-3. Use query nodes (`vector.QueryText`, `vector.HybridSearch`) to search the indexed text
-4. Combine with language models for RAG
-
-See [Indexing](indexing.md) for detailed setup instructions.
+- Each asset records its size, its file type, and for audio and video its duration.
+- On the desktop app, an imported video 1920 pixels or more on its longer side gets a smaller preview copy, built in the background, so scrubbing it on a timeline stays fast. Export always reads the original.
+- On the desktop app, the import dialog offers **Copy** or **Link**. A linked file stays where it is on your disk and the asset uses it in place. Files of 1 GB or more start on Link. **Collect files** on the project card copies linked files into the project folder. See [Link or copy media](projects.md#link-or-copy-media).
 
 ---
 
 ## Storage
 
-Assets are stored locally under the NodeTool data directory by default: `$XDG_DATA_HOME/nodetool/assets`, falling back to `~/.local/share/nodetool/assets` on macOS and Linux, and `%APPDATA%\nodetool\assets` on Windows. Set `ASSET_FOLDER` or `STORAGE_PATH` to move it.
+An asset is a file in its project's folder: generated media in `Generated/`, uploads in `Imported/`, and other files where they were saved. See [assets are files in the folder](workspaces.md#assets-are-files-in-the-folder).
 
-For deployed instances, assets can be stored in:
-- **S3-compatible storage** -- AWS S3, MinIO, or compatible services
-- **Supabase Storage** -- Integrated with Supabase auth
-
-See [Storage](storage.md) for backend configuration.
+Thumbnails, video previews, and assets created before project folders, until they [move into the folder](workspaces.md#upgrading-from-before-project-folders), stay in NodeTool's asset directory: `~/.local/share/nodetool/assets` on macOS and Linux, `%APPDATA%\nodetool\assets` on Windows. A server can keep them in S3 or Supabase Storage instead. See [Storage](storage.md).
 
 ---
 
+## If it fails
+
+- **`Unsupported file type: <content type>`** when dragging an asset onto the canvas: no constant node exists for that file type.
+- **Asset shows Missing**: a linked file moved or changed, or the asset's file was deleted or moved out of the project folder. **Relink** and **Remove** sit next to the badge. See [When a file goes missing](workspaces.md#when-a-file-goes-missing).
+
 ## Next Steps
 
-- [Indexing](indexing.md) -- Set up document indexing for RAG workflows
-- [Storage](storage.md) -- Configure storage backends
-- [Workflow Editor](workflow-editor.md) -- Use assets in your workflows
-- [Example: Chat with Docs](workflows/chat-with-docs.md) -- Build a RAG workflow with your documents
+- [Collections](collections.md)
+- [Storage](storage.md)
+- [Workflow Editor](workflow-editor.md)
+- [Example: Chat with Docs](workflows/chat-with-docs.md)

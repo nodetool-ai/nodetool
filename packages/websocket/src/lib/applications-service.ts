@@ -7,6 +7,7 @@
  * layer maps back to a status code.
  */
 
+import { exposeComfyInterface } from "@nodetool-ai/protocol";
 import { z } from "zod";
 import {
   applyBundle,
@@ -49,6 +50,7 @@ import { ApiErrorCode } from "../error-codes.js";
 import { throwApiError } from "../trpc/error-formatter.js";
 import { isRecord, isString } from "./wire-values.js";
 import { hasDocumentRole, type DocumentRole } from "./document-access.js";
+import { saveUnderAttachRule } from "./document-refs.js";
 
 export const listApplicationsInput = z.object({
   projectId: z.string().optional(),
@@ -133,7 +135,7 @@ interface WorkflowNodeLike {
 }
 
 const workflowNodes = (workflow: Workflow): WorkflowNodeLike[] =>
-  workflow.graph.nodes.flatMap((raw) => {
+  exposeComfyInterface(workflow.graph).nodes.flatMap((raw) => {
     if (!isRecord(raw) || !isString(raw.id) || !isString(raw.type)) {
       return [];
     }
@@ -450,10 +452,12 @@ export async function updateApplication(
     fields.document = JSON.stringify(input.document);
   }
 
-  const updated = await Application.updateFieldsIfUnchanged(
-    input.id,
-    expectedUpdatedAt,
-    fields
+  const updated = await saveUnderAttachRule(
+    "application",
+    app,
+    userId,
+    fields.document,
+    () => Application.updateFieldsIfUnchanged(input.id, expectedUpdatedAt, fields)
   );
   if (!updated) {
     throwApiError(
@@ -560,6 +564,20 @@ export async function exportApplicationBundle(
   );
 }
 
+const unpinWorkflowVersions = (
+  document: ApplicationDocument
+): ApplicationDocument => ({
+  ...document,
+  operations: document.operations.map((operation) => {
+    const { workflowVersion: _workflowVersion, ...unpinned } = operation;
+    if (unpinned.target?.kind !== "workflow") {
+      return unpinned;
+    }
+    const { workflowVersion: _targetVersion, ...target } = unpinned.target;
+    return { ...unpinned, target };
+  })
+});
+
 /**
  * Import an {@link ApplicationBundle}: create a workflow row per carried
  * workflow, then the application with its operations pointing at the new ids.
@@ -633,10 +651,13 @@ export async function importApplicationBundle(
     scriptVersions.set(script.id, version.version);
   }
 
+  // An import writes no workflow version rows, so a pin from the export names
+  // nothing here. The operations run the imported workflow's current graph.
+  const importedDocument = unpinWorkflowVersions(result.app.document);
   const document =
     scriptVersions.size > 0
-      ? pinScriptVersions(result.app.document, scriptVersions)
-      : result.app.document;
+      ? pinScriptVersions(importedDocument, scriptVersions)
+      : importedDocument;
 
   const app = await insertApplication(userId, {
     user_id: userId,

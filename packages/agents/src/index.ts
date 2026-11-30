@@ -5,7 +5,16 @@
 // Types
 export type { Step, Task, TaskPlan } from "./types.js";
 export { PERMISSION_GATE_CONTEXT_KEY } from "./types.js";
+export { registerFlowBackend, type FlowBackend } from "./capabilities/flow.js";
 export { GAME_ASSET_NODE_RUNNER_CONTEXT_KEY, type GameAssetNodeRunner } from "./capabilities/game-asset-source.js";
+export {
+  STAGED_DOCUMENT_EDITS_CONTEXT_KEY,
+  blockWorkspaceMarkdownWrites,
+  stageFileWriteIfActive,
+  stageWorkspaceDocument,
+  readStagedFileContentIfActive,
+  type StagedDocumentEditHandler
+} from "./capabilities/text-documents.js";
 
 // Tools
 export { Tool } from "./tools/base-tool.js";
@@ -74,10 +83,17 @@ export {
   permissionCategoryFor,
   decidePermission,
   headlessGate,
-  headlessDenialReason
+  headlessDenialReason,
+  APPROVAL_DECISIONS,
+  grantsStandingApproval,
+  isPreapproved
 } from "./tools/tool-permissions.js";
 export { gateLegacyTools, capabilityRunForLegacyTool, capabilityRunForTools } from "./capabilities/legacy-tools.js";
 export { gateFromContext } from "./capabilities/gate-from-context.js";
+export {
+  PROVIDER_CAPABILITY_TOOLS,
+  PROVIDER_TOOL_NAMES
+} from "./capabilities/models.specs.js";
 export { whenBackgroundGenerationsSettle } from "./capabilities/background-generation.js";
 export {
   agentActivityReporter,
@@ -108,15 +124,22 @@ export {
   capabilityFromTool,
   capabilityForName,
   capabilitySpec,
+  capabilityAlwaysAsks,
   capabilityCategoryFor,
   capabilityModuleOf,
   listCapabilitySpecs,
   createCapabilityRun,
+  surfaceServerTools,
   contextSecretAvailability,
   capabilityProviderTool,
   resolveCapabilityMessage,
   UNGATED
 } from "./capabilities/index.js";
+export {
+  isStorageReference,
+  ownedStorageReference,
+  type StorageReferenceDecision
+} from "./capabilities/storage-reference.js";
 export type {
   AvailableSecretsResolver,
   CapabilitySpec,
@@ -348,6 +371,8 @@ export type { CodeActExecutorOptions } from "./codeact/codeact-executor.js";
 export { buildCodeActSystemPrompt } from "./codeact/prompt.js";
 export {
   MCP_GUEST_CONTRACT,
+  MCP_LOCAL_WORKFLOW_SECTION,
+  MCP_SERVER_INSTRUCTIONS,
   MCP_SANDBOX_ACTION_SNIPPET,
   MCP_SANDBOX_ASSET_SNIPPET,
   MCP_SANDBOX_PROBE_SNIPPET,
@@ -386,7 +411,8 @@ export {
   toolSignature,
   CODEACT_PRELUDE,
   CODEACT_INJECTED_GLOBALS,
-  DEFAULT_MAX_TOOL_CALLS_PER_ACTION
+  DEFAULT_MAX_TOOL_CALLS_PER_ACTION,
+  chatDirectToolNames
 } from "./codeact/tool-api.js";
 export {
   assembleSandboxToolbelt,
@@ -410,7 +436,9 @@ export {
 export {
   NODETOOL_API_NAMESPACE_TOOLS,
   NODETOOL_API_PRELUDE_FULL,
+  NODETOOL_FOCUS_NAMESPACES,
   buildNodetoolApiPromptSection,
+  renderNodetoolNamespaceLine,
   hasNodetoolApiTools,
   nodetoolApiCoveredToolNames
 } from "./codeact/nodetool-api.js";
@@ -436,6 +464,7 @@ export {
 export {
   findInvokedSkillNames,
   formatSkillCatalogForPrompt,
+  formatUserSkillsForPrompt,
   formatInvokedSkillsForPrompt
 } from "./skill-prompt.js";
 
@@ -508,6 +537,22 @@ export type {
   GraphRunOutput
 } from "./evals/graph-e2e-eval.js";
 export { GRAPH_E2E_EVAL_CASES } from "./evals/graph-e2e-cases.js";
+export {
+  GRAPH_EXAMPLE_EVAL_CASES,
+  heldOutExampleKeys
+} from "./evals/graph-examples.js";
+export type { GraphExampleEvalCase } from "./evals/graph-examples.js";
+export {
+  AuthoringMetricsRecorder,
+  summarizeAuthoringMetrics,
+  formatAuthoringMetricsLine,
+  formatAuthoringMetricsMarkdown
+} from "./evals/authoring-metrics.js";
+export type {
+  AuthoringMetrics,
+  AuthoringMetricsSummary,
+  AuthoringMetricsRow
+} from "./evals/authoring-metrics.js";
 export {
   judgeGoalAchievement,
   parseJudgeVerdict,
@@ -694,6 +739,7 @@ export type {
 } from "./app-build/bridge.js";
 export {
   runToolLoop,
+  isFailedToolResult,
   DEFAULT_MAX_ITERATIONS as DEFAULT_TOOL_LOOP_ITERATIONS
 } from "./app-build/tool-loop.js";
 export type {
@@ -706,6 +752,11 @@ export {
   MEMORY_TOOL_LOOP_CASES
 } from "./evals/surfaces/memory.js";
 export type { MemoryBridgeFinalState } from "./evals/surfaces/memory.js";
+export {
+  createTextDocumentsToolBridge,
+  TEXT_DOCUMENTS_TOOL_LOOP_CASES
+} from "./evals/surfaces/text-documents.js";
+export type { TextDocumentsFinalState } from "./evals/surfaces/text-documents.js";
 export {
   createCreativePipelineBridge,
   CREATIVE_PIPELINE_TOOL_LOOP_CASES,
@@ -838,6 +889,18 @@ export {
   toSlotTypeRecord,
   type SlotTypeLookup
 } from "./dynamic-slots.js";
+export {
+  prepareWorkflowGraphForSave,
+  unknownNodeTypeError,
+  type WorkflowGraphSaveOptions,
+  type WorkflowGraphSaveResult
+} from "./workflow-graph-save.js";
+export {
+  prepareTimelineDocumentForSave,
+  type TimelineDocumentSaveOptions,
+  type TimelineDocumentSaveResult,
+  type TimelineRenderSettings
+} from "./timeline-document-save.js";
 export { normalizeModelProperties } from "./normalize-model-properties.js";
 export type { ModelPropertyRegistry } from "./normalize-model-properties.js";
 export { authorGraph, AUTHOR_GRAPH_MAX_ITERATIONS } from "./author-graph.js";
@@ -1003,14 +1066,21 @@ export type {
   RunJobSuiteOptions
 } from "./jtbd/index.js";
 export {
+  mcpToolsMentioned,
+  workflowExternalMcp,
+  type WorkflowExternalMcp
+} from "./workflow-external-mcp.js";
+export {
   ExternalMcpTool,
   McpClientPool,
+  externalMcpBeltTools,
   getCachedExternalMcpTools,
   getExternalMcpTools,
   normalizeCallResult
 } from "./tools/external-mcp-tools.js";
 export type {
   McpCallResult,
+  McpCaller,
   McpClientPoolOptions,
   McpConnectError,
   McpRemoteTool,
@@ -1021,3 +1091,22 @@ export type {
 export { nativeCapabilityTool } from "./capabilities/lazy-tool.js";
 
 export { GAME_TOOL_LOOP_CASES, createGameToolBridge, GAME_3D_TOOL_LOOP_CASES, createGame3DToolBridge } from "./evals/surfaces/game.js";
+
+// Example retrieval for graph authoring (`search_examples`)
+export {
+  ExampleSearchIndex,
+  exampleDocumentFromWorkflow,
+  exampleIndexFor,
+  exampleKey,
+  loadExampleDocuments,
+  renderExampleHit,
+  catalogWithout,
+  tokenize as tokenizeExampleText,
+  MAX_EXAMPLE_DSL_CHARS
+} from "./examples/example-search.js";
+export type {
+  ExampleDocument,
+  ExampleSearchHit,
+  ExampleSearchOptions,
+  RenderedExample
+} from "./examples/example-search.js";

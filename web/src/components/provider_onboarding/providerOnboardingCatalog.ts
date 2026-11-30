@@ -42,6 +42,10 @@ export interface OnboardingProvider {
   localOnly?: boolean;
   /** Short, plain-language description of what the provider is good for. */
   tagline: string;
+  /** Other names a search finds the provider by, such as 百炼. */
+  aliases?: readonly string[];
+  /** Reachable and sold in mainland China. Listed first in Chinese. */
+  mainlandChina?: boolean;
   /** Capabilities this provider unlocks (matches the providers endpoint). */
   capabilities: OnboardingCapability[];
   /**
@@ -111,8 +115,9 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     mono: true,
     oauth: "openai",
     oauthOnly: true,
-    tagline: "Use a ChatGPT Plus or Pro subscription with Codex models — no API key.",
-    capabilities: ["generate_message"],
+    tagline: "Use your ChatGPT Plus or Pro plan for chat and images. No API key.",
+    // The `codex` provider also generates images (GPT Image) on the plan.
+    capabilities: ["generate_message", "text_to_image"],
     keyUrl: "https://chatgpt.com/pricing",
     pricingUrl: "https://chatgpt.com/pricing",
     costHint: "Included in your ChatGPT subscription — no per-token API bill.",
@@ -220,7 +225,7 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     secretKey: "FAL_API_KEY",
     icon: falColorIcon,
     tagline: "Fast image and video generation (FLUX and more).",
-    capabilities: ["text_to_image", "text_to_video"],
+    capabilities: ["text_to_image", "text_to_video", "lip_sync"],
     stepCapabilities: [
       "image_to_image",
       "inpainting",
@@ -245,6 +250,7 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     capabilities: [
       "text_to_image",
       "text_to_video",
+      "lip_sync",
       "text_to_music",
       "generate_message"
     ],
@@ -285,6 +291,7 @@ export const CAPABILITY_LABELS = {
   text_to_music: "music generation",
   audio_to_audio: "audio transforms (voice change, isolation, separation)",
   text_to_video: "video generation",
+  lip_sync: "lipsync video",
   generate_embedding: "embeddings",
   text_to_3d: "3D generation",
   image_to_3d: "3D generation from images"
@@ -352,6 +359,8 @@ const toOnboardingProvider = (meta: ProviderMeta): OnboardingProvider => ({
   oauthOnly: meta.oauthOnly,
   localOnly: meta.localOnly,
   tagline: meta.description,
+  aliases: meta.aliases,
+  mainlandChina: meta.mainlandChina,
   capabilities: [],
   keyUrl: meta.docsUrl,
   pricingUrl: meta.docsUrl,
@@ -375,20 +384,45 @@ export const directoryProviders = (
     : TEXT_CAPABILITIES.includes(capability)
       ? DIRECTORY_SECTIONS.filter((s) => s !== "media")
       : DIRECTORY_SECTIONS.filter((s) => s === "media" || s === "gateways");
+  const mediaOnly = capability !== undefined && !TEXT_CAPABILITIES.includes(capability);
   return PROVIDER_META.filter(
     (meta) =>
       meta.providerId !== undefined &&
-      sections.includes(meta.section) &&
+      (sections.includes(meta.section) ||
+        (mediaOnly && meta.media === true && DIRECTORY_SECTIONS.includes(meta.section))) &&
       !curatedKeys.has(meta.key) &&
       isProviderAvailable(meta)
   )
     .sort(
       (a, b) =>
-        sections.indexOf(a.section) - sections.indexOf(b.section) ||
+        sectionRank(sections, a) - sectionRank(sections, b) ||
         a.name.localeCompare(b.name)
     )
     .map(toOnboardingProvider);
 };
+
+/** A media-capable language provider sorts with the media section. */
+const sectionRank = (
+  sections: readonly ProviderMeta["section"][],
+  meta: ProviderMeta
+): number => {
+  const rank = sections.indexOf(meta.section);
+  return rank >= 0 ? rank : sections.indexOf("media");
+};
+
+/**
+ * Providers people in mainland China can reach and pay for, for the connect
+ * dialog's short list when the interface is in Chinese. The curated list
+ * holds none of them, and its providers are blocked there (study 22).
+ */
+export const mainlandChinaProviders = (
+  capability?: OnboardingCapability
+): OnboardingProvider[] =>
+  directoryProviders(capability).filter((provider) => provider.mainlandChina);
+
+/** Whether an interface language is Chinese, as `i18n.language` reports it. */
+export const isChineseLanguage = (language: string | undefined): boolean =>
+  (language ?? "").toLowerCase().startsWith("zh");
 
 /** Case-insensitive match on a provider's name and description. */
 export const matchesProviderQuery = (
@@ -399,5 +433,8 @@ export const matchesProviderQuery = (
   if (!needle) {
     return true;
   }
-  return `${provider.name} ${provider.tagline}`.toLowerCase().includes(needle);
+  return [provider.name, provider.tagline, ...(provider.aliases ?? [])]
+    .join(" ")
+    .toLowerCase()
+    .includes(needle);
 };

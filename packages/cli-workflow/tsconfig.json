@@ -11,6 +11,9 @@
   ],
   "references": [
     {
+      "path": "../agents"
+    },
+    {
       "path": "../analytics"
     },
     {
@@ -36,6 +39,9 @@
     },
     {
       "path": "../execution"
+    },
+    {
+      "path": "../model-pricing"
     },
     {
       "path": "../models"
@@ -75,6 +81,9 @@
     },
     {
       "path": "../text-nodes"
+    },
+    {
+      "path": "../search-services"
     }
   ]
 }

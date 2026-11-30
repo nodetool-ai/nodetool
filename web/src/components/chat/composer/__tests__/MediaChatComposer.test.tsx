@@ -6,7 +6,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import MediaChatComposer from "../MediaChatComposer";
 import mockTheme from "../../../../__mocks__/themeMock";
-import useMediaGenerationStore from "../../../../stores/MediaGenerationStore";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import { useChatDraftStore } from "../../../../stores/ChatDraftStore";
 import { useProvidersByCapability } from "../../../../hooks/useProviders";
@@ -146,22 +145,6 @@ const CHAT_MODEL = {
   provider: "openai"
 };
 
-const MEDIA_DEFAULTS = (() => {
-  const s = useMediaGenerationStore.getState();
-  return {
-    mode: s.mode,
-    image: s.image,
-    imageEdit: s.imageEdit,
-    video: s.video,
-    imageToVideo: s.imageToVideo,
-    referenceToVideo: s.referenceToVideo,
-    music: s.music,
-    audio: s.audio,
-    retake: s.retake,
-    extend: s.extend
-  };
-})();
-
 interface ComposerOverrides {
   commands?: ChatCommand[];
   isLoading?: boolean;
@@ -216,18 +199,19 @@ describe("MediaChatComposer", () => {
       error: null
       })
     );
-    useMediaGenerationStore.setState({ ...MEDIA_DEFAULTS });
     useChatDraftStore.setState({ drafts: {} });
     useGlobalChatStore.setState({ selectedModel: CHAT_MODEL });
   });
 
-  it("renders the attach, mode, model and permission chips in chat mode", () => {
+  it("renders the attach, model and permission chips without a mode picker", () => {
     const { container } = renderComposer(jest.fn());
 
     expect(
       screen.getByRole("button", { name: "Add to message" })
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Chat" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Chat" })
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "GPT-4" })).toBeVisible();
     expect(
       container.querySelector(".permission-selector-trigger")
@@ -514,235 +498,5 @@ describe("MediaChatComposer", () => {
       )
     );
     expect(promptBox().value).toBe("");
-  });
-
-  it("shows the image chips and gates Generate on a prompt", async () => {
-    const user = userEvent.setup();
-    useMediaGenerationStore.setState({ mode: "image" });
-    renderComposer(jest.fn());
-
-    expect(screen.getByRole("button", { name: "Select model" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "1K" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "16:9" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Generate" })).toBeDisabled();
-
-    await user.click(promptBox());
-    await user.keyboard("a lighthouse");
-
-    expect(screen.getByRole("button", { name: "Generate" })).toBeEnabled();
-  });
-
-  it("opens the image picker instead of sending when no model is picked", async () => {
-    const user = userEvent.setup();
-    const onSendMessage = jest.fn();
-    useMediaGenerationStore.setState({ mode: "image" });
-    renderComposer(onSendMessage);
-
-    await user.click(promptBox());
-    await user.keyboard("a lighthouse");
-    await user.click(screen.getByRole("button", { name: "Generate" }));
-
-    expect(onSendMessage).not.toHaveBeenCalled();
-    expect(screen.getByTestId("image-model-dialog")).toBeInTheDocument();
-  });
-
-  it("selects music, gates on its own model, and sends the requested duration", async () => {
-    const user = userEvent.setup();
-    const onSendMessage = jest.fn();
-    renderComposer(onSendMessage);
-    await user.click(screen.getByRole("button", { name: "Chat" }));
-    await user.click(
-      screen.getByRole("menuitemradio", { name: "Generate music" })
-    );
-    expect(mockUseProvidersByCapability).toHaveBeenLastCalledWith(
-      "text_to_music"
-    );
-    await user.type(promptBox(), "Warm ambient piano{Enter}");
-    expect(onSendMessage).not.toHaveBeenCalled();
-    expect(promptBox()).toHaveValue("Warm ambient piano");
-    await user.click(screen.getByRole("button", { name: "Pick music model" }));
-    await user.click(
-      screen.getByRole("button", { name: "30 Sec" })
-    );
-    await user.click(screen.getByText("60 Sec"));
-    await user.click(screen.getByRole("button", { name: "Generate" }));
-    expect(onSendMessage).toHaveBeenCalledTimes(1);
-    expect(onSendMessage.mock.calls[0][2]).toEqual({
-      mode: "music",
-      provider: "fal_ai",
-      model: "music-1",
-      duration: 60
-    });
-    expect(promptBox()).toHaveValue("");
-  });
-
-  it("sends extend with the chosen end and seconds", async () => {
-    const user = userEvent.setup();
-    const onSendMessage = jest.fn();
-    useMediaGenerationStore.setState({
-      mode: "extend",
-      extend: {
-        ...MEDIA_DEFAULTS.extend,
-        model: {
-          type: "video_model",
-          id: "ext-1",
-          provider: "fal_ai",
-          name: "Extender"
-        }
-      }
-    });
-    renderComposer(onSendMessage);
-
-    await user.click(screen.getByRole("button", { name: "After" }));
-    await user.click(screen.getByText("Before"));
-    await user.click(screen.getByRole("button", { name: "+3 Sec" }));
-    await user.click(screen.getByText("+5 Sec"));
-    await user.click(promptBox());
-    await user.keyboard("the fox walks in");
-    await user.click(screen.getByRole("button", { name: "Generate" }));
-
-    expect(onSendMessage.mock.calls[0][2]).toEqual({
-      mode: "extend",
-      provider: "fal_ai",
-      model: "ext-1",
-      extend_direction: "start",
-      duration: 5
-    });
-  });
-
-  it("opens the video picker when retake has no model", async () => {
-    const user = userEvent.setup();
-    const onSendMessage = jest.fn();
-    useMediaGenerationStore.setState({ mode: "retake" });
-    renderComposer(onSendMessage);
-
-    await user.click(promptBox());
-    await user.keyboard("make it night");
-    await user.click(screen.getByRole("button", { name: "Generate" }));
-
-    expect(onSendMessage).not.toHaveBeenCalled();
-    expect(screen.getByTestId("video-model-dialog")).toBeInTheDocument();
-  });
-
-  it("sends the media generation payload once a model is picked", async () => {
-    const user = userEvent.setup();
-    const onSendMessage = jest.fn();
-    useMediaGenerationStore.setState({
-      mode: "image",
-      image: {
-        ...MEDIA_DEFAULTS.image,
-        model: {
-          type: "image_model",
-          id: "flux",
-          provider: "fal_ai",
-          name: "Flux",
-          path: ""
-        }
-      }
-    });
-    renderComposer(onSendMessage);
-
-    await user.click(promptBox());
-    await user.keyboard("a lighthouse");
-    await user.click(screen.getByRole("button", { name: "Generate" }));
-
-    expect(onSendMessage).toHaveBeenCalledTimes(1);
-    expect(onSendMessage.mock.calls[0][2]).toMatchObject({
-      mode: "image",
-      provider: "fal_ai",
-      model: "flux"
-    });
-  });
-
-  it("sends reference-to-video with the shot params, and the audio flag only when on", async () => {
-    const user = userEvent.setup();
-    const onSendMessage = jest.fn();
-    const setMode = (useReferenceVideoAudio: boolean) =>
-      useMediaGenerationStore.setState({
-        mode: "reference_to_video",
-        referenceToVideo: {
-          ...MEDIA_DEFAULTS.referenceToVideo,
-          model: {
-            type: "video_model",
-            id: "minimax/h3/reference-to-video",
-            provider: "fal_ai",
-            name: "Minimax H3"
-          },
-          duration: 6,
-          resolution: "1080p",
-          aspectRatio: "9:16",
-          useReferenceVideoAudio
-        }
-      });
-
-    setMode(false);
-    const off = renderComposer(onSendMessage);
-    await user.click(promptBox());
-    await user.keyboard("she walks into frame");
-    await user.click(screen.getByRole("button", { name: "Generate" }));
-
-    expect(onSendMessage.mock.calls[0][2]).toEqual({
-      mode: "reference_to_video",
-      provider: "fal_ai",
-      model: "minimax/h3/reference-to-video",
-      aspect_ratio: "9:16",
-      resolution: "1080p",
-      duration: 6,
-      // A model that cannot take reference audio rejects the request, so an
-      // off toggle must state nothing rather than `false`.
-      use_reference_video_audio: null
-    });
-    off.unmount();
-
-    onSendMessage.mockClear();
-    setMode(true);
-    renderComposer(onSendMessage);
-    await user.click(promptBox());
-    await user.keyboard("she walks into frame");
-    await user.click(screen.getByRole("button", { name: "Generate" }));
-
-    expect(onSendMessage.mock.calls[0][2]).toMatchObject({
-      use_reference_video_audio: true
-    });
-  });
-
-  it("opens the video picker instead of sending when no reference model is picked", async () => {
-    const user = userEvent.setup();
-    const onSendMessage = jest.fn();
-    useMediaGenerationStore.setState({
-      mode: "reference_to_video",
-      referenceToVideo: { ...MEDIA_DEFAULTS.referenceToVideo, model: null }
-    });
-    renderComposer(onSendMessage);
-
-    await user.click(promptBox());
-    await user.keyboard("she walks into frame");
-    await user.click(screen.getByRole("button", { name: "Generate" }));
-
-    expect(onSendMessage).not.toHaveBeenCalled();
-    expect(screen.getByTestId("video-model-dialog")).toBeInTheDocument();
-  });
-
-  it("renders translated sub-mode toggle labels when mediaCategory is set", () => {
-    const onSendMessage = jest.fn();
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <ThemeProvider theme={mockTheme}>
-          <MediaChatComposer
-            isLoading={false}
-            isStreaming={false}
-            onSendMessage={onSendMessage}
-            mediaCategory="image"
-          />
-        </ThemeProvider>
-      </QueryClientProvider>
-    );
-
-    expect(
-      screen.getByRole("button", { name: "Generate images" })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Edit images" })
-    ).toBeInTheDocument();
   });
 });

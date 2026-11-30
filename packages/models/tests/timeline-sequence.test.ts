@@ -53,6 +53,15 @@ async function createSeq(
 describe("TimelineSequence model", () => {
   beforeEach(setup);
 
+  it("round-trips drop-frame display and leaves it absent when unset", async () => {
+    const dropFrame = await createSeq("u1", "p1", "Drop", makeDocument({ dropFrame: true }));
+    expect(dropFrame.toTimelineSequence().dropFrame).toBe(true);
+    const legacy = await createSeq("u1", "p1", "Legacy", makeDocument());
+    const sequence = legacy.toTimelineSequence();
+    expect(sequence.dropFrame).toBeUndefined();
+    expect(JSON.parse(TimelineSequence.fromTimelineSequence("u1", sequence).document)).not.toHaveProperty("dropFrame");
+  });
+
   it("round-trips the moving camera and an explicit camera clear", async () => {
     const camera2d = {
       position: { x: 10, y: 20 }, depthPx: 50, focalLengthPx: 1000,
@@ -560,6 +569,21 @@ describe("TimelineSequence model", () => {
       }>;
       expect(clips.find((c) => c.id === "X")!.versions).toEqual([{ id: "vx" }]);
       expect(clips.find((c) => c.id === "Y")!.versions).toEqual([{ id: "vy" }]);
+    });
+
+    it("mutateDocument resolves a 12-character short id", async () => {
+      const seq = await createSeq();
+      const shortId = seq.id.slice(0, 12);
+
+      const outcome = await TimelineSequence.mutateDocument(shortId, (doc) => {
+        doc.markers.push({ id: "m-short" } as TimelineMarker);
+        return "ok";
+      });
+
+      expect(outcome).not.toBeNull();
+      expect(outcome!.result).toBe("ok");
+      expect(outcome!.sequence.id).toBe(seq.id);
+      expect(outcome!.sequence.toDocument().markers).toEqual([{ id: "m-short" }]);
     });
   });
 });

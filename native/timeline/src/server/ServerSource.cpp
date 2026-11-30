@@ -2,7 +2,7 @@
 
 #include "server/AssetCache.h"
 #include "server/ServerClient.h"
-#include "server/ServerTimeline.h"
+#include "server/ServerTimelineProbe.h"
 
 #include <QDir>
 #include <QFile>
@@ -11,11 +11,13 @@
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QUrlQuery>
+#include <QVariant>
 
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <utility>
+
 
 namespace nt::server {
 namespace {
@@ -28,16 +30,24 @@ struct Args {
     QString cacheDir;
     QString token;
     QString reportPath;
+    // A cloud timeline: `server` is the cloud origin and `token` the
+    // account's access token, which main sets with setCloudToken.
+    bool cloud = false;
+    QString role;
+    // Set with the token by setCloudToken.
+    RequestAuthorizer authorizer;
     std::string label;  // the positional argument put into argv
 };
 
 Args& args() {
+    // native-rules #14: function-local static mutable Args
     static Args a;
     return a;
 }
 
 // argv keeps a pointer into args().label, so loaded sources need separate storage.
 std::optional<Args>& loadedSource() {
+    // native-rules #14: function-local static mutable optional Args
     static std::optional<Args> source;
     return source;
 }
@@ -57,6 +67,9 @@ bool isServerUrl(const QUrl& url) {
 
 int takeServerArgs(int& argc, char** argv) {
     Args& a = args();
+    a.cloud = false;
+    a.role.clear();
+    bool tokenGiven = false;
     int out = 1;
     bool seen = false;
     for (int i = 1; i < argc; ++i) {
@@ -79,8 +92,19 @@ int takeServerArgs(int& argc, char** argv) {
             if (!value(a.cacheDir)) return 2;
         } else if (std::strcmp(arg, "--token") == 0) {
             if (!value(a.token)) return 2;
+            tokenGiven = true;
         } else if (std::strcmp(arg, "--loader-report") == 0) {
             if (!value(a.reportPath)) return 2;
+        } else if (std::strcmp(arg, "--cloud-server") == 0) {
+            if (!value(a.server)) return 2;
+            a.cloud = true;
+            seen = true;
+        } else if (std::strcmp(arg, "--cloud-timeline") == 0) {
+            if (!value(a.timeline)) return 2;
+            a.cloud = true;
+            seen = true;
+        } else if (std::strcmp(arg, "--cloud-role") == 0) {
+            if (!value(a.role)) return 2;
         } else if (std::strcmp(arg, "--list-timelines") == 0) {
             a.list = true;
             seen = true;
@@ -103,16 +127,31 @@ int takeServerArgs(int& argc, char** argv) {
                              "       nodetool-timeline --server URL --list-timelines\n");
         return 2;
     }
+    if (a.cloud && (a.list || tokenGiven)) {
+        std::fprintf(stderr, "error: --cloud-server opens one timeline with the signed-in account\n");
+        return 2;
+    }
     const QUrl url(a.server);
+    if (a.cloud && url.scheme() != u"https") {
+        std::fprintf(stderr, "error: --cloud-server must be an https origin, got '%s'\n", qPrintable(a.server));
+        return 2;
+    }
     if (!isServerUrl(url)) {
         std::fprintf(stderr, "error: --server must be an http(s) URL, got '%s'\n", qPrintable(a.server));
         return 2;
     }
     if (a.cacheDir.isEmpty()) a.cacheDir = defaultCacheDir();
-    if (a.token.isEmpty()) a.token = qEnvironmentVariable("NODETOOL_API_TOKEN");
+    if (a.cloud) {
+        // Set by main from the account (setCloudToken), never from the environment.
+        a.token.clear();
+    } else if (a.token.isEmpty()) {
+        a.token = qEnvironmentVariable("NODETOOL_API_TOKEN");
+    }
+    if (a.cloud && a.role.isEmpty()) a.role = QStringLiteral("owner");
     a.active = true;
     if (!a.list) {
-        a.label = (a.server + QStringLiteral("#timeline=") + a.timeline).toStdString();
+        const auto key = a.cloud ? QStringLiteral("#cloud_timeline=") : QStringLiteral("#timeline=");
+        a.label = (a.server + key + a.timeline).toStdString();
         // The removed options took at least two slots, so the label fits.
         argv[out++] = a.label.data();
     }
@@ -135,9 +174,22 @@ int listTimelinesMain() {
     return 0;
 }
 
+std::optional<CloudSource> cloudTimelineSource() {
+    const Args& a = args();
+    if (!a.active || !a.cloud) return std::nullopt;
+    return CloudSource{QUrl(a.server), a.timeline, a.role};
+}
+
+void setCloudToken(const QString& token, RequestAuthorizer authorizer) {
+    if (!args().cloud) return;
+    args().token = token;
+    args().authorizer = std::move(authorizer);
+}
+
 std::optional<SaveTarget> serverSaveTarget() {
+    if (args().active && args().cloud) return std::nullopt;
     const Args& a = loadedSource() ? *loadedSource() : args();
-    if (!a.active || a.list) return std::nullopt;
+    if (!a.active || a.list || a.cloud) return std::nullopt;
     SaveTarget t;
     t.server = QUrl(a.server);
     t.token = a.token;
@@ -150,7 +202,74 @@ std::optional<SaveTarget> serverSaveTarget() {
     return t;
 }
 
-ParseResult loadTimelineSource(const QString& source) {
+QString timelineCacheDirectory() {
+    return args().active ? args().cacheDir : defaultCacheDir();
+}
+
+std::unique_ptr<ServerClient> MediaSource::client(int timeoutMs) const {
+    auto result = std::make_unique<ServerClient>(server, token, timeoutMs);
+    result->setExpectedInstance(expectedInstance);
+    if (authorizer) result->setAuthorizer(authorizer);
+    return result;
+}
+
+std::optional<MediaSource> mediaSource() {
+    if (args().active && args().cloud) {
+        const Args& a = args();
+        return MediaSource{QUrl(a.server), a.token, a.authorizer, QString()};
+    }
+    const auto target = serverSaveTarget();
+    if (!target) return std::nullopt;
+    return MediaSource{target->server, target->token, {}, target->expectedInstance};
+}
+
+void setActiveServerTarget(const QUrl& server, const QString& timelineId, const QString& token,
+                           const QString& cacheDir) {
+    Args next;
+    next.active = true;
+    next.server = server.toString();
+    next.timeline = timelineId;
+    next.token = token;
+    next.cacheDir = cacheDir;
+    loadedSource() = std::move(next);
+}
+
+void clearActiveServerTarget() {
+    loadedSource().reset();
+}
+
+void writeLoaderReport(const QUrl& server, const QString& timelineId, const QJsonObject& report,
+                       const QString& explicitReportPath) {
+    QString reportPath = explicitReportPath;
+    if (reportPath.isEmpty()) {
+        const QString raw = report.value(u"rawDocument").toString();
+        reportPath = raw.isEmpty() ? QString() : QFileInfo(raw).absolutePath() + u'/' +
+                                                     QFileInfo(raw).completeBaseName() + QStringLiteral(".report.json");
+    }
+    if (!reportPath.isEmpty()) {
+        QDir().mkpath(QFileInfo(reportPath).absolutePath());
+        QFile f(reportPath);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            f.write(QJsonDocument(report).toJson(QJsonDocument::Indented));
+        }
+    }
+    if (report.contains(QStringLiteral("rawDocumentError"))) {
+        std::fprintf(stderr, "loader: warning: raw document backup failed: %s\n",
+                     qPrintable(report.value(u"rawDocumentError").toString()));
+    }
+    const QJsonObject s = report.value(u"summary").toObject();
+    const QJsonObject t = report.value(u"timings").toObject();
+    std::fprintf(stderr,
+                 "loader: %s timeline %s: %d clips, %d media clips, %d unsupported fields, %d missing assets, "
+                 "%d rejected media, %d downloads, %d cache hits, %.0f ms; report %s\n",
+                 qPrintable(server.toString()), qPrintable(timelineId), s.value(u"clips").toInt(),
+                 s.value(u"mediaClips").toInt(), s.value(u"unsupportedFields").toInt(),
+                 s.value(u"missingAssets").toInt(), s.value(u"rejectedMedia").toInt(),
+                 s.value(u"downloads").toInt(), s.value(u"cacheHits").toInt(),
+                 t.value(u"totalMs").toDouble(), qPrintable(reportPath));
+}
+
+ParseResult loadTimelineSource(const QString& source, const AssetCacheRoot& cache) {
     Args selected = args();
     if (!selected.active || source.toStdString() != selected.label) {
         QUrl url(source);
@@ -164,49 +283,24 @@ ParseResult loadTimelineSource(const QString& source) {
         selected.active = true;
         selected.server = url.toString();
         selected.timeline = fragment.front().second;
-        selected.cacheDir = defaultCacheDir();
         selected.token = qEnvironmentVariable("NODETOOL_API_TOKEN");
     }
+    selected.cacheDir = cache.path();
     loadedSource() = std::move(selected);
     const Args& a = *loadedSource();
 
-    ServerOpenOptions options;
-    options.server = QUrl(a.server);
-    options.timelineId = a.timeline;
-    options.cacheRoot = a.cacheDir;
-    options.token = a.token;
-    ServerOpenResult opened = openServerTimeline(options);
-
-    QString reportPath = a.reportPath;
-    if (reportPath.isEmpty()) {
-        const QString raw = opened.report.value(u"rawDocument").toString();
-        reportPath = raw.isEmpty() ? QString() : QFileInfo(raw).absolutePath() + u'/' +
-                                                     QFileInfo(raw).completeBaseName() + QStringLiteral(".report.json");
-    }
-    if (!reportPath.isEmpty()) {
-        QDir().mkpath(QFileInfo(reportPath).absolutePath());
-        QFile f(reportPath);
-        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            f.write(QJsonDocument(opened.report).toJson(QJsonDocument::Indented));
-        }
-    }
-    if (opened.report.contains(QStringLiteral("rawDocumentError"))) {
-        std::fprintf(stderr, "loader: warning: raw document backup failed: %s\n",
-                     qPrintable(opened.report.value(u"rawDocumentError").toString()));
-    }
-    const QJsonObject s = opened.report.value(u"summary").toObject();
-    const QJsonObject t = opened.report.value(u"timings").toObject();
-    std::fprintf(stderr,
-                 "loader: %s timeline %s: %d clips, %d media clips, %d unsupported fields, %d missing assets, "
-                 "%d rejected media, %d downloads, %d cache hits, %.0f ms; report %s\n",
-                 qPrintable(a.server), qPrintable(a.timeline), s.value(u"clips").toInt(), s.value(u"mediaClips").toInt(),
-                 s.value(u"unsupportedFields").toInt(), s.value(u"missingAssets").toInt(),
-                 s.value(u"rejectedMedia").toInt(), s.value(u"downloads").toInt(), s.value(u"cacheHits").toInt(),
-                 t.value(u"totalMs").toDouble(), qPrintable(reportPath));
+    const ServerOpenOptions options{
+        .server = QUrl(a.server), .timelineId = a.timeline, .cacheRoot = cache,
+        .token = a.token, .expectedInstance = {}, .authorizer = a.authorizer,
+    };
+    ServerOpenResult opened = openProbedServerTimeline(options);
+    writeLoaderReport(QUrl(a.server), a.timeline, opened.report, a.reportPath);
 
     ParseResult result;
     if (!opened.timeline) {
         result.error = opened.error;
+        result.unsupportedColorSpaceVersion = opened.unsupportedColorSpaceVersion;
+        result.unsupportedColorSpaceVersionText = opened.unsupportedColorSpaceVersionText;
         return result;
     }
     result.timeline = std::move(opened.timeline);

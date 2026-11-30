@@ -70,11 +70,13 @@ const isAkiProviderIdentifier = (provider: string): boolean => {
  */
 const KEYLESS_PROVIDERS: ReadonlySet<string> = new Set([
   PROVIDER_IDS.GEMINI_WEB,
+  PROVIDER_IDS.GOOGLE_FLOW,
   PROVIDER_IDS.CHATGPT,
   PROVIDER_IDS.DREAMINA,
   PROVIDER_IDS.CLAUDE_AGENT_SDK,
   PROVIDER_IDS.CODEX,
-  PROVIDER_IDS.ANTIGRAVITY
+  PROVIDER_IDS.ANTIGRAVITY,
+  PROVIDER_IDS.COPILOT
 ]);
 
 export const requiredSecretForProvider = (
@@ -92,6 +94,11 @@ export const requiredSecretForProvider = (
   }
   if (p.includes(PROVIDER_IDS.ANTHROPIC)) {
     return "ANTHROPIC_API_KEY";
+  }
+  // Vertex AI needs a project, not the AI Studio key. Checked before the
+  // `gemini` substring below would claim it.
+  if (p === PROVIDER_IDS.GEMINI_VERTEX) {
+    return "GOOGLE_CLOUD_PROJECT";
   }
   if (p.includes(PROVIDER_IDS.GEMINI) || p.includes("google")) {
     return "GEMINI_API_KEY";
@@ -126,14 +133,23 @@ export const requiredSecretForProvider = (
   if (p.includes("fal")) {
     return "FAL_API_KEY";
   }
+  if (p.includes(PROVIDER_IDS.SARVAM)) {
+    return "SARVAM_API_KEY";
+  }
   if (p.includes(PROVIDER_IDS.MOONSHOT) || p.includes("kimi")) {
     return "KIMI_API_KEY";
   }
   if (p.includes(PROVIDER_IDS.MINIMAX)) {
     return "MINIMAX_API_KEY";
   }
+  if (p === PROVIDER_IDS.ZAI) {
+    return "ZAI_API_KEY";
+  }
   if (p.includes(PROVIDER_IDS.ALIBABA)) {
     return "DASHSCOPE_API_KEY";
+  }
+  if (p.includes(PROVIDER_IDS.BYTEPLUS)) {
+    return "BYTEPLUS_ARK_API_KEY";
   }
   if (p.includes(PROVIDER_IDS.TOGETHER)) {
     return "TOGETHER_API_KEY";

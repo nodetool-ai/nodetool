@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/cli-harness",
-  "version": "0.8.4",
+  "version": "0.8.19",
   "description": "Independent NodeTool harness command module",
   "type": "module",
   "engines": {
@@ -38,6 +38,7 @@
     "@nodetool-ai/models": "*",
     "@nodetool-ai/node-sdk": "*",
     "@nodetool-ai/pack-manager": "*",
+    "@nodetool-ai/project-services": "*",
     "@nodetool-ai/protocol": "*",
     "@nodetool-ai/reliability-harness": "*",
     "@nodetool-ai/runtime": "*",

@@ -262,8 +262,8 @@ describe("applyCloudNodePolicy", () => {
     expect(remaining).toContain("nodetool.text.AutomaticSpeechRecognition");
     // …except the host-filesystem text nodes, which are denied…
     expect(remaining).not.toContain("nodetool.text.LoadTextFolder");
-    expect(remaining).not.toContain("nodetool.text.SaveText");
-    expect(remaining).not.toContain("nodetool.text.SaveTextFile");
+    // …while the one text save node stays, with its host folder hidden.
+    expect(remaining).toContain("nodetool.text.SaveText");
     // …the same goes for every node that reads or writes a host path,
     // including the file/folder pickers in the otherwise-allowed input
     // namespace…
@@ -273,7 +273,6 @@ describe("applyCloudNodePolicy", () => {
     // …while the asset-store equivalents stay, since assets are how the cloud
     // moves files…
     expect(remaining).toContain("nodetool.input.AssetFolderInput");
-    expect(remaining).toContain("nodetool.image.LoadImageAssets");
     expect(remaining).toContain("nodetool.image.SaveImage");
     // …while the creative media core stays.
     expect(remaining.some((t) => t.startsWith("nodetool.image."))).toBe(true);

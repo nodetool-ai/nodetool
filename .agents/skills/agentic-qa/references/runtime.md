@@ -33,6 +33,9 @@ accessibility tree, console output, network data, storage, or full-page captures
 ## The participant runner
 
 The runner starts one Claude Agent SDK session and one fresh Chromium context.
+The session half lives in `participantLoop.ts`, which the desktop runner for
+native apps (`runNativeParticipant.ts`, described in the ux-research skill's
+[native-apps.md](../../ux-research/references/native-apps.md)) shares.
 
 | Boundary | How the runner enforces it |
 |---|---|
@@ -67,7 +70,8 @@ callable tool. On a shared login it fails with `LEAK: email address`. Set a
 token first. Report the probe result in the run contract.
 
 `npm run test:agentic-qa` (from `web/`) checks the origin guard offline,
-including a link that opens another origin in a new tab.
+including a link that opens another origin in a new tab, and the native
+runner's desktop when its X11 tools are installed.
 
 ### Packet
 
@@ -91,6 +95,15 @@ including a link that opens another origin in a new tab.
 `viewport` is optional and defaults to 1440 × 900 CSS pixels. The tool guide
 and the coordinate bounds follow it, so the system prompt hash differs between
 viewport sizes.
+
+`locale` (default `en-US`) and `timezoneId` set the browser's language and
+time zone, so the app picks its catalog the way it does for a real user in
+that country. `blockedHosts` lists host names whose requests fail with a
+connection error, as a national firewall does. A host also blocks its
+subdomains. The contract in `summary.json` records all three. For a mainland
+China session use `"locale": "zh-CN"`, `"timezoneId": "Asia/Shanghai"` and
+block the Google, OpenAI, Anthropic, Hugging Face, YouTube, X, Discord and
+Facebook hosts.
 
 `kind` is `discovery`, `task`, or `continuation`. `assets` is optional. The
 participant sees asset names only. `credentials` is optional: keys the persona
@@ -148,8 +161,10 @@ overhead, not human think time.
 ```bash
 cd web
 npx tsx tests/agentic-qa/serveApp.ts [--state empty|failing-run|other-provider|working-run|unwired-run|seeded-demo] \
-  [--backend-port 7790] [--web-port 3010]
+  [--backend-port 7790] [--web-port 3010] [--no-web]
 ```
+
+`--no-web` starts only the backend, for a native app that connects to it.
 
 Run `npm run build:packages` first. In a sandbox that blocks
 `cdn.sheetjs.com`, `npm install` stops with `E403` on `xlsx`. Point the
@@ -202,11 +217,34 @@ Vite compiles the app on its first page load, so the first session after a
 start sees a black viewport for several seconds. Load the app once in a
 scripted browser before that session, then reset the backend.
 
+Each `serveApp.ts` gets its own project-folder directory
+(`NODETOOL_WORKSPACES_DIR` under the system temporary directory). Reset clears
+the database, not those folders, so a file a participant saved stays for the
+next session on the same server. Clear the directory between sessions when
+that matters.
+
 Restart `serveApp.ts` after changing backend source such as
 `fake-runtime.ts`. Vite reloads web changes without a restart. To stop it, end
 the `serveApp.ts` process by its PID. `pkill -f` with a pattern that also
 appears in your own command line kills the calling shell. A public-website session can run beside an app session because
 it shares no state.
+
+### A fake local ComfyUI
+
+For sessions where the participant brings their own ComfyUI, start a stand-in
+on ComfyUI's default address before the sessions:
+
+```bash
+cd web
+npx tsx tests/agentic-qa/fakeComfyServer.ts --log <run>/comfy-requests.jsonl
+```
+
+It serves ComfyUI's native API on `127.0.0.1:8188` (`--port` to move it): a
+node catalog of core nodes plus Video Helper Suite, a lived-in model list
+(`fakeComfyCatalog.ts`, no FLUX.1 schnell), ComfyUI's own validation errors,
+its WebSocket progress events, painted pictures and push-in clips. Give the
+address to the participant as a credential. The request log shows whether the
+app ever contacted the server. Every lane can share one fake ComfyUI.
 
 ### What the fake runtime shows a participant
 
@@ -229,7 +267,14 @@ goal completable, with placeholder content:
 - "Test Voice Model" (voices `alloy` and `verse`) reads text as silence,
   a quarter second per word and at least one second, so a voiced line shows
   a clip with a duration.
-- Any key passes the onboarding key check without a network call, and the
+- `NODETOOL_FAKE_CHINA_PROVIDERS=1` adds models from providers that work in
+  mainland China: DeepSeek, Alibaba Cloud (Qwen, Wan), Kimi and Z.ai (GLM).
+- `NODETOOL_FAKE_MAINLAND_KEYS` is a comma-separated list of keys that work
+  only on a provider's mainland China host. The Settings test rejects such a
+  key until a `*_REGION` setting is `china` (the real check then saves the
+  region), and every generation with it fails with a 401, as the real
+  international host answers. Use it to study the region setting.
+- Any other key passes the onboarding key check without a network call, and the
   Settings "Test" button answers "The key was accepted.", as a real check
   that passes does. Text that a participant can see must read like the real
   product: a fixture that says it is fake steers the participant away from

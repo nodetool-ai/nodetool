@@ -84,7 +84,7 @@ test('QML-only packages discover resources, singletons, panels and nested module
     for (const entry of ['packages', 'web']) {
       symlinkSync(path.resolve(source, '../..', entry), path.join(scratch, entry), 'dir');
     }
-    for (const sibling of ['chat', 'model-picker']) {
+    for (const sibling of ['account', 'chat', 'model-picker', 'ui_primitives', 'media', 'files', 'entities', 'storyboard', 'script', 'kernels', 'timeline-player', 'audio-io', 'media-player']) {
       symlinkSync(path.resolve(source, '..', sibling), path.join(scratch, 'native', sibling), 'dir');
     }
     for (const entry of readdirSync(source)) {
@@ -96,7 +96,7 @@ test('QML-only packages discover resources, singletons, panels and nested module
     }
     const qml = path.join(directory, 'qml', 'seamProbe');
     mkdirSync(qml);
-    writeFileSync(path.join(qml, 'UnlistedPanel.qml'), '// nt-panel: slot=overlay id=unlisted order=-10 title="Unlisted panel"\nimport QtQuick\nItem {}\n');
+    writeFileSync(path.join(qml, 'UnlistedPanel.qml'), '// nt-panel: slot=seamProbe id=unlisted order=-10 title="Unlisted panel"\nimport QtQuick\nItem {}\n');
     writeFileSync(path.join(qml, 'UnlistedSingleton.qml'), 'pragma Singleton\nimport QtQml\nQtObject {}\n');
     writeFileSync(path.join(qml, 'helper.js'), '.pragma library\nfunction answer() { return 42 }\n');
     writeFileSync(path.join(qml, 'module.cmake'), `
@@ -127,7 +127,7 @@ nt_tests(nt_qml_probe)
 #include <QFile>
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
-    const auto panels = PanelRegistry().forSlot("overlay");
+    const auto panels = PanelRegistry().forSlot("seamProbe");
     if (panels.size() != 1) return 1;
     const auto panel = panels[0].toMap();
     if (panel["id"] != "unlisted" || panel["order"] != -10 || panel["title"] != "Unlisted panel") return 2;
@@ -143,22 +143,48 @@ int main(int argc, char** argv) {
     const output = run('cmake', args);
     assert.doesNotMatch(output, /Warning \(dev\)/);
     const expected = [...readdirSync(path.join(directory, 'qml'), { recursive: true })
-      .filter(file => /\.(qml|js)$/.test(file)).map(file => `qml/${file}`), 'src/app/PanelSlot.qml'].sort();
+      .filter(file => /\.(qml|js)$/.test(file) && !file.split(path.sep).includes('tests')).map(file => `qml/${file.split(path.sep).join("/")}`), 'src/app/PanelSlot.qml',
+      // The Account control, the cloud document views and the transfer review
+      // sheet are compiled from native/account under these aliases.
+      'AccountControl.qml', 'CloudDocumentsPanel.qml', 'CloudSyncStatus.qml', 'ProjectLockBanner.qml',
+      'ShareDialog.qml', 'SharePanel.qml', 'TransferDialog.qml', 'TransferPanel.qml'].sort();
     // The shared module keeps the complete discovered resource list for every host.
     for (const target of ['timeline_qml']) {
       const resources = readFileSync(path.join(build, '.qt', 'rcc', `${target}_raw_qml_0.qrc`), 'utf8');
       assert.match(resources, /qml\/seamProbe\/UnlistedPanel.qml/);
       assert.match(resources, /qml\/seamProbe\/helper.js/);
       assert.doesNotMatch(resources, /src\/app\/example/);
+      assert.doesNotMatch(resources, /qml\/[^"]*\/tests\//);
       const aliases = [...resources.matchAll(/<file alias="([^"]+)"/g)].map(match => match[1]).sort();
       assert.deepEqual(aliases, expected, `${target} resources must match discovery without duplicates`);
     }
     run('cmake', ['--build', build, '--target', 'qml_probe', '-j', '2']);
-    run(path.join(build, 'qml_probe'), []);
+    run(path.join(build, process.platform === 'win32' ? 'qml_probe.exe' : 'qml_probe'), []);
     writeFileSync(path.join(qml, 'UnlistedPanel.qml'), '// nt-panel: slot=unknown id=broken order=oops\nimport QtQuick\nItem {}\n');
     const malformed = spawnSync('cmake', args, { encoding: 'utf8' });
     assert.notEqual(malformed.status, 0);
     assert.match(malformed.stdout + malformed.stderr, /UnlistedPanel.qml/);
     assert.match(malformed.stdout + malformed.stderr, /[Mm]alformed.*nt-panel/);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
+});
+
+test('the document fonts load before the first QML, which a late font garbles', () => {
+  const main = readFileSync(new URL('../main.cpp', import.meta.url), 'utf8');
+  const fonts = main.indexOf('nt::render2d::loadTimelineFonts();');
+  assert.ok(fonts > main.indexOf('QGuiApplication app(argc, argv);'), 'loaded after the application exists');
+  assert.ok(fonts < main.lastIndexOf('view.loadFromModule('), 'loaded before the editor loads');
+});
+test('the FilmCraft notice is complete and ships in the macOS package', () => {
+  const notice = readFileSync(new URL('../../licenses/FilmCraft-MIT.txt', import.meta.url), 'utf8');
+  assert.match(notice, /Copyright \(c\) 2026 ArtCraft Team and the FilmCraft contributors/);
+  assert.match(notice, /Permission is hereby granted, free of charge/);
+  assert.match(notice, /IN THE\s+SOFTWARE\.\s*$/);
+  // The package copies named files, so a new file in licenses/ does not ship by itself.
+  const packaging = readFileSync(new URL('../../scripts/package-macos.sh', import.meta.url), 'utf8');
+  assert.match(packaging, /cp licenses\/FilmCraft-MIT\.txt "\$lic\/FilmCraft-MIT\.txt"/);
+  assert.match(packaging, /FilmCraft .*licenses\/FilmCraft-MIT\.txt/);
+  const check = readFileSync(new URL('../../scripts/check-package-macos.sh', import.meta.url), 'utf8');
+  const required = check.match(/for name in (Qt-LGPL-3\.0 [^;]*); do/);
+  assert.ok(required, 'the licence list of check-package-macos.sh must be inspected');
+  assert.ok(required[1].split(/\s+/).includes('FilmCraft-MIT'));
 });

@@ -37,7 +37,7 @@ describe("GroundedSearchNode", () => {
     const node = new GroundedSearchNode();
     const d = node.serialize();
     expect(d.query).toBe("");
-    expect(d.model).toBe("gemini-3.5-flash");
+    expect(d.model).toMatchObject({ id: "gemini-3.5-flash" });
   });
 
   it("throws without API key", async () => {
@@ -167,7 +167,7 @@ describe("EmbeddingNode (Gemini)", () => {
     const node = new EmbeddingNode();
     const d = node.serialize();
     expect(d.input).toBe("");
-    expect(d.model).toBe("gemini-embedding-2");
+    expect(d.model).toMatchObject({ id: "gemini-embedding-2" });
   });
 
   it("throws without API key", async () => {
@@ -222,7 +222,7 @@ describe("ImageGenerationNode", () => {
     const node = new ImageGenerationNode();
     const d = node.serialize();
     expect(d.prompt).toBe("");
-    expect(d.model).toBe("gemini-3.1-flash-image");
+    expect(d.model).toMatchObject({ id: "gemini-3.1-flash-image" });
     expect(d.aspect_ratio).toBe("1:1");
     expect(d.resolution).toBe("1K");
   });
@@ -339,7 +339,7 @@ describe("TextToVideoGeminiNode", () => {
     const node = new TextToVideoGeminiNode();
     const d = node.serialize();
     expect(d.prompt).toBe("");
-    expect(d.model).toBe("veo-3.1-generate-preview");
+    expect(d.model).toMatchObject({ id: "veo-3.1-generate-preview" });
     expect(d.aspect_ratio).toBe("16:9");
     expect(d.resolution).toBe("720p");
   });
@@ -550,7 +550,7 @@ describe("ImageToVideoGeminiNode", () => {
     const node = new ImageToVideoGeminiNode();
     const d = node.serialize();
     expect(d.prompt).toBe("");
-    expect(d.model).toBe("veo-3.1-generate-preview");
+    expect(d.model).toMatchObject({ id: "veo-3.1-generate-preview" });
     expect(d.resolution).toBe("720p");
   });
 
@@ -596,6 +596,28 @@ describe("ImageToVideoGeminiNode", () => {
     });
     expect((result.output as Record<string, unknown>).data).toBe("vid");
   });
+
+  it("sends an end image as lastFrame in an 8-second clip", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        done: true,
+        response: { generatedVideos: [{ video: { videoBytes: "vid" } }] }
+      })
+    });
+    const node = new ImageToVideoGeminiNode();
+    const start = Buffer.from("start-png").toString("base64");
+    const end = Buffer.from("end-png").toString("base64");
+    node.assign({
+      image: { data: start, uri: "x", asset_id: "1" },
+      end_image: { data: end, uri: "y", asset_id: "2" }
+    });
+    node.setDynamic("_secrets", { GEMINI_API_KEY: "test-key" });
+    await node.process();
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.instances[0].lastFrame).toEqual({ bytesBase64Encoded: end, mimeType: "image/png" });
+    expect(body.parameters.durationSeconds).toBe(8);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -615,7 +637,7 @@ describe("TextToSpeechGeminiNode", () => {
     const node = new TextToSpeechGeminiNode();
     const d = node.serialize();
     expect(d.text).toBe("");
-    expect(d.model).toBe("gemini-3.8-flash-tts");
+    expect(d.model).toMatchObject({ id: "gemini-3.8-flash-tts" });
     expect(d.voice_name).toBe("kore");
   });
 
@@ -684,6 +706,32 @@ describe("TextToSpeechGeminiNode", () => {
     const body = JSON.parse(mockFetch.mock.calls[0][1].body);
     expect(body.contents[0].parts[0].text).toBe("Speak slowly: Hello");
   });
+
+  it.each([
+    { label: "picker voice", model: { id: "gemini-3.8-flash-tts", selected_voice: "Puck" }, expected: "puck" },
+    { label: "legacy model id", model: "gemini-3.8-flash-tts", expected: "zephyr" },
+    { label: "model without a picked voice", model: { id: "gemini-3.8-flash-tts" }, expected: "zephyr" },
+    { label: "empty picker voice", model: { id: "gemini-3.8-flash-tts", selected_voice: "" }, expected: "zephyr" },
+    { label: "invalid picker voice", model: { id: "gemini-3.8-flash-tts", selected_voice: "unknown" }, expected: "kore" }
+  ])("sends the $label to the speech API", async ({ model, expected }) => {
+    mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ inlineData: { data: "AAA=" } }] } }]
+    })));
+    const node = new TextToSpeechGeminiNode();
+    node.assign({ text: "Hello", model, voice_name: "zephyr" });
+    node.setDynamic("_secrets", { GEMINI_API_KEY: "k" });
+
+    await node.process();
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][0]).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent?key=k"
+    );
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig).toEqual({
+      voiceName: expected
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -702,7 +750,7 @@ describe("TranscribeGeminiNode", () => {
   it("returns expected defaults", () => {
     const node = new TranscribeGeminiNode();
     const d = node.serialize();
-    expect(d.model).toBe("gemini-3.5-flash");
+    expect(d.model).toMatchObject({ id: "gemini-3.5-flash" });
   });
 
   it("throws when audio is not provided", async () => {
@@ -806,8 +854,8 @@ describe("Gemini nodes resolve asset refs", () => {
 // GEMINI_NODES export
 // ---------------------------------------------------------------------------
 describe("GEMINI_NODES", () => {
-  it("exports all 7 nodes", () => {
-    expect(GEMINI_NODES).toHaveLength(7);
+  it("exports all 7 Gemini nodes and their 7 Vertex AI twins", () => {
+    expect(GEMINI_NODES).toHaveLength(14);
     const types = GEMINI_NODES.map((n) => n.nodeType);
     expect(types).toContain("gemini.text.GroundedSearch");
     expect(types).toContain("gemini.text.Embedding");

@@ -1,3 +1,10 @@
+import { PROVIDER_IDS } from "@nodetool-ai/protocol";
+import {
+  modelIdOf,
+  providerModelProp,
+  type ModelFieldValue,
+  type TTSModelFieldValue
+} from "./provider-model-prop.js";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type {
   StreamingInputs,
@@ -6,7 +13,7 @@ import type {
 import type { ImageRef, AudioRef } from "@nodetool-ai/node-sdk";
 import type { Chunk } from "@nodetool-ai/protocol";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { fetchExternalMedia } from "@nodetool-ai/runtime";
+import { fetchExternalMedia, readCredentialEnv } from "@nodetool-ai/runtime";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import { createLogger } from "@nodetool-ai/config";
 import { encodeWav } from "./gemini.js";
@@ -19,7 +26,7 @@ const OPENAI_API_BASE = "https://api.openai.com/v1";
 const log = createLogger("nodetool.llm-nodes.openai");
 
 function getApiKey(secrets: Record<string, string>): string {
-  const key = secrets.OPENAI_API_KEY || process.env.OPENAI_API_KEY || "";
+  const key = secrets.OPENAI_API_KEY || readCredentialEnv("OPENAI_API_KEY") || "";
   if (!key) throw new Error("OPENAI_API_KEY is not configured");
   return key;
 }
@@ -49,13 +56,13 @@ export class EmbeddingNode extends BaseNode {
   @prop({ type: "str", default: "", title: "Input" })
   declare input: string;
 
-  @prop({
-    type: "enum",
-    default: "text-embedding-3-small",
-    title: "Model",
-    values: ["text-embedding-3-large", "text-embedding-3-small"]
-  })
-  declare model: string;
+  @providerModelProp(
+    "embedding_model",
+    PROVIDER_IDS.OPENAI,
+    "text-embedding-3-small",
+    "The model to use."
+  )
+  declare model: ModelFieldValue;
 
   @prop({ type: "int", default: 4096, title: "Chunk Size" })
   declare chunk_size: number;
@@ -63,7 +70,7 @@ export class EmbeddingNode extends BaseNode {
   async process(): Promise<Record<string, unknown>> {
     const apiKey = getApiKey(this._secrets);
     const text = this.input;
-    const model = this.model;
+    const model = modelIdOf(this.model);
     const chunkSize = this.chunk_size;
 
     const chunks: string[] = [];
@@ -101,6 +108,13 @@ export class EmbeddingNode extends BaseNode {
 // ---------------------------------------------------------------------------
 // 2. WebSearch
 // ---------------------------------------------------------------------------
+/**
+ * The reasoning model that runs OpenAI's hosted `web_search` tool, at its
+ * default effort. It rejects reasoning effort `none`, so the request leaves
+ * effort unset.
+ */
+const OPENAI_WEB_SEARCH_MODEL = "gpt-6.2-sol";
+
 /** Output handles WebSearchNode.process() emits. */
 type WebSearchNodeOutputs = {
   output: string;
@@ -132,13 +146,14 @@ export class WebSearchNode extends BaseNode {
     const query = this.query;
     if (!query) throw new Error("Search query cannot be empty");
 
-    const res = await fetch(`${OPENAI_API_BASE}/chat/completions`, {
+    const res = await fetch(`${OPENAI_API_BASE}/responses`, {
       method: "POST",
       headers: authHeaders(apiKey),
       body: JSON.stringify({
-        model: "gpt-4o-search-preview",
-        web_search_options: {},
-        messages: [{ role: "user", content: query }]
+        model: OPENAI_WEB_SEARCH_MODEL,
+        tools: [{ type: "web_search" }],
+        tool_choice: "required",
+        input: query
       })
     });
     if (!res.ok) {
@@ -147,14 +162,18 @@ export class WebSearchNode extends BaseNode {
     }
     const data = (await res.json()) as Record<string, unknown>;
 
-    let content: string;
-    if (data.choices && Array.isArray(data.choices)) {
-      const first = data.choices[0] as Record<string, unknown> | undefined;
-      const msg = first?.message as Record<string, unknown> | undefined;
-      content = String(msg?.content ?? JSON.stringify(data));
-    } else {
-      content = JSON.stringify(data);
+    // The answer is every output_text part of every message item.
+    let content = "";
+    const output = Array.isArray(data.output) ? data.output : [];
+    for (const item of output as Array<Record<string, unknown>>) {
+      if (item?.type !== "message" || !Array.isArray(item.content)) continue;
+      for (const part of item.content as Array<Record<string, unknown>>) {
+        if (part?.type === "output_text" && isString(part.text)) {
+          content += part.text;
+        }
+      }
     }
+    if (!content) content = JSON.stringify(data);
 
     return { output: content };
   }
@@ -260,14 +279,13 @@ export class CreateImageNode extends BaseNode {
   })
   declare prompt: string;
 
-  @prop({
-    type: "enum",
-    default: "gpt-image-1",
-    title: "Model",
-    description: "The model to use for image generation.",
-    values: ["gpt-image-1"]
-  })
-  declare model: string;
+  @providerModelProp(
+    "image_model",
+    PROVIDER_IDS.OPENAI,
+    "gpt-image-1",
+    "The model to use for image generation."
+  )
+  declare model: ModelFieldValue;
 
   @prop({
     type: "enum",
@@ -301,7 +319,7 @@ export class CreateImageNode extends BaseNode {
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
 
-    const model = this.model;
+    const model = modelIdOf(this.model);
     const size = this.size;
     const quality = this.quality;
     const background = this.background;
@@ -375,6 +393,7 @@ export class EditImageNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",
@@ -396,14 +415,13 @@ export class EditImageNode extends BaseNode {
   })
   declare prompt: string;
 
-  @prop({
-    type: "enum",
-    default: "gpt-image-1",
-    title: "Model",
-    description: "The model to use for image editing.",
-    values: ["gpt-image-1"]
-  })
-  declare model: string;
+  @providerModelProp(
+    "image_model",
+    PROVIDER_IDS.OPENAI,
+    "gpt-image-1",
+    "The model to use for image editing."
+  )
+  declare model: ModelFieldValue;
 
   @prop({
     type: "enum",
@@ -433,7 +451,7 @@ export class EditImageNode extends BaseNode {
       throw new Error("Input image is required");
     }
 
-    const model = this.model;
+    const model = modelIdOf(this.model);
     const size = this.size;
     const quality = this.quality;
 
@@ -629,13 +647,13 @@ export class TextToSpeechNode extends BaseNode {
   static readonly requiredSettings = ["OPENAI_API_KEY"];
   static readonly autoSaveAsset = true;
 
-  @prop({
-    type: "enum",
-    default: "tts-1",
-    title: "Model",
-    values: ["tts-1", "tts-1-hd", "gpt-4o-mini-tts"]
-  })
-  declare model: string;
+  @providerModelProp(
+    "tts_model",
+    PROVIDER_IDS.OPENAI,
+    "tts-1",
+    "The model to use."
+  )
+  declare model: TTSModelFieldValue;
 
   @prop({
     type: "enum",
@@ -676,8 +694,10 @@ export class TextToSpeechNode extends BaseNode {
     const apiKey = getApiKey(this._secrets);
     const text = this.input;
     if (!text) throw new Error("Input text cannot be empty");
-    const model = this.model;
-    const voice = this.voice;
+    const model = modelIdOf(this.model);
+    const pickedVoice =
+      isString(this.model) ? undefined : this.model?.selected_voice;
+    const voice = pickedVoice || this.voice;
     const speed = this.speed;
     const instructions = this.instructions;
 
@@ -809,14 +829,13 @@ export class TranscribeNode extends BaseNode {
   static readonly inputFields = ["audio", "prompt"];
   static readonly requiredSettings = ["OPENAI_API_KEY"];
 
-  @prop({
-    type: "enum",
-    default: "whisper-1",
-    title: "Model",
-    description: "The model to use for transcription.",
-    values: ["whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"]
-  })
-  declare model: string;
+  @providerModelProp(
+    "asr_model",
+    PROVIDER_IDS.OPENAI,
+    "whisper-1",
+    "The model to use for transcription."
+  )
+  declare model: ModelFieldValue;
 
   @prop({
     type: "audio",
@@ -939,7 +958,7 @@ export class TranscribeNode extends BaseNode {
       throw new Error("Audio input is required");
     }
 
-    const model = this.model;
+    const model = modelIdOf(this.model);
     const language = this.language;
     const timestamps = this.timestamps;
     const promptText = this.prompt;
@@ -1129,7 +1148,7 @@ export class RealtimeAgentNode extends BaseNode {
     if (context && isCallable(context.getSecret)) {
       apiKey = (await context.getSecret("OPENAI_API_KEY")) ?? "";
     }
-    if (!apiKey) apiKey = process.env.OPENAI_API_KEY ?? "";
+    if (!apiKey) apiKey = readCredentialEnv("OPENAI_API_KEY") ?? "";
     if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
 
     const model = this.model;
@@ -1411,7 +1430,7 @@ export class RealtimeTranscriptionNode extends BaseNode {
     if (context && isCallable(context.getSecret)) {
       apiKey = (await context.getSecret("OPENAI_API_KEY")) ?? "";
     }
-    if (!apiKey) apiKey = process.env.OPENAI_API_KEY ?? "";
+    if (!apiKey) apiKey = readCredentialEnv("OPENAI_API_KEY") ?? "";
     if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
 
     const model = this.model;
@@ -1719,7 +1738,7 @@ export class LiveAgentNode extends BaseNode {
     if (context && isCallable(context.getSecret)) {
       apiKey = (await context.getSecret("OPENAI_API_KEY")) ?? "";
     }
-    if (!apiKey) apiKey = process.env.OPENAI_API_KEY ?? "";
+    if (!apiKey) apiKey = readCredentialEnv("OPENAI_API_KEY") ?? "";
     if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
 
     const backendModel = this.backend_model.trim();

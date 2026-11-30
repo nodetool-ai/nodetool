@@ -3,13 +3,16 @@
  * the `+ New` popover and the strip at the foot of the new-project surface.
  *
  * Each entry either creates its document straight away or names a submenu the
- * caller renders (chat modes, text templates, storyboard examples), so both surfaces offer
- * the same set without either owning the creators.
+ * caller renders (text templates, storyboard examples), so both surfaces offer
+ * the same set without either owning the creators. Generating media is not a
+ * blank document: Image, Video and Read aloud open Create tabs from the
+ * guided column, and `createSession` opens one in any mode.
  */
 
 import { useCallback, useState, type ReactNode } from "react";
 import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
 import ArticleOutlinedIcon from "@mui/icons-material/ArticleOutlined";
+import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import CategoryOutlinedIcon from "@mui/icons-material/CategoryOutlined";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
@@ -20,6 +23,13 @@ import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 import DataObjectOutlinedIcon from "@mui/icons-material/DataObjectOutlined";
 import RecordVoiceOverOutlinedIcon from "@mui/icons-material/RecordVoiceOverOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
+import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
+import CloudDownloadOutlinedIcon from "@mui/icons-material/CloudDownloadOutlined";
+import { COMFY_RUN_MODE } from "@nodetool-ai/protocol";
+import { comfyStarterGraph } from "../../lib/comfy/comfyStarterGraph";
+import { starterCheckpointForTarget } from "../../hooks/useStartComfyWorkflow";
+import type { Workflow } from "../../stores/ApiTypes";
 
 import { useCreateTimeline } from "../../hooks/useTimelineSequence";
 import {
@@ -30,18 +40,21 @@ import { useCreateApplication } from "../../hooks/useApplications";
 import { useCreateScript } from "../../hooks/script/useScripts";
 import { useCreateJsScript } from "../../hooks/jsScript/useJsScripts";
 import { useCreateSkill } from "../../hooks/skills/useSkills";
+import { useTextDocumentImport } from "../../serverState/useTextDocumentTransfer";
+import { useGoogleDocImportStore } from "../../stores/GoogleDocImportStore";
 import { queryClient } from "../../queryClient";
 import { useAssetStore } from "../../stores/AssetStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
-import type { MediaMode } from "../../stores/MediaGenerationStore";
+import type { CreateMode } from "../../stores/CreateViewStore";
 import {
   creationProjectId,
   useWorkspaceTabsStore,
   type WorkspaceTabType
 } from "../../stores/WorkspaceTabsStore";
 import { newDocumentId } from "../../lib/newDocumentId";
+import { openCreateSession } from "../create/openCreateSession";
 
 /** Render a blank white PNG to seed a "New sketch" canvas asset. */
 const createBlankImageFile = (): Promise<File> =>
@@ -88,6 +101,20 @@ const createBlankModelFile = async (): Promise<File> => {
   const blob = await exportSceneToGlb(scene);
   return new File([blob], "Untitled.glb", { type: "model/gltf-binary" });
 };
+
+/** The files "Import document" offers in the picker. */
+const IMPORT_ACCEPT = ".docx,.pdf,.html,.htm,.txt";
+
+/** Ask the user for one file. Resolves null when they cancel. */
+const pickFile = (accept: string): Promise<File | null> =>
+  new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = accept;
+    input.addEventListener("change", () => resolve(input.files?.[0] ?? null));
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
 
 export interface TextFileTemplate {
   label: string;
@@ -138,7 +165,7 @@ export const TEXT_FILE_TEMPLATES: readonly TextFileTemplate[] = [
 ];
 
 /** Entries whose second choice the caller renders. */
-export type NewDocumentSubmenu = "chats" | "texts" | "storyboards";
+export type NewDocumentSubmenu = "texts" | "storyboards";
 
 export interface NewDocumentEntry {
   key: string;
@@ -165,8 +192,10 @@ interface NewDocumentCatalogOptions {
 
 export interface NewDocumentCatalog {
   entries: readonly NewDocumentEntry[];
-  /** Start a chat whose composer opens on `mode`. */
-  createChat: (mode: MediaMode) => Promise<void>;
+  /** Start a chat. */
+  createChat: () => Promise<void>;
+  /** Open a new Create tab in `mode`. */
+  createSession: (mode: CreateMode) => Promise<void>;
   createTextFile: (template: TextFileTemplate) => Promise<void>;
   createBlankStoryboard: () => Promise<void>;
   installStoryboardExample: (slug: string, name: string) => Promise<void>;
@@ -200,6 +229,7 @@ export const useNewDocumentCatalog = (
   const createScript = useCreateScript();
   const createJsScript = useCreateJsScript();
   const createSkill = useCreateSkill();
+  const { importAsset } = useTextDocumentImport();
 
   const { projectId } = options;
   // Read at click time, not at render: a project opened after this mounted is
@@ -257,12 +287,32 @@ export const useNewDocumentCatalog = (
     [runCreate, createNew, openTab]
   );
 
+  const createComfyWorkflow = useCallback(
+    () =>
+      runCreate("Comfy workflow", async (destinationProjectId) => {
+        const workflow = await createNew(destinationProjectId, {
+          name: "New Comfy Workflow",
+          run_mode: COMFY_RUN_MODE,
+          graph: comfyStarterGraph({
+            checkpoint: await starterCheckpointForTarget()
+          }) as Workflow["graph"]
+        });
+        openTab({
+          type: "workflow",
+          ref: workflow.id,
+          mode: "edit",
+          title: workflow.name,
+          projectId: destinationProjectId
+        });
+      }),
+    [runCreate, createNew, openTab]
+  );
+
   const createChat = useCallback(
-    (mode: MediaMode) =>
+    () =>
       runCreate("chat", async (destinationProjectId) => {
         const threadId = await createNewThread(undefined, undefined, {
-          projectId: destinationProjectId,
-          mediaMode: mode
+          projectId: destinationProjectId
         });
         openTab({
           type: "chat",
@@ -294,6 +344,37 @@ export const useNewDocumentCatalog = (
       }),
     [runCreate, createProjectAsset, openTab]
   );
+
+  // A Markdown file that opens in the document editor (document editor PRD R6).
+  const createDocument = useCallback(
+    () =>
+      createTextFile({
+        label: "Document",
+        filename: "Untitled.md",
+        mimeType: "text/markdown",
+        content: ""
+      }),
+    [createTextFile]
+  );
+
+  // A .docx, .pdf, .html or .txt file becomes a document beside its upload
+  // (document editor PRD R17).
+  const importDocument = useCallback(
+    () =>
+      runCreate("document", async (destinationProjectId) => {
+        const file = await pickFile(IMPORT_ACCEPT);
+        if (!file) return;
+        const source = await createProjectAsset(file, destinationProjectId);
+        const created = await importAsset(source.id, destinationProjectId);
+        if (!created) throw new Error(`${file.name} could not be imported`);
+      }),
+    [runCreate, createProjectAsset, importAsset]
+  );
+
+  const importGoogleDoc = useCallback(async () => {
+    useGoogleDocImportStore.getState().open(targetProject());
+    onCreated?.();
+  }, [onCreated, targetProject]);
 
   const createImage = useCallback(
     () =>
@@ -457,6 +538,14 @@ export const useNewDocumentCatalog = (
     [runCreate, createSkill, openGlobalTab]
   );
 
+  const createSession = useCallback(
+    (mode: CreateMode) =>
+      runCreate("Create tab", async (destinationProjectId) => {
+        await openCreateSession(destinationProjectId, { mode });
+      }),
+    [runCreate]
+  );
+
   const createModel = useCallback(
     () =>
       runCreate("3D model", async (destinationProjectId) => {
@@ -482,12 +571,44 @@ export const useNewDocumentCatalog = (
       create: createWorkflow
     },
     {
+      key: "comfy-workflow",
+      label: "Comfy workflow",
+      menuLabel: "New Comfy workflow",
+      type: "workflow",
+      icon: <HubOutlinedIcon fontSize="small" />,
+      create: createComfyWorkflow
+    },
+    {
       key: "chat",
       label: "Chat",
-      menuLabel: "New chat…",
+      menuLabel: "New chat",
       type: "chat",
       icon: <ForumOutlinedIcon fontSize="small" />,
-      submenu: "chats"
+      create: createChat
+    },
+    {
+      key: "document",
+      label: "Document",
+      menuLabel: "New document",
+      type: "text",
+      icon: <DescriptionOutlinedIcon fontSize="small" />,
+      create: createDocument
+    },
+    {
+      key: "import-document",
+      label: "Imported document",
+      menuLabel: "Import document…",
+      type: "text",
+      icon: <FileUploadOutlinedIcon fontSize="small" />,
+      create: importDocument
+    },
+    {
+      key: "google-doc",
+      label: "Google Doc",
+      menuLabel: "Import Google Doc…",
+      type: "text",
+      icon: <CloudDownloadOutlinedIcon fontSize="small" />,
+      create: importGoogleDoc
     },
     {
       key: "text",
@@ -574,6 +695,7 @@ export const useNewDocumentCatalog = (
   return {
     entries,
     createChat,
+    createSession,
     createTextFile,
     createBlankStoryboard,
     installStoryboardExample,

@@ -29,6 +29,8 @@ import { getSharedSettingsStyles } from "./settingsMenuStyles";
 import { formatSettingLabel } from "./settingsLabel";
 import ExternalLink from "../common/ExternalLink";
 import SearchProviderSection from "./SearchProviderSection";
+import LibrarySearchStatusPanel from "../search/LibrarySearchStatusPanel";
+import { ComfyServerStatusLine } from "../comfy/LocalComfyConnect";
 import { matchesSearch } from "./settingsSearch";
 
 /**
@@ -69,6 +71,7 @@ const META_SECTION_GROUPS: ReadonlyArray<{
     groups: [
       "vLLM",
       "Ollama",
+      "ComfyUI",
       "LlamaCpp",
       "NodeLlamaCpp",
       "LMStudio",
@@ -78,6 +81,11 @@ const META_SECTION_GROUPS: ReadonlyArray<{
       "PythonNodes",
       "Wan2GP"
     ]
+  },
+  {
+    key: "library-search",
+    label: "Library search",
+    groups: ["Library Search"]
   },
   {
     key: "provider-options",
@@ -205,13 +213,17 @@ const SETTING_LINKS: Record<string, string> = {
   OPENAI_API_KEY: "https://platform.openai.com/api-keys",
   ANTHROPIC_API_KEY: "https://console.anthropic.com/",
   GEMINI_API_KEY: "https://aistudio.google.com/app/apikey",
+  GOOGLE_APP_PASSWORD: "https://myaccount.google.com/apppasswords",
   OPENROUTER_API_KEY: "https://openrouter.ai/keys",
   REQUESTY_API_KEY: "https://app.requesty.ai/api-keys",
   OPPER_API_KEY: "https://platform.opper.ai",
+  CHEAPER_INFERENCE_API_KEY: "https://cheaperinference.com/signup",
   API_ROUTE_API_KEY: "https://www.api-route.com/api-keys",
+  RUNCRATE_API_KEY: "https://runcrate.ai/dashboard/api-keys",
+  STANDARDCOMPUTE_API_KEY: "https://standardcompute.com/dashboard/api-keys",
+  UBERLLM_API_KEY: "https://uberllm.dev/signup",
   HF_TOKEN: "https://huggingface.co/settings/tokens",
   REPLICATE_API_TOKEN: "https://replicate.com/account/api-tokens",
-  GOOGLE_APP_PASSWORD: "https://myaccount.google.com/apppasswords",
   ELEVENLABS_API_KEY: "https://elevenlabs.io/subscription",
   FAL_API_KEY: "https://fal.ai/dashboard/keys",
   SERPAPI_API_KEY: "https://serpapi.com/manage-api-key",
@@ -219,6 +231,8 @@ const SETTING_LINKS: Record<string, string> = {
   BRAVE_API_KEY: "https://api-dashboard.search.brave.com/",
   APIFY_API_TOKEN: "https://console.apify.com/account/integrations",
   KIMI_API_KEY: "https://platform.moonshot.ai/console/api-keys",
+  ZAI_API_KEY: "https://z.ai/manage-apikey/apikey-list",
+  SARVAM_API_KEY: "https://dashboard.sarvam.ai/",
   DASHSCOPE_API_KEY:
     "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key",
   AKI_API_KEY: "https://aki.io"
@@ -228,13 +242,17 @@ const SETTING_CREDENTIAL_KEYS: Record<string, string> = {
   OPENAI_API_KEY: "OPENAI_API_KEY",
   ANTHROPIC_API_KEY: "ANTHROPIC_API_KEY",
   GEMINI_API_KEY: "GEMINI_API_KEY",
+  GOOGLE_APP_PASSWORD: "GOOGLE_APP_PASSWORD",
   OPENROUTER_API_KEY: "OPENROUTER_API_KEY",
   REQUESTY_API_KEY: "REQUESTY_API_KEY",
   OPPER_API_KEY: "OPPER_API_KEY",
+  CHEAPER_INFERENCE_API_KEY: "CHEAPER_INFERENCE_API_KEY",
   API_ROUTE_API_KEY: "API_ROUTE_API_KEY",
+  RUNCRATE_API_KEY: "RUNCRATE_API_KEY",
+  STANDARDCOMPUTE_API_KEY: "STANDARDCOMPUTE_API_KEY",
+  UBERLLM_API_KEY: "UBERLLM_API_KEY",
   HF_TOKEN: "HF_TOKEN",
   REPLICATE_API_TOKEN: "REPLICATE_API_TOKEN",
-  GOOGLE_APP_PASSWORD: "GOOGLE_APP_PASSWORD",
   ELEVENLABS_API_KEY: "ELEVENLABS_API_KEY",
   FAL_API_KEY: "FAL_API_KEY",
   SERPAPI_API_KEY: "SERPAPI_API_KEY",
@@ -242,6 +260,8 @@ const SETTING_CREDENTIAL_KEYS: Record<string, string> = {
   BRAVE_API_KEY: "BRAVE_API_KEY",
   APIFY_API_TOKEN: "APIFY_API_TOKEN",
   KIMI_API_KEY: "KIMI_API_KEY",
+  ZAI_API_KEY: "ZAI_API_KEY",
+  SARVAM_API_KEY: "SARVAM_API_KEY",
   DASHSCOPE_API_KEY: "DASHSCOPE_API_KEY",
   AKI_API_KEY: "AKI_API_KEY"
 };
@@ -335,9 +355,22 @@ interface RemoteSettingsProps {
   search?: string;
 }
 
+/**
+ * Words people search for a setting by that its label and description lack,
+ * such as 镜像 (mirror) for the Hugging Face endpoint (study 22).
+ */
+const SETTING_SEARCH_ALIASES: Readonly<Record<string, string>> = {
+  HF_ENDPOINT: "hugging face huggingface mirror 镜像 下载 download",
+  DASHSCOPE_REGION: "alibaba cloud 阿里云 百炼 通义 qwen 地域 区域 中国 china mainland",
+  KIMI_REGION: "moonshot 月之暗面 地域 区域 中国 china mainland",
+  MINIMAX_REGION: "海螺 地域 区域 中国 china mainland",
+  ZAI_REGION: "智谱 glm 地域 区域 中国 china mainland",
+  KLING_REGION: "可灵 地域 区域 中国 china mainland"
+};
+
 const settingMatches = (setting: SettingWithValue, search: string): boolean =>
   matchesSearch(
-    `${formatSettingLabel(setting.env_var)} ${setting.env_var} ${setting.description ?? ""}`,
+    `${formatSettingLabel(setting.env_var)} ${setting.env_var} ${setting.description ?? ""} ${SETTING_SEARCH_ALIASES[setting.env_var] ?? ""}`,
     search
   );
 
@@ -568,13 +601,21 @@ const RemoteSettings = ({ search = "" }: RemoteSettingsProps) => {
                         {heading}
                       </Text>
                       {visibleSettings.map((setting) => (
-                        <SettingItem
-                          key={setting.env_var}
-                          setting={setting}
-                          value={settingValues[setting.env_var] || ""}
-                          onChange={handleChange}
-                        />
+                        <Fragment key={setting.env_var}>
+                          <SettingItem
+                            setting={setting}
+                            value={settingValues[setting.env_var] || ""}
+                            onChange={handleChange}
+                          />
+                          {/* Saving the address checks the server (study-18-I2). */}
+                          {setting.env_var === "COMFY_SERVER_URL" && (
+                            <ComfyServerStatusLine />
+                          )}
+                        </Fragment>
                       ))}
+                      {section.key === "library-search" && (
+                        <LibrarySearchStatusPanel />
+                      )}
                     </div>
                   )}
                   {section.key === "local-model-servers" && data && (

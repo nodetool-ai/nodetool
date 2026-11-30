@@ -1,3 +1,4 @@
+import { AUDIO_RUN_KEY, resolveAudioRun } from "@nodetool-ai/protocol";
 /**
  * WorkflowRunner – DAG orchestration.
  *
@@ -595,9 +596,7 @@ export class WorkflowRunner {
               edge.targetHandle
             )
         );
-        const targetInbox = this._inboxes.get(edge.target);
-        if (!targetInbox) continue;
-        targetInbox.markSourceDone(edge.targetHandle);
+        this._markEdgeSourceDoneOnce(edge);
       }
     }
   }
@@ -689,6 +688,7 @@ export class WorkflowRunner {
       // (by type compatibility); outgoing edges with no compatible
       // upstream are dropped, as is the bypassed node itself.
       const effectiveGraph = rewriteBypassedNodes(graphData);
+      this._options.executionContext?.set?.(AUDIO_RUN_KEY, resolveAudioRun(effectiveGraph.nodes));
       this._graph = new Graph(effectiveGraph);
 
       // Python parity: _filter_invalid_edges — silently remove edges
@@ -721,7 +721,7 @@ export class WorkflowRunner {
 
       // Pre-flight node validation: catch missing required fields and
       // unset model selections before spawning any actors.
-      this._validateNodes();
+      this._validateNodes(request.params ?? {});
       this._validateRequiredInputs(request.params ?? {});
 
       // Detect multi-edge list inputs
@@ -729,27 +729,40 @@ export class WorkflowRunner {
 
       // Initialize inboxes
       this._initializeInboxes();
+      // A cancel() that landed before the inboxes existed could not close
+      // them. Close them now so no value is dispatched and no actor waits.
+      if (this._cancelled) {
+        for (const inbox of this._inboxes.values()) {
+          void inbox.closeAll();
+        }
+      }
 
       // Initialize all nodes (Python parity: initialize_graph)
       await this._initializeGraph();
 
-      // Dispatch input parameters
-      await this._dispatchInputs(request.params ?? {});
+      try {
+        // Dispatch input parameters
+        await this._dispatchInputs(request.params ?? {});
 
-      // Bind sendControlEvent to processing context so agent nodes can dispatch
-      // control events to controlled nodes and await their results.
-      if (
-        this._options.executionContext &&
-        isCallable(this._options.executionContext.setSendControlEvent)
-      ) {
-        this._options.executionContext.setSendControlEvent(
-          (targetNodeId: string, properties: Record<string, unknown>) =>
-            this.sendControlEvent(targetNodeId, properties)
-        );
+        // Bind sendControlEvent to processing context so agent nodes can dispatch
+        // control events to controlled nodes and await their results.
+        if (
+          this._options.executionContext &&
+          isCallable(this._options.executionContext.setSendControlEvent)
+        ) {
+          this._options.executionContext.setSendControlEvent(
+            (targetNodeId: string, properties: Record<string, unknown>) =>
+              this.sendControlEvent(targetNodeId, properties)
+          );
+        }
+
+        // Register Set Variable writers so variable channels know when to close.
+        this._registerVariableChannels();
+      } catch (err) {
+        // _processGraph() will not run to finalize executors initialized above.
+        await this._finalizeExecutors([...this._executors.values()]);
+        throw err;
       }
-
-      // Register Set Variable writers so variable channels know when to close.
-      this._registerVariableChannels();
 
       // Process graph (spawn actors)
       await this._processGraph();
@@ -1070,13 +1083,17 @@ export class WorkflowRunner {
    * passing the set of property handles that have an incoming data edge.
    * Aggregates issues across nodes and throws a single GraphValidationError.
    */
-  private _validateNodes(): void {
+  private _validateNodes(params: Record<string, unknown> = {}): void {
     const validator = this._options.validateNode;
     if (!validator) return;
 
     // Build map: nodeId -> set of targetHandles with an incoming data edge.
     const connectedByNode = new Map<string, Set<string>>();
+    const nodesWithIncomingEdges = new Set<string>();
     for (const edge of this._graph.edges) {
+      if (isDataEdge(edge) || isControlEdge(edge)) {
+        nodesWithIncomingEdges.add(edge.target);
+      }
       if (!isDataEdge(edge)) continue;
       let handles = connectedByNode.get(edge.target);
       if (!handles) {
@@ -1089,7 +1106,15 @@ export class WorkflowRunner {
     const issues: NodeValidationIssue[] = [];
     for (const node of this._graph.nodes) {
       const handles = connectedByNode.get(node.id) ?? new Set<string>();
-      const nodeIssues = validator(node, handles);
+      const inputName =
+        this._isExternalInputNode(node) && !nodesWithIncomingEdges.has(node.id)
+          ? this._getExternalInputName(node)
+          : undefined;
+      const effectiveNode =
+        inputName !== undefined && hasDefinedOwnProperty(params, inputName)
+          ? { ...node, properties: { ...node.properties, value: params[inputName] } }
+          : node;
+      const nodeIssues = validator(effectiveNode, handles);
       if (nodeIssues && nodeIssues.length > 0) {
         for (const issue of nodeIssues) {
           issues.push({
@@ -1218,7 +1243,7 @@ export class WorkflowRunner {
         await executor.finalize();
       } catch (err) {
         // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log args only
-        log.warn("Executor finalize failed during initialization rollback", {
+        log.warn("Executor finalize failed", {
           error: err instanceof Error ? err.message : String(err)
         });
       }
@@ -1300,7 +1325,7 @@ export class WorkflowRunner {
 
         // Validate that the handle's type is a list type
         const propertyTypes = node.propertyTypes;
-        if (propertyTypes) {
+        if (propertyTypes && Object.hasOwn(propertyTypes, handle)) {
           const typeStr = propertyTypes[handle];
           if (typeStr) {
             const meta = TypeMetadata.fromString(typeStr);
@@ -1360,6 +1385,9 @@ export class WorkflowRunner {
     params: Record<string, unknown>
   ): Promise<void> {
     for (const node of this._graph.nodes) {
+      // Input process() can transform or upload the value. A cancelled run
+      // delivers nothing, so it must not run.
+      if (this._cancelled) return;
       const incoming = this._graph.findDataEdges(node.id);
       if (incoming.length > 0) continue; // not an input node
       // A node with an incoming control edge is run by its actor in
@@ -1473,10 +1501,7 @@ export class WorkflowRunner {
       // is_streaming_input.)
       if (!node.is_streaming_output) {
         for (const edge of outgoing) {
-          const targetInbox = this._inboxes.get(edge.target);
-          if (targetInbox) {
-            targetInbox.markSourceDone(edge.targetHandle);
-          }
+          this._markEdgeSourceDoneOnce(edge);
         }
       }
     }
@@ -1508,6 +1533,7 @@ export class WorkflowRunner {
     this._installQuiescenceDetection();
 
     const actorPromises: Array<Promise<void>> = [];
+    const inputExecutors: NodeExecutor[] = [];
     /** Parallel to `actorPromises` — maps a settled index back to its node. */
     const actorNodeIds: string[] = [];
 
@@ -1524,7 +1550,11 @@ export class WorkflowRunner {
         incomingControl.length === 0 &&
         this._isExternalInputNode(node)
       ) {
-        continue; // pure input node, already dispatched
+        // Pure input node, already dispatched. It has no actor to finalize
+        // its executor, so the runner does it once every actor has settled
+        // (pushInputValue keeps calling its process() until then).
+        inputExecutors.push(this._resolveExecutor(node));
+        continue;
       }
 
       const inbox = this._inboxes.get(node.id)!;
@@ -1613,8 +1643,12 @@ export class WorkflowRunner {
               if (!this._outputs.has(name)) {
                 this._outputs.set(name, []);
               }
-              if (result.outputs) {
-                for (const val of Object.values(result.outputs)) {
+              // One entry per invocation, so a fan-out into an Output node
+              // keeps every item rather than only the last one.
+              for (const outputs of result.invocationOutputs ?? [
+                result.outputs
+              ]) {
+                for (const val of Object.values(outputs ?? {})) {
                   this._outputs.get(name)!.push(val);
                 }
               }
@@ -1653,6 +1687,8 @@ export class WorkflowRunner {
         this._nodeErrors.set(nodeId, message);
       }
     }
+
+    await this._finalizeExecutors(inputExecutors);
 
     // Backstop: release any reader still waiting on a channel (e.g. a writer
     // that errored before publishing). Non-cyclic graphs are already closed by
@@ -1788,6 +1824,22 @@ export class WorkflowRunner {
     }
 
     if (routingHints.skipInvocation) {
+      // A skipped controlled invocation produces no output, so the waiter for
+      // it must settle here. Left queued, the next invocation's output would
+      // resolve it and every later caller would get its predecessor's answer.
+      // A controlError above already settled this invocation's waiter.
+      if (!routingHints.controlError) {
+        const pendingQueue = this._pendingControlResponses.get(sourceNodeId);
+        const pending = pendingQueue?.shift();
+        if (pendingQueue?.length === 0) {
+          this._pendingControlResponses.delete(sourceNodeId);
+        }
+        pending?.reject(
+          new Error(
+            `Controlled node ${sourceNodeId} skipped this invocation without output`
+          )
+        );
+      }
       this._skipInvocationOutputs(
         sourceNodeId,
         routingHints.invocationLineage ?? {}
@@ -1834,7 +1886,9 @@ export class WorkflowRunner {
         // Route control events from controller nodes to controlled nodes.
         // Try __control__ first, then fall back to __control_output__
         // (already handled above, skip duplicate routing).
-        const value = outputs[edge.sourceHandle];
+        const value = Object.hasOwn(outputs, edge.sourceHandle)
+          ? outputs[edge.sourceHandle]
+          : undefined;
         if (value === undefined) continue;
         const targetInbox = this._inboxes.get(edge.target);
         if (!targetInbox) continue;
@@ -1881,7 +1935,11 @@ export class WorkflowRunner {
       if (routingHints.lineageDoneSlots?.has(edge.sourceHandle)) {
         const targetInboxDrop = this._inboxes.get(edge.target);
         if (!targetInboxDrop) continue;
-        const lineage = routingHints.perSlotLineage?.[edge.sourceHandle] ?? {};
+        const lineage =
+          routingHints.perSlotLineage &&
+          Object.hasOwn(routingHints.perSlotLineage, edge.sourceHandle)
+            ? routingHints.perSlotLineage[edge.sourceHandle]
+            : {};
         const edgeId =
           edge.id ??
           syntheticEdgeId(
@@ -1909,7 +1967,9 @@ export class WorkflowRunner {
         continue;
       }
 
-      const value = outputs[edge.sourceHandle];
+      const value = Object.hasOwn(outputs, edge.sourceHandle)
+        ? outputs[edge.sourceHandle]
+        : undefined;
       if (value === undefined) {
         // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log args only
         log.debug("_sendMessages skip edge (no matching output)", {
@@ -1945,8 +2005,10 @@ export class WorkflowRunner {
           edge.targetHandle
         );
       const lineage =
-        routingHints.perSlotLineage?.[edge.sourceHandle] ??
-        routingHints.invocationLineage;
+        (routingHints.perSlotLineage &&
+        Object.hasOwn(routingHints.perSlotLineage, edge.sourceHandle)
+          ? routingHints.perSlotLineage[edge.sourceHandle]
+          : undefined) ?? routingHints.invocationLineage;
       await targetInbox.put(edge.targetHandle, value, {
         source_edge_id: edgeId,
         correlation_lineage: lineage
@@ -1993,7 +2055,9 @@ export class WorkflowRunner {
           node_name: sourceNode.name ?? sourceNodeId,
           output_name: outputName,
           value,
-          output_type: declaredOutputs[handle] ?? "any",
+          output_type: Object.hasOwn(declaredOutputs, handle)
+            ? declaredOutputs[handle]
+            : "any",
           metadata: {},
           // RFC §6: live display feed defaults to "append" (chunk-concatenate),
           // matching today's hardcoded consumer behavior. Artifacts travel on
@@ -2537,7 +2601,9 @@ export class WorkflowRunner {
    * `nodetool.output.` keeps other terminal sinks keyed by id.
    */
   private _outputCollectionKey(node: NodeDescriptor): string {
-    if (isString(node.name) && node.name.trim()) return node.name;
+    // The property wins over the descriptor name, as on the input side: a
+    // graph loaded from a saved workflow carries the type title ("Output") as
+    // the descriptor name, so two Output nodes collapsed into one key.
     if (node.type.startsWith("nodetool.output.")) {
       const properties = isObjectValue(node.properties) ? node.properties : {};
       const propertyName = isString(properties.name)
@@ -2545,6 +2611,7 @@ export class WorkflowRunner {
         : "";
       if (propertyName) return propertyName;
     }
+    if (isString(node.name) && node.name.trim()) return node.name;
     return node.id;
   }
 
@@ -2635,7 +2702,12 @@ export class WorkflowRunner {
 
         for (const [propName, propValue] of Object.entries(props)) {
           if (propName.startsWith("_")) continue; // skip private
-          const meta = targetNode.propertyMeta?.[propName] as
+          const meta = (
+            targetNode.propertyMeta &&
+            Object.hasOwn(targetNode.propertyMeta, propName)
+              ? targetNode.propertyMeta[propName]
+              : undefined
+          ) as
             | { description?: string; min?: number; max?: number }
             | undefined;
           type DescribedFields = {
@@ -2648,8 +2720,9 @@ export class WorkflowRunner {
           const described: DescribedFields = {
             value: propValue,
             type:
-              (propTypes as Record<string, string>)[propName] ??
-              typeof propValue
+              (Object.hasOwn(propTypes, propName)
+                ? (propTypes as Record<string, string>)[propName]
+                : undefined) ?? typeof propValue
           };
           if (meta?.description) {
             described.description = meta.description;
@@ -2710,8 +2783,10 @@ export class WorkflowRunner {
     for (const name of names) {
       if (name.startsWith("_")) continue;
 
-      const declaredType = propTypes[name];
-      const value = props[name];
+      const declaredType = Object.hasOwn(propTypes, name)
+        ? propTypes[name]
+        : undefined;
+      const value = Object.hasOwn(props, name) ? props[name] : undefined;
       let jsonType = "string";
       if (declaredType) {
         const lower = declaredType.toLowerCase();
@@ -2728,8 +2803,14 @@ export class WorkflowRunner {
         jsonType = "boolean";
       }
 
-      const slot = node.dynamic_inputs?.[name];
-      const meta = (node.propertyMeta?.[name] ?? slot) as
+      const slot =
+        node.dynamic_inputs && Object.hasOwn(node.dynamic_inputs, name)
+          ? node.dynamic_inputs[name]
+          : undefined;
+      const meta = ((node.propertyMeta &&
+      Object.hasOwn(node.propertyMeta, name)
+        ? node.propertyMeta[name]
+        : undefined) ?? slot) as
         | { description?: string; min?: number; max?: number }
         | undefined;
       type SchemaFields = {

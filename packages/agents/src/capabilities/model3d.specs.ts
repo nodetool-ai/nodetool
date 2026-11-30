@@ -104,7 +104,8 @@ export const getModel3dSpec: CapabilitySpec = {
   description:
     "List every object in a 3D model's scene with its uuid, name, type, " +
     "visibility, transform (position, rotation in degrees, scale) and " +
-    "material color, plus the scene's world-space bounds. Call this first to " +
+    "material color, a figure's body, pose, entityId and label, a camera's " +
+    "lens, plus the scene's world-space bounds. Call this first to " +
     "see what is in a model and to get the uuids the edit operations take. " +
     "This is the headless twin of ui_3d_list_scene, and needs no open editor.",
   inputSchema: GET_MODEL3D_SCHEMA,
@@ -126,12 +127,17 @@ export const EDIT_MODEL3D_SCHEMA: JsonSchema = {
             type: "string",
             enum: [
               "add_object",
+              "add_model",
               "delete_object",
               "set_transform",
               "set_visibility",
               "rename_object",
               "set_material_color",
-              "select_object"
+              "select_object",
+              "set_figure",
+              "pose_figure",
+              "key_figure_pose",
+              "set_camera"
             ],
             description: "Which operation this entry applies."
           },
@@ -144,15 +150,28 @@ export const EDIT_MODEL3D_SCHEMA: JsonSchema = {
               "cylinder",
               "torus",
               "directionalLight",
-              "pointLight"
+              "pointLight",
+              "figure",
+              "camera"
             ],
-            description: "add_object: the primitive to add."
+            description:
+              "add_object: what to add. A figure is a jointed mannequin that " +
+              "stands on y = 0 and faces +Z. A camera is a named view that " +
+              "looks down its own -Z."
+          },
+          model: {
+            type: "string",
+            description:
+              "add_model: the id or asset:// URI of a .glb/.gltf model from " +
+              "list_model3ds. It is copied into this scene as one object whose " +
+              "bottom center stands at position, with its meshes, textures " +
+              "and animations."
           },
           name: {
             type: "string",
             description:
-              "add_object: an optional name (a unique default is assigned " +
-              "otherwise). rename_object: the new name."
+              "add_object, add_model: an optional name (a unique default is " +
+              "assigned otherwise). rename_object: the new name."
           },
           target: {
             ...TARGET_PROPERTY,
@@ -160,7 +179,12 @@ export const EDIT_MODEL3D_SCHEMA: JsonSchema = {
               TARGET_PROPERTY.description +
               " Pass null on select_object to clear the selection."
           },
-          position: { ...VEC3_PROPERTY, description: "set_transform: [x, y, z] position." },
+          position: {
+            ...VEC3_PROPERTY,
+            description:
+              "set_transform, set_camera: [x, y, z] position. add_object, " +
+              "add_model: where the new object goes."
+          },
           rotation: {
             ...VEC3_PROPERTY,
             description: "set_transform: [x, y, z] Euler rotation in degrees."
@@ -173,8 +197,93 @@ export const EDIT_MODEL3D_SCHEMA: JsonSchema = {
           color: {
             type: "string",
             description:
-              "set_material_color: a CSS hex string like \"#ff8800\". Meshes only."
-          }
+              "set_material_color: a CSS hex string like \"#ff8800\". Meshes " +
+              "and figures. add_object, set_figure: the figure's color."
+          },
+          body: {
+            type: "string",
+            enum: ["male", "female", "child"],
+            description:
+              "Figures: the body. male stands about 1.8 m, female about " +
+              "1.65 m, child about 1.2 m. Default male."
+          },
+          pose: {
+            type: "string",
+            enum: ["stand", "sit", "walk", "run", "lie"],
+            description:
+              "Figures: the pose preset. Default stand. set_figure with a new " +
+              "pose clears the bones set by pose_figure. key_figure_pose: the " +
+              "preset at that key."
+          },
+          bones: {
+            type: "object",
+            description:
+              "pose_figure, key_figure_pose: bone rotations as {bone: [x, y, z]} " +
+              "Euler degrees (XYZ order) from the T-pose rest, in the parent " +
+              "bone's frame. Bones are the VRM humanoid names: hips, spine, " +
+              "chest, neck, head, leftShoulder, leftUpperArm, leftLowerArm, " +
+              "leftHand, leftUpperLeg, leftLowerLeg, leftFoot, leftToes and the " +
+              "right* twins. At rest the left arm points +X, so leftUpperArm " +
+              "[0, 0, -80] lowers it and [0, -90, 0] points it forward; " +
+              "rightUpperArm [0, 90, 0] points the right arm forward."
+          },
+          aim: {
+            type: "object",
+            properties: { leftArm: VEC3_PROPERTY, rightArm: VEC3_PROPERTY },
+            description:
+              "pose_figure, key_figure_pose: world [x, y, z] points the left " +
+              "and right arms point straight at, such as a gun's target."
+          },
+          reset: {
+            type: "boolean",
+            description: "pose_figure: true clears every bone set before."
+          },
+          atMs: {
+            type: "number",
+            description:
+              "key_figure_pose: the key's time in milliseconds. A key starts " +
+              "from the key before it. The figure's glTF animation plays the " +
+              "keys with linear steps, and a timeline 3D clip plays it."
+          },
+          clear: {
+            type: "boolean",
+            description: "key_figure_pose: true removes every key and the animation."
+          },
+          height: {
+            type: "number",
+            description:
+              "Figures: standing height in meters, 0.3 to 3. Defaults to the body's own. " +
+              "add_model: scale the model to this height in meters. Defaults to its own size."
+          },
+          entityId: {
+            type: ["string", "null"],
+            description:
+              "Figures: the id of the cast entity the figure stands in for. " +
+              "Null clears it."
+          },
+          label: {
+            type: ["string", "null"],
+            description:
+              "Figures: a label such as a character name. Null clears it."
+          },
+          fovDeg: {
+            type: "number",
+            description:
+              "Cameras: vertical field of view in degrees, 1 to 179. Default 40."
+          },
+          lookAt: {
+            ...VEC3_PROPERTY,
+            description:
+              "Cameras: an [x, y, z] point the camera is turned to face, " +
+              "applied after position. pose_figure, key_figure_pose: a world " +
+              "point the figure's head turns toward."
+          },
+          aspectRatio: {
+            type: "number",
+            description: "Cameras: width over height. Default 16:9."
+          },
+          znear: { type: "number", description: "Cameras: near clip distance." },
+          zfar: { type: "number", description: "Cameras: far clip distance." }
         },
         required: ["op"]
       }
@@ -186,9 +295,10 @@ export const EDIT_MODEL3D_SCHEMA: JsonSchema = {
 export const editModel3dSpec: CapabilitySpec = {
   name: "edit_model3d",
   description:
-    "Edit a 3D model's scene headlessly: add and delete primitives and " +
-    "lights, set transforms (rotation in degrees), rename, show and hide, " +
-    "recolor a mesh's material, and set the selected object. Operations run " +
+    "Edit a 3D model's scene headlessly: add and delete primitives, " +
+    "lights, blockout figures, cameras and other library models, set transforms (rotation in " +
+    "degrees), rename, show and hide, recolor a mesh's material, pose a " +
+    "figure bone by bone or over time, aim a camera, and set the selected object. Operations run " +
     "in order against the stored glTF and the result is saved back to the " +
     "same asset, so the id stays valid and an open editor reloads it. These " +
     "are the ui_3d_* verbs with no editor open. Anything the operations do " +

@@ -173,6 +173,30 @@ describe("generate_text RPC", () => {
     expect(calls[0].toolChoice).toBeUndefined();
   });
 
+  it("rejects a max_tokens that is not a positive integer before any provider call", async () => {
+    // MsgPack carries Infinity as a float, and JSON carries it as 1e999.
+    for (const maxTokens of [Number.POSITIVE_INFINITY, 1.5, 0, -1]) {
+      const { calls, provider } = fakeProvider({ content: "unused" });
+      const runner = await makeRunner(ws, async () => provider as never);
+      const out = await runOne(ws, runner, {
+        command: "generate_text",
+        request_id: "t-max",
+        data: {
+          provider: "fake",
+          model: "fake-model",
+          prompt: "Name one landmark.",
+          max_tokens: maxTokens
+        }
+      });
+      expect(out.error).toBe("invalid_command");
+      expect(String(out.details)).toContain("max_tokens");
+      expect(calls).toHaveLength(0);
+      ws.queue.length = 0;
+      ws.sentBytes.length = 0;
+      ws.sentText.length = 0;
+    }
+  });
+
   it("forces the schema tool and returns its arguments as data", async () => {
     const { calls, provider } = fakeProvider({
       toolCalls: [
@@ -351,6 +375,61 @@ describe("generate_text RPC", () => {
     expect(calls[0].messages).toMatchObject([
       { role: "system", content: "You describe how pictures are made." },
       { role: "user", content }
+    ]);
+  });
+
+  it("prepends system when both system and messages are provided", async () => {
+    const { calls, provider } = fakeProvider({
+      content: "<mode>replace</mode>\n<text>Clearer.</text>\n<why>Tighter.</why>"
+    });
+    const runner = await makeRunner(ws, async () => provider as never);
+
+    const out = await runOne(ws, runner, {
+      command: "generate_text",
+      request_id: "t-system-and-messages",
+      data: {
+        provider: "fake",
+        model: "fake-model",
+        system: "Reply with <mode>replace</mode>.",
+        messages: [
+          { role: "user", content: "Rewrite this." },
+          { role: "assistant", content: "First draft." },
+          { role: "user", content: "Make it shorter." }
+        ]
+      }
+    });
+
+    expect(out.error).toBeUndefined();
+    expect(calls[0].messages).toMatchObject([
+      { role: "system", content: "Reply with <mode>replace</mode>." },
+      { role: "user", content: "Rewrite this." },
+      { role: "assistant", content: "First draft." },
+      { role: "user", content: "Make it shorter." }
+    ]);
+  });
+
+  it("does not duplicate system when messages already begins with a system turn", async () => {
+    const { calls, provider } = fakeProvider({ content: "ok" });
+    const runner = await makeRunner(ws, async () => provider as never);
+
+    const out = await runOne(ws, runner, {
+      command: "generate_text",
+      request_id: "t-system-no-dup",
+      data: {
+        provider: "fake",
+        model: "fake-model",
+        system: "Fallback system.",
+        messages: [
+          { role: "system", content: "Explicit system." },
+          { role: "user", content: "Hi." }
+        ]
+      }
+    });
+
+    expect(out.error).toBeUndefined();
+    expect(calls[0].messages).toMatchObject([
+      { role: "system", content: "Explicit system." },
+      { role: "user", content: "Hi." }
     ]);
   });
 

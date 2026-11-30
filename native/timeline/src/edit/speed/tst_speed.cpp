@@ -62,6 +62,66 @@ QJsonObject keyframe(double t, double source, const QString& easing = {}) {
 class TestSpeed : public QObject {
     Q_OBJECT
   private slots:
+    void dialogEnterAppliesTheActiveDraft_data() {
+        QTest::addColumn<QString>("field");
+        QTest::addColumn<QString>("draft");
+        QTest::addColumn<bool>("applies");
+        QTest::newRow("speed") << QString("dialogSpeed") << QString("200") << true;
+        QTest::newRow("duration") << QString("dialogDuration") << QString("00:00:00:15") << true;
+        QTest::newRow("invalid-speed") << QString("dialogSpeed") << QString("0") << false;
+        QTest::newRow("invalid-duration") << QString("dialogDuration") << QString("invalid") << false;
+        QTest::newRow("zero-duration") << QString("dialogDuration") << QString("0") << false;
+    }
+    void dialogEnterAppliesTheActiveDraft() {
+        QFETCH(QString, field);
+        QFETCH(QString, draft);
+        QFETCH(bool, applies);
+        TimelineModel model;
+        auto parsed = nt::parseTimelineJson(document());
+        QVERIFY(parsed.timeline);
+        model.setTimeline(std::move(*parsed.timeline));
+        const auto before = model.documentJson();
+        SpeedController edits;
+        edits.setModel(&model);
+        QQmlEngine engine;
+        QQuickWindow window;
+        window.resize(600, 400);
+        QQuickItem invoker(window.contentItem());
+        QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/Inspector/SpeedDurationDialog.qml"));
+        std::unique_ptr<QObject> dialog(component.createWithInitialProperties({
+            {"controller", QVariant::fromValue(&edits)}, {"clipIds", QStringList{"c"}},
+            {"parent", QVariant::fromValue(window.contentItem())}}));
+        QVERIFY2(dialog, qPrintable(component.errorString()));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        invoker.forceActiveFocus();
+        QVERIFY(QMetaObject::invokeMethod(dialog.get(), "openForSelection"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto* input = dialog->findChild<QQuickItem*>(field);
+        QVERIFY(input);
+        if (field == "dialogSpeed") {
+            input = input->findChild<QQuickItem*>("inspectorNumericField");
+            QVERIFY(input);
+        }
+        input->forceActiveFocus();
+        QTest::keyClick(&window, Qt::Key_A, Qt::ControlModifier);
+        for (const auto character : draft) { QTest::keyClick(&window, character.toLatin1()); }
+        QTest::keyClick(&window, Qt::Key_Return);
+        if (!applies) {
+            QVERIFY(dialog->property("visible").toBool());
+            QCOMPARE(model.documentJson(), before);
+            QTest::keyClick(&window, Qt::Key_Escape);
+            QTRY_VERIFY(!dialog->property("visible").toBool());
+            QCOMPARE(model.undoStack()->count(), 0);
+            QCOMPARE(window.activeFocusItem(), &invoker);
+            return;
+        }
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(model.undoStack()->count(), 1);
+        QCOMPARE(model.clipsJson()[0].toObject().value("speedMultiplier").toDouble(), 2.0);
+        QCOMPARE(model.clipsJson()[0].toObject().value("durationMs").toDouble(), 500.0);
+        QCOMPARE(window.activeFocusItem(), &invoker);
+    }
     void pasteSpeedAttributesRetimesTheTarget() {
         const QJsonObject source{{"id", "source"}, {"mediaType", "video"}, {"speedMultiplier", 2}};
         const QJsonObject target{{"id", "target"}, {"trackId", "v"}, {"mediaType", "video"},
@@ -195,9 +255,9 @@ class TestSpeed : public QObject {
             const auto value = entry.toMap();
             if (value.value("id").toString() == "timeRemap") { section = value; }
         }
-        QVERIFY2(!section.isEmpty(), "timeRemap must be registered in the Inspector");
-        QCOMPARE(section.value("title").toString(), QString("Time remap"));
-        QCOMPARE(section.value("order").toInt(), 85);
+        QVERIFY2(!section.isEmpty(), "timeRemap must be registered for Effect Controls");
+        QCOMPARE(section.value("title").toString(), QString("Time Remapping"));
+        QCOMPARE(section.value("panel").toString(), QString("effectControls"));
         TimelineModel model;
         auto parsed = nt::parseTimelineJson(document());
         QVERIFY(parsed.timeline);
@@ -353,88 +413,6 @@ SpeedTimeRemap {
         const auto frames = model.clipsJson()[0].toObject().value("timeRemap").toObject().value("keyframes").toArray();
         QCOMPARE(frames[1].toObject().value("t").toDouble(), 0.9);
         QCOMPARE(frames[1].toObject().value("sourceMs").toDouble(), 200.0);
-        model.undoStack()->undo();
-        QCOMPARE(model.documentJson(), before);
-    }
-    void panelAndGesture() {
-        TimelineModel model;
-        auto parsed = nt::parseTimelineJson(document());
-        QVERIFY(parsed.timeline);
-        model.setTimeline(std::move(*parsed.timeline));
-        PlaybackClock clock;
-        QQmlEngine engine;
-        QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/TimelineEditor.qml"));
-        std::unique_ptr<QObject> editor(
-            component.createWithInitialProperties({{"timeline", QVariant::fromValue(&model)},
-                                                   {"clock", QVariant::fromValue(&clock)},
-                                                   {"width", 1200},
-                                                   {"height", 800}}));
-        QVERIFY2(editor, qPrintable(component.errorString()));
-        auto* gestures = editor->findChild<ClipGestureController*>();
-        QVERIFY(gestures);
-        gestures->setSelection({"c"});
-        auto* panel = findItem(qobject_cast<QQuickItem*>(editor.get()), "inspectorTiming");
-        QVERIFY(panel);
-        QTRY_VERIFY(panel->property("clip").toMap().value("id").toString() == "c");
-        auto* pill = findItem(panel, "timingSpeed");
-        QVERIFY(pill);
-        const auto before = model.documentJson();
-        pill->setProperty("draft", "2");
-        QVERIFY(QMetaObject::invokeMethod(pill, "commitDraft"));
-        QCOMPARE(model.clipsJson()[0].toObject().value("speedMultiplier").toDouble(), 2.0);
-        QCOMPARE(model.undoStack()->count(), 1);
-        model.undoStack()->undo();
-        QCOMPARE(model.documentJson(), before);
-        QVERIFY(QMetaObject::invokeMethod(pill, "gestureStarted"));
-        QVERIFY(QMetaObject::invokeMethod(pill, "preview", Q_ARG(QString, "2")));
-        QVERIFY(QMetaObject::invokeMethod(pill, "preview", Q_ARG(QString, "4")));
-        QCOMPARE(model.undoStack()->index(), 0);
-        QCOMPARE(model.clipsJson()[0].toObject().value("durationMs").toDouble(), 250.0);
-        QVERIFY(QMetaObject::invokeMethod(pill, "commit", Q_ARG(QString, "4")));
-        QCOMPARE(model.undoStack()->count(), 1);
-        model.undoStack()->undo();
-        QCOMPARE(model.documentJson(), before);
-        QQuickWindow window;
-        qobject_cast<QQuickItem*>(editor.get())->setParentItem(window.contentItem());
-        SpeedController edits;
-        edits.setModel(&model);
-        QQmlComponent dialogComponent(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/Inspector/SpeedDurationDialog.qml"));
-        std::unique_ptr<QObject> dialogObject(dialogComponent.createWithInitialProperties({
-            {"controller", QVariant::fromValue(&edits)}, {"clipIds", QStringList{"c"}},
-            {"parent", QVariant::fromValue(window.contentItem())}}));
-        QVERIFY2(dialogObject, qPrintable(dialogComponent.errorString()));
-        auto* dialog = dialogObject.get();
-        QVERIFY(QMetaObject::invokeMethod(dialog, "openForSelection"));
-        QCOMPARE(dialog->property("speedText").toString(), QString("100"));
-        QVERIFY(QMetaObject::invokeMethod(dialog, "handleDuration", Q_ARG(QVariant, "00:00:02:00")));
-        QCOMPARE(dialog->property("speedText").toString(), QString("50"));
-        dialog->setProperty("ripple", true);
-        QVERIFY(QMetaObject::invokeMethod(dialog, "apply"));
-        QCOMPARE(model.undoStack()->count(), 1);
-        QCOMPARE(model.clipsJson()[0].toObject().value("durationMs").toDouble(), 2000.0);
-        const auto mix = nt::audio::buildMixPlan(model.timeline());
-        QCOMPARE(mix.voices[0].sourceRate, 0.5);
-        QCOMPARE(mix.voices[0].durationMs, 2000.0);
-        QCOMPARE(mix.voices[1].startMs, 2100.0);
-        QCOMPARE(mix.voices[0].sourceFrameAt(1100, 48000), 33600.0);
-        QCOMPARE(nt::clipSourceMsAt(model.timeline().clips[0], 1100), 700.0);
-        model.undoStack()->undo();
-        QCOMPARE(model.documentJson(), before);
-        gestures->setSelection({"c", "later"});
-        dialog->setProperty("clipIds", QStringList{"c", "later"});
-        QVERIFY(QMetaObject::invokeMethod(dialog, "openForSelection"));
-        auto* duration = dialog->findChild<QObject*>("dialogDuration");
-        QVERIFY(duration);
-        QVERIFY(!duration->property("enabled").toBool());
-        QVERIFY(QMetaObject::invokeMethod(dialog, "handleSpeed", Q_ARG(QVariant, "0")));
-        QVERIFY(!dialog->property("speedValid").toBool());
-        QVERIFY(QMetaObject::invokeMethod(dialog, "apply"));
-        QCOMPARE(model.documentJson(), before);
-        QVERIFY(QMetaObject::invokeMethod(dialog, "handleSpeed", Q_ARG(QVariant, "200")));
-        QVERIFY(QMetaObject::invokeMethod(dialog, "apply"));
-        QCOMPARE(model.undoStack()->count(), 1);
-        QCOMPARE(model.clipsJson()[0].toObject().value("durationMs").toDouble(), 500.0);
-        QCOMPARE(model.clipsJson()[1].toObject().value("durationMs").toDouble(), 500.0);
         model.undoStack()->undo();
         QCOMPARE(model.documentJson(), before);
     }

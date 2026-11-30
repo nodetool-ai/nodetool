@@ -87,6 +87,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -240,6 +241,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -353,6 +355,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -448,6 +451,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -538,6 +542,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -645,6 +650,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -750,6 +756,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -855,6 +862,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -949,6 +957,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -1043,6 +1052,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -1153,6 +1163,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -1247,6 +1258,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -1359,6 +1371,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -1439,6 +1452,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -1519,6 +1533,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -1613,6 +1628,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -1707,6 +1723,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -1792,6 +1809,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -1871,6 +1889,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -2009,6 +2028,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -2126,6 +2146,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -2261,6 +2282,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: true,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -2384,6 +2406,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: true,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -2472,6 +2495,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -2564,6 +2588,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -2705,6 +2730,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -2815,6 +2841,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -2975,6 +3002,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -2995,10 +3023,16 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     replaced_by: undefined
   },
   {
-    title: 'Save Text File',
-    description: 'Saves input text to a file in the assets folder.\n    text, save, file',
+    title: 'Save Text',
+    description: 'Save text to a file in the project folder, or to a folder on disk.\n' +
+      '    text, save, file, output\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Persisting processed text results\n' +
+      '    - Creating text files for downstream nodes or external use\n' +
+      '    - Archiving text data within the workflow',
     namespace: 'nodetool.text',
-    node_type: 'nodetool.text.SaveTextFile',
+    node_type: 'nodetool.text.SaveText',
     layout: 'default',
     body: 'default',
     properties: [
@@ -3048,18 +3082,19 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           visible_when: {
             property: 'save_to_workspace',
             equals: false
-          }
+          },
+          host_path: true
         },
         default: ''
       },
       {
-        name: 'name',
+        name: 'filename',
         type: {
           type: 'str',
           type_args: []
         },
         required: false,
-        title: 'Name',
+        title: 'Filename',
         description: '\n' +
           '        Name of the output file.\n' +
           '        You can use time and date variables to create unique names:\n' +
@@ -3075,6 +3110,21 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: '%Y-%m-%d-%H-%M-%S.txt'
+      },
+      {
+        name: 'overwrite',
+        type: {
+          type: 'bool',
+          type_args: []
+        },
+        required: false,
+        title: 'Overwrite',
+        description: 'Overwrite the file if it already exists, otherwise file will be renamed',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: false
       }
     ],
     outputs: [
@@ -3082,13 +3132,21 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         name: 'output',
         type: {
           type: 'text',
+          type_args: []
+        }
+      },
+      {
+        name: 'path',
+        type: {
+          type: 'str',
           type_args: []
         }
       }
     ],
     recommended_models: [],
     inline_fields: [
-      'save_to_workspace'
+      'save_to_workspace',
+      'filename'
     ],
     input_fields: [
       'text'
@@ -3103,122 +3161,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'Save Text',
-    description: 'Saves input text to a file in the assets folder.\n' +
-      '    text, save, file\n' +
-      '\n' +
-      '    Use cases:\n' +
-      '    - Persisting processed text results\n' +
-      '    - Creating text files for downstream nodes or external use\n' +
-      '    - Archiving text data within the workflow',
-    namespace: 'nodetool.text',
-    node_type: 'nodetool.text.SaveText',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'text',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Text',
-        description: undefined,
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: ''
-      },
-      {
-        name: 'folder',
-        type: {
-          type: 'folder',
-          type_args: []
-        },
-        required: false,
-        title: 'Folder',
-        description: 'Name of the output folder.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'folder',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'name',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Name',
-        description: '\n' +
-          '        Name of the output file.\n' +
-          '        You can use time and date variables to create unique names:\n' +
-          '        %Y - Year\n' +
-          '        %m - Month\n' +
-          '        %d - Day\n' +
-          '        %H - Hour\n' +
-          '        %M - Minute\n' +
-          '        %S - Second\n' +
-          '        ',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: '%Y-%m-%d-%H-%M-%S.txt'
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'text',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: undefined,
-    input_fields: [
-      'text'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -3364,6 +3307,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -3454,6 +3398,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -3475,7 +3420,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Filter String',
-    description: 'Filters a stream of strings based on various criteria.\n    filter, strings, text, stream',
+    description: 'Filters a stream of strings based on various criteria.\n' +
+      '    filter, strings, text, stream',
     namespace: 'nodetool.text',
     node_type: 'nodetool.text.FilterString',
     layout: 'default',
@@ -3571,6 +3517,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -3674,6 +3621,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -3724,6 +3672,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -3807,6 +3756,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -3875,6 +3825,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -3948,6 +3899,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4021,6 +3973,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4095,6 +4048,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4169,6 +4123,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4243,6 +4198,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4327,6 +4283,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4413,6 +4370,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4507,6 +4465,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4547,7 +4506,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Value',
         description: undefined,
         min: undefined,
@@ -4587,6 +4546,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4627,7 +4587,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Value',
         description: undefined,
         min: undefined,
@@ -4667,6 +4627,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4707,7 +4668,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Value',
         description: undefined,
         min: undefined,
@@ -4749,6 +4710,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -4771,7 +4733,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Document',
-    description: 'Represents a document constant in the workflow.\n    document, pdf, word, docx',
+    description: 'Reference to an editable Markdown document in the project.\n' +
+      '    document, markdown, text, notes, writing',
     namespace: 'nodetool.constant',
     node_type: 'nodetool.constant.Document',
     layout: 'default',
@@ -4783,7 +4746,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'document',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Document',
         description: undefined,
         min: undefined,
@@ -4806,6 +4769,13 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'document',
           type_args: []
         }
+      },
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        }
       }
     ],
     recommended_models: [],
@@ -4823,6 +4793,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5002,6 +4973,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -5080,6 +5052,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5158,6 +5131,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5236,6 +5210,241 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: true,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Workflow',
+    description: 'References a saved workflow in the workflow.\n' +
+      '    workflow, graph, pipeline, subgraph, reference\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Pass a workflow between nodes that run or inspect it\n' +
+      '    - Bring a workflow file from the project into a graph\n' +
+      '    - Provide a fixed workflow input for downstream nodes',
+    namespace: 'nodetool.constant',
+    node_type: 'nodetool.constant.Workflow',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'value',
+        type: {
+          type: 'workflow',
+          type_args: []
+        },
+        required: false,
+        title: 'Value',
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'workflow',
+          id: null
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'workflow',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'value'
+    ],
+    input_fields: [],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: true,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Application',
+    description: 'References a mini app in the workflow.\n' +
+      '    application, app, mini app, screen, reference\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Pass a mini app between nodes\n' +
+      '    - Open and edit the referenced app in the app builder\n' +
+      '    - Bring an app file from the project into a graph',
+    namespace: 'nodetool.constant',
+    node_type: 'nodetool.constant.Application',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'value',
+        type: {
+          type: 'application',
+          type_args: []
+        },
+        required: false,
+        title: 'Value',
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'application',
+          id: null
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'application',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'value'
+    ],
+    input_fields: [],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: true,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'JS Script',
+    description: 'References a JavaScript script document in the workflow.\n' +
+      '    javascript, js, script, code, reference\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Pass a JS script between nodes\n' +
+      '    - Open and edit the referenced script in the code editor\n' +
+      '    - Bring a JS script file from the project into a graph',
+    namespace: 'nodetool.constant',
+    node_type: 'nodetool.constant.JsScript',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'value',
+        type: {
+          type: 'jsscript',
+          type_args: []
+        },
+        required: false,
+        title: 'Value',
+        description: undefined,
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'jsscript',
+          id: null
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'jsscript',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'value'
+    ],
+    input_fields: [],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5316,6 +5525,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5390,6 +5600,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5473,6 +5684,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5554,6 +5766,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5638,6 +5851,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5724,6 +5938,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5810,6 +6025,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -5925,6 +6141,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6016,6 +6233,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6115,6 +6333,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6305,6 +6524,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6379,6 +6599,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6453,6 +6674,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6527,6 +6749,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6601,6 +6824,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6675,6 +6899,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6749,6 +6974,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6853,6 +7079,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -6973,6 +7200,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -7071,6 +7299,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -7200,6 +7429,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -7299,6 +7529,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -7428,6 +7659,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -7570,6 +7802,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -7713,6 +7946,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -7822,6 +8056,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -7923,6 +8158,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8029,6 +8265,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8131,6 +8368,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8233,6 +8471,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8339,6 +8578,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8445,6 +8685,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8551,6 +8792,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8658,6 +8900,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8763,6 +9006,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8868,6 +9112,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8974,6 +9219,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -8996,14 +9242,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Document Input',
-    description: "Accepts a reference to a document asset for workflows, specified by a 'DocumentRef'.  A 'DocumentRef' points to a structured document (e.g., PDF, DOCX, TXT) which can be processed or analyzed. This node is used when the workflow needs to operate on a document as a whole entity, potentially including its structure and metadata, rather than just raw text.\n" +
-      '    input, parameter, document, file, asset, reference\n' +
-      '\n' +
-      '    Use cases:\n' +
-      '    - Load a specific document (e.g., PDF, Word, text file) for content extraction or analysis.\n' +
-      '    - Pass a document to models that are designed to process specific document formats.\n' +
-      '    - Manage documents as distinct assets within a workflow.\n' +
-      "    - If you have a local file path and need to convert it to a 'DocumentRef', consider using 'DocumentFileInput'.",
+    description: 'Accepts an editable Markdown document or converts .txt, .html, .docx, or .pdf input files to Markdown, outputting both the document reference and its Markdown text.\n' +
+      '    input, parameter, document, markdown, text, pdf, docx, html, reference',
     namespace: 'nodetool.input',
     node_type: 'nodetool.input.DocumentInput',
     layout: 'default',
@@ -9068,6 +9308,13 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'document',
           type_args: []
         }
+      },
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        }
       }
     ],
     recommended_models: [],
@@ -9085,6 +9332,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -9190,6 +9438,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -9299,6 +9548,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -9408,6 +9658,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -9517,6 +9768,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -9626,6 +9878,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -9733,6 +9986,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -9838,6 +10092,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -9948,6 +10203,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -10058,6 +10314,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -10163,6 +10420,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -10264,6 +10522,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -10286,8 +10545,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Document File Input',
-    description: "Accepts a local file path pointing to a document and converts it into a 'DocumentRef'.\n" +
-      '    input, parameter, document, file, path, local_file, load',
+    description: 'Accepts a project or local file path pointing to an editable document and converts it into a document reference.\n' +
+      '    input, parameter, document, markdown, file, path, local_file, load',
     namespace: 'nodetool.input',
     node_type: 'nodetool.input.DocumentFileInput',
     layout: 'default',
@@ -10372,6 +10631,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -10493,6 +10753,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -10602,6 +10863,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -10740,6 +11002,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -10843,6 +11106,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -10913,6 +11177,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -11038,7 +11303,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image A',
         description: 'First image (displayed on left/top)',
         min: undefined,
@@ -11059,7 +11324,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image B',
         description: 'Second image (displayed on right/bottom)',
         min: undefined,
@@ -11144,6 +11409,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -11303,6 +11569,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -11462,6 +11729,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -11501,7 +11769,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The reference image the entity shows.',
         min: undefined,
@@ -11673,6 +11941,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -11694,7 +11963,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Load Document File',
-    description: 'Read a document from disk.\n    files, document, read, input, load, file',
+    description: 'Read an editable document from the project or disk.\n' +
+      '    files, document, markdown, read, input, load, file',
     namespace: 'nodetool.document',
     node_type: 'nodetool.document.LoadDocumentFile',
     layout: 'default',
@@ -11740,6 +12010,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -11758,15 +12029,17 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     replaced_by: undefined
   },
   {
-    title: 'Save Document File',
-    description: 'Write a document to disk.\n' +
-      '    files, document, write, output, save, file\n' +
+    title: 'Save Document',
+    description: 'Write a document into the project folder, a project document or a folder on disk.\n' +
+      '    files, document, write, output, save, file, markdown\n' +
+      '\n' +
+      '    With a target document, the content replaces or is appended to that document, and each run keeps the content before it as a version. Without a target the node writes folder plus filename.\n' +
       '\n' +
       '    The filename can include time and date variables:\n' +
       '    %Y - Year, %m - Month, %d - Day\n' +
       '    %H - Hour, %M - Minute, %S - Second',
     namespace: 'nodetool.document',
-    node_type: 'nodetool.document.SaveDocumentFile',
+    node_type: 'nodetool.document.SaveDocument',
     layout: 'default',
     body: 'default',
     properties: [
@@ -11776,7 +12049,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'document',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Document',
         description: 'The document to save',
         min: undefined,
@@ -11790,6 +12063,64 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           data: null,
           metadata: null
         }
+      },
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Text',
+        description: 'Markdown text to save. Used instead of the document input when it is not empty.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'target',
+        type: {
+          type: 'document',
+          type_args: []
+        },
+        required: false,
+        title: 'Target',
+        description: 'A project document to write into. Leave empty to write a new file to folder plus filename.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'document',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'mode',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            'replace',
+            'append'
+          ]
+        },
+        required: false,
+        title: 'Mode',
+        description: "Replace the target document's content, or append to it.",
+        min: undefined,
+        max: undefined,
+        values: [
+          'replace',
+          'append'
+        ],
+        json_schema_extra: undefined,
+        default: 'replace'
       },
       {
         name: 'save_to_workspace',
@@ -11822,7 +12153,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           visible_when: {
             property: 'save_to_workspace',
             equals: false
-          }
+          },
+          host_path: true
         },
         default: ''
       },
@@ -11840,17 +12172,50 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: ''
+      },
+      {
+        name: 'overwrite',
+        type: {
+          type: 'bool',
+          type_args: []
+        },
+        required: false,
+        title: 'Overwrite',
+        description: 'Overwrite the file if it already exists, otherwise file will be renamed',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: false
       }
     ],
-    outputs: [],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'document',
+          type_args: []
+        }
+      },
+      {
+        name: 'path',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      }
+    ],
     recommended_models: [],
     inline_fields: [
+      'target',
+      'mode',
       'save_to_workspace',
       'folder',
       'filename'
     ],
     input_fields: [
-      'document'
+      'document',
+      'text'
     ],
     required_settings: [],
     required_runtimes: [],
@@ -11862,6 +12227,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -11881,7 +12247,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'List Documents',
-    description: 'List documents in a directory.\n    files, list, directory',
+    description: "List documents in a directory. A folder relative to the project lists the project's documents.\n" +
+      '    files, list, directory',
     namespace: 'nodetool.document',
     node_type: 'nodetool.document.ListDocuments',
     layout: 'default',
@@ -11895,7 +12262,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         },
         required: false,
         title: 'Folder',
-        description: 'Directory to scan',
+        description: 'Directory to scan. A relative path, such as notes or ., is a folder in the project.',
         min: undefined,
         max: undefined,
         values: undefined,
@@ -11975,6 +12342,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -12070,6 +12438,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -12189,6 +12558,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -12344,6 +12714,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -12378,7 +12749,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to normalize.',
         min: undefined,
@@ -12418,6 +12789,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -12451,7 +12823,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'A',
         description: 'The first audio file.',
         min: undefined,
@@ -12472,7 +12844,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'B',
         description: 'The second audio file.',
         min: undefined,
@@ -12513,6 +12885,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -12534,7 +12907,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Remove Silence',
-    description: 'Removes or shortens silence in an audio file with smooth transitions.\n    audio, edit, clean',
+    description: 'Removes or shortens silence in an audio file with smooth transitions.\n' +
+      '    audio, edit, clean',
     namespace: 'nodetool.audio',
     node_type: 'nodetool.audio.RemoveSilence',
     layout: 'default',
@@ -12546,7 +12920,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -12661,6 +13035,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -12694,7 +13069,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file.',
         min: undefined,
@@ -12764,6 +13139,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -12797,7 +13173,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The mono audio file to convert.',
         min: undefined,
@@ -12837,6 +13213,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -12870,7 +13247,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The stereo audio file to convert.',
         min: undefined,
@@ -12925,6 +13302,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -12958,7 +13336,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to reverse.',
         min: undefined,
@@ -12998,6 +13376,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13019,7 +13398,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Fade In',
-    description: 'Applies a fade-in effect to the beginning of an audio file.\n    audio, edit, transition',
+    description: 'Applies a fade-in effect to the beginning of an audio file.\n' +
+      '    audio, edit, transition',
     namespace: 'nodetool.audio',
     node_type: 'nodetool.audio.FadeIn',
     layout: 'default',
@@ -13031,7 +13411,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to apply fade-in to.',
         min: undefined,
@@ -13086,6 +13466,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13107,7 +13488,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Fade Out',
-    description: 'Applies a fade-out effect to the end of an audio file.\n    audio, edit, transition',
+    description: 'Applies a fade-out effect to the end of an audio file.\n' +
+      '    audio, edit, transition',
     namespace: 'nodetool.audio',
     node_type: 'nodetool.audio.FadeOut',
     layout: 'default',
@@ -13119,7 +13501,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to apply fade-out to.',
         min: undefined,
@@ -13174,6 +13556,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13207,7 +13590,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to loop.',
         min: undefined,
@@ -13262,6 +13645,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13312,6 +13696,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13345,7 +13730,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to trim.',
         min: undefined,
@@ -13415,6 +13800,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13436,7 +13822,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Create Silence',
-    description: 'Creates a silent audio file with a specified duration.\n    audio, silence, empty',
+    description: 'Creates a silent audio file with a specified duration.\n' +
+      '    audio, silence, empty',
     namespace: 'nodetool.audio',
     node_type: 'nodetool.audio.CreateSilence',
     layout: 'default',
@@ -13495,6 +13882,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13545,6 +13933,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13566,7 +13955,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Concatenate Audio List',
-    description: 'Concatenates multiple audio files together in sequence.\n    audio, edit, join, multiple, +',
+    description: 'Concatenates multiple audio files together in sequence.\n' +
+      '    audio, edit, join, multiple, +',
     namespace: 'nodetool.audio',
     node_type: 'nodetool.audio.ConcatList',
     layout: 'default',
@@ -13617,6 +14007,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13695,6 +14086,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13729,7 +14121,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio to inspect.',
         min: undefined,
@@ -13797,6 +14189,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13897,6 +14290,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -13962,6 +14356,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -14099,6 +14494,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -14117,8 +14513,15 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     replaced_by: undefined
   },
   {
-    title: 'Save Audio Asset',
-    description: 'Save an audio file to a specified asset folder.\n    audio, folder, name',
+    title: 'Save Audio',
+    description: 'Save audio into the project folder, or to a folder on disk.\n' +
+      '    audio, output, save, file, asset\n' +
+      '\n' +
+      '    The filename can include time and date variables:\n' +
+      '    %Y - Year, %m - Month, %d - Day\n' +
+      '    %H - Hour, %M - Minute, %S - Second\n' +
+      '\n' +
+      '    Supported formats: mp3, wav, ogg, flac, aac, m4a',
     namespace: 'nodetool.audio',
     node_type: 'nodetool.audio.SaveAudio',
     layout: 'default',
@@ -14130,130 +14533,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
-        title: 'Audio',
-        description: undefined,
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'folder',
-        type: {
-          type: 'folder',
-          type_args: []
-        },
-        required: false,
-        title: 'Folder',
-        description: 'The asset folder to save the audio file to. ',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'folder',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'name',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Name',
-        description: '\n' +
-          '        The name of the audio file.\n' +
-          '        You can use time and date variables to create unique names:\n' +
-          '        %Y - Year\n' +
-          '        %m - Month\n' +
-          '        %d - Day\n' +
-          '        %H - Hour\n' +
-          '        %M - Minute\n' +
-          '        %S - Second\n' +
-          '        ',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: '%Y-%m-%d-%H-%M-%S.wav'
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'audio',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [],
-    input_fields: [
-      'audio'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'Save Audio File',
-    description: 'Write an audio file to disk.\n' +
-      '    audio, output, save, file\n' +
-      '\n' +
-      '    The filename can include time and date variables:\n' +
-      '    %Y - Year, %m - Month, %d - Day\n' +
-      '    %H - Hour, %M - Minute, %S - Second\n' +
-      '\n' +
-      '    Supported formats: mp3, wav, ogg, flac, aac, m4a',
-    namespace: 'nodetool.audio',
-    node_type: 'nodetool.audio.SaveAudioFile',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio to save',
         min: undefined,
@@ -14299,7 +14579,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           visible_when: {
             property: 'save_to_workspace',
             equals: false
-          }
+          },
+          host_path: true
         },
         default: ''
       },
@@ -14326,6 +14607,21 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: ''
+      },
+      {
+        name: 'overwrite',
+        type: {
+          type: 'bool',
+          type_args: []
+        },
+        required: false,
+        title: 'Overwrite',
+        description: 'Overwrite the file if it already exists, otherwise file will be renamed',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: false
       }
     ],
     outputs: [
@@ -14335,11 +14631,19 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         }
+      },
+      {
+        name: 'path',
+        type: {
+          type: 'str',
+          type_args: []
+        }
       }
     ],
     recommended_models: [],
     inline_fields: [
-      'save_to_workspace'
+      'save_to_workspace',
+      'filename'
     ],
     input_fields: [
       'audio'
@@ -14354,6 +14658,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -14578,6 +14883,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -14703,6 +15009,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -14759,7 +15066,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The recording to transform',
         min: undefined,
@@ -14850,6 +15157,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -14864,6 +15172,1359 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       'node',
       'workers',
       'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming Bitcrush',
+    description: 'Processes audio chunks with persistent bitcrush state. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingBitcrush',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'bit_depth',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Bit Depth',
+        description: 'The bit depth to reduce the audio to. Lower values create more distortion.',
+        min: 1,
+        max: 16,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 8
+      },
+      {
+        name: 'sample_rate_reduction',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Sample Rate Reduction',
+        description: 'Factor by which to reduce the sample rate. Higher values create more aliasing.',
+        min: 1,
+        max: 100,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming Compress',
+    description: 'Processes audio chunks with persistent compress state. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingCompress',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'threshold',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Threshold',
+        description: 'Threshold in dB above which compression is applied.',
+        min: -60,
+        max: 0,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -20
+      },
+      {
+        name: 'ratio',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Ratio',
+        description: 'Compression ratio. Higher values result in more compression.',
+        min: 1,
+        max: 20,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 4
+      },
+      {
+        name: 'attack',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Attack',
+        description: 'Attack time in milliseconds.',
+        min: 0.1,
+        max: 100,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 5
+      },
+      {
+        name: 'release',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Release',
+        description: 'Release time in milliseconds.',
+        min: 5,
+        max: 1000,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 50
+      },
+      {
+        name: 'auto_gain',
+        type: {
+          type: 'bool',
+          type_args: []
+        },
+        required: false,
+        title: 'Auto Gain',
+        description: 'Apply automatic makeup gain to compensate for the level lost to compression, keeping the output roughly as loud as the input.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: true
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming Distortion',
+    description: 'Applies distortion to each audio chunk. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingDistortion',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'drive_db',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Drive Db',
+        description: 'Amount of distortion to apply in decibels.',
+        min: 0,
+        max: 100,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 25
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming Limiter',
+    description: 'Processes audio chunks with persistent limiter state. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingLimiter',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'threshold_db',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Threshold Db',
+        description: 'Threshold in dB above which the limiter is applied.',
+        min: -60,
+        max: 0,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -2
+      },
+      {
+        name: 'release_ms',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Release Ms',
+        description: 'Release time in milliseconds.',
+        min: 1,
+        max: 1000,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 250
+      },
+      {
+        name: 'auto_gain',
+        type: {
+          type: 'bool',
+          type_args: []
+        },
+        required: false,
+        title: 'Auto Gain',
+        description: 'Apply automatic makeup gain so the limited peaks reach 0 dBFS, turning the headroom below the ceiling into added loudness (maximizer behaviour).',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: true
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming Reverb',
+    description: 'Processes audio chunks with persistent reverb state. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingReverb',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'room_scale',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Room Scale',
+        description: 'Size of the simulated room. Higher values create larger spaces.',
+        min: 0,
+        max: 1,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.5
+      },
+      {
+        name: 'damping',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Damping',
+        description: 'Amount of high frequency absorption. Higher values create a duller sound.',
+        min: 0,
+        max: 1,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.5
+      },
+      {
+        name: 'wet_level',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Wet Level',
+        description: 'Level of the reverb effect in the output.',
+        min: 0,
+        max: 1,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.15
+      },
+      {
+        name: 'dry_level',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Dry Level',
+        description: 'Level of the original signal in the output.',
+        min: 0,
+        max: 1,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.5
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming Noise Gate',
+    description: 'Processes audio chunks with persistent noisegate state. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingNoiseGate',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'threshold_db',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Threshold Db',
+        description: 'Threshold in dB below which the gate is active.',
+        min: -90,
+        max: 0,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -50
+      },
+      {
+        name: 'attack_ms',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Attack Ms',
+        description: 'Attack time in milliseconds.',
+        min: 0.1,
+        max: 100,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1
+      },
+      {
+        name: 'release_ms',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Release Ms',
+        description: 'Release time in milliseconds.',
+        min: 5,
+        max: 1000,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 100
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming Phaser',
+    description: 'Processes audio chunks with persistent phaser state. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingPhaser',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'rate_hz',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Rate Hz',
+        description: 'Rate of the phaser effect in Hz.',
+        min: 0.1,
+        max: 10,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1
+      },
+      {
+        name: 'depth',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Depth',
+        description: 'Depth of the phaser effect.',
+        min: 0,
+        max: 1,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.5
+      },
+      {
+        name: 'centre_frequency_hz',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Centre Frequency Hz',
+        description: 'Centre frequency of the phaser in Hz.',
+        min: 100,
+        max: 5000,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1300
+      },
+      {
+        name: 'feedback',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Feedback',
+        description: 'Feedback of the phaser effect. Negative values invert the phase.',
+        min: -1,
+        max: 1,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
+        name: 'mix',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Mix',
+        description: 'Mix between the dry (original) and wet (effected) signals.',
+        min: 0,
+        max: 1,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.5
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming Delay',
+    description: 'Processes audio chunks with persistent delay state. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingDelay',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'delay_seconds',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Delay Seconds',
+        description: 'Delay time in seconds.',
+        min: 0.01,
+        max: 2,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.5
+      },
+      {
+        name: 'feedback',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Feedback',
+        description: 'Amount of delayed signal fed back into the effect.',
+        min: 0,
+        max: 0.99,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.3
+      },
+      {
+        name: 'mix',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Mix',
+        description: 'Mix between the dry (original) and wet (delayed) signals.',
+        min: 0,
+        max: 1,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.5
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming High Shelf',
+    description: 'Processes audio chunks with persistent highshelffilter state. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingHighShelf',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'cutoff_frequency_hz',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Cutoff Frequency Hz',
+        description: 'The cutoff frequency of the shelf filter in Hz.',
+        min: 1000,
+        max: 20000,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 5000
+      },
+      {
+        name: 'gain_db',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Gain Db',
+        description: 'The gain to apply to the frequencies above the cutoff, in dB.',
+        min: -24,
+        max: 24,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming Low Shelf',
+    description: 'Processes audio chunks with persistent lowshelffilter state. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingLowShelf',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'cutoff_frequency_hz',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Cutoff Frequency Hz',
+        description: 'The cutoff frequency of the shelf filter in Hz.',
+        min: 20,
+        max: 1000,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 200
+      },
+      {
+        name: 'gain_db',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Gain Db',
+        description: 'The gain to apply to the frequencies below the cutoff, in dB.',
+        min: -24,
+        max: 24,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Streaming Peak',
+    description: 'Processes audio chunks with persistent peakfilter state. Properties apply at the next block.\n' +
+      '    audio, stream, effect, realtime',
+    namespace: 'nodetool.audio.realtime',
+    node_type: 'nodetool.audio.realtime.StreamingPeak',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'cutoff_frequency_hz',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Cutoff Frequency Hz',
+        description: 'The cutoff frequency of the band-pass filter in Hz.',
+        min: 20,
+        max: 20000,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1000
+      },
+      {
+        name: 'q_factor',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Q Factor',
+        description: 'The Q factor, determining the width of the band. Higher values create narrower bands.',
+        min: 0.1,
+        max: 10,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1
+      },
+      {
+        name: 'gain_db',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Gain Db',
+        description: 'The gain to apply at the centre frequency, in dB. Positive values boost, negative values cut.',
+        min: -24,
+        max: 24,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        },
+        required: false,
+        title: 'Chunk',
+        description: 'Audio signal to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'chunk'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
     ],
     deprecated: undefined,
     hidden: undefined,
@@ -14889,9 +16550,9 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
-        description: 'The audio file to slice into chunks (must be WAV).',
+        description: 'The audio file to play as chunks.',
         min: undefined,
         max: undefined,
         values: undefined,
@@ -14918,6 +16579,21 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0.25
+      },
+      {
+        name: 'loop',
+        type: {
+          type: 'bool',
+          type_args: []
+        },
+        required: false,
+        title: 'Loop',
+        description: 'Play the clip repeatedly until the run ends.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: false
       }
     ],
     outputs: [
@@ -14950,6 +16626,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -15034,6 +16711,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: true,
+    audio_sink: 'live',
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -15066,6 +16744,21 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     layout: 'default',
     body: 'default',
     properties: [
+      {
+        name: 'duration',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Duration',
+        description: 'Seconds to record. Zero records until the stream ends.',
+        min: 0,
+        max: 600,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
       {
         name: 'chunk',
         type: {
@@ -15116,6 +16809,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: 'render',
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -15149,6 +16843,21 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     body: 'default',
     properties: [
       {
+        name: 'gain_db',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Gain Db',
+        description: 'Gain to apply in decibels. Positive values increase volume, negative values decrease it.',
+        min: -60,
+        max: 24,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
         name: 'chunk',
         type: {
           type: 'chunk',
@@ -15172,21 +16881,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           done: false,
           thinking: false
         }
-      },
-      {
-        name: 'gain_db',
-        type: {
-          type: 'float',
-          type_args: []
-        },
-        required: false,
-        title: 'Gain Db',
-        description: 'Gain to apply in decibels. Positive values increase volume, negative values decrease it.',
-        min: -60,
-        max: 24,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 0
       }
     ],
     outputs: [
@@ -15213,6 +16907,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -15246,6 +16941,21 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     body: 'default',
     properties: [
       {
+        name: 'cutoff_frequency_hz',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Cutoff Frequency Hz',
+        description: 'The cutoff frequency of the low-pass filter in Hz.',
+        min: 500,
+        max: 20000,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 5000
+      },
+      {
         name: 'chunk',
         type: {
           type: 'chunk',
@@ -15269,21 +16979,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           done: false,
           thinking: false
         }
-      },
-      {
-        name: 'cutoff_frequency_hz',
-        type: {
-          type: 'float',
-          type_args: []
-        },
-        required: false,
-        title: 'Cutoff Frequency Hz',
-        description: 'The cutoff frequency of the low-pass filter in Hz.',
-        min: 500,
-        max: 20000,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 5000
       },
       {
         name: 'q',
@@ -15325,6 +17020,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -15358,6 +17054,21 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     body: 'default',
     properties: [
       {
+        name: 'cutoff_frequency_hz',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Cutoff Frequency Hz',
+        description: 'The cutoff frequency of the high-pass filter in Hz.',
+        min: 20,
+        max: 5000,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 80
+      },
+      {
         name: 'chunk',
         type: {
           type: 'chunk',
@@ -15381,21 +17092,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           done: false,
           thinking: false
         }
-      },
-      {
-        name: 'cutoff_frequency_hz',
-        type: {
-          type: 'float',
-          type_args: []
-        },
-        required: false,
-        title: 'Cutoff Frequency Hz',
-        description: 'The cutoff frequency of the high-pass filter in Hz.',
-        min: 20,
-        max: 5000,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 80
       },
       {
         name: 'q',
@@ -15437,6 +17133,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -15460,7 +17157,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     description: 'Voltage-controlled oscillator generating sine, saw, square, triangle or noise audio.\n' +
       '    audio, synthesis, oscillator, vco, modular\n' +
       '\n' +
-      "    Pitch CV is volts/octave: freq = frequency * 2^cv (cv in octaves). With pitch_cv or fm patched, output follows that stream's chunk cadence (sample-aligned); otherwise it free-runs wall-clock paced until the run is stopped. Naive waveforms — saw/square alias at high frequencies.\n" +
+      "    Pitch CV is volts/octave: freq = frequency * 2^cv (cv in octaves). With pitch_cv or fm patched, output follows that stream's chunk cadence (sample-aligned); otherwise it follows the run transport until the render ends or the run is stopped. Naive waveforms — saw/square alias at high frequencies.\n" +
       '\n' +
       '    Use cases:\n' +
       '    - Sound source for a modular synth voice\n' +
@@ -15608,21 +17305,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0
-      },
-      {
-        name: 'sample_rate',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Sample Rate',
-        description: 'Free-run sample rate in Hz.',
-        min: 8000,
-        max: 96000,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 24000
       }
     ],
     outputs: [
@@ -15650,6 +17332,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -15673,7 +17356,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     description: 'Low-frequency oscillator emitting a control-voltage stream.\n' +
       '    cv, synthesis, lfo, modulation, modular\n' +
       '\n' +
-      '    Output is offset + depth * wave(phase). With a clock patched, emits one chunk per clock chunk (sample-aligned) and resets phase on each clock rising edge; otherwise free-runs wall-clock paced until the run is stopped.\n' +
+      '    Output is offset + depth * wave(phase). With a clock patched, emits one chunk per clock chunk (sample-aligned) and resets phase on each clock rising edge; otherwise free-runs paced by the run transport, or ending at the render duration.\n' +
       '\n' +
       '    Use cases:\n' +
       '    - Vibrato/tremolo via Oscillator fm or VCA cv\n' +
@@ -15779,21 +17462,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0
-      },
-      {
-        name: 'sample_rate',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Sample Rate',
-        description: 'Free-run sample rate in Hz.',
-        min: 8000,
-        max: 96000,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 24000
       }
     ],
     outputs: [
@@ -15820,6 +17488,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -15964,6 +17633,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -15987,7 +17657,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     description: "Generates a repeating on/off gate CV pattern — the patch's master clock.\n" +
       '    cv, synthesis, gate, trigger, clock, modular\n' +
       '\n' +
-      '    Emits `amplitude` for on_duration seconds, 0 for off_duration, cycling wall-clock paced until the run is stopped. Drive an ADSR with it; every node downstream is sample-aligned to it by construction and paced with it.\n' +
+      '    Emits `amplitude` for on_duration seconds, 0 for off_duration, cycling until the render ends or the run is stopped. Drive an ADSR with it; every node downstream is sample-aligned to it by construction and paced with it.\n' +
       '\n' +
       '    Use cases:\n' +
       '    - Trigger envelopes rhythmically\n' +
@@ -16042,21 +17712,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 1
-      },
-      {
-        name: 'sample_rate',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Sample Rate',
-        description: 'Output sample rate in Hz.',
-        min: 8000,
-        max: 96000,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 24000
       }
     ],
     outputs: [
@@ -16081,6 +17736,120 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Trigger',
+    description: 'Fires one gate pulse for each change of its switch, with a pitch value: plays notes by hand while the patch runs.\n' +
+      '    cv, synthesis, trigger, gate, note, manual, keyboard, modular\n' +
+      '\n' +
+      '    Each change of trigger starts a gate pulse of length seconds at the next block. A change during a pulse starts the pulse again after one low sample, so the gate rises for every change. The pitch output carries note in octaves (note / 12, volts/octave). The gate stays low until the first change, so a render without a live change is silent.\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Play a Sampler voice with one click\n' +
+      '    - Start an ADSR envelope by hand\n' +
+      '    - Try a note at a chosen pitch',
+    namespace: 'nodetool.audio.synth',
+    node_type: 'nodetool.audio.synth.Trigger',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'trigger',
+        type: {
+          type: 'bool',
+          type_args: []
+        },
+        required: false,
+        title: 'Trigger',
+        description: 'Each change fires one gate pulse while the patch runs.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: false
+      },
+      {
+        name: 'note',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Note',
+        description: 'Pitch of the note in semitones. The pitch output carries note / 12.',
+        min: -48,
+        max: 48,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
+        name: 'length',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Length',
+        description: 'Gate-high time of one pulse in seconds.',
+        min: 0.001,
+        max: 60,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.1
+      }
+    ],
+    outputs: [
+      {
+        name: 'gate',
+        type: {
+          type: 'cv',
+          type_args: []
+        }
+      },
+      {
+        name: 'pitch',
+        type: {
+          type: 'cv',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'trigger',
+      'note'
+    ],
+    input_fields: [],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -16206,6 +17975,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -16383,6 +18153,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -16497,6 +18268,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -16607,6 +18379,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -16829,6 +18602,269 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'browser'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Sampler',
+    description: 'Plays an audio clip as a polyphonic instrument: each gate trigger starts a voice.\n' +
+      '    audio, synthesis, sampler, sample, drum, voice, polyphonic, modular\n' +
+      '\n' +
+      '    Each rising edge of the gate (≥ 0.5) starts a voice at the start of the region. The voice reads pitch_cv at that sample (volts/octave: rate = 2^(cv + tune / 12)) and keeps that rate, so voices at different pitches sound together. When all voices sound, a new trigger replaces the oldest voice. The gate drives chunk cadence (sample-aligned). With no gate patched, the gate is high from the first frame, so the clip plays one time. The output has the channels of the clip.\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Play drum hits from gate patterns\n' +
+      '    - Play a melody from one recorded note\n' +
+      '    - Loop or stutter a slice of a clip',
+    namespace: 'nodetool.audio.synth',
+    node_type: 'nodetool.audio.synth.Sampler',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The clip that the voices play.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'gate',
+        type: {
+          type: 'cv',
+          type_args: []
+        },
+        required: false,
+        title: 'Gate',
+        description: 'Gate CV stream. Each rising edge (≥ 0.5) starts a voice. When patched, drives the output chunk cadence.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      },
+      {
+        name: 'pitch_cv',
+        type: {
+          type: 'cv',
+          type_args: []
+        },
+        required: false,
+        title: 'Pitch CV',
+        description: 'Pitch control stream in octaves (volts/octave). A voice keeps the value of its trigger sample.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'chunk',
+          node_id: null,
+          thread_id: null,
+          workflow_id: null,
+          content_type: 'audio',
+          content: '',
+          content_metadata: {},
+          done: false,
+          thinking: false
+        }
+      },
+      {
+        name: 'mode',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            'one_shot',
+            'gated',
+            'loop'
+          ]
+        },
+        required: false,
+        title: 'Mode',
+        description: 'one_shot plays each voice to the end of the region. gated fades a voice out when the gate falls. loop also repeats the region.',
+        min: undefined,
+        max: undefined,
+        values: [
+          'one_shot',
+          'gated',
+          'loop'
+        ],
+        json_schema_extra: undefined,
+        default: 'one_shot'
+      },
+      {
+        name: 'voices',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Voices',
+        description: 'Voices that can sound together. A trigger beyond this number replaces the oldest voice.',
+        min: 1,
+        max: 32,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 8
+      },
+      {
+        name: 'tune',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Tune',
+        description: 'Pitch offset in semitones.',
+        min: -48,
+        max: 48,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
+        name: 'start',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Start',
+        description: 'Start of the played region in seconds.',
+        min: 0,
+        max: 600,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
+        name: 'length',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Length',
+        description: 'Length of the played region in seconds. Zero plays to the end of the clip. The region is at most 30 s.',
+        min: 0,
+        max: 30,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
+        name: 'attack',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Attack',
+        description: 'Fade-in time of each voice in seconds.',
+        min: 0,
+        max: 10,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
+        name: 'release',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Release',
+        description: 'Fade-out time in seconds after the gate falls, in the gated and loop modes.',
+        min: 0,
+        max: 10,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0.05
+      },
+      {
+        name: 'gain',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Gain',
+        description: 'Output level (linear).',
+        min: 0,
+        max: 4,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1
+      }
+    ],
+    outputs: [
+      {
+        name: 'chunk',
+        type: {
+          type: 'chunk',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'audio',
+      'gate',
+      'pitch_cv'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: true,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -16930,6 +18966,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -17052,6 +19089,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: true,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -17218,6 +19256,136 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: true,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Schedule Trigger',
+    description: 'Fire events at clock times given by a cron expression in a timezone.\n' +
+      '    trigger, schedule, cron, crontab, timezone, daily, weekly, calendar\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Run a workflow every weekday at 08:00 local time\n' +
+      '    - Produce a report on the first day of each month\n' +
+      '    - Keep the same wall-clock time across daylight saving changes\n' +
+      '\n' +
+      '    The expression has five fields: minute, hour, day of month, month,\n' +
+      '    day of week. A time that does not exist on a daylight saving night\n' +
+      '    fires at the next valid instant, and a time that occurs twice fires\n' +
+      '    once. After downtime the trigger fires once, then continues.',
+    namespace: 'nodetool.triggers',
+    node_type: 'nodetool.triggers.ScheduleTrigger',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'max_events',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Max Events',
+        description: 'Events to emit before the node stops (0 = unlimited). Applies only while the node runs in the editor. The scheduler keeps firing an activated trigger regardless.',
+        min: 0,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 0
+      },
+      {
+        name: 'cron_expr',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Cron Expression',
+        description: 'Five fields: minute hour day-of-month month day-of-week. For example 0 8 * * 1-5 is every weekday at 08:00.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: '0 8 * * 1-5'
+      },
+      {
+        name: 'cron_tz',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Timezone',
+        description: 'IANA timezone the expression is read in, such as Europe/Berlin or America/New_York.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 'UTC'
+      }
+    ],
+    outputs: [
+      {
+        name: 'scheduled_at',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'timestamp',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'source',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'event_type',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'cron_expr',
+      'cron_tz'
+    ],
+    input_fields: [],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: true,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: true,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -17343,6 +19511,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: true,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -17554,6 +19723,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: true,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -17586,7 +19756,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to paste into.',
         min: undefined,
@@ -17607,7 +19777,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Paste',
         description: 'The image to paste.',
         min: undefined,
@@ -17678,6 +19848,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -17712,7 +19883,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to scale.',
         min: undefined,
@@ -17767,6 +19938,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -17800,7 +19972,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to resize.',
         min: undefined,
@@ -17914,6 +20086,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -17948,7 +20121,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to resize.',
         min: undefined,
@@ -18018,6 +20191,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -18051,7 +20225,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to place on the expanded canvas.',
         min: undefined,
@@ -18308,6 +20482,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -18340,7 +20515,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to crop.',
         min: undefined,
@@ -18440,6 +20615,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -18474,7 +20650,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to fit.',
         min: undefined,
@@ -18544,6 +20720,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -18577,7 +20754,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to rotate and flip.',
         min: undefined,
@@ -18662,6 +20839,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -18695,7 +20873,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to extract a channel from.',
         min: undefined,
@@ -18763,6 +20941,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -18796,7 +20975,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to blur.',
         min: undefined,
@@ -18875,6 +21054,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -18908,7 +21088,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -19083,6 +21263,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -19178,6 +21359,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -19244,6 +21426,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -19397,161 +21580,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'Save Image File',
-    description: 'Write an image to disk.\n    image, output, save, file',
-    namespace: 'nodetool.image',
-    node_type: 'nodetool.image.SaveImageFile',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'image',
-        type: {
-          type: 'image',
-          type_args: []
-        },
-        required: false,
-        title: 'Image',
-        description: 'The image to save',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'image',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'save_to_workspace',
-        type: {
-          type: 'bool',
-          type_args: []
-        },
-        required: false,
-        title: 'Save to workspace',
-        description: "Write the file into this workflow's workspace folder and number it (name_1, name_2, …) instead of overwriting. Turn this off to choose a folder yourself.",
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: true
-      },
-      {
-        name: 'folder',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Folder',
-        description: 'Folder where the file will be saved',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: {
-          visible_when: {
-            property: 'save_to_workspace',
-            equals: false
-          }
-        },
-        default: ''
-      },
-      {
-        name: 'filename',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Filename',
-        description: '\n' +
-          '        The name of the image file.\n' +
-          '        You can use time and date variables to create unique names:\n' +
-          '        %Y - Year\n' +
-          '        %m - Month\n' +
-          '        %d - Day\n' +
-          '        %H - Hour\n' +
-          '        %M - Minute\n' +
-          '        %S - Second\n' +
-          '        ',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: ''
-      },
-      {
-        name: 'overwrite',
-        type: {
-          type: 'bool',
-          type_args: []
-        },
-        required: false,
-        title: 'Overwrite',
-        description: 'Overwrite the file if it already exists, otherwise file will be renamed',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: false
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'image',
-          type_args: []
-        }
-      },
-      {
-        name: 'path',
-        type: {
-          type: 'str',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [
-      'save_to_workspace',
-      'filename'
-    ],
-    input_fields: [
-      'image'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -19650,6 +21679,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -19668,9 +21698,9 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     replaced_by: undefined
   },
   {
-    title: 'Save Image Asset',
-    description: 'Save an image to specified asset folder with customizable name format.\n' +
-      '    save, image, folder, naming',
+    title: 'Save Image',
+    description: 'Save an image into the project folder, or to a folder on disk.\n' +
+      '    image, output, save, file, asset',
     namespace: 'nodetool.image',
     node_type: 'nodetool.image.SaveImage',
     layout: 'default',
@@ -19682,9 +21712,9 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
-        description: 'The image to save.',
+        description: 'The image to save',
         min: undefined,
         max: undefined,
         values: undefined,
@@ -19698,36 +21728,51 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         }
       },
       {
-        name: 'folder',
+        name: 'save_to_workspace',
         type: {
-          type: 'folder',
+          type: 'bool',
           type_args: []
         },
         required: false,
-        title: 'Folder',
-        description: 'The asset folder to save the image in.',
+        title: 'Save to workspace',
+        description: "Write the file into this workflow's workspace folder and number it (name_1, name_2, …) instead of overwriting. Turn this off to choose a folder yourself.",
         min: undefined,
         max: undefined,
         values: undefined,
         json_schema_extra: undefined,
-        default: {
-          type: 'folder',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
+        default: true
       },
       {
-        name: 'name',
+        name: 'folder',
         type: {
           type: 'str',
           type_args: []
         },
         required: false,
-        title: 'Name',
+        title: 'Folder',
+        description: 'Folder where the file will be saved',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          visible_when: {
+            property: 'save_to_workspace',
+            equals: false
+          },
+          host_path: true
+        },
+        default: ''
+      },
+      {
+        name: 'filename',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Filename',
         description: '\n' +
-          '        Name of the output file.\n' +
+          '        The name of the image file.\n' +
           '        You can use time and date variables to create unique names:\n' +
           '        %Y - Year\n' +
           '        %m - Month\n' +
@@ -19740,7 +21785,22 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         max: undefined,
         values: undefined,
         json_schema_extra: undefined,
-        default: '%Y-%m-%d_%H-%M-%S.png'
+        default: ''
+      },
+      {
+        name: 'overwrite',
+        type: {
+          type: 'bool',
+          type_args: []
+        },
+        required: false,
+        title: 'Overwrite',
+        description: 'Overwrite the file if it already exists, otherwise file will be renamed',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: false
       }
     ],
     outputs: [
@@ -19750,11 +21810,19 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         }
+      },
+      {
+        name: 'path',
+        type: {
+          type: 'str',
+          type_args: []
+        }
       }
     ],
     recommended_models: [],
     inline_fields: [
-      'name'
+      'save_to_workspace',
+      'filename'
     ],
     input_fields: [
       'image'
@@ -19769,6 +21837,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -19788,7 +21857,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Get Metadata',
-    description: 'Get metadata about the input image.\n    metadata, properties, analysis, information',
+    description: 'Get metadata about the input image.\n' +
+      '    metadata, properties, analysis, information',
     namespace: 'nodetool.image',
     node_type: 'nodetool.image.GetMetadata',
     layout: 'default',
@@ -19800,7 +21870,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The input image.',
         min: undefined,
@@ -19868,6 +21938,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -19887,7 +21958,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Batch To List',
-    description: 'Convert an image batch to a list of image references.\n    batch, list, images, processing',
+    description: 'Convert an image batch to a list of image references.\n' +
+      '    batch, list, images, processing',
     namespace: 'nodetool.image',
     node_type: 'nodetool.image.BatchToList',
     layout: 'default',
@@ -19899,7 +21971,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Batch',
         description: 'The batch of images to convert.',
         min: undefined,
@@ -19944,6 +22016,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -19965,7 +22038,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Images To List',
-    description: 'Convert all dynamic properties to a list of image references.\n    list, images, processing',
+    description: 'Convert all dynamic properties to a list of image references.\n' +
+      '    list, images, processing',
     namespace: 'nodetool.image',
     node_type: 'nodetool.image.ImagesToList',
     layout: 'default',
@@ -19998,6 +22072,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -20128,6 +22203,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -20321,6 +22397,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -20584,6 +22661,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -20640,7 +22718,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to upscale',
         min: undefined,
@@ -20717,6 +22795,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -20773,7 +22852,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to remove the background from',
         min: undefined,
@@ -20813,6 +22892,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -20871,7 +22951,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to estimate depth from',
         min: undefined,
@@ -20911,6 +22991,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -20967,7 +23048,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to relight',
         min: undefined,
@@ -21038,6 +23119,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -21094,7 +23176,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to vectorize',
         min: undefined,
@@ -21134,6 +23216,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -21190,7 +23273,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to segment',
         min: undefined,
@@ -21340,6 +23423,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -21424,6 +23508,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -21518,6 +23603,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -21613,6 +23699,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -21851,6 +23938,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -21896,6 +23984,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: []
+      },
+      {
+        name: 'end_image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: false,
+        title: 'End Image',
+        description: 'Optional frame the clip ends on. The run fails on a model that takes no last frame.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       },
       {
         name: 'model',
@@ -22081,6 +24190,21 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0
+      },
+      {
+        name: 'seed',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Seed',
+        description: 'Generation seed. Use -1 for a random seed.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -1
       }
     ],
     outputs: [
@@ -22096,6 +24220,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     inline_fields: [],
     input_fields: [
       'image',
+      'end_image',
       'prompt'
     ],
     required_settings: [],
@@ -22108,6 +24233,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -22204,7 +24330,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         },
         required: false,
         title: 'Prompt',
-        description: 'Describe the video using image 1, image 2, video 1, and video 2 numbering in list order.',
+        description: 'Describe the video using image 1, image 2, video 1, and video 2 numbering in list order. An image mentioned in the prompt joins the references after the wired ones and takes the next number.',
         min: undefined,
         max: undefined,
         values: undefined,
@@ -22401,6 +24527,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -22466,145 +24593,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'Save Video File',
-    description: 'Write a video file to disk.\n' +
-      '    video, output, save, file\n' +
-      '\n' +
-      '    The filename can include time and date variables:\n' +
-      '    %Y - Year, %m - Month, %d - Day\n' +
-      '    %H - Hour, %M - Minute, %S - Second',
-    namespace: 'nodetool.video',
-    node_type: 'nodetool.video.SaveVideoFile',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'video',
-        type: {
-          type: 'video',
-          type_args: []
-        },
-        required: false,
-        title: 'Video',
-        description: 'The video to save',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'video',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null,
-          duration: null,
-          format: null
-        }
-      },
-      {
-        name: 'save_to_workspace',
-        type: {
-          type: 'bool',
-          type_args: []
-        },
-        required: false,
-        title: 'Save to workspace',
-        description: "Write the file into this workflow's workspace folder and number it (name_1, name_2, …) instead of overwriting. Turn this off to choose a folder yourself.",
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: true
-      },
-      {
-        name: 'folder',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Folder',
-        description: 'Folder where the file will be saved',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: {
-          visible_when: {
-            property: 'save_to_workspace',
-            equals: false
-          }
-        },
-        default: ''
-      },
-      {
-        name: 'filename',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Filename',
-        description: '\n' +
-          '        Name of the file to save.\n' +
-          '        You can use time and date variables to create unique names:\n' +
-          '        %Y - Year\n' +
-          '        %m - Month\n' +
-          '        %d - Day\n' +
-          '        %H - Hour\n' +
-          '        %M - Minute\n' +
-          '        %S - Second\n' +
-          '        ',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: ''
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'video',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [
-      'save_to_workspace'
-    ],
-    input_fields: [
-      'video'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -22714,6 +24703,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -22732,8 +24722,13 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     replaced_by: undefined
   },
   {
-    title: 'Save Video Asset',
-    description: 'Save a video to an asset folder.\n    video, save, file, output',
+    title: 'Save Video',
+    description: 'Save a video into the project folder, or to a folder on disk.\n' +
+      '    video, output, save, file, asset\n' +
+      '\n' +
+      '    The filename can include time and date variables:\n' +
+      '    %Y - Year, %m - Month, %d - Day\n' +
+      '    %H - Hour, %M - Minute, %S - Second',
     namespace: 'nodetool.video',
     node_type: 'nodetool.video.SaveVideo',
     layout: 'default',
@@ -22745,9 +24740,9 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
-        description: 'The video to save.',
+        description: 'The video to save',
         min: undefined,
         max: undefined,
         values: undefined,
@@ -22763,36 +24758,51 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         }
       },
       {
-        name: 'folder',
+        name: 'save_to_workspace',
         type: {
-          type: 'folder',
+          type: 'bool',
           type_args: []
         },
         required: false,
-        title: 'Folder',
-        description: 'The asset folder to save the video in.',
+        title: 'Save to workspace',
+        description: "Write the file into this workflow's workspace folder and number it (name_1, name_2, …) instead of overwriting. Turn this off to choose a folder yourself.",
         min: undefined,
         max: undefined,
         values: undefined,
         json_schema_extra: undefined,
-        default: {
-          type: 'folder',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
+        default: true
       },
       {
-        name: 'name',
+        name: 'folder',
         type: {
           type: 'str',
           type_args: []
         },
         required: false,
-        title: 'Name',
+        title: 'Folder',
+        description: 'Folder where the file will be saved',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          visible_when: {
+            property: 'save_to_workspace',
+            equals: false
+          },
+          host_path: true
+        },
+        default: ''
+      },
+      {
+        name: 'filename',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Filename',
         description: '\n' +
-          '        Name of the output video.\n' +
+          '        Name of the file to save.\n' +
           '        You can use time and date variables to create unique names:\n' +
           '        %Y - Year\n' +
           '        %m - Month\n' +
@@ -22805,7 +24815,22 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         max: undefined,
         values: undefined,
         json_schema_extra: undefined,
-        default: '%Y-%m-%d-%H-%M-%S.mp4'
+        default: ''
+      },
+      {
+        name: 'overwrite',
+        type: {
+          type: 'bool',
+          type_args: []
+        },
+        required: false,
+        title: 'Overwrite',
+        description: 'Overwrite the file if it already exists, otherwise file will be renamed',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: false
       }
     ],
     outputs: [
@@ -22815,10 +24840,20 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         }
+      },
+      {
+        name: 'path',
+        type: {
+          type: 'str',
+          type_args: []
+        }
       }
     ],
     recommended_models: [],
-    inline_fields: [],
+    inline_fields: [
+      'save_to_workspace',
+      'filename'
+    ],
     input_fields: [
       'video'
     ],
@@ -22832,6 +24867,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -22863,7 +24899,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to extract frames from.',
         min: undefined,
@@ -22964,6 +25000,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -22983,7 +25020,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Fps',
-    description: 'Get the frames per second (FPS) of a video file.\n    video, analysis, frames, fps',
+    description: 'Get the frames per second (FPS) of a video file.\n' +
+      '    video, analysis, frames, fps',
     namespace: 'nodetool.video',
     node_type: 'nodetool.video.Fps',
     layout: 'default',
@@ -22995,7 +25033,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to analyze for FPS.',
         min: undefined,
@@ -23037,6 +25075,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -23056,7 +25095,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Frame To Video',
-    description: 'Combine a sequence of frames into a single video file.\n    video, frames, combine, sequence',
+    description: 'Combine a sequence of frames into a single video file.\n' +
+      '    video, frames, combine, sequence',
     namespace: 'nodetool.video',
     node_type: 'nodetool.video.FrameToVideo',
     layout: 'default',
@@ -23068,7 +25108,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Frame',
         description: 'Collect input frames',
         min: undefined,
@@ -23130,6 +25170,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -23178,6 +25219,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -23197,7 +25239,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Trim',
-    description: 'Trim a video to a specific start and end time.\n    video, trim, cut, segment',
+    description: 'Trim a video to a specific start and end time.\n' +
+      '    video, trim, cut, segment',
     namespace: 'nodetool.video',
     node_type: 'nodetool.video.Trim',
     layout: 'default',
@@ -23209,7 +25252,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to trim.',
         min: undefined,
@@ -23296,6 +25339,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -23315,7 +25359,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Resize',
-    description: 'Resize a video to a specific width and height.\n    video, resize, scale, dimensions',
+    description: 'Resize a video to a specific width and height.\n' +
+      '    video, resize, scale, dimensions',
     namespace: 'nodetool.video',
     node_type: 'nodetool.video.Resize',
     layout: 'default',
@@ -23327,7 +25372,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to resize.',
         min: undefined,
@@ -23399,6 +25444,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -23418,7 +25464,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Rotate',
-    description: 'Rotate a video by a specified angle.\n    video, rotate, orientation, transform',
+    description: 'Rotate a video by a specified angle.\n' +
+      '    video, rotate, orientation, transform',
     namespace: 'nodetool.video',
     node_type: 'nodetool.video.Rotate',
     layout: 'default',
@@ -23430,7 +25477,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to rotate.',
         min: undefined,
@@ -23487,6 +25534,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -23518,7 +25566,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to adjust speed.',
         min: undefined,
@@ -23575,6 +25623,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -23607,7 +25656,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to retime.',
         min: undefined,
@@ -23790,6 +25839,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -23822,7 +25872,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Main Video',
         description: 'The main (background) video.',
         min: undefined,
@@ -23845,7 +25895,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Overlay Video',
         description: 'The video to overlay on top.',
         min: undefined,
@@ -23948,6 +25998,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -23967,7 +26018,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Color Balance',
-    description: 'Adjust the color balance of a video.\n    video, color, balance, adjustment',
+    description: 'Adjust the color balance of a video.\n' +
+      '    video, color, balance, adjustment',
     namespace: 'nodetool.video',
     node_type: 'nodetool.video.ColorBalance',
     layout: 'default',
@@ -23979,7 +26031,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to adjust color balance.',
         min: undefined,
@@ -24066,6 +26118,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -24097,7 +26150,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to denoise.',
         min: undefined,
@@ -24154,6 +26207,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -24186,7 +26240,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to stabilize.',
         min: undefined,
@@ -24258,6 +26312,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -24289,7 +26344,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to sharpen.',
         min: undefined,
@@ -24361,6 +26416,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -24392,7 +26448,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to apply blur effect.',
         min: undefined,
@@ -24449,6 +26505,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -24468,7 +26525,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Saturation',
-    description: 'Adjust the color saturation of a video.\n    video, saturation, color, enhance',
+    description: 'Adjust the color saturation of a video.\n' +
+      '    video, saturation, color, enhance',
     namespace: 'nodetool.video',
     node_type: 'nodetool.video.Saturation',
     layout: 'default',
@@ -24480,7 +26538,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to adjust saturation.',
         min: undefined,
@@ -24537,6 +26595,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -24568,7 +26627,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to add subtitles to.',
         min: undefined,
@@ -24709,6 +26768,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -24740,7 +26800,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to reverse.',
         min: undefined,
@@ -24782,6 +26842,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -24814,7 +26875,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video A',
         description: 'The first video in the transition.',
         min: undefined,
@@ -24837,7 +26898,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video B',
         description: 'The second video in the transition.',
         min: undefined,
@@ -25029,6 +27090,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -25061,7 +27123,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to add audio to.',
         min: undefined,
@@ -25084,7 +27146,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to add to the video.',
         min: undefined,
@@ -25177,6 +27239,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -25209,7 +27272,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to apply chroma key effect.',
         min: undefined,
@@ -25299,6 +27362,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -25331,7 +27395,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to separate.',
         min: undefined,
@@ -25373,6 +27437,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -25405,7 +27470,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to extract a frame from.',
         min: undefined,
@@ -25462,6 +27527,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -25494,7 +27560,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to analyze.',
         min: undefined,
@@ -25578,6 +27644,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -25632,7 +27699,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to transform',
         min: undefined,
@@ -25740,6 +27807,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -25817,7 +27885,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio track the mouth motion should follow',
         min: undefined,
@@ -25830,6 +27898,24 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           asset_id: null,
           data: null,
           metadata: null
+        }
+      },
+      {
+        name: 'image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: false,
+        title: 'Image',
+        description: 'Optional source picture instead of a video',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: ''
         }
       }
     ],
@@ -25845,6 +27931,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     recommended_models: [],
     inline_fields: [],
     input_fields: [
+      'image',
       'video',
       'audio'
     ],
@@ -25858,6 +27945,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -26072,6 +28160,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -26159,6 +28248,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -26282,6 +28372,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -26413,6 +28504,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -26558,6 +28650,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -26661,6 +28754,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -26675,8 +28769,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       'node'
     ],
     deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
+    hidden: true,
+    replaced_by: 'nodetool.constant.Script'
   },
   {
     title: 'Voice Script',
@@ -26758,6 +28852,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -26833,6 +28928,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -26961,6 +29057,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -27213,6 +29310,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -27346,6 +29444,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -27489,6 +29588,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -27505,8 +29605,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       'edge'
     ],
     deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
+    hidden: true,
+    replaced_by: 'nodetool.constant.Storyboard'
   },
   {
     title: 'Storyboard Shots',
@@ -27636,6 +29736,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: true,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -27860,6 +29961,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -28033,6 +30135,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -28262,6 +30365,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -28506,6 +30610,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -28652,6 +30757,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -28947,6 +31053,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -29183,6 +31290,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -29269,6 +31377,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -29551,6 +31660,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -29862,6 +31972,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -29884,11 +31995,12 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   {
     title: 'Decision',
     description: 'Let an LLM make a yes/no decision about the inputs, then route the value down the matching branch.\n' +
-      '    decision, judge, condition, branch, if, evaluate, approve, verify, gate, loop, agent\n' +
+      '    decision, judge, condition, branch, if, evaluate, approve, approval, review, check, brand, guidelines, compliance, quality, verify, gate, loop, agent\n' +
       '\n' +
-      '    Write the question in prompt. Wire the value to route into value, and any other context as extra inputs; images and audio are shown to the model. decision carries the answer as a bool, reason explains it, and only the taken branch (if_true or if_false) emits value.\n' +
+      '    Write the question in prompt. Wire the value to route into value, and any other context as extra inputs, such as brand guidelines. Images and audio are shown to the model, and a video is shown as evenly spaced frames. decision carries the answer as a bool, reason explains it, and only the taken branch (if_true or if_false) emits value.\n' +
       '\n' +
       '    Use cases:\n' +
+      '    - Approve generated images or video against brand guidelines before they reach the output\n' +
       '    - Judge whether a draft or generated image meets a brief\n' +
       "    - Drive a Loop's condition from a model's judgement\n" +
       '    - Route items to different branches by a natural-language rule',
@@ -30144,6 +32256,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -30903,6 +33016,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -31104,6 +33218,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -31278,6 +33393,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -31436,6 +33552,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: true,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -31569,6 +33686,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -31726,6 +33844,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -31902,6 +34021,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -32021,6 +34141,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: true,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -32128,6 +34249,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -32236,6 +34358,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -32388,6 +34511,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -32461,6 +34585,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -32479,16 +34604,16 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     replaced_by: undefined
   },
   {
-    title: 'Save Model 3D File',
-    description: 'Save a 3D model to disk.\n' +
-      '    3d, mesh, model, output, save, file, export\n' +
+    title: 'Save Model 3D',
+    description: 'Save a 3D model into the project folder, or to a folder on disk.\n' +
+      '    3d, mesh, model, output, save, file, export, asset\n' +
       '\n' +
       '    Use cases:\n' +
       '    - Save processed 3D models\n' +
       '    - Export meshes to different formats\n' +
       '    - Archive 3D model results',
     namespace: 'nodetool.model3d',
-    node_type: 'nodetool.model3d.SaveModel3DFile',
+    node_type: 'nodetool.model3d.SaveModel3D',
     layout: 'default',
     body: 'default',
     properties: [
@@ -32547,7 +34672,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           visible_when: {
             property: 'save_to_workspace',
             equals: false
-          }
+          },
+          host_path: true
         },
         default: ''
       },
@@ -32598,6 +34724,13 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'model_3d',
           type_args: []
         }
+      },
+      {
+        name: 'path',
+        type: {
+          type: 'str',
+          type_args: []
+        }
       }
     ],
     recommended_models: [],
@@ -32618,133 +34751,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'Save Model3D Asset',
-    description: 'Save a 3D model to an asset folder with customizable name format.\n' +
-      '    save, 3d, mesh, model, folder, naming, asset\n' +
-      '\n' +
-      '    Use cases:\n' +
-      '    - Save generated 3D models with timestamps\n' +
-      '    - Organize outputs into specific folders\n' +
-      '    - Create backups of processed models',
-    namespace: 'nodetool.model3d',
-    node_type: 'nodetool.model3d.SaveModel3D',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'model',
-        type: {
-          type: 'model_3d',
-          type_args: []
-        },
-        required: false,
-        title: 'Model',
-        description: 'The 3D model to save.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'model_3d',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null,
-          format: null,
-          material_file: null,
-          texture_files: []
-        }
-      },
-      {
-        name: 'folder',
-        type: {
-          type: 'folder',
-          type_args: []
-        },
-        required: false,
-        title: 'Folder',
-        description: 'The asset folder to save the 3D model in.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'folder',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'name',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'Name',
-        description: '\n' +
-          '        Name of the output file.\n' +
-          '        You can use time and date variables to create unique names:\n' +
-          '        %Y - Year\n' +
-          '        %m - Month\n' +
-          '        %d - Day\n' +
-          '        %H - Hour\n' +
-          '        %M - Minute\n' +
-          '        %S - Second\n' +
-          '        ',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: '%Y-%m-%d_%H-%M-%S.glb'
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'model_3d',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [
-      'name'
-    ],
-    input_fields: [
-      'model'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -32848,6 +34855,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -32928,6 +34936,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -33158,6 +35167,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -33271,6 +35281,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -33406,6 +35417,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -33526,6 +35538,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -33621,6 +35634,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -33701,6 +35715,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -33901,6 +35916,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -33985,6 +36001,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -34115,6 +36132,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -34195,6 +36213,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -34388,6 +36407,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -34446,7 +36466,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to convert to 3D',
         min: undefined,
@@ -34557,6 +36577,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -34796,6 +36817,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -35142,6 +37164,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -35569,6 +37592,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -35974,6 +37998,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -36154,6 +38179,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -36347,6 +38373,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -36466,6 +38493,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -36708,6 +38736,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -36869,6 +38898,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -37087,6 +39117,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -37333,6 +39364,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -37365,7 +39397,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The frame the video shows at this time.',
         min: undefined,
@@ -37422,6 +39454,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -37587,6 +39620,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -37696,6 +39730,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -37733,7 +39768,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to slice into a grid.',
         min: undefined,
@@ -37811,6 +39846,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -37848,7 +39884,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The generated sprite sheet.',
         min: undefined,
@@ -38005,6 +40041,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -38042,7 +40079,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The generated tileset sheet.',
         min: undefined,
@@ -38169,6 +40206,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -38206,7 +40244,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The generated image.',
         min: undefined,
@@ -38349,6 +40387,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -38381,7 +40420,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The generated sound effect.',
         min: undefined,
@@ -38489,6 +40528,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -38523,7 +40563,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The generated music track.',
         min: undefined,
@@ -38646,6 +40686,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -38751,6 +40792,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -38909,6 +40951,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -39095,6 +41138,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -39218,6 +41262,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -39356,6 +41401,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -39392,7 +41438,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust the contrast for.',
         min: undefined,
@@ -39462,6 +41508,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -39500,7 +41547,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust the contrast for.',
         min: undefined,
@@ -39555,6 +41602,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -39593,7 +41641,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to detail.',
         min: undefined,
@@ -39633,6 +41681,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -39671,7 +41720,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to edge enhance.',
         min: undefined,
@@ -39711,6 +41760,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -39749,7 +41799,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to equalize.',
         min: undefined,
@@ -39789,6 +41839,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -39827,7 +41878,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to rank filter.',
         min: undefined,
@@ -39897,6 +41948,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -39934,7 +41986,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to canny.',
         min: undefined,
@@ -40004,6 +42056,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40041,7 +42094,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to contour.',
         min: undefined,
@@ -40081,6 +42134,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40118,7 +42172,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to convert.',
         min: undefined,
@@ -40158,6 +42212,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40195,7 +42250,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to emboss.',
         min: undefined,
@@ -40235,6 +42290,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40272,7 +42328,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to expand.',
         min: undefined,
@@ -40342,6 +42398,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40379,7 +42436,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to find edges.',
         min: undefined,
@@ -40419,6 +42476,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40456,7 +42514,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust the brightness for.',
         min: undefined,
@@ -40496,6 +42554,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40533,7 +42592,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to posterize.',
         min: undefined,
@@ -40588,6 +42647,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40625,7 +42685,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to smooth.',
         min: undefined,
@@ -40665,6 +42725,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40702,7 +42763,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to solarize.',
         min: undefined,
@@ -40757,6 +42818,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40861,6 +42923,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -40993,6 +43056,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -41170,7 +43234,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to render on.',
         min: undefined,
@@ -41211,6 +43275,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -41333,6 +43398,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -41376,7 +43442,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to color correct.',
         min: undefined,
@@ -41566,6 +43632,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -41605,7 +43672,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -41675,6 +43742,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -41714,7 +43782,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -41874,6 +43942,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -41913,7 +43982,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -42043,6 +44112,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -42082,7 +44152,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to apply the film look to.',
         min: undefined,
@@ -42175,6 +44245,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -42214,7 +44285,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -42335,6 +44406,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -42377,7 +44449,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to color correct.',
         min: undefined,
@@ -42597,6 +44669,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -42639,7 +44712,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -42709,6 +44782,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -42748,7 +44822,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to apply split toning to.',
         min: undefined,
@@ -42863,6 +44937,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -42902,7 +44977,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to apply vignette to.',
         min: undefined,
@@ -42987,6 +45062,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -43020,27 +45096,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     body: 'default',
     properties: [
       {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
         name: 'gain_db',
         type: {
           type: 'float',
@@ -43054,6 +45109,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -43080,6 +45156,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -43113,27 +45190,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     layout: 'default',
     body: 'default',
     properties: [
-      {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
       {
         name: 'delay_seconds',
         type: {
@@ -43178,6 +45234,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0.5
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -43204,6 +45281,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -43238,27 +45316,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     body: 'default',
     properties: [
       {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
         name: 'cutoff_frequency_hz',
         type: {
           type: 'float',
@@ -43272,6 +45329,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 80
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -43298,6 +45376,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -43332,27 +45411,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     body: 'default',
     properties: [
       {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
         name: 'cutoff_frequency_hz',
         type: {
           type: 'float',
@@ -43366,6 +45424,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 5000
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -43392,6 +45471,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -43426,27 +45506,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     body: 'default',
     properties: [
       {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
         name: 'cutoff_frequency_hz',
         type: {
           type: 'float',
@@ -43475,6 +45534,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -43501,6 +45581,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -43535,27 +45616,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     body: 'default',
     properties: [
       {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
         name: 'cutoff_frequency_hz',
         type: {
           type: 'float',
@@ -43584,6 +45644,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -43610,6 +45691,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -43643,27 +45725,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     layout: 'default',
     body: 'default',
     properties: [
-      {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
       {
         name: 'cutoff_frequency_hz',
         type: {
@@ -43708,6 +45769,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -43734,6 +45816,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -43807,6 +45890,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -43909,6 +45993,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -44098,6 +46183,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -44130,27 +46216,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     body: 'default',
     properties: [
       {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
         name: 'bit_depth',
         type: {
           type: 'int',
@@ -44179,6 +46244,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 1
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -44205,6 +46291,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -44238,27 +46325,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     layout: 'default',
     body: 'default',
     properties: [
-      {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
       {
         name: 'threshold',
         type: {
@@ -44333,6 +46399,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: true
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -44359,6 +46446,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -44393,27 +46481,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     body: 'default',
     properties: [
       {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
         name: 'drive_db',
         type: {
           type: 'float',
@@ -44427,6 +46494,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 25
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -44453,6 +46541,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -44486,27 +46575,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     layout: 'default',
     body: 'default',
     properties: [
-      {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
       {
         name: 'threshold_db',
         type: {
@@ -44551,6 +46619,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: true
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -44577,6 +46666,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -44610,27 +46700,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     layout: 'default',
     body: 'default',
     properties: [
-      {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
       {
         name: 'room_scale',
         type: {
@@ -44690,6 +46759,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0.5
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -44716,6 +46806,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -44749,27 +46840,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     layout: 'default',
     body: 'default',
     properties: [
-      {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
       {
         name: 'threshold_db',
         type: {
@@ -44814,6 +46884,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 100
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -44840,6 +46931,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -44873,27 +46965,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     layout: 'default',
     body: 'default',
     properties: [
-      {
-        name: 'audio',
-        type: {
-          type: 'audio',
-          type_args: []
-        },
-        required: false,
-        title: 'Audio',
-        description: 'The audio file to process.',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'audio',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
       {
         name: 'rate_hz',
         type: {
@@ -44968,6 +47039,27 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         values: undefined,
         json_schema_extra: undefined,
         default: 0.5
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to process.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
       }
     ],
     outputs: [
@@ -44994,6 +47086,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -45033,7 +47126,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -45088,6 +47181,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -45127,7 +47221,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -45182,6 +47276,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -45196,855 +47291,6 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       'node',
       'workers',
       'edge'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'PDF Extract Text',
-    description: 'Extract plain text from a PDF, preserving line breaks based on layout position.\n' +
-      '    pdf, text, extract, read, content',
-    namespace: 'lib.pdf',
-    node_type: 'lib.pdf.ExtractText',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'pdf',
-        type: {
-          type: 'document',
-          type_args: []
-        },
-        required: false,
-        title: 'PDF',
-        description: 'The PDF document to process',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'document',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'start_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Start Page',
-        description: 'First page (0-based)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 0
-      },
-      {
-        name: 'end_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'End Page',
-        description: 'Last page (-1 for all)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: -1
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'str',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [],
-    input_fields: [
-      'pdf'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'PDF to Markdown',
-    description: 'Convert PDF to Markdown, inferring headings from font size.\n' +
-      '    pdf, markdown, convert, headings, structure',
-    namespace: 'lib.pdf',
-    node_type: 'lib.pdf.ExtractMarkdown',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'pdf',
-        type: {
-          type: 'document',
-          type_args: []
-        },
-        required: false,
-        title: 'PDF',
-        description: 'The PDF document to process',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'document',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'start_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Start Page',
-        description: 'First page (0-based)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 0
-      },
-      {
-        name: 'end_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'End Page',
-        description: 'Last page (-1 for all)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: -1
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'str',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [],
-    input_fields: [
-      'pdf'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'PDF Extract Tables',
-    description: 'Detect and extract tables from a PDF by analysing text layout.\n' +
-      '    pdf, tables, extract, data, rows, columns',
-    namespace: 'lib.pdf',
-    node_type: 'lib.pdf.ExtractTables',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'pdf',
-        type: {
-          type: 'document',
-          type_args: []
-        },
-        required: false,
-        title: 'PDF',
-        description: 'The PDF document to process',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'document',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'start_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Start Page',
-        description: 'First page (0-based)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 0
-      },
-      {
-        name: 'end_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'End Page',
-        description: 'Last page (-1 for all)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: -1
-      },
-      {
-        name: 'y_tolerance',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Y Tolerance',
-        description: 'Pixel tolerance for grouping text into rows',
-        min: 1,
-        max: 20,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 3
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'list',
-          type_args: [
-            {
-              type: 'dict',
-              type_args: []
-            }
-          ]
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [],
-    input_fields: [
-      'pdf'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'PDF Extract Styled Text',
-    description: 'Extract text spans with font name, size, bounding box, and color (always null; liteparse does not expose per-span color).\n' +
-      '    pdf, text, style, font, size, formatting, color',
-    namespace: 'lib.pdf',
-    node_type: 'lib.pdf.ExtractStyledText',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'pdf',
-        type: {
-          type: 'document',
-          type_args: []
-        },
-        required: false,
-        title: 'PDF',
-        description: 'The PDF document to process',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'document',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'start_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Start Page',
-        description: 'First page (0-based)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 0
-      },
-      {
-        name: 'end_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'End Page',
-        description: 'Last page (-1 for all)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: -1
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'list',
-          type_args: [
-            {
-              type: 'dict',
-              type_args: []
-            }
-          ]
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [],
-    input_fields: [
-      'pdf'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'PDF Page Screenshot',
-    description: 'Render PDF pages as PNG images.\n    pdf, screenshot, render, image, pages, png',
-    namespace: 'lib.pdf',
-    node_type: 'lib.pdf.Screenshot',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'pdf',
-        type: {
-          type: 'document',
-          type_args: []
-        },
-        required: false,
-        title: 'PDF',
-        description: 'The PDF document to process',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'document',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'start_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Start Page',
-        description: 'First page to render (0-based)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 0
-      },
-      {
-        name: 'end_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'End Page',
-        description: 'Last page to render (-1 for all)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: -1
-      },
-      {
-        name: 'dpi',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'DPI',
-        description: 'Rendering resolution in dots per inch',
-        min: 72,
-        max: 600,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 150
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'list',
-          type_args: [
-            {
-              type: 'image',
-              type_args: []
-            }
-          ]
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [],
-    input_fields: [
-      'pdf'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'PDF Rasterize',
-    description: 'Rasterize PDF pages to PNG, JPEG or TIFF images at a DPI or a target size.\n' +
-      '    pdf, pdftoppm, rasterize, render, image, pages, jpeg, tiff',
-    namespace: 'lib.pdf',
-    node_type: 'lib.pdf.Pdftoppm',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'pdf',
-        type: {
-          type: 'document',
-          type_args: []
-        },
-        required: false,
-        title: 'PDF',
-        description: 'The PDF document to process',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'document',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'start_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Start Page',
-        description: 'First page to render (0-based)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 0
-      },
-      {
-        name: 'end_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'End Page',
-        description: 'Last page to render (-1 for all)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: -1
-      },
-      {
-        name: 'dpi',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'DPI',
-        description: 'Rendering resolution in dots per inch',
-        min: 36,
-        max: 600,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 150
-      },
-      {
-        name: 'format',
-        type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'png',
-            'jpeg',
-            'tiff'
-          ]
-        },
-        required: false,
-        title: 'Format',
-        description: 'Output image format',
-        min: undefined,
-        max: undefined,
-        values: [
-          'png',
-          'jpeg',
-          'tiff'
-        ],
-        json_schema_extra: undefined,
-        default: 'png'
-      },
-      {
-        name: 'scale_to',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Scale To (px)',
-        description: 'If > 0, scale the longest side to this many pixels (overrides DPI)',
-        min: 0,
-        max: 8192,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 0
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'list',
-          type_args: [
-            {
-              type: 'image',
-              type_args: []
-            }
-          ]
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [],
-    input_fields: [
-      'pdf'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
-    ],
-    deprecated: undefined,
-    hidden: undefined,
-    replaced_by: undefined
-  },
-  {
-    title: 'PDF Extract Text (OCR)',
-    description: 'Extract text from a PDF using OCR, suitable for scanned documents and image-based PDFs.\n' +
-      '    pdf, ocr, scan, text, extract, image-based',
-    namespace: 'lib.pdf',
-    node_type: 'lib.pdf.ExtractOcr',
-    layout: 'default',
-    body: 'default',
-    properties: [
-      {
-        name: 'pdf',
-        type: {
-          type: 'document',
-          type_args: []
-        },
-        required: false,
-        title: 'PDF',
-        description: 'The PDF document to process',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: {
-          type: 'document',
-          uri: '',
-          asset_id: null,
-          data: null,
-          metadata: null
-        }
-      },
-      {
-        name: 'start_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'Start Page',
-        description: 'First page (0-based)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 0
-      },
-      {
-        name: 'end_page',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'End Page',
-        description: 'Last page (-1 for all)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: -1
-      },
-      {
-        name: 'ocr_language',
-        type: {
-          type: 'str',
-          type_args: []
-        },
-        required: false,
-        title: 'OCR Language',
-        description: 'ISO 639-1 language code for OCR (e.g. en, fr, de, es)',
-        min: undefined,
-        max: undefined,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 'en'
-      },
-      {
-        name: 'dpi',
-        type: {
-          type: 'int',
-          type_args: []
-        },
-        required: false,
-        title: 'DPI',
-        description: 'Rendering DPI for OCR — higher values improve accuracy on small text',
-        min: 72,
-        max: 600,
-        values: undefined,
-        json_schema_extra: undefined,
-        default: 150
-      }
-    ],
-    outputs: [
-      {
-        name: 'output',
-        type: {
-          type: 'str',
-          type_args: []
-        }
-      }
-    ],
-    recommended_models: [],
-    inline_fields: [
-      'ocr_language'
-    ],
-    input_fields: [
-      'pdf'
-    ],
-    required_settings: [],
-    required_runtimes: [],
-    is_streaming_input: false,
-    is_streaming_output: false,
-    input_mode: undefined,
-    output_correlation: undefined,
-    is_controlled: false,
-    is_join_node: undefined,
-    is_trigger: undefined,
-    always_emit_output_updates: undefined,
-    supports_dynamic_inputs: false,
-    allowed_dynamic_slot_types: undefined,
-    supports_dynamic_outputs: undefined,
-    auto_save_asset: undefined,
-    retry_safe: undefined,
-    append_static_inputs: undefined,
-    cache_ttl: undefined,
-    effect: 'external',
-    primary_output: undefined,
-    model_packs: undefined,
-    platforms: [
-      'node'
     ],
     deprecated: undefined,
     hidden: undefined,
@@ -46099,6 +47345,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -46192,6 +47439,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -46214,7 +47462,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Count Documents',
-    description: 'Count the number of documents in a collection.\n    vector, embedding, collection, RAG',
+    description: 'Count the number of documents in a collection.\n' +
+      '    vector, embedding, collection, RAG',
     namespace: 'vector',
     node_type: 'vector.Count',
     layout: 'default',
@@ -46263,6 +47512,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -46285,7 +47535,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Get Documents',
-    description: 'Get documents from a collection.\n    vector, embedding, collection, RAG, retrieve',
+    description: 'Get documents from a collection.\n' +
+      '    vector, embedding, collection, RAG, retrieve',
     namespace: 'vector',
     node_type: 'vector.GetDocuments',
     layout: 'default',
@@ -46393,6 +47644,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -46415,7 +47667,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Peek',
-    description: 'Peek at the documents in a collection.\n    vector, embedding, collection, RAG, preview',
+    description: 'Peek at the documents in a collection.\n' +
+      '    vector, embedding, collection, RAG, preview',
     namespace: 'vector',
     node_type: 'vector.Peek',
     layout: 'default',
@@ -46486,6 +47739,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -46508,7 +47762,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Index Image',
-    description: 'Index a list of image assets or files.\n' +
+    description: 'Index a list of image assets or files. Outputs the collection once indexing finishes, so a query can wait for it.\n' +
       '    vector, embedding, collection, RAG, index, image, batch',
     namespace: 'vector',
     node_type: 'vector.IndexImage',
@@ -46539,7 +47793,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image asset to index',
         min: undefined,
@@ -46600,7 +47854,15 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         default: false
       }
     ],
-    outputs: [],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'collection',
+          type_args: []
+        }
+      }
+    ],
     recommended_models: [],
     inline_fields: [
       'index_id',
@@ -46621,6 +47883,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -46643,7 +47906,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Index Embedding',
-    description: 'Index a single embedding vector into a collection with optional metadata. Creates a searchable entry that can be queried for similarity matching.\n' +
+    description: 'Index a single embedding vector into a collection with optional metadata. Creates a searchable entry that can be queried for similarity matching. Outputs the collection once indexing finishes, so a query can wait for it.\n' +
       '    vector, index, embedding, storage, RAG',
     namespace: 'vector',
     node_type: 'vector.IndexEmbedding',
@@ -46749,7 +48012,15 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         default: {}
       }
     ],
-    outputs: [],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'collection',
+          type_args: []
+        }
+      }
+    ],
     recommended_models: [],
     inline_fields: [
       'index_id'
@@ -46769,6 +48040,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -46791,7 +48063,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Index Text Chunk',
-    description: 'Index a single text chunk.\n    vector, embedding, collection, RAG, index, text, chunk',
+    description: 'Index a single text chunk. Outputs the collection once indexing finishes, so a query can wait for it.\n' +
+      '    vector, embedding, collection, RAG, index, text, chunk',
     namespace: 'vector',
     node_type: 'vector.IndexTextChunk',
     layout: 'default',
@@ -46861,7 +48134,15 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         default: {}
       }
     ],
-    outputs: [],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'collection',
+          type_args: []
+        }
+      }
+    ],
     recommended_models: [],
     inline_fields: [
       'document_id',
@@ -46881,6 +48162,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -46903,7 +48185,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Index Aggregated Text',
-    description: 'Index multiple text chunks at once with aggregated embeddings from Ollama.\n' +
+    description: 'Index multiple text chunks at once with aggregated embeddings from Ollama. Outputs the collection once indexing finishes, so a query can wait for it.\n' +
       '    vector, embedding, collection, RAG, index, text, chunk, batch, ollama',
     namespace: 'vector',
     node_type: 'vector.IndexAggregatedText',
@@ -47029,7 +48311,15 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         default: 'mean'
       }
     ],
-    outputs: [],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'collection',
+          type_args: []
+        }
+      }
+    ],
     recommended_models: [],
     inline_fields: [
       'document',
@@ -47050,6 +48340,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -47072,7 +48363,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Index String',
-    description: 'Index a string with a Document ID to a collection.\n' +
+    description: 'Index a string with a Document ID to a collection. Outputs the collection once indexing finishes, so a query can wait for it.\n' +
       '    vector, embedding, collection, RAG, index, text, string',
     namespace: 'vector',
     node_type: 'vector.IndexString',
@@ -47143,7 +48434,15 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         default: {}
       }
     ],
-    outputs: [],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'collection',
+          type_args: []
+        }
+      }
+    ],
     recommended_models: [],
     inline_fields: [
       'text',
@@ -47163,6 +48462,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -47185,7 +48485,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Query Image',
-    description: 'Query the index for similar images.\n    vector, RAG, query, image, search, similarity',
+    description: 'Query the index for similar images.\n' +
+      '    vector, RAG, query, image, search, similarity',
     namespace: 'vector',
     node_type: 'vector.QueryImage',
     layout: 'default',
@@ -47215,7 +48516,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to query',
         min: undefined,
@@ -47314,6 +48615,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -47336,7 +48638,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Query Text',
-    description: 'Query the index for similar text.\n    vector, RAG, query, text, search, similarity',
+    description: 'Query the index for similar text.\n' +
+      '    vector, RAG, query, text, search, similarity',
     namespace: 'vector',
     node_type: 'vector.QueryText',
     layout: 'default',
@@ -47459,6 +48762,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -47555,6 +48859,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -47743,6 +49048,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -47799,32 +49105,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'gemini-3.5-flash',
-            'gemini-3.1-pro-preview',
-            'gemini-3.1-flash-lite',
-            'gemini-2.5-pro',
-            'gemini-2.5-flash',
-            'gemini-2.5-flash-lite'
-          ]
+          type: 'language_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The Gemini model to use for search',
         min: undefined,
         max: undefined,
-        values: [
-          'gemini-3.5-flash',
-          'gemini-3.1-pro-preview',
-          'gemini-3.1-flash-lite',
-          'gemini-2.5-pro',
-          'gemini-2.5-flash',
-          'gemini-2.5-flash-lite'
-        ],
-        json_schema_extra: undefined,
-        default: 'gemini-3.5-flash'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'gemini',
+          id: 'gemini-3.5-flash',
+          name: 'gemini-3.5-flash'
+        }
       }
     ],
     outputs: [
@@ -47877,6 +49177,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -47932,22 +49233,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'gemini-embedding-2'
-          ]
+          type: 'embedding_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The embedding model to use',
         min: undefined,
         max: undefined,
-        values: [
-          'gemini-embedding-2'
-        ],
-        json_schema_extra: undefined,
-        default: 'gemini-embedding-2'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini'
+          ]
+        },
+        default: {
+          type: 'embedding_model',
+          provider: 'gemini',
+          id: 'gemini-embedding-2',
+          name: 'gemini-embedding-2'
+        }
       }
     ],
     outputs: [
@@ -47976,6 +49281,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -48027,30 +49333,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'gemini-3.1-flash-image',
-            'gemini-nano-banana-2.1',
-            'gemini-3.1-flash-lite-image',
-            'gemini-3-pro-image',
-            'imagen-4.0-generate-001'
-          ]
+          type: 'image_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The image generation model to use',
         min: undefined,
         max: undefined,
-        values: [
-          'gemini-3.1-flash-image',
-          'gemini-nano-banana-2.1',
-          'gemini-3.1-flash-lite-image',
-          'gemini-3-pro-image',
-          'imagen-4.0-generate-001'
-        ],
-        json_schema_extra: undefined,
-        default: 'gemini-3.1-flash-image'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini'
+          ]
+        },
+        default: {
+          type: 'image_model',
+          provider: 'gemini',
+          id: 'gemini-3.1-flash-image',
+          name: 'gemini-3.1-flash-image'
+        }
       },
       {
         name: 'image',
@@ -48173,6 +49475,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -48222,26 +49525,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'veo-3.1-generate-preview',
-            'veo-3.1-fast-generate-preview',
-            'veo-3.1-lite-generate-preview'
-          ]
+          type: 'video_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The Veo model to use for video generation',
         min: undefined,
         max: undefined,
-        values: [
-          'veo-3.1-generate-preview',
-          'veo-3.1-fast-generate-preview',
-          'veo-3.1-lite-generate-preview'
-        ],
-        json_schema_extra: undefined,
-        default: 'veo-3.1-generate-preview'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini'
+          ]
+        },
+        default: {
+          type: 'video_model',
+          provider: 'gemini',
+          id: 'veo-3.1-generate-preview',
+          name: 'veo-3.1-generate-preview'
+        }
       },
       {
         name: 'aspect_ratio',
@@ -48331,6 +49634,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -48368,9 +49672,30 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to animate into a video',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'end_image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: false,
+        title: 'End Image',
+        description: 'Optional frame the video ends on. Veo interpolates between the two frames in an 8-second clip.',
         min: undefined,
         max: undefined,
         values: undefined,
@@ -48401,26 +49726,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'veo-3.1-generate-preview',
-            'veo-3.1-fast-generate-preview',
-            'veo-3.1-lite-generate-preview'
-          ]
+          type: 'video_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The Veo model to use for video generation',
         min: undefined,
         max: undefined,
-        values: [
-          'veo-3.1-generate-preview',
-          'veo-3.1-fast-generate-preview',
-          'veo-3.1-lite-generate-preview'
-        ],
-        json_schema_extra: undefined,
-        default: 'veo-3.1-generate-preview'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini'
+          ]
+        },
+        default: {
+          type: 'video_model',
+          provider: 'gemini',
+          id: 'veo-3.1-generate-preview',
+          name: 'veo-3.1-generate-preview'
+        }
       },
       {
         name: 'aspect_ratio',
@@ -48497,7 +49822,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     inline_fields: [],
     input_fields: [
       'prompt',
-      'image'
+      'image',
+      'end_image'
     ],
     required_settings: [
       'GEMINI_API_KEY'
@@ -48511,6 +49837,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -48575,30 +49902,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'gemini-3.8-flash-tts',
-            'gemini-3.8-flash-lite-tts',
-            'gemini-3.1-flash-tts-preview',
-            'gemini-2.5-flash-preview-tts',
-            'gemini-2.5-pro-preview-tts'
-          ]
+          type: 'tts_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The text-to-speech model to use',
         min: undefined,
         max: undefined,
-        values: [
-          'gemini-3.8-flash-tts',
-          'gemini-3.8-flash-lite-tts',
-          'gemini-3.1-flash-tts-preview',
-          'gemini-2.5-flash-preview-tts',
-          'gemini-2.5-pro-preview-tts'
-        ],
-        json_schema_extra: undefined,
-        default: 'gemini-3.8-flash-tts'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini'
+          ]
+        },
+        default: {
+          type: 'tts_model',
+          provider: 'gemini',
+          id: 'gemini-3.8-flash-tts',
+          name: 'gemini-3.8-flash-tts'
+        }
       },
       {
         name: 'voice_name',
@@ -48720,6 +50043,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -48764,7 +50088,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to transcribe.',
         min: undefined,
@@ -48782,26 +50106,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'gemini-3.5-flash',
-            'gemini-3.1-flash-lite',
-            'gemini-2.5-flash'
-          ]
+          type: 'asr_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The Gemini model to use for transcription',
         min: undefined,
         max: undefined,
-        values: [
-          'gemini-3.5-flash',
-          'gemini-3.1-flash-lite',
-          'gemini-2.5-flash'
-        ],
-        json_schema_extra: undefined,
-        default: 'gemini-3.5-flash'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini'
+          ]
+        },
+        default: {
+          type: 'asr_model',
+          provider: 'gemini',
+          id: 'gemini-3.5-flash',
+          name: 'gemini-3.5-flash'
+        }
       },
       {
         name: 'prompt',
@@ -48846,6 +50170,1071 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Grounded Search',
+    description: 'Search the web with Gemini on Vertex AI, grounded in Google Search results, billed to your Google Cloud project.\n' +
+      '    vertex, google cloud, gcp, gemini, search, grounding, web, sources',
+    namespace: 'vertex.text',
+    node_type: 'vertex.text.GroundedSearch',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'query',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Query',
+        description: 'The search query to execute',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'language_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The Gemini model that searches.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini_vertex'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'gemini_vertex',
+          id: 'gemini-3.5-flash',
+          name: 'gemini-3.5-flash'
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'results',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'str',
+              type_args: []
+            }
+          ]
+        }
+      },
+      {
+        name: 'sources',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'source',
+              type_args: []
+            }
+          ]
+        }
+      },
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'query'
+    ],
+    required_settings: [
+      'GOOGLE_CLOUD_PROJECT'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: 'text',
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Embedding',
+    description: 'Embed text as a vector with Gemini embedding models on Vertex AI, billed to your Google Cloud project.\n' +
+      '    vertex, google cloud, gcp, gemini, embeddings, similarity, search, clustering',
+    namespace: 'vertex.text',
+    node_type: 'vertex.text.Embedding',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'input',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Input',
+        description: 'The text to embed.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'embedding_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The embedding model.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini_vertex'
+          ]
+        },
+        default: {
+          type: 'embedding_model',
+          provider: 'gemini_vertex',
+          id: 'gemini-embedding-2',
+          name: 'gemini-embedding-2'
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'list',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'input'
+    ],
+    input_fields: [],
+    required_settings: [
+      'GOOGLE_CLOUD_PROJECT'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Image Generation',
+    description: 'Generate or edit an image with Gemini image models or Imagen on Vertex AI, billed to your Google Cloud project.\n' +
+      '    vertex, google cloud, gcp, gemini, image, generation, nano banana, imagen',
+    namespace: 'vertex.image',
+    node_type: 'vertex.image.ImageGeneration',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: 'The text prompt describing the image to generate.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'image_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The image model.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini_vertex'
+          ]
+        },
+        default: {
+          type: 'image_model',
+          provider: 'gemini_vertex',
+          id: 'gemini-3.1-flash-image',
+          name: 'gemini-3.1-flash-image'
+        }
+      },
+      {
+        name: 'image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: false,
+        title: 'Image',
+        description: 'The image to use as a base for the generation.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '1:1',
+            '1:4',
+            '1:8',
+            '2:3',
+            '3:2',
+            '3:4',
+            '4:1',
+            '4:3',
+            '4:5',
+            '5:4',
+            '8:1',
+            '9:16',
+            '16:9',
+            '21:9'
+          ]
+        },
+        required: false,
+        title: 'Aspect Ratio',
+        description: 'The aspect ratio of the generated image',
+        min: undefined,
+        max: undefined,
+        values: [
+          '1:1',
+          '1:4',
+          '1:8',
+          '2:3',
+          '3:2',
+          '3:4',
+          '4:1',
+          '4:3',
+          '4:5',
+          '5:4',
+          '8:1',
+          '9:16',
+          '16:9',
+          '21:9'
+        ],
+        json_schema_extra: undefined,
+        default: '1:1'
+      },
+      {
+        name: 'resolution',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '512px',
+            '1K',
+            '2K',
+            '4K'
+          ]
+        },
+        required: false,
+        title: 'Resolution',
+        description: 'The output image resolution',
+        min: undefined,
+        max: undefined,
+        values: [
+          '512px',
+          '1K',
+          '2K',
+          '4K'
+        ],
+        json_schema_extra: undefined,
+        default: '1K'
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'image',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'prompt',
+      'image'
+    ],
+    required_settings: [
+      'GOOGLE_CLOUD_PROJECT'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Text To Video',
+    description: 'Generate a video from a text prompt with Veo on Vertex AI, billed to your Google Cloud project.\n' +
+      '    vertex, google cloud, gcp, gemini, video, generation, veo, text-to-video',
+    namespace: 'vertex.video',
+    node_type: 'vertex.video.TextToVideo',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: 'The text prompt describing the video to generate',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'video_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The Veo model.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini_vertex'
+          ]
+        },
+        default: {
+          type: 'video_model',
+          provider: 'gemini_vertex',
+          id: 'veo-3.1-generate-preview',
+          name: 'veo-3.1-generate-preview'
+        }
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '16:9',
+            '9:16'
+          ]
+        },
+        required: false,
+        title: 'Aspect Ratio',
+        description: 'The aspect ratio of the generated video',
+        min: undefined,
+        max: undefined,
+        values: [
+          '16:9',
+          '9:16'
+        ],
+        json_schema_extra: undefined,
+        default: '16:9'
+      },
+      {
+        name: 'negative_prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Negative Prompt',
+        description: 'Negative prompt to guide what to avoid in the video',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'resolution',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '720p',
+            '1080p',
+            '4k'
+          ]
+        },
+        required: false,
+        title: 'Resolution',
+        description: 'The output video resolution',
+        min: undefined,
+        max: undefined,
+        values: [
+          '720p',
+          '1080p',
+          '4k'
+        ],
+        json_schema_extra: undefined,
+        default: '720p'
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'video',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'prompt'
+    ],
+    required_settings: [
+      'GOOGLE_CLOUD_PROJECT'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Image To Video',
+    description: 'Animate an image into a video with Veo on Vertex AI, billed to your Google Cloud project.\n' +
+      '    vertex, google cloud, gcp, gemini, video, generation, veo, image-to-video',
+    namespace: 'vertex.video',
+    node_type: 'vertex.video.ImageToVideo',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: true,
+        title: 'Image',
+        description: 'The image to animate into a video',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'end_image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: false,
+        title: 'End Image',
+        description: 'Optional frame the video ends on. Veo interpolates between the two frames in an 8-second clip.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: 'Optional text prompt describing the desired animation',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'video_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The Veo model.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini_vertex'
+          ]
+        },
+        default: {
+          type: 'video_model',
+          provider: 'gemini_vertex',
+          id: 'veo-3.1-generate-preview',
+          name: 'veo-3.1-generate-preview'
+        }
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '16:9',
+            '9:16'
+          ]
+        },
+        required: false,
+        title: 'Aspect Ratio',
+        description: 'The aspect ratio of the generated video',
+        min: undefined,
+        max: undefined,
+        values: [
+          '16:9',
+          '9:16'
+        ],
+        json_schema_extra: undefined,
+        default: '16:9'
+      },
+      {
+        name: 'negative_prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Negative Prompt',
+        description: 'Negative prompt to guide what to avoid in the video',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'resolution',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '720p',
+            '1080p',
+            '4k'
+          ]
+        },
+        required: false,
+        title: 'Resolution',
+        description: 'The output video resolution',
+        min: undefined,
+        max: undefined,
+        values: [
+          '720p',
+          '1080p',
+          '4k'
+        ],
+        json_schema_extra: undefined,
+        default: '720p'
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'video',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'prompt',
+      'image',
+      'end_image'
+    ],
+    required_settings: [
+      'GOOGLE_CLOUD_PROJECT'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Text To Speech',
+    description: 'Generate speech from text with Gemini text-to-speech models on Vertex AI, billed to your Google Cloud project.\n' +
+      '    vertex, google cloud, gcp, gemini, text-to-speech, tts, audio, voice',
+    namespace: 'vertex.audio',
+    node_type: 'vertex.audio.TextToSpeech',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Text',
+        description: 'The text to convert to speech.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'tts_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The text-to-speech model.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini_vertex'
+          ]
+        },
+        default: {
+          type: 'tts_model',
+          provider: 'gemini_vertex',
+          id: 'gemini-3.8-flash-tts',
+          name: 'gemini-3.8-flash-tts'
+        }
+      },
+      {
+        name: 'voice_name',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            'achernar',
+            'achird',
+            'algenib',
+            'algieba',
+            'alnilam',
+            'aoede',
+            'autonoe',
+            'callirrhoe',
+            'charon',
+            'despina',
+            'enceladus',
+            'erinome',
+            'fenrir',
+            'gacrux',
+            'iapetus',
+            'kore',
+            'laomedeia',
+            'leda',
+            'orus',
+            'puck',
+            'pulcherrima',
+            'rasalgethi',
+            'sadachbia',
+            'sadaltager',
+            'schedar',
+            'sulafat',
+            'umbriel',
+            'vindemiatrix',
+            'zephyr',
+            'zubenelgenubi'
+          ]
+        },
+        required: false,
+        title: 'Voice Name',
+        description: 'The voice to use for speech generation',
+        min: undefined,
+        max: undefined,
+        values: [
+          'achernar',
+          'achird',
+          'algenib',
+          'algieba',
+          'alnilam',
+          'aoede',
+          'autonoe',
+          'callirrhoe',
+          'charon',
+          'despina',
+          'enceladus',
+          'erinome',
+          'fenrir',
+          'gacrux',
+          'iapetus',
+          'kore',
+          'laomedeia',
+          'leda',
+          'orus',
+          'puck',
+          'pulcherrima',
+          'rasalgethi',
+          'sadachbia',
+          'sadaltager',
+          'schedar',
+          'sulafat',
+          'umbriel',
+          'vindemiatrix',
+          'zephyr',
+          'zubenelgenubi'
+        ],
+        json_schema_extra: undefined,
+        default: 'kore'
+      },
+      {
+        name: 'style_prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Style Prompt',
+        description: "Optional style prompt to control speech characteristics (e.g., 'Say cheerfully', 'Speak with excitement')",
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'audio',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'text'
+    ],
+    required_settings: [
+      'GOOGLE_CLOUD_PROJECT'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Transcribe',
+    description: 'Transcribe audio to text with Gemini on Vertex AI, billed to your Google Cloud project.\n' +
+      '    vertex, google cloud, gcp, gemini, transcription, speech-to-text, audio',
+    namespace: 'vertex.audio',
+    node_type: 'vertex.audio.Transcribe',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: true,
+        title: 'Audio',
+        description: 'The audio file to transcribe.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'audio',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'asr_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The Gemini model that transcribes.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'gemini_vertex'
+          ]
+        },
+        default: {
+          type: 'asr_model',
+          provider: 'gemini_vertex',
+          id: 'gemini-3.5-flash',
+          name: 'gemini-3.5-flash'
+        }
+      },
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: 'Instructions for the transcription. You can customize this to request specific formatting or focus.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 'Transcribe the following audio accurately. Return only the transcription text without any additional commentary.'
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'audio',
+      'prompt'
+    ],
+    required_settings: [
+      'GOOGLE_CLOUD_PROJECT'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -48978,6 +51367,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -49117,6 +51507,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -49229,6 +51620,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: true,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -49246,6 +51638,160 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     ],
     deprecated: undefined,
     hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Run Comfy Workflow',
+    description: 'Runs a whole Comfy workflow as one job on the target in COMFY_TARGET: Comfy Cloud, a ComfyUI server or a ComfyUI worker.\n' +
+      '    comfy, comfyui, cloud, workflow',
+    namespace: 'lib.comfy',
+    node_type: 'lib.comfy.RunComfyGraphOnCloud',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'nodes',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'dict',
+              type_args: [
+                {
+                  type: 'str',
+                  type_args: []
+                },
+                {
+                  type: 'any',
+                  type_args: []
+                }
+              ]
+            }
+          ]
+        },
+        required: false,
+        title: 'Nodes',
+        description: "The Comfy workflow's `comfy.*` nodes.",
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'edges',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'dict',
+              type_args: [
+                {
+                  type: 'str',
+                  type_args: []
+                },
+                {
+                  type: 'any',
+                  type_args: []
+                }
+              ]
+            }
+          ]
+        },
+        required: false,
+        title: 'Edges',
+        description: "The Comfy workflow's edges.",
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'output_slots',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'str',
+              type_args: []
+            }
+          ]
+        },
+        required: false,
+        title: 'Output Slots',
+        description: 'The `<comfyNodeId>:<handle>` slots that workflow Output nodes read.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'timeout',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Timeout',
+        description: 'Maximum seconds to wait for the job to finish.',
+        min: 1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1800
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'dict',
+          type_args: [
+            {
+              type: 'str',
+              type_args: []
+            },
+            {
+              type: 'any',
+              type_args: []
+            }
+          ]
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: true,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: true,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: true,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: true,
     replaced_by: undefined
   },
   {
@@ -49566,10 +52112,1079 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
     auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Text To Video (Wan2GP)',
+    description: 'Generate a video from a prompt with a Wan video model on your own Wan2GP server.\n' +
+      '    video, generation, text-to-video, Wan, Wan2GP, local\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Turn a written scene description into a short clip\n' +
+      '    - Produce b-roll and background footage for an edit\n' +
+      '    - Run prompt variations on local hardware without an API bill',
+    namespace: 'lib.wan2gp',
+    node_type: 'lib.wan2gp.TextToVideo',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'server_url',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Server URL',
+        description: 'MCP endpoint of a Wan2GP server, for example http://127.0.0.1:7866/mcp. Leave blank to use the WAN2GP_MCP_URL setting, then the Wan2GP installed in the Package Manager, then localhost.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'timeout_seconds',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Timeout',
+        description: 'How long to wait for one generation, in seconds. The job is cancelled on the server when it runs out.',
+        min: 1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1800
+      },
+      {
+        name: 'max_media_bytes',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Max Media Bytes',
+        description: 'Largest upload or download in bytes. Defaults to 512 MiB, at most 8 GiB.',
+        min: 1,
+        max: 8589934592,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 536870912
+      },
+      {
+        name: 'seed',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Seed',
+        description: 'Random seed. Use -1 to let Wan2GP pick a new seed for every run.',
+        min: -1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -1
+      },
+      {
+        name: 'negative_prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Negative Prompt',
+        description: 'What to keep out of the video. Leave empty to use the model default.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'width',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Width',
+        description: 'Output width in pixels. Must be a multiple of 16.',
+        min: 16,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 832
+      },
+      {
+        name: 'height',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Height',
+        description: 'Output height in pixels. Must be a multiple of 16.',
+        min: 16,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 480
+      },
+      {
+        name: 'num_frames',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Frames',
+        description: 'Number of frames. Wan2GP rounds this to the nearest count the model allows.',
+        min: 1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 81
+      },
+      {
+        name: 'fps',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'FPS',
+        description: 'Frames per second of the output video.',
+        min: 1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 16
+      },
+      {
+        name: 'num_inference_steps',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Steps',
+        description: 'Denoising steps. More steps give more detail and take longer.',
+        min: 1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 30
+      },
+      {
+        name: 'loras',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'str',
+              type_args: []
+            }
+          ]
+        },
+        required: false,
+        title: 'LoRAs',
+        description: 'LoRA identifiers to activate, as the server lists them.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'lora_multipliers',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'float',
+              type_args: []
+            }
+          ]
+        },
+        required: false,
+        title: 'LoRA Multipliers',
+        description: 'Weight for each LoRA, in the same order. Leave empty for a weight of 1 each.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: true,
+        title: 'Prompt',
+        description: 'Description of the video to generate.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model_type',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'Wan2GP model id, for example t2v_2_2. The List Models node shows the ids your server offers.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 't2v_2_2'
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'video',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'prompt'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Image To Video (Wan2GP)',
+    description: 'Animate a still image with a Wan image-to-video model on your own Wan2GP server.\n' +
+      '    video, generation, image-to-video, animation, Wan, Wan2GP, local\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Animate a photograph or a piece of artwork\n' +
+      '    - Add camera movement to a product shot\n' +
+      '    - Test motion prompts against one fixed first frame',
+    namespace: 'lib.wan2gp',
+    node_type: 'lib.wan2gp.ImageToVideo',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'server_url',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Server URL',
+        description: 'MCP endpoint of a Wan2GP server, for example http://127.0.0.1:7866/mcp. Leave blank to use the WAN2GP_MCP_URL setting, then the Wan2GP installed in the Package Manager, then localhost.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'timeout_seconds',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Timeout',
+        description: 'How long to wait for one generation, in seconds. The job is cancelled on the server when it runs out.',
+        min: 1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1800
+      },
+      {
+        name: 'max_media_bytes',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Max Media Bytes',
+        description: 'Largest upload or download in bytes. Defaults to 512 MiB, at most 8 GiB.',
+        min: 1,
+        max: 8589934592,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 536870912
+      },
+      {
+        name: 'seed',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Seed',
+        description: 'Random seed. Use -1 to let Wan2GP pick a new seed for every run.',
+        min: -1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -1
+      },
+      {
+        name: 'negative_prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Negative Prompt',
+        description: 'What to keep out of the video. Leave empty to use the model default.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'width',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Width',
+        description: 'Output width in pixels. Must be a multiple of 16.',
+        min: 16,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 832
+      },
+      {
+        name: 'height',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Height',
+        description: 'Output height in pixels. Must be a multiple of 16.',
+        min: 16,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 480
+      },
+      {
+        name: 'num_frames',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Frames',
+        description: 'Number of frames. Wan2GP rounds this to the nearest count the model allows.',
+        min: 1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 81
+      },
+      {
+        name: 'fps',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'FPS',
+        description: 'Frames per second of the output video.',
+        min: 1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 16
+      },
+      {
+        name: 'num_inference_steps',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Steps',
+        description: 'Denoising steps. More steps give more detail and take longer.',
+        min: 1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 30
+      },
+      {
+        name: 'loras',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'str',
+              type_args: []
+            }
+          ]
+        },
+        required: false,
+        title: 'LoRAs',
+        description: 'LoRA identifiers to activate, as the server lists them.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'lora_multipliers',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'float',
+              type_args: []
+            }
+          ]
+        },
+        required: false,
+        title: 'LoRA Multipliers',
+        description: 'Weight for each LoRA, in the same order. Leave empty for a weight of 1 each.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: true,
+        title: 'Image',
+        description: 'The first frame of the video.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: null
+      },
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: 'How the image should move.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model_type',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'Wan2GP model id, for example i2v_2_2. The List Models node shows the ids your server offers.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 'i2v_2_2'
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'video',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'image',
+      'prompt'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Generate (Wan2GP)',
+    description: 'Run any model on your own Wan2GP server with the settings you supply, and return its image, video, audio or 3D model.\n' +
+      '    generation, video, image, audio, 3d, Wan, Wan2GP, advanced, local\n' +
+      '\n' +
+      `    The node starts from the model's own defaults and applies your settings on top. Each connected media input is uploaded and sent under the Wan2GP setting its description names. Wan2GP turns on the matching start, end, reference and audio modes itself. Control and mask videos also need a video_prompt_type in settings, such as "VA", unless the model's defaults enable them.\n` +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Drive a model the other Wan2GP nodes do not cover\n' +
+      '    - Set guidance, flow shift, sliding windows or other expert settings\n' +
+      '    - Run a control-guided or video-to-video generation\n' +
+      '    - Feed a model its extra input file, such as a trajectory or a score',
+    namespace: 'lib.wan2gp',
+    node_type: 'lib.wan2gp.Generate',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'server_url',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Server URL',
+        description: 'MCP endpoint of a Wan2GP server, for example http://127.0.0.1:7866/mcp. Leave blank to use the WAN2GP_MCP_URL setting, then the Wan2GP installed in the Package Manager, then localhost.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'timeout_seconds',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Timeout',
+        description: 'How long to wait for one generation, in seconds. The job is cancelled on the server when it runs out.',
+        min: 1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 1800
+      },
+      {
+        name: 'max_media_bytes',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Max Media Bytes',
+        description: 'Largest upload or download in bytes. Defaults to 512 MiB, at most 8 GiB.',
+        min: 1,
+        max: 8589934592,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 536870912
+      },
+      {
+        name: 'seed',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Seed',
+        description: 'Random seed. Use -1 to let Wan2GP pick a new seed for every run.',
+        min: -1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -1
+      },
+      {
+        name: 'model_type',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'Wan2GP model id. The List Models node shows the ids your server offers.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 't2v_2_2'
+      },
+      {
+        name: 'settings',
+        type: {
+          type: 'dict',
+          type_args: [
+            {
+              type: 'str',
+              type_args: []
+            },
+            {
+              type: 'any',
+              type_args: []
+            }
+          ]
+        },
+        required: false,
+        title: 'Settings',
+        description: 'Wan2GP generation settings applied on top of the model defaults, such as prompt, resolution, video_length, num_inference_steps and guidance_scale. The reserved _api key is removed.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {}
+      },
+      {
+        name: 'image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: false,
+        title: 'Start Image',
+        description: 'Sent as image_start.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: null
+      },
+      {
+        name: 'image_end',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: false,
+        title: 'End Image',
+        description: 'Sent as image_end, for models that take a last frame.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: null
+      },
+      {
+        name: 'reference_images',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'image',
+              type_args: []
+            }
+          ]
+        },
+        required: false,
+        title: 'Reference Images',
+        description: 'Sent in order as image_refs, for models that take a subject, style or background reference.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'video',
+        type: {
+          type: 'video',
+          type_args: []
+        },
+        required: false,
+        title: 'Control Video',
+        description: 'Sent as video_guide.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: null
+      },
+      {
+        name: 'video_mask',
+        type: {
+          type: 'video',
+          type_args: []
+        },
+        required: false,
+        title: 'Mask Video',
+        description: 'Sent as video_mask. Needs a control video and a video_prompt_type with A.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: null
+      },
+      {
+        name: 'source_video',
+        type: {
+          type: 'video',
+          type_args: []
+        },
+        required: false,
+        title: 'Source Video',
+        description: 'Sent as video_source, the video to continue from.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: null
+      },
+      {
+        name: 'audio',
+        type: {
+          type: 'audio',
+          type_args: []
+        },
+        required: false,
+        title: 'Audio',
+        description: 'Sent as audio_guide, such as speech for lip sync.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: null
+      },
+      {
+        name: 'custom_file',
+        type: {
+          type: 'asset',
+          type_args: []
+        },
+        required: false,
+        title: 'Custom File',
+        description: 'Sent as custom_guide: the extra input file some models require, such as a trajectory (.npy) for wanmove or a score (.abc) for yue2.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: null
+      },
+      {
+        name: 'custom_file_name',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Custom File Name',
+        description: "File name of the custom file with its extension, for example trajectory.npy. Leave blank to take it from the file's URI.",
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'union',
+          type_args: [
+            {
+              type: 'image',
+              type_args: []
+            },
+            {
+              type: 'video',
+              type_args: []
+            },
+            {
+              type: 'audio',
+              type_args: []
+            },
+            {
+              type: 'model_3d',
+              type_args: []
+            }
+          ]
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'image',
+      'image_end',
+      'reference_images',
+      'video',
+      'video_mask',
+      'source_video',
+      'audio',
+      'custom_file'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'List Models (Wan2GP)',
+    description: 'List the models your own Wan2GP server offers, with the media each one accepts.\n' +
+      '    models, list, search, Wan, Wan2GP, local\n' +
+      '\n' +
+      '    Each row carries the model_type for the other Wan2GP nodes, the name and family, the outputs, and media_inputs: the image, video and audio roles the model accepts and any custom file it needs. The list comes from the running server, so it includes finetunes and models added after this release.\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Find the model_type for a model you know by name\n' +
+      '    - List the video models that take a start or reference image\n' +
+      '    - Check which models need a custom file before you build a graph',
+    namespace: 'lib.wan2gp',
+    node_type: 'lib.wan2gp.ListModels',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'server_url',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Server URL',
+        description: 'MCP endpoint of a Wan2GP server. Leave blank to use the WAN2GP_MCP_URL setting, then the Wan2GP installed in the Package Manager, then http://127.0.0.1:7866/mcp.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'query',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Query',
+        description: "Text to look for in the model's name, id, family or description. Leave blank to list every model.",
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'main_output',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '',
+            'video',
+            'image',
+            'audio',
+            '3d'
+          ]
+        },
+        required: false,
+        title: 'Main Output',
+        description: 'Keep only models whose main output is this kind. Empty keeps every kind.',
+        min: undefined,
+        max: undefined,
+        values: [
+          '',
+          'video',
+          'image',
+          'audio',
+          '3d'
+        ],
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'media_input',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Media Input',
+        description: 'Keep only models that accept this input kind: image, video, audio, 3d or world.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'capability',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Capability',
+        description: 'Keep only models with this Wan2GP capability, for example image_to_video, reference_images or control_video.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'limit',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Limit',
+        description: 'Most models to return.',
+        min: 1,
+        max: 500,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 50
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'dict',
+              type_args: []
+            }
+          ]
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'query'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
     retry_safe: undefined,
     append_static_inputs: undefined,
     cache_ttl: undefined,
@@ -49807,6 +53422,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -50104,6 +53720,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -50118,6 +53735,981 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       'node',
       'workers',
       'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Gmail Search',
+    description: 'Searches a Gmail mailbox over IMAP by sender, recipient, subject, body, keyword and date, and yields the matching emails newest first. Each field is a plain filter. Gmail search operators such as from: or is:unread are not supported.\n' +
+      '    email, gmail, search\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Search for emails based on specific criteria\n' +
+      '    - Retrieve emails from a specific sender\n' +
+      '    - Filter emails by subject, sender, or date',
+    namespace: 'lib.mail',
+    node_type: 'lib.mail.GmailSearch',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'from_address',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'From Address',
+        description: "Sender's email address to search for",
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'to_address',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'To Address',
+        description: "Recipient's email address to search for",
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'subject',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Subject',
+        description: 'Text to search for in email subject',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'body',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Body',
+        description: 'Text to search for in email body',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'date_filter',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            'SINCE_ONE_HOUR',
+            'SINCE_ONE_DAY',
+            'SINCE_ONE_WEEK',
+            'SINCE_ONE_MONTH',
+            'SINCE_ONE_YEAR'
+          ]
+        },
+        required: false,
+        title: 'Date Filter',
+        description: 'Date filter to search for',
+        min: undefined,
+        max: undefined,
+        values: [
+          'SINCE_ONE_HOUR',
+          'SINCE_ONE_DAY',
+          'SINCE_ONE_WEEK',
+          'SINCE_ONE_MONTH',
+          'SINCE_ONE_YEAR'
+        ],
+        json_schema_extra: undefined,
+        default: 'SINCE_ONE_DAY'
+      },
+      {
+        name: 'keywords',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Keywords',
+        description: 'Custom keywords or labels to search for',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'folder',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            'INBOX',
+            '[Gmail]/Sent Mail',
+            '[Gmail]/Drafts',
+            '[Gmail]/Spam',
+            '[Gmail]/Trash'
+          ]
+        },
+        required: false,
+        title: 'Folder',
+        description: 'Email folder to search in',
+        min: undefined,
+        max: undefined,
+        values: [
+          'INBOX',
+          '[Gmail]/Sent Mail',
+          '[Gmail]/Drafts',
+          '[Gmail]/Spam',
+          '[Gmail]/Trash'
+        ],
+        json_schema_extra: undefined,
+        default: 'INBOX'
+      },
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Text',
+        description: 'General text to search for anywhere in the email',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'max_results',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Max Results',
+        description: 'Maximum number of emails to return, newest first',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 50
+      }
+    ],
+    outputs: [
+      {
+        name: 'email',
+        type: {
+          type: 'dict',
+          type_args: []
+        }
+      },
+      {
+        name: 'message_id',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'subject',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'sender',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'date',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'body',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'emails',
+        type: {
+          type: 'list',
+          type_args: []
+        }
+      },
+      {
+        name: 'message_ids',
+        type: {
+          type: 'list',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'from_address',
+      'subject'
+    ],
+    input_fields: [
+      'text'
+    ],
+    required_settings: [
+      'GOOGLE_MAIL_USER',
+      'GOOGLE_APP_PASSWORD'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: true,
+    input_mode: 'buffered',
+    output_correlation: {
+      email: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'items'
+      },
+      message_id: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'items'
+      },
+      subject: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'items'
+      },
+      sender: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'items'
+      },
+      date: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'items'
+      },
+      body: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'items'
+      },
+      emails: {
+        kind: 'single',
+        source: '__execution__'
+      },
+      message_ids: {
+        kind: 'single',
+        source: '__execution__'
+      }
+    },
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Add Label',
+    description: 'Adds a label to a Gmail message.\n    email, gmail, label',
+    namespace: 'lib.mail',
+    node_type: 'lib.mail.AddLabel',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'message_id',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Message Id',
+        description: 'Message ID to label',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'label',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Label',
+        description: 'Label to add to the message',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'bool',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'message_id',
+      'label'
+    ],
+    input_fields: [],
+    required_settings: [
+      'GOOGLE_MAIL_USER',
+      'GOOGLE_APP_PASSWORD'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Move To Archive',
+    description: 'Moves specified emails to Gmail archive.\n    email, gmail, archive',
+    namespace: 'lib.mail',
+    node_type: 'lib.mail.MoveToArchive',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'message_id',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Message Id',
+        description: 'Message ID to archive',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'bool',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'message_id'
+    ],
+    input_fields: [],
+    required_settings: [
+      'GOOGLE_MAIL_USER',
+      'GOOGLE_APP_PASSWORD'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Send Email',
+    description: 'Sends an email from a Gmail account over SMTP with a Google app password. Recipients are plain addresses separated by commas. Attachments are not supported.\n' +
+      '    email, gmail, send, smtp, mail',
+    namespace: 'lib.mail',
+    node_type: 'lib.mail.SendEmail',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'to',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'To',
+        description: 'Recipient email addresses, separated by commas',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'cc',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Cc',
+        description: 'Cc email addresses, separated by commas',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'bcc',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Bcc',
+        description: 'Bcc email addresses, separated by commas',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'subject',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Subject',
+        description: 'Subject line. It must be a single line.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Text',
+        description: 'Plain text body',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'html',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Html',
+        description: 'Optional HTML body. Mail clients that show HTML use it, the others use the text body.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      }
+    ],
+    outputs: [
+      {
+        name: 'message_id',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'accepted',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'str',
+              type_args: []
+            }
+          ]
+        }
+      },
+      {
+        name: 'rejected',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'str',
+              type_args: []
+            }
+          ]
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'to',
+      'subject'
+    ],
+    input_fields: [
+      'text'
+    ],
+    required_settings: [
+      'GOOGLE_MAIL_USER',
+      'GOOGLE_APP_PASSWORD'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Email Trigger',
+    description: 'Starts a workflow in the background when new mail arrives in a Gmail folder. The server checks the folder over IMAP on a schedule and starts one run for each new message. Mail that is already there when the trigger is turned on does not start a run.\n' +
+      '    trigger, email, gmail, imap, mail, inbox, new mail',
+    namespace: 'lib.mail',
+    node_type: 'lib.mail.EmailTrigger',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'folder',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            'INBOX',
+            '[Gmail]/Sent Mail',
+            '[Gmail]/Drafts',
+            '[Gmail]/Spam',
+            '[Gmail]/Trash'
+          ]
+        },
+        required: false,
+        title: 'Folder',
+        description: 'Email folder to watch',
+        min: undefined,
+        max: undefined,
+        values: [
+          'INBOX',
+          '[Gmail]/Sent Mail',
+          '[Gmail]/Drafts',
+          '[Gmail]/Spam',
+          '[Gmail]/Trash'
+        ],
+        json_schema_extra: undefined,
+        default: 'INBOX'
+      },
+      {
+        name: 'from_address',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'From Address',
+        description: 'Only start a run for mail from this sender',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'subject',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Subject',
+        description: 'Only start a run for mail whose subject contains this text',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'interval_seconds',
+        type: {
+          type: 'float',
+          type_args: []
+        },
+        required: false,
+        title: 'Poll Interval Seconds',
+        description: 'Seconds between checks of the folder, at least 30',
+        min: 30,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 60
+      },
+      {
+        name: 'max_messages',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Max Messages Per Check',
+        description: 'Most new messages that start a run in one check. The rest wait for the next check.',
+        min: 1,
+        max: 100,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 10
+      }
+    ],
+    outputs: [
+      {
+        name: 'email',
+        type: {
+          type: 'dict',
+          type_args: []
+        }
+      },
+      {
+        name: 'message_id',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'subject',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'sender',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'date',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'body',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'source',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'event_type',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [
+      'interval_seconds',
+      'from_address'
+    ],
+    input_fields: [],
+    required_settings: [
+      'GOOGLE_MAIL_USER',
+      'GOOGLE_APP_PASSWORD'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: true,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: true,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Call MCP Tool',
+    description: 'Call a tool on an external MCP server you configured in Settings.\n' +
+      '    mcp, tool, n8n, home assistant, obsidian, integration, server\n' +
+      '\n' +
+      '    Use cases:\n' +
+      '    - Trigger an n8n or Home Assistant action from a workflow\n' +
+      '    - Read or write notes through an Obsidian MCP server\n' +
+      '    - Run a local script that speaks MCP\n' +
+      '\n' +
+      '    The node runs exactly the server and tool named here, also in a background run. Image content in a tool result is not passed on.',
+    namespace: 'lib.mcp',
+    node_type: 'lib.mcp.CallMcpTool',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'server',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: true,
+        title: 'Server',
+        description: 'Id of an external MCP server from Settings, for example n8n.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          type: 'mcp_server'
+        },
+        default: ''
+      },
+      {
+        name: 'tool',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: true,
+        title: 'Tool',
+        description: 'Name of the tool on that server, as the server lists it.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          type: 'mcp_tool'
+        },
+        default: ''
+      },
+      {
+        name: 'input_schema',
+        type: {
+          type: 'dict',
+          type_args: []
+        },
+        required: false,
+        title: 'Input Schema',
+        description: "JSON Schema of the tool's arguments. The editor fills it when you pick a tool. Each property becomes an input.",
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {}
+      }
+    ],
+    outputs: [
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'result',
+        type: {
+          type: 'any',
+          type_args: []
+        }
+      },
+      {
+        name: 'resource_links',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'dict',
+              type_args: [
+                {
+                  type: 'str',
+                  type_args: []
+                },
+                {
+                  type: 'any',
+                  type_args: []
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: true,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node'
     ],
     deprecated: undefined,
     hidden: undefined,
@@ -50144,34 +54736,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'mistral-large-latest',
-            'mistral-medium-latest',
-            'mistral-small-latest',
-            'pixtral-large-latest',
-            'codestral-latest',
-            'ministral-8b-latest',
-            'ministral-3b-latest'
-          ]
+          type: 'language_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The Mistral model to use for generation',
         min: undefined,
         max: undefined,
-        values: [
-          'mistral-large-latest',
-          'mistral-medium-latest',
-          'mistral-small-latest',
-          'pixtral-large-latest',
-          'codestral-latest',
-          'ministral-8b-latest',
-          'ministral-3b-latest'
-        ],
-        json_schema_extra: undefined,
-        default: 'mistral-small-latest'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'mistral'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'mistral',
+          id: 'mistral-small-latest',
+          name: 'mistral-small-latest'
+        }
       },
       {
         name: 'prompt',
@@ -50261,6 +54845,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -50386,6 +54971,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -50442,22 +55028,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'mistral-embed'
-          ]
+          type: 'embedding_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The embedding model to use',
         min: undefined,
         max: undefined,
-        values: [
-          'mistral-embed'
-        ],
-        json_schema_extra: undefined,
-        default: 'mistral-embed'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'mistral'
+          ]
+        },
+        default: {
+          type: 'embedding_model',
+          provider: 'mistral',
+          id: 'mistral-embed',
+          name: 'mistral-embed'
+        }
       },
       {
         name: 'chunk_size',
@@ -50501,6 +55091,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -50546,7 +55137,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to analyze',
         min: undefined,
@@ -50579,24 +55170,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'pixtral-large-latest',
-            'pixtral-12b-2409'
-          ]
+          type: 'language_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The Pixtral model to use for vision tasks',
         min: undefined,
         max: undefined,
-        values: [
-          'pixtral-large-latest',
-          'pixtral-12b-2409'
-        ],
-        json_schema_extra: undefined,
-        default: 'pixtral-large-latest'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'mistral'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'mistral',
+          id: 'pixtral-large-latest',
+          name: 'pixtral-large-latest'
+        }
       },
       {
         name: 'temperature',
@@ -50656,6 +55249,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -50700,7 +55294,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to extract text from',
         min: undefined,
@@ -50718,24 +55312,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'pixtral-large-latest',
-            'pixtral-12b-2409'
-          ]
+          type: 'language_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The Pixtral model to use for OCR',
         min: undefined,
         max: undefined,
-        values: [
-          'pixtral-large-latest',
-          'pixtral-12b-2409'
-        ],
-        json_schema_extra: undefined,
-        default: 'pixtral-large-latest'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'mistral'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'mistral',
+          id: 'pixtral-large-latest',
+          name: 'pixtral-large-latest'
+        }
       }
     ],
     outputs: [
@@ -50764,6 +55360,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -50819,24 +55416,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'text-embedding-3-large',
-            'text-embedding-3-small'
-          ]
+          type: 'embedding_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
-        description: undefined,
+        description: 'The model to use.',
         min: undefined,
         max: undefined,
-        values: [
-          'text-embedding-3-large',
-          'text-embedding-3-small'
-        ],
-        json_schema_extra: undefined,
-        default: 'text-embedding-3-small'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'openai'
+          ]
+        },
+        default: {
+          type: 'embedding_model',
+          provider: 'openai',
+          id: 'text-embedding-3-small',
+          name: 'text-embedding-3-small'
+        }
       },
       {
         name: 'chunk_size',
@@ -50880,6 +55479,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -50950,6 +55550,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -51088,6 +55689,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -51134,22 +55736,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'gpt-image-1'
-          ]
+          type: 'image_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The model to use for image generation.',
         min: undefined,
         max: undefined,
-        values: [
-          'gpt-image-1'
-        ],
-        json_schema_extra: undefined,
-        default: 'gpt-image-1'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'openai'
+          ]
+        },
+        default: {
+          type: 'image_model',
+          provider: 'openai',
+          id: 'gpt-image-1',
+          name: 'gpt-image-1'
+        }
       },
       {
         name: 'size',
@@ -51250,6 +55856,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -51288,7 +55895,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to edit.',
         min: undefined,
@@ -51342,22 +55949,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'gpt-image-1'
-          ]
+          type: 'image_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The model to use for image editing.',
         min: undefined,
         max: undefined,
-        values: [
-          'gpt-image-1'
-        ],
-        json_schema_extra: undefined,
-        default: 'gpt-image-1'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'openai'
+          ]
+        },
+        default: {
+          type: 'image_model',
+          provider: 'openai',
+          id: 'gpt-image-1',
+          name: 'gpt-image-1'
+        }
       },
       {
         name: 'size',
@@ -51436,6 +56047,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -51473,7 +56085,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The source image to generate variations from (square PNG).',
         min: undefined,
@@ -51539,6 +56151,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -51570,26 +56183,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'tts-1',
-            'tts-1-hd',
-            'gpt-4o-mini-tts'
-          ]
+          type: 'tts_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
-        description: undefined,
+        description: 'The model to use.',
         min: undefined,
         max: undefined,
-        values: [
-          'tts-1',
-          'tts-1-hd',
-          'gpt-4o-mini-tts'
-        ],
-        json_schema_extra: undefined,
-        default: 'tts-1'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'openai'
+          ]
+        },
+        default: {
+          type: 'tts_model',
+          provider: 'openai',
+          id: 'tts-1',
+          name: 'tts-1'
+        }
       },
       {
         name: 'voice',
@@ -51703,6 +56316,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -51737,7 +56351,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to translate.',
         min: undefined,
@@ -51794,6 +56408,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -51825,26 +56440,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'enum',
-          type_args: [],
-          values: [
-            'whisper-1',
-            'gpt-4o-transcribe',
-            'gpt-4o-mini-transcribe'
-          ]
+          type: 'asr_model',
+          type_args: []
         },
         required: false,
         title: 'Model',
         description: 'The model to use for transcription.',
         min: undefined,
         max: undefined,
-        values: [
-          'whisper-1',
-          'gpt-4o-transcribe',
-          'gpt-4o-mini-transcribe'
-        ],
-        json_schema_extra: undefined,
-        default: 'whisper-1'
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'openai'
+          ]
+        },
+        default: {
+          type: 'asr_model',
+          provider: 'openai',
+          id: 'whisper-1',
+          name: 'whisper-1'
+        }
       },
       {
         name: 'audio',
@@ -51852,7 +56467,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to transcribe (max 25 MB).',
         min: undefined,
@@ -52106,6 +56721,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -52310,6 +56926,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: true,
@@ -52449,6 +57066,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -52693,6 +57311,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -52733,17 +57352,26 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'str',
+          type: 'language_model',
           type_args: []
         },
         required: false,
         title: 'Model',
-        description: 'The Grok model to use (e.g. grok-4, grok-4.3, grok-3, grok-3-mini).',
+        description: 'The Grok model.',
         min: undefined,
         max: undefined,
         values: undefined,
-        json_schema_extra: undefined,
-        default: 'grok-4'
+        json_schema_extra: {
+          allowed_providers: [
+            'xai'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'xai',
+          id: 'grok-4',
+          name: 'grok-4'
+        }
       },
       {
         name: 'prompt',
@@ -52833,6 +57461,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -52873,7 +57502,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'str',
+          type: 'language_model',
           type_args: []
         },
         required: false,
@@ -52882,8 +57511,17 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         min: undefined,
         max: undefined,
         values: undefined,
-        json_schema_extra: undefined,
-        default: 'grok-4'
+        json_schema_extra: {
+          allowed_providers: [
+            'xai'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'xai',
+          id: 'grok-4',
+          name: 'grok-4'
+        }
       },
       {
         name: 'query',
@@ -52978,6 +57616,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -53022,7 +57661,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to analyze',
         min: undefined,
@@ -53055,7 +57694,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'str',
+          type: 'language_model',
           type_args: []
         },
         required: false,
@@ -53064,8 +57703,17 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         min: undefined,
         max: undefined,
         values: undefined,
-        json_schema_extra: undefined,
-        default: 'grok-2-vision-1212'
+        json_schema_extra: {
+          allowed_providers: [
+            'xai'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'xai',
+          id: 'grok-2-vision-1212',
+          name: 'grok-2-vision-1212'
+        }
       },
       {
         name: 'temperature',
@@ -53125,6 +57773,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -53175,7 +57824,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
       {
         name: 'model',
         type: {
-          type: 'str',
+          type: 'image_model',
           type_args: []
         },
         required: false,
@@ -53184,8 +57833,17 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         min: undefined,
         max: undefined,
         values: undefined,
-        json_schema_extra: undefined,
-        default: 'grok-2-image'
+        json_schema_extra: {
+          allowed_providers: [
+            'xai'
+          ]
+        },
+        default: {
+          type: 'image_model',
+          provider: 'xai',
+          id: 'grok-2-image',
+          name: 'grok-2-image'
+        }
       }
     ],
     outputs: [
@@ -53221,6 +57879,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -53230,6 +57889,453 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     cache_ttl: undefined,
     effect: 'external',
     primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Web Search',
+    description: "Answer a query from current web pages with OpenAI's web search, on your ChatGPT sign-in instead of an API key.\n" +
+      '    codex, chatgpt, openai, web, search, internet, current, sources',
+    namespace: 'codex.text',
+    node_type: 'codex.text.WebSearch',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'query',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Query',
+        description: 'The question to research on the web.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'language_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The Codex model that searches. Leave empty for the first model your ChatGPT plan offers.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'codex'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'codex',
+          id: '',
+          name: ''
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'sources',
+        type: {
+          type: 'list',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'query'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: 'text',
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Create Image',
+    description: 'Generate an image with GPT Image on your ChatGPT sign-in instead of an API key.\n' +
+      '    codex, chatgpt, openai, image, generation, gpt-image, text-to-image',
+    namespace: 'codex.image',
+    node_type: 'codex.image.CreateImage',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: 'What the image should show.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'image_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The image model.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'codex'
+          ]
+        },
+        default: {
+          type: 'image_model',
+          provider: 'codex',
+          id: 'gpt-image-2',
+          name: 'gpt-image-2'
+        }
+      },
+      {
+        name: 'size',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            'auto',
+            '1024x1024',
+            '1536x1024',
+            '1024x1536'
+          ]
+        },
+        required: false,
+        title: 'Size',
+        description: 'The image size in pixels, or auto.',
+        min: undefined,
+        max: undefined,
+        values: [
+          'auto',
+          '1024x1024',
+          '1536x1024',
+          '1024x1536'
+        ],
+        json_schema_extra: undefined,
+        default: 'auto'
+      },
+      {
+        name: 'quality',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            'auto',
+            'low',
+            'medium',
+            'high'
+          ]
+        },
+        required: false,
+        title: 'Quality',
+        description: 'Rendering quality. Higher quality takes longer and uses more of your plan.',
+        min: undefined,
+        max: undefined,
+        values: [
+          'auto',
+          'low',
+          'medium',
+          'high'
+        ],
+        json_schema_extra: undefined,
+        default: 'auto'
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'image',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'prompt'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Web Search',
+    description: "Answer a query from current web pages with Claude and Anthropic's built-in web search, on your Anthropic API key.\n" +
+      '    anthropic, claude, web, search, internet, current, sources',
+    namespace: 'anthropic.text',
+    node_type: 'anthropic.text.WebSearch',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'query',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Query',
+        description: 'The question to research on the web.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'language_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The Claude model that searches and writes the answer.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'anthropic'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'anthropic',
+          id: 'claude-sonnet-5-5',
+          name: 'claude-sonnet-5-5'
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'sources',
+        type: {
+          type: 'list',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'query'
+    ],
+    required_settings: [
+      'ANTHROPIC_API_KEY'
+    ],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: 'text',
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Web Search',
+    description: "Answer a query from current web pages with Claude Code's web search, on your Claude Pro or Max subscription.\n" +
+      '    claude code, claude, subscription, web, search, internet, current',
+    namespace: 'claude_code.text',
+    node_type: 'claude_code.text.WebSearch',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'query',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Query',
+        description: 'The question to research on the web.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'model',
+        type: {
+          type: 'language_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The Claude model that searches and writes the answer.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: {
+          allowed_providers: [
+            'claude_agent_sdk'
+          ]
+        },
+        default: {
+          type: 'language_model',
+          provider: 'claude_agent_sdk',
+          id: 'sonnet',
+          name: 'sonnet'
+        }
+      }
+    ],
+    outputs: [
+      {
+        name: 'text',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      },
+      {
+        name: 'sources',
+        type: {
+          type: 'list',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'query'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: 'text',
     model_packs: undefined,
     platforms: [
       'node',
@@ -53255,7 +58361,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -53328,6 +58434,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -53361,7 +58468,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -53449,6 +58556,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -53482,7 +58590,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -53600,6 +58708,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -53633,7 +58742,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -53733,6 +58842,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -53766,7 +58876,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -53843,6 +58953,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -53876,7 +58987,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -53979,6 +59090,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -54012,7 +59124,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -54097,6 +59209,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -54130,7 +59243,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -54207,6 +59320,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -54242,7 +59356,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -54312,6 +59426,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -54332,7 +59447,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Invert Mask',
-    description: 'Invert mask alpha (coverage → 1 − coverage).\n    image, mask, invert, alpha',
+    description: 'Invert mask alpha (coverage → 1 − coverage).\n' +
+      '    image, mask, invert, alpha',
     namespace: 'lib.image.mask',
     node_type: 'lib.image.mask.Invert',
     layout: 'default',
@@ -54344,7 +59460,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -54384,6 +59500,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -54417,7 +59534,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -54517,6 +59634,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -54550,7 +59668,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -54627,6 +59745,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -54660,7 +59779,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -54745,6 +59864,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -54778,7 +59898,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -54896,6 +60016,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -54916,7 +60037,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Tile',
-    description: 'Tile the source N × M times across the same-sized canvas.\n    image, tile, repeat, pattern',
+    description: 'Tile the source N × M times across the same-sized canvas.\n' +
+      '    image, tile, repeat, pattern',
     namespace: 'lib.image.warp',
     node_type: 'lib.image.warp.Tile',
     layout: 'default',
@@ -54928,7 +60050,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -55013,6 +60135,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -55046,7 +60169,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -55206,6 +60329,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -55239,7 +60363,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -55399,6 +60523,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -55432,7 +60557,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -55487,6 +60612,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -55520,7 +60646,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -55612,6 +60738,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -55645,7 +60772,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -55700,6 +60827,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -55720,7 +60848,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Linear Gradient',
-    description: 'Two-stop linear gradient with angle and midpoint.\n    image, gradient, linear, draw',
+    description: 'Two-stop linear gradient with angle and midpoint.\n' +
+      '    image, gradient, linear, draw',
     namespace: 'lib.image.draw',
     node_type: 'lib.image.draw.LinearGradient',
     layout: 'default',
@@ -55845,6 +60974,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -55865,7 +60995,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Radial Gradient',
-    description: 'Inner-to-outer radial gradient centred on the canvas.\n    image, gradient, radial, draw',
+    description: 'Inner-to-outer radial gradient centred on the canvas.\n' +
+      '    image, gradient, radial, draw',
     namespace: 'lib.image.draw',
     node_type: 'lib.image.draw.RadialGradient',
     layout: 'default',
@@ -55975,6 +61106,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -55995,7 +61127,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Angular Gradient',
-    description: 'Sweep gradient around the canvas centre.\n    image, gradient, angular, conic, draw',
+    description: 'Sweep gradient around the canvas centre.\n' +
+      '    image, gradient, angular, conic, draw',
     namespace: 'lib.image.draw',
     node_type: 'lib.image.draw.AngularGradient',
     layout: 'default',
@@ -56105,6 +61238,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -56125,7 +61259,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Diamond Gradient',
-    description: 'Inner-to-outer diamond / square gradient.\n    image, gradient, diamond, draw',
+    description: 'Inner-to-outer diamond / square gradient.\n' +
+      '    image, gradient, diamond, draw',
     namespace: 'lib.image.draw',
     node_type: 'lib.image.draw.DiamondGradient',
     layout: 'default',
@@ -56235,6 +61370,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -56255,7 +61391,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Checkerboard',
-    description: 'Two-color checkerboard with configurable cell size.\n    image, checkerboard, pattern, draw',
+    description: 'Two-color checkerboard with configurable cell size.\n' +
+      '    image, checkerboard, pattern, draw',
     namespace: 'lib.image.draw',
     node_type: 'lib.image.draw.Checkerboard',
     layout: 'default',
@@ -56365,6 +61502,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -56398,7 +61536,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -56468,6 +61606,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -56488,7 +61627,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Pixelate',
-    description: 'Average each N×N block to a single colour.\n    image, pixelate, mosaic, filter',
+    description: 'Average each N×N block to a single colour.\n' +
+      '    image, pixelate, mosaic, filter',
     namespace: 'lib.image.filter',
     node_type: 'lib.image.filter.Pixelate',
     layout: 'default',
@@ -56500,7 +61640,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -56577,6 +61717,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -56610,7 +61751,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -56680,6 +61821,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -56713,7 +61855,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -56805,6 +61947,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -56838,7 +61981,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -56945,6 +62088,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -56978,7 +62122,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -57055,6 +62199,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -57088,7 +62233,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -57180,6 +62325,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -57213,7 +62359,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -57320,6 +62466,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -57340,7 +62487,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Exposure',
-    description: 'Adjust exposure in stops (rgb *= 2^stops).\n    image, color, exposure, stops, ev',
+    description: 'Adjust exposure in stops (rgb *= 2^stops).\n' +
+      '    image, color, exposure, stops, ev',
     namespace: 'lib.image.color',
     node_type: 'lib.image.color.Exposure',
     layout: 'default',
@@ -57352,7 +62500,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -57429,6 +62577,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -57449,7 +62598,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   },
   {
     title: 'Posterize',
-    description: 'Quantize each channel to N levels.\n    image, color, posterize, quantize, levels',
+    description: 'Quantize each channel to N levels.\n' +
+      '    image, color, posterize, quantize, levels',
     namespace: 'lib.image.color',
     node_type: 'lib.image.color.Posterize',
     layout: 'default',
@@ -57461,7 +62611,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -57538,6 +62688,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -57571,7 +62722,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -57731,6 +62882,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,
@@ -57764,7 +62916,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -57819,6 +62971,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_join_node: undefined,
     is_trigger: undefined,
     always_emit_output_updates: undefined,
+    audio_sink: undefined,
     supports_dynamic_inputs: false,
     allowed_dynamic_slot_types: undefined,
     supports_dynamic_outputs: undefined,

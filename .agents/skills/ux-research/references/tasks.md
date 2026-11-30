@@ -26,6 +26,12 @@ never put it in a packet.
 
 ## Tasks
 
+A task names a goal, not a surface, so most tasks also fit a native app that
+has the part of the UI they study, such as `ask-question` and `continue-chat`
+for the chat app. Use `come-back` only for a native app, whose window the
+participant can close and open again. The setup is in
+[native-apps.md](native-apps.md).
+
 | ID | Text given to the participant | State | Budget | Research topic |
 |---|---|---|---|---|
 | `first-glance` | Look around without changing anything. Then say what you think this app is for, and what you would do first. | empty | 5 | First impression and the main entry point |
@@ -64,6 +70,7 @@ never put it in a packet.
 | `sort-photos` | You have three photos: two from a beach trip and one from a forest walk. Put them into this app so that the two beach photos are kept together on their own, apart from the forest photo, under a name you choose. | empty | 20 | Grouping your own files under a name |
 | `write-note` | You need to tell your landlord that the heater in your flat has stopped working. Write the note here, make its first line stand out from the rest, then close it and open it again. | empty | 25 | Writing and formatting your own text |
 | `same-character` | You will make several pictures of your ginger cat, Miso, and want the same cat in every one. Using your photo of Miso, set the app up so it knows what Miso looks like. | empty | 25 | Setting up a recurring subject |
+| `use-character` | Someone here already set up a detective called Marta, so the app always draws her the same way. Have the app make a new picture of Marta standing on a beach, until you see the picture. | seeded-demo | 30 | Using a saved subject in a new picture |
 | `make-3d` | You want a simple table in 3D: a flat top on four legs. Build it here by hand, then turn it so you can see it from underneath. | empty | 40 | Building a 3D object by hand |
 | `find-thing` | Someone here worked on plans for releasing the next version of a product. You do not know whether it was a conversation, a document or something else. Find it and open it. | seeded-demo | 15 | Finding something by search |
 | `build-blank` | You want a small process here that takes two words you type and shows them as one line, the first word followed by the second. Build it yourself, step by step, without asking the app to build it for you. Then run it until you see the line. | empty | 40 | Building a graph on an empty canvas |
@@ -95,6 +102,7 @@ never put it in a packet.
 | `fix-question` | Ask the app how long to boil a hen's egg. Then you realise you meant a duck egg. Change the question you already sent so that it asks about a duck egg, until you see an answer to the changed question. | empty | 25 | Editing a sent message |
 | `rename-chat` | Someone on this computer once asked the app for meal ideas without meat. Give that conversation a name that tells you it was for your sister's visit. | seeded-demo | 15 | Renaming a conversation |
 | `remove-chat` | You no longer need the conversation about a story of space explorers. Remove it so it no longer shows up anywhere in this app. | seeded-demo | 15 | Deleting a conversation |
+| `come-back` | You asked the program something earlier and want to come back to it later. Close the program, open it again, and find what you asked. | working-run | 10 | Whether a native app keeps work across a restart |
 
 `add-key`, `read-aloud`, `make-tool`, `make-game`, `keep-answer`, `same-character`, `photo-variant`, `compare-answers`, `own-version`, `ad-from-photo` and `own-app` need a test key in
 `credentials`. `add-photo`, `change-photo`, `photo-variant` and `ad-from-photo` need an image in `assets`, `photo-video` two
@@ -141,6 +149,7 @@ studies the choice and not the setup.
 | `sort-photos` | Both beach photos inside one named folder (or another named group), and the forest photo outside it. | Whether the new folder was on screen after it was made, and whether it used a folder or a project. | [organize](../../agentic-qa/references/protocols/library.md#organize) |
 | `write-note` | A text file whose first line is bold or a heading, reopened after its tab was closed. | Whether it previewed before saving, how it made the heading, and which list it reopened from. | [copy-edit](../../agentic-qa/references/protocols/library.md#copy-edit) |
 | `same-character` | An entity named Miso with the photo as its reference image, visible in the library. | Whether it went to the composer's entity picker, the rail's Entities page, or the chat. | [image](../../agentic-qa/references/protocols/library.md#image) |
+| `use-character` | A generated picture whose request carried the Marta entity is on screen. | Whether it picked Marta from `@`, the Entities pill, the rail's Entities page, or typed her name, and whether the picture maker kept her. | [image](../../agentic-qa/references/protocols/library.md#image) |
 | `make-3d` | A 3D model with a top and four legs, viewed from below. | Whether it found the duplicate, and whether a moved part left the view. | [app-first-use](../../agentic-qa/references/protocols/first-use.md#app-first-use) |
 | `find-thing` | The conversation "Plan our v2 product launch" is open. | Which list or search it tried first, and how it read an empty search result. | [chat-find](../../agentic-qa/references/protocols/chat.md#chat-find) |
 | `build-blank` | A workflow built on the canvas, without the assistant or a guided flow, that joins two typed texts, run with the joined line visible. | Where new nodes landed, how it found the joining node, and whether it wired or typed values in. | [automation](../../agentic-qa/references/protocols/workflows.md#automation) |
@@ -154,10 +163,10 @@ studies the choice and not the setup.
 | `photo-variant` | An edited picture made from the participant's photo is visible. | Whether it chose an app or a workflow example, and what the model field offered for the step. | [image](../../agentic-qa/references/protocols/library.md#image) |
 | `compare-answers` | Answers from more than one model to the participant's question are visible. | Whether it reached the Model Arena app or the workflow, and what it searched for. | [app-first-use](../../agentic-qa/references/protocols/first-use.md#app-first-use) |
 | `own-version` | A copy of an example with the participant's change, reopened from a list after leaving it. | Whether it trusted that saving left the example alone, and whether it renamed the copy. | [automation-keep](../../agentic-qa/references/protocols/workflows.md#automation-keep) |
-| `find-example` | "Turn a Support Thread into a Bug Report" is open on its canvas. | Where it looked for examples, and which words it searched. | [example-edit](../../agentic-qa/references/protocols/workflows.md#example-edit) |
-| `read-example` | The diary names the "thread" input and the output node (or the run panel) as where the result appears. | Whether it read the canvas note or clicked the nodes. | [example-edit](../../agentic-qa/references/protocols/workflows.md#example-edit) |
-| `example-own-text` | "Rewrite This So a Customer Understands It" (or another plain-language example) ran with the kettle text, output visible. | Whether it reached Examples or asked the chat, and which words it searched. | [example-edit](../../agentic-qa/references/protocols/workflows.md#example-edit) |
-| `adapt-example` | A copy of "Translate Marketing Copy to German" whose Agent instruction asks for French, run with the soap line, output visible. | Where it made the change: the System field, the prompt, the input, or a title only. | [example-edit](../../agentic-qa/references/protocols/workflows.md#example-edit) |
+| `find-example` | "Ad Copy in Three Registers" is open on its canvas. | Where it looked for examples, and which words it searched. | [example-edit](../../agentic-qa/references/protocols/workflows.md#example-edit) |
+| `read-example` | The diary names the offer input and the output node (or the run panel) as where the result appears. | Whether it read the canvas note or clicked the nodes. | [example-edit](../../agentic-qa/references/protocols/workflows.md#example-edit) |
+| `example-own-text` | a text example ran with the kettle text, output visible. | Whether it reached Examples or asked the chat, and which words it searched. | [example-edit](../../agentic-qa/references/protocols/workflows.md#example-edit) |
+| `adapt-example` | A copy of "Ad Copy in Three Registers" whose Agent instruction asks for French, run with the soap line, output visible. | Where it made the change: the System field, the prompt, the input, or a title only. | [example-edit](../../agentic-qa/references/protocols/workflows.md#example-edit) |
 | `ad-from-photo` | A picture made from the participant's photo with ad text on or beside it is visible. | Whether it opened Ad Maker first, and whether the app it chose took the photo. | [app-first-use](../../agentic-qa/references/protocols/first-use.md#app-first-use) |
 | `own-app` | An installed copy of Model Arena (an app, not the workflow) with a changed name and one other change, reopened from a list after leaving it. | Whether it used "Edit app", and where it looked for the copy. | [app-first-use](../../agentic-qa/references/protocols/first-use.md#app-first-use) |
 | `play-example` | The game view changed in response to the participant's keys or clicks. | Whether it found the Games tab, and whether the controls in the card were enough. | [game](../../agentic-qa/references/protocols/creative.md#game) |
@@ -172,6 +181,7 @@ studies the choice and not the setup.
 | `last-first` | The tunnel clip starts at 0, then the wet street, then the motorbike, with no overlap or gap that hides a picture, played from 0. | Whether a drag overwrote a clip, and whether it reordered by dragging, by Insert mode or by typing Start times. | [timeline](../../agentic-qa/references/protocols/creative.md#timeline) |
 | `quieter-music` | The music clip's or track's volume is below 0 dB and the clip is still there. | Whether it used the clip's Volume, the mixer, or the track's mute. | [timeline](../../agentic-qa/references/protocols/creative.md#timeline) |
 | `add-photo-end` | A clip of the new photo starts at the tunnel's end (16 s) with no gap, no clip is cut, and the participant played the end. | Where the drop landed, and whether the open Library left room to aim it. | [timeline](../../agentic-qa/references/protocols/creative.md#timeline) |
+| `come-back` | The participant's earlier question is on screen in the reopened app. | Whether it expected the conversation to reopen by itself, and which list it searched. | [chat](../../agentic-qa/references/protocols/chat.md#chat) |
 
 Study 2 found two tasks whose end state asks more than their text:
 `switch-model` ("Change it") lets a participant stop at the picker without
@@ -219,6 +229,12 @@ top and one leg: a full table needs about 70 at three actions per number,
 so judge it on the route and the stalls, or give it 70. `find-thing` is
 answered by the Chats list in the seeded account, so it says little about
 search unless the account holds more conversations than one list shows.
+
+Study 23 found that `use-character` takes about 27 actions, so give it 30.
+In `seeded-demo` the Entities panel and the `@` menu stay empty for about
+30 seconds after the first load (study-23-D1), which cost two of four
+sessions the task. Judge the route only after that defect is fixed, or wait
+30 seconds and reload before the session starts.
 
 Study 9 found that `build-blank` takes 17 to 39 actions, so give it 40.
 `change-instructions` and `reconnect` take 6 to 10 from home, and the rest of

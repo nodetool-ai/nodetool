@@ -5,24 +5,51 @@ What the site says, in what order, and why. This file covers the message.
 guidelines: mission, voice, the four messaging pillars, and the lexicon.
 `PRODUCT.md` covers brand, users, and design principles. `POSITIONING_PLAN.md`
 covers the competitive positioning, landing-page blueprint, and launch plan.
+[site-editorial.spec.md](site-editorial.spec.md) says which page owns which
+argument and what each page leaves out.
 
 When page copy and this file disagree, one of them is wrong. Fix both in the
 same change. The page is edited more often than this file, so when in doubt
 the page is the newer of the two. Bring the doc up to it, then fix the page.
 
-The homepage, README, and docs share the primary tagline and intro in
-`BRAND.md`. The homepage hero paragraph restates the intro in plain words:
-what NodeTool makes, what the agent does, and what the reader keeps. Film production is a showcase of the broader workspace.
+The docs share the primary tagline and intro in `BRAND.md`. The homepage and
+README lead with the studio promise instead. The homepage pill above the
+`<h1>` reads "Films · agent · node workflows", the `<h1>` reads "The
+open-source AI studio you actually control.", and the subhead opens
+"Storyboard, generate, and cut video on a live timeline". Under the reel, three linked cards cover films, the agent, and the
+live timeline. Node workflows follow in "Made it once? Run it again."
+[site-editorial.spec.md § Homepage](site-editorial.spec.md#homepage) holds the
+five blocks.
+
+## Shared copy
+
+These lines appear on more than one surface. Change them everywhere at once.
+
+| Line | Where it appears |
+|---|---|
+| "Open-source agent-first creative workspace" (tagline) | Docs home `<h1>`, `BRAND.md` |
+| The intro ("Create images, video, audio, and text with agents…") | Docs home lead, `BRAND.md` |
+| "Films · agent · node workflows" (pill) | Homepage line above the `<h1>`, README title line |
+| "The open-source AI studio you actually control." and its subhead | Homepage `<h1>`, README under the pill |
+| The three cards (films, the agent, the live timeline) and "Made it once? Run it again." | Homepage blocks 1 and 2, README § Films, § The agent, § Node workflows |
+| "Give Claude Code a creative harness." | `/agents` `<h1>`, README § MCP, docs home agents block |
+| The plan table (ChatGPT, Claude, Gemini) | `SubscriptionSection` on `/pricing`, README, docs home |
+| The category comparison rows | README § How NodeTool compares, docs `comparisons.md` |
+| One line per shared fact | `SpecStrip` on `/`, `/agents`, `/studio` |
+
+The page is the source for each row it shows. The README and the docs copy
+it, shortened where a sentence depends on the page layout. The category
+comparison rows left the homepage, so the README is now their source.
 
 ## The register
 
-The site is written in the register the category leaders use. Runway's product
-page is the reference: short declarative claims that end in a period, model
-breadth stated as abundance rather than as a list, capability named as volume
-("Dozens of tools. Endless ways to create."), industry pages that say what they
-are ("AI for Advertising") and nothing cleverer, an app grid where every tile is
-a verb, node graphs introduced last as the power-user layer, and one CTA verb
-repeated everywhere.
+The site is written in the register the category leaders use on their product
+pages: short declarative claims that end in a period, model breadth stated as
+abundance rather than as a list, capability named as volume ("Dozens of tools.
+Endless ways to create."), industry pages that say what they are ("AI for
+Advertising") and nothing cleverer, an app grid where every tile is a verb,
+node graphs introduced last as the power-user layer, and one CTA verb repeated
+everywhere.
 
 What that register does **not** contain, and neither does ours: a competitor's
 name, a paragraph explaining why the alternative is worse, or a table the reader
@@ -41,14 +68,39 @@ Describe what you want, let the agent build it, then take over whenever you
 like.
 
 Use "agent-first" in supporting copy to explain how agents build and revise
-workflows and documents that creators can inspect and edit. Keep the primary
-homepage headline and metadata category-led. Edition and audience pages use
+workflows and documents that creators can inspect and edit. Keep the homepage
+metadata category-led: the `<title>` is "NodeTool | Open-source AI film studio,
+agents, node workflows", which names the three homepage pillars in searched
+words. The homepage pill above the `<h1>` names the same three pillars:
+"Films · agent · node workflows". The `<h1>` carries "open source", so the
+pill does not repeat it. Edition and audience pages use
 distinct headlines that answer the reason to choose that route: Studio makes
 and revises production work, Cloud evaluates the workspace without an install,
 and Agents builds reusable automation around editable artifacts.
 
-Keep the trust line under the CTA: free, open source, AGPL-3.0, and the
-supported desktop platforms.
+The homepage subhead says local models or your own API keys at list price. Keep
+a setup line and a trust line under the homepage CTA. The setup line says the
+agent can also run on a ChatGPT or Claude plan in the desktop app, and that the
+browser version is in alpha. The trust line reads "Open source (AGPL-3.0) ·
+macOS, Windows, Linux · Provider list prices on your keys". It says list prices
+on your keys, not "zero markup", because Cloud credits exist in code and have
+no announced price ([Cost, once](#cost-once)). Keep "alpha" out of button
+labels.
+
+### The harness line
+
+`/agents` speaks to people who already use a coding agent. Its eyebrow is
+"Open-source creative harness" and its `<h1>` is "Give Claude Code a creative
+harness." The page defines the word once: a harness is everything an agent
+works inside, which is tools, editors, models, keys, and a record of each step.
+NodeTool supplies all five, for the built-in agent or for Claude Code, Codex,
+or Cursor over MCP.
+
+Use "creative harness" on `/agents`, `/developers`, `/mcp`, and in the README
+and docs sections about MCP and external agents. Do not use it as the homepage
+category or in creator-facing copy, where "workspace" and "the agent" already
+say it. Never stack it with the tagline ("agent-first creative harness
+workspace").
 
 ## Message hierarchy
 
@@ -63,44 +115,41 @@ this order of importance:
    sketch, and 3D over the same files, so the answer to "what do I control once
    the agent has built something" arrives right after the agent does. The agent
    works those same surfaces when you send it back in with a note.
-3. **Every model, on your keys.** Abundance and ownership in one breath, with a
-   fact no hosted platform can match: you pay the provider directly. It sits
-   under the agent story rather than in front of it, because a reader who meets
-   the model wall before they have seen the product reads us as a router.
+3. **Your plan, your keys, every model.** The agent runs on the ChatGPT,
+   Claude, or Gemini plan the reader already pays for, and every other model
+   runs on their own provider key at the provider's price. Abundance and
+   ownership in one breath. It sits under the agent story rather than in front
+   of it, because a reader who meets the model wall before they have seen the
+   product reads us as a router. On the homepage it is one line in the spec
+   strip.
 
 Provider lists, node counts, tool counts, and architecture belong under those
-claims, not next to them. On the homepage they are one strip of links to
-`/studio` and `/developers`, not ten sections.
+claims, not next to them. The homepage gives a short overview and links to the
+pages that explain each topic.
 
 ## Order of the page
 
-Hero → **use the AI plan you already pay for** → the editors, framed as control over the project → finished films with
-their editable timelines → ad library → example storyboards → **the agent
-builds the project** (a brief, then a board, takes, and a cut that opens) →
-**every model, your keys** → recipes for related
-production work ("Build your next campaign") → ownership → **build the workflows that work for you** → comparison → Studio vs
-Cloud → ways in → FAQ → community → download.
+Hero → **one shot changed, the rest of the cut kept** → **approve the still
+before paying for the clip** → spec strip → FAQ → download.
 
-Three rules produced that order:
+[site-editorial.spec.md § Homepage](site-editorial.spec.md#homepage) holds the
+five blocks and why each is there. Everything the homepage used to carry now
+lives on the page that owns it: the editor tour and the films that open as
+timelines on `/studio`, the ad library and recipes on `/marketing`, the plan
+table on `/pricing`, models on `/models`, the node canvas on
+`/node-based-workflows`, and comparisons on `/alternatives/*`.
 
-**The product before its parts.** The agent working inside a real project is the
-second beat, because it is the only one a hosted platform cannot copy sentence
-for sentence. Recipes and models read as evidence for that story once it
-has landed, and as a catalogue before it.
+Two rules produced that order:
 
-**Control answers velocity.** The editors follow the agent immediately, because
-the question the agent beat raises is what a reader can change afterwards. An
-answer held until the bottom of the page reads as a render that does not reopen.
+**Show the backward edit.** The hero reel shows the forward pass, sentence in,
+film out, which every hosted platform can also show. The second block shows
+what they cannot: one note sends one shot back, and the cut keeps every other
+shot.
 
-**Graphs last.** The node canvas is the power-user layer and is introduced as
-one, near the bottom, under its own heading — "Build the workflows that work for
-you." A visual programming surface presented first reads as work; presented last
-it reads as headroom. `/developers`, `/agents`, the CLI and SDK pages are the
-back door, not the doorway.
-
-Detailed comparison tables and the calculator belong on their own pages —
-`/alternatives/*` and `/pricing`. The homepage names the difference and links
-to the numbers.
+**Keep the homepage useful on its own.** The overview cards summarize what
+people can do. The download note explains provider accounts and local models.
+The plans strip and five short FAQ answers cover costs, editions, setup and editing.
+Contextual links lead to detail without requiring another page for the basics.
 
 ## Vertical pages
 
@@ -118,12 +167,12 @@ The hero of an industry page has a fixed grammar:
    names. Derive a number from the data that renders the proof, so it cannot
    drift. The advertising page counts `adRecipes` from `src/data/adLibrary.ts`
    and names the video models.
-4. **The download CTA and one anchor to the proof below.**
-5. **One row of three facts**, each specific enough to check against the
-   page: the variant axes, the price, the formats from one run.
+4. **The download CTA and one link to the proof.**
 
-The proof follows the hero directly. On the advertising page that is the ad
-library, then the timeline showcase.
+On the advertising page the hero's picture is the ad library: three of its
+rendered ads beside the copy, linked to `/ad-library`. One campaign end to end
+follows the hero: the Directed Campaign Kit run, its three formats, and the
+one revision note sent back. Storyboards and recipes are links under it.
 
 A vertical page argues about the industry's job, never about a competitor.
 What makes ours different from a hosted platform's is stated as fact in the
@@ -139,11 +188,11 @@ The current advertising paragraph shows the pattern:
 Advertising and marketing (`/marketing`) is the current industry vertical.
 
 Game development (`/gamedev`) is the exception to the `<h1>` rule. Its hero
-leads with the outcome, "Make a world people can play.", and then with the
-shipped Kindle, Lumen, and Neon Drift games. Visitors can play a standalone
-browser export, then open the same example in Studio to edit its art, levels,
-and rules. Regenerate its browser exports with `npm run build:packages`, then
-`npm --prefix marketing run gen:games`.
+leads with the outcome, "Build a game with an agent. Keep editing it yourself.",
+and then with five shipped games (Kindle, Lumen, Neon Drift, RIDGELINE, and
+Sunrush Kart). Visitors can play a standalone browser export, then open the same
+example in Studio to edit its art, levels, and rules. Regenerate its browser
+exports with `npm run build:packages`, then `npm --prefix marketing run gen:games`.
 
 `/studio` is the desktop-edition page and `/agents` is the builder and
 operator page. Film production remains a strong demonstration on both routes,
@@ -163,14 +212,13 @@ but it is not their product category.
 
 ## Jobs, not demos
 
-The homepage shows shipped timeline examples under "Every film is a timeline you
+`/studio` shows shipped timeline examples under "Every film is a timeline you
 can open." Each pairs a full film with a capture of its editable timeline. Lead
 with Serein, Kite, and Tidewater, followed by Cadence, Prism, and Voltra.
-T minus 30 stays outside the marketing showcase. The advertising page uses the
-same showcase directly below its ad library.
+T minus 30 stays outside the marketing showcase.
 
-Selected recipes (`/recipes`) follow under "Build your next campaign". Each
-pairs example media with a guide to making related work in Studio. The use cases on `/use-cases`
+Recipes (`/recipes`) pair example media with a guide to making related work in
+Studio. The use cases on `/use-cases`
 (trailer, teaser, product video, poster) are demos of a surface; they stay on
 their own pages.
 
@@ -193,19 +241,21 @@ strong move is the same one they make: show what the product does and let the
 difference be self-evident.
 
 What survives is the fact, never the grievance. "Your keys, your project file,
-your models, AGPL-3.0" is stated in the ownership section as plain fact and in
-the hero as one bullet. The comparison section stays, late and skippable, and it
-compares **categories** — open studio against hosted platform — with a real
-price worked through, not a brand name and a column of red crosses.
+your models, AGPL-3.0" is stated in the spec strip as plain fact. The category
+comparison lives in the README and `/alternatives/*`, not on the homepage.
 
 If a claim only works by making someone else look bad, it is not our claim. The
 one about them that is both true and ours to make is narrow: what a hosted
-platform keeps is the editable project and the model list. State it once, in the
-ownership section, without a logo next to it.
+platform keeps is the editable project and the model list. The hero states it
+once as a category ("most AI video apps"), and names no product and shows no
+logo.
 
-Two carve-outs on the homepage, both navigation rather than argument: the
-footer's Compare column and the link line under the comparison table may name a
-product, because their whole job is to route a reader who is already searching
+Keep the contrast plain. "Slot machine" and "flat MP4" are fine because a
+reader can check them. Coined labels are not: no "model sovereignty",
+"arbitrage", "bidirectional harness", "entity bibles", or "wrapper tax".
+
+One carve-out on the homepage, navigation rather than argument: the
+footer's Compare column may name a product, because their whole job is to route a reader who is already searching
 for that name to its `/alternatives` page. Meta keywords may carry competitor
 terms for the same reason. Body copy on the homepage may not. Dedicated
 `/alternatives/*` comparison pages are exempt from the homepage competitor-name
@@ -229,8 +279,19 @@ difference between a viable margin and none to a team making a hundred.
 State provider pricing once in the main page copy. Keep detailed costs and the
 calculator on `/pricing`.
 
+One exception: the storyboard tab prices one still against five seconds of
+video, because that gap is the reason to settle shots on stills first. It and
+the `/node-based-workflows` paid-run line read their numbers from the
+calculator catalog through `src/data/stageCosts.ts`, so they move with it.
+
 - **Cost.** "Studio is free. You pay providers directly, at their published
-  prices." Never imply a NodeTool credit exists.
+  prices." On your own keys NodeTool adds nothing, in every edition.
+- **Hosted credits.** The code has a credit balance for Cloud: a curated
+  `nodetool` provider runs on NodeTool's platform keys and draws on monthly
+  grants ([Costs and credits](../docs/costs-and-credits.md)). Payment is not
+  implemented and no price is announced. Marketing copy does not sell credits,
+  show plan prices, or say "no credits" about Cloud. "NodeTool sells no
+  credits" and "NodeTool adds nothing on your keys" are both true today.
 - **Cloud.** Studio is the full product; Cloud is the zero-install preview and is
   in alpha. Say "alpha" wherever Cloud is offered as an entry point, the closing
   CTA included. A "start in seconds" claim that lands a reader in an alpha is a
@@ -241,12 +302,14 @@ calculator on `/pricing`.
   is free. Future Cloud pricing has not been announced. Do not promise a plan,
   price, or billing model before the deployment owner confirms it.
 - **Subscriptions.** A reader who already pays for ChatGPT, Claude, or Gemini
-  can run NodeTool on that plan, which is the cheapest way in. The homepage
-  says so right under the hero, and `/studio`, `/pricing`, `/agents`, and
-  `/node-based-workflows` repeat the same section (`SubscriptionSection`).
-  State the limits with the claim: subscriptions run in Studio, and Gemini and
-  ChatGPT image generation also need the NodeTool Chrome extension. Claude
-  plans run chat and the agent only. Video comes from Gemini.
+  (about $20 a month) can run NodeTool on that plan, which is the cheapest way
+  in. `/pricing` explains it in `SubscriptionSection`. The homepage, `/agents`,
+  and `/studio` state it in one `SpecStrip` line that links there.
+  State the limits with the claim: subscriptions run in Studio, not Cloud.
+  Sign in with ChatGPT runs chat, the agent, and GPT Image with no extension.
+  Gemini needs the NodeTool Chrome extension in the browser where the reader
+  is signed in. Claude plans run chat and the agent only. Video comes from
+  Gemini.
 - **Local models.** True for language and image models, and for a filmmaker
   making video mostly not: open-weight video needs hardware they do not have. On
   the film page, ownership is keys, project file, and source. Local inference is
@@ -279,6 +342,27 @@ Recipe pages show the result and name the provider that made it. Keep detailed
 model substitutions and review evidence in the run records. When the guide
 shows a different production from the featured result, say so in the guide.
 
+## Claims need code
+
+Every capability claim points at code, a generated catalog, or a doc page that
+cites code. If none exists, the claim waits. Prices come from the calculator
+catalog through `src/data/stageCosts.ts`, never from memory.
+
+These claims were removed after a check found nothing behind them. Do not bring
+them back without new evidence:
+
+- A per-generation markup table, or a percentage markup for any platform.
+- "$0.00 per generation" on a subscription. Plan runs count against the plan's
+  own limits.
+- Inspecting tensors in the node editor.
+- A lens or depth pass in the 3D editor. The 3D editor captures a view as a
+  depth or composition reference.
+- One node for every model on Replicate, fal.ai, and Kie.ai. Generated nodes
+  cover the models listed in each codegen config. fal.ai alone also has a node
+  that calls any endpoint by id.
+- Seeing a generation's cost "across four providers" before running. The cost
+  estimate prices the provider and model each node has selected.
+
 ## Phrasing rules
 
 Beyond [docs/WRITING_STYLE.md](../docs/WRITING_STYLE.md) and
@@ -303,9 +387,11 @@ Beyond [docs/WRITING_STYLE.md](../docs/WRITING_STYLE.md) and
   an editable project, not a locked file.
 - "Filmmakers", "directors", "creators", "teams" — never "users" or "content
   creators".
-- Concrete over categorical: "a Seedance run that costs $0.18 on KIE costs $0.18
-  here" beats "no markup".
-- Never "credits", "gems", or "tokens" as billing units, and never "chatbot" for
-  the agent. See the avoid table in `BRAND.md`.
+- Concrete over categorical: "a Seedream 5 Lite still that costs $0.03 on
+  Kie.ai costs $0.03 here" beats "no markup". Read the number from
+  `stageCosts.ts`.
+- Never "credits", "gems", or "tokens" as billing units in Studio copy, and
+  never "chatbot" for the agent. See the avoid table in `BRAND.md` and
+  [Cost, once](#cost-once) for hosted credits.
 - No "magic", "revolutionary", "seamless", "powerful", "unlock", "empower". If a
   sentence survives its own deletion, delete it.

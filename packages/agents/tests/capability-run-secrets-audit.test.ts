@@ -102,6 +102,21 @@ const OMITS_SECRET_RESOLVER: Record<string, { reason: string; sites: number }> =
     "packages/agents/src/tools/mcp-tools.ts": {
       reason: "document belt validates no graph",
       sites: 1
+    },
+    "packages/agents/src/workflow-external-mcp.ts": {
+      reason:
+        "the belt holds only the run owner's external MCP tools and never " +
+        "validate_workflow, so no graph is validated and no missing_secret " +
+        "warning could be reported. A server's own credentials are resolved " +
+        "by the MCP client pool, not by this run",
+      sites: 1
+    },
+    "packages/websocket/src/finetune/families/capabilities.ts": {
+      reason:
+        "fine-tuning world seeding and reference solutions: workflow, memory " +
+        "and skill CRUD only, never validate_workflow, and sampled runs must " +
+        "not reach the provider key store",
+      sites: 1
     }
   };
 
@@ -189,7 +204,7 @@ describe("CapabilityRun secret-availability audit", () => {
   // rather than a resolver — a different option the audit above cannot see.
   it("the server's host deps supply a secret-availability factory", () => {
     const source = readFileSync(
-      join(repoRoot, "packages/websocket/src/mcp-tool-deps.ts"),
+      join(repoRoot, "packages/project-services/src/mcp-tool-host-deps.ts"),
       "utf8"
     );
     expect(source).toContain("secretAvailability: contextSecretAvailability");

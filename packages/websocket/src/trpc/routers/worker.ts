@@ -17,7 +17,11 @@
 
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import type { WorkerManager } from "@nodetool-ai/compute";
+import {
+  COMFY_PRESETS,
+  isComfyServerReady,
+  type WorkerManager
+} from "@nodetool-ai/compute";
 import type { RepointPythonBridge, ProbeWorkerHealth } from "../context.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -122,8 +126,38 @@ const reconcileOutput = z.object({
 const healthOutput = z.object({
   healthy: z.boolean(),
   protocolVersion: z.number().optional(),
-  error: z.string().optional()
+  error: z.string().optional(),
+  /** Set for a ComfyUI worker: the URL for `lib.comfy.RunWorkflow`. */
+  comfyEndpoint: z.string().optional()
 });
+const comfyPresetOutput = z.object({
+  id: z.string(),
+  label: z.string(),
+  profileName: z.string(),
+  /** GPUs tried in order, so the UI can name the card before the user rents. */
+  gpus: z.array(z.string()),
+  hourlyUsd: z.object({ min: z.number(), max: z.number() }),
+  maxLifetimeMinutes: z.number()
+});
+
+const stockSchema = z.enum(["High", "Medium", "Low"]).nullable();
+const gpuAvailabilityOutput = z.object({
+  id: z.string(),
+  displayName: z.string(),
+  secure: stockSchema,
+  community: stockSchema
+});
+
+/**
+ * The manager for a read that every page polls, or null when this server has
+ * no worker manager (the lean and hermetic hosts). Such a host has no workers,
+ * so its reads answer empty instead of failing every poll with a 500.
+ */
+function readableManager(
+  manager: WorkerManager | undefined
+): WorkerManager | null {
+  return isProductionServer() ? null : (manager ?? null);
+}
 
 /** Pull the wired `WorkerManager` from context or fail loudly. */
 function requireManager(manager: WorkerManager | undefined): WorkerManager {
@@ -163,11 +197,7 @@ function requireProbe(probe: ProbeWorkerHealth | undefined): ProbeWorkerHealth {
 const profilesRouter = router({
   list: protectedProcedure
     .output(z.array(workerProfileOutput))
-    .query(({ ctx }) =>
-      isProductionServer()
-        ? []
-        : requireManager(ctx.workerManager).listProfiles()
-    ),
+    .query(({ ctx }) => readableManager(ctx.workerManager)?.listProfiles() ?? []),
 
   create: localProcedure
     .input(profileCreateInput)
@@ -196,9 +226,7 @@ const profilesRouter = router({
 const instancesRouter = router({
   list: protectedProcedure
     .output(z.array(workerInstanceOutput))
-    .query(({ ctx }) =>
-      isProductionServer() ? [] : requireManager(ctx.workerManager).list()
-    )
+    .query(({ ctx }) => readableManager(ctx.workerManager)?.list() ?? [])
 });
 
 export const workerRouter = router({
@@ -210,10 +238,30 @@ export const workerRouter = router({
   // env-provided key.
   apiKeyStatus: protectedProcedure
     .output(apiKeyStatusOutput)
-    .query(({ ctx }) =>
+    .query(
+      ({ ctx }) => readableManager(ctx.workerManager)?.apiKeyStatus() ?? NO_API_KEYS
+    ),
+
+  comfyPresets: protectedProcedure
+    .output(z.array(comfyPresetOutput))
+    .query(() =>
       isProductionServer()
-        ? NO_API_KEYS
-        : requireManager(ctx.workerManager).apiKeyStatus()
+        ? []
+        : COMFY_PRESETS.map((preset) => ({ ...preset, gpus: [...preset.gpus] }))
+    ),
+
+  /** RunPod GPU stock for hosts that can run the worker image. */
+  gpuAvailability: protectedProcedure
+    .output(z.array(gpuAvailabilityOutput))
+    .query(
+      ({ ctx }) => readableManager(ctx.workerManager)?.gpuAvailability() ?? []
+    ),
+
+  startComfyPreset: localProcedure
+    .input(z.object({ presetId: z.string().min(1) }))
+    .output(workerInstanceOutput)
+    .mutation(({ ctx, input }) =>
+      requireManager(ctx.workerManager).startComfyPreset(input.presetId)
     ),
 
   provision: localProcedure
@@ -266,9 +314,15 @@ export const workerRouter = router({
     .input(idInput)
     .output(healthOutput)
     .query(async ({ ctx, input }) => {
-      const connection = await requireManager(ctx.workerManager).connectionInfo(
-        input.id
-      );
+      const manager = requireManager(ctx.workerManager);
+      const comfyEndpoint = await manager.comfyEndpoint(input.id);
+      if (comfyEndpoint) {
+        return {
+          healthy: await isComfyServerReady(comfyEndpoint),
+          comfyEndpoint
+        };
+      }
+      const connection = await manager.connectionInfo(input.id);
       return requireProbe(ctx.probeWorkerHealth)(connection);
     }),
 

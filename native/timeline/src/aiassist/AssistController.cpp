@@ -2,7 +2,7 @@
 #include "aiassist/AssistDocument.h"
 #include "aiassist/LinkedWorkflow.h"
 #include "aiassist/ScriptExtraction.h"
-#include "aiassist/ScriptAuthoring.h"
+#include "ScriptAuthoring.h"
 #include "aiassist/StoryboardAssembly.h"
 #include "app/EditRegistry.h"
 #include "server/ServerSource.h"
@@ -26,7 +26,11 @@ QString clipMediaKey(const QJsonObject& raw) {
     return raw.value("mediaType").toString() + QChar(0x1f) + raw.value("mediaPath").toString() + QChar(0x1f) + raw.value("audioPath").toString() + QChar(0x1f) + raw.value("currentAssetId").toString();
 }
 }
-AssistController::AssistController(QObject* parent) : QObject(parent) {
+AssistController::AssistController(const nt::server::AssetCacheRoot& cache, QObject* parent) : AssistController(parent) {
+    setCacheRoot(cache);
+}
+
+AssistController::AssistController(QObject* parent) : TimelineMediaConsumer(parent) {
 
 }
 AssistController::~AssistController() { if (m_cancelled) { m_cancelled->store(true); } }
@@ -40,12 +44,19 @@ void AssistController::setModel(TimelineModel* model) {
     m_model = model;
     m_scriptRevisions.clear(); m_result.clear(); m_pendingCommitId.clear();
     if (model) {
-        connect(model, &TimelineModel::clipsChanged, this, &AssistController::changed);
         const auto invalidate = [this]() { if (m_busy && m_cancelled) { m_cancelled->store(true); } };
-        connect(model, &TimelineModel::timelineChanged, this, invalidate);
+        connect(model, &TimelineModel::clipsChanged, this, [this, invalidate] { invalidate(); emit changed(); });
         connect(model, &TimelineModel::markersChanged, this, invalidate);
         connect(model->undoStack(), &QUndoStack::indexChanged, this, [invalidate](int) { invalidate(); });
-        connect(model, &TimelineModel::documentReplaced, this, [this]() { if (m_cancelled) { m_cancelled->store(true); } m_result.clear(); m_scriptRevisions.clear(); m_pendingCommitId.clear(); emit changed(); });
+        m_timelineId = model->timeline().raw.value("id").toString();
+        // A sync of the same timeline also replaces the document. Keep the open resource unless the timeline changed.
+        connect(model, &TimelineModel::documentReplaced, this, [this]() {
+            if (m_cancelled) { m_cancelled->store(true); }
+            const auto id = m_model ? m_model->timeline().raw.value("id").toString() : QString{};
+            if (id != m_timelineId || id.isEmpty()) { m_result.clear(); m_scriptRevisions.clear(); m_pendingCommitId.clear(); }
+            m_timelineId = id;
+            emit changed();
+        });
     }
     emit scriptDraftsChanged(); emit changed();
 }
@@ -81,7 +92,7 @@ QVariantList AssistController::scriptRows() const {
         section.insert("lines", lines); sections[i] = section;
     }
     document.insert("sections", sections); script.insert("document", document);
-    auto rows = nt::aiassist::scriptPanelRows(script, m_model ? m_model->timeline().raw : QJsonObject{});
+    auto rows = nt::script::scriptPanelRows(script, m_model ? m_model->timeline().raw : QJsonObject{});
     QSet<QString> present;
     for (const auto& value : rows) { const auto row = value.toObject(); if (row.value("kind") == "line") { present.insert(row.value("id").toString()); } }
     bool orphanHeading = false;
@@ -99,12 +110,12 @@ QVariantList AssistController::scriptRows() const {
     }
     return rows.toVariantList();
 }
-QVariantMap AssistController::scriptHeader() const { return nt::aiassist::scriptPanelHeader(QJsonObject::fromVariantMap(m_result.toMap())).toVariantMap(); }
+QVariantMap AssistController::scriptHeader() const { return nt::script::scriptPanelHeader(QJsonObject::fromVariantMap(m_result.toMap())).toVariantMap(); }
 QUrl AssistController::scriptEditorUrl() const {
     const auto resource = QJsonObject::fromVariantMap(m_result.toMap());
     if (!resource.value("document").toObject().value("sections").isArray()) { return {}; }
     const auto target = nt::server::serverSaveTarget();
-    return target ? nt::aiassist::scriptEditorUrl(target->server, resource.value("id").toString()) : QUrl{};
+    return target ? nt::script::scriptEditorUrl(target->server, resource.value("id").toString()) : QUrl{};
 }
 bool AssistController::createLinkedScript() {
     if (!m_model) { return false; }
@@ -115,7 +126,7 @@ bool AssistController::createLinkedScript() {
 }
 bool AssistController::addScriptLine() {
     const auto source = QJsonObject::fromVariantMap(m_result.toMap());
-    const auto updated = nt::aiassist::addScriptLine(source);
+    const auto updated = nt::script::addScriptLine(source);
     return updated != source && saveScript(updated);
 }
 bool AssistController::hasScriptLineDraft(const QString& scriptId, const QString& lineId) const {
@@ -152,8 +163,8 @@ bool AssistController::saveScriptLineDraft(const QString& scriptId, const QStrin
     const auto resolved = nt::aiassist::resolveId(lineId, ids);
     if (!resolved) { emit changed(); return false; }
     const auto draft = drafts.value(*resolved);
-    auto updated = nt::aiassist::patchScriptLineText(source, {{"lineId", *resolved}, {"text", draft.text}});
-    if (draft.remove) { updated = nt::aiassist::removeEmptyScriptLine(updated, {{"lineId", *resolved}}); }
+    auto updated = nt::script::patchScriptLineText(source, {{"lineId", *resolved}, {"text", draft.text}});
+    if (draft.remove) { updated = nt::script::removeEmptyScriptLine(updated, {{"lineId", *resolved}}); }
     if (updated == source) {
         bool exists = false;
         for (const auto& section : source.value("document").toObject().value("sections").toArray()) {
@@ -235,7 +246,8 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
             };
         }
     }
-    if (!m_model || !transport) { m_error = "Connect to a server to use linked documents."; emit changed(); return false; }
+    m_offline = !m_model || !transport;
+    if (m_offline) { m_error = "Connect to a server to use linked documents."; emit changed(); return false; }
     if (m_busy) { return false; }
     const auto observed = m_model->timeline().raw;
     auto mediaResolver = m_mediaResolver;
@@ -247,17 +259,17 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
         if (!clip.mediaPath.empty()) { protectedPaths.insert(QString::fromStdString(clip.mediaPath)); }
         if (!clip.audioPath.empty()) { protectedPaths.insert(QString::fromStdString(clip.audioPath)); }
     }
-    m_mediaProtection->reset(protectedPaths);
+    mediaProtection()->reset(protectedPaths);
     if (!mediaResolver) {
         if (const auto target = nt::server::serverSaveTarget()) {
-            const auto protection = m_mediaProtection;
+            const auto protection = mediaProtection();
             const auto mediaGeneration = protection->generation();
             mediaResolver = [target, protection, mediaGeneration](const QJsonObject& raw) {
                 nt::server::ServerClient server(target->server, target->token);
                 const auto asset = server.getAsset(raw.value("currentAssetId").toString());
                 if (!asset.ok()) { return nt::Clip{}; }
-                const auto cacheRoot = QDir::cleanPath(QDir(target->backupDir).absoluteFilePath("../../.."));
-                return nt::assets::resolveDroppedMedia(server, cacheRoot, asset.data.toObject(), raw, *protection, mediaGeneration);
+
+                return nt::assets::resolveDroppedMedia(server, asset.data.toObject(), raw, *protection, mediaGeneration);
             };
         }
     }
@@ -461,9 +473,52 @@ bool AssistController::saveScript(const QJsonObject& script) {
     if (script.value("updatedAt").toString().isEmpty()) { return false; }
     return call(true, "scripts.update", {{"id", script.value("id")}, {"document", script.value("document")}, {"baseUpdatedAt", script.value("updatedAt")}});
 }
+namespace {
+QJsonObject mergeFields(QJsonObject target, const QJsonObject& fields) {
+    for (auto it = fields.begin(); it != fields.end(); ++it) {
+        if (it.value().isNull() || it.value().isUndefined()) { target.remove(it.key()); } else { target.insert(it.key(), it.value()); }
+    }
+    return target;
+}
+}
+bool AssistController::scriptOnTimeline() const {
+    const auto id = m_result.toMap().value("timelineId").toString();
+    return m_model && !id.isEmpty() && id == m_model->timeline().raw.value("id").toString();
+}
+bool AssistController::updateScriptLine(const QString& lineId, const QJsonObject& fields) {
+    auto script = QJsonObject::fromVariantMap(m_result.toMap());
+    if (m_busy || lineId.isEmpty() || !script.value("document").toObject().contains("sections")) { return false; }
+    auto document = script.value("document").toObject(); auto sections = document.value("sections").toArray();
+    bool found = false;
+    for (qsizetype i = 0; i < sections.size(); ++i) {
+        auto section = sections.at(i).toObject(); auto lines = section.value("lines").toArray();
+        for (qsizetype j = 0; j < lines.size(); ++j) {
+            if (lines.at(j).toObject().value("id").toString() != lineId) { continue; }
+            lines[j] = mergeFields(lines.at(j).toObject(), fields); found = true;
+        }
+        section.insert("lines", lines); sections[i] = section;
+    }
+    if (!found) { return false; }
+    document.insert("sections", sections); script.insert("document", document);
+    return saveScript(script);
+}
+bool AssistController::updateScriptSpeaker(const QString& speakerId, const QJsonObject& fields) {
+    auto script = QJsonObject::fromVariantMap(m_result.toMap());
+    if (m_busy || speakerId.isEmpty()) { return false; }
+    auto document = script.value("document").toObject(); auto cast = document.value("cast").toArray();
+    bool found = false;
+    for (qsizetype i = 0; i < cast.size(); ++i) {
+        if (cast.at(i).toObject().value("id").toString() == speakerId) { cast[i] = mergeFields(cast.at(i).toObject(), fields); found = true; }
+    }
+    if (!found) { return false; }
+    document.insert("cast", cast); script.insert("document", document);
+    return saveScript(script);
+}
 bool AssistController::saveStoryboard(const QJsonObject& storyboard) {
     if (storyboard.value("updatedAt").toString().isEmpty()) { return false; }
-    return call(true, "storyboards.update", {{"id", storyboard.value("id")}, {"document", storyboard.value("document")}, {"baseUpdatedAt", storyboard.value("updatedAt")}});
+    QJsonObject input{{"id", storyboard.value("id")}, {"document", storyboard.value("document")}, {"baseUpdatedAt", storyboard.value("updatedAt")}};
+    if (!storyboard.value("name").toString().trimmed().isEmpty()) { input.insert("name", storyboard.value("name")); }
+    return call(true, "storyboards.update", input);
 }
 
 bool AssistController::listContextResources(const QString& kind, bool linkedOnly) {
@@ -487,4 +542,31 @@ bool AssistController::scriptDirty() const {
     const auto resource = QJsonObject::fromVariantMap(m_result.toMap());
     return resource.value("document").toObject().value("sections").isArray() &&
         !m_scriptDrafts.value(draftKey(resource.value("id").toString())).isEmpty();
+}
+
+QString AssistController::draftScope() const {
+    if (!m_model) { return {}; }
+    QByteArray scope;
+    if (const auto target = nt::server::serverSaveTarget()) {
+        scope = target->server.toEncoded() + '\0' + target->token.toUtf8() + '\0' + target->expectedInstance.toUtf8();
+    }
+    const auto timeline = m_model->timeline().raw;
+    scope += '\0' + timeline.value("projectId").toString().toUtf8() + '\0' + timeline.value("id").toString().toUtf8();
+    return QString::fromLatin1(scope.toBase64());
+}
+QVariantList AssistController::linkedResources() const {
+    QVariantList result;
+    if (!m_model) { return result; }
+    QSet<QString> seen;
+    for (const auto& value : m_model->timeline().raw.value("clips").toArray()) {
+        const auto clip = value.toObject();
+        for (const auto& field : {QStringLiteral("scriptId"), QStringLiteral("storyboardBoardId")}) {
+            const auto id = clip.value(field).toString();
+            const QString kind = field == "scriptId" ? "scripts" : "storyboards";
+            if (id.isEmpty() || seen.contains(kind + ':' + id)) { continue; }
+            seen.insert(kind + ':' + id);
+            result.append(QVariantMap{{"id", id}, {"kind", kind}});
+        }
+    }
+    return result;
 }

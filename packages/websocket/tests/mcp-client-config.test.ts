@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   chmodSync,
   mkdirSync,
@@ -10,7 +10,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  codexHome,
   hasNodetoolCli,
+  isMcpClientPresent,
   mcpServersSnippet,
   probeMcpLaunch,
   readMcpClientEntry,
@@ -28,9 +30,11 @@ let home: string;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "mcp-client-config-"));
+  vi.stubEnv("CODEX_HOME", "");
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -111,7 +115,7 @@ describe("Codex", () => {
     expect(content.match(/BEGIN NODETOOL MCP/g)).toHaveLength(1);
     expect(content).toContain('model = "o4"');
     expect(content).toContain(
-      'args = ["-y","--package=@nodetool-ai/cli-mcp","nodetool-mcp","serve"]'
+      'args = ["-y","@nodetool-ai/cli-mcp","serve"]'
     );
     expect(content).not.toContain("required");
     expect(readMcpClientEntry("codex", home)).toEqual(NPX);
@@ -132,6 +136,15 @@ describe("Codex", () => {
     expect(removeMcpClientEntry("codex", home)).toBe(true);
     expect(readFileSync(path, "utf8")).toBe('model = "o4"\n');
   });
+
+  it("writes to CODEX_HOME when it is set, as Codex reads it", () => {
+    const writable = join(home, "writable-codex");
+    vi.stubEnv("CODEX_HOME", writable);
+    expect(codexHome(home)).toBe(writable);
+    expect(writeMcpClientEntry("codex", STDIO, home)).toBe(join(writable, "config.toml"));
+    expect(readMcpClientEntry("codex", home)).toEqual(STDIO);
+    expect(codexHome(home, {})).toBe(join(home, ".codex"));
+  });
 });
 
 describe("OpenCode", () => {
@@ -148,9 +161,44 @@ describe("OpenCode", () => {
   });
 });
 
+describe("Antigravity", () => {
+  it("writes the shared file the agy CLI, IDE and app read", () => {
+    const path = writeMcpClientEntry("antigravity", STDIO, home);
+    expect(path).toBe(join(home, ".gemini", "config", "mcp_config.json"));
+    expect(readJsonFile(path).mcpServers.nodetool).toEqual({
+      command: "nodetool-mcp",
+      args: ["serve"],
+      timeoutSeconds: 900
+    });
+    expect(readMcpClientEntry("antigravity", home)).toEqual(STDIO);
+  });
+
+  it("names an HTTP endpoint serverUrl and keeps the user's servers", () => {
+    const path = join(home, ".gemini", "config", "mcp_config.json");
+    mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+    writeFileSync(path, JSON.stringify({ mcpServers: { other: { command: "x" } } }));
+    writeMcpClientEntry("antigravity", HTTP, home);
+    const servers = readJsonFile(path).mcpServers;
+    expect(servers.nodetool).toEqual({ serverUrl: HTTP.url, timeoutSeconds: 900 });
+    expect(servers.other).toEqual({ command: "x" });
+    expect(readMcpClientEntry("antigravity", home)).toEqual(HTTP);
+    expect(removeMcpClientEntry("antigravity", home)).toBe(true);
+    expect(readJsonFile(path).mcpServers).toEqual({ other: { command: "x" } });
+    expect(removeMcpClientEntry("antigravity", home)).toBe(false);
+  });
+
+  it("is present for the Antigravity data directory, not for the Gemini CLI's", () => {
+    vi.stubEnv("PATH", "");
+    mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+    expect(isMcpClientPresent("antigravity", home)).toBe(false);
+    mkdirSync(join(home, ".gemini", "antigravity-cli"));
+    expect(isMcpClientPresent("antigravity", home)).toBe(true);
+  });
+});
+
 describe("new MCP launches", () => {
   it("starts the explicit MCP CLI instead of a fresh lean-only npx installation", () => {
-    expect(stdioLaunch({ npx: true })).toEqual({ transport: "stdio", command: "npx", args: ["-y", "--package=@nodetool-ai/cli-mcp", "nodetool-mcp", "serve"] });
+    expect(stdioLaunch({ npx: true })).toEqual({ transport: "stdio", command: "npx", args: ["-y", "@nodetool-ai/cli-mcp", "serve"] });
   });
 });
 
@@ -160,7 +208,7 @@ describe("mcpServersSnippet", () => {
       mcpServers: {
         nodetool: {
           command: "npx",
-          args: ["-y", "--package=@nodetool-ai/cli-mcp", "nodetool-mcp", "serve"]
+          args: ["-y", "@nodetool-ai/cli-mcp", "serve"]
         }
       }
     });
@@ -205,6 +253,14 @@ describe.skipIf(process.platform === "win32")("hasNodetoolCli", () => {
 
   it("does not select the lean Node CLI", () => {
     const bin = putOnPath("lean-bin", "#!/usr/bin/env node\n", "nodetool");
+    expect(hasNodetoolCli({ PATH: bin })).toBe(false);
+  });
+
+  it("rejects the temporary copy that npx puts on PATH", () => {
+    const bin = putOnPath(
+      join("npm-cache", "_npx", "1ff7effe1d3ba08b", "node_modules", ".bin"),
+      "#!/usr/bin/env node\nimport './x.js';\n"
+    );
     expect(hasNodetoolCli({ PATH: bin })).toBe(false);
   });
 

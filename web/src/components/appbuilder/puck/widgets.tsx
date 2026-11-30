@@ -46,6 +46,8 @@ import {
 import { AppEvent } from "../types";
 import { PHONE_WIDTH_QUERY } from "../appThemes";
 import { useWidgetRuntime, WidgetBindingMode } from "./useWidgetRuntime";
+import { useBindingRef, useBindingValue } from "../runtime/AppRuntimeContext";
+import TemplateTextInput from "./TemplateTextInput";
 import { useResolvedMediaUri } from "../../../hooks/useResolvedMediaUri";
 import { downloadResolvedMedia } from "../../storyboard/shotMediaDownload";
 import {
@@ -67,7 +69,11 @@ const slotStack: React.CSSProperties = {
   minWidth: 0
 };
 
-/** A Puck slot — a render function that accepts drop-zone styling props. */
+/**
+ * A Puck slot — a render function that accepts drop-zone styling props. Call it
+ * as a function, never as `<Slot />`: Puck builds a new function whenever the
+ * parent re-renders, and a new element type remounts the slot and drops focus.
+ */
 type SlotComponent = (props?: {
   style?: React.CSSProperties;
   className?: string;
@@ -1124,26 +1130,31 @@ export const TextInputWidget: React.FC<
     /** A short guide under the field. */
     hint?: string;
     multiline?: boolean;
+    placeholderFieldsBinding?: string;
+    cameraPresets?: boolean;
   }
 > = (props) => {
   const { value, setValue, emit } = useBinding(props, "write");
+  const fields = useBindingValue(
+    useBindingRef(props.placeholderFieldsBinding, "read")
+  );
+  const onChange = (next: string) => {
+    setValue(next);
+    emit("change");
+  };
+  const onCommit = React.useCallback(() => emit("change", "commit"), [emit]);
   return (
-    <TextInput
-      data-focus-id={`app-widget-${props.id}`}
-      label={props.label ?? ""}
-      placeholder={props.placeholder ?? ""}
-      helperText={props.hint || undefined}
-      slotProps={{ formHelperText: { sx: { mx: 0 } } }}
+    <TemplateTextInput
+      {...props}
+      highlightPlaceholders={Boolean(props.placeholderFieldsBinding)}
       value={str(value)}
-      multiline={Boolean(props.multiline)}
-      minRows={props.multiline ? 3 : undefined}
-      size="small"
-      fullWidth
-      onChange={(e) => {
-        setValue(e.target.value);
-        emit("change");
-      }}
-      onBlur={() => emit("change", "commit")}
+      fields={
+        Array.isArray(fields)
+          ? [...new Set(fields.filter(isString).filter(Boolean))]
+          : []
+      }
+      onChange={onChange}
+      onCommit={onCommit}
     />
   );
 };
@@ -1371,6 +1382,7 @@ export const ChoiceCardsWidget: React.FC<
                   {option.image ? (
                     <ResponsiveImage
                       locator={option.image}
+                      preferThumbnail
                       alt=""
                       borderRadius={BORDER_RADIUS.sm}
                       sx={{
@@ -1804,7 +1816,7 @@ export const ContainerWidget: React.FC<{
 }> = ({ title, variant = "panel", columns, content: Content }) => {
   const count = Math.max(1, Math.floor(numOr(columns, 1)));
   const slot = Content ? (
-    <Content style={count > 1 ? gridStack(count) : variant === "card" ? { ...slotStack, gap: `${SPACING_PX.md}px` } : slotStack} />
+    Content({ style: count > 1 ? gridStack(count) : variant === "card" ? { ...slotStack, gap: `${SPACING_PX.md}px` } : slotStack })
   ) : null;
   if (variant === "plain") {
     return (
@@ -1883,16 +1895,15 @@ export const ColumnsWidget: React.FC<{
       width: "100%"
     }}
   >
-    {Left ? <Left style={slotStack} /> : null}
-    {Right ? (
-      <Right
-        style={
-          layout === "main-aside"
-            ? { display: "flex", flexDirection: "row", flexWrap: "wrap", gap: `${SPACING_PX.md}px`, minWidth: 0 }
-            : slotStack
-        }
-      />
-    ) : null}
+    {Left ? Left({ style: slotStack }) : null}
+    {Right
+      ? Right({
+          style:
+            layout === "main-aside"
+              ? { display: "flex", flexDirection: "row", flexWrap: "wrap", gap: `${SPACING_PX.md}px`, minWidth: 0 }
+              : slotStack
+        })
+      : null}
   </Box>
 );
 
@@ -1958,7 +1969,7 @@ export const TabsWidget: React.FC<{
               ...(value !== current && { display: "none" })
             }}
           >
-            <Slot style={slotStack} />
+            {Slot({ style: slotStack })}
           </Box>
         ) : null
       )}
@@ -1980,7 +1991,7 @@ export const AccordionWidget: React.FC<{
       defaultOpen={defaultOpen !== false}
       compact
     >
-      {Content ? <Content style={slotStack} /> : null}
+      {Content ? Content({ style: slotStack }) : null}
     </CollapsibleSection>
   );
 };

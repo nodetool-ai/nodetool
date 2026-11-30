@@ -1,6 +1,6 @@
 ---
 name: nodetool-rag-indexing
-description: "Build NodeTool document ingestion, vector indexing, retrieval, and RAG pipelines. Use when documents must be chunked into a vector collection and searched by meaning, or when an answer should come from the user's own documents. To find a stored image, video or file by name or tag, use asset_search instead."
+description: "Build NodeTool document ingestion, vector indexing, retrieval, and RAG pipelines. Use when a workflow must chunk documents into a vector collection of its own and query it by meaning. To find a stored image, video, document or workflow by what it contains, or to answer from a file already in the library, use search and search_read instead."
 featured: true
 ---
 
@@ -66,8 +66,9 @@ chunk. For a folder of documents, build a workflow and run it.
 
 1. **List files.** A Code node with `await workspace.list(dir)`, or
    `nodetool.document.ListDocuments {folder, pattern, recursive}`.
-2. **Load text.** `nodetool.document.LoadDocumentFile {path}` for text and
-   Markdown. For PDFs use `lib.pdf.ExtractText` or `lib.pdf.ExtractMarkdown`.
+2. **Load text.** `nodetool.document.LoadDocumentFile {path}` for editable
+   Markdown and text documents. Import PDFs as editable Markdown documents
+   first, or extract PDF text in a Code node with `@nodetool-ai/sandbox-pdf`.
 3. **Chunk.** There is no chunking node. Use a Code node, starting from the
    "Chunk Text" snippet, and record the list with
    `await output("chunks", chunks)`. Read a document input with

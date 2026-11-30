@@ -38,6 +38,21 @@ import { clipPromptFor, keyframePrompt, sceneForShot } from "./shot-prompt.js";
 /** Submission-time provenance persisted with the durable attachment intent. */
 export const storyboardRenderProvenance = productionTakeMetadata.extend({
   render_inputs: z.object({
+    generation: z
+      .object({
+        mode: z.enum([
+          "image",
+          "image_edit",
+          "video",
+          "image_to_video",
+          "reference_to_video",
+          "video_edit"
+        ]),
+        provider: z.string(),
+        prompt: z.string(),
+        params: z.record(z.string(), z.unknown())
+      })
+      .optional(),
     kind: z.enum(["keyframe", "clip"]),
     prompt_hash: z.string(),
     model: z.string(),
@@ -47,6 +62,9 @@ export const storyboardRenderProvenance = productionTakeMetadata.extend({
     reference_asset_ids: z.array(z.string()).optional(),
     entity_conditioning_hash: z.string().optional(),
     render_mode: z.enum(["keyframe", "direct", "reference"]).optional(),
+    camera_preset_ids: z.array(z.string()).max(3).optional(),
+    look_preset_ids: z.array(z.string()).max(3).optional(),
+    blockout_reference_hash: z.string().optional(),
     recorded_at: z.string()
   })
 });
@@ -80,6 +98,8 @@ export interface BoardRenderContext {
   style_entity_id: string | null;
   /** The style descriptor pasted into still and direct-clip prompts. */
   style: string;
+  /** Effective look stack after per-shot override/inheritance. */
+  look_preset_ids?: readonly string[];
   /** The screenplay's scenes, so a shot's lighting can be found. */
   scenes?: readonly Scene[] | null;
   /** Ordered entity reference image asset ids for stills or reference clips. */
@@ -88,6 +108,12 @@ export interface BoardRenderContext {
   entity_conditioning_hash?: string;
   /** Resolved creative-context binding ids consumed by clip production. */
   production_reference_asset_ids?: readonly string[];
+  /**
+   * The dependency hash of the blockout a clip render is generated from. Set
+   * by a timeline that renders a shot with a linked blockout clip. Recorded on
+   * the take, never compared by {@link isVersionStale}.
+   */
+  blockout_reference_hash?: string;
 }
 
 /** Hash the entity fields sent to still generation, in their request order. */
@@ -194,7 +220,18 @@ export function currentRenderInputs(
     aspect_ratio: board.aspect_ratio,
     style_entity_id: board.style_entity_id
   };
-  if (kind === "clip") draft.render_mode = mode;
+  if (kind === "clip") {
+    draft.render_mode = mode;
+    if (shot.camera?.preset_ids?.length) {
+      draft.camera_preset_ids = [...shot.camera.preset_ids];
+    }
+  }
+  const lookIds = shot.look_preset_ids?.length
+    ? shot.look_preset_ids
+    : board.look_preset_ids;
+  if (lookIds?.length) {
+    draft.look_preset_ids = [...lookIds];
+  }
   // A keyframe-mode clip animates the selected still, so which still that was
   // is one of its inputs: re-picking a take makes the clip stale. A direct clip
   // has no source.
@@ -216,7 +253,28 @@ export function currentRenderInputs(
   if (kind === "keyframe" && board.entity_conditioning_hash !== undefined) {
     draft.entity_conditioning_hash = board.entity_conditioning_hash;
   }
+  if (kind === "clip" && board.blockout_reference_hash !== undefined) {
+    draft.blockout_reference_hash = board.blockout_reference_hash;
+  }
   return draft;
+}
+
+/**
+ * Whether a clip take was generated from a blockout that has changed since.
+ *
+ * `currentHash` is the take key the shot's blockout clip has now
+ * (`model3dBlockoutTakeKey` in `@nodetool-ai/timeline`: the reference hash
+ * plus the set's revision), or undefined
+ * when the shot has no blockout. A take that records no blockout hash was not
+ * generated from one and is never out of date against it.
+ */
+export function isBlockoutTakeStale(
+  version: ClipVersion | null | undefined,
+  currentHash: string | undefined
+): boolean {
+  const recorded = version?.render_inputs?.blockout_reference_hash;
+  if (recorded === undefined || currentHash === undefined) return false;
+  return recorded !== currentHash;
 }
 
 /** Stamp a draft for storage on the version once its asset lands. */
@@ -272,6 +330,10 @@ function renderInputsMatchDraft(
     recorded.style_entity_id === current.style_entity_id &&
     recorded.entity_conditioning_hash === current.entity_conditioning_hash &&
     recordedRenderMode === current.render_mode &&
+    JSON.stringify(recorded.camera_preset_ids ?? []) ===
+      JSON.stringify(current.camera_preset_ids ?? []) &&
+    JSON.stringify(recorded.look_preset_ids ?? []) ===
+      JSON.stringify(current.look_preset_ids ?? []) &&
     JSON.stringify(recorded.reference_asset_ids ?? []) ===
       JSON.stringify(current.reference_asset_ids ?? []) &&
     recorded.source_version_id === current.source_version_id

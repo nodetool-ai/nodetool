@@ -5,6 +5,8 @@ This checklist extends the original native editor scope to AI workflows.
 [PLAN-GAPS.md](PLAN-GAPS.md) covers the earlier editing parity work. Their
 original AI exclusions do not define completion for this extension. The source
 viewer named F10 in PLAN-GAPS is a separate editing feature.
+[MUSIC-MODE.md](MUSIC-MODE.md) is the design for music mode. Music mode is not
+implemented and is not part of this checklist.
 
 ## Status and completion rule
 
@@ -40,7 +42,7 @@ tests do not submit paid provider requests.
 | Real provider execution | Implemented but unverified | Requests stay on the server. No paid provider run is claimed by the fixture tests. |
 | Workflow inputs and saved-graph cost presentation | Implemented and verified | [Workflow inputs](../src/ai/WorkflowInputs.cpp), [inspector controls](../qml/ai/WorkflowClip.qml) and [cost estimates](../src/ai/WorkflowCost.cpp) cover editable values, model and media selection, lists and saved-graph pricing. Remote file and folder paths use text entry. Media-list thumbnails and direct uploads, Hugging Face downloads and recommendations, and grouped image-size presets remain absent. The public [preflight response](../../../packages/protocol/src/api-schemas/sdk-lifecycle-v1.ts) exposes a total and unknown nodes, not per-node prices. The [server calculation](../../../packages/websocket/src/sdk/sdk-static-preflight-service.ts) uses the saved graph, so overrides can change the final cost. |
 | Automatic shot style/entity reference enrichment | Implemented and verified | [ShotWorkflow](../src/aiassist/ShotWorkflow.cpp) reads project-scoped entity assets before submission. [ShotPlan](../src/aiassist/ShotPlan.cpp) applies the web's cast selection, style identity, descriptor/edit-model routing, reference ordering and conditioning hashes. The [shot oracle](../src/aiassist/shot-plan.test.mjs) passes 23 request and snapshot comparisons and two asset-marker boundary comparisons against the actual web helpers in the assembled build. |
-| Timeline script authoring controls | Implemented and verified | [ScriptAuthoring](../src/aiassist/ScriptAuthoring.cpp), [controller](../src/aiassist/AssistController.cpp) and [Story workspace](../qml/storyworkspace/StoryWorkspaceEditor.qml) provide linked script creation, line addition, multiline text and section/speaker headings. `tst_scriptauthoring` compares web fixtures and controller tests exercise CAS. |
+| Timeline script authoring controls | Implemented and verified | [ScriptAuthoring](../../script/src/ScriptAuthoring.cpp), [controller](../src/aiassist/AssistController.cpp) and [Story workspace](../qml/storyworkspace/StoryWorkspaceEditor.qml) provide linked script creation, line addition, multiline text and section/speaker headings. `tst_scriptauthoring` compares web fixtures and controller tests exercise CAS. |
 | Assistant planning and production review | Implemented and verified | [AssistantSession](../src/aiassist/AssistantSession.cpp) stages Director plans and prepared batches for approval. [ProductionReview](../src/aiassist/ProductionReview.cpp) reviews exact shot requests before rendering and resolves individual shot placement before one timeline edit. Assembled suites cover approval snapshots, durable batches, cancellation, recovery, terminal RPC errors and stale document guards. The assistant differential suite compares production validation and compilation with the actual protocol and web helpers. |
 
 ## Scope distinctions and remaining UI differences
@@ -69,7 +71,7 @@ Those assistant operations are included here.
 | Workflow input convenience controls | Still missing | Server path browsing, media-list thumbnails and direct uploads, Hugging Face downloads/recommendations, and image-preset category grouping are not ported. Parameters remain editable and stored assets remain selectable. Generic `value` inputs use JSON as the web does. |
 | Per-node and override-sensitive workflow prices | Still missing | The existing public preflight API returns a saved-graph total and unknown node IDs. It does not expose priced items or apply overrides to pricing. The native UI identifies this limit. |
 | Direct shot price quotation | Still missing | Existing public APIs provide no native quote contract. Review shows Price unavailable rather than zero, while retaining the exact request, model, duration and references for approval. |
-| Instance-pinned scratch WebSocket sessions | Still missing | [HTTP instance verification](../src/server/ServerIdentity/ServerIdentity.cpp) binds proof and mutation to one connection. The existing WebSocket transport has no equivalent proof, so AI commands refuse that scratch-only connection mode. Normal authenticated server connections are supported. Tests use isolated deterministic transports. |
+| Instance-pinned scratch WebSocket sessions | Still missing | [HTTP instance verification](../../timeline-player/src/server/ServerIdentity/ServerIdentity.cpp) binds proof and mutation to one connection. The existing WebSocket transport has no equivalent proof, so AI commands refuse that scratch-only connection mode. Normal authenticated server connections are supported. Tests use isolated deterministic transports. |
 
 ## Capability checklist
 
@@ -111,8 +113,8 @@ Generation status must distinguish provider completion, output availability
 and attachment to the destination.
 
 Native integration builds on
-[`ServerClient`](../src/server/ServerClient.h),
-[`TimelineJson`](../src/model/TimelineJson.cpp), the edit registry and
+[`ServerClient`](../../timeline-player/src/server/ServerClient.h),
+[`TimelineJson`](../../timeline-player/src/model/TimelineJson.cpp), the edit registry and
 [`external sync`](../src/server/sync/). Preserve unknown root, track and clip
 JSON while changing owned fields. Use server asset IDs and the asset cache for
 preview. Reuse server authentication. Provider credentials remain on the

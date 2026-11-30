@@ -14,7 +14,7 @@
  *    multi-input streaming nodes (the kernel has no sample-aligned zip;
  *    alignment is exact when one clock drives the patch, hold-last
  *    otherwise).
- *  - `abortableSleep` / `RealtimePacer` — wall-clock pacing for the
+ *  - `abortableSleep` — cancellation-aware waits for the
  *    free-running generators. Pacing only delays emission; signal content
  *    is identical to an unpaced run.
  */
@@ -29,10 +29,6 @@ import {
 
 export type SignalEncoding = "pcm16le" | "f32le";
 
-/** Default sample rate for synth generators (matches the chunk default). */
-export const SYNTH_SAMPLE_RATE = 24000;
-/** Frames per generated chunk (~21 ms @ 24 kHz). */
-export const SYNTH_CHUNK_FRAMES = 512;
 
 /** Default value for `@prop({ type: "chunk" })` declarations on signal nodes. */
 export const CHUNK_PROP_DEFAULT = {
@@ -76,7 +72,7 @@ export function readSignalChunk(item: unknown): SignalChunk | null {
     channels?: unknown;
   };
   const sampleRate =
-    isPositiveNumber(meta.sample_rate) ? meta.sample_rate : SYNTH_SAMPLE_RATE;
+    isPositiveNumber(meta.sample_rate) ? meta.sample_rate : 24000;
   const channels = isPositiveNumber(meta.channels) ? meta.channels : 1;
   let samples: Float32Array;
   if (c.content instanceof Float32Array) {
@@ -131,17 +127,30 @@ export function makeDoneSignalChunk(
   return makeSignalChunk(new Float32Array(0), sampleRate, channels, true, encoding);
 }
 
-/** Decode little-endian float32 bytes (explicit DataView for endianness safety). */
+/**
+ * True on a little-endian host, where float32 bytes and a Float32Array
+ * share one layout. Every supported host is little-endian; the DataView
+ * loops below are for any other.
+ */
+const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+/**
+ * Decode little-endian float32 bytes. On a little-endian host this is one
+ * byte copy, which QuickJS and V8 run natively. It differs from the DataView
+ * loop only for a signaling NaN, which the loop quiets.
+ */
 export function f32leToFloat32(bytes: Uint8Array): Float32Array {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = Math.floor(bytes.length / 4);
+  if (LITTLE_ENDIAN) return new Float32Array(bytes.slice(0, count * 4).buffer);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const out = new Float32Array(count);
   for (let i = 0; i < count; i++) out[i] = view.getFloat32(i * 4, true);
   return out;
 }
 
-/** Encode samples as little-endian float32 bytes. */
+/** Encode samples as little-endian float32 bytes, as f32leToFloat32 decodes. */
 export function float32ToF32le(samples: Float32Array): Uint8Array {
+  if (LITTLE_ENDIAN) return new Uint8Array(samples.slice().buffer);
   const out = new Uint8Array(samples.length * 4);
   const view = new DataView(out.buffer);
   for (let i = 0; i < samples.length; i++) {
@@ -309,29 +318,4 @@ export function abortableSleep(
     }, ms);
     signal.addEventListener("abort", onAbort, { once: true });
   });
-}
-
-/**
- * Drift-compensated wall-clock pacer for free-running generators: chunk k
- * is released no earlier than the cumulative duration of chunks 0..k-1
- * after start (absolute target times, same scheme as IntervalTriggerNode).
- * Pacing never alters chunk contents — a paced render is bit-identical to
- * an unpaced one.
- */
-export class RealtimePacer {
-  private _nextTargetMs = Date.now();
-
-  constructor(private readonly _signal?: AbortSignal) {}
-
-  /**
-   * Wait for the chunk's emission slot, then advance the next slot by
-   * `chunkMs` (this chunk's duration). Returns false when the run was
-   * cancelled — the caller must stop producing.
-   */
-  async waitNext(chunkMs: number): Promise<boolean> {
-    const waitMs = this._nextTargetMs - Date.now();
-    this._nextTargetMs += chunkMs;
-    if (waitMs > 0) await abortableSleep(waitMs, this._signal);
-    return !(this._signal?.aborted ?? false);
-  }
 }

@@ -518,6 +518,20 @@ export function inferImageTasks(name: string, id: string): string[] {
 
 const _cache = new Map<string, ManifestNode[]>();
 
+/** A manifest that could not be loaded, so its provider lists no models. */
+export interface ManifestLoadFailure {
+  readonly packageName: string;
+  readonly exportPath: string;
+  readonly error: string;
+}
+
+const _failures = new Map<string, ManifestLoadFailure>();
+
+/** The manifests that failed to load in this process, by package name. */
+export function manifestLoadFailures(): ManifestLoadFailure[] {
+  return [..._failures.values()];
+}
+
 export function loadManifest(
   packageName: string,
   exportPath: string
@@ -536,6 +550,7 @@ export function loadManifest(
   } catch (err) {
     // Stryker disable next-line StringLiteral: diagnostic log, not asserted.
     log.warn(`Could not load ${key}: ${err}`);
+    _failures.set(key, { packageName, exportPath, error: err instanceof Error ? err.message : String(err) });
     _cache.set(key, []);
     return [];
   }
@@ -1210,7 +1225,7 @@ export function getManifestNodeMeta(
 // must never receive the primary source image in a generic request.
 const AUXILIARY_IMAGE_RE =
   // Stryker disable next-line Regex: heuristic alternation; auxiliary-vs-primary behaviour is pinned by tests, but the optional `[_-]?` separator variants are functionally interchangeable for real field names.
-  /mask|control|reference|style|depth|canny|pose|ip[_-]?adapter|redux|face|last_frame|end_image|end_frame/i;
+  /mask|control|reference|style|depth|canny|pose|ip[_-]?adapter|redux|face|last_frame|last_image|end_image|end_frame|tail_image|image_tail/i;
 
 // Primary source-image field names, best first. Covers i2i (`image`,
 // `input_image`, `image_input`) and i2v first-frame (`first_frame_image`,
@@ -1229,6 +1244,46 @@ const PRIMARY_IMAGE_PRIORITY = [
   "subject_image",
   "file"
 ];
+
+// Field names that take the frame a clip ends on, across fal, KIE, Replicate,
+// Comfy and AtlasCloud schemas. Matched whole, so `end_image_strength` or
+// `return_last_frame` never receive an image.
+const END_FRAME_INPUT_NAMES = new Set([
+  "end_image",
+  "end_image_url",
+  "end_frame",
+  "end_frame_url",
+  "end_frame_image",
+  "last_frame",
+  "last_frame_url",
+  "last_frame_image",
+  "last_frame_image_url",
+  "last_image",
+  "last_image_url",
+  "tail_image",
+  "tail_image_url",
+  "image_tail"
+]);
+
+/**
+ * Choose the input that takes the last frame of an image-to-video clip, by its
+ * declared name or API name. Undefined when the model declares none: the caller
+ * then refuses the end frame instead of animating without it.
+ */
+export function selectEndFrameInput<T extends { apiName: string; name: string }>(
+  inputs: readonly T[]
+): T | undefined {
+  return inputs.find(
+    (i) =>
+      END_FRAME_INPUT_NAMES.has(i.name.toLowerCase()) ||
+      END_FRAME_INPUT_NAMES.has(i.apiName.toLowerCase())
+  );
+}
+
+/** The error a provider throws for an end frame its model cannot take. */
+export function endFrameUnsupportedError(provider: string, modelId: string): Error {
+  return new Error(`${provider} model ${modelId} takes no end frame`);
+}
 
 /**
  * Choose the mask image input declared by a model's manifest entry. Returns the
@@ -1295,6 +1350,19 @@ export function isInpaintOnlyEndpoint(id: string): boolean {
   return lower.split(/[/_.-]+/).some((token) => INPAINT_ONLY_TOKENS.has(token));
 }
 
+const NON_IMAGE_TAGS = /\b(audio|speech|stt|tts|transcription|video|music|3d|llm)\b/;
+
+/**
+ * A `dict`-typed entry is an image model only when it reads an image or tags
+ * itself as one, and does not tag itself as audio, video or text. Speech
+ * tools such as silero-vad also return objects.
+ */
+function isImageDictEntry(n: ManifestNode): boolean {
+  const tags = (n.tags ?? []).join(" ").toLowerCase();
+  if (NON_IMAGE_TAGS.test(tags)) return false;
+  return manifestEntryImageInputs(n).length > 0 || /\bimage\b/.test(tags);
+}
+
 /** Pure transform: manifest nodes → deduplicated, task-tagged image models. */
 export function buildImageModels(
   manifest: ManifestNode[],
@@ -1335,8 +1403,7 @@ export function buildImageModels(
     // them under upscale/remove-background/relight/vectorize.
     const qualifies =
       n.outputType === "image" ||
-      // Stryker disable next-line ConditionalExpression,EqualityOperator: tasks is always non-empty (infer* returns >=1, explicit is non-empty), so `tasks.length > 0` is invariantly true here.
-      (n.outputType === "dict" && tasks.length > 0);
+      (n.outputType === "dict" && isImageDictEntry(n));
     if (!qualifies) continue;
     seen.set(id, {
       id,

@@ -91,6 +91,7 @@ import type {
   VideoModel
 } from "./types.js";
 import { snapToGptImage2Size } from "./gpt-image-size.js";
+import { endFrameUnsupportedError } from "./manifest-models.js";
 
 function openAIImageUsage(
   response: OpenAI.Images.ImagesResponse,
@@ -273,7 +274,7 @@ interface StreamTurnState {
 }
 
 /**
- * OpenAI language models we support: the gpt-5 family, served through the
+ * OpenAI language models we support: the GPT-5 and GPT-6 families, served through the
  * Responses API. Everything before gpt-5 (gpt-4o, gpt-4.1, the o-series, …) is
  * retired. OpenAI-compatible subclasses set their own provider id and never
  * reach this predicate, so they keep their own model support on Chat Completions.
@@ -283,7 +284,7 @@ function isOpenAIResponsesModel(model: string): boolean {
   // Audio / realtime / transcription variants stay on Chat Completions — the
   // Responses API doesn't serve the `modalities: ["text","audio"]` path.
   if (/audio|realtime|transcribe/.test(id)) return false;
-  return /^gpt-5(?:[.-]|$)/.test(id);
+  return /^gpt-[56](?:[.-]|$)/.test(id);
 }
 
 /**
@@ -358,6 +359,9 @@ function assistantContentWithImages(
   blocks.push(...images);
   return blocks;
 }
+
+/** A dated model snapshot such as `tts-1-1106` or `gpt-image-1-2025-04-15`. */
+const DATED_SNAPSHOT = /-\d{4}(-\d{2}-\d{2})?$/;
 
 export class OpenAIProvider extends BaseProvider {
   static requiredSecrets(): string[] {
@@ -506,7 +510,86 @@ export class OpenAIProvider extends BaseProvider {
     return models;
   }
 
+  /**
+   * Model ids `/v1/models` lists for this key, without dated snapshots, or
+   * null when the listing fails.
+   */
+  private async listModelIds(): Promise<string[] | null> {
+    try {
+      const response = await this._fetch("https://api.openai.com/v1/models", {
+        headers: { Authorization: `Bearer ${this.apiKey}` }
+      });
+      if (!response.ok) return null;
+      const body = (await response.json()) as { data?: unknown };
+      if (!Array.isArray(body.data)) return null;
+      return body.data
+        .map((row: unknown) => (isRecord(row) && isString(row.id) ? row.id : ""))
+        .filter((id) => id.length > 0 && !DATED_SNAPSHOT.test(id));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The live listing's models that match `select`. A model this file
+   * describes keeps its known metadata and its place at the top. Without a
+   * live listing the known models are returned unchanged.
+   */
+  private async liveCatalog<T extends { id: string }>(
+    known: T[],
+    select: (id: string) => boolean,
+    create: (id: string) => T
+  ): Promise<T[]> {
+    if (!this.servesOpenAICatalog()) return [];
+    const ids = await this.listModelIds();
+    if (!ids) return known;
+    const live = new Set(ids.filter(select));
+    if (live.size === 0) return known;
+    const kept = known.filter((model) => live.has(model.id));
+    const keptIds = new Set(kept.map((model) => model.id));
+    return [...kept, ...[...live].filter((id) => !keptIds.has(id)).sort().map(create)];
+  }
+
   async getAvailableTTSModels(): Promise<TTSModel[]> {
+    const known = this.knownTTSModels();
+    return this.liveCatalog(known, (id) => /tts/.test(id), (id) => ({
+      id,
+      name: id,
+      provider: this.provider,
+      voices: known[0]?.voices
+    }));
+  }
+
+  async getAvailableASRModels(): Promise<ASRModel[]> {
+    return this.liveCatalog(
+      this.knownASRModels(),
+      (id) => /^whisper|transcribe/.test(id),
+      (id) => ({ id, name: id, provider: this.provider })
+    );
+  }
+
+  async getAvailableImageModels(): Promise<ImageModel[]> {
+    return this.liveCatalog(
+      this.knownImageModels(),
+      (id) => /^gpt-image/.test(id),
+      (id) => ({
+        id,
+        name: id,
+        provider: this.provider,
+        supportedTasks: ["text_to_image", "image_to_image"]
+      })
+    );
+  }
+
+  async getAvailableEmbeddingModels(): Promise<EmbeddingModel[]> {
+    return this.liveCatalog(
+      this.knownEmbeddingModels(),
+      (id) => /^text-embedding/.test(id),
+      (id) => ({ id, name: id, provider: this.provider })
+    );
+  }
+
+  private knownTTSModels(): TTSModel[] {
     if (!this.servesOpenAICatalog()) return [];
     const legacyVoices = [
       "alloy",
@@ -555,7 +638,7 @@ export class OpenAIProvider extends BaseProvider {
     ];
   }
 
-  async getAvailableASRModels(): Promise<ASRModel[]> {
+  private knownASRModels(): ASRModel[] {
     if (!this.servesOpenAICatalog()) return [];
     return [
       {
@@ -605,9 +688,21 @@ export class OpenAIProvider extends BaseProvider {
     ];
   }
 
-  async getAvailableImageModels(): Promise<ImageModel[]> {
+  private knownImageModels(): ImageModel[] {
     if (!this.servesOpenAICatalog()) return [];
     return [
+      {
+        id: "gpt-image-2.6-flare",
+        name: "GPT Image 2.6 Flare",
+        provider: "openai",
+        supportedTasks: ["text_to_image", "image_to_image"]
+      },
+      {
+        id: "gpt-image-2.6-sunburst",
+        name: "GPT Image 2.6 Sunburst",
+        provider: "openai",
+        supportedTasks: ["text_to_image", "image_to_image"]
+      },
       {
         id: "gpt-image-2.5-flare",
         name: "GPT Image 2.5 Flare",
@@ -633,12 +728,6 @@ export class OpenAIProvider extends BaseProvider {
         supportedTasks: ["text_to_image", "image_to_image"]
       },
       {
-        id: "gpt-image-1",
-        name: "GPT Image 1",
-        provider: "openai",
-        supportedTasks: ["text_to_image", "image_to_image"]
-      },
-      {
         id: "gpt-image-1-mini",
         name: "GPT Image 1 Mini",
         provider: "openai",
@@ -647,7 +736,7 @@ export class OpenAIProvider extends BaseProvider {
     ];
   }
 
-  async getAvailableEmbeddingModels(): Promise<EmbeddingModel[]> {
+  private knownEmbeddingModels(): EmbeddingModel[] {
     if (!this.servesOpenAICatalog()) return [];
     return [
       {
@@ -816,6 +905,24 @@ export class OpenAIProvider extends BaseProvider {
       Math.max(2, Math.round(targetW)),
       Math.max(2, Math.round(targetH))
     );
+  }
+
+  /**
+   * The `size` and `seconds` a video request sends, before defaults. A
+   * subclass whose endpoint declares its own sizes and durations overrides
+   * this instead of the Sora snapping below.
+   */
+  protected async resolveVideoRequest(
+    params: TextToVideoParams | ImageToVideoParams
+  ): Promise<{ size: string | null; seconds: number | null }> {
+    return {
+      size: OpenAIProvider.resolveVideoSize(
+        params.aspectRatio,
+        params.resolution,
+        params.model.id
+      ),
+      seconds: OpenAIProvider.secondsFromParams(params)
+    };
   }
 
   static secondsFromParams(params: {
@@ -2404,12 +2511,9 @@ export class OpenAIProvider extends BaseProvider {
       throw new Error("The input prompt cannot be empty.");
     }
 
-    const size = OpenAIProvider.resolveVideoSize(
-      params.aspectRatio,
-      params.resolution,
-      params.model.id
-    );
-    const seconds = OpenAIProvider.secondsFromParams(params) ?? 4;
+    const { size, seconds: requestedSeconds } =
+      await this.resolveVideoRequest(params);
+    const seconds = requestedSeconds ?? 4;
 
     const request: Record<string, unknown> = {
       model: params.model.id,
@@ -2482,16 +2586,17 @@ export class OpenAIProvider extends BaseProvider {
     if (!image || image.length === 0) {
       throw new Error("The input image cannot be empty.");
     }
+    // This API has no end-frame input.
+    if (params.endImage?.length) {
+      throw endFrameUnsupportedError("OpenAI", params.model.id);
+    }
 
     const [width, height] = OpenAIProvider.extractImageDimensions(image);
-    const requestedSize = OpenAIProvider.resolveVideoSize(
-      params.aspectRatio,
-      params.resolution,
-      params.model.id
-    );
+    const { size: requestedSize, seconds: requestedSeconds } =
+      await this.resolveVideoRequest(params);
     const size =
       requestedSize ?? OpenAIProvider.snapToValidVideoDimensions(width, height);
-    const seconds = OpenAIProvider.secondsFromParams(params) ?? 4;
+    const seconds = requestedSeconds ?? 4;
 
     const [targetW, targetH] = size.split("x").map(Number);
     const resized =

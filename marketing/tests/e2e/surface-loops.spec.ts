@@ -66,8 +66,10 @@ test("a surface loop that will not play shows its poster, not a black frame", as
     };
   });
 
-  await page.goto("/", { waitUntil: "load" });
+  await page.goto("/studio", { waitUntil: "load" });
   await page.locator("#surfaces").scrollIntoViewIfNeeded();
+  // The poster mounts once the section nears the viewport.
+  await expect(page.locator(`${PANEL} img`)).toBeAttached();
 
   // Let the storyboard loop run, so its currentTime leaves 0 and the poster
   // attribute would no longer cover the element.
@@ -95,7 +97,7 @@ test("a surface loop that will not play shows its poster, not a black frame", as
 
 for (const id of ["storyboard", "script", "timeline", "sketch", "3d"]) {
   test(`${id} reaches a playing loop`, async ({ page }) => {
-    await page.goto("/", { waitUntil: "load" });
+    await page.goto("/studio", { waitUntil: "load" });
     await page
       .getByRole("tablist", { name: "Editing surfaces" })
       .evaluate((element) => element.scrollIntoView({ block: "center" }));
@@ -108,7 +110,7 @@ for (const id of ["storyboard", "script", "timeline", "sketch", "3d"]) {
 }
 
 test("arrow keys move selection and focus together", async ({ page }) => {
-  await page.goto("/", { waitUntil: "load" });
+  await page.goto("/studio", { waitUntil: "load" });
   const storyboard = page.locator("#surface-tab-storyboard");
   const timeline = page.locator("#surface-tab-timeline");
 
@@ -126,7 +128,7 @@ test.describe("reduced motion", () => {
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/", { waitUntil: "load" });
+    await page.goto("/studio", { waitUntil: "load" });
     await page.locator("#surfaces").scrollIntoViewIfNeeded();
 
     const video = page.locator(`${PANEL} video`);
@@ -143,7 +145,7 @@ test.describe("reduced motion", () => {
 test("the tabs rotate when a loop ends and stop on the first click", async ({
   page,
 }) => {
-  await page.goto("/", { waitUntil: "load" });
+  await page.goto("/studio", { waitUntil: "load" });
   await page
     .getByRole("tablist", { name: "Editing surfaces" })
     .evaluate((element) => element.scrollIntoView({ block: "center" }));
@@ -165,5 +167,39 @@ test("the tabs rotate when a loop ends and stop on the first click", async ({
   await expect(page.locator("#surface-tab-sketch")).toHaveAttribute(
     "aria-selected",
     "true"
+  );
+});
+
+test("a loop that stalls on buffering still hands over to the next tab", async ({
+  page,
+}) => {
+  // A stalled loop stays "playing" (no pause event) but never reaches `ended`.
+  // Holding the playback rate at 0 once it starts reproduces that state.
+  await page.addInitScript(() => {
+    const real = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function play(this: HTMLMediaElement) {
+      this.addEventListener(
+        "playing",
+        () => {
+          this.playbackRate = 0;
+        },
+        { once: true }
+      );
+      return real.call(this);
+    };
+  });
+
+  await page.goto("/studio", { waitUntil: "load" });
+  await page
+    .getByRole("tablist", { name: "Editing surfaces" })
+    .evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await expect(page.locator(`${PANEL} video`)).toHaveClass(/opacity-100/, {
+    timeout: 15_000,
+  });
+
+  await expect(page.locator("#surface-tab-script")).toHaveAttribute(
+    "aria-selected",
+    "true",
+    { timeout: 15_000 }
   );
 });

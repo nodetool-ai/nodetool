@@ -6,6 +6,10 @@ nt_qml_files(qml/TimelineEditor.qml)
 function(nt_app_tests)
     # The comparison helpers of scripts/plan-conformance.mjs (node:test).
     add_test(NAME plan_compare COMMAND node --test ${CMAKE_CURRENT_SOURCE_DIR}/scripts/plan-compare.test.mjs)
+    # The missing-helper check of scripts/op-conformance.mjs (node:test).
+    add_test(NAME op_conformance_helpers COMMAND node --test ${CMAKE_CURRENT_SOURCE_DIR}/scripts/op-conformance.test.mjs)
+    # The menu label report of scripts/menu-parity.mjs (node:test). It reports gaps and never fails on one.
+    add_test(NAME menu_parity_report COMMAND node --test ${CMAKE_CURRENT_SOURCE_DIR}/scripts/menu-parity.test.mjs)
     # The scratch-server safety rules of scripts/server-check.mjs (node:test).
     add_test(NAME scratch_safety COMMAND node --test ${CMAKE_CURRENT_SOURCE_DIR}/scripts/scratch-safety.test.mjs)
     # The verdicts of scripts/web-baseline.mjs and scripts/peaks-check.mjs on
@@ -15,7 +19,10 @@ function(nt_app_tests)
     # The bundle dependency audit of scripts/macho-deps.py (review F5): builds
     # tiny Mach-O files with clang.
     find_program(NT_PYTHON3 NAMES python3 NO_CACHE REQUIRED)
-    add_test(NAME macho_notices COMMAND ${NT_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/macho-notices.test.py)
+    # These macOS packaging tests execute POSIX shell tools and mock Mach-O paths.
+    if(UNIX)
+        add_test(NAME macho_notices COMMAND ${NT_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/macho-notices.test.py)
+    endif()
     if(APPLE)
         add_test(NAME macho_deps COMMAND ${NT_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/macho-deps.test.py)
     endif()
@@ -29,9 +36,6 @@ function(nt_inspector_tests)
     target_link_libraries(tst_inspectorprimitives PRIVATE timeline_core timeline_decode timeline_server
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
     nt_add_timeline_qml(tst_inspectorprimitives OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_inspectorprimitives_qml/NodeTool/Timeline)
-    if(UNIX AND NOT APPLE)
-        target_sources(tst_inspectorprimitives PRIVATE src/preview/hw/HwWindow.h src/preview/hw/HwWindow.cpp)
-    endif()
     add_test(NAME tst_inspectorprimitives COMMAND tst_inspectorprimitives)
     set_tests_properties(tst_inspectorprimitives PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     add_test(NAME s1_contracts COMMAND node --test ${CMAKE_CURRENT_SOURCE_DIR}/src/app/contracts.test.mjs)

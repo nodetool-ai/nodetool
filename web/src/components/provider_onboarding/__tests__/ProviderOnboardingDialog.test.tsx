@@ -1,9 +1,14 @@
+jest.mock("../../../serverState/useOllamaStatus", () => ({
+  useOllamaStatus: () => ({ data: "unreachable", isPending: false, isError: false, isFetching: false, refetch: jest.fn() })
+}));
 import { asMock, stub } from "../../../test-utils/doubles";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
+import { I18nextProvider } from "react-i18next";
+import { createAppI18n } from "../../../i18n/i18n";
 
 import ProviderOnboardingDialog from "../ProviderOnboardingDialog";
 import useProviderOnboardingStore from "../../../stores/ProviderOnboardingStore";
@@ -61,6 +66,7 @@ beforeEach(() => {
     connect: jest.fn(),
     disconnect: jest.fn(),
     manualPrompt: null,
+    callbackUrl: null,
     isSubmittingManual: false,
     submitManualCode: jest.fn(),
     cancelManual: jest.fn()
@@ -84,6 +90,26 @@ const renderDialog = () =>
     </ThemeProvider>
   );
 
+describe("ProviderOnboardingDialog in Chinese", () => {
+  it("lists providers that work in mainland China before the blocked ones", () => {
+    render(
+      <I18nextProvider i18n={createAppI18n("zh-CN")}>
+        <ThemeProvider theme={mockTheme}>
+          <ProviderOnboardingDialog />
+        </ThemeProvider>
+      </I18nextProvider>
+    );
+    const cards = screen
+      .getAllByRole("article")
+      .map((card) => card.getAttribute("aria-label"));
+    const deepseek = cards.indexOf("DeepSeek");
+    expect(deepseek).toBeGreaterThanOrEqual(0);
+    expect(cards.indexOf("Alibaba Cloud")).toBeGreaterThanOrEqual(0);
+    expect(deepseek).toBeLessThan(cards.indexOf("ChatGPT (Codex)"));
+    expect(deepseek).toBeLessThan(cards.indexOf("OpenAI"));
+  });
+});
+
 describe("ProviderOnboardingDialog", () => {
   it("renders outside a Router without crashing", () => {
     renderDialog();
@@ -99,6 +125,16 @@ describe("ProviderOnboardingDialog", () => {
     expect(
       screen.getAllByRole("button", { name: /^sign in$/i }).length
     ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("offers the ChatGPT sign-in first when the blocked step makes images", () => {
+    mockUseProviderOnboardingStore.mockImplementation(
+      <T,>(selector: (s: typeof storeState) => T) =>
+        selector({ ...storeState, capability: "text_to_image" as never })
+    );
+    renderDialog();
+    const cards = screen.getAllByRole("article");
+    expect(cards[0]).toHaveAccessibleName("ChatGPT (Codex)");
   });
 
   it("connects any provider from More providers, not only the curated list", async () => {

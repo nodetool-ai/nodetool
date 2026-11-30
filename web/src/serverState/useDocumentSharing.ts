@@ -10,7 +10,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { documentSharing } from "@nodetool-ai/protocol/api-schemas";
 import { trpcClient } from "../trpc/client";
-import type { CollaboratorRole } from "./useWorkflowSharing";
+import type {
+  CollaboratorRole,
+  ShareOptionsPatch
+} from "./useWorkflowSharing";
+import { shareLinkOrigin } from "../lib/cloud/cloudWindow";
 
 export type SharedDocumentType = documentSharing.SharedDocumentTypeValue;
 
@@ -43,7 +47,7 @@ export const documentsSharedWithMeQueryKey = [
 
 /** The URL a document share link opens: the page that redeems it. */
 export const documentShareUrlForToken = (token: string): string =>
-  `${window.location.origin}/share/document/${token}`;
+  `${shareLinkOrigin()}/share/document/${token}`;
 
 /** Collaborators and links, for the owner's share dialog. */
 export const useDocumentSharing = (
@@ -105,7 +109,56 @@ export const useDocumentSharing = (
     onSuccess: invalidate
   });
 
-  return { query, createLink, revokeLink, setRole, removeCollaborator };
+  const invite = useMutation({
+    mutationFn: (opts: { userId: string; role: CollaboratorRole }) =>
+      trpcClient.documentSharing.invite.mutate({
+        ...ref(),
+        user_id: opts.userId,
+        role: opts.role
+      }),
+    onSuccess: invalidate
+  });
+
+  const setLinkOptions = useMutation({
+    mutationFn: (opts: { shareId: string; options: ShareOptionsPatch }) =>
+      trpcClient.documentSharing.setLinkOptions.mutate({
+        ...ref(),
+        share_id: opts.shareId,
+        options: opts.options
+      }),
+    onSuccess: invalidate
+  });
+
+  const setInvitationOptions = useMutation({
+    mutationFn: (opts: { userId: string; options: ShareOptionsPatch }) =>
+      trpcClient.documentSharing.setInvitationOptions.mutate({
+        ...ref(),
+        user_id: opts.userId,
+        options: opts.options
+      }),
+    onSuccess: invalidate
+  });
+
+  const dismissNotice = useMutation({
+    mutationFn: (shareId: string) =>
+      trpcClient.documentSharing.dismissNotice.mutate({
+        ...ref(),
+        share_id: shareId
+      }),
+    onSuccess: invalidate
+  });
+
+  return {
+    query,
+    createLink,
+    revokeLink,
+    setRole,
+    removeCollaborator,
+    invite,
+    setLinkOptions,
+    setInvitationOptions,
+    dismissNotice
+  };
 };
 
 /** Redeem a document share token; resolves to the document and the role. */

@@ -101,17 +101,48 @@ export type SketchLoader = (
 /** Renders a stored graph as a TypeScript DSL program. */
 export type WorkflowDslExporter = (
   graph: unknown,
-  options: { workflowName?: string }
+  options: {
+    workflowName?: string;
+    /** `"sandbox"` emits a `@nodetool-ai/sandbox-dsl` program; default TypeScript. */
+    target?: "typescript" | "sandbox";
+    /** Pin node ids with `{ id }`; default true. */
+    includeIds?: boolean;
+    /** Leave out unwired properties equal to the node's default; default false. */
+    omitDefaults?: boolean;
+  }
 ) => string;
 
 /**
- * Deletes a project with everything in it, including stored bytes and live
- * runs. `personal` and `not_found` are refusals, and nothing is removed.
+ * What a delete did to the project's folder. A folder NodeTool created is
+ * `trashed`, `moved_aside` to `<projects dir>/.trash` when the OS trash is out
+ * of reach, or `removed` from object storage. A folder the user brought is
+ * `kept` with every file except `.nodetool/`. `path` is where the folder is
+ * now, or null when the host does not show paths.
+ */
+export interface DeletedProjectFolder {
+  action:
+    | "trashed"
+    | "moved_aside"
+    | "removed"
+    | "kept"
+    | "trash_failed"
+    | "none";
+  path: string | null;
+}
+
+/** The answer of a {@link ProjectDeleter}. */
+export type ProjectDeleteReport =
+  | { outcome: "not_found" | "personal" }
+  | { outcome: "deleted"; folder: DeletedProjectFolder };
+
+/**
+ * Deletes a project's records, stored bytes and live runs, and disposes of
+ * its folder. `personal` and `not_found` are refusals, and nothing is removed.
  */
 export type ProjectDeleter = (
   userId: string,
   projectId: string
-) => Promise<"deleted" | "not_found" | "personal">;
+) => Promise<ProjectDeleteReport>;
 
 /** Lists the assets shipped inside the installed node packages. */
 export type PackageAssetLister = (opts: {
@@ -141,7 +172,7 @@ export interface GetAllMcpToolsOptions {
   /** Package assets for `list_assets` with `source: "package"`. */
   listPackageAssets?: PackageAssetLister;
   /**
-   * The full project delete. Asset storage, workspace files and the live run
+   * The full project delete. Asset storage, the project folder and the live run
    * registries live in the server, so `delete_project` takes it by injection
    * and refuses without it.
    */
@@ -230,6 +261,7 @@ export function getAllMcpCapabilitySpecs(
     "resolve_workflow_escalation",
     "validate_workflow",
     "get_example_workflow",
+    "search_examples",
     "export_workflow_digraph",
     "start_background_job",
     // The guided Workflow flow: write the brief, plan the steps (the planner
@@ -259,7 +291,11 @@ export function getAllMcpCapabilitySpecs(
     // projects. `delete_project` reads the host's injected deleter off the run.
     "list_projects",
     "search_projects",
+    "get_project",
+    "summarize_projects",
+    "create_project",
     "update_project",
+    "move_to_project",
     "delete_project",
     // jobs
     "list_jobs",
@@ -291,7 +327,7 @@ export function getAllMcpCapabilitySpecs(
   }
   names.push(...WORKFLOW_DOCUMENT_TOOL_NAMES);
   if (options.providers && Object.keys(options.providers).length > 0) {
-    names.push("find_model", "list_models");
+    names.push("find_model", "list_models", "list_providers");
   }
   return names.map((name) => {
     const spec = capabilitySpec(name);

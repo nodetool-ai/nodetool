@@ -5,11 +5,11 @@ permalink: /upgrading
 description: "How to update the NodeTool desktop app, the CLI, and a self-hosted Docker server, what happens to your database on start, and how to back up first."
 ---
 
-Updating NodeTool replaces the program and leaves your data directory in place. On start, the server applies any database migrations the new version needs. Back up before you update, because a migration cannot be undone by installing the old version.
+An update replaces the program and keeps your data directory. On start, the server applies pending database migrations. Back up first: installing the old version does not undo a migration.
 
 ## Back up first
 
-Stop NodeTool, then copy the data. The desktop app and a local server keep these in the data directory.
+Stop NodeTool, then copy:
 
 | What | Where |
 |------|-------|
@@ -21,7 +21,7 @@ Stop NodeTool, then copy the data. The desktop app and a local server keep these
 
 The data directory is `~/.local/share/nodetool/` on macOS and Linux (or `$XDG_DATA_HOME/nodetool/`) and `%APPDATA%\nodetool\` on Windows. Vaults sit under `~/.local/share/nodetool/vaults/` on macOS and Linux and `%LOCALAPPDATA%\nodetool\vaults\` on Windows. See [Where your data lives](desktop-app.md#where-your-data-lives) for the full table.
 
-Stored provider keys are in the database, encrypted with a master key. The master key is in your operating system keychain unless `SECRETS_MASTER_KEY` is set. A database restored on another machine decrypts only where the master key has the same value, so keep a copy of `SECRETS_MASTER_KEY` if you set one. See [Secret Storage and Master Key](configuration.md#secret-storage-and-master-key).
+Stored provider keys are in the database, encrypted with a master key. The master key is in your operating system keychain unless `SECRETS_MASTER_KEY` is set. A database restored on another machine decrypts only where the master key has the same value, so keep a copy of `SECRETS_MASTER_KEY` if you set one. See [Secret Storage and Master Key](server-configuration.md#secret-storage-and-master-key).
 
 Export the workflows you cannot afford to lose as a second copy. The API serves a `.nodetool` bundle at `GET /api/workflows/{id}/export-bundle`. See [API Reference](api-reference.md).
 
@@ -49,13 +49,13 @@ A build whose version ends in `-nightly.<date>.<n>` starts on **Nightly**. Any o
 
 ### What you see
 
-When a newer version exists, the app downloads it in the background and shows a system notification. When the download finishes a second notification, "NodeTool Update Ready", appears. Click it to restart into the new version. Otherwise the update installs the next time you quit. While the startup screen is still showing, a card at its top right repeats both messages and offers **Restart to Update**. See [Update Notification](electron-views.md#update-notification).
+The app downloads a newer version in the background and shows a system notification. When the download finishes, a "NodeTool Update Ready" notification appears. Click it to restart into the new version, or the update installs on the next quit. The startup screen shows a card with **Restart to Update**. See [Update Notification](electron-views.md#update-notification).
 
 If the app logs that `app-update.yml` is missing, you have an older installation. Reinstall from [GitHub releases](https://github.com/nodetool-ai/nodetool/releases) to enable auto-updates.
 
 ### Update by hand
 
-Download the current installer from [nodetool.ai](https://nodetool.ai) or from GitHub releases, and install it over the existing app. Your data directory stays. See [Installation](installation.md).
+Install the current installer from [nodetool.ai](https://nodetool.ai) or GitHub releases over the existing app. See [Installation](installation.md).
 
 ### Node packs and runtimes
 
@@ -130,4 +130,4 @@ nodetool db migrate --direct-url "$DIRECT_URL"
 - [Changelog](changelog.md) for what changed in recent releases
 - [Desktop App](desktop-app.md) for settings and data locations
 - [Self-Hosted Deployment](self-hosted-deployment.md) for Docker setup
-- [Configuration](configuration.md) for storage and secrets variables
+- [Server Configuration](server-configuration.md) for storage and secrets variables

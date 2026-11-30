@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useState, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
 import LoginIcon from "@mui/icons-material/Login";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
@@ -25,9 +26,10 @@ import {
   reducedMotion
 } from "../ui_primitives";
 import { useOAuthConnection } from "../../hooks/useOAuthConnection";
+import { OAuthCallbackAddress } from "../oauth/OAuthCallbackAddress";
 import { OAuthManualCompletionDialog } from "../oauth/OAuthManualCompletionDialog";
 import useSecretsStore from "../../stores/SecretsStore";
-import type { SecretValidation } from "../../stores/SecretsStore";
+import { accountWarning, type SecretValidation } from "../../stores/SecretsStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import type { OnboardingProvider } from "./providerOnboardingCatalog";
 
@@ -128,20 +130,23 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
     async (
       value: string,
       status: StoredCredentialStatus,
-      notificationDetail: string | null
+      notificationDetail: string | null,
+      /** The server's note on credit or quota for a key that works. */
+      accountNote: string | null = null
     ) => {
       await updateSecret(provider.secretKey, value);
       setKeyValue("");
       setRejected(null);
-      setStatusDetail(notificationDetail);
+      setStatusDetail(accountNote ?? notificationDetail);
       setStoredCredentialStatus(status);
       setReplacing(false);
       setExpanded(false);
       addNotification({
-        type: status === "verified" ? "success" : "warning",
-        content:
-          status === "verified"
-            ? t("i18n-next33.provider.connected", { provider: provider.name })
+        type: status === "verified" && !accountNote ? "success" : "warning",
+        content: accountNote
+          ? accountNote
+          : status === "verified"
+            ? notificationDetail ?? t("i18n-next33.provider.connected", { provider: provider.name })
             : t("i18n-next33.provider.keySaved", { provider: provider.name, status: t(`i18n-next33.provider.status.${statusTranslationKey[status]}`) }),
         alert: true
       });
@@ -173,7 +178,10 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
         statusFromValidation(result),
         result.status === "unverifiable"
           ? t("i18n-next33.provider.keyUnverified")
-          : null
+          : result.region
+            ? t("i18n-next33.provider.regionSwitched", { provider: provider.name })
+            : null,
+        accountWarning(result)
       );
     } catch {
       setSaveError(t("i18n-next33.provider.saveError"));
@@ -213,7 +221,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
           ? t("i18n-next33.provider.storedKeyRejected")
           : result.status === "unverifiable"
             ? t("i18n-next33.provider.storedKeyUnverified")
-            : null
+            : accountWarning(result)
       );
     } catch {
       setSaveError(t("i18n-next33.provider.recheckError"));
@@ -318,13 +326,23 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
               )
             ) : hasStoredKey ? (
               <FlexRow align="center" gap={SPACING.micro}>
-                <CheckCircleRoundedIcon
-                  sx={{
-                    fontSize: "1.2em",
-                    color:
-                      theme.vars.palette[statusColor[storedStatus]].main
-                  }}
-                />
+                {/* A check mark on a rejected key read as "connected" (study 22). */}
+                {storedStatus === "rejected" ? (
+                  <ErrorOutlineRoundedIcon
+                    sx={{
+                      fontSize: "1.2em",
+                      color: theme.vars.palette.error.main
+                    }}
+                  />
+                ) : (
+                  <CheckCircleRoundedIcon
+                    sx={{
+                      fontSize: "1.2em",
+                      color:
+                        theme.vars.palette[statusColor[storedStatus]].main
+                    }}
+                  />
+                )}
                 <Caption size="small">
                   {t(`i18n-next33.provider.status.${statusTranslationKey[storedStatus]}`)}
                 </Caption>
@@ -372,6 +390,16 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                     loading={oauth.isConnecting}
                   >
                     {oauth.isConnecting ? t("i18n-next33.provider.waiting") : t("i18n-next33.provider.signIn")}
+                  </EditorButton>
+                )}
+                {provider.oauth && oauth.isConnecting && (
+                  <EditorButton
+                    density="compact"
+                    variant="text"
+                    size="small"
+                    onClick={oauth.cancelManual}
+                  >
+                    {t("common.cancel")}
                   </EditorButton>
                 )}
                 {!provider.oauthOnly && (
@@ -504,6 +532,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
           </Caption>
         )}
       </FlexColumn>
+      <OAuthCallbackAddress url={oauth.callbackUrl} />
       <OAuthManualCompletionDialog
         prompt={oauth.manualPrompt}
         label={oauth.label}

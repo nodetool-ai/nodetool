@@ -1,58 +1,52 @@
 ---
 layout: page
-title: "Storage Guide"
-description: "How NodeTool stores assets, workflow artifacts, and temporary files through pluggable backends (in-memory, local disk, S3)."
+title: "Storage"
+description: "Where a NodeTool server keeps asset bytes and temp files (local disk, S3, Supabase), the variables for each backend, linked files, retention, and failure behavior."
 ---
 
+A server keeps asset bytes and temp files on local disk by default, or in an S3-compatible or Supabase bucket. `NODETOOL_STORAGE_BACKEND` picks one backend for both, each with its own bucket.
 
+```bash
+NODETOOL_STORAGE_BACKEND=s3
+ASSET_BUCKET=nodetool-assets
+TEMP_BUCKET=nodetool-temp
+S3_REGION=eu-central-1
+```
 
-NodeTool stores user assets, workflow artifacts, and temporary files through pluggable backends defined in `@nodetool-ai/storage` (`packages/storage/src/`). The active backend is selected per execution by the runtime context.
+New assets are files in their [project folder](workspaces.md), so on a server the project folders live in the same storage. Collections are stored separately, see [Vector Storage](vector-storage.md).
 
 ## Asset Storage Backends
 
-| Backend | Module | When it is used | Notes |
-|---------|--------|-----------------|-------|
-| In-memory | `@nodetool-ai/storage` / `src/memory-storage-adapter.ts` | Tests | Keeps data in process-local dictionaries. Not selectable through configuration. |
-| Local filesystem | `@nodetool-ai/storage` / `src/file-storage-adapter.ts` | Default (`NODETOOL_STORAGE_BACKEND` unset or `file`) | Stores assets under `getDefaultAssetsPath()` (`@nodetool-ai/config` / `src/paths.ts`), which defaults to `$XDG_DATA_HOME/nodetool/assets`, falling back to `~/.local/share/nodetool/assets` (`%APPDATA%\nodetool\assets` on Windows). Override with `ASSET_FOLDER` or `STORAGE_PATH`. URLs are served via the API (`/api/storage/*`). |
-| Supabase Storage | `@nodetool-ai/storage` / `src/supabase-storage-adapter.ts` | `NODETOOL_STORAGE_BACKEND=supabase` | Uses a Supabase bucket for asset storage. |
-| Amazon S3 / S3-compatible | `@nodetool-ai/storage` / `src/s3-storage-adapter.ts` | `NODETOOL_STORAGE_BACKEND=s3` | Optional custom endpoint for MinIO/Wasabi. |
+| `NODETOOL_STORAGE_BACKEND` | Stores files in | Notes |
+|---------|--------|-------|
+| `file` (default) | A local directory | `~/.local/share/nodetool/assets` on macOS and Linux (under `$XDG_DATA_HOME` when set), `%APPDATA%\nodetool\assets` on Windows. Override with `ASSET_FOLDER` or `STORAGE_PATH` |
+| `s3` | Amazon S3 or a compatible service (MinIO, Cloudflare R2, Wasabi) | Needs `ASSET_BUCKET` and `TEMP_BUCKET` |
+| `supabase` | Supabase Storage buckets | Needs `SUPABASE_URL`, `SUPABASE_KEY`, `ASSET_BUCKET` and `TEMP_BUCKET` |
 
-The backend is chosen once by `NODETOOL_STORAGE_BACKEND` (`loadAssetStorageConfig()` / `loadTempStorageConfig()` in `@nodetool-ai/config` / `src/storage-config.ts`); assets and temp files always use the same backend, with different buckets.
+Credentials never select the backend. A server with S3 keys and no `NODETOOL_STORAGE_BACKEND` still uses local disk.
 
-### Required Environment Variables
-
-| Variable | Description |
+| Variable | Notes |
 |----------|-------------|
-| `NODETOOL_STORAGE_BACKEND` | `file`, `s3`, or `supabase`. Defaults to `file`. |
-| `ASSET_BUCKET` | Bucket name for permanent assets (S3 and Supabase). Required for both. |
-| `TEMP_BUCKET` | Bucket name for ephemeral workflow outputs (S3 and Supabase). Required for both. |
-| `SUPABASE_URL`, `SUPABASE_KEY` | Project URL and API key. Required when the backend is `supabase`. |
-| `NODETOOL_MAX_UPLOAD_BYTES` | Largest single upload any backend accepts, in bytes. Defaults to 1 GiB (2 GiB for local file reads and uploads). See `src/storage-limits.ts`. |
-| `NODETOOL_EXTERNAL_ASSET_THRESHOLD_BYTES` | Local file backend only. See [External assets](#external-assets). |
-| `FONT_PATH`, `VECTORSTORE_DB_PATH` | Additional paths for specific nodes (defined in `@nodetool-ai/config` / `src/setting-catalog.ts`). |
+| `NODETOOL_STORAGE_BACKEND` | `file`, `s3`, or `supabase`. Default `file` |
+| `ASSET_BUCKET` | Required for S3 and Supabase |
+| `TEMP_BUCKET` | Required for S3 and Supabase. Holds scratch files, so it can have its own retention and access policy. On `file` both share the assets directory |
+| `SUPABASE_URL`, `SUPABASE_KEY` | Required for `supabase` |
+| `NODETOOL_MAX_UPLOAD_BYTES` | Largest single upload. Default 1 GiB |
+| `NODETOOL_EXTERNAL_ASSET_THRESHOLD_BYTES` | Local `file` backend only. See [Linked files](#external-assets) |
 
-For S3-compatible services, set:
+### S3 and compatible services
 
-- `S3_ENDPOINT` (or `S3_ENDPOINT_URL`): custom endpoint, optional. When set, requests use path-style addressing.
-- `S3_REGION`: defaults to `us-east-1` when building signed URLs.
+- `S3_ENDPOINT` (or `S3_ENDPOINT_URL`) sets a custom endpoint for MinIO, R2 or Wasabi. With an endpoint set, requests use path-style addressing.
+- `S3_REGION` defaults to `us-east-1`.
+- Credentials come from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, or from a profile in `~/.aws/credentials` named by `AWS_PROFILE`. Instance and container roles (EC2, ECS, EKS) are not picked up, so give the server keys or a profile.
+- Grant read and write on both buckets.
+- The endpoint must honor conditional writes (`If-None-Match: *`). AWS S3, Cloudflare R2 and current MinIO do. Older MinIO releases do not, and the server refuses to write project files there. See [Object storage must honor conditional writes](developer/project-folders.md#object-storage-must-honor-conditional-writes).
 
-Credentials come from the standard AWS chain (`@nodetool-ai/storage` / `src/s3/credentials.ts`): `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN`, or a profile in `~/.aws/credentials` selected with `AWS_PROFILE`. Metadata-service chains (ECS, EC2 IMDS, EKS web identity) are not built in — pass a custom `credentialProvider` to `S3Client` for those.
-
-## Temporary Storage
-
-Temp storage returns a location for scratch files, mirroring asset storage. It uses the same backend as assets (`getTempAdapter()` in `@nodetool-ai/websocket` / `src/lib/storage.ts`), with `TEMP_BUCKET` in place of `ASSET_BUCKET` so temp files can carry different retention and access policies. On the `file` backend both share the local assets directory.
+Download links are signed URLs that last 7 days, so the buckets can stay private.
 
 ## Supabase Storage
 
-With `NODETOOL_STORAGE_BACKEND=supabase`, NodeTool uses Supabase for asset and temp storage.
-
-- Adapter: `SupabaseStorageAdapter` (`@nodetool-ai/storage` / `src/supabase-storage-adapter.ts`)
-- Selection: `createStorageAdapter()` (`@nodetool-ai/storage` / `src/factory.ts`) from the config the backend env var picks
-- URLs: `createAssetUrlBuilder()` (`@nodetool-ai/storage` / `src/url-builder.ts`) returns a Supabase signed URL valid for `SIGNED_URL_TTL` (7 days, from `@nodetool-ai/config`), so private buckets work as-is. S3 gets a pre-signed GET URL with the same lifetime.
-
-Minimum configuration:
-
-```
+```bash
 NODETOOL_STORAGE_BACKEND=supabase
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_KEY=your-service-role-key
@@ -60,68 +54,42 @@ ASSET_BUCKET=assets
 TEMP_BUCKET=assets-temp
 ```
 
-Recommendations:
+Create the two buckets in the Supabase dashboard first. The key is a service role key, so keep it on the server. Bucket policies are in [Security Hardening](security-hardening.md#asset-storage).
 
-- Create the buckets (`assets`, `assets-temp`) in the Supabase dashboard.
-- Scope the service role key to server-side environments only. Do not expose it to browsers.
+## Assets in project folders
 
-Use the temporary storage for intermediate files that do not need long-term retention.
+A new asset, whether a workflow output, an agent's output or an upload, is a file in its project's folder. With S3 or Supabase, a project folder is a key prefix in the asset bucket. Thumbnails and video previews stay outside the folder in asset storage.
+
+An asset created before project folders keeps its object under `<user>/<asset id>.<ext>` until the server moves it into its project's folder. The move copies the object, compares the copy byte for byte, and only then deletes the original. See [Upgrading from before project folders](workspaces.md#upgrading-from-before-project-folders).
 
 ## External assets
 
-On a local desktop or dev server with the `file` backend, an import at or above `NODETOOL_EXTERNAL_ASSET_THRESHOLD_BYTES` (default 1 GiB) is not copied. The asset row stores `external_path` and the file stays where it is (`externalAssetsAvailable()` in `@nodetool-ai/websocket` / `src/lib/external-assets.ts`). The server records the file's size and modification time. If the file is missing or either value changed, the asset reads as offline until you relink it. `NODETOOL_ENV=production` and the S3 and Supabase backends never create external assets.
+On the desktop app or a local server with the `file` backend, a file the creator links is used where it is instead of being copied. A file of 1 GiB or more (`NODETOOL_EXTERNAL_ASSET_THRESHOLD_BYTES`) starts out linked. If the linked file is moved or changed, the asset shows as missing until you relink it. **Collect files** on a project copies its linked files into the folder's `Imported/` directory. A server with `NODETOOL_ENV=production`, or with the S3 or Supabase backend, never links files.
 
 ## Database History Retention
 
-Run history, workflow versions, and prediction payloads live in the database, not in asset storage. A per-user retention policy trims them (`@nodetool-ai/websocket` / `src/storage-retention.ts`, defaults in `@nodetool-ai/models` / `src/storage-maintenance.ts`). The policy is edited under **Settings** in the storage history section (`StorageHistorySettings`).
+Run history, workflow versions and generation records live in the database. Each user trims them under **Settings → General → Autosave & version history**. See [Version history and cleanup](configuration.md#version-history-and-cleanup) for the defaults.
 
-| Setting | Default |
-|---------|---------|
-| Autosaves kept per workflow | 10 |
-| Autosave retention | 7 days |
-| Manual version retention | 90 days |
-| Finished job retention | 30 days |
-| Run event retention | 30 days |
-| Prediction request payload retention | 400 days |
-| Automatic cleanup | Off locally. On when `NODETOOL_STORAGE_AUTO_CLEANUP=1`. |
-
-With automatic cleanup on, the sweep runs at most once every 24 hours.
-
-## Node and Workflow Caches
-
-NodeTool caches node outputs and resolved asset URIs for repeated executions:
-
-- `@nodetool-ai/storage` / `src/memory-node-cache.ts` -- in-process dictionary (`MemoryNodeCache`).
-- `@nodetool-ai/storage` / `src/memory-uri-cache.ts` -- caches resolved asset URIs for quick lookup.
-
-`ProcessingContext` builds node cache keys with `generateNodeCacheKey()` (`@nodetool-ai/runtime` / `src/context.ts`).
-
-## Accessing Storage in Workflows
-
-Workflows interact with storage through `ProcessingContext` (`@nodetool-ai/runtime` / `src/context.ts`):
-
-- `resolveAssetBytes(assetId)` -- loads the raw bytes for an asset.
-- `assetsToStorageUrl(value)` -- rewrites asset references in a value to storage URLs.
-- `downloadFile(url)` -- fetches file contents from a URL.
-- `assetsToWorkspaceFiles(value)` -- writes asset values to the `assets/` folder of the run workspace.
-- `uploadAssetsToTemp(value)` -- uploads asset values to temporary storage and returns temp URLs.
+**Automatic cleanup** starts off. `NODETOOL_STORAGE_AUTO_CLEANUP=1` makes it start on. With it on, the sweep runs at most once every 24 hours.
 
 ## Deployment Considerations
 
-- For self-hosted deployments, mount persistent volumes for `/workspace` (workspace files) and the asset storage directory.  
-- In Docker-based execution (`@nodetool-ai/deploy` / `src/docker-run.ts`), the workspace path is mounted into containers, so ensure the host directory exists and has the correct permissions.  
-- When using S3, grant read/write access to the buckets named by `ASSET_BUCKET` and `TEMP_BUCKET`.
+- Mount persistent volumes for the data directory (`/workspace` in the Docker image) and the asset directory.
+- The Docker image runs with `NODETOOL_ENV=production`, so each project folder is a key prefix in asset storage. A server that sets `NODETOOL_WORKSPACE_STORAGE=local` keeps project folders under `PROJECTS_DIR` (default `~/NodeTool`) instead, so point that at a persistent volume such as `/workspace/projects`.
+- `nodetool deploy` mounts the deployment's data path into the container at `/workspace`, so the host directory must exist with permissions the container user can write.
 
-## Troubleshooting
+## If it fails
 
-- **Asset bytes fail to load in a run** – the context falls back to `GET <NODETOOL_API_URL>/api/storage/<id>.<ext>` when it cannot read an asset directly. `NODETOOL_API_URL` defaults to `http://localhost:7777`, so set it when the API runs elsewhere.
-- **Upload rejected as too large** – raise `NODETOOL_MAX_UPLOAD_BYTES`.
-- **S3 authentication errors** – verify credentials and endpoint configuration; run `nodetool settings show` for the resolved environment and `nodetool secrets list` for the stored keys.
-- **Local file permissions** – ensure the configured asset folder is writable by the user running the service (especially in Docker).
-- **Docker jobs cannot access assets** – mount the asset directory into the server container and ensure the assets path (`getDefaultAssetsPath()`, overridable via `ASSET_FOLDER`/`STORAGE_PATH`) points to the mounted path.
+- **`Missing required env var <name> for NODETOOL_STORAGE_BACKEND=<backend>`**: set the named variable. An unknown backend fails with `Unknown NODETOOL_STORAGE_BACKEND: "<value>". Expected file|s3|supabase.`
+- **`Upload for key "<key>" exceeds maximum size: <n> > <max> bytes`**: raise `NODETOOL_MAX_UPLOAD_BYTES`.
+- **Asset bytes fail to load in a run**: when a run cannot read an asset directly, it asks the API at `NODETOOL_API_URL` (default `http://localhost:7777`). Set it when the API runs elsewhere.
+- **`The storage endpoint <endpoint> ignores the If-None-Match header on writes`**: the S3-compatible service does not support conditional writes. Use AWS S3, Cloudflare R2 or current MinIO.
+- **S3 authentication errors**: check the keys or profile and the endpoint. `nodetool settings show` prints the resolved environment.
+- **Local file permissions**: the asset folder must be writable by the user running the server, which in Docker is the container user.
 
-## Related Documentation
+## Related
 
-- [Configuration Guide](configuration.md) – environment variable hierarchy and secret management.  
-- [Deployment Guide](deployment.md) – configuring storage via `deployment.yaml`.  
-- [Docker Resource Management](docker-resource-management.md) – limiting resource usage for storage-heavy jobs.
+- [Server Configuration](server-configuration.md)
+- [Vector Storage](vector-storage.md)
+- [Docker Resource Management](docker-resource-management.md)
+- [Storage and Vector Store APIs](developer/storage.md)

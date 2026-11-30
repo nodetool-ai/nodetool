@@ -1,4 +1,5 @@
 #include "DocumentApplier.h"
+#include "TimelineMerge.h"
 #include "app/EditRegistry.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
@@ -12,7 +13,7 @@ QString mediaKey(const QJsonObject& raw) {
     // Same identity as TimelineModel's resolved-media table. JSON encoding
     // preserves boundaries even when a path contains a separator character.
     return QString::fromUtf8(QJsonDocument(QJsonArray{raw.value("mediaType"), raw.value("mediaPath"),
-        raw.value("audioPath"), raw.value("currentAssetId")}).toJson(QJsonDocument::Compact));
+        raw.value("originalMediaPath"), raw.value("audioPath"), raw.value("currentAssetId")}).toJson(QJsonDocument::Compact));
 }
 const bool registered = [] {
     nt::server::sync::setMediaRegistrar([](QObject* timeline, const nt::Clip& media) {
@@ -46,12 +47,19 @@ const bool registered = [] {
                 }
             }
             if (source) {
-                // ServerTimeline sets these two fields beyond parsed JSON.
+                // ServerTimeline sets these paths beyond parsed JSON.
                 clip.mediaPath = source->mediaPath;
+                clip.originalMediaPath = source->originalMediaPath;
                 clip.audioPath = source->audioPath;
+                clip.generatedMattePath = source->generatedMattePath;
             }
         }
-        model->setTimeline(std::move(*parsed.timeline));
+        // The delta from the draft to the adopted document rebases undo, so a
+        // server write no longer costs the local history (B54).
+        const auto draft = model->timeline().raw;
+        model->adoptExternalTimeline(std::move(*parsed.timeline), [&draft, &raw](const QJsonObject& snapshot) {
+            return nt::server::sync::rebaseHistoryDocument(snapshot, draft, raw);
+        });
         return true;
     });
     return nt::app::registerEdit(QStringLiteral("acceptExternalUnit"), nt::server::sync::applyAcceptedUnit);

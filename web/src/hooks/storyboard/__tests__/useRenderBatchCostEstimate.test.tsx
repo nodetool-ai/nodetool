@@ -44,7 +44,7 @@ const selectStillModel = () =>
     useStoryboardStore.getState().setImageModel(BOARD, {
       type: "image_model",
       id: "fal-ai/flux/schnell",
-      provider: "fal_ai" as never,
+      provider: "fal_ai",
       name: "Flux Schnell",
       path: ""
     });
@@ -55,7 +55,7 @@ const selectClipModel = () =>
     useStoryboardStore.getState().setVideoModel(BOARD, {
       type: "video_model",
       id: "pixverse/720p",
-      provider: "fal_ai" as never,
+      provider: "fal_ai",
       name: "Pixverse"
     });
   });

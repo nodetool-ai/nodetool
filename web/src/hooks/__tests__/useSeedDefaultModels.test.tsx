@@ -46,6 +46,11 @@ jest.mock("../useRecommendedModelKeys", () => ({
   recommendedModelKey: (p?: string, id?: string) => `${p ?? ""}:${id ?? ""}`,
   useRecommendedModelKeys: () => []
 }));
+let mockDefaultKeys: string[] = [];
+jest.mock("../useDefaultLanguageModelKeys", () => ({
+  FREE_TEXT_MODEL_KEY: "openrouter:openrouter/free",
+  useDefaultLanguageModelKeys: () => mockDefaultKeys
+}));
 jest.mock("../../contexts/WorkflowManagerContext", () => ({
   useWorkflowManagerStore: () => ({
     getState: () => ({
@@ -85,6 +90,7 @@ beforeEach(() => {
   }));
   mockUnavailable.clear();
   mockNodes = [];
+  mockDefaultKeys = [];
 });
 
 describe("pickSeedModel", () => {
@@ -106,6 +112,51 @@ describe("useSeedDefaultModels", () => {
       provider: "openai",
       id: "gpt-5"
     });
+  });
+
+  it("pins the first preferred key, such as the free router", () => {
+    const FREE = lm("openrouter", "openrouter/free");
+    mockLanguage.models = [OPENAI, FREE];
+    mockDefaultKeys = ["openrouter:openrouter/free"];
+    renderHook(() => useSeedDefaultModels());
+    expect(defaults()["language_model"]).toMatchObject({
+      provider: "openrouter",
+      id: "openrouter/free"
+    });
+  });
+
+  it("replaces a free-router default the account can no longer run", () => {
+    const FREE = lm("openrouter", "openrouter/free");
+    const MANAGED = lm("nodetool", "nodetool/free");
+    mockLanguage.models = [OPENAI, FREE, MANAGED];
+    mockUnavailable.add("openrouter:openrouter/free");
+    mockDefaultKeys = ["nodetool:nodetool/free", "openrouter:openrouter/free"];
+    useModelPreferencesStore.getState().setDefault("language_model", {
+      provider: "openrouter",
+      id: "openrouter/free",
+      name: "openrouter/free"
+    });
+    mockChat.selectedModel = FREE;
+    renderHook(() => useSeedDefaultModels());
+    expect(defaults()["language_model"]).toMatchObject({
+      provider: "nodetool",
+      id: "nodetool/free"
+    });
+    expect(mockChat.setSelectedModel).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "nodetool", id: "nodetool/free" })
+    );
+  });
+
+  it("keeps a free-router default that runs on the user's own key", () => {
+    const FREE = lm("openrouter", "openrouter/free");
+    mockLanguage.models = [OPENAI, FREE];
+    useModelPreferencesStore.getState().setDefault("language_model", {
+      provider: "openrouter",
+      id: "openrouter/free",
+      name: "openrouter/free"
+    });
+    renderHook(() => useSeedDefaultModels());
+    expect(defaults()["language_model"]?.id).toBe("openrouter/free");
   });
 
   it("sets the chat model from the default", () => {
@@ -209,5 +260,34 @@ describe("useSeedDefaultModels", () => {
       model: { id: "v3" },
       voice: "rachel"
     });
+  });
+  it("starts the picture composer on the seeded image default", () => {
+    mockImage.models = [
+      { type: "image_model", provider: "openai", id: "gpt-image-1", name: "GPT Image 1" }
+    ];
+    useMediaGenerationStore.setState((state) => ({
+      image: { ...state.image, model: null }
+    }));
+    renderHook(() => useSeedDefaultModels());
+    expect(defaults()["image_model"]).toMatchObject({ provider: "openai", id: "gpt-image-1" });
+    expect(useMediaGenerationStore.getState().image.model).toMatchObject({
+      type: "image_model",
+      provider: "openai",
+      id: "gpt-image-1"
+    });
+  });
+
+  it("keeps a picture model the user already picked", () => {
+    mockImage.models = [
+      { type: "image_model", provider: "openai", id: "gpt-image-1", name: "GPT Image 1" }
+    ];
+    useMediaGenerationStore.setState((state) => ({
+      image: {
+        ...state.image,
+        model: { type: "image_model", provider: "fal_ai", id: "flux", name: "Flux", path: "" }
+      }
+    }));
+    renderHook(() => useSeedDefaultModels());
+    expect(useMediaGenerationStore.getState().image.model).toMatchObject({ id: "flux" });
   });
 });

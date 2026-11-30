@@ -115,7 +115,7 @@ parent instead of opening a fresh allowance. Each admitted turn holds its own
 reservation handle and commits that handle, so concurrent loops under one
 budget cannot release each other's headroom. A step that a cap or deadline
 stops fails naming that reason. See
-[packages/agents/AGENTS.md § One budget per run](../packages/agents/AGENTS.md).
+[packages/agents/docs/planning-and-execution.md § One budget per run](../packages/agents/docs/planning-and-execution.md#one-budget-per-run-nodetool-airuntime--runbudget).
 
 See [codeact-design.md](codeact-design.md) for the action protocol and
 the sandbox limits that apply per action, and [javascript-sandbox.md](javascript-sandbox.md)
@@ -231,8 +231,9 @@ lazy implementation table disagree.
 
 | Module | Capabilities |
 |---|---|
-| `workflows` | `list_workflows`, `get_workflow`, `create_workflow`, `update_workflow`, `add_workflow_link`, `remove_workflow_link`, `delete_workflow`, `list_workflow_versions`, `get_workflow_version`, `create_workflow_version`, `restore_workflow_version`, `delete_workflow_version`, `set_workflow_access`, `run_workflow`, `debug_workflow`, `resolve_workflow_escalation`, `validate_workflow`, `start_background_job`, `get_example_workflow`, `export_workflow_digraph` |
+| `workflows` | `list_workflows`, `get_workflow`, `create_workflow`, `update_workflow`, `add_workflow_link`, `remove_workflow_link`, `delete_workflow`, `list_workflow_versions`, `get_workflow_version`, `create_workflow_version`, `restore_workflow_version`, `delete_workflow_version`, `set_workflow_access`, `run_workflow`, `debug_workflow`, `resolve_workflow_escalation`, `validate_workflow`, `start_background_job`, `get_example_workflow`, `search_examples`, `export_workflow_digraph` |
 | `nodes` | `list_nodes`, `search_nodes`, `get_node_info` |
+| `presets` | `list_presets`, `get_preset`, `compile_presets` — the camera and effect preset catalogue and the compiler that turns up to three presets into model-specific wording. `generate_image`, `edit_image`, `generate_video` and `animate_image` take `preset_ids`, and `edit_storyboard` sets a shot's `camera.preset_ids`. See [Presets](presets.md) and the [Preset Catalog Reference](developer/presets.md) |
 | `models` | `find_model`, `list_models`, `list_provider_models` |
 | `files` | `read_file`, `write_file`, `list_directory`, `edit_file`, `glob`, `grep`, `todo_write` |
 | `web` | `web_search`, `image_search`, `browser`, `take_screenshot`, `download_file`, `http_request` |
@@ -241,10 +242,11 @@ lazy implementation table disagree.
 | `apify` | `search_apify_actors`, `get_apify_actor`, `get_apify_actor_schema`, `run_apify_actor`, `get_apify_run`, `abort_apify_run`, `get_apify_dataset_items`, `get_apify_key_value_record` |
 | `collections` | `list_collections`, `query_collection`, `vector_text_search`, `vector_index`, `vector_hybrid_search`, `vector_recursive_split_and_index`, `vector_markdown_split_and_index`, `vector_batch_index`, `create_collection`, `delete_collection` |
 | `documents` | `extract_pdf_text`, `extract_pdf_tables`, `convert_pdf_to_markdown`, `convert_markdown_to_pdf`, `convert_document` |
-| `email` | `search_email`, `archive_email`, `add_label_to_email` |
 | `assets` | `list_assets`, `get_asset`, `save_asset`, `read_asset`, `asset_search`, `asset_list`, `list_images`, `view_image`, `update_asset` |
 | `jobs` | `list_jobs`, `get_job`, `get_job_logs`, `cancel_job` |
 | `costs` | `get_cost_summary` |
+| `search` | `search`, `search_read` — one query over every asset and document the user owns, matched on names, prompts, descriptions, tags and extracted file text, and the passage at a match's locator. CodeAct reaches them as `nodetool.search.query` and `nodetool.search.read`. The `query` of `list_workflows`, `list_timelines`, `list_sketches` and `list_js_scripts` goes through the same index. See [Search services](../packages/search-services/README.md) |
+| `workers` | `list_workers`, `get_worker_status`, `stop_worker` — see and pause rented GPU workers. Renting and destroying stay in the `nodetool worker` CLI, and every call follows the production rule of the tRPC router |
 | `generations` | `list_generations`, `get_generation`, `await_generation`, `cancel_generation`, `reconcile_generation` — the record of every media generation (one row per provider call, opened before the call, closed with cost and asset ids). `generate_image`, `edit_image`, `generate_video`, `animate_image`, `generate_speech`, `generate_music` and the storyboard renders return the `generation_id` these take, and accept `background: true` to return it before the provider answers. Design: [media-generation-tracking-design.md](media-generation-tracking-design.md) |
 | `apps` | `list_apps`, `get_app`, `create_app`, `edit_app`, `debug_app`, `delete_app` |
 | `code` | `validate_code`, `run_code`, `test_code` |
@@ -253,15 +255,19 @@ lazy implementation table disagree.
 | `media` | `generate_image`, `edit_image`, `generate_video`, `animate_image`, `generate_speech`, `generate_music`, `transcribe_audio`, `embed_text`, `read_media_bytes`, `critique_image`, `compare_images`, `score_image_adherence`, `understand_video`, `media_edit`, `media_probe`, `yt_dlp` |
 | `analysis` | `analyze_audio`, `analyze_audio_spectrum`, `detect_audio_events`, `analyze_video`, `detect_video_scenes` |
 | `timelines` | `list_timelines`, `create_timeline`, `get_timeline`, `set_timeline_document`, `list_timeline_versions`, `get_timeline_version`, `create_timeline_version`, `restore_timeline_version`, `delete_timeline_version`, `edit_timeline`, `validate_timeline`, `preview_timeline_frame`, `compare_timeline_frames`, `render_timeline`, `delete_timeline` |
+| `fonts` | `list_fonts` — the families a text clip can name, from `listFontFamilies` (`@nodetool-ai/timeline/fonts/list`), the listing the editor's font picker reads |
+| `hf-downloads` | `download_hf_model`, `get_hf_download` — download a Hugging Face repository into the host cache on the Model Manager's `DownloadManager`. Each download asks with the repository and its size under the rule key `download_hf_model:<repo>`, refuses when less than 5 GB would stay free, and refuses on a shared server (production, the cloud profile, or enforced auth). Cache deletion stays in the app |
 | `compositions` | `list_compositions`, `get_composition`, `save_composition`, `delete_composition` — group clips with parameters stored as JSON assets; `edit_timeline`'s `insert_composition` op instantiates one |
 | `sketches` | `list_sketches`, `create_sketch`, `get_sketch`, `list_sketch_versions`, `get_sketch_version`, `create_sketch_version`, `restore_sketch_version`, `delete_sketch_version`, `edit_sketch`, `validate_sketch`, `render_sketch`, `delete_sketch` |
 | `model3d` | `list_model3ds`, `create_model3d`, `get_model3d`, `edit_model3d`, `validate_model3d`, `render_model3d` |
 | `storyboards` | `list_storyboards`, `create_storyboard`, `get_storyboard`, `render_storyboard_stills`, `render_storyboard_clips`, `revise_storyboard_clip`, `assemble_storyboard_timeline`, `edit_storyboard`, `extract_script_from_storyboard`, `delete_storyboard`, `get_storyboard_one_take`, `update_storyboard_one_take` |
 | `scripts` | `list_scripts`, `create_script`, `get_script`, `voice_script_lines`, `assemble_script_timeline`, `edit_script`, `derive_storyboard_from_script`, `delete_script` |
 | `entities` | `list_entities`, `get_entity`, `apply_entities`, `create_entity`, `update_entity`, `delete_entity` |
-| `memory` | `memory_save`, `memory_list`, `memory_search`, `memory_update`, `memory_delete` — durable notes scoped to the **user**, not the thread. A memory saved in one conversation is readable from every later one; `memory_search` is a keyword match over title and content — every word must appear. The turn's prompt block carries this thread's memories in full plus a count of the ones held elsewhere. |
+| `memory` | `memory_save`, `memory_get`, `memory_list`, `memory_search`, `memory_update`, `memory_delete` — durable notes scoped to the **user**, not the thread. A memory saved in one conversation is readable from every later one; `memory_search` is a keyword match over title and content — every word must appear. The turn's prompt block carries this thread's memories in full plus a count of the ones held elsewhere. |
 | `threads` | `list_threads`, `get_thread`, `get_message` |
-| `projects` | `list_projects`, `search_projects`, `update_project`, `delete_project` — `delete_project` runs the server's full delete, injected as `deleteProject` through `getAllMcpTools`, and refuses the Personal project and the run's own project |
+| `text-documents` | `create_document`, `read_document`, `edit_document`, `list_document_versions`, `create_document_version`, `restore_document_version`, `import_document`, `export_document`, `import_google_doc`, `export_google_doc` — Markdown documents in a project folder, the files the document editor opens. Each change keeps the content it replaces as a version, once per agent turn or workflow run, and `write_file` or `edit_file` on a document keeps the same version. Import reads .md, .txt, .html, .docx and .pdf files and Google Docs. Export writes PDF, HTML or a new Google Doc. See the [document editor PRD](document-editor/prd.md) |
+| `trash` | `list_deleted_documents`, `restore_deleted_document` — the caller's deleted workflows, timelines and projects inside their restore period, through the functions the tRPC `deletedDocuments` router calls. Ending a restore period early stays in the app |
+| `projects` | `list_projects`, `search_projects`, `create_project`, `update_project`, `move_to_project`, `delete_project` — `delete_project` runs the server's full delete, injected as `deleteProject` through `getAllMcpTools`, and refuses the Personal project and the run's own project |
 | `shared` | `list_shared`, `read_shared`, `share_result` |
 | `agents` | `run_subtask`, `run_search`, `start_subtask`, `wait_subtasks`, `create_plan`, `execute_plan` |
 | `google` | `google_drive_*`, `gmail_*`, `google_docs_*`, `google_sheets_*`, `google_calendar_*` |
@@ -298,7 +304,7 @@ a sub-agent several levels down. Every host sets one: the workflow-run hosts
 set `headlessGate` (`auto`, escalations denied) explicitly, so a context that
 reaches `gateFromContext` with no gate is a bug, logged at error level and
 answered by denying every call past read. Which host sets what is the table in
-[packages/agents/AGENTS.md § Where the permission gate is set](../packages/agents/AGENTS.md).
+[packages/agents/docs/permission-gate.md § Where the permission gate is set](../packages/agents/docs/permission-gate.md#where-the-permission-gate-is-set).
 
 ### The MCP surface is CodeAct too
 
@@ -314,7 +320,11 @@ observation envelope, and the direct set: `DIRECT_TOOL_NAMES` minus every key of
 `SDK_NATIVE_TOOL_REPLACEMENTS`, because an MCP client is the host agent that
 table describes and its own `read_file` must not sit beside NodeTool's. What
 survives is discovery, the server-side reach behind NodeTool's SSRF guard and
-secrets, and `run_subtask`. Everything else on that belt is
+secrets, and `run_subtask`. A local session (stdio, or a loopback request from
+the local user `1` to a non-production Local-mode server, see
+`isLocalMcpSession` in `packages/websocket/src/lib/mcp-mount.ts`) also gets `inspect_packs` and `manage_packs`
+(`packages/websocket/src/mcp-pack-tools.ts`). They run the `nodetool packs` CLI
+in a child process, because MCP and server processes refuse pack installs. Everything else on that belt is
 reachable inside an action by import, through the `nodetool.*` object
 model, or found with `await nodetool.searchTools("query")`. MCP has no system
 prompt, so the guest contract leads the `execute_code` description and is also
@@ -345,13 +355,18 @@ agent-facing front ends to the same harnesses the CLI exposes as
 from inside an agent:
 
 - **`validate_workflow`** — static check of an inline `graph` ({nodes, edges})
-  being built or a saved `workflow_id`: unknown node types, missing required
+  being built, a `@nodetool-ai/sandbox-dsl` program as `code` (issues carry
+  the line of the node at fault), or a saved `workflow_id`: unknown node types, missing required
   props, unselected models, unregistered providers, model ids the provider does
   not offer, dangling/mis-typed edges, leftover DSL wiring handles.
   Sub-second. Run it before the expensive
   `debug`. `create_workflow` and `POST /api/workflows/:id/run|debug` apply the
   provider/model half of this check themselves, so a hallucinated model id is
   refused at save and at run rather than surfacing mid-execution.
+  `create_workflow` and `update_workflow` also refuse a node type the registry
+  does not have. A workflow file edited in a project folder passes the same
+  checks before it is stored
+  ([Workflows are files in the folder](developer/project-folders.md#workflows-are-files-in-the-folder)).
 - **`debug_workflow`** — run a workflow and return status, outputs, errors, job
   logs, and a graph overview in one call.
 - **`debug_app`** — validate a mini app's bindings, simulate it, and return each
@@ -374,6 +389,10 @@ from inside an agent:
 - **`create_workflow`**, **`search_nodes`**, **`list_nodes`**, **`get_node_info`**,
   **`get_example_workflow`**, **`export_workflow_digraph`** — build and inspect
   graphs against the live node registry.
+- **`search_examples`** — rank the shipped example workflows for a query (BM25
+  over name, tags, description, node types and comment text) and return each
+  hit as a sandbox DSL program the agent can adapt. CodeAct reaches it as
+  `nodetool.workflows.searchExamples(query, { limit })`.
 
 The full harness index — CLI commands, the browser surface, single-node runs,
 deploy, and tracing — is in the [root AGENTS.md](../AGENTS.md#agent-harnesses--tooling).
@@ -469,7 +488,7 @@ A **system skill** ships with the build instead of living in a row. It is a
 carries its name, in `packages/system-skills/` in a checkout and staged to
 `_skills/` beside the bundled `server.mjs` in the desktop app and the Docker
 image. `NODETOOL_SYSTEM_SKILLS_DIR` overrides both roots
-([Configuration](configuration.md#environment-variables-index)).
+([Environment Variables](environment-variables.md)).
 
 ```markdown
 ---
@@ -546,7 +565,7 @@ The agent system surfaces in the workflow editor through several node types defi
 | **SummarizerNode** | Summarize text with streaming output |
 | **ExtractorNode** | Extract structured data from text |
 | **ClassifierNode** | Classify text into categories |
-| **DecisionNode** | Answer a yes/no question about its inputs and route `value` to `if_true` or `if_false`. Its `decision` output can drive a `Loop` ([Workflow Loops](workflow-loops.md)) |
+| **DecisionNode** | Answer a yes/no question about its inputs, including images and video frames, and route `value` to `if_true` or `if_false`. It is the approval step for brand reviews ([Pattern 9](cookbook/patterns.md#pattern-9-brand-review)). Its `decision` output can drive a `Loop` ([Workflow Loops](workflow-loops.md)) |
 | **CreateThreadNode** | Manage multi-turn conversation threads |
 
 ### Control Edges
@@ -669,7 +688,8 @@ goes to the CLI unchanged.
   others in `SDK_NATIVE_TOOL_REPLACEMENTS`) are replaced when a workspace is
   given. User skills are written to a throwaway local plugin loaded with
   `--plugin-dir-no-mcp`. `providedToolsOnly` keeps the loop to the supplied
-  tools.
+  tools. `webSearchOnly`, set by `runNativeWebSearch`, keeps only `WebSearch`
+  and runs the turn in an empty temporary directory removed afterwards.
 - A `threadId` resumes the CLI session (`--resume`) and sends only the new user
   turn. The session token is surfaced as a `ProviderSessionUpdate`.
 
@@ -682,6 +702,8 @@ the concrete model the CLI resolves an alias to.
 
 The `CLAUDE_CLI_PATH` setting (Settings → Integrations, or the environment)
 pins the executable. It must exist. When it is unset, the provider takes the
+binary of the Claude Code session that started the process
+(`CLAUDE_CODE_EXECPATH`, used only when the file is named `claude`), then the
 first `claude` on `PATH`, then the install locations: `~/.local/bin/claude`
 (native installer), `~/.claude/local/claude`, `/opt/homebrew/bin/claude`,
 `/usr/local/bin/claude`, `/usr/bin/claude`, and the npm, Bun and Volta bin
@@ -704,7 +726,13 @@ card on the Models & Providers settings page. Implementation and protocol notes:
 
 `CLAUDE_CODE_OAUTH_TOKEN` remains the alternative on hosts with no interactive
 login. It is explicitly allowlisted through the nested-session env stripping
-below.
+below, together with `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
+`CLAUDE_CODE_USE_FOUNDRY` and the matching `CLAUDE_CODE_SKIP_*_AUTH`, so a
+nested CLI signs in the way its parent session does.
+
+The command line (`nodetool chat`, `nodetool agent run`) defaults to this
+provider when Claude Code started it (`CLAUDECODE=1`) and no `--provider` is
+given. See `sessionDefaultProvider` in `packages/cli-providers`.
 
 ### Nested sessions
 

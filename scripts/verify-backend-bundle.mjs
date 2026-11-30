@@ -15,7 +15,7 @@
  * so any pipeline that builds the bundle gets the check.
  *
  * Standalone usage: node scripts/verify-backend-bundle.mjs [bundleDir]
- *                   [--profile desktop|server]
+ *                   [--profile desktop|server|timeline]
  *                   Defaults: electron/backend-bundle, desktop profile. The
  *                   profile names the artifact in the log; every check below
  *                   applies to both, webgpu included (D9).
@@ -156,12 +156,33 @@ function listShippedSandboxPackNames() {
 }
 
 /**
+ * True when a `package://` file is staged in the bundle, or listed in the
+ * package media manifest beside it (`assets/<package>.media.json`), which the
+ * server downloads on first use.
+ */
+const mediaManifests = new Map();
+function packageFileAvailable(bundleDir, packageName, relative) {
+  if (existsSync(path.join(bundleDir, "assets", packageName, ...relative.split("/")))) return true;
+  const file = path.join(bundleDir, "assets", `${packageName}.media.json`);
+  if (!mediaManifests.has(file)) {
+    let manifest = null;
+    try {
+      manifest = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      // No manifest: only staged files count.
+    }
+    mediaManifests.set(file, manifest);
+  }
+  return Boolean(mediaManifests.get(file)?.files?.[relative]);
+}
+
+/**
  * Verify the staged bundle layout. Returns human-readable summary lines on
  * success; throws an Error listing every failed check otherwise. Every check
  * applies to both profiles — the server renders timelines on the same GPU
  * compositor the desktop app does, so webgpu is required there too (D9).
  */
-export function verifyBackendBundle(bundleDir) {
+export function verifyBackendBundle(bundleDir, { requireWebgpu = true } = {}) {
   const errors = [];
   const summary = [];
 
@@ -312,8 +333,7 @@ export function verifyBackendBundle(bundleDir) {
             missingMedia.push(`${file}: shot ${shot?.id} has no package:// media`);
             continue;
           }
-          const staged = path.join(bundleDir, "assets", match[1], ...match[2].split("/"));
-          if (!existsSync(staged)) {
+          if (!packageFileAvailable(bundleDir, match[1], match[2])) {
             missingMedia.push(`${file}: ${uri}`);
           }
         }
@@ -349,8 +369,7 @@ export function verifyBackendBundle(bundleDir) {
         .filter((id) => typeof id === "string" && id.startsWith("package://"));
       for (const uri of [bundle.videoUri, bundle.posterUri, ...new Set(clipMedia)]) {
         const match = /^package:\/\/([^/]+)\/(.+)$/.exec(uri ?? "");
-        const asset = match && path.join(bundleDir, "assets", match[1], ...match[2].split("/"));
-        if (!asset || !existsSync(asset)) {
+        if (!match || !packageFileAvailable(bundleDir, match[1], match[2])) {
           errors.push(`examples/timelines/${file} has missing media: ${uri}`);
         }
       }
@@ -371,8 +390,7 @@ export function verifyBackendBundle(bundleDir) {
     const media = Object.values(bundle.document?.assets ?? {}).map((binding) => binding.assetId);
     for (const uri of [bundle.posterUri, ...media]) {
       const match = /^package:\/\/([^/]+)\/(.+)$/.exec(uri ?? "");
-      const asset = match && path.join(bundleDir, "assets", match[1], ...match[2].split("/"));
-      if (!asset || !existsSync(asset)) {
+      if (!match || !packageFileAvailable(bundleDir, match[1], match[2])) {
         errors.push(`examples/games/${file} has missing media: ${uri}`);
       }
     }
@@ -424,13 +442,15 @@ export function verifyBackendBundle(bundleDir) {
     summary.push("native host entry staged");
   }
 
-  // 3. webgpu dawn binaries, on every profile. The GPU compositor loads
+  // 3. webgpu dawn binaries, on every profile except timeline. The GPU compositor loads
   //    `webgpu` through a variable-specifier dynamic import esbuild can't see,
   //    so nothing else fails the build when it's missing from _modules/.
   const dawnFiles = (
     listFiles(path.join(bundleDir, "_modules", "webgpu", "dist")) ?? []
   ).filter((f) => f.endsWith(".dawn.node"));
-  if (dawnFiles.length === 0) {
+  if (!requireWebgpu) {
+    summary.push("webgpu not staged (timeline profile)");
+  } else if (dawnFiles.length === 0) {
     errors.push(
       "no *.dawn.node binary under _modules/webgpu/dist — the packaged GPU " +
         'compositor would fail with "requires the optional \'webgpu\' package", ' +
@@ -600,6 +620,15 @@ export function verifyBackendBundle(bundleDir) {
         nodeAvTarget
     );
   }
+  const nodeAvCli = (listFiles(path.join(modulesDir, "node-av", "binary")) ?? [])
+    .filter((f) => /^ffmpeg(\.exe)?$/i.test(f));
+  if (nodeAvCli.length > 0) {
+    errors.push(
+      `node-av/binary/${nodeAvCli[0]} is staged. It is the FFmpeg CLI that ` +
+        "node-av's postinstall downloads, and no package may ship it. " +
+        "pruneTargetedPackages in bundle-backend.mjs removes it."
+    );
+  }
 
   // esbuild's JS API throws "cannot be bundled" unless it runs from its own
   // lib/main.js, so an inlined copy leaves every npm sandbox module
@@ -698,9 +727,9 @@ if (isCli) {
   if (profileIdx !== -1) {
     profile = args[profileIdx + 1];
     args.splice(profileIdx, 2);
-    if (profile !== "desktop" && profile !== "server") {
+    if (!["desktop", "server", "timeline"].includes(profile)) {
       console.error(
-        `--profile must be "desktop" or "server", got: ${profile}`
+        `--profile must be "desktop", "server" or "timeline", got: ${profile}`
       );
       process.exit(1);
     }
@@ -715,7 +744,7 @@ if (isCli) {
       )
   );
   try {
-    for (const line of verifyBackendBundle(bundleDir)) {
+    for (const line of verifyBackendBundle(bundleDir, { requireWebgpu: profile !== "timeline" })) {
       console.log(`verify-backend-bundle: ${line}`);
     }
     console.log(`verify-backend-bundle: ${bundleDir} OK (${profile} profile)`);

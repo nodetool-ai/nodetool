@@ -106,6 +106,7 @@ export interface GraphValidationIssue {
    * "cycle" | "type_mismatch" | "fan_in" | "untyped_dynamic_slot" |
    * "dynamic_type_mismatch" | "unknown_provider" | "missing_provider" |
    * "unknown_model" | "missing_secret" | "slot_type_alias" | "invalid_choice" |
+   * "missing_document" (added by validate_workflow, which can read assets) |
    * "invalid_graph", plus the `code_*`
    * categories a Code node body produces (see {@link validateCodeNodeBody}).
    *
@@ -138,6 +139,10 @@ export interface GraphValidationIssue {
    *   cannot resolve. Only reported when a set was supplied; warning because
    *   some declared keys are optional at call time, so absence does not prove
    *   a failed run.
+   * - "stream_into_output" (info): a For Each stream reaches an Output node
+   *   with no stream consumer (Collect) between them, so the run result keeps
+   *   only the last item. `info` because the editor still shows every item,
+   *   and shipped examples rely on that.
    * - "type_mismatch": a warning for declared properties (best-effort), an
    *   error when the target is a *declared* dynamic slot whose type the source
    *   output cannot satisfy.
@@ -147,6 +152,13 @@ export interface GraphValidationIssue {
   nodeType?: string;
   edgeId?: string;
   message: string;
+  /**
+   * Line in the authoring program that built `nodeId` (or, for a program-level
+   * finding, the line it refers to). Set when the graph came from a program.
+   */
+  line?: number;
+  /** Column for {@link line}, when known. */
+  column?: number;
 }
 
 export interface GraphValidationReport {
@@ -255,6 +267,10 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value;
 }
 
+function ownProp<T>(record: Record<string, T>, key: string): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
 /**
  * `nodes` / `edges` as the arrays their types promise. The graph is parsed from
  * untrusted JSON on every entry point — a file, a stored row, an LLM's inline
@@ -268,7 +284,24 @@ function graphMembers<T>(
   issues: GraphValidationIssue[]
 ): T[] {
   if (value == null) return [];
-  if (Array.isArray(value)) return value as T[];
+  if (Array.isArray(value)) {
+    const valid: T[] = [];
+    for (let index = 0; index < value.length; index++) {
+      const item: unknown = value[index];
+      if (isRecord(item)) {
+        valid.push(item as T);
+      } else {
+        issues.push({
+          severity: "error",
+          code: "invalid_graph",
+          message: `graph.${field}[${index}] must be an object, not ${
+            item === null ? "null" : Array.isArray(item) ? "an array" : `a ${typeof item}`
+          }`
+        });
+      }
+    }
+    return valid;
+  }
   issues.push({
     severity: "error",
     code: "invalid_graph",
@@ -549,7 +582,7 @@ function resolveSourceHandleType(
     return "";
   }
   return typeMetaToString(
-    dynamicOutputs[edge.sourceHandle] as TypeMetaLike | undefined
+    ownProp(dynamicOutputs, edge.sourceHandle) as TypeMetaLike | undefined
   );
 }
 
@@ -601,7 +634,7 @@ function resolveTargetHandleType(
   }
 
   const slotType = slotTypeToString(
-    readDynamicInputs(targetNode)[edge.targetHandle]
+    ownProp(readDynamicInputs(targetNode), edge.targetHandle)
   );
   if (slotType) {
     return { type: slotType, typedDynamicSlot: true };
@@ -783,7 +816,8 @@ export function collectModelSelectionIssues(
   if (!knownProviders) return [];
 
   const issues: GraphValidationIssue[] = [];
-  for (const node of graph.nodes ?? []) {
+  for (const node of Array.isArray(graph.nodes) ? graph.nodes : []) {
+    if (!isRecord(node)) continue;
     const nodeId = String(node.id ?? "");
     const nodeType = String(node.type ?? "");
     for (const { path, ref } of collectNodeModelRefs(node)) {
@@ -948,7 +982,8 @@ export function collectSecretRequirementSites(
 ): SecretRequirementSite[] {
   const sites: SecretRequirementSite[] = [];
   const seen = new Set<string>();
-  for (const node of graph.nodes ?? []) {
+  for (const node of Array.isArray(graph.nodes) ? graph.nodes : []) {
+    if (!isRecord(node)) continue;
     const nodeId = String(node.id ?? "");
     const nodeType = String(node.type ?? "");
     if (!nodeType || !isStaticallyKnownNode(registry, nodeType)) continue;
@@ -1022,12 +1057,14 @@ export function collectMissingSecretIssues(
 export function collectModelProviders(graph: GraphValidationInput): string[] {
   const providers = new Set<string>();
   const connectedInputs = new Set(
-    (graph.edges ?? [])
+    (Array.isArray(graph.edges) ? graph.edges : [])
+      .filter((edge): edge is GraphValidationEdge => isRecord(edge))
       .map(normalizeEdge)
       .filter((edge) => !edge.isControl && edge.target && edge.targetHandle)
       .map((edge) => `${edge.target}\u0000${edge.targetHandle}`)
   );
-  for (const node of graph.nodes ?? []) {
+  for (const node of Array.isArray(graph.nodes) ? graph.nodes : []) {
+    if (!isRecord(node)) continue;
     const nodeId = String(node.id ?? "");
     for (const { propertyName, ref } of collectNodeModelRefs(node)) {
       if (connectedInputs.has(`${nodeId}\u0000${propertyName}`)) continue;
@@ -1055,6 +1092,13 @@ export interface GraphValidationOptions {
    */
   sandboxModuleCatalog?: SandboxModuleCatalog | null;
   /**
+   * Severity of `unknown_property`. A person editing a saved graph keeps the
+   * default warning; an agent authoring one gets an error, because a
+   * misspelled input name it wrote is a node that silently runs on its
+   * default.
+   */
+  unknownPropertySeverity?: "warning" | "error";
+  /**
    * Resolves a Code node's pinned `script` link. Validation is synchronous, so
    * a caller that can reach the script store prefetches every link
    * ({@link collectJsScriptLinks}) and passes a lookup over what it found.
@@ -1075,7 +1119,8 @@ export function collectJsScriptLinks(
   graph: GraphValidationInput
 ): JsScriptLink[] {
   const seen = new Map<string, JsScriptLink>();
-  for (const node of graph.nodes ?? []) {
+  for (const node of Array.isArray(graph.nodes) ? graph.nodes : []) {
+    if (!isRecord(node)) continue;
     if (!isJsCodeNodeType(String(node.type ?? ""))) continue;
     const link = readJsScriptLink(readProperties(node));
     if (!link) continue;
@@ -1121,15 +1166,17 @@ function collectLeftoverWiringHandleIssues(
  * Properties the node does not have. A misspelled name is dead data: the value
  * sits in the graph, the real property keeps its default, and nothing reports
  * it. A required property left unset is already an error elsewhere, so what
- * reaches here is an optional one silently ignored — a warning, not a refusal.
- * Nodes taking dynamic properties are exempt: an undeclared name is the
+ * reaches here is an optional one silently ignored — a warning by default,
+ * an error where the caller asks for one (agent authoring). Nodes taking
+ * dynamic properties are exempt: an undeclared name is the
  * feature there.
  */
 function collectUnknownPropertyIssues(
   nodeId: string,
   nodeType: string,
   node: GraphValidationNode,
-  meta: NodeMetadata
+  meta: NodeMetadata,
+  severity: GraphValidationSeverity = "warning"
 ): GraphValidationIssue[] {
   if (meta.supports_dynamic_inputs === true) return [];
   const declaredNames = new Set(meta.properties.map((prop) => prop.name));
@@ -1138,7 +1185,7 @@ function collectUnknownPropertyIssues(
     (name) =>
       !declaredNames.has(name) &&
       !isReservedHandle(name) &&
-      dynamic[name] === undefined
+      ownProp(dynamic, name) === undefined
   );
   if (unknown.length === 0) return [];
 
@@ -1147,7 +1194,7 @@ function collectUnknownPropertyIssues(
   const known = [...declaredNames].sort().join(", ");
   return [
     {
-      severity: "warning",
+      severity,
       code: "unknown_property",
       nodeId,
       nodeType,
@@ -1178,7 +1225,7 @@ function collectInvalidChoiceIssues(
     const allowed = prop.values ?? prop.type?.values;
     if (!allowed || allowed.length === 0) continue;
     if (prop.type?.type === "float" || connected.has(prop.name)) continue;
-    const value = properties[prop.name];
+    const value = ownProp(properties, prop.name);
     if (!isString(value) && !isNumber(value)) continue;
     if (allowed.some((choice) => String(choice) === String(value))) continue;
     issues.push({
@@ -1503,7 +1550,13 @@ export function validateGraph(
           connected,
           registry
         ),
-        ...collectUnknownPropertyIssues(id, type, node, meta),
+        ...collectUnknownPropertyIssues(
+          id,
+          type,
+          node,
+          meta,
+          options.unknownPropertySeverity
+        ),
         ...collectInvalidChoiceIssues(id, type, node, meta, connected)
       );
     }
@@ -1570,7 +1623,9 @@ export function validateGraph(
     // `list[...]` is a legal fan-in target — resolve it the same way here.
     const typeStr =
       typeMetaToString(propType) ||
-      slotTypeToString(node ? readDynamicInputs(node)[handle] : undefined);
+      slotTypeToString(
+        node ? ownProp(readDynamicInputs(node), handle) : undefined
+      );
     if (!(typeStr === "list" || typeStr.startsWith("list["))) {
       issues.push({
         severity: "error",
@@ -1674,17 +1729,20 @@ export function validateGraph(
     for (const name of slotNames) {
       if (connected?.has(name)) continue;
       const typeStr = slotTypeToString(slots[name]);
-      if (valueIncompatibleWithType(values[name], typeStr)) {
+      const value = ownProp(values, name);
+      if (valueIncompatibleWithType(value, typeStr)) {
         issues.push({
           severity: "warning",
           code: "dynamic_type_mismatch",
           nodeId: id,
           nodeType: String(node.type ?? ""),
-          message: `Dynamic input "${name}" on node "${id}" is declared as ${typeStr} but holds a ${typeof values[name]}`
+          message: `Dynamic input "${name}" on node "${id}" is declared as ${typeStr} but holds a ${typeof value}`
         });
       }
     }
   }
+
+  issues.push(...collectStreamIntoOutputIssues(nodes, normEdges, registry));
 
   let errors = 0;
   let warnings = 0;
@@ -1701,6 +1759,65 @@ export function validateGraph(
     counts: { errors, warnings, info },
     issues
   };
+}
+
+/**
+ * An Output node keeps only the last value it receives in the run result. A
+ * For Each stream wired to it with no Collect on the way returns one frame of
+ * N, and the run still reports success. Walks downstream from each For Each
+ * and stops at any node that consumes a stream (Collect and its kin).
+ */
+function collectStreamIntoOutputIssues(
+  nodes: GraphValidationNode[],
+  edges: NormEdge[],
+  registry: GraphValidationRegistry
+): GraphValidationIssue[] {
+  const typeOf = new Map<string, string>();
+  for (const node of nodes) {
+    typeOf.set(String(node.id ?? ""), String(node.type ?? ""));
+  }
+  const downstream = new Map<string, string[]>();
+  for (const e of edges) {
+    if (!e.source || !e.target) continue;
+    const list = downstream.get(e.source) ?? [];
+    list.push(e.target);
+    downstream.set(e.source, list);
+  }
+  const consumesStream = (id: string): boolean => {
+    const meta = registry.getMetadata(typeOf.get(id) ?? "");
+    return asRecord(meta)?.is_streaming_input === true;
+  };
+  const issues: GraphValidationIssue[] = [];
+  const reported = new Set<string>();
+  for (const [id, type] of typeOf) {
+    if (type !== "nodetool.control.ForEach") {
+      continue;
+    }
+    const seen = new Set<string>([id]);
+    const queue = [...(downstream.get(id) ?? [])];
+    while (queue.length > 0) {
+      const next = queue.shift() as string;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      if (consumesStream(next)) continue;
+      const nextType = typeOf.get(next) ?? "";
+      if (nextType === "nodetool.output.Output" && !reported.has(next)) {
+        reported.add(next);
+        issues.push({
+          severity: "info",
+          code: "stream_into_output",
+          nodeId: next,
+          nodeType: nextType,
+          message:
+            `Output "${next}" receives one value per item of the ${type} stream from "${id}" ` +
+            "and keeps only the last one. Put a nodetool.control.Collect node before it to " +
+            "return every item as a list."
+        });
+      }
+      queue.push(...(downstream.get(next) ?? []));
+    }
+  }
+  return issues;
 }
 
 /** One-line summary headline for human output. */

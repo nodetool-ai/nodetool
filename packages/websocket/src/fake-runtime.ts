@@ -35,16 +35,22 @@ import {
   getRegisteredProvider,
   getProvider,
   type BaseProvider,
+  type CredentialCheckContext,
   type CredentialCheckResult,
   type ImageModel,
   type EncodedAudioResult,
   type LanguageModel,
   type ProviderCapability,
   type TTSModel,
+  type VideoModel,
   type ImageToImageParams,
+  type ImageToVideoParams,
   type ProviderStreamItem,
-  type TextToImageParams
+  type TextToImageParams,
+  type TextToVideoParams,
+  FakeProvider as RuntimeFakeProvider
 } from "@nodetool-ai/runtime";
+import { getSecret as getStoredSecret } from "@nodetool-ai/models";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import type { NodeExecutor } from "@nodetool-ai/kernel";
 import {
@@ -189,15 +195,45 @@ export function assertValidFakeChunk(chunk: unknown): void {
  */
 const FAKE_MODEL_CATALOG: Record<
   string,
-  { language: string[]; image: string[]; speech: string[] }
+  { language: string[]; image: string[]; speech: string[]; video: string[] }
 > = {
   openai: {
     language: ["Test Chat Model"],
     image: ["Test Image Model"],
-    speech: ["Test Voice Model"]
+    speech: ["Test Voice Model"],
+    video: ["Test Video Model"]
   },
-  anthropic: { language: ["Test Assistant Model"], image: [], speech: [] }
+  anthropic: {
+    language: ["Test Assistant Model"],
+    image: [],
+    speech: [],
+    video: []
+  }
 };
+
+/**
+ * Providers a mainland China user can reach, with model names as their
+ * consoles show them. Listed only with `NODETOOL_FAKE_CHINA_PROVIDERS=1`, so
+ * other studies keep two short pickers.
+ */
+const CHINA_MODEL_CATALOG: typeof FAKE_MODEL_CATALOG = {
+  deepseek: { language: ["deepseek-chat"], image: [], speech: [], video: [] },
+  alibaba: {
+    language: ["qwen-plus"],
+    image: ["qwen-image"],
+    speech: [],
+    video: ["wan2.2-t2v-plus"]
+  },
+  moonshot: { language: ["kimi-k2"], image: [], speech: [], video: [] },
+  zai: { language: ["glm-4.6"], image: ["glm-image"], speech: [], video: [] }
+};
+
+if (process.env.NODETOOL_FAKE_CHINA_PROVIDERS === "1") {
+  Object.assign(FAKE_MODEL_CATALOG, CHINA_MODEL_CATALOG);
+}
+
+/** The runtime's no-cost fake, which owns the playable test clip. */
+const CLIP_SOURCE = new RuntimeFakeProvider({ includeLanguageModels: false });
 
 /** Voices the fake speech model offers. */
 const FAKE_VOICES = ["alloy", "verse"];
@@ -230,7 +266,10 @@ export class FakeProvider extends ScriptedProvider {
   /** The provider id this fake stands in for. */
   readonly fakeProviderId: string;
 
-  constructor(_kwargs?: Record<string, unknown>, providerId = "fake") {
+  /** The stored credentials and settings the provider was built with. */
+  private readonly kwargs: Record<string, unknown>;
+
+  constructor(kwargs?: Record<string, unknown>, providerId = "fake") {
     const inner = autoScript({
       plan: {
         title: "Agent task",
@@ -249,8 +288,24 @@ export class FakeProvider extends ScriptedProvider {
         );
         return inner(messages, tools);
       }
-    ]);
+    ], { providerId });
     this.fakeProviderId = providerId;
+    this.kwargs = kwargs ?? {};
+  }
+
+  /**
+   * A mainland-only key (see {@link mainlandOnlyKeys}) sent to the
+   * international host fails as the real request does: 401 on every call.
+   */
+  private rejectWrongRegion(): void {
+    const entries = Object.entries(this.kwargs);
+    const key = entries.find(([name]) => name.endsWith("_API_KEY"))?.[1];
+    if (typeof key !== "string" || !mainlandOnlyKeys().includes(key)) return;
+    const region = entries.find(([name]) => name.endsWith("_REGION"))?.[1];
+    if (region === "china") return;
+    throw Object.assign(new Error("401 Incorrect API key provided."), {
+      status: 401
+    });
   }
 
   override async getAvailableLanguageModels(): Promise<LanguageModel[]> {
@@ -266,6 +321,17 @@ export class FakeProvider extends ScriptedProvider {
         name,
         provider: this.fakeProviderId,
         supportedTasks: ["text_to_image", "image_to_image"]
+      })
+    );
+  }
+
+  override async getAvailableVideoModels(): Promise<VideoModel[]> {
+    return (FAKE_MODEL_CATALOG[this.fakeProviderId]?.video ?? []).map(
+      (name) => ({
+        id: modelId(name),
+        name,
+        provider: this.fakeProviderId,
+        supportedTasks: ["text_to_video", "image_to_video", "audio_to_video"]
       })
     );
   }
@@ -288,8 +354,28 @@ export class FakeProvider extends ScriptedProvider {
       ...((catalog?.image.length ?? 0) > 0
         ? (["text_to_image", "image_to_image"] as const)
         : []),
-      ...((catalog?.speech.length ?? 0) > 0 ? (["text_to_speech"] as const) : [])
+      ...((catalog?.speech.length ?? 0) > 0 ? (["text_to_speech"] as const) : []),
+      ...((catalog?.video.length ?? 0) > 0
+        ? (["text_to_video", "image_to_video", "lip_sync"] as const)
+        : [])
     ];
+  }
+
+  /** A two-second clip that plays, so a video generation has a result to show. */
+  override async textToVideo(params: TextToVideoParams): Promise<Uint8Array> {
+    this.rejectWrongRegion();
+    return CLIP_SOURCE.textToVideo(params);
+  }
+
+  override async imageToVideo(
+    image: Uint8Array,
+    params: ImageToVideoParams
+  ): Promise<Uint8Array> {
+    return CLIP_SOURCE.imageToVideo(image, params);
+  }
+
+  override async lipSync(visual: Uint8Array, params: Parameters<BaseProvider["lipSync"]>[1]): Promise<Uint8Array> {
+    return CLIP_SOURCE.lipSync(visual, params);
   }
 
   /** Speech is silence whose length follows the text. */
@@ -300,6 +386,7 @@ export class FakeProvider extends ScriptedProvider {
   }
 
   override async textToImage(_params: TextToImageParams): Promise<Uint8Array> {
+    this.rejectWrongRegion();
     return new Uint8Array(Buffer.from(FAKE_IMAGE_PNG_BASE64, "base64"));
   }
 
@@ -308,6 +395,7 @@ export class FakeProvider extends ScriptedProvider {
     _images: Uint8Array[],
     _params: ImageToImageParams
   ): Promise<Uint8Array> {
+    this.rejectWrongRegion();
     return new Uint8Array(Buffer.from(FAKE_IMAGE_PNG_BASE64, "base64"));
   }
 
@@ -322,6 +410,7 @@ export class FakeProvider extends ScriptedProvider {
       toolChoice?: string;
     }
   ): AsyncGenerator<ProviderStreamItem> {
+    this.rejectWrongRegion();
     // A caller that forces one tool wants structured output (`generate_text`
     // with a schema, the image flow's brief). Answer with a call whose
     // arguments satisfy that tool's schema, as a real model must.
@@ -408,9 +497,36 @@ export function fakeAllProviders({
  * contacts the provider reads to a first-time user as one where AI is off.
  */
 export async function acceptCredential(
-  _secretKey: string
+  _secretKey: string,
+  value: string,
+  context: CredentialCheckContext
 ): Promise<CredentialCheckResult> {
+  if (mainlandOnlyKeys().includes(value)) {
+    const region = Object.entries(context.settings).find(([key]) =>
+      key.endsWith("_REGION")
+    )?.[1];
+    if (region !== "china") {
+      // The real probe calls the international host, which answers 401 for a
+      // key from the mainland console. The message is the real check's.
+      return {
+        status: "invalid",
+        message: `${context.label ?? "The provider"} rejected the key (401). Check that you copied it in full and that it is still active.`
+      };
+    }
+  }
   return { status: "valid", message: "The key was accepted." };
+}
+
+/**
+ * Keys that `NODETOOL_FAKE_MAINLAND_KEYS` (comma-separated) marks as created
+ * in a provider's mainland China console. They pass the check only once the
+ * provider's region setting is `china`, as real region-scoped keys do.
+ */
+function mainlandOnlyKeys(): string[] {
+  return (process.env.NODETOOL_FAKE_MAINLAND_KEYS ?? "")
+    .split(",")
+    .map((key) => key.trim())
+    .filter((key) => key.length > 0);
 }
 
 /**
@@ -418,11 +534,20 @@ export async function acceptCredential(
  * in {@link realProviderIds}, which resolves to the real registered provider.
  */
 export const resolveFakeProvider = async (
-  providerId?: string
-): Promise<BaseProvider> =>
-  providerId && realProviderIds().includes(providerId)
-    ? getProvider(providerId, async (key) => process.env[key] ?? null)
-    : new FakeProvider();
+  providerId?: string,
+  userId?: string
+): Promise<BaseProvider> => {
+  if (providerId && realProviderIds().includes(providerId)) {
+    return getProvider(providerId, async (key) => process.env[key] ?? null);
+  }
+  // With mainland-only keys configured, build the registered fake from the
+  // user's stored key and region, so a key saved for the wrong region fails
+  // when it is used, as it does on the real host.
+  if (providerId && userId && mainlandOnlyKeys().length > 0 && getRegisteredProvider(providerId)) {
+    return getProvider(providerId, async (key) => getStoredSecret(key, userId));
+  }
+  return new FakeProvider();
+};
 
 // ── Executor faking ─────────────────────────────────────────────────────────
 
@@ -606,6 +731,32 @@ export function shouldFakeNode(
 }
 
 /**
+ * The model a real-run node gets for a model property its template leaves
+ * empty, by property type. The image and video ids are the fake `openai`
+ * catalog's, so a node that checks the provider's model list finds them.
+ */
+const HOST_MODEL_SELECTIONS: Record<string, Record<string, string>> = {
+  language_model: {
+    type: "language_model",
+    provider: "openai",
+    id: "fake-model",
+    name: "E2E model"
+  },
+  image_model: {
+    type: "image_model",
+    provider: "openai",
+    id: modelId("Test Image Model"),
+    name: "Test Image Model"
+  },
+  video_model: {
+    type: "video_model",
+    provider: "openai",
+    id: modelId("Test Video Model"),
+    name: "Test Video Model"
+  }
+};
+
+/**
  * Build a `resolveExecutor` that fakes external/provider-backed nodes and runs
  * everything else for real.
  *
@@ -647,7 +798,8 @@ export function createFakeExecutorResolver(
     const selectModels = (values: Record<string, unknown>): Record<string, unknown> => {
       const properties = { ...values };
       for (const property of meta?.properties ?? []) {
-        if (baseType(property) !== "language_model") {
+        const hostModel = HOST_MODEL_SELECTIONS[baseType(property)];
+        if (!hostModel) {
           continue;
         }
         const model = properties[property.name] ?? node.properties?.[property.name];
@@ -655,12 +807,7 @@ export function createFakeExecutorResolver(
           typeof model === "object" && model !== null &&
           "id" in model && model.id && "provider" in model && model.provider
             ? model
-            : {
-                type: "language_model",
-                provider: "openai",
-                id: "fake-model",
-                name: "E2E model"
-              };
+            : { ...hostModel };
       }
       return properties;
     };

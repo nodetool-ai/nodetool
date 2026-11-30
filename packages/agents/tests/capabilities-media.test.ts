@@ -97,6 +97,7 @@ describe("the media capability module", () => {
       "generate_video_from_references",
       "generate_speech",
       "generate_music",
+      "generate_batch",
       "transcribe_audio",
       "embed_text",
       "read_media_bytes",
@@ -985,6 +986,51 @@ describe("generate_speech streaming PCM content", () => {
   });
 });
 
+describe("generate_speech output_file container", () => {
+  function encodedContext(mimeType: string) {
+    const writes: Array<{ path: string; mime: string | undefined }> = [];
+    const context = withGenerationSeam({
+      userId: "user-1",
+      textToSpeechEncoded: async () => ({
+        data: new Uint8Array([1, 2, 3, 4]),
+        mimeType
+      }),
+      workspace: {
+        write: async (p: string, _bytes: Uint8Array, mime?: string) => {
+          writes.push({ path: p, mime });
+        }
+      }
+    }) as unknown as ProcessingContext;
+    return { context, writes };
+  }
+
+  it("writes WAV bytes under .wav when the caller named .mp3", async () => {
+    // fal-ai/kokoro answers WAV whatever format is asked for. Writing those
+    // bytes to `speech.mp3` gave a file whose extension lies about its codec.
+    const { context, writes } = encodedContext("audio/wav");
+    const result = (await asTool(generateSpeech).process(context, {
+      provider: "fal_ai",
+      model: "fal-ai/kokoro/american-english",
+      text: "hello",
+      output_file: "direct/speech.mp3"
+    })) as Record<string, unknown>;
+
+    expect(writes).toEqual([{ path: "direct/speech.wav", mime: "audio/wav" }]);
+    expect(result).toMatchObject({ path: "direct/speech.wav", mime_type: "audio/wav" });
+  });
+
+  it("keeps the requested name when the bytes match its extension", async () => {
+    const { context, writes } = encodedContext("audio/mpeg");
+    await asTool(generateSpeech).process(context, {
+      provider: "openai",
+      model: "tts-1",
+      text: "hello",
+      output_file: "speech.mp3"
+    });
+    expect(writes.map((w) => w.path)).toEqual(["speech.mp3"]);
+  });
+});
+
 describe("generate_music through the adapter", () => {
   it("dispatches text_to_music and saves the result", async () => {
     // Before this capability existed, scoring a cut meant running
@@ -1071,6 +1117,17 @@ describe("clip length on the video capabilities", () => {
       >;
       expect(props["duration_seconds"]?.type).toBe("number");
     }
+  });
+
+  it("generate_video compiles presets for the selected model before provider work", async () => {
+    const context = videoContext();
+    await asTool(generateVideo).process(context, {
+      provider: "fal_ai",
+      model: "fal-ai/kling-video/v3/pro/text-to-video",
+      prompt: "a red fox in snow",
+      preset_ids: ["camera.bullet-time"]
+    });
+    expect(paramsOf(context)["prompt"]).toBe("a red fox in snow Camera arcs around the subject while the action hangs nearly frozen in time.");
   });
 
   it("generate_video forwards duration_seconds to text_to_video", async () => {
@@ -1195,6 +1252,57 @@ describe("animate_image takes its shape from the still", () => {
       aspect_ratio: "1:1"
     });
     expect(sentParams(context)["aspect_ratio"]).toBe("1:1");
+  });
+
+  it("reads end_frame_file and sends it as the end image", async () => {
+    const start = pngOf(720, 1280);
+    const end = pngOf(720, 1281);
+    const reads: string[] = [];
+    const context = withGenerationSeam({
+      userId: "user-1",
+      runProviderPrediction: vi.fn(async () => new Uint8Array([1, 2, 3])),
+      workspace: {
+        localDir: null,
+        write: async () => {},
+        read: async (path: string) => {
+          reads.push(path);
+          return path === "end.png" ? end : start;
+        },
+        key: (p: string) => p
+      }
+    }) as unknown as ProcessingContext;
+    await asTool(animateImage).process(context, {
+      provider: "comfy_cloud",
+      model: "kling/kling-v3",
+      input_file: "start.png",
+      end_frame_file: "end.png",
+      prompt: "Smooth cinematic transition"
+    });
+    expect(reads).toEqual(["start.png", "end.png"]);
+    const sent = sentParams(context);
+    expect(sent["image"]).toBe(start);
+    expect(sent["end_image"]).toBe(end);
+  });
+
+  it("names a missing end frame instead of animating without it", async () => {
+    const context = withGenerationSeam({
+      userId: "user-1",
+      runProviderPrediction: vi.fn(async () => new Uint8Array([1, 2, 3])),
+      workspace: {
+        localDir: null,
+        write: async () => {},
+        read: async (path: string) => (path === "start.png" ? pngOf(16, 16) : null),
+        key: (p: string) => p
+      }
+    }) as unknown as ProcessingContext;
+    const result = (await asTool(animateImage).process(context, {
+      provider: "comfy_cloud",
+      model: "kling/kling-v3",
+      input_file: "start.png",
+      end_frame_file: "missing.png"
+    })) as { error?: string };
+    expect(result.error).toContain("missing.png");
+    expect(context.runProviderPrediction).not.toHaveBeenCalled();
   });
 
   it("says nothing when the bytes are not an image it can read", async () => {

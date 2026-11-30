@@ -10,6 +10,7 @@ on:
       - "native/timeline/qml/**"
       - "native/timeline/src/**"
       - ".github/workflows/native-ui-primitives.yml"
+      - "docker/ci-native/**"
 
 permissions:
   contents: read
@@ -22,12 +23,34 @@ env:
   QT_VERSION: "6.12.0"
   QT_QPA_PLATFORM: offscreen
   QT_QUICK_BACKEND: software
+  QT_FORCE_STDERR_LOGGING: "1"
 
 jobs:
+  # The Linux leg runs in the native CI image (docker/ci-native/) instead of
+  # installing its system packages with apt.
+  ci-image:
+    uses: ./.github/workflows/ci-image.yml
+    with:
+      image: ci-native
+    permissions:
+      contents: read
+      packages: write
+
   standalone:
     name: Standalone / ${{ matrix.os }}
+    needs: ci-image
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    # An empty image runs the job on the runner itself: macOS and Windows.
+    container:
+      image: ${{ matrix.os == 'ubuntu-24.04' && needs.ci-image.outputs.image || '' }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001
     strategy:
       fail-fast: false
       matrix:
@@ -37,15 +60,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-
-      - name: Install build tools (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libgl1-mesa-dev libegl1 libxkbcommon0 libfontconfig1 libxcb-cursor0
 
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
@@ -83,6 +100,8 @@ jobs:
             "qt.qt6.$qtv.addons.qtwebsockets.win64_msvc2022_64"
           echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64/bin" >> "$GITHUB_PATH"
+          # The offscreen FreeType backend does not discover Windows system fonts.
+          echo "QT_QPA_FONTDIR=$WINDIR/Fonts" >> "$GITHUB_ENV"
 
       - name: Check native design and dependencies
         run: |
@@ -99,6 +118,51 @@ jobs:
 
       - name: Test native controls
         run: ctest --test-dir native/ui_primitives/build --output-on-failure
+
+      - name: Diagnose Windows process startup
+        if: failure() && runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          python - <<'PYTHON' | tee "$RUNNER_TEMP/native-ui-windows-startup.log"
+          import ctypes
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          build = Path('native/ui_primitives/build').resolve()
+          qt = Path(os.environ['QT_PREFIX']).resolve()
+          environment = {**os.environ, 'QT_DEBUG_PLUGINS': '1'}
+          def inspect(command):
+              print('COMMAND:', command, flush=True)
+              try:
+                  result = subprocess.run(command, cwd=build, env=environment,
+                                          capture_output=True, encoding='utf-8', errors='replace', timeout=30)
+                  print('EXIT:', result.returncode, 'HEX:', hex(result.returncode & 0xffffffff), flush=True)
+                  print(result.stdout[-12000:], result.stderr[-12000:], flush=True)
+              except (OSError, subprocess.TimeoutExpired) as error:
+                  print(type(error).__name__ + ':', error, flush=True)
+          inspect([str(qt / 'bin/qtpaths.exe'), '--qt-version'])
+          tests = json.loads(subprocess.check_output(
+              ['ctest', '--test-dir', str(build), '--show-only=json-v1'], text=True))
+          for test in tests['tests']:
+              command = test['command']
+              report = build / (test['name'] + '.startup.txt')
+              if test['name'] != 'ui_gallery_smoke':
+                  command = command + ['-o', str(report) + ',txt']
+              inspect(command)
+              if report.is_file():
+                  print(report.read_text(encoding='utf-8', errors='replace'), flush=True)
+          with os.add_dll_directory(str(qt / 'bin')):
+              for name in ['Qt6Core', 'Qt6Gui', 'Qt6Qml', 'Qt6Quick', 'Qt6QuickControls2',
+                           'Qt6Svg', 'Qt6Test', 'Qt6QuickTest']:
+                  try:
+                      ctypes.WinDLL(str(qt / 'bin' / (name + '.dll')))
+                      print('LOAD OK:', name, flush=True)
+                  except OSError as error:
+                      print('LOAD FAILED:', name, error, flush=True)
+          inspect(['dumpbin', '/DEPENDENTS', str(qt / 'bin/Qt6Core.dll')])
+          PYTHON
 
       - name: Verify isolated module and chat hosts
         run: python native/ui_primitives/tools/check_isolated_build.py --qt-prefix "$QT_PREFIX"
@@ -146,4 +210,6 @@ jobs:
           name: native-ui-${{ matrix.os }}
           path: |
             native/ui_primitives/build/Testing/Temporary/
+            native/ui_primitives/build/*.startup.txt
             native/ui_primitives/build/gallery-captures/
+            ${{ runner.temp }}/native-ui-windows-startup.log

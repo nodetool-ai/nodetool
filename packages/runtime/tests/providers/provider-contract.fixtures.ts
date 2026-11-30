@@ -33,18 +33,18 @@ export const CONTRACT_MODEL_AUTH_ERROR = "contract-test-model-error-401";
 export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   dreamina:
     "Image/video/music generation provider; generateMessage(s) always throws.",
+  google_flow:
+    "Google Flow image/video generation provider driven through flow.google.com; generateMessage(s) always throws.",
   nodetool:
     "Delegating provider (NodeTool's managed models): it makes no wire calls " +
     "of its own — chat routes to the delegate named in NODETOOL_MODELS, whose " +
     "own cassette covers the contract. An id outside the curated catalog " +
     "(like the contract model) rejects cleanly.",
   fal_ai: "Image/video generation provider; generateMessage(s) always throws.",
-  comfy_cloud:
-    "Credentials-only provider for the lib.comfy nodes (they submit ComfyUI " +
-    "graphs to cloud.comfy.org); generateMessage(s) always throws.",
-  elevenlabs: "Text-to-speech provider; generateMessage(s) always throws.",
+  elevenlabs: "Text-to-speech and music provider; generateMessage(s) always throws.",
   topaz: "Image upscaling provider; generateMessage(s) always throws.",
   reve: "Image generation provider; generateMessage(s) always throws.",
+  wangp: "Wan2GP video and image generation over MCP; generateMessage(s) always throws.",
   stable_diffusion_cpp:
     "Local image generation through a spawned sd-server; generateMessage(s) always throws.",
   higgsfield:
@@ -53,6 +53,7 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
     "Google Flow and Dreamina image/video provider; generateMessage(s) always throws.",
   vgenv: "MiniMax H3 video provider; generateMessage(s) always throws.",
   toapis: "GPT Image and Seedance 2 image/video provider; generateMessage(s) always throws.",
+  kling: "Kling video and image provider; generateMessage(s) always throws.",
   meshy: "3D asset generation provider; generateMessage(s) always throws.",
   rodin: "3D asset generation provider; generateMessage(s) always throws.",
   cohere: "Embeddings/rerank provider; generateMessage(s) always throws.",

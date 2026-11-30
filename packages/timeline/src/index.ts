@@ -4,6 +4,7 @@
 
 export * from "./types.js";
 export * from "./defaults.js";
+export * from "./paramCurves.js";
 export * from "./authoring.js";
 export * from "./authoredStyles.js";
 export * from "./trackOrder.js";
@@ -23,6 +24,7 @@ export * from "./retarget.js";
 export * from "./group.js";
 export * from "./composition.js";
 export * from "./crop.js";
+export * from "./effectMasks.js";
 export * from "./splitClip.js";
 export * from "./trimClip.js";
 export * from "./clipSpeed.js";
@@ -37,6 +39,11 @@ export * from "./keyframes.js";
 export * from "./automation.js";
 export * from "./model3d.js";
 export * from "./model3dBake.js";
+export * from "./model3dCameraMoves.js";
+export * from "./model3dCameraDescription.js";
+export * from "./model3dReference.js";
+export * from "./model3dBlockout.js";
+export * from "./model3dCameraKeys.js";
 export * from "./sourceRate.js";
 export * from "./timeRemap.js";
 export * from "./generatedMatte.js";
@@ -71,3 +78,5 @@ export * from "./storyboardValidation.js";
 export { stableSerialize } from "./stableSerialize.js";
 
 export * from "./storyboardDesignFrame.js";
+
+export * from "./colorSpaceVersion.js";

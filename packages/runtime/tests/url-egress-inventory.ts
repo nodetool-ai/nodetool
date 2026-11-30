@@ -151,6 +151,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     guardedBy: [],
     note: "Fixed Google manifest endpoint; downloads require the official storage.googleapis.com bucket path, reject redirects, and verify the manifest SHA-512."
   },
+  {
+    file: "packages/config/src/package-media.ts",
+    owner: "Package media downloads",
+    inputSource: "fixed",
+    schemes: ["https"],
+    authScope: "none",
+    redirects: "manual-none",
+    dnsRebinding: "deployment-egress",
+    policy: "fixed-host",
+    guardedBy: [],
+    note: "Downloads example media listed in a shipped manifest. The manifest base must be on https://media.nodetool.ai, the key is the file's SHA-256, redirects are rejected, and the bytes must match the manifest hash and size."
+  },
   // ---------------------------------------------------------------- screening
   {
     file: "packages/runtime-core/src/safe-url.ts",
@@ -325,7 +337,7 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
   ),
   {
     file: "packages/runtime/src/providers/together-provider.ts",
-    owner: "Together image result downloads",
+    owner: "Together image and endpoint result downloads",
     inputSource: "provider-response",
     schemes: ["https"],
     authScope: "none",
@@ -333,7 +345,7 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     dnsRebinding: "deployment-egress",
     policy: "guarded",
     guardedBy: ["safeFetch"],
-    note: "Generated image URLs use safeFetch with the provider's injected transport. Fixed API requests and the existing video path retain their provider transport."
+    note: "Generated image URLs, and the image and video URLs together-nodes downloads through downloadMedia, use safeFetch with the provider's injected transport. Fixed API requests and the capability video path retain their provider transport."
   },
   guardedMedia(
     "packages/together-nodes/src/together-base.ts",
@@ -354,7 +366,7 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     inputSource: "chat-client"
   },
   guardedMedia(
-    "packages/websocket/src/session/asset-autosave.ts",
+    "packages/project-services/src/asset-autosave.ts",
     "workflow output auto-save",
     "Reads the uri a workflow output named before storing the bytes as an asset."
   ),
@@ -373,6 +385,19 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "A user's own MCP server URL. Under the cloud profile the MCP transport is handed safeFetch and the URL is checked on save and probe; a local install may reach its own loopback servers and uses the global fetch."
   },
 
+  {
+    file: "packages/runtime/src/providers/uberllm-provider.ts",
+    owner: "UberLLM generated image downloads",
+    inputSource: "provider-response",
+    schemes: ["https"],
+    authScope:
+      "The UberLLM key is sent only to UberLLM's own origin; any other host is fetched through safeFetch without it.",
+    redirects: "checked-per-hop",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["safeFetch"],
+    note: "An image answer that returns a URL instead of b64_json. A URL on UberLLM's own origin is downloaded with the provider transport; any other host goes through safeFetch."
+  },
   {
     file: "packages/runtime/src/providers/custom-openai-provider.ts",
     owner: "custom OpenAI-compatible provider",
@@ -417,6 +442,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     guardedBy: ["isSafePublicHttpsUrl"],
     note: "Under the cloud profile a base URL that is not https to a public host is refused on save, before the provider ever runs."
   },
+  {
+    file: "packages/cli/src/lean/program.ts",
+    owner: "lean CLI OpenAI text provider",
+    inputSource: "operator",
+    schemes: ["https"],
+    authScope: "The OPENAI_API_KEY the operator stored or exported, sent to the endpoint they named.",
+    redirects: "runtime-follows",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["isSafePublicHttpsUrl"],
+    note: "OPENAI_BASE_URL is refused unless it is https to a public host, so the API key cannot be sent to a loopback or private address."
+  },
 
   {
     file: "packages/server-feature-packs/src/scoped-services.ts",
@@ -432,35 +469,17 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
   },
 
   // -------------------------------------------- guarded (provider result URLs)
-  guardedSafeFetch(
-    "packages/kie-nodes/src/kie-base.ts",
-    "KIE result downloads",
-    "provider-response",
-    "resultUrls / videoUrl / audioUrl come out of a response body; the API calls beside them are fixed-host."
-  ),
-  {
-    ...guardedSafeFetch(
-      "packages/topaz-nodes/src/topaz-base.ts",
-      "Topaz result downloads",
-      "provider-response",
-      "download_url from a status body, plus a media-ref read on the way in."
-    ),
-    // Same delegation as reve-base: the inbound media read goes through
-    // loadMediaRefBytes, which is inventoried above; safeFetch still guards the
-    // download_url that comes out of the status body.
-    guardedBy: ["safeFetch", "loadMediaRefBytes"]
-  },
-  guardedSafeFetch(
-    "packages/minimax-nodes/src/minimax-base.ts",
-    "MiniMax audio / file downloads",
-    "provider-response",
-    "download_url and hosted-audio URLs; the poll endpoints beside them are fixed-host."
+  guardedMedia(
+    "packages/runtime/src/providers/base-provider.ts",
+    "Default provider downloadMedia",
+    "A result URL a vendor returned to an endpoint call. Providers whose result URLs need credentials override it.",
+    "provider-response"
   ),
   guardedSafeFetch(
-    "packages/minimax-nodes/src/nodes/text-to-image.ts",
-    "MiniMax image download",
+    "packages/runtime/src/providers/kie-endpoint.ts",
+    "KIE endpoint result downloads",
     "provider-response",
-    "image_urls out of the generation response."
+    "resultUrls / audioUrl come out of a response body and reach downloadMedia; the API calls beside them are fixed-host."
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/fal-provider.ts",
@@ -488,9 +507,9 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/topaz-provider.ts",
-    "Topaz provider download",
+    "Topaz provider and node pack downloads and part uploads",
     "provider-response",
-    "finalUrl from the result body."
+    "download_url from the download lookup, download.url from a video status body, and the presigned part URLs from the accept body."
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/atlascloud-transport.ts",
@@ -523,6 +542,24 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Task result URLs are screened; upload, create and poll use the fixed API host."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/alibaba-provider.ts",
+    "Alibaba Model Studio Wan, Qwen-Image and Qwen TTS result downloads",
+    "provider-response",
+    "video_url, image and audio URLs from DashScope replies are screened; create and poll use the DashScope host picked by DASHSCOPE_REGION, or the operator's DASHSCOPE_BASE_URL."
+  ),
+  guardedSafeFetch(
+    "packages/runtime/src/providers/kling-provider.ts",
+    "Kling AI video and image result downloads",
+    "provider-response",
+    "Task result URLs are screened; create and poll use the fixed API host picked by KLING_REGION."
+  ),
+  guardedSafeFetch(
+    "packages/runtime/src/providers/byteplus-provider.ts",
+    "BytePlus Seedance video result downloads",
+    "provider-response",
+    "content.video_url from a task body is screened; chat, image, create and poll use the configured Ark host."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/meshy-provider.ts",
     "Meshy model download",
     "provider-response",
@@ -538,7 +575,13 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "packages/runtime/src/providers/minimax-provider.ts",
     "MiniMax provider downloads",
     "provider-response",
-    "download_url, fetched through the provider's own injected fetch under the same screening."
+    "download_url, image_urls and hosted-audio URLs, for the provider's own calls and through downloadMedia for minimax-nodes, fetched with the provider's injected fetch under the same screening. API calls use the fixed host picked by MINIMAX_REGION."
+  ),
+  guardedSafeFetch(
+    "packages/runtime/src/providers/zai-provider.ts",
+    "Z.ai GLM-Image and CogVideoX result downloads",
+    "provider-response",
+    "Image data[].url and video_result[].url are screened; chat, create, poll and transcription use the fixed API host picked by ZAI_REGION."
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/evolink-provider.ts",
@@ -629,6 +672,42 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
 
   // ------------------------------------------------- deliberately private hosts
   {
+    file: "packages/websocket/src/finetune/ollama-capture.ts",
+    owner: "Fine-tune capture proxy for Ollama",
+    inputSource: "operator",
+    schemes: ["http", "https"],
+    authScope: "none",
+    redirects: "runtime-follows",
+    dnsRebinding: "n/a",
+    policy: "private-integration",
+    guardedBy: [],
+    note: "Fetch seam the offline finetune-data script injects into OllamaProvider. The URL is the provider's OLLAMA_API_URL, set by the operator. No caller or model supplies one."
+  },
+  {
+    file: "packages/websocket/src/finetune/openai-capture.ts",
+    owner: "Fine-tune capture proxy for OpenAI-compatible APIs",
+    inputSource: "operator",
+    schemes: ["http", "https"],
+    authScope: "none",
+    redirects: "runtime-follows",
+    dnsRebinding: "n/a",
+    policy: "private-integration",
+    guardedBy: [],
+    note: "Fetch seam the offline finetune-data script injects into OpenRouterProvider or LlamaProvider. The URL is OpenRouter's fixed host or FINETUNE_LLAMA_CPP_URL, set by the operator. No caller or model supplies one."
+  },
+  { 
+    file: "packages/project-services/src/cloud-origin.ts",
+    owner: "transfer client toward the signed-in cloud server",
+    inputSource: "operator",
+    schemes: ["https", "http"],
+    authScope: "The short-lived access token the native app hands for one transfer, sent only to the origin it signed in to.",
+    redirects: "manual-none",
+    dnsRebinding: "n/a",
+    policy: "private-integration",
+    guardedBy: [],
+    note: "The native app names the cloud origin the person signed in to, which can be a self-hosted server on the LAN. Plain http only to loopback. Every request must be on that origin, and a redirect comes back as a refusal. The router answers only on a local SQLite server."
+  },
+  {
     file: "packages/whisper-cpp/src/whisper-server-provider.ts",
     owner: "whisper.cpp server provider",
     inputSource: "operator",
@@ -665,6 +744,30 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "Calls only the sd-server it spawned on 127.0.0.1 at a port it picked. Redirects are rejected. Job URLs are built from the job id, never from a response URL. The provider is excluded from the cloud profile."
   },
   {
+    file: "packages/runtime/src/providers/wan2gp-client.ts",
+    owner: "Wan2GP MCP client",
+    inputSource: "operator",
+    schemes: ["http", "https"],
+    authScope: "none",
+    redirects: "manual-none",
+    dnsRebinding: "deployment-egress",
+    policy: "private-integration",
+    guardedBy: [],
+    note: "Calls the Wan2GP server named by WAN2GP_MCP_URL or a lib.wan2gp node's server_url, normally localhost or the LAN. Transfer tickets from the server must be relative URLs under /wangp_api/ that resolve to the same origin. Redirects are rejected. The wangp provider and the lib.wan2gp nodes are excluded from the cloud profile."
+  },
+  {
+    file: "packages/runtime/src/providers/wan2gp-server.ts",
+    owner: "Managed Wan2GP server",
+    inputSource: "fixed",
+    schemes: ["http"],
+    authScope: "none",
+    redirects: "runtime-follows",
+    dnsRebinding: "n/a",
+    policy: "fixed-host",
+    guardedBy: [],
+    note: "Polls only the Wan2GP server it started on 127.0.0.1 at a port it picked, until that server answers. The provider and nodes using it are excluded from the cloud profile."
+  },
+  {
     file: "packages/runtime/src/comfy-executor.ts",
     owner: "ComfyUI executor",
     inputSource: "workflow",
@@ -687,6 +790,42 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     policy: "private-integration",
     guardedBy: [],
     note: "@comfyorg/sdk opens the socket against the constant https://cloud.comfy.org, which COMFY_BASE_URL can repoint at a local comfy-api-proxy. The key is attached only to requests on the client's own origin: a job's urls.* link resolves against that origin, and a signed output URL elsewhere is fetched without it."
+  },
+  {
+    file: "packages/runtime/src/providers/comfy-gpu-models.ts",
+    owner: "Comfy GPU model provider (@comfyorg/sdk)",
+    inputSource: "operator",
+    schemes: ["https"],
+    authScope: "the user's COMFY_API_KEY, same-origin only",
+    redirects: "runtime-follows",
+    dnsRebinding: "n/a",
+    policy: "private-integration",
+    guardedBy: [],
+    note: "The fetch is the retry wrapper handed to @comfyorg/sdk, so it sends the SDK's own requests. No caller, provider or model names the base URL: the client takes only an API key and uses the SDK's default. See comfy-sdk.ts for how the SDK scopes the key."
+  },
+  {
+    file: "packages/runtime/src/providers/comfy-template-models.ts",
+    owner: "Comfy template model provider (@comfyorg/sdk)",
+    inputSource: "operator",
+    schemes: ["https"],
+    authScope: "the user's COMFY_API_KEY, same-origin only",
+    redirects: "runtime-follows",
+    dnsRebinding: "n/a",
+    policy: "private-integration",
+    guardedBy: [],
+    note: "The fetch is the retry wrapper handed to @comfyorg/sdk, so it sends the SDK's own requests. No caller, provider or model names the base URL: the client takes only an API key and uses the SDK's default. See comfy-sdk.ts for how the SDK scopes the key."
+  },
+  {
+    file: "packages/runtime/src/providers/comfy-fetch.ts",
+    owner: "Comfy Cloud fetch for @comfyorg/sdk clients",
+    inputSource: "operator",
+    schemes: ["https"],
+    authScope: "the user's COMFY_API_KEY, sent only to https://cloud.comfy.org",
+    redirects: "runtime-follows",
+    dnsRebinding: "n/a",
+    policy: "private-integration",
+    guardedBy: [],
+    note: "The fetch the Comfy SDK clients use. It sends the SDK's own requests, and upgrades http://cloud.comfy.org job links to https so the key reaches only https://cloud.comfy.org. Other URLs pass through without the key added."
   },
   {
     file: "packages/agents/src/capabilities/web.ts",
@@ -786,6 +925,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     policy: "browser",
     guardedBy: [],
     note: "The browser fetches only ./assets/<binding SHA-256>.<allowed media extension>, rejects redirects, and verifies the response digest before supplying bytes or Blob URLs to player consumers. No server socket opens."
+  },
+  {
+    file: "packages/cli-timeline/src/preview/page.ts",
+    owner: "nodetool timeline preview page",
+    inputSource: "fixed",
+    schemes: ["relative"],
+    authScope: "the page's own cookies",
+    redirects: "runtime-follows",
+    dnsRebinding: "n/a",
+    policy: "browser",
+    guardedBy: [],
+    note: "The page script the preview server serves fetches only its own /api/source endpoint. No server socket opens."
   },
   {
     file: "packages/game-renderer/src/standalone-player.ts",
@@ -954,8 +1105,14 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "generativelanguage.googleapis.com, model id from a constant."
   ),
   fixedHost(
-    "packages/elevenlabs-nodes/src/nodes/text-to-speech.ts",
-    "ElevenLabs TTS",
+    "packages/compute/src/providers/runpod-availability.ts",
+    "RunPod GPU availability query",
+    "RUNPOD_API_KEY (host-held)",
+    "api.runpod.io GraphQL. RUNPOD_GRAPHQL_URL, set by the operator, can replace it. No caller or model supplies one."
+  ),
+  fixedHost(
+    "packages/runtime/src/providers/elevenlabs-provider.ts",
+    "ElevenLabs provider (TTS and STT, incl. the elevenlabs-nodes request nodes)",
     "ELEVENLABS_API_KEY",
     "api.elevenlabs.io."
   ),
@@ -985,9 +1142,9 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
   ),
   fixedHost(
     "packages/fal-nodes/src/fal-base.ts",
-    "FAL queue + upload",
-    "FAL_API_KEY",
-    "fal.run / fal.ai endpoints, plus a /api/storage/<key> read from the local server; workflow http(s) uris go through fetchExternalMedia."
+    "FAL node local storage read",
+    "none",
+    "A /api/storage/<key> read from the local server. Workflow http(s) uris go through fetchExternalMedia, and the FAL queue and upload run in the runtime provider."
   ),
   fixedHost(
     "packages/fal-nodes/src/fal-billing.ts",
@@ -1002,16 +1159,16 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "OpenAPI + model-info URLs built from a constant base."
   ),
   fixedHost(
-    "packages/fal-nodes/src/fal-provider.ts",
-    "FAL node provider bridge",
+    "packages/runtime/src/providers/fal-provider.ts",
+    "FAL queue + upload",
     "FAL_API_KEY",
-    "fal endpoints from a constant base."
+    "queue.fal.run submit, status and result, and the SDK storage upload, for capability calls and FAL node endpoint calls."
   ),
   fixedHost(
     "packages/huggingface/src/llama-cpp-download.ts",
     "GGUF model download",
     "HF_TOKEN",
-    "huggingface.co, path from the repo id the operator picked."
+    "huggingface.co, or the operator's HF_ENDPOINT mirror, path from the repo id the operator picked."
   ),
   fixedHost(
     "packages/llm-nodes/src/nodes/gemini.ts",
@@ -1125,8 +1282,21 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "packages/websocket/src/trpc/routers/models.ts",
     "model tRPC router",
     "provider keys",
-    "Provider catalog endpoints from constants."
+    "Provider catalog endpoints from constants; Hub search uses huggingface.co or the operator's HF_ENDPOINT mirror."
   ),
+  {
+    file: "packages/websocket/src/trpc/routers/models.ts",
+    owner: "Hugging Face Hub search on a user's HF_ENDPOINT",
+    inputSource: "operator",
+    schemes: ["https"],
+    authScope:
+      "The user's own HF_TOKEN, if saved. The server's HF token goes only to the operator endpoint.",
+    redirects: "checked-per-hop",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["safeFetch"],
+    note: "On a shared server (auth enforced or cloud profile), Hub search against an endpoint from the user's settings goes through safeFetch. The operator endpoint, and any endpoint on a single-user install, uses the global fetch."
+  },
   fixedHost(
     "packages/runtime/src/providers/kie-provider.ts",
     "KIE provider API calls",
@@ -1147,26 +1317,14 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
   ),
   fixedHost(
     "packages/runtime/src/providers/topaz-provider.ts",
-    "Topaz provider API calls",
+    "Topaz provider and node pack API calls",
     "TOPAZ_API_KEY",
     "api.topazlabs.com; the download beside them is guarded."
   ),
   fixedHost(
-    "packages/kie-nodes/src/kie-base.ts",
-    "KIE API calls",
+    "packages/runtime/src/providers/kie-endpoint.ts",
+    "KIE endpoint API calls",
     "KIE_API_KEY",
-    "kie.ai endpoints; the result downloads beside them are guarded."
+    "kie.ai endpoints; a route path must be an /api/v1/ path. The result downloads beside them are guarded."
   ),
-  fixedHost(
-    "packages/minimax-nodes/src/minimax-base.ts",
-    "MiniMax API calls",
-    "MINIMAX_API_KEY",
-    "MiniMax endpoints; the downloads beside them are guarded."
-  ),
-  fixedHost(
-    "packages/topaz-nodes/src/topaz-base.ts",
-    "Topaz API calls",
-    "TOPAZ_API_KEY",
-    "api.topazlabs.com; the downloads beside them are guarded."
-  )
 ];

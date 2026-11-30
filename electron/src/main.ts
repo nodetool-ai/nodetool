@@ -63,6 +63,13 @@ import { updateSetting, readSettingsAsync } from "./settings";
 import { isElectronDevMode, getWebDevServerUrl } from "./devMode";
 import { configureCertificateTrust } from "./certificateTrust";
 import { disposeVstHost } from "./vstHost";
+import { disposeCloudWindow } from "./cloudWindowHost";
+import {
+  disposeCloudAccount,
+  getCloudAccount,
+  handleCloudMediaScheme,
+  registerCloudMediaScheme,
+} from "./cloudAccount";
 
 configureCertificateTrust();
 
@@ -486,7 +493,12 @@ async function checkMediaPermissions(): Promise<void> {
 
 let isInitialized = false;
 
+// Before ready, as Electron requires for a privileged scheme.
+registerCloudMediaScheme();
+
 app.on("ready", async () => {
+  // Cloud documents load their media from nodetool-cloud: URLs.
+  handleCloudMediaScheme();
   // Run settings warmup, IPC setup, and media permission check in parallel
   const settingsPromise = readSettingsAsync().catch((error) => {
     logMessage(`Failed to warm up settings cache: ${errorMessage(error)}`, "warn");
@@ -514,6 +526,12 @@ app.on("ready", async () => {
       }
 
       await initialize();
+      // Start the account helper, so a sign-in or sign-out in the node
+      // editor or the timeline shows here, and a pending end of a session
+      // on the server is retried.
+      if (process.env.NODE_ENV !== "test") {
+        getCloudAccount();
+      }
     }
   });
 });
@@ -615,6 +633,8 @@ process.on(
 
 app.on("will-quit", () => {
   disposeVstHost();
+  disposeCloudWindow();
+  disposeCloudAccount();
   globalShortcut.unregisterAll();
   cleanupTrayEvents();
   closeLogStream();

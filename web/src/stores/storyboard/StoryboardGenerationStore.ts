@@ -752,7 +752,12 @@ export const useStoryboardGenerationStore =
           } else if (status === "failed" && !existing.mediaEdit) {
             useStoryboardStore
               .getState()
-              .setShotStatus(existing.boardId, shotId, "failed");
+              .setShotStatus(
+                existing.boardId,
+                shotId,
+                "failed",
+                updated.errorMessage
+              );
             notifyShotFailure(updated);
           } else if (status === "failed" && existing.mediaEdit) {
             const shot = useStoryboardStore
@@ -877,7 +882,7 @@ export const useStoryboardGenerationStore =
           } else {
             useStoryboardStore
               .getState()
-              .setShotStatus(boardId, shotId, "failed");
+              .setShotStatus(boardId, shotId, "failed", errorMessage);
           }
           notifyShotFailure(jobState);
         },
@@ -1076,6 +1081,24 @@ export const __resetStoryboardSubscriptionsForTests = (): void => {
   jobSubscriptions.clear();
   jobContexts.clear();
 };
+
+/**
+ * The running one-take or scene-clip job that will cover `shotId`, or
+ * undefined. The job sits on the run's first shot, so the other shots in the
+ * run have no job of their own while it renders. The owner is excluded: its
+ * own status already says it is generating.
+ */
+export const coveringOneTakeJob = (
+  shotJobs: Readonly<Record<string, ShotJobState>>,
+  shotId: string
+): ShotJobState | undefined =>
+  Object.values(shotJobs).find(
+    (job) =>
+      job.kind === "clip" &&
+      job.shotId !== shotId &&
+      (job.status === "queued" || job.status === "running") &&
+      job.oneTake?.steps.some((step) => step.shot_id === shotId) === true
+  );
 
 /**
  * The shot patches that split a landed one-take or scene clip back onto the

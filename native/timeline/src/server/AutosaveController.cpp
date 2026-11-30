@@ -1,4 +1,5 @@
 #include "server/AutosaveController.h"
+#include "server/ServerTimelineProbe.h"
 #include "server/AssetCache.h"
 #include "server/sync/DocumentApplier.h"
 
@@ -31,6 +32,7 @@ Q_LOGGING_CATEGORY(syncLog, "nodetool.timeline.sync", QtInfoMsg)
 
 namespace {
 
+// native-rules #14: namespace-scope mutable atomic counter shared by all controllers
 std::atomic<int> liveWorkers{0};
 
 QByteArray contentHash(const QJsonObject& document) {
@@ -61,15 +63,16 @@ QJsonObject documentForSave(const QJsonObject& raw) {
     // The sequence row, not the document (`timelineSequenceResponse` minus
     // `timelineDocument`). Editable size and rate are sent beside the document.
     for (const char* key : {"id", "projectId", "workflowId", "name", "fps", "width", "height", "durationMs",
-                            "createdAt", "updatedAt"}) {
+                            "createdAt", "updatedAt", "schemaVersion"}) {
         doc.remove(QLatin1String(key));
     }
     return doc;
 }
 
-AutosaveController::AutosaveController(SaveTarget target, QUndoStack* undo, DocumentFn document,
-                                       QString baseUpdatedAt, QObject* parent)
+AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, QUndoStack* undo,
+                                       DocumentFn document, QString baseUpdatedAt, QObject* parent)
     : QObject(parent),
+      m_cache(std::move(cache)),
       m_target(std::move(target)),
       m_undo(undo),
       m_document(std::move(document)),
@@ -107,15 +110,24 @@ AutosaveController::AutosaveController(SaveTarget target, QUndoStack* undo, Docu
 AutosaveController::~AutosaveController() {
     m_changes.reset();
     // Fetch workers own their inputs and result and delete themselves after
-    // finishing. Never spend a second quit budget waiting on stalled I/O.
-    const auto waitMs = m_quitDeadline
-        ? static_cast<unsigned long>(m_quitDeadline->remainingTime()) : 2000UL;
-    if (m_fetchWorker && !m_fetchWorker->wait(waitMs)) {
-        qCWarning(syncLog, "sync: fetch worker still running after %lu ms shutdown wait", waitMs);
+    // finishing. Both workers share one shutdown wait budget.
+    const QDeadlineTimer deadline = m_quitDeadline.value_or(QDeadlineTimer(2000));
+    if (m_fetchWorker) m_fetchWorker->requestInterruption();
+    if (m_restoreWorker) m_restoreWorker->requestInterruption();
+    const auto remaining = [&deadline] { return static_cast<unsigned long>(std::max<qint64>(0, deadline.remainingTime())); };
+    if (m_fetchWorker && !m_fetchWorker->wait(remaining())) {
+        qCWarning(syncLog, "sync: fetch worker still running after shutdown wait");
     } else if (m_fetchWorker) {
         // A finished worker's deleteLater never runs once the event loop has
         // stopped at quit, so delete it here.
+        // native-rules #2: naked delete of a QThread that also has deleteLater queued on finished
         delete m_fetchWorker.data();
+    }
+    if (m_restoreWorker && !m_restoreWorker->wait(remaining())) {
+        qCWarning(syncLog, "sync: restore media worker still running after shutdown wait");
+    } else if (m_restoreWorker) {
+        // native-rules #2: naked delete of a QThread that also has deleteLater queued on finished
+        delete m_restoreWorker.data();
     }
 }
 
@@ -149,6 +161,10 @@ void AutosaveController::startExternalSync() {
         m_target.timelineId, m_target.token);
     connect(m_changes.get(), &sync::ResourceChangeClient::changed, this, &AutosaveController::externalChanged);
     connect(m_changes.get(), &sync::ResourceChangeClient::refreshNeeded, this, &AutosaveController::refreshExternal);
+    connect(m_changes.get(), &sync::ResourceChangeClient::workspaceFilesChanged, this,
+            &AutosaveController::workspaceFilesChanged);
+    connect(m_changes.get(), &sync::ResourceChangeClient::documentFileChanged, this,
+            &AutosaveController::documentFileChanged);
     connect(m_changes.get(), &sync::ResourceChangeClient::stateChanged, this, [this] {
         if (m_changes->state() == sync::ResourceChangeClient::State::Connected) {
             qCInfo(syncLog, "sync: listening for %s", qPrintable(m_target.timelineId));
@@ -158,7 +174,14 @@ void AutosaveController::startExternalSync() {
         }
         emit stateChanged();
     });
+    syncOpenProject();
     m_changes->start();
+}
+
+void AutosaveController::syncOpenProject() {
+    if (m_changes) {
+        m_changes->setOpenProject(m_document().value(u"projectId").toString());
+    }
 }
 
 void AutosaveController::externalChanged(QString event, QString updatedAt, QJsonArray ops, bool hasOps) {
@@ -166,6 +189,8 @@ void AutosaveController::externalChanged(QString event, QString updatedAt, QJson
         m_deleted = true;
         m_pendingExternal = false;
         m_fetched.reset();
+        m_fetchedLeases.clear();
+        m_externalConflicts.clear();
         m_timer.stop();
         m_retry.stop();
         keepConflictCopy();
@@ -213,6 +238,7 @@ void AutosaveController::processExternal() {
         const bool recovery = m_recovering;
         const bool applied = applyFetched();
         m_fetched.reset();
+        m_fetchedLeases.clear();
         m_fetching = false;
         m_recovering = false;
         if (applied) {
@@ -259,18 +285,16 @@ void AutosaveController::fetchExternal(bool recovery) {
     m_retry.stop();
     m_externalState = recovery ? QStringLiteral("recovering") : QStringLiteral("fetching");
     m_fetchElapsed.start();
-    // serverSaveTarget: backupDir is cacheRoot/serverKey/userKey/timelines.
-    const QString cacheRoot = QFileInfo(m_target.backupDir).fileName() == u"timelines"
-        ? QDir::cleanPath(m_target.backupDir + QStringLiteral("/../../.."))
-        : m_target.backupDir; // standalone library callers can supply a plain backup folder
-    const ServerOpenOptions options{m_target.server, m_target.timelineId, cacheRoot, m_target.token, true};
+    const ServerOpenOptions options{m_target.server, m_target.timelineId, m_cache, m_target.token,
+        true, m_target.expectedInstance, {}};
+    // native-rules #1: std::shared_ptr result shared with the worker, no justification comment
     auto result = std::make_shared<ServerOpenResult>();
     const QPointer<AutosaveController> guard(this);
     ++liveWorkers;
     auto* worker = QThread::create([options, result] {
         const auto finished = qScopeGuard([] { --liveWorkers; });
         // openServerTimeline owns its ServerClient on this worker thread.
-        *result = openServerTimeline(options);
+        *result = openProbedServerTimeline(options);
     });
     connect(worker, &QThread::finished, this, [guard, result, recovery] {
         if (!guard) {
@@ -303,9 +327,11 @@ void AutosaveController::fetchExternal(bool recovery) {
             return;
         }
         guard->m_fetched = std::move(result->timeline);
+        guard->m_fetchedLeases = std::move(result->mediaLeases);
         guard->processExternal();
     }, Qt::QueuedConnection);
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    // native-rules #1: worker has two owners, deleteLater on finished and delete in the destructor
     m_fetchWorker = worker;
     worker->start();
     emit stateChanged();
@@ -401,7 +427,7 @@ bool AutosaveController::applyFetched() {
         if (conflict.id.isEmpty()) {
             conflict.id = conflict.kind;
         }
-        ExternalConflict candidate{conflict, {}};
+        ExternalConflict candidate{conflict, {}, {}};
         if (conflict.kind == u"document") {
             candidate.media = resolved.clips;
         } else if (conflict.kind == u"clip") {
@@ -409,6 +435,7 @@ bool AutosaveController::applyFetched() {
                 candidate.media.push_back(*clip);
             }
         }
+        if (!candidate.media.empty()) candidate.mediaLeases = m_fetchedLeases;
         m_externalConflicts.removeIf([&](const ExternalConflict& old) {
             return old.unit.id == conflict.id && old.unit.kind == conflict.kind;
         });
@@ -653,7 +680,8 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         emit stateChanged();
         return false;
     };
-    if (!timeline || earlierCopy().isEmpty() || m_saving || currentHash() != m_committedHash) {
+    if (!timeline || earlierCopy().isEmpty() || m_saving || m_restoringEarlier ||
+        currentHash() != m_committedHash) {
         return fail(QStringLiteral("The earlier copy cannot be restored during an edit or save."));
     }
     QFile file(earlierCopy());
@@ -668,18 +696,93 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         (!raw.value("id").toString().isEmpty() && raw.value("id").toString() != m_target.timelineId)) {
         return fail(QStringLiteral("The earlier copy is not a copy of this timeline."));
     }
-    const QJsonObject payload{{QStringLiteral("document"), documentForSave(raw)}};
-    quint64 token = 0;
-    const bool invoked = QMetaObject::invokeMethod(timeline, "applyEdit", Qt::DirectConnection,
-        Q_RETURN_ARG(quint64, token), Q_ARG(QString, QStringLiteral("restoreDocument")), Q_ARG(QJsonObject, payload));
-    if (!invoked || token == 0) return fail(QStringLiteral("The earlier copy made no change or could not be restored."));
+    const auto apply = [this, timeline, &fail, &raw](const nt::Timeline* resolved, const QJsonObject& mediaReport) {
+        if (resolved) {
+            for (const auto& media : resolved->clips) sync::registerMedia(timeline, media);
+        }
+        const QJsonObject payload{{QStringLiteral("document"), documentForSave(raw)}};
+        quint64 token = 0;
+        const bool invoked = QMetaObject::invokeMethod(timeline, "applyEdit", Qt::DirectConnection,
+            Q_RETURN_ARG(quint64, token), Q_ARG(QString, QStringLiteral("restoreDocument")), Q_ARG(QJsonObject, payload));
+        if (!invoked || token == 0) return fail(QStringLiteral("The earlier copy made no change or could not be restored."));
+        const auto missing = mediaReport.value("missingAssets").toArray();
+        const auto rejected = mediaReport.value("rejectedMedia").toArray();
+        if (!missing.isEmpty() || !rejected.isEmpty()) {
+            m_earlierCopyError = QStringLiteral("The document was restored, but %1 media file(s) could not be loaded. The affected clips show placeholders.")
+                .arg(missing.size() + rejected.size());
+        } else {
+            m_earlierCopyError.clear();
+        }
+        emit stateChanged();
+        return true;
+    };
+    bool needsMedia = false;
+    for (const auto& value : raw.value("clips").toArray()) {
+        const auto clip = value.toObject();
+        if (!clip.value("currentAssetId").toString().isEmpty() ||
+            !clip.value("generatedMatte").toObject().value("assetId").toString().isEmpty()) {
+            needsMedia = true;
+            break;
+        }
+    }
+    if (!needsMedia) return apply(nullptr, {});
+
+    const ServerOpenOptions options{m_target.server, m_target.timelineId, m_cache,
+        m_target.token, true, m_target.expectedInstance, {}};
+    const QByteArray startingHash = currentHash();
+    const QPointer<AutosaveController> guard(this);
+    const QPointer<QObject> target(timeline);
+    // native-rules #1: std::shared_ptr result shared with the worker, no justification comment
+    auto result = std::make_shared<ServerOpenResult>();
+    m_restoringEarlier = true;
     m_earlierCopyError.clear();
+    auto* worker = QThread::create([options, raw, result] {
+        *result = resolveProbedTimelineDocumentMedia(options, raw);
+    });
+    connect(worker, &QThread::finished, this, [guard, target, result, raw, startingHash] {
+        if (!guard) return;
+        guard->m_restoringEarlier = false;
+        if (!target || guard->m_saving || guard->currentHash() != startingHash) {
+            guard->m_earlierCopyError = QStringLiteral("The timeline changed while loading earlier media. Restore the copy again.");
+            emit guard->stateChanged();
+            return;
+        }
+        if (!result->timeline) {
+            guard->m_earlierCopyError = QStringLiteral("The earlier document could not be restored: %1").arg(result->error);
+            emit guard->stateChanged();
+            return;
+        }
+        for (const auto& media : result->timeline->clips) sync::registerMedia(target.data(), media);
+        const QJsonObject payload{{QStringLiteral("document"), documentForSave(raw)}};
+        quint64 token = 0;
+        const bool invoked = QMetaObject::invokeMethod(target.data(), "applyEdit", Qt::DirectConnection,
+            Q_RETURN_ARG(quint64, token), Q_ARG(QString, QStringLiteral("restoreDocument")), Q_ARG(QJsonObject, payload));
+        if (!invoked || token == 0) {
+            guard->m_earlierCopyError = QStringLiteral("The earlier copy made no change or could not be restored.");
+        } else {
+            const auto missing = result->report.value("missingAssets").toArray();
+            const auto rejected = result->report.value("rejectedMedia").toArray();
+            guard->m_earlierCopyError = missing.isEmpty() && rejected.isEmpty() ? QString() :
+                QStringLiteral("The document was restored, but %1 media file(s) could not be loaded. The affected clips show placeholders.")
+                    .arg(missing.size() + rejected.size());
+        }
+        emit guard->stateChanged();
+    }, Qt::QueuedConnection);
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    // native-rules #1: worker has two owners, deleteLater on finished and delete in the destructor
+    m_restoreWorker = worker;
+    worker->start();
     emit stateChanged();
     return true;
 }
 
 bool AutosaveController::discardEarlierCopy() {
     if (earlierCopy().isEmpty()) return false;
+    if (m_restoringEarlier) {
+        m_earlierCopyError = QStringLiteral("Wait for the earlier copy's media to finish loading before discarding it.");
+        emit stateChanged();
+        return false;
+    }
     if (!QFile::remove(earlierCopy())) {
         m_earlierCopyError = QStringLiteral("Could not delete the earlier copy: %1").arg(earlierCopy());
         emit stateChanged();
@@ -800,6 +903,12 @@ SaveResult AutosaveController::save(ServerClient& client) {
         const QJsonObject data = r.data.toObject();
         result.ok = true;
         result.updatedAt = data.value(u"updatedAt").toString();
+        // The server can file a loose timeline under another project while it is open.
+        const QString project = data.value(u"projectId").toString();
+        if (!project.isEmpty() && project != raw.value(u"projectId").toString()) {
+            emit projectChanged(project);
+            if (m_changes) { m_changes->setOpenProject(project); }
+        }
         for (const QJsonValue& p : data.value(u"stripped").toArray()) result.stripped << p.toString();
         m_base = result.updatedAt;
         m_mergeBase = sync::mergeDocumentOf(raw);

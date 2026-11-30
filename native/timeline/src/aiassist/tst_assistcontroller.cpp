@@ -1,3 +1,4 @@
+#include "../../tests/TestAssetCacheRoot.h"
 #include "aiassist/AssistController.h"
 #include <QtTest>
 #include "model/TimelineJson.h"
@@ -7,6 +8,7 @@
 #include <atomic>
 class ControllerTest : public QObject {
     Q_OBJECT
+    TestAssetCacheRoot m_testCache;
 private slots:
     void casAndServerContracts() {
         TimelineModel model;
@@ -30,7 +32,7 @@ private slots:
             QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
             model.setTimeline(*parsed.timeline);
         }
-        AssistController controller;
+        AssistController controller(m_testCache.root());
         controller.setModel(&model);
         QString called;
         QJsonObject input;
@@ -69,7 +71,7 @@ private slots:
             model.setTimeline(*parsed.timeline);
         }
         const auto before = model.timeline().raw;
-        AssistController controller;
+        AssistController controller(m_testCache.root());
         controller.setModel(&model);
         const QJsonObject script{{"id", "script"}, {"timelineId", "sequence"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"sections", QJsonArray{}}}}};
         controller.setCall([script](bool, const QString& procedure, const QJsonObject&) {
@@ -114,7 +116,7 @@ private slots:
         const auto before = model.timeline().raw;
         const QJsonObject shot{{"id", "shot"}, {"index", 0}, {"clip", QJsonObject{{"asset_id", "video"}, {"duration", 3}}}};
         const QJsonObject board{{"id", "board"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"shots", QJsonArray{shot}}}}};
-        AssistController controller;
+        AssistController controller(m_testCache.root());
         controller.setModel(&model);
         QJsonObject linkedInput;
         QTemporaryFile resolvedFile; QVERIFY(resolvedFile.open());
@@ -148,9 +150,10 @@ private slots:
         TimelineModel model; model.setTimeline(*parsed.timeline);
         const auto beforeMove = model.timeline().raw;
         QVERIFY(model.moveClip("clip", 100));
-        AssistController controller; controller.setModel(&model);
+        AssistController controller(m_testCache.root()); controller.setModel(&model);
         const QJsonObject shot{{"id", "shot"}, {"index", 0}, {"clip", QJsonObject{{"asset_id", "video"}, {"duration", 3}}}};
         const QJsonObject board{{"id", "board"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"shots", QJsonArray{shot}}, {"screenplay", QJsonObject{{"script_id", "script"}}}}}};
+        // native-rules #1: std::shared_ptr shared with a worker, no justification comment
         const auto release = std::make_shared<QSemaphore>();
         const auto started = std::make_shared<std::atomic_bool>(false);
         const auto writes = std::make_shared<std::atomic_int>(0);
@@ -178,7 +181,8 @@ private slots:
         const auto parsed = nt::parseTimelineJson(QJsonDocument(document).toJson());
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
         TimelineModel model; model.setTimeline(*parsed.timeline);
-        AssistController controller; controller.setModel(&model);
+        AssistController controller(m_testCache.root()); controller.setModel(&model);
+        // native-rules #1: std::shared_ptr with no justification comment
         const auto calls = std::make_shared<QStringList>();
         const auto linkedInput = std::make_shared<QJsonObject>();
         const QJsonObject created{{"id", "script"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"cast", QJsonArray{}}, {"sections", QJsonArray{}}}}};
@@ -195,6 +199,39 @@ private slots:
         QCOMPARE(linkedInput->value("baseUpdatedAt").toString(), QString("revision"));
         QCOMPARE(controller.result().toMap().value("id").toString(), QString("script"));
     }
+    void oneEditEmitsChangedOnce() {
+        const QJsonObject clip{{"id", "clip"}, {"trackId", "v"}, {"mediaType", "video"}, {"startMs", 0}, {"durationMs", 100}};
+        const QJsonObject document{{"id", "sequence"},
+            {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}}}},
+            {"clips", QJsonArray{clip}}};
+        const auto parsed = nt::parseTimelineJson(QJsonDocument(document).toJson());
+        QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
+        TimelineModel model; model.setTimeline(*parsed.timeline);
+        AssistController controller(m_testCache.root()); controller.setModel(&model);
+        QSignalSpy changed(&controller, &AssistController::changed);
+        QSignalSpy edits(&model, &TimelineModel::timelineChanged);
+        QJsonObject next = clip; next.insert("durationMs", 200);
+        QVERIFY(model.replaceClips(QJsonArray{next}));
+        // The model emits clipsChanged and timelineChanged for one edit. One listener serves both.
+        QCOMPARE(edits.count(), 1);
+        QCOMPARE(changed.count(), 1);
+    }
+    void syncOfSameTimelineKeepsOpenScript() {
+        const auto load = [](const QString& id) {
+            const QJsonObject document{{"id", id}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}};
+            return *nt::parseTimelineJson(QJsonDocument(document).toJson()).timeline;
+        };
+        TimelineModel model; model.setTimeline(load("sequence"));
+        const QJsonObject resource{{"id", "script"}, {"updatedAt", "revision"}, {"timelineId", "sequence"}, {"document", QJsonObject{{"cast", QJsonArray{}}, {"sections", QJsonArray{}}}}};
+        AssistController controller(m_testCache.root()); controller.setProperty("documentOnly", true); controller.setModel(&model);
+        controller.setCall([resource](bool, const QString&, const QJsonObject&) { return nt::server::QueryResult{resource, {}}; });
+        QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
+        model.setTimeline(load("sequence"));
+        QCOMPARE(controller.result().toMap().value("id").toString(), QString("script"));
+        QVERIFY(controller.scriptOnTimeline());
+        model.setTimeline(load("other"));
+        QVERIFY(!controller.result().isValid());
+    }
     void failedScriptSaveKeepsTypedLineDraft() {
         const QJsonObject document{{"id", "sequence"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}};
         const auto parsed = nt::parseTimelineJson(QJsonDocument(document).toJson());
@@ -202,9 +239,10 @@ private slots:
         TimelineModel model; model.setTimeline(*parsed.timeline);
         const QJsonObject line{{"id", "line"}, {"text", "Original"}, {"takes", QJsonArray{}}};
         const QJsonObject section{{"id", "section"}, {"lines", QJsonArray{line}}};
+        // native-rules #1: std::shared_ptr with no justification comment
         const auto resource = std::make_shared<QJsonObject>(QJsonObject{{"id", "script"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"cast", QJsonArray{}}, {"sections", QJsonArray{section}}}}});
         const auto fail = std::make_shared<std::atomic_bool>(true);
-        AssistController controller; controller.setModel(&model);
+        AssistController controller(m_testCache.root()); controller.setModel(&model);
         controller.setCall([resource, fail](bool write, const QString&, const QJsonObject& input) {
             if (write && fail->load()) { return nt::server::QueryResult{{}, {"A newer script revision exists", "CONFLICT", {}, 409}}; }
             if (write) { resource->insert("document", input.value("document")); resource->insert("updatedAt", "next"); }
@@ -227,13 +265,14 @@ private slots:
         const QJsonObject document{{"id", "sequence"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}};
         const auto parsed = nt::parseTimelineJson(QJsonDocument(document).toJson()); QVERIFY(parsed.timeline.has_value());
         TimelineModel model; model.setTimeline(*parsed.timeline);
+        // native-rules #1: std::shared_ptr shared with a worker, no justification comment
         const auto release = std::make_shared<QSemaphore>();
         const auto started = std::make_shared<std::atomic_bool>(false);
         const auto writes = std::make_shared<std::atomic_int>(0);
         const QJsonObject line{{"id", "line"}, {"text", "Original"}, {"takes", QJsonArray{}}};
         const QJsonObject section{{"id", "section"}, {"lines", QJsonArray{line}}};
         const QJsonObject source{{"id", "script"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"cast", QJsonArray{}}, {"sections", QJsonArray{section}}}}};
-        AssistController controller; controller.setModel(&model);
+        AssistController controller(m_testCache.root()); controller.setModel(&model);
         controller.setCall([source, release, started, writes](bool write, const QString&, const QJsonObject& input) {
             auto result = source;
             if (write) { writes->fetch_add(1); started->store(true); release->acquire(); result.insert("document", input.value("document")); result.insert("updatedAt", "next"); }
@@ -260,8 +299,9 @@ private slots:
         const auto parsed = nt::parseTimelineJson(R"({"id":"sequence","tracks":[],"clips":[]})"); QVERIFY(parsed.timeline.has_value()); model.setTimeline(*parsed.timeline);
         const QJsonObject line{{"id", "line"}, {"text", "Original"}, {"takes", QJsonArray{}}};
         const QJsonObject section{{"id", "section"}, {"lines", QJsonArray{line}}};
+        // native-rules #1: std::shared_ptr with no justification comment
         const auto source = std::make_shared<QJsonObject>(QJsonObject{{"id", "script"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"sections", QJsonArray{section}}}}});
-        AssistController controller; controller.setModel(&model);
+        AssistController controller(m_testCache.root()); controller.setModel(&model);
         controller.setCall([source](bool, const QString&, const QJsonObject&) { return nt::server::QueryResult{*source, {}}; });
         QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
         controller.setScriptLineDraft("script", "line", "Keep this draft");
@@ -280,10 +320,11 @@ private slots:
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
         model.setTimeline(*parsed.timeline);
         const QJsonObject line{{"id", "line"}, {"text", "Original"}, {"takes", QJsonArray{}}};
+        // native-rules #1: std::shared_ptr with no justification comment
         auto resource = std::make_shared<QJsonObject>(QJsonObject{{"id", "script"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"cast", QJsonArray{}}, {"sections", QJsonArray{QJsonObject{{"id", "section"}, {"lines", QJsonArray{line}}}}}}}});
         const auto writes = std::make_shared<std::atomic_int>(0);
         const auto correctCas = std::make_shared<std::atomic_bool>(true);
-        AssistController controller; controller.setModel(&model);
+        AssistController controller(m_testCache.root()); controller.setModel(&model);
         controller.setCall([resource, writes, correctCas](bool write, const QString& procedure, const QJsonObject& input) {
             if (write && procedure == "scripts.update") {
                 if (input.value("baseUpdatedAt") != resource->value("updatedAt")) { correctCas->store(false); }
@@ -328,8 +369,9 @@ private slots:
             QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
             model.setTimeline(*parsed.timeline);
         }
-        AssistController controller;
+        AssistController controller(m_testCache.root());
         controller.setModel(&model);
+        // native-rules #1: std::shared_ptr shared with a worker, no justification comment
         auto release = std::make_shared<QSemaphore>();
         auto started = std::make_shared<std::atomic_bool>(false);
         controller.setCall([release, started](bool, const QString&, const QJsonObject&) {

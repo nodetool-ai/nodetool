@@ -7,20 +7,20 @@ description: "Open-source agent-first creative workspace. Create images, video, 
   <p class="eyebrow">NodeTool documentation</p>
   <h1>Open-source agent-first creative workspace</h1>
   <p class="lead">
-    Create and edit images, video, audio, and text with agents that work alongside
-    you. Let them build and revise workflows, then inspect and edit the results
-    yourself. Your project keeps the brief, assets, and edits together.
+    Agents build and revise workflows that make images, video, audio, and text.
+    You inspect and edit the results. The project keeps the brief, assets, and
+    edits together.
   </p>
   <figure class="hero-reel">
     <div class="media-frame">
       <video class="inview-video" muted loop playsinline preload="metadata"
         poster="https://nodetool.ai/hero-flow-poster.webp"
-        aria-label="One sentence becomes a beat sheet, entities, a storyboard of stills and clips, and a finished cut">
+        aria-label="One sentence becomes a beat sheet, references, a storyboard of stills and clips, and a finished cut">
         <source src="https://nodetool.ai/hero-flow.webm" type="video/webm">
         <source src="https://nodetool.ai/hero-flow.mp4" type="video/mp4">
       </video>
     </div>
-    <figcaption>One sentence to a finished short: beat sheet, entities, storyboard, clips, and the cut.</figcaption>
+    <figcaption>One sentence to a finished short: beat sheet, references, storyboard, clips, and the cut.</figcaption>
   </figure>
   <div class="cta-row">
     <a href="{{ '/getting-started' | relative_url }}" class="cta-button primary">Get started</a>
@@ -34,8 +34,7 @@ description: "Open-source agent-first creative workspace. Create images, video, 
   <h2 id="start-by-asking">Describe it. The agent builds the project.</h2>
   <p class="section-lead">
     Give the agent a brief. It drafts the script, boards the shots, renders the
-    takes, and cuts them on a timeline. What comes back is a project you can
-    open, not a finished file.
+    takes, and cuts them on a timeline. You get back an editable project.
   </p>
   <figure class="media-frame agent-media">
     <video class="inview-video" muted loop playsinline preload="none"
@@ -69,8 +68,7 @@ description: "Open-source agent-first creative workspace. Create images, video, 
   <p class="section-kicker">Editors</p>
   <h2 id="seven-editors">Seven editors. One project.</h2>
   <p class="section-lead">
-    Everything the agent makes opens in an editor. The agent works each editor
-    with the same tools you click.
+    Everything the agent makes opens in an editor. The agent uses the same tools you click.
   </p>
   <div class="surface-grid">
     <article class="surface-card wide">
@@ -111,7 +109,7 @@ description: "Open-source agent-first creative workspace. Create images, video, 
       </div>
       <div class="surface-body">
         <h3>Script &amp; voice</h3>
-        <p>Draft the dialogue and cast a voice per character. Change the words and the take flags itself stale.</p>
+        <p>Draft the dialogue and cast a voice per character. Change the words and the take is marked out of date.</p>
         <a href="{{ '/script-editor' | relative_url }}">Script Editor →</a>
       </div>
     </article>
@@ -158,7 +156,18 @@ description: "Open-source agent-first creative workspace. Create images, video, 
         <a href="{{ '/game-engine/' | relative_url }}">Game engine feature guide →</a>
       </div>
     </article>
-    <article class="surface-card full">
+    <article class="surface-card wide">
+      <div class="media-frame">
+        <img src="{{ '/assets/screenshots/document-editor.png' | relative_url }}" loading="lazy"
+          alt="Document editor with a trailer brief, an embedded storyboard shot and the assistant">
+      </div>
+      <div class="surface-body">
+        <h3>Documents</h3>
+        <p>Write the brief, the treatment or the shot list as Markdown, with shots and timelines embedded. The assistant proposes edits you accept or reject, and workflows read and write the same file.</p>
+        <a href="{{ '/document-editor' | relative_url }}">Document Editor →</a>
+      </div>
+    </article>
+    <article class="surface-card wide">
       <div class="media-frame">
         <video class="inview-video" muted loop playsinline preload="none"
           poster="https://nodetool.ai/surface-nodes-poster.webp" aria-label="Node editor">
@@ -168,7 +177,7 @@ description: "Open-source agent-first creative workspace. Create images, video, 
       </div>
       <div class="surface-body">
         <h3>Nodes</h3>
-        <p>Every editor above sits on a graph you can open. Wire typed ports, press Run, and read the output at every step.</p>
+        <p>Underneath the editors is the node graph. Bind a clip or a layer to a workflow, connect nodes, press Run, and read the output at every step.</p>
         <a href="{{ '/workflow-editor' | relative_url }}">Workflow Editor →</a>
       </div>
     </article>
@@ -180,7 +189,7 @@ description: "Open-source agent-first creative workspace. Create images, video, 
   <h2 id="featured-use-cases">Start from an example</h2>
   <p class="section-lead">
     Every video below is a NodeTool timeline. Open one, swap in your own
-    product, copy, and footage, and render your version.
+    product, copy, and footage, and render it.
   </p>
   <h3 id="ad-recipes" class="example-heading">Ad recipes</h3>
   <p class="example-lead">
@@ -336,37 +345,61 @@ description: "Open-source agent-first creative workspace. Create images, video, 
 
 ## What you can do
 
-* **Let the AI build it** — Describe what you want, and it puts everything together, chooses the tools, runs them, and shows you the result.
-* **Edit what it built** — Click any part, change its settings, and run it again. Nothing is hidden; you own everything it creates.
-* **Put AI inside your workflows** — You can make an agent act as one step in a larger process, letting it plan and use tools.
-* **Mix models from anywhere** — Use different AI models together, like an image maker with a text writer and a voice generator, all in one place. Choose the best tool for each specific job.
-* **Run advanced models on your computer** — Run powerful models directly on your hardware. It works without the internet, and your files stay private.
-* **Use your own accounts** — Pay AI companies like OpenAI or Google directly. We do not add any extra fees or charges.
-* **Share your workflow as a Mini-App** — Turn your complex work into a simple app with just inputs and outputs. Share a link, and others can use it without installing anything.
-* **Chat with your documents** — Search and talk to your own files securely. Your data stays safely on your computer.
+* **Hand the agent a brief.** It picks the models, builds the project, runs it, and shows you each step.
+* **Change any part by hand.** Open a shot, a line, a clip, or a node, change it, and rerun only that part.
+* **Put an agent inside a workflow.** An agent node plans, decides, and calls tools as one step of a larger graph.
+* **Mix models from any provider.** An image model, a language model, and a voice model in one workflow, each picked for its job.
+* **Run models on your own machine.** Local language and image models work offline, and their files stay on disk.
+* **Turn a workflow into a mini app.** Give it inputs and a Run button for teammates who never open the canvas.
+* **Search your own files.** Add documents to a built-in search index and query them from a workflow or chat.
+
+## Run it on your plan or your keys
+
+Sign in with ChatGPT or Claude in Studio and the agent runs on that $20
+subscription instead of a metered API bill. ChatGPT and Gemini plans also
+generate images, and Gemini generates video. Those runs count against your
+plan's own limits.
+
+| Plan | Chat and agent | Images | Video |
+| :--- | :---: | :---: | :---: |
+| ChatGPT | Yes | Yes | No |
+| Claude | Yes | No | No |
+| Gemini | Yes | Yes | Yes |
+
+Subscriptions run in Studio, not in Cloud. Gemini also needs the
+[NodeTool Chrome extension]({{ '/chrome-extension' | relative_url }}) in the
+browser where you are signed in. For any other model, add your own provider
+key and pay that provider its list price. NodeTool adds nothing on top. See
+[Models and providers]({{ '/models-and-providers' | relative_url }}) and
+[Costs and credits]({{ '/costs-and-credits' | relative_url }}).
+
+## Use NodeTool from Claude Code
+
+Claude Code, Codex, and Cursor can connect to NodeTool over MCP and use the same tools, editors, models, and keys as the built-in agent. See [NodeTool as an MCP Server]({{ '/mcp-server' | relative_url }}) for setup.
 
 ## Studio or Cloud
 
-Same code, same workflows. Both AGPL-3.0.
+Same source, same workflows. Both AGPL-3.0.
 
 <div class="pattern-grid">
   <article class="pattern-card">
     <h5>NodeTool Studio — desktop</h5>
     <p>
-      Mac, Windows, Linux. Local inference via Ollama, MLX, and GGUF. Works offline. Prompts and outputs stay on disk. BYOK for cloud providers when you want them.
+      Free on macOS, Windows, and Linux. Runs local models through Ollama, MLX, and llama.cpp, offline once the models are downloaded. Connects your ChatGPT, Claude, or Gemini plan and your own provider keys.
     </p>
     <a href="https://nodetool.ai/studio">Download Studio →</a>
   </article>
   <article class="pattern-card">
-    <h5>NodeTool Cloud — browser</h5>
+    <h5>NodeTool Cloud — browser, alpha</h5>
     <p>
-      Hosted, no install. Same canvas, same nodes. BYOK for every cloud provider — OpenAI, Anthropic, Gemini, Replicate, FAL, ElevenLabs, HuggingFace. No local models.
+      Hosted, no install, for looking around before you download. Same canvas and nodes on your own keys for OpenAI, Anthropic, Gemini, Replicate, FAL, ElevenLabs, and HuggingFace. No local models and no subscriptions.
     </p>
-    <a href="https://nodetool.ai/cloud">Open Cloud →</a>
+    <a href="https://nodetool.ai/cloud">Open Cloud (alpha) →</a>
   </article>
 </div>
 
-> **No credit markup.** Cloud hosts the same code in this repo. Self-host the Docker images any time. You pay providers directly.
+> **Self-host any time.** Cloud runs the same code as this repository, and you
+> can run the Docker images yourself. On your own keys you pay providers directly.
 
 ## What you can build
 
@@ -393,7 +426,7 @@ Same code, same workflows. Both AGPL-3.0.
   </article>
 </div>
 
-More creative patterns — directed films, entity-consistent batches, script-driven cuts — in the [Cookbook]({{ '/cookbook' | relative_url }}).
+More creative patterns — directed films, reference-consistent batches, script-driven cuts — in the [Cookbook]({{ '/cookbook' | relative_url }}).
 
 ## Get started
 

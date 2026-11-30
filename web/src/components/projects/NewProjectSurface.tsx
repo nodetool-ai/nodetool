@@ -19,7 +19,8 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState
+  useState,
+  type ReactElement
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -27,17 +28,19 @@ import {
   DEFAULT_NATIVE_GAME_TEMPLATE,
   isModelSelected,
   type CreativeContext,
-  type Entity,
-  type ProductionReferenceBinding
+  type Entity
 } from "@nodetool-ai/protocol";
 import { createTopDownRoomGame, createNative3DGame } from "@nodetool-ai/game-runtime";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import AttachFileOutlinedIcon from "@mui/icons-material/AttachFileOutlined";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
 import CreateNewFolderOutlinedIcon from "@mui/icons-material/CreateNewFolderOutlined";
+import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
+import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import MicNoneOutlinedIcon from "@mui/icons-material/MicNoneOutlined";
@@ -101,11 +104,14 @@ import { isMac } from "../../utils/platform";
 import { useTextareaAssetMention } from "../chat/composer/useTextareaAssetMention";
 import { useTextareaSkillMention } from "../chat/composer/useTextareaSkillMention";
 import { assetToUri } from "../node_types/editing/promptComposer/promptTokens";
-import { assetIdFromLocator, assetIdOf } from "../../utils/mediaRef";
+import { assetIdFromLocator } from "../../utils/mediaRef";
 import { useEntities } from "../../serverState/useEntities";
 import EntityPickerDialog from "../entities/EntityPickerDialog";
+import CommunityLinks from "../onboarding/CommunityLinks";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
+import { openSubscriptionOnboarding } from "../../stores/SubscriptionOnboardingStore";
+import { isElectron, isLocalhost } from "../../lib/env";
 import {
   PROJECT_NEW_REF,
   LOOSE_PROJECT_ID,
@@ -138,11 +144,14 @@ import useOnboardingStore, {
   isOnboardingFinished
 } from "../../stores/OnboardingStore";
 import GettingStartedChecklist from "../onboarding/GettingStartedChecklist";
+import FirstRunStarters from "../onboarding/FirstRunStarters";
+import LocalAgentsCard from "../onboarding/LocalAgentsCard";
 import CurrentProjectDocuments from "./CurrentProjectDocuments";
 import RecentChats from "./RecentChats";
 import RecentProjects from "./RecentProjects";
 import ExploreExamples from "./ExploreExamples";
 import StartCreationTypes, { type CreationTypeCard } from "./StartCreationTypes";
+import StartStudios from "./StartStudios";
 import LanguageModelMenuDialog from "../model_menu/LanguageModelMenuDialog";
 import ReportBugButton from "../support/ReportBugButton";
 import { openExamplesTab, openPageTab } from "../workspace/openPageTab";
@@ -159,7 +168,6 @@ import EntitySetupHost from "../setup/entity/EntitySetupHost";
 import { newScriptSetupDocument } from "../setup/script/useScriptSetupFlow";
 import { MAX_IMAGE_REFERENCES } from "../setup/image/setupContext";
 import { useCreateScript } from "../../hooks/script/useScripts";
-import { MEDIA_MODES } from "../chat/composer/mediaModes";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { trpcClient } from "../../trpc/client";
 import {
@@ -170,17 +178,19 @@ import { newDocumentId } from "../../lib/newDocumentId";
 import { newStoryboardSetupDocument } from "../setup/storyboard/useStoryboardSetupFlow";
 import { stageChatTurn } from "../chat/pendingChatTurn";
 import {
-  openImageChat,
-  openSpeechChat,
-  openVideoChat
-} from "../chat/openSpeechChat";
+  openCreateSession,
+  referencesFromAttachments,
+  type OpenCreateSessionOptions
+} from "../create/openCreateSession";
 import { PROJECT_COLOR } from "./projectIdentity";
 import {
   composeFirstTurn,
   estimateFromHistory,
   formatEstimate,
   invokedStarter,
+  invokesStarter,
   projectNameFromPrompt,
+  promptWithEntities,
   promptWithoutStarter,
   rankStarters,
   starterLabel,
@@ -188,6 +198,8 @@ import {
   VISIBLE_STARTERS
 } from "./projectStarters";
 import { useSkills } from "../../hooks/skills/useSkills";
+import { useStartComfyWorkflow } from "../../hooks/useStartComfyWorkflow";
+import { useComfyServerUrl } from "../../serverState/useComfyServerStatus";
 /**
  * The kinds the start page leads with, in the order shown. Storyboard is one
  * of them because people who want a picture per scene took "Create video"
@@ -218,6 +230,13 @@ const MODEL_CARD_ID = "model3d";
  * "Explore all creation types" first, and the examples were not there.
  */
 const EXAMPLES_CARD_ID = "examples";
+
+/**
+ * The Comfy workflow card. It leads the row once the user has saved their own
+ * ComfyUI, because nothing else led from a connected ComfyUI to a picture
+ * (study-18-I3).
+ */
+const COMFY_CARD_ID = "comfy-workflow";
 
 const CREATION_ICONS: Record<EntryFlowId | typeof MODEL_CARD_ID, React.ReactNode> = {
   image: <ImageOutlinedIcon />,
@@ -286,6 +305,57 @@ interface SubmenuAnchor {
  * filed into the open project, which stays where it is.
  */
 type SetupTarget = GuidedFlowTarget;
+
+/** What the home prompt starts: a chat, or a Create tab of one kind. */
+type HomeGoal = "chat" | "image" | "video" | "audio";
+
+const HOME_GOALS: readonly { goal: HomeGoal; icon: ReactElement }[] = [
+  { goal: "chat", icon: <ChatBubbleOutlineIcon /> },
+  { goal: "image", icon: <ImageOutlinedIcon /> },
+  { goal: "video", icon: <VideocamOutlinedIcon /> },
+  { goal: "audio", icon: <RecordVoiceOverOutlinedIcon /> }
+];
+
+/** The card flow each Create goal runs. */
+const HOME_GOAL_FLOWS: Record<Exclude<HomeGoal, "chat">, EntryFlowId> = {
+  image: "image",
+  video: "video",
+  audio: "speech"
+};
+
+/** File kinds the Home composer offers a next step for. */
+const isImageFile = (file: Pick<DroppedFile, "type">): boolean =>
+  file.type.startsWith("image/");
+const isVideoFile = (file: Pick<DroppedFile, "type">): boolean =>
+  file.type.startsWith("video/");
+const DOCUMENT_EXTENSIONS = /\.(docx?|pdf|txt|md|rtf|odt|fdx|fountain)$/i;
+const isDocumentFile = (file: Pick<DroppedFile, "type" | "name">): boolean =>
+  file.type.startsWith("text/") ||
+  file.type === "application/pdf" ||
+  file.type === "application/msword" ||
+  file.type.includes("wordprocessingml") ||
+  file.type === "application/rtf" ||
+  DOCUMENT_EXTENSIONS.test(file.name);
+
+/**
+ * The Create mode a video start opens in: pictures animate, a clip with no
+ * pictures is retaken, and nothing attached generates from the prompt.
+ */
+const videoSessionSeed = (
+  attachments: readonly DroppedFile[]
+): Pick<OpenCreateSessionOptions, "mode" | "references"> => {
+  if (attachments.some(isImageFile)) {
+    return {
+      mode: "image_to_video",
+      references: referencesFromAttachments(attachments)
+    };
+  }
+  const clip = attachments.find(isVideoFile);
+  if (clip) {
+    return { mode: "retake", references: referencesFromAttachments([clip]) };
+  }
+  return { mode: "video", references: referencesFromAttachments(attachments) };
+};
 
 /** The notice asking for a model; dismissed once the model is picked. */
 const PICK_MODEL_NOTICE_KEY = "new-project-pick-model";
@@ -632,6 +702,9 @@ const NewProjectSurface = ({
   const providerReadiness = useLanguageProviderReadiness();
   const hasConfiguredProvider = providerReadiness.ready;
   const selectedModel = useGlobalChatStore((state) => state.selectedModel);
+  // What the prompt starts: a chat, or a Create tab holding the prompt and the
+  // attached pictures.
+  const [goal, setGoal] = useState<HomeGoal>("chat");
   const createNewThread = useGlobalChatStore((state) => state.createNewThread);
   const setSelectedModel = useGlobalChatStore(
     (state) => state.setSelectedModel
@@ -645,12 +718,24 @@ const NewProjectSurface = ({
         dismissed: state.dismissed
       })
   );
+  // Until the first result, the first-run starters take the checklist's
+  // place: one guided task and three filled-in starters, each a click from
+  // output.
+  const firstResult = useOnboardingStore((state) => state.firstResult);
+  const showFirstRun = showOnboarding && !firstResult;
+  // Until the first result, Home shows only the first-run starters, the
+  // prompt and the main creation cards. Skills, Studios, examples, recent
+  // work and blank documents wait behind one "Show all ways to start".
+  const [showAllWays, setShowAllWays] = useState(false);
+  const simpleHome = showFirstRun && !showAllWays;
+  // The first task fills the prompt, then starts it on the next render, once
+  // `handleStart` reads the new prompt.
+  const [pendingFirstTask, setPendingFirstTask] = useState<string | null>(null);
 
   // Blank documents opened from here are loose, as the strip promises — the
   // project being described does not exist yet.
   const {
     entries,
-    createChat,
     createTextFile,
     createBlankStoryboard,
     installStoryboardExample,
@@ -777,6 +862,10 @@ const NewProjectSurface = ({
     [starter, summaries.data]
   );
 
+  const addEntity = useCallback((entity: Entity) => {
+    setEntityIds((ids) => (ids.includes(entity.id) ? ids : [...ids, entity.id]));
+  }, []);
+
   const toggleEntity = useCallback((entity: Entity) => {
     setEntityIds((ids) =>
       ids.includes(entity.id)
@@ -787,9 +876,10 @@ const NewProjectSurface = ({
 
   // The prompt box carries the composer's own triggers: `@` picks an asset or
   // a library entity, `/` picks the skill to start from. A picked asset is
-  // attached as an `asset://` reference the way a dropped file is; a picked
-  // entity is written inline as its `entity://<id>` token, which the server
-  // resolves per turn.
+  // attached as an `asset://` reference the way a dropped file is. A picked
+  // entity leaves its name in the text and joins the Entities pill, so the
+  // box never shows a raw `entity://` token (UX research study 23) and every
+  // route that carries the pill carries the entity.
   const handleSelectAsset = useCallback(
     (asset: Asset) => {
       addDroppedFiles([
@@ -811,7 +901,8 @@ const NewProjectSurface = ({
       value: prompt,
       setValue: setPrompt,
       onSelectAsset: handleSelectAsset,
-      includeEntities: true
+      includeEntities: true,
+      onSelectEntity: addEntity
     });
 
   // A skill picked from `/` is written into the prompt as `/name`, which is
@@ -1173,13 +1264,10 @@ const NewProjectSurface = ({
             title: t("pass3_32.projects.home.homeTab")
           });
         }
-        await openVideoChat(projectId, {
+        await openCreateSession(projectId, {
           title: name,
-          draft: text,
-          attachments,
-          mediaMode: attachments.some((f) => f.type.startsWith("image/"))
-            ? "image_to_video"
-            : "video"
+          prompt: promptWithEntities(text, entityIds),
+          ...videoSessionSeed(attachments)
         });
         closeTab(
           tabId(
@@ -1196,6 +1284,7 @@ const NewProjectSurface = ({
     [
       closeTab,
       droppedFiles,
+      entityIds,
       flowPrompt,
       flowRef,
       hasHomeTab,
@@ -1295,11 +1384,11 @@ const NewProjectSurface = ({
             title: t("pass3_32.projects.home.homeTab")
           });
         }
-        await openImageChat(projectId, {
+        await openCreateSession(projectId, {
           title: name,
-          draft: text,
-          attachments,
-          mediaMode: attachments.length > 0 ? "image_edit" : "image"
+          prompt: promptWithEntities(text, entityIds),
+          references: referencesFromAttachments(attachments),
+          mode: attachments.length > 0 ? "image_edit" : "image"
         });
         closeTab(
           tabId(
@@ -1316,6 +1405,7 @@ const NewProjectSurface = ({
     [
       closeTab,
       droppedFiles,
+      entityIds,
       flowRef,
       hasHomeTab,
       noteUncarriedContext,
@@ -1523,7 +1613,7 @@ const NewProjectSurface = ({
   const startSpeechFlow = useCallback(
     async (projectId: string) => {
       try {
-        await openSpeechChat(projectId, flowPrompt.trim());
+        await openCreateSession(projectId, { mode: "audio", prompt: flowPrompt.trim() });
         noteUncarriedContext("chat", { entities: false, references: false });
         closeTab(
           tabId(flowRef ? "guided-flow" : "project-new", flowRef ?? PROJECT_NEW_REF)
@@ -1603,6 +1693,54 @@ const NewProjectSurface = ({
     [isUploading, pendingFlow, runDestinationFlow, starting]
   );
 
+  // Send starts a chat, or opens a Create tab the way the Image, Video and
+  // Read aloud cards do.
+  const sendLabel =
+    goal === "chat"
+      ? t("pass3_32.projects.home.sendToChat")
+      : t("create_view.openInCreate");
+  const handleSend = useCallback(() => {
+    if (goal === "chat") {
+      void handleStart();
+      return;
+    }
+    if (pendingFlow !== null || starting || isUploading) {
+      return;
+    }
+    runDestinationFlow(HOME_GOAL_FLOWS[goal]);
+  }, [goal, handleStart, isUploading, pendingFlow, runDestinationFlow, starting]);
+
+  // Attached files with an empty prompt: the chat send stays off until there
+  // are words, so the composer names the next step for what was attached.
+  const attachedKinds = useMemo(
+    () => ({
+      images: droppedFiles.some(isImageFile),
+      video: droppedFiles.some(isVideoFile),
+      documents: droppedFiles.some(isDocumentFile)
+    }),
+    [droppedFiles]
+  );
+  const showAttachedFileActions =
+    goal === "chat" && prompt.trim().length === 0 && droppedFiles.length > 0;
+  const handleAttachedFileAction = useCallback(
+    (flow: "image" | "video" | "script") => {
+      if (flow !== "script") {
+        setGoal(flow);
+      }
+      if (pendingFlow !== null || starting || isUploading) {
+        return;
+      }
+      runDestinationFlow(flow);
+    },
+    [isUploading, pendingFlow, runDestinationFlow, starting]
+  );
+  // Asking about the files needs words to send; write them in the box and
+  // leave the send to the person.
+  const handleAskAboutFiles = useCallback(() => {
+    setPrompt(t("pass3_32.projects.home.attachedFileActions.askPrompt"));
+    promptRef.current?.focus();
+  }, [t]);
+
   const handleNewModel = async (): Promise<void> => {
     if (
       starting ||
@@ -1623,6 +1761,10 @@ const NewProjectSurface = ({
       setStarting(false);
     }
   };
+
+  const comfyServerUrl = useComfyServerUrl();
+  const { start: startComfyWorkflow, starting: comfyStarting } =
+    useStartComfyWorkflow();
 
   // The chosen card says what it is doing; the other cards are off, because a
   // second flow started over the first would create an unwanted draft.
@@ -1695,17 +1837,46 @@ const NewProjectSurface = ({
       icon: <ExploreOutlinedIcon />,
       accent: "var(--palette-primary-main)"
     };
+    const comfyBusy = modelBusy || comfyStarting;
+    const comfyCard: CreationTypeCard = {
+      id: COMFY_CARD_ID,
+      title: "Comfy workflow",
+      description: comfyServerUrl
+        ? "Your ComfyUI's models as a node graph"
+        : "ComfyUI's own nodes, on Comfy Cloud or your own ComfyUI",
+      icon: <HubOutlinedIcon />,
+      accent: "var(--palette-info-main)",
+      disabled: comfyBusy,
+      disabledReason: comfyBusy
+        ? t("pass3_32.projects.home.disabled.waitForCurrentWork")
+        : undefined
+    };
+    const primary = PRIMARY_CREATION_IDS.map((id) => flowCard(id, true));
     return {
-      primary: PRIMARY_CREATION_IDS.map((id) => flowCard(id, true)),
+      primary: comfyServerUrl ? [...primary, comfyCard] : primary,
       more: [
         examplesCard,
         ...MORE_CREATION_IDS.map((id) => flowCard(id, false)),
-        modelCard
+        modelCard,
+        ...(comfyServerUrl ? [] : [comfyCard])
       ]
     };
-  }, [creating, gameDimension, isUploading, pendingFlow, starting, t]);
+  }, [
+    comfyServerUrl,
+    comfyStarting,
+    creating,
+    gameDimension,
+    isUploading,
+    pendingFlow,
+    starting,
+    t
+  ]);
 
   const handleCreationCard = (id: string): void => {
+    if (id === COMFY_CARD_ID) {
+      void startComfyWorkflow();
+      return;
+    }
     if (id === MODEL_CARD_ID) {
       void handleNewModel();
       return;
@@ -1716,6 +1887,22 @@ const NewProjectSurface = ({
     }
     handleEntryCard(id);
   };
+
+  // A skill studio picks its starter, as the starter pill does, but never
+  // lets one go: the tile always means "start from this".
+  const handleStudioSkill = useCallback(
+    (name: string) => {
+      // Before the skill list loads, `starter` cannot see a `/name` already typed.
+      if (invokesStarter(prompt, name)) {
+        promptRef.current?.focus();
+        return;
+      }
+      const next = toggleStarterInPrompt(prompt, starter?.name ?? null, name);
+      pendingCaretRef.current = next.length;
+      setPrompt(next);
+    },
+    [prompt, starter]
+  );
 
   /**
    * The flow's last step wrote stage `done`: hand the finished board its own
@@ -1855,7 +2042,8 @@ const NewProjectSurface = ({
         gameId: created.game.id,
         name: created.game.name || target.name,
         projectId: target.projectId,
-        failures: []
+        failures: [],
+        skipped: []
       });
     },
     [handleSetupFinished]
@@ -2067,6 +2255,19 @@ const NewProjectSurface = ({
     void resumeProject.current();
   }, [pendingStart, hasConfiguredProvider]);
 
+  const handleTryFirstTask = useCallback((text: string) => {
+    setGoal("chat");
+    setPrompt(text);
+    setPendingFirstTask(text);
+  }, []);
+  useEffect(() => {
+    if (pendingFirstTask === null || prompt !== pendingFirstTask) {
+      return;
+    }
+    setPendingFirstTask(null);
+    void resumeProject.current();
+  }, [pendingFirstTask, prompt]);
+
   useEffect(() => {
     if (!pendingModelStart || !isModelSelected(selectedModel)) {
       return;
@@ -2098,13 +2299,20 @@ const NewProjectSurface = ({
       }
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        void handleStart();
+        handleSend();
       }
     },
-    [handleMentionKeyDown, handleSkillKeyDown, handleStart]
+    [handleMentionKeyDown, handleSkillKeyDown, handleSend]
   );
 
+  // The app no longer opens the plan sign-ins on launch (UX study 17: 9 of 9
+  // newcomers closed it unread). On a local install this pill is where they
+  // are offered, since their sign-ins finish on this machine's loopback.
   const handleConnectProvider = useCallback(() => {
+    if (isElectron || isLocalhost) {
+      openSubscriptionOnboarding();
+      return;
+    }
     openProviderOnboarding();
   }, []);
 
@@ -2305,7 +2513,13 @@ const NewProjectSurface = ({
         >
           {/* The getting-started steps read as a thin bar above the page rather
               than a block wedged between the composer and the footer. */}
-          {showOnboarding && (
+          {showFirstRun && (
+            <FirstRunStarters
+              onTryFirstTask={handleTryFirstTask}
+              busy={starting || isUploading || pendingFlow !== null}
+            />
+          )}
+          {showOnboarding && !showFirstRun && (
             <GettingStartedChecklist
               hasConfiguredProvider={hasConfiguredProvider}
               onConnectProvider={handleConnectProvider}
@@ -2314,6 +2528,9 @@ const NewProjectSurface = ({
               onOpenExamples={handleOpenExamples}
             />
           )}
+          {/* Offers to connect Claude Code, Codex or Antigravity when one is
+              installed on this machine. Renders nothing otherwise. */}
+          <LocalAgentsCard />
 
           <FlexColumn gap={SPACING.xl}>
             {/* The prompt's `/` and `@` menus open downward when
@@ -2418,6 +2635,61 @@ const NewProjectSurface = ({
                   </FlexRow>
                 )}
 
+                {/* Files with no words leave the send off. Say why, and
+                    offer what each kind of file most often starts. */}
+                {showAttachedFileActions && (
+                  <FlexRow
+                    align="center"
+                    gap={SPACING.sm}
+                    wrap
+                    role="group"
+                    aria-label={t("pass3_32.projects.home.attachedFileActions.label")}
+                    sx={{ px: SPACING.xl, pt: SPACING.md }}
+                  >
+                    <Caption color="muted" sx={{ flexBasis: { xs: "100%", sm: "auto" } }}>
+                      {t("pass3_32.projects.home.attachedFileActions.hint")}
+                    </Caption>
+                    {attachedKinds.images && (
+                      <Chip
+                        compact
+                        icon={<VideocamOutlinedIcon />}
+                        label={t("pass3_32.projects.home.attachedFileActions.animate")}
+                        onClick={() => handleAttachedFileAction("video")}
+                      />
+                    )}
+                    {attachedKinds.images && (
+                      <Chip
+                        compact
+                        icon={<ImageOutlinedIcon />}
+                        label={t("pass3_32.projects.home.attachedFileActions.image")}
+                        onClick={() => handleAttachedFileAction("image")}
+                      />
+                    )}
+                    {!attachedKinds.images && attachedKinds.video && (
+                      <Chip
+                        compact
+                        icon={<VideocamOutlinedIcon />}
+                        label={t("pass3_32.projects.home.attachedFileActions.retake")}
+                        onClick={() => handleAttachedFileAction("video")}
+                      />
+                    )}
+                    {attachedKinds.documents && (
+                      <Chip
+                        compact
+                        icon={<DescriptionOutlinedIcon />}
+                        label={t("pass3_32.projects.home.attachedFileActions.script")}
+                        onClick={() => handleAttachedFileAction("script")}
+                      />
+                    )}
+                    <Chip
+                      compact
+                      icon={<ChatBubbleOutlineIcon />}
+                      label={t("pass3_32.projects.home.attachedFileActions.ask")}
+                      onClick={handleAskAboutFiles}
+                    />
+                  </FlexRow>
+                )}
+
                 {/* The context a turn carries sits quietly on the left as
                     pills; the one primary action is the round send on the
                     right. */}
@@ -2447,20 +2719,32 @@ const NewProjectSurface = ({
                     onChange={handleAttachFiles}
                     style={{ display: "none" }}
                   />
-                  <EditorButton
-                    variant="text"
-                    color="inherit"
-                    density="normal"
-                    startIcon={<PeopleAltOutlinedIcon />}
-                    onClick={() => setEntityPickerOpen(true)}
-                    sx={composerPillSx}
-                  >
-                    {selectedEntities.length === 0
-                      ? t("pass3_32.projects.home.entitiesNone")
-                      : t("pass3_32.projects.home.entitiesSelected", {
-                          entities: selectedEntities.map((entity) => entity.name).join(", ")
-                        })}
-                  </EditorButton>
+                  {/* Nobody could say what "Entities · none" was
+                      (study-17-I4), so a first run without an entity does
+                      not show it. The "@" menu still reaches entities. */}
+                  {!(simpleHome && (entities ?? []).length === 0) && (
+                    <Tooltip
+                      title={t("pass3_32.projects.home.entitiesHint")}
+                      placement="bottom"
+                      describeChild
+                    >
+                      <EditorButton
+                        variant="text"
+                        color="inherit"
+                        density="normal"
+                        startIcon={<PeopleAltOutlinedIcon />}
+                        onClick={() => setEntityPickerOpen(true)}
+                        sx={composerPillSx}
+                      >
+                        {selectedEntities.length === 0
+                          ? t("pass3_32.projects.home.entitiesNone")
+                          : t("pass3_32.projects.home.entitiesSelected", {
+                              entities: selectedEntities.map((entity) => entity.name).join(", ")
+                            })}
+                      </EditorButton>
+                    </Tooltip>
+                  )}
+                  {goal === "chat" && (
                   <EditorButton
                     ref={modelButtonRef}
                     variant="text"
@@ -2477,8 +2761,11 @@ const NewProjectSurface = ({
                         })
                       : t("pass3_32.projects.home.selectModel")}
                   </EditorButton>
+                  )}
                   {/* Off: the work files into the open project. On: the next
-                      send or card makes a project named after the prompt. */}
+                      send or card makes a project named after the prompt.
+                      A first run has one project, so the toggle waits. */}
+                  {!simpleHome && (
                   <Tooltip
                     title={t("pass3_32.projects.home.newProjectHint")}
                     placement="bottom"
@@ -2507,6 +2794,7 @@ const NewProjectSurface = ({
                       {t("pass3_32.projects.home.newProject")}
                     </EditorButton>
                   </Tooltip>
+                  )}
                   <Box sx={{ flex: 1 }} />
                   {estimate && (
                     <Box
@@ -2525,15 +2813,19 @@ const NewProjectSurface = ({
                   </Caption>
                   <CircularActionButton
                     icon={<ArrowUpwardIcon />}
-                    ariaLabel={t("pass3_32.projects.home.sendToChat")}
-                    tooltip={t("pass3_32.projects.home.sendToChat")}
+                    ariaLabel={sendLabel}
+                    tooltip={sendLabel}
                     tooltipPlacement="top"
                     size={SEND_BUTTON_SIZE}
                     color="primary.contrastText"
                     disabled={
-                      prompt.trim().length === 0 || starting || isUploading
+                      // A Create tab can open empty; a chat needs a first message.
+                      (goal === "chat" && prompt.trim().length === 0) ||
+                      starting ||
+                      isUploading ||
+                      pendingFlow !== null
                     }
-                    onClick={() => void handleStart()}
+                    onClick={handleSend}
                     // The send keeps its colour while it waits for a prompt,
                     // faded rather than greyed out, as in the mockup.
                     sx={{
@@ -2547,7 +2839,41 @@ const NewProjectSurface = ({
                 </FlexRow>
               </FlexColumn>
 
-              {starters.length > 0 && (
+              <FlexRow
+                justify="center"
+                gap={SPACING.sm}
+                wrap
+                role="group"
+                aria-label={t("pass3_32.projects.home.goals.label")}
+              >
+                {HOME_GOALS.map((item) => (
+                  <Tooltip
+                    key={item.goal}
+                    title={t(`pass3_32.projects.home.goalHints.${item.goal}`)}
+                    placement="bottom"
+                    describeChild
+                  >
+                    <Chip
+                      icon={item.icon}
+                      label={t(`pass3_32.projects.home.goals.${item.goal}`)}
+                      active={goal === item.goal}
+                      onClick={() => setGoal(item.goal)}
+                    />
+                  </Tooltip>
+                ))}
+              </FlexRow>
+              {/* A first run says what the picked kind does, in place of the
+                  skill row, which waits behind "Show all ways to start". */}
+              {simpleHome && (
+                <Caption
+                  color="secondary"
+                  aria-live="polite"
+                  sx={{ maxWidth: INTRO_TEXT_WIDTH, alignSelf: "center", textAlign: "center" }}
+                >
+                  {t(`pass3_32.projects.home.goalHints.${goal}`)}
+                </Caption>
+              )}
+              {!simpleHome && starters.length > 0 && (
                 <FlexColumn gap={SPACING.md} align="center">
                   <FlexRow
                     justify="center"
@@ -2639,13 +2965,33 @@ const NewProjectSurface = ({
             </Box>
           </FlexColumn>
 
-          <RecentProjects />
-
-          {/* Examples are a place to browse, so they sit after the ways to
-              make something and the way back into recent work. */}
-          <ExploreExamples />
-
-          {projectWork}
+          {simpleHome ? (
+            <FlexColumn align="center" gap={SPACING.sm}>
+              <EditorButton
+                variant="outlined"
+                density="normal"
+                aria-expanded={false}
+                startIcon={<ExpandMoreIcon />}
+                onClick={() => setShowAllWays(true)}
+              >
+                {t("pass3_32.projects.home.showAllWays")}
+              </EditorButton>
+              <Caption color="muted" sx={{ textAlign: "center" }}>
+                {t("pass3_32.projects.home.showAllWaysHint")}
+              </Caption>
+            </FlexColumn>
+          ) : (
+            <>
+              {/* Studios name an outcome and open an existing surface with
+                  presets chosen. */}
+              <StartStudios onSkill={handleStudioSkill} onFlow={handleCreationCard} />
+              <RecentProjects />
+              {/* Examples are a place to browse, so they sit after the ways to
+                  make something and the way back into recent work. */}
+              <ExploreExamples />
+              {projectWork}
+            </>
+          )}
         </FlexColumn>
 
         <Box sx={{ flex: 1, minHeight: SPACING.xxxl }} />
@@ -2664,12 +3010,20 @@ const NewProjectSurface = ({
         >
           <Divider />
           <FlexRow align="baseline" gap={SPACING.md} wrap>
-            <Caption sx={{ ...EYEBROW, color: "text.secondary" }}>
-              {t("pass3_32.projects.home.blankDocument")}
-            </Caption>
-            <Caption color="muted">
-              {t("pass3_32.projects.home.blankDocumentDescription")}
-            </Caption>
+            {simpleHome ? (
+              <Caption color="secondary">
+                {t("pass3_32.projects.home.needHelp")}
+              </Caption>
+            ) : (
+              <>
+                <Caption sx={{ ...EYEBROW, color: "text.secondary" }}>
+                  {t("pass3_32.projects.home.blankDocument")}
+                </Caption>
+                <Caption color="muted">
+                  {t("pass3_32.projects.home.blankDocumentDescription")}
+                </Caption>
+              </>
+            )}
             <Box sx={{ flex: 1 }} />
             <EditorButton
               variant="text"
@@ -2686,6 +3040,7 @@ const NewProjectSurface = ({
               {t("pass3_32.projects.home.tutorials")}
             </EditorButton>
           </FlexRow>
+          {!simpleHome && (
           <Box
             sx={{
               display: "grid",
@@ -2733,12 +3088,14 @@ const NewProjectSurface = ({
                 </Box>
                 <Label>
                 {entry.submenu
-                  ? `${t(`pass3_32.projects.home.blankEntries.${entry.key}`)} ▸`
-                  : t(`pass3_32.projects.home.blankEntries.${entry.key}`)}
+                  ? `${t(`pass3_32.projects.home.blankEntries.${entry.key}`, { defaultValue: entry.label })} ▸`
+                  : t(`pass3_32.projects.home.blankEntries.${entry.key}`, { defaultValue: entry.label })}
                 </Label>
               </EditorButton>
             ))}
           </Box>
+          )}
+          <CommunityLinks />
         </FlexColumn>
       </FlexColumn>
 
@@ -2778,22 +3135,6 @@ const NewProjectSurface = ({
         maxHeight="50vh"
         paperSx={{ width: SUBMENU_WIDTH, maxWidth: SUBMENU_MAX_WIDTH }}
       >
-        {submenu?.kind === "chats" &&
-          MEDIA_MODES.filter((mode) => mode.enabled).map((mode) => (
-            <MenuItemPrimitive
-              key={mode.id}
-              label={t(`i18n-next22.chat.composer.mediaMode.modes.${mode.labelKey}`)}
-              secondary={
-                mode.descriptionKey &&
-                t(`i18n-next22.chat.composer.mediaMode.modes.${mode.descriptionKey}`)
-              }
-              icon={mode.icon}
-              disabled={creating !== null}
-              onClick={() => {
-                void createChat(mode.id);
-              }}
-            />
-          ))}
         {submenu?.kind === "texts" &&
           TEXT_FILE_TEMPLATES.map((template) => (
             <MenuItemPrimitive

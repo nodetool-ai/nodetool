@@ -70,6 +70,7 @@ export const useTransformRun = (): TransformRun => {
         params: transformParams(source, target),
         signal: controller.signal,
         workflowId: workflow.id,
+        projectId: workflow.project_id,
         jobId,
         jobName: workflow.name,
         onMessage: (message) => {
@@ -116,6 +117,17 @@ export const useTransformRun = (): TransformRun => {
         });
         // Generator nodes save their results as assets; show them in the grid.
         void queryClient.invalidateQueries({ queryKey: ["assets"] });
+      }).catch((error: unknown) => {
+        if (!isCurrent()) {
+          return;
+        }
+        abortRef.current = null;
+        setState((prev) => ({
+          ...prev,
+          status: "failed",
+          nodeProgress: null,
+          error: error instanceof Error ? error.message : "Failed to start job"
+        }));
       });
     },
     [cancel]

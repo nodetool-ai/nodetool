@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import { importPack } from "@nodetool-ai/node-catalog";
 import { createLogger, getManagedWorkspaceDir, managedWorkspaceKey, workspaceStorageKind } from "@nodetool-ai/config";
@@ -71,8 +71,11 @@ async function workspaceOf(user: string, game: Game): Promise<RunWorkspace | nul
 }
 
 async function projectWorkspace(user: string, projectId: string): Promise<Workspace | null> {
+  // The project folder belongs to the project. A game keeps its own row, so
+  // its sources never land in the folder.
+  const folderId = (await Project.findOwned(user, projectId))?.workspace_id ?? null;
   const existing = (await Workspace.listByProject(user, projectId))
-    .find((row) => row.isAccessible() && (process.env["NODETOOL_ENV"] !== "production" || row.isManaged()));
+    .find((row) => row.id !== folderId && row.isAccessible() && (process.env["NODETOOL_ENV"] !== "production" || row.isManaged()));
   if (existing) return existing;
   const defaultRow = await Workspace.ensureDefault(user);
   const managedPath = workspaceStorageKind() === "cloud"
@@ -86,11 +89,11 @@ async function projectWorkspace(user: string, projectId: string): Promise<Worksp
   });
   const root = openWorkspace(rootRow);
   if (!root) return null;
-  const segment = createHash("sha256").update(projectId).digest("hex");
-  await root.mkdir(`projects/${segment}`);
-  const path = rootRow.isVirtual()
-    ? `${rootRow.path}/projects/${segment}`
-    : join(rootRow.path, "projects", segment);
+  // A cloud project folder uses the same managed key shape, so take the
+  // first segment no row holds yet.
+  const path = await Workspace.freeManagedProjectPath(projectId, (segment) =>
+    rootRow.isVirtual() ? `${rootRow.path}/projects/${segment}` : join(rootRow.path, "projects", segment));
+  await root.mkdir(`projects/${basename(path)}`);
   return (await Workspace.create({
     user_id: user,
     project_id: projectId,
@@ -1356,9 +1359,51 @@ function withDraftRecovery(capability: CapabilityExport): CapabilityExport {
   } };
 }
 
+const MAX_LISTED_GAMES = 200;
+
+const list: CapabilityExport = {
+  spec: gameSpecs[13],
+  impl: async (run, args) => {
+    const user = userId(run);
+    if (!user) return { error: "No user is bound to this session." };
+    const rawLimit = Math.floor(Number(args["limit"] ?? 50));
+    const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(rawLimit, MAX_LISTED_GAMES) : 50;
+    const projectId = args["project_id"];
+    let games: Game[];
+    if (projectId !== undefined) {
+      if (typeof projectId !== "string" || !projectId.trim()) return { error: "project_id must be a project id (use list_projects to find one)." };
+      if (!(await Project.findOwned(user, projectId.trim()))) return { error: "Project not found" };
+      games = await Game.listByProject(user, projectId.trim());
+    } else {
+      // The router's listAll applies the same rule: a game counts only while
+      // the caller still owns the project it sits in.
+      const owned = new Map<string, boolean>();
+      games = [];
+      for (const game of await Game.listByUser(user)) {
+        let projectOwned = owned.get(game.project_id);
+        if (projectOwned === undefined) {
+          projectOwned = (await Project.findOwned(user, game.project_id)) !== null;
+          owned.set(game.project_id, projectOwned);
+        }
+        if (projectOwned) games.push(game);
+      }
+    }
+    const newest = [...games].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    return {
+      games: newest.slice(0, limit).map((game) => ({
+        ...summary(game),
+        project_id: game.project_id,
+        draft_updated_at: game.draft_updated_at,
+        updated_at: game.updated_at
+      })),
+      truncated: newest.length > limit
+    };
+  }
+};
+
 export const module: CapabilityModule = {
   module: "game",
-  exports: [create, get, save, install, playtest, buildGame, edit, capture, generateAsset, listExamples, getExample, installExample, autoplay,
+  exports: [create, get, save, install, playtest, buildGame, edit, capture, generateAsset, listExamples, getExample, installExample, autoplay, list,
     { spec: previewGameAuthoringSpec, impl: previewGameAuthoring },
     { spec: applyGameAuthoringSpec, impl: applyGameAuthoring },
     { spec: browseGameAssetsSpec, impl: browseGameAssets }].map(withDraftRecovery)

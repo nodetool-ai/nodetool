@@ -2,7 +2,9 @@ import {
   ONBOARDING_PROVIDERS,
   CAPABILITY_LABELS,
   directoryProviders,
+  isChineseLanguage,
   isOnboardingProviderAvailable,
+  mainlandChinaProviders,
   matchesProviderQuery,
   providersForCapability
 } from "../providerOnboardingCatalog";
@@ -80,11 +82,13 @@ describe("providerOnboardingCatalog", () => {
   });
 });
 
-it("offers the Codex sign-in for chat only, and OpenAI as an API key", () => {
+it("offers the Codex sign-in for chat and images, and OpenAI as an API key", () => {
   const chat = providersForCapability("generate_message");
   expect(chat.find((provider) => provider.id === "codex")).toMatchObject({ oauth: "openai", oauthOnly: true });
   expect(chat.find((provider) => provider.id === "openai")?.oauth).toBeUndefined();
-  for (const capability of ["text_to_image", "text_to_speech", "generate_embedding"] as const) {
+  // The `codex` provider generates GPT Image pictures on the ChatGPT plan.
+  expect(providersForCapability("text_to_image").some((provider) => provider.id === "codex")).toBe(true);
+  for (const capability of ["text_to_speech", "generate_embedding"] as const) {
     const providers = providersForCapability(capability);
     expect(providers.some((provider) => provider.id === "openai")).toBe(true);
     expect(providers.some((provider) => provider.id === "codex")).toBe(false);
@@ -136,7 +140,7 @@ describe("directoryProviders", () => {
 
   it("leaves web search, GPU rental and service keys in Settings", () => {
     const keys = directoryProviders().map((p) => p.secretKey);
-    for (const key of ["SERPAPI_API_KEY", "RUNPOD_API_KEY", "SERVER_AUTH_TOKEN", "GOOGLE_MAIL_USER"]) {
+    for (const key of ["SERPAPI_API_KEY", "RUNPOD_API_KEY", "SERVER_AUTH_TOKEN"]) {
       expect(keys).not.toContain(key);
     }
   });
@@ -167,4 +171,43 @@ it("matches a provider query on name and description, ignoring case", () => {
   expect(matchesProviderQuery(groq, "fast")).toBe(true);
   expect(matchesProviderQuery(groq, "video")).toBe(false);
   expect(matchesProviderQuery(groq, "")).toBe(true);
+});
+
+it("finds Chinese providers by the names people in China use", () => {
+  const byKey = new Map(directoryProviders().map((p) => [p.secretKey, p]));
+  const alibaba = byKey.get("DASHSCOPE_API_KEY")!;
+  for (const query of ["百炼", "阿里云", "通义千问", "千问", "万相", "DashScope", "qwen"]) {
+    expect(matchesProviderQuery(alibaba, query)).toBe(true);
+  }
+  expect(matchesProviderQuery(byKey.get("KIMI_API_KEY")!, "月之暗面")).toBe(true);
+  expect(matchesProviderQuery(byKey.get("ZAI_API_KEY")!, "智谱")).toBe(true);
+  expect(matchesProviderQuery(byKey.get("DEEPSEEK_API_KEY")!, "深度求索")).toBe(true);
+  expect(matchesProviderQuery(alibaba, "月之暗面")).toBe(false);
+});
+
+it("offers an image provider listed with the language models for images", () => {
+  const image = directoryProviders("text_to_image").map((p) => p.secretKey);
+  expect(image).toContain("DASHSCOPE_API_KEY");
+  expect(image).toContain("ZAI_API_KEY");
+  expect(image).not.toContain("DEEPSEEK_API_KEY");
+});
+
+describe("mainlandChinaProviders", () => {
+  it("lists providers sold in mainland China for the capability", () => {
+    const text = mainlandChinaProviders("generate_message").map((p) => p.secretKey);
+    expect(text).toEqual(
+      expect.arrayContaining(["DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "KIMI_API_KEY", "ZAI_API_KEY", "MINIMAX_API_KEY"])
+    );
+    expect(text).not.toContain("GROQ_API_KEY");
+    const image = mainlandChinaProviders("text_to_image").map((p) => p.secretKey);
+    expect(image).toContain("DASHSCOPE_API_KEY");
+    expect(image).not.toContain("KIMI_API_KEY");
+  });
+
+  it("applies to every Chinese interface language", () => {
+    expect(isChineseLanguage("zh-CN")).toBe(true);
+    expect(isChineseLanguage("zh")).toBe(true);
+    expect(isChineseLanguage("ja")).toBe(false);
+    expect(isChineseLanguage(undefined)).toBe(false);
+  });
 });

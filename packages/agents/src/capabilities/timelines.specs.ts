@@ -32,7 +32,7 @@ export const LIST_TIMELINES_SCHEMA: JsonSchema = {
     query: {
       type: "string",
       description:
-        "Only timelines whose name contains this text (case-insensitive)."
+        "Only timelines matching these words in the name, tags or clip text, best match first."
     },
     limit: {
       type: "number",
@@ -125,7 +125,7 @@ export const EDIT_TIMELINE_SCHEMA: JsonSchema = {
         'Operations run in order. Each is {"op": <name>, ...arguments}, e.g. ' +
         '{"op": "add_track", "type": "audio", "name": "Music"} or ' +
         '{"op": "animate_clip", "target": "Title", "animations": [{"role": "in", "preset": "fade"}]}. ' +
-        "Ops: get_state, add_track, move_track, add_media_clip, add_text_clip, add_shape_clip, " +
+        "Ops: get_state, add_track, move_track, set_track, ripple_delete, close_gap, cut_transcript, add_media_clip, add_text_clip, add_shape_clip, " +
         "add_group, split_clip, trim_clip, move_clip, duplicate_clip, delete_clip, " +
         "set_clip_params, set_parent, set_clip_binding, set_transition, set_mask, " +
         "set_matte, set_generated_matte, set_time_remap, set_effects, animate_clip, stagger_animations, " +
@@ -219,6 +219,10 @@ export const EDIT_TIMELINE_SCHEMA: JsonSchema = {
         "An empty list clears it. " +
         'add_marker takes {"timeMs", "label"?, "color"?, "note"?} and ' +
         'delete_marker {"target"} (marker id or label). ' +
+        'set_track takes {"track", "name"?, "muted"?, "solo"?, "locked"?, "visible"?, "volumeDb"?, "pan"?, "heightPx"?}. ' +
+        'ripple_delete takes {"targets": [clip, ...]} and closes the hole; ' +
+        'close_gap takes {"track", "atMs"}; cut_transcript takes ' +
+        '{"startMs", "endMs"} or {"fillers": true}. ' +
         "set_markers_from_beats and snap_to_beats both take a grid — " +
         '"onsets_ms" (detect_audio_events reports `onsets.times` in SECONDS, ' +
         'so multiply by 1000) or "bpm" with "offset_ms"?; ' +
@@ -484,9 +488,12 @@ export const editTimelineSpec: CapabilitySpec = {
   name: "edit_timeline",
   description:
     "Edit a saved timeline sequence headlessly: add tracks, add text, " +
-    "shape and 3D-model clips, split, trim, move, duplicate and delete " +
+    "shape and 3D-model clips (add_model3d_clip), split, trim, move, duplicate and delete " +
     "clips, set a 3D clip's camera, animation and lighting with " +
-    "set_model3d_style, set clip " +
+    "set_model3d_style (a free camera takes position, target, roll and a " +
+    "lens in mm, and keyAtMs keys it), key a camera move preset with " +
+    "apply_model3d_camera_move, render a 3D clip's grey reference video " +
+    "with render_model3d_reference, set clip " +
     "params and workflow bindings, group clips under a shared transform, " +
     "set transitions, masks, mattes and effect chains, and animate clips " +
     "with presets or keyframed custom curves. It also drives the guided video " +
@@ -634,6 +641,15 @@ export const MAX_PREVIEW_BLUR_SAMPLES = 32;
 /** The film convention: the shutter is open for half of each frame. */
 export const DEFAULT_PREVIEW_SHUTTER_ANGLE = 180;
 
+/**
+ * The passes a preview draws 3D clips in. The renderer's own list is
+ * `MODEL3D_RENDER_PASSES` in `@nodetool-ai/video-nodes`, which this eager spec
+ * table does not import. `tests/timeline-model3d-frames.test.ts` holds the two
+ * equal.
+ */
+export const PREVIEW_PASSES = ["beauty", "clay", "depth", "normal"] as const;
+export type PreviewPass = (typeof PREVIEW_PASSES)[number];
+
 export const PREVIEW_TIMELINE_FRAME_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
@@ -646,8 +662,9 @@ export const PREVIEW_TIMELINE_FRAME_SCHEMA: JsonSchema = {
       type: "object",
       description:
         "An inline timeline document ({tracks, clips, markers}) to render " +
-        "instead of a saved sequence. Needs `width`, `height` and `fps` " +
-        "unless they are on the document."
+        "instead of a saved sequence. Its frame size and rate come from the " +
+        "document's own `width`, `height` and `fps`, else from `timeline_id` " +
+        "when both are given, else 1920×1080 at 30 fps."
     },
     times_ms: {
       type: "array",
@@ -690,6 +707,18 @@ export const PREVIEW_TIMELINE_FRAME_SCHEMA: JsonSchema = {
         `Frame width in pixels; the height follows the sequence aspect. ` +
         `Default ${DEFAULT_PREVIEW_WIDTH}, max ${MAX_PREVIEW_WIDTH}.`
     },
+    pass: {
+      type: "string",
+      enum: [...PREVIEW_PASSES],
+      description:
+        "What 3D clips draw. beauty (default) is the lit model. clay is one " +
+        "matte grey on every surface, the look of a blockout reference. " +
+        "depth is white near the camera and black far from it. normal is " +
+        "the surface direction as color. Only 3D clips have passes: any " +
+        "other layer in the frame draws as usual and is reported as a " +
+        "render_pass_not_applied degradation. A baked 3D clip draws live in " +
+        "a pass other than beauty."
+    },
     motion_blur_samples: {
       type: "number",
       description:
@@ -722,21 +751,20 @@ export const previewTimelineFrameSpec: CapabilitySpec = {
     "timecode (call view_image on one to see the pixels) plus, for each " +
     "frame, the layers in composite order with their opacity, blend mode " +
     "and wipe progress. A frame's `degraded` list names where this " +
-    "compositor drew something the export will draw differently — a " +
-    "feathered mask or wipe drawn as a hard edge, a track matte skipped, a " +
-    "group's blend mode lost, a second drop shadow not cast, brightness " +
-    "applied as a multiply instead of the export's addition — each with the " +
-    "clip it happened to; " +
+    "compositor could not reproduce the requested treatment. " +
     "`effects_not_applied` names the effect types it cannot draw at all. " +
     "`complete` is false when a layer is skipped, the preview is degraded, " +
     "an effect is omitted or a font falls back. A missing 3D renderer is " +
     "reported as model3d_unavailable. Never verify the complete composition " +
     "from an incomplete frame. Unlike get_clip_frames, which samples one clip's " +
-    "source media, this composites the sequence. The 2D path needs no browser, " +
-    "GPU or open editor; 3D layers need headless Chromium. Sample the middle of an animation, not its endpoints — " +
+    "source media, this composites the sequence. 2D rendering requires Dawn and a hardware or Mesa lavapipe adapter, with no open editor. " +
+    "Install Dawn with nodetool packs add webgpu --yes. 3D layers need headless Chromium. Sample the middle of an animation, not its endpoints — " +
     "the endpoints are the states you already know. `range` sweeps a window " +
     "densely and `sheet` returns the sweep as one labelled contact sheet, " +
-    "which is how you watch a move play out rather than checking one instant.",
+    "which is how you watch a move play out rather than checking one instant. " +
+    "`pass` draws 3D clips as clay, depth or normal instead of the lit " +
+    "model. To review a blockout, pass one timecode per shot with " +
+    "pass \"clay\" and sheet true.",
   inputSchema: PREVIEW_TIMELINE_FRAME_SCHEMA,
   category: "read",
   userMessage: (params) =>

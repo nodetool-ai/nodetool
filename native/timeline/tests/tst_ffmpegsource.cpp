@@ -21,6 +21,7 @@ extern "C" {
 #include <QThread>
 
 #include <cmath>
+#include <future>
 #include <random>
 #include <type_traits>
 
@@ -47,6 +48,7 @@ std::shared_ptr<DecodedFrame> waitExact(FfmpegDecoder& d, double target, int tim
 // The burnt-in barcode (scripts/make-fixtures.sh): bit k is the 80 px cell at
 // x = 80k in the top 40 rows. A 640 px frame carries bits 0-7.
 int barcode(const DecodedFrame& f) {
+    // native-rules #5: raw AVFrame* read from DecodedFrame across a module boundary
     const AVFrame* fr = f.frame;
     int value = 0;
     const int bits = std::min(16, fr->width / 80);
@@ -62,6 +64,7 @@ int barcode(const DecodedFrame& f) {
 // app never maps hardware frames).
 int hardwareBarcode(const DecodedFrame& f) {
 #if !NT_HW_VIDEOTOOLBOX
+    // native-rules #6: raw AVFrame freed by hand with av_frame_free, no RAII type
     AVFrame* sw = av_frame_alloc();
     int value = 0;
     if (av_hwframe_transfer_data(sw, f.frame, 0) == 0) {
@@ -89,6 +92,8 @@ int hardwareBarcode(const DecodedFrame& f) {
 // A test that decodes in hardware, or a data row that does ("hw", "auto").
 bool needsHardware() {
     static const QSet<QByteArray> functions{"hardwareSeekBetweenFrames", "twelveHardwareSessions", "hardwareFallback",
+                                            "autoSeekDecodesInSoftwareThenPlaysInHardware",
+                                            "autoPausedJumpDoesNotSwitchToHardware",
                                             "importFailureFallsBackInAuto", "importFailureFailsTheClipInHardware",
                                             "sendErrorBeforeFirstFrameFallsBack", "hardwareSetupFailurePolicy",
                                             "hardwareDecodeIsNotStarvedByHeldFrames",
@@ -104,12 +109,29 @@ struct ModeScope {
     ~ModeScope() { setDecodeMode(DecodeMode::Software); }
 };
 
+// Seeks decode with VideoToolbox, as before the software seek decoder: for
+// tests of VideoToolbox failures during a seek.
+struct HardwareSeeksScope {
+    HardwareSeeksScope() { qputenv("NT_SEEK_SOFTWARE", "off"); }
+    ~HardwareSeeksScope() { qunsetenv("NT_SEEK_SOFTWARE"); }
+};
+
 }  // namespace
 
 class TestFfmpegSource : public QObject {
     Q_OBJECT
 
 private slots:
+    void sequentialFrameTimes() {
+        FfmpegDecoder decoder{FfmpegDecoder::NoWorkerForTest{}};
+        decoder.testPush(0); decoder.testPush(.04); decoder.testPush(.12);
+        QVERIFY(decoder.frameAt(0,FfmpegDecoder::FrameAccess::Sequential));
+        QVERIFY(decoder.exact()); QCOMPARE(decoder.nextFrameSec(),std::optional<double>(.04));
+        QVERIFY(decoder.frameAt(.04,FfmpegDecoder::FrameAccess::Sequential));
+        QVERIFY(decoder.exact()); QCOMPARE(decoder.nextFrameSec(),std::optional<double>(.12));
+        decoder.frameAt(.12,FfmpegDecoder::FrameAccess::Sequential);
+        QVERIFY(!decoder.exact()); QVERIFY(!decoder.nextFrameSec());
+    }
     // Each test starts with an empty scrub cache: a frame cached by an
     // earlier test would answer for its decoder and skip the path under test.
     void init() {
@@ -185,6 +207,24 @@ private slots:
         QVERIFY2(std::abs(f->ptsSec - 44.0 / 30.0) < 1e-3, qPrintable(QString::number(f->ptsSec)));
         QCOMPARE(barcode(*f), 37);
     }
+    void sequentialVariableFrames() {
+        FfmpegDecoder decoder(media("vfr-360p.mp4"),0.,DecodeMode::Software);
+        // Prime the scrub cache, then require the decode queue's actual next PTS.
+        QVERIFY(waitExact(decoder,1.5));
+        double target=0;
+        for (int index=0;index<45;++index) {
+            QElapsedTimer timer; timer.start(); std::shared_ptr<DecodedFrame> frame;
+            do {
+                frame=decoder.frameAt(target,FfmpegDecoder::FrameAccess::Sequential);
+                if (frame && decoder.exact()) { break; }
+                QThread::msleep(2);
+            } while (timer.elapsed()<4000);
+            QVERIFY(frame && decoder.exact()); QCOMPARE(barcode(*frame),index);
+            const auto next=decoder.nextFrameSec(); QVERIFY(next); QVERIFY(*next>target);
+            const double expected=(index+1<30 ? index+1 : 2*(index+1)-30)/30.;
+            QVERIFY(std::abs(*next-expected)<1e-3); target=*next;
+        }
+    }
 
     void supersededSeekLandsOnTheNewest() {
         FfmpegDecoder d(media("seek-360p30.mp4"), 0.0);
@@ -196,6 +236,28 @@ private slots:
         QCOMPARE(barcode(*f), 90);
         // A frame of A may have painted first; the frame now is B's.
         QVERIFY(d.seeks() >= 2);
+    }
+
+    // The worker seeks to the newest target when it starts a seek. A target
+    // that moved back before the seek started is decoded once: the landed
+    // frame is not dropped for a second seek to the same target.
+    void movedTargetIsSoughtOnce() {
+        std::promise<void> release;
+        FfmpegDecoder d(media("seek-360p30.mp4"), 8.0, std::nullopt, {},
+                        [held = release.get_future().share()] { held.wait(); });
+        d.frameAt(3.0);  // the worker has not started the seek to 8.0
+        release.set_value();
+        auto f = waitExact(d, 3.0);
+        QVERIFY(f);
+        QCOMPARE(std::lround(f->ptsSec * 30.0), 90L);
+        // Keep drawing past the point where the seek settles.
+        for (int i = 0; i < 100; ++i) {
+            f = d.frameAt(3.0);
+            QThread::msleep(2);
+        }
+        QVERIFY(f && d.exact());
+        QCOMPARE(std::lround(f->ptsSec * 30.0), 90L);
+        QCOMPARE(d.seeks(), 1LL);
     }
 
     void endOfStreamKeepsLastFrame() {
@@ -225,6 +287,27 @@ private slots:
         QVERIFY(f);
         QVERIFY(std::abs(f->ptsSec - 0.933333) < 1e-6);
         QVERIFY(d.exact());
+    }
+
+    // A seek holds the shown frame until the exact pick lands: the frames
+    // decoded on the way to the target never show, so a paused seek does not
+    // play the clip up to the playhead.
+    void seekHoldsFrameUntilExact() {
+        FfmpegDecoder d{FfmpegDecoder::NoWorkerForTest{}};
+        d.testPush(0.0);
+        d.testPush(0.033333);
+        auto f = d.frameAt(0.0);
+        QVERIFY(f && d.exact());
+        QVERIFY(std::abs(f->ptsSec) < 1e-6);
+        d.testPush(0.5);  // decoded on the way to the target
+        f = d.frameAt(0.9);
+        QVERIFY(f);
+        QVERIFY2(std::abs(f->ptsSec) < 1e-6, "a frame before the seek target was shown");
+        d.testPush(0.9);
+        d.testPush(0.933333);
+        f = d.frameAt(0.9);
+        QVERIFY(f && d.exact());
+        QVERIFY(std::abs(f->ptsSec - 0.9) < 1e-6);
     }
 
     // F3: a raw Annex-B stream has no timestamps and no seek index. Opening
@@ -268,6 +351,7 @@ private slots:
         auto f = waitExact(d, 0.0);
         QVERIFY(f);
         QCOMPARE(f->layout, PlaneLayout::Rgba);
+        // native-rules #5: raw AVFrame* read from DecodedFrame across a module boundary
         const AVFrame* fr = f->frame;
         const uint8_t* px = fr->data[0] + (fr->height / 2) * fr->linesize[0] + (fr->width / 2) * 4;
         // lavfi's colour source is YUV, so the encoded RGB can be 1 off.
@@ -284,6 +368,7 @@ private slots:
         auto f = waitExact(d, 0.0);
         QVERIFY(f);
         QCOMPARE(f->layout, PlaneLayout::I420);
+        // native-rules #5: raw AVFrame* read from DecodedFrame across a module boundary
         const AVFrame* fr = f->frame;
         const int x = fr->width / 2;
         const int y = fr->height / 2;
@@ -356,9 +441,32 @@ private slots:
         }
     }
 
+    // Auto: a seek decodes to its target in software, and playback from it
+    // goes back to VideoToolbox at the next keyframe with no frame lost.
+    void autoSeekDecodesInSoftwareThenPlaysInHardware() {
+        ModeScope mode(DecodeMode::Auto);
+        FfmpegDecoder d(media("seek-360p30.mp4"), 0.0);
+        QVERIFY(waitExact(d, 0.0));
+        auto f = waitExact(d, 75.0 / 30.0);  // 2.5 s, between keyframes
+        QVERIFY(f);
+        QVERIFY2(!f->hardware, "the seek did not decode in software");
+        QCOMPARE(barcode(*f), 75);
+        bool hardwareAgain = false;
+        for (int frame = 76; frame <= 140; ++frame) {  // through the keyframe at 4 s
+            f = waitExact(d, frame / 30.0);
+            QVERIFY2(f, qPrintable(QStringLiteral("frame %1 never exact").arg(frame)));
+            QCOMPARE(f->hardware ? hardwareBarcode(*f) : barcode(*f), frame);
+            if (f->hardware) hardwareAgain = true;
+            QVERIFY2(!(hardwareAgain && !f->hardware), "playback left VideoToolbox again");
+        }
+        QVERIFY2(hardwareAgain, "playback did not go back to VideoToolbox");
+        QVERIFY(d.engineSwitches() >= 2);
+    }
+
     // M1c: a stream VideoToolbox cannot decode (4:4:4 H.264) falls back to
     // software in Auto, with the reason, and fails the clip in Hardware.
     void hardwareFallback() {
+        HardwareSeeksScope hardwareSeeks;
         {
             ModeScope mode(DecodeMode::Auto);
             FfmpegDecoder d(media("yuv444-untagged-720p.mp4"), 0.0);
@@ -388,6 +496,7 @@ private slots:
     // Metal interop) must not leave the picture missing. FfmpegSource reports
     // it; before the first frame is shown, Auto retries in software.
     void importFailureFallsBackInAuto() {
+        HardwareSeeksScope hardwareSeeks;
         ModeScope mode(DecodeMode::Auto);
         FfmpegSource source(media("seek-360p30.mp4"), 0.0, QSize(640, 360));
         FrameContext ctx;  // no QRhi and no interop: every import fails
@@ -448,6 +557,7 @@ private slots:
     // F3: the same error before the first frame, in Auto, falls back to
     // software (send errors take the same path as receive errors).
     void sendErrorBeforeFirstFrameFallsBack() {
+        HardwareSeeksScope hardwareSeeks;
         ModeScope mode(DecodeMode::Auto);
         setTestDecodeFailureAfterPackets(0);
         FfmpegDecoder d(media("seek-360p30.mp4"), 0.0);
@@ -471,6 +581,7 @@ private slots:
         QTest::newRow("after seek, auto") << 1 << int(DecodeMode::Auto);
     }
     void hardwareSetupFailurePolicy() {
+        HardwareSeeksScope hardwareSeeks;
         QFETCH(int, failingOpen);
         QFETCH(int, mode);
         ModeScope scope(static_cast<DecodeMode>(mode));
@@ -531,6 +642,7 @@ private slots:
         QVERIFY(f);
         QCOMPARE(int(f->matrix), matrix);
         QCOMPARE(f->range, YuvRange::Limited);
+        // native-rules #5: raw AVFrame* read from DecodedFrame across a module boundary
         const AVFrame* fr = f->frame;
         const int x = fr->width / 2;
         const int y = fr->height / 2;
@@ -792,6 +904,222 @@ private slots:
             QVERIFY2(queued >= 2 && ahead > 0.1, qPrintable(QStringLiteral("queued %1 ahead %2").arg(queued).arg(ahead)));
         }
         QCOMPARE(d.seeks(), 1LL);  // 1.0, 1.5 and 2.0 decode through
+    }
+
+    // Continuous backward drag at 120 Hz must keep painting frames instead of
+    // cancelling every in-flight seek before it finishes decoding from its keyframe.
+    void continuousBackwardScrubUpdatesLive() {
+        FrameCache::shared().clear();
+        FfmpegDecoder d(media("numbered-a-1080p30.mp4"), 10.0);
+        auto first = waitExact(d, 10.0);
+        QVERIFY(first);
+        double lastShownPts = first->ptsSec;
+        int distinctShown = 1;
+        int exactCount = 0;
+        int stallSteps = 0;
+        int maxStallSteps = 0;
+        const int steps = 187;
+        for (int i = 1; i <= steps; ++i) {
+            const double target = 10.0 - 3.0 * (static_cast<double>(i) / steps);
+            auto f = d.frameAt(target);
+            QVERIFY(f);
+            if (d.exact()) ++exactCount;
+            if (std::abs(f->ptsSec - lastShownPts) > 1e-6) {
+                lastShownPts = f->ptsSec;
+                ++distinctShown;
+                stallSteps = 0;
+            } else {
+                ++stallSteps;
+                maxStallSteps = std::max(maxStallSteps, stallSteps);
+            }
+            QThread::msleep(8);
+        }
+        const long long hits = FrameCache::shared().hits();
+        const long long seeks = d.seeks();
+        qInfo("bwd-120hz: distinctShown=%d exact=%d hits=%lld seeks=%lld maxStallSteps=%d",
+              distinctShown, exactCount, hits, seeks, maxStallSteps);
+        QVERIFY2(distinctShown >= 15, qPrintable(QStringLiteral("only %1 distinct frames shown").arg(distinctShown)));
+        QVERIFY2(hits >= 15, qPrintable(QStringLiteral("only %1 cache hits").arg(hits)));
+        QVERIFY2(seeks <= 30, qPrintable(QStringLiteral("too many seeks: %1").arg(seeks)));
+        auto settled = waitExact(d, 7.0);
+        QVERIFY(settled);
+        QCOMPARE(std::lround(settled->ptsSec * 30.0), 210L);
+    }
+
+    // Continuous fast-forward jumps (> kMaxSequentialGapSec per step) must let
+    // in-flight seeks land and paint instead of freezing until release.
+    void continuousFastForwardJumpScrubUpdatesLive() {
+        FrameCache::shared().clear();
+        FfmpegDecoder d(media("numbered-a-1080p30.mp4"), 0.0);
+        auto first = waitExact(d, 0.0);
+        QVERIFY(first);
+        double lastShownPts = first->ptsSec;
+        int distinctShown = 1;
+        for (int i = 1; i <= 16; ++i) {
+            const double target = std::min(19.5, i * 1.25);
+            auto f = d.frameAt(target);
+            QVERIFY(f);
+            if (std::abs(f->ptsSec - lastShownPts) > 1e-6) {
+                lastShownPts = f->ptsSec;
+                ++distinctShown;
+            }
+            QThread::msleep(16);
+        }
+        qInfo("fwd-jump-60hz: distinctShown=%d seeks=%lld", distinctShown, d.seeks());
+        QVERIFY2(distinctShown >= 3, qPrintable(QStringLiteral("only %1 distinct frames shown").arg(distinctShown)));
+        auto settled = waitExact(d, 19.5);
+        QVERIFY(settled);
+        QCOMPARE(std::lround(settled->ptsSec * 30.0), 585L);
+    }
+
+    // Evicting a frame clears its predecessor's successor link in O(log N),
+    // and skipped catch-up frames before runSkipFloor do not pollute the cache.
+    void cacheEvictionMaintainsLinksAndSkipsUnprovableCatchup() {
+        FrameCache cache(300);
+        const auto make = [](double pts) {
+            auto f = std::make_shared<DecodedFrame>();
+            f->ptsSec = pts;
+            return f;
+        };
+        cache.insert("s", 0.0, make(0.0), 100, -1.0);
+        cache.insert("s", 0.1, make(0.1), 100, 0.0);
+        cache.insert("s", 0.2, make(0.2), 100, 0.1);
+        // Refresh 0.0 and 0.1 so 0.2 becomes the LRU victim.
+        QVERIFY(cache.lookup("s", 0.05));
+        QVERIFY(cache.lookup("s", 0.15));
+        cache.insert("s", 0.3, make(0.3), 100, -1.0);
+        QVERIFY2(!cache.lookup("s", 0.15), "0.1 kept a stale successor link after 0.2 was evicted");
+        QVERIFY2(cache.lookup("s", 0.05) != nullptr, "0.0 lost its valid link to 0.1");
+
+        FrameCache::shared().clear();
+        FfmpegDecoder d(media("seek-360p30.mp4"), 0.0);
+        QVERIFY(waitExact(d, 0.0));
+        FrameCache::shared().clear();
+        auto f = waitExact(d, 5.9);
+        QVERIFY(f);
+        QVERIFY(!FrameCache::shared().lookup(media("seek-360p30.mp4"), 4.5));
+        const size_t singleFrameBytes = frameBytes(*f);
+        QVERIFY(singleFrameBytes > 0);
+        QVERIFY2(FrameCache::shared().bytes() < 25 * singleFrameBytes,
+                 qPrintable(QStringLiteral("cache retained %1 bytes (~%2 frames) of skipped catch-up")
+                                .arg(FrameCache::shared().bytes())
+                                .arg(FrameCache::shared().bytes() / singleFrameBytes)));
+    }
+
+    // Early soft-drain on software seeks must resume seamlessly for sequential
+    // forward stepping (both all-intra fast keyframe resume and inter-frame GOP
+    // resume) and handle forward jumps right at the 1.0..1.033s gap boundary.
+    void earlyDrainSeekThenSequentialAndBoundaryJump() {
+        // 1. All-intra fast keyframe resume after early drain.
+        FrameCache::shared().clear();
+        {
+            FfmpegDecoder d(media("numbered-a-proxy-960-intra.mp4"), 5.0);
+            auto f = waitExact(d, 5.0);
+            QVERIFY(f);
+            QCOMPARE(barcode(*f), 150);
+            const long long seeksAfterInitial = d.seeks();
+            for (int n = 151; n <= 160; ++n) {
+                f = waitExact(d, n / 30.0);
+                QVERIFY2(f, qPrintable(QStringLiteral("intra frame %1 never exact").arg(n)));
+                QCOMPARE(barcode(*f), n);
+            }
+            QCOMPARE(d.seeks(), seeksAfterInitial);
+            // Boundary jump: +1.0333s (delta > kMaxSequentialGapSec while delta - frameDur == kMaxSequentialGapSec).
+            f = waitExact(d, 152.0 / 30.0);
+            QVERIFY(f && barcode(*f) == 152);
+            f = waitExact(d, 183.0 / 30.0);
+            QVERIFY2(f, "boundary jump +1.0333s timed out on intra");
+            QCOMPARE(barcode(*f), 183);
+        }
+
+        // 2. Inter-frame GOP resume + boundary jump + valid successor proofs.
+        FrameCache::shared().clear();
+        {
+            FfmpegDecoder d(media("seek-360p30.mp4"), 5.0);
+            auto f = waitExact(d, 152.0 / 30.0);
+            QVERIFY(f && barcode(*f) == 152);
+            // Boundary jump +1.0333s (152 -> 183) must never deadlock between seekDrained and frameAt().
+            f = waitExact(d, 183.0 / 30.0);
+            QVERIFY2(f, "boundary jump +1.0333s timed out on GOP");
+            QCOMPARE(barcode(*f), 183);
+            // Direct paused jump +0.7s across GOP boundary (175 -> 196).
+            f = waitExact(d, 175.0 / 30.0);
+            QVERIFY(f && barcode(*f) == 175);
+            f = waitExact(d, 196.0 / 30.0);
+            QVERIFY(f && barcode(*f) == 196);
+            // Sequential stepping after early-drained seek keeps contiguous frames and cache links.
+            for (int n = 197; n <= 205; ++n) {
+                f = waitExact(d, n / 30.0);
+                QVERIFY2(f, qPrintable(QStringLiteral("gop frame %1 never exact").arg(n)));
+                QCOMPARE(barcode(*f), n);
+            }
+            // FrameCache must prove the stepped frames with exact timestamps.
+            for (int n = 196; n <= 204; ++n) {
+                auto cached = FrameCache::shared().lookup(media("seek-360p30.mp4"), n / 30.0 + 0.001);
+                QVERIFY2(cached != nullptr, qPrintable(QStringLiteral("frame %1 missing cache proof").arg(n)));
+                QCOMPARE(std::lround(cached->ptsSec * 30.0), static_cast<long>(n));
+            }
+        }
+    }
+
+    // In Auto mode, paused forward jumps within (0.5s, 1.0s] must stay on the
+    // software seek engine instead of triggering a VideoToolbox switch spike.
+    void autoPausedJumpDoesNotSwitchToHardware() {
+        ModeScope mode(DecodeMode::Auto);
+        FrameCache::shared().clear();
+        FfmpegDecoder d(media("numbered-a-proxy-960-intra.mp4"), 0.0);
+        QVERIFY(waitExact(d, 0.0));
+        auto f = waitExact(d, 5.0);
+        QVERIFY(f && !f->hardware);
+        const long long switchesBefore = d.engineSwitches();
+        // Paused forward jumps of +0.7s across keyframes: not sequential playback.
+        for (const double t : {5.7, 6.4, 7.1}) {
+            FrameCache::shared().clear();
+            f = waitExact(d, t);
+            QVERIFY(f);
+            QVERIFY2(!f->hardware, "paused jump switched back to hardware decoder");
+            QCOMPARE(barcode(*f), static_cast<int>(std::lround(t * 30.0)));
+        }
+        QCOMPARE(d.engineSwitches(), switchesBefore);
+    }
+
+    // Continuous backward drag on 4K HEVC (2 s GOP > 256 MB cache budget)
+    // must keep updating live and stay within FrameCache's memory budget.
+    void continuous4kHevcBackwardScrubUpdatesLive() {
+        FrameCache::shared().clear();
+        FfmpegDecoder d(media("numbered-a-2160p30-hevc.mp4"), 10.0);
+        QElapsedTimer seekTimer;
+        seekTimer.start();
+        auto first = waitExact(d, 10.0, 6000);
+        QVERIFY(first);
+        const qint64 seekMs = seekTimer.elapsed();
+        double lastShownPts = first->ptsSec;
+        int distinctShown = 1;
+        const int steps = 60;
+        // The opening decode is one seek from a keyframe. The drag lasts at
+        // least six seeks, so sanitizer builds slow it down, and each step
+        // still comes ten times faster than a seek lands. A decoder that
+        // cancels every seek in flight shows only the first frame.
+        const qint64 stepMs = std::max<qint64>(16, seekMs * 6 / steps);
+        for (int i = 1; i <= steps; ++i) {
+            const double target = 10.0 - 1.5 * (static_cast<double>(i) / steps);
+            auto f = d.frameAt(target);
+            QVERIFY(f);
+            if (std::abs(f->ptsSec - lastShownPts) > 1e-6) {
+                lastShownPts = f->ptsSec;
+                ++distinctShown;
+            }
+            QThread::msleep(static_cast<unsigned long>(stepMs));
+        }
+        const long long hits = FrameCache::shared().hits();
+        qInfo("4k-bwd: seekMs=%lld stepMs=%lld distinctShown=%d hits=%lld seeks=%lld cacheMB=%zu",
+              seekMs, stepMs, distinctShown, hits, d.seeks(), FrameCache::shared().bytes() / 1048576);
+        QVERIFY2(distinctShown >= 3, qPrintable(QStringLiteral("only %1 distinct 4K frames shown").arg(distinctShown)));
+        QVERIFY2(hits >= 2, qPrintable(QStringLiteral("only %1 4K cache hits").arg(hits)));
+        QVERIFY(FrameCache::shared().peakBytes() <= FrameCache::shared().budgetBytes());
+        auto settled = waitExact(d, 8.5, 6000);
+        QVERIFY(settled);
+        QCOMPARE(std::lround(settled->ptsSec * 30.0), 255L);
     }
 };
 

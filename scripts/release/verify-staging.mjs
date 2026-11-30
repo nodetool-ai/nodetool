@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /** Check original release bytes and npm provenance before any final tag moves. */
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { assertCoreOnlyInstall, assertCoreInstallSize, CORE_INSTALL_BUDGET_KIB, cleanEnv } from "../smoke-packed-cli.mjs";
+import { activePackProject, assertCoreOnlyInstall, assertCoreInstallSize, CORE_INSTALL_BUDGET_KIB, cleanEnv } from "../smoke-packed-cli.mjs";
 import { runReleaseCommand, tarballIntegrity } from "./pin-catalog.mjs";
 import { createLimiter, timed } from "./commands.mjs";
 import { runFalFixture } from "../packed-fal-fixture.mjs";
 import { validateInstallPin } from "./install-pins.mjs";
-import { loadRegistryDist, loadRegistryJson, REGISTRY_READINESS_MS } from "./registry.mjs";
+import { loadRegistryDist, loadRegistryJson, verifyRegistryTarball, REGISTRY_READINESS_MS } from "./registry.mjs";
 
 export const RELEASE_REPOSITORY = "https://github.com/nodetool-ai/nodetool";
 export const RELEASE_WORKFLOW = ".github/workflows/publish.yaml";
@@ -24,7 +24,7 @@ export function releaseArtifacts(directory, run = runReleaseCommand) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith(".tgz")) { continue; }
     const file = join(directory, entry.name);
-    const manifest = JSON.parse(run("tar", ["-xOf", file, "package/package.json"], {}));
+    const manifest = JSON.parse(run("tar", ["-xOf", basename(file), "package/package.json"], { cwd: dirname(file) }));
     if (names.has(manifest.name)) { throw new Error(`Duplicate release artifact for ${manifest.name}`); }
     names.add(manifest.name);
     packages.push({ name: manifest.name, version: manifest.version, integrity: tarballIntegrity(file) });
@@ -141,10 +141,14 @@ export async function verifyRegistryInstall(catalog, { run: runCommand = runRele
       cwd: app,
       env
     });
-    // Verify the expanded tree before the independent registration smoke.
-    run("npm", ["audit", "signatures"], { cwd: app, env });
+    // Packs install into the pack project, so verify that tree before the registration smoke.
+    run("npm", ["audit", "signatures"], { cwd: activePackProject(env), env });
     run(cli, ["harness", "--help"], { cwd: app, env });
-    const code = `const { NodeRegistry } = await import('@nodetool-ai/node-sdk');
+    // Pack code loads through the CLI's pack host, which routes shared packages to the CLI.
+    const code = `const { configureCliPackHost, loadCliPackSnapshot } = await import('@nodetool-ai/pack-manager');
+configureCliPackHost(${JSON.stringify(pathToFileURL(join(app, "node_modules/@nodetool-ai/cli/dist/nodetool.js")).href)});
+await loadCliPackSnapshot();
+const { NodeRegistry } = await import('@nodetool-ai/node-sdk');
 const { importPack } = await import('@nodetool-ai/node-catalog');
 const module = await importPack(${JSON.stringify(pack.id)});
 const registry = new NodeRegistry();
@@ -185,6 +189,7 @@ export async function verifyStaging(catalog, artifacts, {
   run = runReleaseCommand,
   loadDist = loadRegistryDist,
   loadAttestations = loadRegistryJson,
+  verifyTarball = verifyRegistryTarball,
   smoke = () => verifyRegistryInstall(catalog, { run })
 } = {}) {
   const pins = stagingPins(catalog, artifacts);
@@ -194,6 +199,7 @@ export async function verifyStaging(catalog, artifacts, {
     const spec = `${pin.name}@${pin.version}`;
     const dist = await loadDist(pin, readiness);
     if (dist.integrity !== pin.integrity) { throw new Error(`Registry integrity differs from release pin: ${spec}`); }
+    await verifyTarball(pin, dist, readiness);
     if (pin.firstParty) {
       if (!dist.attestations?.url || dist.attestations.provenance?.predicateType !== PROVENANCE_TYPE ||
           !hasReleaseProvenance(pin, await loadAttestations(dist.attestations.url, readiness))) {

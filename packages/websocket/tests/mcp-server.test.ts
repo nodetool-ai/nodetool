@@ -21,6 +21,7 @@ import {
   MCP_GUEST_CONTRACT,
   MCP_SANDBOX_ASSET_SNIPPET,
   MCP_SANDBOX_PROBE_SNIPPET,
+  PROVIDER_TOOL_NAMES,
   loadSystemSkills
 } from "@nodetool-ai/agents";
 import { Asset, Skill, initTestDb } from "@nodetool-ai/models";
@@ -32,6 +33,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { MINI_APP_TOOL_NAMES } from "../src/mcp-apps.js";
 import {
   classifyForwardFailure,
   closeAllMcpHttpSessions,
@@ -42,11 +44,14 @@ import {
   MCP_MAX_SESSIONS,
   MCP_MAX_SESSIONS_PER_USER,
   MCP_SCOPE_REQUIRED_MESSAGE,
-  MCP_SESSION_IDLE_TTL_MS
+  MCP_SESSION_IDLE_TTL_MS,
+  mcpHttpSessionCount
 } from "../src/mcp-server.js";
 import {
   MCP_CAPABILITIES_RESOURCE_URI,
-  MCP_SANDBOX_RESOURCE_URI
+  MCP_SANDBOX_RESOURCE_URI,
+  MCP_SKILL_TOOL_NAMES,
+  MCP_GENERATION_TOOL_NAMES
 } from "../src/mcp-agent-tools.js";
 
 const scope = { userId: "1", source: "stdio-local" as const };
@@ -167,6 +172,16 @@ async function act(
 }
 
 describe("MCP server surface", () => {
+  it("offers pack management only to a local session", () => {
+    const local = toolNames(createMcpServer({ agentToolsScope: { userId: "1", source: "stdio-local" } }));
+    const loopback = toolNames(createMcpServer({ agentToolsScope: { userId: "1", source: "local-dev-http" }, allowLocalFilePaths: true }));
+    const remote = toolNames(createMcpServer({ agentToolsScope: { userId: "1", source: "http-session" } }));
+    expect(local).toEqual(expect.arrayContaining(["inspect_packs", "manage_packs"]));
+    expect(loopback).toEqual(expect.arrayContaining(["inspect_packs", "manage_packs"]));
+    expect(remote).not.toContain("inspect_packs");
+    expect(remote).not.toContain("manage_packs");
+  });
+
   it("creates a stdio transport", () => {
     expect(createMcpStdioTransport()).toBeDefined();
   });
@@ -184,11 +199,19 @@ describe("MCP server surface", () => {
           "execute_code",
           "view_image",
           "upload_asset",
-          "download_asset"
+          "download_asset",
+          "inspect_packs",
+          "manage_packs",
+          ...MINI_APP_TOOL_NAMES
         ].includes(name)
       )
         continue;
-      expect(DIRECT_TOOL_NAMES.has(name)).toBe(true);
+      expect(
+        DIRECT_TOOL_NAMES.has(name) ||
+          PROVIDER_TOOL_NAMES.has(name) ||
+          MCP_SKILL_TOOL_NAMES.has(name) ||
+          MCP_GENERATION_TOOL_NAMES.has(name)
+      ).toBe(true);
     }
     // The ones this session can actually build are all there. Node discovery
     // needs an injected registry, which this harness has none of, so the
@@ -202,12 +225,66 @@ describe("MCP server surface", () => {
         "download_asset",
         "find_model",
         "list_models",
+        "list_providers",
+        "list_skills",
+        "load_skill",
         "list_directory",
-        "browser",
-        "http_request",
         "download_file"
       ])
     );
+    // Direct elsewhere, sandbox-only on this mount.
+    for (const name of ["http_request", "browser", "todo_write"]) {
+      expect(names).not.toContain(name);
+    }
+  });
+
+  it("offers the provider interface as top-level tools", () => {
+    // One tool per provider capability, so a client sees what this install
+    // can generate in the tool list rather than only inside the sandbox.
+    const names = toolNames(createMcpServer({ agentToolsScope: scope }));
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "list_providers",
+        "generate_text",
+        "generate_image",
+        "edit_image",
+        "generate_video",
+        "animate_image",
+        "generate_video_from_references",
+        "generate_speech",
+        "generate_music",
+        "transcribe_audio",
+        "embed_text"
+      ])
+    );
+  });
+
+  it("lists and loads shipped skills through direct MCP tools", async () => {
+    const client = await connectClient();
+    const listed = await client.callTool({
+      name: "list_skills",
+      arguments: { query: "workflow" }
+    });
+    expect(listed.isError).toBeFalsy();
+    const { skills } = JSON.parse(listed.content[0].text as string) as {
+      skills: Array<{ name: string; system: boolean }>;
+    };
+    expect(skills).toContainEqual(
+      expect.objectContaining({
+        name: "nodetool-workflow-builder",
+        system: true
+      })
+    );
+
+    const loaded = await client.callTool({
+      name: "load_skill",
+      arguments: { name: "nodetool-workflow-builder" }
+    });
+    expect(loaded.isError).toBeFalsy();
+    const skill = JSON.parse(loaded.content[0].text as string) as {
+      instructions: string;
+    };
+    expect(skill.instructions.length).toBeGreaterThan(200);
   });
 
   it("uploads and downloads asset bytes through direct MCP tools", async () => {
@@ -231,11 +308,12 @@ describe("MCP server surface", () => {
       name: "download_asset",
       arguments: { asset_id: saved.asset_id }
     });
-    expect(download.isError).toBeFalsy();
-    const downloaded = JSON.parse(download.content[0].text as string) as {
-      content_base64: string;
-    };
-    expect(Buffer.from(downloaded.content_base64, "base64")).toEqual(bytes);
+    // File storage has no public URL, and the bytes never come back inline.
+    expect(download.isError).toBe(true);
+    expect(JSON.stringify(download.content)).toContain("output_path");
+    expect(JSON.stringify(download.content)).not.toContain(
+      bytes.toString("base64")
+    );
 
     const toFile = await client.callTool({
       name: "download_asset",
@@ -246,6 +324,24 @@ describe("MCP server surface", () => {
     });
     expect(toFile.isError).toBeFalsy();
     expect(readFileSync(outputPath)).toEqual(bytes);
+
+    // Parallel downloads into a folder that does not exist yet.
+    const frames = join(dataDir, "frames", "nested");
+    const parallel = await Promise.all(
+      [0, 1, 2, 3, 4].map((i) =>
+        client.callTool({
+          name: "download_asset",
+          arguments: {
+            asset_id: saved.asset_id,
+            output_path: join(frames, `frame_${i}.bin`)
+          }
+        })
+      )
+    );
+    expect(parallel.map((result) => result.isError ?? false)).toEqual([
+      false, false, false, false, false
+    ]);
+    expect(readFileSync(join(frames, "frame_4.bin"))).toEqual(bytes);
     await client.close();
   });
 
@@ -548,9 +644,13 @@ describe("MCP server surface", () => {
     await client.close();
   });
 
-  it("publishes the guest contract as server instructions", async () => {
+  it("publishes the guest contract and the local workflow loop as server instructions", async () => {
     const client = await connectClient();
-    expect(client.getInstructions()).toBe(MCP_GUEST_CONTRACT);
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions.startsWith(MCP_GUEST_CONTRACT)).toBe(true);
+    expect(instructions).toContain("npx nodetool workflows init");
+    expect(instructions).toContain("npx tsc --noEmit");
+    expect(instructions).toContain("nodetool dsl push");
     await client.close();
   });
 
@@ -590,7 +690,12 @@ describe("MCP server surface", () => {
         ].includes(name)
       )
         continue;
-      expect(DIRECT_TOOL_NAMES.has(name)).toBe(true);
+      expect(
+        DIRECT_TOOL_NAMES.has(name) ||
+          PROVIDER_TOOL_NAMES.has(name) ||
+          MCP_SKILL_TOOL_NAMES.has(name) ||
+          MCP_GENERATION_TOOL_NAMES.has(name)
+      ).toBe(true);
     }
     expect(catalog.modules.map((m) => m.namespace)).toContain("workflows");
     const listWorkflows = catalog.tools.find(
@@ -862,10 +967,13 @@ describe("stdio HTTP forwarding", () => {
     await forwarder.stdio.close();
   });
 
-  it("opens a new session when the server lost the old one", async () => {
+  it("opens a new session when the server answers 404 for the old one", async () => {
     const forwarder = await startForwarder();
-    // A server restart or the idle sweep: the session id now answers 404.
-    closeAllMcpHttpSessions();
+    // This server revives a lost session itself; an older one answers 404.
+    forwarder.setFail(async () => {
+      forwarder.setFail(undefined);
+      return new Response("Session not found", { status: 404 });
+    });
 
     forwarder.write({ id: 2, method: "tools/list" });
     const reply = await forwarder.reply(2);
@@ -1079,7 +1187,7 @@ describe("session scope", () => {
 
   it("hides another user's HTTP session behind a 404", async () => {
     const sessionId = await openHttpSession("alice");
-    for (const method of ["POST", "GET", "DELETE"]) {
+    for (const method of ["POST", "DELETE"]) {
       const response = await handleMcpHttpRequest(
         sessionRequest(method, sessionId),
         { agentToolsScope: { userId: "mallory", source: "http-session" } }
@@ -1104,16 +1212,94 @@ describe("session scope", () => {
       (await handleMcpHttpRequest(sessionRequest("POST", sessionId), alice))!
         .status
     ).toBe(200);
+    expect(mcpHttpSessionCount()).toBe(1);
 
     // A client that disappears sends no DELETE. Only `Date` is faked —
-    // faking timers wholesale stalls the transport's own async work.
+    // faking timers wholesale stalls the transport's own async work. Any
+    // request runs the sweep; a fresh initialize from someone else will do.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + MCP_SESSION_IDLE_TTL_MS + 1);
-    const afterIdle = await handleMcpHttpRequest(
+    await openHttpSession("bob");
+    expect(mcpHttpSessionCount()).toBe(1);
+  });
+
+  it("revives a session this process no longer holds under the same id", async () => {
+    const sessionId = await openHttpSession("alice");
+    const alice = {
+      agentToolsScope: { userId: "alice", source: "http-session" as const }
+    };
+    // What a deploy, the other replica, or an eviction looks like from here.
+    closeAllMcpHttpSessions();
+    expect(mcpHttpSessionCount()).toBe(0);
+
+    const response = await handleMcpHttpRequest(
       sessionRequest("POST", sessionId),
       alice
     );
-    expect(afterIdle!.status).toBe(404);
+    expect(response!.status).toBe(200);
+    expect(response!.headers.get("mcp-session-id")).toBe(sessionId);
+    const body = (await response!.json()) as {
+      id: number;
+      result: { tools: Array<{ name: string }> };
+    };
+    expect(body.id).toBe(2);
+    expect(body.result.tools.map((tool) => tool.name)).toContain(
+      "execute_code"
+    );
+
+    // The revived session belongs to the caller who revived it.
+    const stolen = await handleMcpHttpRequest(
+      sessionRequest("POST", sessionId),
+      { agentToolsScope: { userId: "mallory", source: "http-session" } }
+    );
+    expect(stolen!.status).toBe(404);
+  });
+
+  it("shares one revival between concurrent requests on a lost id", async () => {
+    const sessionId = await openHttpSession("alice");
+    const alice = {
+      agentToolsScope: { userId: "alice", source: "http-session" as const }
+    };
+    closeAllMcpHttpSessions();
+    // Distinct JSON-RPC ids, as a real client sends for concurrent calls.
+    const responses = await Promise.all(
+      [10, 11, 12].map((id) =>
+        handleMcpHttpRequest(
+          new Request("http://localhost/mcp", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              accept: "application/json, text/event-stream",
+              "mcp-session-id": sessionId
+            },
+            body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list" })
+          }),
+          alice
+        )
+      )
+    );
+    expect(responses.map((r) => r!.status)).toEqual([200, 200, 200]);
+    expect(mcpHttpSessionCount()).toBe(1);
+  });
+
+  it("refuses to revive a lost session without an authenticated user", async () => {
+    const sessionId = await openHttpSession("alice");
+    closeAllMcpHttpSessions();
+    const response = await handleMcpHttpRequest(
+      sessionRequest("POST", sessionId)
+    );
+    expect(response!.status).toBe(401);
+    expect(mcpHttpSessionCount()).toBe(0);
+  });
+
+  it("answers GET with 405 because the mount offers no SSE stream", async () => {
+    const sessionId = await openHttpSession("alice");
+    const response = await handleMcpHttpRequest(
+      sessionRequest("GET", sessionId),
+      { agentToolsScope: { userId: "alice", source: "http-session" } }
+    );
+    expect(response!.status).toBe(405);
+    expect(response!.headers.get("allow")).toBe("POST, DELETE");
   });
 
   it("keeps a session alive while it is being used", async () => {
@@ -1141,24 +1327,64 @@ describe("session scope", () => {
       sessions.push(await openHttpSession("alice"));
     }
 
-    // The first one opened is the one that went.
-    const evicted = await handleMcpHttpRequest(
+    // The cap drops one session, not the whole tail.
+    expect(mcpHttpSessionCount()).toBe(MCP_MAX_SESSIONS_PER_USER);
+
+    // The first one opened is the one that went: using it again revives it,
+    // which in turn closes the oldest remaining one, so the user stays at
+    // the cap.
+    const revived = await handleMcpHttpRequest(
       sessionRequest("POST", sessions[0]!),
       alice
     );
-    expect(evicted!.status).toBe(404);
+    expect(revived!.status).toBe(200);
+    expect(mcpHttpSessionCount()).toBe(MCP_MAX_SESSIONS_PER_USER);
+  });
 
-    // Everything after it still answers — the cap drops one session, not the
-    // whole tail.
-    const statuses: number[] = [];
-    for (const sessionId of sessions.slice(1)) {
-      const response = await handleMcpHttpRequest(
-        sessionRequest("POST", sessionId),
+  it("refuses a user's new session when all of theirs have a call running", async () => {
+    // A request whose body never finishes keeps its session busy, as a long
+    // tool call does. Busy sessions are never evicted, so without a refusal
+    // one user could open sessions until the server-wide cap is full.
+    const pendingBody = (): ReadableStream<Uint8Array> =>
+      new ReadableStream<Uint8Array>({ start() {} });
+    const alice = {
+      agentToolsScope: { userId: "alice", source: "http-session" as const }
+    };
+    for (let i = 0; i < MCP_MAX_SESSIONS_PER_USER; i += 1) {
+      const sessionId = await openHttpSession("alice");
+      void handleMcpHttpRequest(
+        new Request("http://localhost/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-session-id": sessionId
+          },
+          body: pendingBody(),
+          ...{ duplex: "half" }
+        } as RequestInit),
         alice
       );
-      statuses.push(response!.status);
     }
-    expect(statuses).toEqual(new Array(MCP_MAX_SESSIONS_PER_USER).fill(200));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const refused = await handleMcpHttpRequest(
+      new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream"
+        },
+        body: initializeBody
+      }),
+      alice
+    );
+    expect(refused!.status).toBe(503);
+    expect(await refused!.text()).toContain("has a call running");
+    expect(mcpHttpSessionCount()).toBe(MCP_MAX_SESSIONS_PER_USER);
+
+    // Another user is unaffected.
+    await openHttpSession("bob");
   });
 
   it("does not evict another user's sessions when one user hits their cap", async () => {

@@ -12,6 +12,8 @@
 #include <QJsonDocument>
 #include <QCryptographicHash>
 #include <QFileInfo>
+#include <QTimer>
+#include <QElapsedTimer>
 #include <QUuid>
 #include <QDir>
 #include <QSet>
@@ -19,13 +21,53 @@
 #include <algorithm>
 #include <memory>
 
-AssetBrowser::AssetBrowser(QObject* parent) : QObject(parent), m_target(nt::server::serverSaveTarget()) {
+namespace {
+// The server can move a loose timeline into the account's Personal project
+// while it is open, so the project in the loaded document goes stale. When a
+// check is due, ask the server which project the timeline is in now and record
+// the answer in `answer`, so the document learns it too. Keeps the document's
+// value when no check is due or the server cannot say.
+QString currentProject(nt::server::ServerClient& client, const QString& timelineId, const QString& loaded, bool check,
+                       std::optional<QString>& answer) {
+    if (!check || timelineId.isEmpty()) { return loaded; }
+    const auto response = client.getTimeline(timelineId);
+    const auto project = response.ok() ? response.data.toObject().value("projectId").toString() : QString{};
+    if (project.isEmpty()) { return loaded; }
+    answer = project;
+    return project;
+}
+// Whether the server lists `project` by the directories of its project folder.
+bool listsByDirectory(const QString& project) { return !project.isEmpty() && project != u"default"; }
+// How long a project answer from the server stays current. Every Library query
+// asked before, and each answer carries the whole timeline document.
+constexpr qint64 ProjectCheckIntervalMs = 60000;
+}
+
+AssetBrowser::AssetBrowser(const nt::server::AssetCacheRoot& cache, QObject* parent) : AssetBrowser(parent) {
+    setCacheRoot(cache);
+}
+
+AssetBrowser::AssetBrowser(QObject* parent) : TimelineMediaConsumer(parent),
+    m_target(nt::server::serverSaveTarget()) {
     m_poll.setInterval(5000);
     connect(&m_poll, &QTimer::timeout, this, &AssetBrowser::pollProxies);
 }
 
 AssetBrowser::~AssetBrowser() {
-    if (m_thread) { m_thread->requestInterruption(); m_thread->wait(); }
+    m_poll.stop();
+    m_requests.clear();
+    if (m_activeQueryCancel) { m_activeQueryCancel->store(true); }
+    if (auto* thread = m_thread.data()) {
+        disconnect(thread, nullptr, this, nullptr);
+        thread->requestInterruption();
+        if (!thread->wait(1000)) {
+            // Work captures its inputs/result by value. A non-network task
+            // may still be finishing; never delete a running child thread.
+            thread->setParent(nullptr);
+            connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+            if (thread->isFinished()) { thread->deleteLater(); }
+        }
+    }
 }
 
 TimelineModel* AssetBrowser::timeline() const { return m_timeline; }
@@ -40,7 +82,7 @@ void AssetBrowser::setTimeline(TimelineModel* model) {
     if (model) {
         connect(model, &TimelineModel::documentReplaced, this, &AssetBrowser::resetDocumentState);
         connect(model, &TimelineModel::clipsChanged, this, [this] {
-            protectDocumentMedia();
+            scheduleProtectDocumentMedia();
             reconcileLinkedAudio();
         });
         connect(model->undoStack(), &QUndoStack::indexChanged, this, &AssetBrowser::reconcileLinkedAudio);
@@ -49,41 +91,83 @@ void AssetBrowser::setTimeline(TimelineModel* model) {
     emit libraryScopeChanged();
 }
 
+void AssetBrowser::setAutosave(QObject* object) {
+    auto* autosave = qobject_cast<nt::server::AutosaveController*>(object);
+    if (m_autosave == autosave) { return; }
+    if (m_autosave) { disconnect(m_autosave, nullptr, this, nullptr); }
+    m_autosave = autosave;
+    if (autosave) {
+        connect(autosave, &nt::server::AutosaveController::workspaceFilesChanged, this, &AssetBrowser::workspaceFilesChanged);
+    }
+    emit autosaveChanged();
+}
+
+void AssetBrowser::setFolderWorkspaceId(const QString& id) {
+    if (m_folderWorkspaceId == id) { return; }
+    m_folderWorkspaceId = id;
+    emit autosaveChanged();
+}
+
+void AssetBrowser::workspaceFilesChanged(const QString& workspaceId) {
+    // Only a view that has listed rows has rows to update.
+    if (!m_hasQueried) { return; }
+    if (!m_folderWorkspaceId.isEmpty() && !workspaceId.isEmpty() && workspaceId != m_folderWorkspaceId) { return; }
+    refresh();
+}
+
+void AssetBrowser::relinkAsset(const QString& id, const QUrl& file) {
+    if (!configured() || id.isEmpty() || file.isEmpty()) { return; }
+    const auto path = file.isLocalFile() ? file.toLocalFile() : file.toString();
+    request([id, path](nt::server::ServerClient& client) {
+        const auto response = client.mutate(QStringLiteral("assets.relinkExternal"), {{"id", id}, {"path", path}});
+        if (!response.ok()) {
+            const auto reason = response.error.message.isEmpty() ? response.describe() : response.error.message;
+            return Result{{}, QStringLiteral("Relink failed: %1").arg(reason), false};
+        }
+        return Result{QJsonArray{response.data}, {}, false};
+    });
+}
+
 void AssetBrowser::resetDocumentState() {
     ++m_documentEpoch;
-    m_thumbnails.clear();
+    m_projectCheck.invalidate();
+    if (const auto live = nt::server::serverSaveTarget()) {
+        m_target = live;
+    }
+    m_thumbnails.clear(); m_originals.clear(); m_details.clear();
     emit thumbnailsChanged();
     m_settlements.clear();
     const auto project = projectId();
-    if (m_libraryProject != project) {
+    const QUrl server = m_target ? m_target->server : QUrl{};
+    if (m_libraryProject != project || m_libraryServer != server) {
         m_libraryProject = project;
+        m_libraryServer = server;
         m_folderId.clear();
         m_folderPath.clear();
         m_pending.clear();
         ++m_queryGeneration;
-        m_assets = {};
         emit filtersChanged();
         emit folderChanged();
-        emit assetsChanged();
+        applyAssets({}, true);
         if (m_hasQueried) { refresh(); }
     }
     emit libraryScopeChanged();
-    QSet<QString> paths;
-    if (m_timeline) {
-        for (const auto& clip : m_timeline->timeline().clips) {
-            if (!clip.mediaPath.empty()) { paths.insert(QString::fromStdString(clip.mediaPath)); }
-            if (!clip.audioPath.empty()) { paths.insert(QString::fromStdString(clip.audioPath)); }
-        }
-    }
-    m_mediaProtection->reset(std::move(paths));
+    mediaProtection()->reset(m_timeline ? m_timeline->resolvedMediaPaths() : QSet<QString>{});
+}
+
+void AssetBrowser::scheduleProtectDocumentMedia() {
+    // One lease swap after a burst of edits, not one per edit.
+    if (m_protectQueued) { return; }
+    m_protectQueued = true;
+    QTimer::singleShot(0, this, [this] {
+        m_protectQueued = false;
+        protectDocumentMedia();
+    });
 }
 
 void AssetBrowser::protectDocumentMedia() {
     if (!m_timeline) { return; }
-    for (const auto& clip : m_timeline->timeline().clips) {
-        m_mediaProtection->protect(QString::fromStdString(clip.mediaPath));
-        m_mediaProtection->protect(QString::fromStdString(clip.audioPath));
-    }
+    mediaProtection()->replaceCurrent(m_timeline->resolvedMediaPaths());
 }
 
 void AssetBrowser::reconcileLinkedAudio() {
@@ -128,13 +212,17 @@ void AssetBrowser::request(std::function<Result(nt::server::ServerClient&)> work
     if (!m_target) { return; }
     if (busy()) {
         if (queryCancel) {
-            if (m_activeQueryCancel) { m_activeQueryCancel->store(true); }
+            if (m_activeQueryCancel) {
+                m_activeQueryCancel->store(true);
+                m_thread->requestInterruption();
+            }
             std::erase_if(m_requests, [](const Request& queued) { return queued.queryCancel != nullptr; });
         }
         m_requests.push_back({std::move(work), std::move(done), documentEpoch, std::move(queryCancel)});
         return;
     }
     m_activeQueryCancel = std::move(queryCancel);
+    // native-rules #1: std::shared_ptr result shared with the worker, no justification comment
     auto result = std::make_shared<Result>();
     const auto target = *m_target;
     auto* thread = QThread::create([work = std::move(work), target, result] {
@@ -170,27 +258,38 @@ void AssetBrowser::request(std::function<Result(nt::server::ServerClient&)> work
     thread->start();
 }
 
+bool AssetBrowser::projectCheckDue() {
+    if (m_projectCheck.isValid() && m_projectCheck.elapsed() < ProjectCheckIntervalMs) { return false; }
+    m_projectCheck.start();
+    return true;
+}
+
 void AssetBrowser::receive(const Result& result) {
+    // Every consumer of the document's project (save frame, Assistant uploads,
+    // the Library scope) reads the answer from the document.
+    if (result.project && m_timeline) { m_timeline->setProjectId(*result.project); }
     if (!result.display) { return; }
     if (result.queryGeneration && *result.queryGeneration != m_queryGeneration) { return; }
     if (result.folder && *result.folder != m_folderId) { return; }
     m_error = result.error;
-    if (result.replace) { m_assets = result.assets; }
+    auto next = m_assets;
+    if (result.replace) { next = result.assets; }
     else {
         QHash<QString, qsizetype> indices;
-        indices.reserve(m_assets.size());
-        for (qsizetype i = 0; i < m_assets.size(); ++i) {
-            indices.insert(m_assets[i].toObject().value("id").toString(), i);
+        indices.reserve(next.size());
+        for (qsizetype i = 0; i < next.size(); ++i) {
+            indices.insert(next[i].toObject().value("id").toString(), i);
         }
         QJsonArray added;
         for (const auto& asset : result.assets) {
             const auto existing = indices.constFind(asset.toObject().value("id").toString());
-            if (existing != indices.cend()) { m_assets[*existing] = asset; }
+            if (existing != indices.cend()) { next[*existing] = asset; }
             else { added.append(asset); }
         }
-        for (const auto& asset : m_assets) { added.append(asset); }
-        m_assets = added;
+        for (const auto& asset : next) { added.append(asset); }
+        next = added;
     }
+    applyAssets(next);
     for (const auto& value : result.assets) {
         const auto asset = value.toObject();
         const auto id = asset.value("id").toString();
@@ -202,12 +301,22 @@ void AssetBrowser::receive(const Result& result) {
     for (const auto& id : result.failedWatchIds) { m_pending.remove(id); }
     m_poll.start();
     if (m_pending.isEmpty()) { m_poll.stop(); }
-    emit assetsChanged();
     emit stateChanged();
+}
+
+void AssetBrowser::applyAssets(const QJsonArray& next, bool reset) {
+    m_assets = next;
+    if (!m_model.apply(next, reset)) { return; }
+    m_assetList = next.toVariantList();
+    emit assetsChanged();
 }
 
 QString AssetBrowser::projectId() const {
     return m_timeline ? m_timeline->timeline().raw.value("projectId").toString() : QString{};
+}
+
+QString AssetBrowser::timelineId() const {
+    return m_timeline ? m_timeline->timeline().raw.value("id").toString() : QString{};
 }
 
 QString AssetBrowser::libraryScope() const {
@@ -230,19 +339,19 @@ QVariantList AssetBrowser::breadcrumbs() const {
 
 void AssetBrowser::setSearchText(const QString& value) {
     if (m_searchText == value) { return; }
-    m_searchText = value; emit filtersChanged(); refresh();
+    m_searchText = value; emit filtersChanged(); applyAssets({}, true); refresh();
 }
 void AssetBrowser::setTypeFilter(const QString& value) {
     if (!QStringList{"", "image", "video", "audio", "folder", "other"}.contains(value) || m_typeFilter == value) { return; }
-    m_typeFilter = value; emit filtersChanged(); refresh();
+    m_typeFilter = value; emit filtersChanged(); applyAssets({}, true); refresh();
 }
 void AssetBrowser::setTagFilter(const QString& value) {
     if (m_tagFilter == value) { return; }
-    m_tagFilter = value; emit filtersChanged(); refresh();
+    m_tagFilter = value; emit filtersChanged(); applyAssets({}, true); refresh();
 }
 void AssetBrowser::setFavoritesOnly(bool value) {
     if (m_favoritesOnly == value) { return; }
-    m_favoritesOnly = value; emit filtersChanged(); refresh();
+    m_favoritesOnly = value; emit filtersChanged(); applyAssets({}, true); refresh();
 }
 
 void AssetBrowser::refresh() {
@@ -250,34 +359,47 @@ void AssetBrowser::refresh() {
     const auto generation = ++m_queryGeneration;
     m_pending.clear();
     m_poll.stop();
-    m_assets = {};
-    emit assetsChanged();
+    emit queryStarted();
+    // native-rules #1: std::shared_ptr atomic flag shared with a worker, no justification comment
     const auto cancelled = std::make_shared<std::atomic_bool>(false);
     request([cancelled, folder = m_folderId, search = m_searchText.trimmed(), type = m_typeFilter,
-             tag = m_tagFilter.trimmed(), favorites = m_favoritesOnly, project = projectId(), generation](nt::server::ServerClient& client) {
+             tag = m_tagFilter.trimmed(), favorites = m_favoritesOnly, loaded = projectId(), timeline = timelineId(), generation,
+             check = projectCheckDue()](nt::server::ServerClient& client) {
         Result result;
+        const auto project = currentProject(client, timeline, loaded, check, result.project);
         result.replace = true;
         result.queryGeneration = generation;
         QJsonArray candidates;
-        QString cursor;
-        QSet<QString> cursors;
-        do {
-            if (cancelled->load()) { return result; }
-            QJsonObject input{{"query", search}, {"page_size", 1000}};
-            if (!project.isEmpty()) { input.insert("project_id", project); }
-            if (!cursor.isEmpty()) { input.insert("cursor", cursor); }
-            const auto response = client.query("assets.search", input);
-            if (!response.ok()) { result.error = response.describe(); return result; }
-            const auto page = response.data.toObject();
-            for (const auto& asset : page.value("assets").toArray()) { candidates.append(asset); }
-            cursor = page.value("next_cursor").toString();
-            if (!cursor.isEmpty() && cursors.contains(cursor)) {
-                result.error = "The server repeated an asset page. Refresh the library to try again.";
-                return result;
-            }
-            cursors.insert(cursor);
-        } while (!cursor.isEmpty() && !cancelled->load() && !QThread::currentThread()->isInterruptionRequested());
         const bool global = !search.isEmpty() || favorites || !tag.isEmpty() || !type.isEmpty();
+        // A project's folders are the directories of its project folder. The server lists one
+        // directory, its subdirectories and files, as it does for the web Library.
+        const bool byDirectory = !global && listsByDirectory(project);
+        if (byDirectory) {
+            QJsonObject input{{"project_id", project}};
+            if (!folder.isEmpty()) { input.insert("parent_id", folder); }
+            const auto response = client.query("assets.list", input);
+            if (!response.ok()) { result.error = response.describe(); return result; }
+            candidates = response.data.toObject().value("assets").toArray();
+        } else {
+            QString cursor;
+            QSet<QString> cursors;
+            do {
+                if (cancelled->load()) { return result; }
+                QJsonObject input{{"query", search}, {"page_size", 1000}};
+                if (!project.isEmpty()) { input.insert("project_id", project); }
+                if (!cursor.isEmpty()) { input.insert("cursor", cursor); }
+                const auto response = client.query("assets.search", input);
+                if (!response.ok()) { result.error = response.describe(); return result; }
+                const auto page = response.data.toObject();
+                for (const auto& asset : page.value("assets").toArray()) { candidates.append(asset); }
+                cursor = page.value("next_cursor").toString();
+                if (!cursor.isEmpty() && cursors.contains(cursor)) {
+                    result.error = "The server repeated an asset page. Refresh the library to try again.";
+                    return result;
+                }
+                cursors.insert(cursor);
+            } while (!cursor.isEmpty() && !cancelled->load() && !QThread::currentThread()->isInterruptionRequested());
+        }
         QSet<QString> seen;
         for (const auto& value : candidates) {
             const auto asset = value.toObject();
@@ -285,7 +407,7 @@ void AssetBrowser::refresh() {
             if (id.isEmpty() || seen.contains(id)) { continue; }
             seen.insert(id);
             if (!project.isEmpty() && asset.value("project_id").toString() != project) { continue; }
-            if (!global) {
+            if (!global && !byDirectory) {
                 const auto parent = asset.value("parent_id").toString();
                 if (folder.isEmpty() ? (!parent.isEmpty() && parent != asset.value("user_id").toString()) : parent != folder) { continue; }
             }
@@ -314,10 +436,9 @@ void AssetBrowser::setFolderId(const QString& id) {
     if (id.isEmpty()) { m_folderPath.clear(); }
     else if (ancestor >= 0) { m_folderPath = m_folderPath.mid(0, ancestor); }
     m_folderId = id;
-    m_assets = {};
     m_pending.clear();
     emit folderChanged();
-    emit assetsChanged();
+    applyAssets({}, true);
     refresh();
 }
 
@@ -341,7 +462,7 @@ void AssetBrowser::importFiles(const QList<QUrl>& urls) {
     QJsonObject fields;
     if (!m_folderId.isEmpty()) { fields.insert("parent_id", m_folderId); }
     if (m_timeline) {
-        const auto raw = QJsonDocument::fromJson(m_timeline->documentJson()).object();
+        const auto raw = m_timeline->timeline().raw;
         if (!raw.value("projectId").toString().isEmpty()) { fields.insert("project_id", raw.value("projectId")); }
     }
     for (const auto& url : urls) {
@@ -368,10 +489,16 @@ void AssetBrowser::importNext() {
     const auto queued = takeNextImport();
     transferState(queued.id, "running");
     const auto documentEpoch = m_documentEpoch;
-    request([queued](nt::server::ServerClient& client) {
-        const auto imported = nt::assets::importFile(client, queued.file, queued.fields);
+    const auto loaded = projectId().isEmpty() ? queued.fields.value("project_id").toString() : projectId();
+    request([queued, loaded, timeline = timelineId(), check = projectCheckDue()](nt::server::ServerClient& client) {
+        auto fields = queued.fields;
+        std::optional<QString> answer;
+        const auto project = currentProject(client, timeline, loaded, check, answer);
+        if (!project.isEmpty()) { fields.insert("project_id", project); }
+        const auto imported = nt::assets::importFile(client, queued.file, fields);
         Result result = imported.ok() ? Result{QJsonArray{imported.asset}, imported.proxyError, false}
                                       : Result{{}, imported.error, false};
+        result.project = answer;
         result.folder = queued.folder;
         result.display = false;
         return result;
@@ -420,7 +547,26 @@ void AssetBrowser::requestThumbnail(const QString& assetId) {
         }
         if (path.isEmpty()) { m_thumbnails.remove(assetId); }
         else { m_thumbnails.insert(assetId, mediaUrl(path).toString()); }
+        const auto original = asset.value("get_url").toString();
+        if (!original.isEmpty()) { m_originals.insert(assetId, mediaUrl(original).toString()); }
+        if (!asset.isEmpty()) {
+            m_details.insert(assetId, QVariantMap{{"name", asset.value("name").toString()},
+                {"kind", asset.value("metadata").toObject().value("nodetool_entity").toObject().value("kind").toString()}});
+        }
         emit thumbnailsChanged();
+    }, m_documentEpoch);
+}
+
+void AssetBrowser::locateAsset(const QString& assetId) {
+    if (!m_target || assetId.isEmpty()) { return; }
+    request([assetId](nt::server::ServerClient& client) {
+        Result result;
+        result.display = false;
+        const auto asset = client.getAsset(assetId);
+        if (asset.ok()) { result.assets.append(asset.data); }
+        return result;
+    }, [this](const Result& result) {
+        if (!result.assets.isEmpty()) { emit assetLocated(result.assets.first().toObject().toVariantMap()); }
     }, m_documentEpoch);
 }
 
@@ -504,7 +650,9 @@ bool AssetBrowser::drop(const QVariantMap& asset, const QString& trackId, double
     return applied;
 }
 
-bool AssetBrowser::applyDrop(const QJsonObject& payload) {
+bool AssetBrowser::placeSource(const QJsonObject& payload) { return applyDrop(payload, "source.place"); }
+
+bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName) {
     const auto model = m_timeline;
     if (!model) { return false; }
     const auto generation = model->documentGeneration();
@@ -514,7 +662,7 @@ bool AssetBrowser::applyDrop(const QJsonObject& payload) {
     for (const auto& value : model->timeline().raw.value("tracks").toArray()) {
         existingTracks.insert(value.toObject().value("id").toString());
     }
-    const auto token = model->applyEdit("assets.dropAsset", payload);
+    const auto token = model->applyEdit(editName, payload);
     if (!token) { return false; }
     const auto capturedResult = model->timeline().raw;
     const auto clips = model->clipsJson();
@@ -548,15 +696,14 @@ void AssetBrowser::queueMedia(const QJsonObject& asset, const QJsonObject& clip,
     const auto type = clip.value("mediaType").toString();
     if (!m_target || (type != "video" && type != "image" && type != "audio") ||
         clip.value("currentAssetId").toString() != asset.value("id").toString()) { return; }
-    // ServerSource places backups at <cacheRoot>/<serverKey>/<userKey>/timelines.
-    const auto cacheRoot = QDir::cleanPath(QDir(m_target->backupDir).absoluteFilePath("../../.."));
+
     protectDocumentMedia();
-    const auto mediaGeneration = m_mediaProtection->generation();
+    const auto mediaGeneration = mediaProtection()->generation();
     const QPointer<AssetBrowser> self(this);
-    request([asset, clip, cacheRoot, protection = m_mediaProtection, mediaGeneration](nt::server::ServerClient& client) {
+    request([asset, clip, protection = mediaProtection(), mediaGeneration](nt::server::ServerClient& client) {
         Result result;
         if (protection->generation() == mediaGeneration && !QThread::currentThread()->isInterruptionRequested()) {
-            result.media = nt::assets::resolveDroppedMedia(client, cacheRoot, asset, clip, *protection, mediaGeneration);
+            result.media = nt::assets::resolveDroppedMedia(client, asset, clip, *protection, mediaGeneration);
         }
         return result;
     }, [self, model, generation](const Result& result) {
@@ -625,11 +772,16 @@ void AssetBrowser::updateAsset(const QJsonObject& fields) {
 
 void AssetBrowser::createFolder(const QString& name) {
     if (name.trimmed().isEmpty()) { return; }
-    request([name = name.trimmed(), folder = m_folderId, project = projectId()](nt::server::ServerClient& client) {
+    request([name = name.trimmed(), folder = m_folderId, loaded = projectId(), timeline = timelineId(),
+             check = projectCheckDue()](nt::server::ServerClient& client) {
+        std::optional<QString> answer;
+        const auto project = currentProject(client, timeline, loaded, check, answer);
         QJsonObject fields{{"name", name}, {"content_type", "folder"}, {"parent_id", folder}};
         if (!project.isEmpty()) { fields.insert("project_id", project); }
         const auto response = client.createAsset(fields);
-        return response.ok() ? Result{} : Result{{}, response.describe(), false};
+        Result result = response.ok() ? Result{} : Result{{}, response.describe(), false};
+        result.project = answer;
+        return result;
     }, [this](const Result& result) { if (result.error.isEmpty()) { refresh(); } }, m_documentEpoch);
 }
 

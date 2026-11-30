@@ -1,7 +1,7 @@
 {
   "name": "@nodetool-ai/sandbox-expr",
-  "version": "0.8.4",
-  "description": "Evaluate a math expression without eval, inside the NodeTool sandbox, from expr-eval",
+  "version": "0.8.19",
+  "description": "Evaluate a math expression without eval, inside the NodeTool sandbox, from expr-eval-fork",
   "license": "MIT",
   "nodetool": {
     "apiVersion": 1,

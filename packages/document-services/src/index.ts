@@ -14,13 +14,15 @@ import {
   Script,
   Storyboard,
   TimelineSequence,
-  entityFromAsset
+  entityFromAsset,
+  saveAssetInProject
 } from "@nodetool-ai/models";
 import {
   ENTITY_METADATA_KEY,
   isRecord,
   readEntityMarker,
-  type Entity
+  type Entity,
+  type EntityMarker
 } from "@nodetool-ai/protocol";
 import type {
   EntityUpsertArgs,
@@ -83,7 +85,9 @@ async function writeEntityMarker(
     throw new Error(refusal);
   }
   const raw = asset.metadata?.[ENTITY_METADATA_KEY];
-  const marker: Record<string, unknown> = isRecord(raw) ? { ...raw } : {};
+  // SAFETY: a stored marker is a JSON object whose keys follow EntityMarker.
+  // Unknown keys are kept, and kind, name and descriptor are overwritten below.
+  const marker = (isRecord(raw) ? { ...raw } : {}) as Partial<EntityMarker>;
   marker["kind"] = args.kind;
   marker["name"] = args.name;
   marker["descriptor"] = args.descriptor;
@@ -105,9 +109,11 @@ async function writeEntityMarker(
 
   asset.metadata = { ...(asset.metadata ?? {}), [ENTITY_METADATA_KEY]: marker };
   if (args.projectId) {
-    asset.project_id = args.projectId;
+    // Takes the asset's file along when it is a file in its project folder.
+    await saveAssetInProject(asset, args.projectId);
+  } else {
+    await asset.save();
   }
-  await asset.save();
 
   const entity = entityFromAsset(asset);
   if (!entity) {
@@ -173,10 +179,8 @@ export function storyboardModelInterfaces(): Pick<
     }) => {
       const existing = await Storyboard.findById(id);
       if (!existing || existing.user_id !== userId) return null;
-      const fields: Partial<{
-        document: string;
-        timeline_id: string | null;
-      }> = {};
+      const fields: Parameters<typeof Storyboard.updateFieldsIfUnchanged>[2] =
+        {};
       if (document !== undefined) fields.document = JSON.stringify(document);
       if (timelineId !== undefined) fields.timeline_id = timelineId;
       const updated = await Storyboard.updateFieldsIfUnchanged(
@@ -258,6 +262,8 @@ export function entityModelInterfaces(): Pick<
   };
 }
 
+type SequenceDoc = Parameters<typeof TimelineSequence.fromTimelineSequence>[1];
+
 /** All three groups, for a host installing the whole document surface. */
 /**
  * Scripts and timeline sequences, owner-scoped with CAS updates.
@@ -285,7 +291,9 @@ export function scriptModelInterfaces(): Pick<
     createTimelineSequence: async ({ userId, sequence }) => {
       const seq = TimelineSequence.fromTimelineSequence(
         userId,
-        sequence as Parameters<typeof TimelineSequence.fromTimelineSequence>[1]
+        // SAFETY: the context contract says nodes pass a TimelineSequence
+        // document, and fromTimelineSequence reads its fields defensively.
+        sequence as SequenceDoc
       );
       await seq.save();
       return seq.toTimelineSequence();
@@ -295,7 +303,9 @@ export function scriptModelInterfaces(): Pick<
       if (!existing || existing.user_id !== userId) return null;
       const next = TimelineSequence.fromTimelineSequence(
         userId,
-        sequence as Parameters<typeof TimelineSequence.fromTimelineSequence>[1]
+        // SAFETY: the context contract says nodes pass a TimelineSequence
+        // document, and fromTimelineSequence reads its fields defensively.
+        sequence as SequenceDoc
       );
       const updated = await TimelineSequence.updateFieldsIfUnchanged(
         id,
@@ -335,10 +345,7 @@ export function scriptModelInterfaces(): Pick<
     }) => {
       const existing = await Script.findById(id);
       if (!existing || existing.user_id !== userId) return null;
-      const fields: Partial<{
-        document: string;
-        timeline_id: string | null;
-      }> = {};
+      const fields: Parameters<typeof Script.updateFieldsIfUnchanged>[2] = {};
       if (document !== undefined) fields.document = JSON.stringify(document);
       if (timelineId !== undefined) fields.timeline_id = timelineId;
       const updated = await Script.updateFieldsIfUnchanged(

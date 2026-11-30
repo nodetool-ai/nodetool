@@ -51,6 +51,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
 
   // Durable memory (user-scoped notes + asset references, every thread)
   "memory_save",
+  "memory_get",
   "memory_list",
   "memory_search",
   "memory_update",
@@ -68,7 +69,10 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "get_thread",
   "get_message",
 
-  // Asset library (discover + reuse generated/uploaded media)
+  // Library search (every asset and document, by content) and the asset
+  // library (discover + reuse generated/uploaded media)
+  "search",
+  "search_read",
   "asset_search",
   "asset_list",
 
@@ -123,6 +127,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "refine_image_brief",
   "validate_sketch",
   "render_sketch",
+  "delete_sketch",
 
   // Timeline snapshot history (find a cut, pin a state, roll one back)
   "list_timelines",
@@ -223,6 +228,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "generate_video_from_references",
   "generate_speech",
   "generate_music",
+  "generate_batch",
   "transcribe_audio",
   "embed_text",
 
@@ -277,17 +283,24 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   // Dropped under the cloud profile — see `availableBuiltinToolNames`.
   "render_model3d",
 
-  // Email
-  "search_email",
-  "archive_email",
-  "add_label_to_email",
-
   // Documents
   "extract_pdf_text",
   "extract_pdf_tables",
   "convert_pdf_to_markdown",
   "convert_markdown_to_pdf",
-  "convert_document"
+  "convert_document",
+
+  // Markdown documents (create, read, edit, version, import/export without an editor)
+  "create_document",
+  "read_document",
+  "edit_document",
+  "list_document_versions",
+  "create_document_version",
+  "rename_document_version",
+  "delete_document_version",
+  "restore_document_version",
+  "import_document",
+  "export_document"
 ];
 
 /**

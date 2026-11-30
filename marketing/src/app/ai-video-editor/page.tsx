@@ -21,11 +21,12 @@ import {
   VIDEO_TITLE,
 } from "@/data/videoEditorPage";
 import PageUpdated from "@/components/PageUpdated";
+import { languageAlternates } from "@/i18n/routes";
 
 export const metadata: Metadata = {
   title: VIDEO_TITLE,
   description: VIDEO_DESCRIPTION,
-  alternates: { canonical: "/ai-video-editor" },
+  alternates: { canonical: "/ai-video-editor", languages: languageAlternates("/ai-video-editor") },
   openGraph: { title: VIDEO_TITLE, description: VIDEO_DESCRIPTION, url: "https://nodetool.ai/ai-video-editor", siteName: "NodeTool", type: "website", images: [{ url: "/surface-timeline-poster.webp", alt: "The NodeTool timeline with generated clips on several tracks" }] },
   twitter: { card: "summary_large_image", title: VIDEO_TITLE, description: VIDEO_DESCRIPTION, images: ["/surface-timeline-poster.webp"] },
 };
@@ -90,7 +91,7 @@ export default function AiVideoEditorPage() {
 
           <section aria-labelledby="agent-title" className="mt-24 grid gap-10 border-t border-slate-700 pt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <div>
-              <h2 id="agent-title" className={sectionTitle}>Let Claude Code or Codex edit the video.</h2>
+              <h2 id="agent-title" className={sectionTitle}>Let Claude Code or Codex edit the video</h2>
               <p className={`mt-4 max-w-sm ${bodyText}`}>The built-in agent and external agents use the same tools. Connect yours with the <a href="/mcp" className={inlineLink}>NodeTool MCP server</a>.</p>
             </div>
             <dl className="min-w-0 max-w-2xl space-y-5 break-words">
@@ -128,7 +129,7 @@ export default function AiVideoEditorPage() {
 
         <StoryboardTeaser
           slugs={["duel-in-the-wheat", "the-long-hallway", "mars-greenhouse", "the-interrogation"]}
-          heading="Films made in NodeTool."
+          heading="Films made in NodeTool"
           body="Each page shows the finished film, then every shot with its camera and direction."
         />
 

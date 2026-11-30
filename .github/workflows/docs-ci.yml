@@ -10,6 +10,7 @@ on:
       - "docs/**"
       - "scripts/generate-node-docs.mjs"
       - "scripts/build-node-index.mjs"
+      - "scripts/check-docs-prose.mjs"
       - ".github/workflows/docs-ci.yml"
   workflow_dispatch:
 
@@ -31,8 +32,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Check docs prose (banned marketing adjectives)
+        run: node scripts/check-docs-prose.mjs
+
       - name: Setup Ruby
-        uses: ruby/setup-ruby@651ff0d62c5c79bed6d53ec518387aae20e72c1a # v1.329.0
+        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
         with:
           ruby-version: "3.3"
           bundler-cache: true
@@ -71,7 +75,7 @@ jobs:
 
           # Internal/engineering pages must be excluded from the build.
           for f in STUDIO_PRD STUDIO_MVP_PROMPT DEVELOPMENT_STANDARDS DESIGN \
-                   AGENTS THEME WRITING_STYLE CLOUD_NODE_CURATION image-editor-prd \
+                   AGENTS THEME WRITING_STYLE docs-editorial.spec CLOUD_NODE_CURATION image-editor-prd \
                    timeline-editor-prd correlation-design runtime-package-interface \
                    COMPONENT_STREAMLINE_PLAN CLAUDE; do
             if [ -e "$site/$f.html" ]; then

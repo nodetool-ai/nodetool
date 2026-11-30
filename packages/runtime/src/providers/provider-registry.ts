@@ -1,5 +1,10 @@
-import { createLogger } from "@nodetool-ai/config";
+import {
+  createLogger,
+  mayUseServerCredential,
+  registerUserCredentialKey
+} from "@nodetool-ai/config";
 import type { BaseProvider } from "./base-provider.js";
+import { creditAccountFor } from "./provider-credits.js";
 
 // Stryker disable next-line StringLiteral: logger name is diagnostic, not a behavioural contract.
 const log = createLogger("nodetool.runtime.provider-registry");
@@ -45,6 +50,13 @@ export function registerProvider(
   optionalKwargs: Record<string, unknown> = {},
   metadata: Partial<ProviderRegistrationMetadata> = {}
 ): void {
+  // A required credential is the user's to supply. Registering it lets the
+  // cloud profile withhold the server's copy (see mayUseServerCredential).
+  for (const [key, value] of Object.entries(kwargs)) {
+    if ((value === "" || value == null) && isCredentialKeyName(key)) {
+      registerUserCredentialKey(key);
+    }
+  }
   _PROVIDER_REGISTRY.set(providerId, {
     cls,
     kwargs,
@@ -77,15 +89,31 @@ export function unregisterProvider(providerId: string): boolean {
  * A provider's own SDK often reads a different name than NodeTool's registered
  * key, so a machine set up for that SDK looks unconfigured here and the run
  * fails with a 401 that names the wrong thing. Only names the vendor itself
- * documents belong in this list — it is an interop shim, not a guessing game.
+ * documents, or names a NodeTool release already accepted, belong in this
+ * list — it is an interop shim, not a guessing game.
  */
 const CREDENTIAL_ENV_ALIASES: Record<string, readonly string[]> = {
   // fal's own JS and Python clients read FAL_KEY.
-  FAL_API_KEY: ["FAL_KEY"]
+  FAL_API_KEY: ["FAL_KEY"],
+  // The Hugging Face nodes read HUGGINGFACE_API_KEY before they moved onto
+  // the provider, so machines configured with it keep working.
+  HF_TOKEN: ["HUGGINGFACE_API_KEY"]
 };
 
-/** `process.env[key]`, falling back to the names that vendor's SDK uses. */
+/** Whether a kwarg name holds a credential rather than a URL or a region. */
+function isCredentialKeyName(key: string): boolean {
+  return (
+    !key.startsWith("_") &&
+    (key.includes("KEY") || key.includes("TOKEN") || key.includes("SECRET"))
+  );
+}
+
+/**
+ * `process.env[key]`, falling back to the names that vendor's SDK uses.
+ * Undefined when the cloud profile withholds the server's copy of `key`.
+ */
 export function readCredentialEnv(key: string): string | undefined {
+  if (!mayUseServerCredential(key)) return undefined;
   const direct = process.env[key];
   if (direct) return direct;
   for (const alias of CREDENTIAL_ENV_ALIASES[key] ?? []) {
@@ -143,7 +171,7 @@ export async function getProvider(
       kwargs[key] = fromSecret;
       continue;
     }
-    const envVal = process.env[key];
+    const envVal = mayUseServerCredential(key) ? process.env[key] : undefined;
     if (envVal) {
       kwargs[key] = envVal;
       continue;
@@ -151,7 +179,23 @@ export async function getProvider(
     kwargs[key] = fallback;
   }
 
-  return new registration.cls(kwargs);
+  const provider = new registration.cls(kwargs);
+  const secretKey = getProviderSecretKey(providerId);
+  const credential = secretKey ? kwargs[secretKey] : undefined;
+  // Test doubles registered here need not extend BaseProvider.
+  if (typeof provider.bindCreditAccount === "function") {
+    const settings: Record<string, string> = {};
+    for (const key of Object.keys(registration.optionalKwargs)) {
+      const value = kwargs[key];
+      if (typeof value === "string") settings[key] = value;
+    }
+    provider.bindCreditAccount(
+      creditAccountFor(providerId, typeof credential === "string" ? credential : undefined, {
+        settings
+      })
+    );
+  }
+  return provider;
 }
 
 /** Get the secret key name required by a provider (e.g. "OPENAI_API_KEY"), or null. */
@@ -159,11 +203,7 @@ export function getProviderSecretKey(providerId: string): string | null {
   const reg = _PROVIDER_REGISTRY.get(providerId);
   if (!reg) return null;
   for (const key of Object.keys(reg.kwargs)) {
-    if (
-      key.includes("KEY") ||
-      key.includes("TOKEN") ||
-      key.includes("SECRET")
-    ) {
+    if (isCredentialKeyName(key)) {
       return key;
     }
   }

@@ -1,4 +1,9 @@
 {
+  "ejection": {
+    "unavailable": "The exact inputs for this older render were not recorded. Render a new take to open it as a workflow.",
+    "open": "Open as workflow",
+    "failed": "Could not open as workflow: {{reason}}"
+  },
   "common": {
     "save": "Save",
     "cancel": "Cancel",
@@ -11,12 +16,12 @@
   },
   "screen_storyboard": {
     "entities": {
-      "pickTitle": "Pick an entity",
+      "pickTitle": "Pick a reference",
       "done": "Done",
       "untitled": "Untitled",
-      "searchPlaceholder": "Search entities by name, kind, or tag",
-      "searchLabel": "Search entities",
-      "kindLabel": "Entity kind",
+      "searchPlaceholder": "Search references by name, kind, or tag",
+      "searchLabel": "Search references",
+      "kindLabel": "Reference kind",
       "kindFilters": {
         "all": "All",
         "characters": "Characters",
@@ -24,16 +29,16 @@
         "styles": "Styles",
         "props": "Props"
       },
-      "loading": "Loading entities",
-      "emptyTitle": "No entities yet",
+      "loading": "Loading references",
+      "emptyTitle": "No references yet",
       "emptyPickerDescription": "Characters, locations, styles, and props you create show up here.",
-      "newEntity": "New entity",
-      "noMatches": "No entities match",
+      "newEntity": "New reference",
+      "noMatches": "No references match",
       "noMatchesDescription": "Try another name, kind, or tag.",
-      "entitiesLabel": "Entities",
+      "entitiesLabel": "References",
       "noImage": "No image",
-      "editEntity": "Edit entity",
-      "removeEntity": "Remove entity",
+      "editEntity": "Edit reference",
+      "removeEntity": "Remove reference",
       "save": "Save",
       "create": "Create",
       "image": "Image",
@@ -47,14 +52,14 @@
       },
       "name": "Name",
       "descriptor": "Descriptor",
-      "descriptorHelp": "How it looks, in a sentence. Every prompt that uses this entity gets it word for word.",
+      "descriptorHelp": "How it looks, in a sentence. Every prompt that uses this reference gets it word for word.",
       "voiceId": "Voice ID (optional)",
       "tags": "Tags (comma-separated)",
-      "panelEmptyDescription": "Tag an image as a character, location, style, or prop with the + button above, or right-click an image in the Library and choose Use as entity.",
-      "libraryEmptyDescription": "Tag an image as a character, location, style, or prop to reuse it across shots. In the Library, right-click an image and choose Use as entity.",
-      "addEntity": "Add entity",
+      "panelEmptyDescription": "Tag an image as a character, location, style, or prop with the + button above, or right-click an image in the Library and choose Use as reference.",
+      "libraryEmptyDescription": "Tag an image as a character, location, style, or prop to reuse it across shots. In the Library, right-click an image and choose Use as reference.",
+      "addEntity": "Add reference",
       "librarySubtitle": "Reusable characters, locations, styles, and props",
-      "backToEntities": "Back to entities",
+      "backToEntities": "Back to references",
       "pickImageTitle": "Pick a reference image",
       "noImages": "No images",
       "noImagesDescription": "Generate or upload an image first."
@@ -85,7 +90,11 @@
       "codeStatePlaceholder": "code#state",
       "signInWindowClosed": "Sign-in window closed?",
       "openAgain": "Open it again",
-      "linkExpiry": ". The link expires after 10 minutes."
+      "linkExpiry": ". The link expires after 10 minutes.",
+      "nativeSubtitle": "wants to sign in to your NodeTool account.",
+      "app": "App",
+      "device": "Device",
+      "nativeNote": "Approve only if you started this sign-in from a NodeTool desktop app on this computer. The app can then open, edit and save your cloud documents until you sign out or end the session in Settings."
     },
     "integrations": {
       "loadingAccounts": "Loading connected accounts",
@@ -182,7 +191,7 @@
     "sendMediaToWorkflowTooltip": "Add the selected media to a workflow canvas as constant nodes",
     "transformWithWorkflow": "Transform with workflow…",
     "transformWithWorkflowTooltip": "Run this file through one of your workflows",
-    "useAsEntity": "Use as entity…",
+    "useAsEntity": "Use as reference…",
     "useAsEntityTooltip": "Tag this image as a character, location, style, or prop to reuse it across shots",
     "editTimeline": "Edit timeline",
     "createTimelineFromVideo": "Create timeline from video",
@@ -290,6 +299,8 @@
     "addWorkflowTooltip": "Add a workflow node",
     "addSubgraph": "Add subgraph",
     "addSubgraphTooltip": "Add an inline subgraph node",
+    "addComfySubgraph": "Add Comfy subgraph",
+    "addComfySubgraphTooltip": "Add a subgraph of ComfyUI nodes that runs as one Comfy job",
     "addApp": "Add app",
     "addAppTooltip": "Run a mini app as a node",
     "property": "Property",
@@ -646,6 +657,10 @@
       "details": "See exactly what is sent",
       "noThanks": "No thanks",
       "share": "Share statistics"
+    },
+    "githubStar": {
+      "message": "Enjoying NodeTool? A star on GitHub helps other people find it.",
+      "action": "Star on GitHub"
     }
   },
   "batch2_0": {
@@ -685,61 +700,15 @@
   },
   "batch2_1": {
     "common": {
-      "workspace": "Workspace",
       "loading": "Loading…",
       "refresh": "Refresh",
       "remove": "Remove",
       "cancel": "Cancel"
     },
-    "page": {
-      "title": "Workspaces",
-      "subtitle": "Sandboxed folders that agents and workflows can read, write, and organize files in."
-    },
-    "folderPicker": {
-      "title": "Select workspace folder"
-    },
-    "notifications": {
-      "added": "Workspace added",
-      "removed": "Workspace removed"
-    },
-    "errors": {
-      "loadTitle": "Could not load workspaces",
-      "loadSummary": "Workspaces failed to load",
-      "loadDescription": "Check your connection and try again.",
-      "operation": "Workspace operation failed: {{error}}"
-    },
-    "manager": {
-      "inaccessible": "Inaccessible",
-      "defaultWorkspace": "Default workspace",
-      "setDefault": "Set as default",
-      "emptyTitle": "No workspaces configured",
-      "emptyCanManage": "Add a workspace to allow agents to access local folders",
-      "emptyManaged": "This deployment manages your workspace for you",
-      "adding": "Adding…",
-      "addWorkspace": "Add workspace",
-      "removeTitle": "Remove this workspace?",
-      "removeDescription": "The workspace will be removed from NodeTool. The folder itself will not be deleted."
-    },
-    "select": {
-      "defaultWithPath": "Default ({{path}})",
-      "description": "Agents read and write files here during execution, including saved images, text, data, and other outputs. Browse results in the Workspace panel. Agents can only access files inside this folder. A workflow left on Default uses your default workspace.",
-      "createNew": "Create new workspace",
-      "addWorkspace": "Add workspace…"
-    },
     "tree": {
       "loading": "Loading…",
       "accessDenied": "⚠️ Access denied",
-      "title": "Workspace explorer",
-      "manage": "Manage workspaces",
-      "goToRoot": "Go to workspace root",
-      "openInFolder": "Open in folder",
-      "openExternally": "Open externally",
-      "noneSelected": "No workspace selected",
-      "selectOrCreate": "Select a workspace above or create one.",
-      "createWorkspace": "Create workspace",
-      "fileBrowser": "Workspace file browser",
-      "emptyTitle": "Workspace is empty",
-      "emptyDescription": "Add files to your workspace folder to see them here."
+      "openExternally": "Open externally"
     }
   },
   "batch2_10": {
@@ -1608,7 +1577,11 @@
       "assistant": "Assistant",
       "history": "History",
       "code": "Code",
-      "storyboard": "Storyboard"
+      "storyboard": "Storyboard",
+      "effectControls": "Effect Controls",
+      "motion": "Motion",
+      "color": "Color",
+      "ai": "AI"
     },
     "unavailable": {
       "tracks": "DAW mode has its own track view. Turn it off (Alt+M) to open the Timeline panel.",
@@ -1745,7 +1718,6 @@
       "packageManager": "Package manager",
       "assets": "Assets",
       "collections": "Collections",
-      "workspaces": "Workspaces",
       "memory": "Memory",
       "settings": "Settings",
       "help": "Help",
@@ -1788,8 +1760,14 @@
       "capabilityPrompt": "Connect a provider for {{capability}} to continue.",
       "billing": "Your API usage is billed directly to your provider account.",
       "localTitle": "Prefer local models?",
-      "localDescription": "Install Ollama and download a model to run on your machine.",
-      "getOllama": "Get Ollama",
+      "localDescription": "Run models on your computer with Ollama. Already installed? Open Ollama to get started.",
+      "getOllama": "Download Ollama",
+      "ollamaChecking": "Checking the Ollama connection…",
+      "ollamaCheckFailed": "Could not check Ollama. Try again.",
+      "ollamaConnected": "Ollama is connected. Choose or download a model in the model manager.",
+      "ollamaUnavailable": "Use the NodeTool desktop app to connect to Ollama on your computer.",
+      "ollamaUnreachable": "Cannot reach Ollama. If it’s installed, open it. Otherwise, download it to get started.",
+      "checkOllamaAgain": "Check again",
       "encryptedKeys": "API keys are encrypted. You can manage or remove them in Settings.",
       "signInAgain": "Sign in to {{provider}} again",
       "waitingSignIn": "Waiting for sign-in…",
@@ -2263,7 +2241,11 @@
       "title": "Sign in to NodeTool Cloud",
       "description": "Describe what you want. The agent builds it, and you can take over at any step.",
       "ownKeys": "Use your own API keys and pay providers at their list prices.",
-      "cloudAlphaNotice": "Cloud is in alpha. For production work, use"
+      "cloudAlphaNotice": "Cloud is in alpha. For production work, use",
+      "ssoTitle": "Sign in to NodeTool",
+      "ssoSignIn": "Sign in with {{provider}}",
+      "ssoFailed": "Sign-in failed ({{reason}}). Try again, or ask your administrator for access.",
+      "marketingOptIn": "Email me about new launches and free offers. Unsubscribe any time."
     },
     "inspector": {
       "params": "Params",
@@ -2560,6 +2542,10 @@
       "connected": "Connected",
       "connectedProviders": "Connected providers",
       "connectedViaOAuth": "Connected with sign-in",
+      "creditLeft": "Credit left: {{amount}}",
+      "creditLeftOf": "Credit left: {{amount}} of {{limit}}",
+      "creditExhausted": "No credit left. Top up with {{provider}} to use it.",
+      "creditRefused": "{{provider}} refused a call for lack of credit. Top up, then press Test.",
       "connecting": "Connecting…",
       "delete": "Delete",
       "deleteApiKeyConfirmation": "The {{provider}} API key will be removed and its models will stop working until you add a key again.",
@@ -2845,7 +2831,11 @@
         "rotation": "Rotation",
         "orbit": "Orbit",
         "fieldOfView": "Field of view",
-        "zoom": "Zoom"
+        "zoom": "Zoom",
+        "cameraPosition": "Position",
+        "cameraTarget": "Target",
+        "cameraLens": "Lens",
+        "cameraRoll": "Roll"
       },
       "inputs": {
         "opacity": "Opacity",
@@ -2857,7 +2847,15 @@
         "cameraAzimuth": "Camera azimuth",
         "cameraElevation": "Camera elevation",
         "cameraFieldOfView": "Camera field of view",
-        "cameraZoom": "Camera zoom"
+        "cameraZoom": "Camera zoom",
+        "cameraPositionX": "Camera position X",
+        "cameraPositionY": "Camera position Y",
+        "cameraPositionZ": "Camera position Z",
+        "cameraTargetX": "Camera target X",
+        "cameraTargetY": "Camera target Y",
+        "cameraTargetZ": "Camera target Z",
+        "cameraLens": "Camera lens in millimeters",
+        "cameraRoll": "Camera roll in degrees"
       },
       "easing": {
         "linear": "Linear",
@@ -3015,7 +3013,7 @@
       }
     },
     "entity": {
-      "title": "Entity",
+      "title": "Reference",
       "kinds": {
         "character": "character",
         "location": "location",
@@ -3023,51 +3021,51 @@
         "prop": "prop"
       },
       "defaults": {
-        "untitledName": "Untitled entity",
+        "untitledName": "Untitled reference",
         "untitledReferenceFile": "Untitled.png"
       },
       "errors": {
         "canvasUnavailable": "Canvas 2D context unavailable",
         "blankImageFailed": "Failed to render blank image",
-        "blankStart": "Could not start a blank entity: {{detail}}",
-        "referenceRequired": "Choose a reference image before creating the entity.",
-        "createdEntityUnreadable": "The entity could not be read after it was created."
+        "blankStart": "Could not start a blank reference: {{detail}}",
+        "referenceRequired": "Choose an image before creating the reference.",
+        "createdEntityUnreadable": "The reference could not be read after it was created."
       },
       "steps": {
         "details": {
           "label": "Details",
           "primary": "Choose a reference",
           "blocked": {
-            "name": "Name the entity",
+            "name": "Name the reference",
             "descriptor": "Describe the traits to preserve"
           },
           "pending": "Preparing a blank reference"
         },
         "reference": {
           "label": "Reference",
-          "primary": "Review entity",
+          "primary": "Review reference",
           "blocked": {
-            "libraryError": "Could not verify your entity library",
-            "libraryLoading": "Loading your entity library",
+            "libraryError": "Could not verify your reference library",
+            "libraryLoading": "Loading your reference library",
             "reference": "Choose a reference image"
           }
         },
         "review": {
           "label": "Review",
-          "primary": "Create entity",
-          "pending": "Creating your entity",
+          "primary": "Create reference",
+          "pending": "Creating your reference",
           "blocked": {
-            "libraryError": "Could not verify your entity library",
-            "libraryLoading": "Loading your entity library",
+            "libraryError": "Could not verify your reference library",
+            "libraryLoading": "Loading your reference library",
             "reference": "Go back and choose a reference image",
-            "name": "Go back and name the entity",
+            "name": "Go back and name the reference",
             "descriptor": "Go back and describe the traits to preserve"
           }
         }
       },
       "details": {
         "title": "What should stay consistent?",
-        "description": "Give the entity a stable name and the description generation prompts should reuse.",
+        "description": "Give the reference a stable name and the description generation prompts should reuse.",
         "kinds": {
           "character": {
             "title": "Character",
@@ -3087,10 +3085,10 @@
           }
         },
         "fields": {
-          "kind": "Entity type",
+          "kind": "Reference type",
           "name": "Name",
           "descriptor": "Descriptor",
-          "descriptorHelp": "This text is added to every prompt that uses the entity. Describe only stable visual traits.",
+          "descriptorHelp": "This text is added to every prompt that uses the reference. Describe only stable visual traits.",
           "tagsOptional": "Tags (optional)"
         },
         "placeholders": {
@@ -3112,7 +3110,7 @@
         "description": "Pick the clearest image of the traits you want future generations to preserve, or create one with AI.",
         "imageCaption": "{{name}} reference",
         "selectedCaption": "Selected reference",
-        "selectedAlt": "Selected entity reference",
+        "selectedAlt": "Selected reference image",
         "assets": {
           "unavailable": "Assets unavailable",
           "loading": "Loading assets",
@@ -3145,7 +3143,7 @@
         "errors": {
           "noImage": "The image model returned no reference image.",
           "generationFailed": "The reference image could not be generated.",
-          "reportSummary": "Entity reference image failed to generate"
+          "reportSummary": "Reference image failed to generate"
         },
         "prompt": {
           "template": "A reference image of {{name}}. {{descriptor}} {{instruction}}",
@@ -3206,7 +3204,7 @@
         "clipTask": {
           "image_to_video": "Animate stills",
           "text_to_video": "Generate from prompts",
-          "reference_to_video": "Use entity references"
+          "reference_to_video": "Use references"
         },
         "confirmWithCost": "{{verb}} · approximately {{cost}}",
         "renderClip": "Render clip",
@@ -3214,7 +3212,11 @@
         "resolution": "Resolution",
         "stillDescription": "Choose the model for this shot's still. The shot will keep your choice for its next render.",
         "stillModel": "Still model",
-        "stillRequired": "This shot animates its still. Render a still first, or set the shot to render directly from its prompt."
+        "stillRequired": "This shot animates its still. Render a still first, or set the shot to render directly from its prompt.",
+        "comfyWorkflow": {
+          "note": "Runs a pinned ComfyUI workflow on Comfy Cloud with core ComfyUI nodes, which takes about one to two minutes per 5-second take. Camera presets guide the prompt. They are not geometric camera control.",
+          "open": "Open ComfyUI workflow"
+        }
       },
       "takesGallery": {
         "clips": "Clips",
@@ -3574,58 +3576,58 @@
       "entities": {
         "editOnlyModel": "{{model}} only edits images, so it cannot draw a reference from a description. Pick a model that creates images from text.",
         "substituteModelHelper": "{{originalModel}} only edits images, so references use {{referenceModel}}. Stills in the Look step keep {{originalModel}}.",
-        "referenceModelHelper": "Used only for missing entities you choose to create. The same model carries into the Look step.",
+        "referenceModelHelper": "Used only for missing references you choose to create. The same model carries into the Look step.",
         "priceUnknown": "Price unknown",
         "aboutPrice": "About {{price}}",
         "missingScreenplayOrModel": "The storyboard needs a screenplay and Director model first.",
-        "findFailedFallback": "Could not find entities in the story.",
+        "findFailedFallback": "Could not find references in the story.",
         "pickReferenceModelFirst": "Pick a reference image model first.",
         "noReferenceImageReturned": "The image model returned no reference image.",
-        "entitySaveFailed": "The entity could not be saved.",
-        "entityCreateFailedFallback": "The entity could not be made.",
+        "entitySaveFailed": "The reference could not be saved.",
+        "entityCreateFailedFallback": "The reference could not be made.",
         "title": "Keep people and places consistent",
         "description": "Choose the characters, places, and props that need to look consistent across shots.",
         "suggestedFromStory": "Suggested from your story",
         "suggestionsDescription": "Find recurring references in your screenplay. Create only the ones you want to use.",
-        "findingEntities": "Finding entities",
+        "findingEntities": "Finding references",
         "refreshSuggestions": "Refresh suggestions",
-        "findEntities": "Find entities",
-        "cancelFinding": "Cancel finding entities",
+        "findEntities": "Find references",
+        "cancelFinding": "Cancel finding references",
         "cancel": "Cancel",
         "noSuggestionsFound": "No recurring characters, places or props were found in your screenplay.",
         "loadingEstimate": "Loading estimate…",
         "findEstimateResult": "Find the characters, places, and props in your screenplay",
         "findEstimateNext": "Nothing is created until you choose.",
-        "findFailureTitle": "Could not find entities",
-        "createFailureTitle": "Could not create entities",
-        "findFailureSummary": "Storyboard entity suggestions failed",
-        "createFailureSummary": "Storyboard entity creation failed",
+        "findFailureTitle": "Could not find references",
+        "createFailureTitle": "Could not create references",
+        "findFailureSummary": "Storyboard reference suggestions failed",
+        "createFailureSummary": "Storyboard reference creation failed",
         "referenceImageModel": "Reference image model",
         "creatingEntity": "Creating {{name}}…",
         "useEntity": "Use {{name}}",
         "createEntity": "Create {{name}}",
-        "libraryTitle": "Your entity library",
+        "libraryTitle": "Your reference library",
         "selectedCount_one": "{{count}} selected for this storyboard",
         "selectedCount_other": "{{count}} selected for this storyboard",
-        "createFromImage": "Create entity from an image",
-        "loadingEntities": "Loading entities",
-        "loadFailedTitle": "Could not load your entities",
+        "createFromImage": "Create reference from an image",
+        "loadingEntities": "Loading references",
+        "loadFailedTitle": "Could not load your references",
         "tryAgain": "Try again",
-        "loadFailureSummary": "Storyboard entity library failed to load",
-        "loadFailedFallback": "The entity library did not load. Try again, or skip this step.",
-        "emptyTitle": "No entities yet",
+        "loadFailureSummary": "Storyboard reference library failed to load",
+        "loadFailedFallback": "The reference library did not load. Try again, or skip this step.",
+        "emptyTitle": "No references yet",
         "emptyDescription": "Create one from a generated or uploaded image, or skip this step.",
-        "searchPlaceholder": "Search entities",
+        "searchPlaceholder": "Search references",
         "selectedOnly": "Selected only",
-        "noEntitiesSelected": "No entities selected",
-        "noMatchingEntities": "No matching entities",
+        "noEntitiesSelected": "No references selected",
+        "noMatchingEntities": "No matching references",
         "noSelectedDescription": "Browse your library to choose references for this storyboard.",
         "noMatchingDescription": "Try another name or change the selected filter.",
         "viewReferenceImage": "View {{name}} reference image",
         "selectEntity": "{{name}} · {{kind}}",
         "noDescription": "No description",
         "assignEachShot": "Assign each shot",
-        "assignDescription": "Remove an entity from shots where it should not appear.",
+        "assignDescription": "Remove a reference from shots where it should not appear.",
         "shotNumber": "Shot {{number}}",
         "groups": {
           "characters": "Characters",
@@ -3646,6 +3648,7 @@
         "shotCount_other": "{{count}} shots",
         "modelLabel": "Model",
         "modelPlaceholder": "Screenplay model",
+        "noModels": "No language model is available. Add a provider key in Settings, under Models & Providers.",
         "shotsLabel": "Shots",
         "title": "Choose your genre",
         "description": "Tone, pacing and framing follow your choice. You can change it later.",
@@ -3799,10 +3802,9 @@
           "lightingPlaceholder": "How the scene is lit",
           "shotHeader": "Shot {{count}}",
           "shotAction": "Shot {{count}} · Action",
-          "shotDialogue": "Shot {{count}} · Dialogue",
-          "dialoguePlaceholder": "Dialogue",
-          "addDialogue": "Add dialogue",
+          "dialogue": "Dialogue",
           "seconds": "Seconds",
+          "shotLength": "{{seconds}}s",
           "sceneHeader": "Scene {{count}}"
         },
         "fallback": {
@@ -5476,7 +5478,7 @@
           "animationSpeed": "Animation speed",
           "lighting": "Lighting",
           "lightingPreset": "Lighting preset",
-          "lightIntensity": "Light intensity",
+          "lightIntensity": "Intensity",
           "transparentBackground": "Transparent background",
           "backgroundColor": "Background color",
           "bake": "Bake",
@@ -5488,7 +5490,49 @@
           "bakeFailed": "3D clip bake failed",
           "loadingModel": "Loading model…",
           "unavailable": "Unavailable",
-          "missingName": "{{name}} (missing)"
+          "missingName": "{{name}} (missing)",
+          "free": "Free",
+          "keyCamera": "Key camera",
+          "keyCameraHelp": "Add a keyframe for every camera channel at the playhead",
+          "cameraMove": "Camera move",
+          "addCameraMove": "Add a camera move",
+          "move": "Move",
+          "moveAmount": "Amount",
+          "moveDuration": "Duration",
+          "moveAmountDegrees": "The amount is an angle.",
+          "moveAmountDistance": "The amount is a share of the distance from the camera to its target.",
+          "moveAmountFactor": "The amount multiplies the focal length.",
+          "moveStartsAt": "The move starts at {{time}}.",
+          "applyMove": "Add move",
+          "freeCameraHelp": "In the preview, hold Alt and drag to orbit, add Shift to truck, scroll to dolly, and add Ctrl while scrolling to change the lens.",
+          "editSet": "Edit set",
+          "editSetHelp": "Open this clip's 3D model in the model editor. A free camera opens it looking through the shot.",
+          "moves": {
+            "pan": "Pan",
+            "tilt": "Tilt",
+            "orbit": "Orbit",
+            "pushIn": "Push in",
+            "truck": "Truck",
+            "crane": "Crane",
+            "pedestal": "Pedestal",
+            "zoom": "Zoom",
+            "dollyZoom": "Dolly zoom",
+            "dutch": "Dutch angle"
+          },
+          "cameraDrag": "Drag camera in preview",
+          "cameraDragHelp": "In the preview, drag to orbit, add Shift to truck, scroll to dolly, and add Ctrl while scrolling to change the lens.",
+          "addModel": "Add model",
+          "addModelHelp": "Add a 3D model from your library to this clip's set. It stands on the ground where the camera looks.",
+          "addModelTitle": "Add a model to the set",
+          "addModelDescription": "The model is copied into the set as one object, with its materials and animations. Every clip that films this set shows it.",
+          "addModelSearch": "Search 3D models",
+          "addModelNone": "No 3D models yet",
+          "addModelNoMatch": "No 3D models match",
+          "addModelUploadHint": "Upload a .glb or .gltf file, or add one to the library first.",
+          "uploadModel": "Upload model",
+          "addingModel": "Adding model…",
+          "addModelFailed": "Could not add the model: {{reason}}",
+          "modelAdded": "Added {{name}} to the set"
         },
         "reframe": {
           "title": "Smart reframe",
@@ -6132,7 +6176,7 @@
         "actionLabel": "Copy {{name}} to another project",
         "title": "Copy {{name}}",
         "confirm": "Copy",
-        "description": "Referenced assets, entities, and supported documents are copied into the destination. The source remains unchanged.",
+        "description": "Linked assets, references, and supported documents are copied into the destination. The source remains unchanged.",
         "destinationProject": "Destination project"
       },
       "documents": {
@@ -6150,7 +6194,23 @@
         "title": "New project",
         "confirm": "Create project",
         "nameLabel": "Project name",
-        "createError": "Could not create the project: {{error}}"
+        "locationLabel": "Location",
+        "locationDefault": "Projects folder",
+        "locationChoose": "Choose…",
+        "locationReset": "Use projects folder",
+        "createError": "Could not create the project: {{error}}",
+        "openFolder": "Open folder…",
+        "openFolderHint": "Already have a folder? Open it as a project. No files move.",
+        "openFolderTravels": "A folder copied from another machine opens with its documents and assets. Chats do not travel with the folder.",
+        "openFolderError": "Could not open the folder: {{error}}"
+      },
+      "folder": {
+        "notFound": "Folder not found",
+        "notFoundDetail": "The folder of {{name}} was moved, renamed, or is on a drive that is not connected. Runs cannot start until you locate it.",
+        "locate": "Locate",
+        "locateError": "Could not locate the folder: {{error}}",
+        "moving": "Moving files into the project folder",
+        "movingDetail": "{{done}} of {{total}} files moved. Your assets stay available while this runs."
       },
       "home": {
         "homeTab": "Home",
@@ -6161,7 +6221,7 @@
         "openChatError": "Could not open chat: {{error}}",
         "startFlowError": "Could not start the {{flow}}: {{error}}",
         "flowNames": {
-          "entity": "entity",
+          "entity": "reference",
           "storyboard": "storyboard",
           "video": "video",
           "script": "script",
@@ -6172,10 +6232,10 @@
         },
         "attachedFileCount_one": "{{count}} attached file",
         "attachedFileCount_other": "{{count}} attached files",
-        "singleEntity": "the entity {{name}}",
-        "entityCount_one": "{{count}} entity",
-        "entityCount_other": "{{count}} entities",
-        "uncarriedContext": "The {{flow}} flow starts from your prompt, so {{items}} stay on this screen. Add them from the flow's own step.",
+        "singleEntity": "the reference {{name}}",
+        "entityCount_one": "{{count}} reference",
+        "entityCount_other": "{{count}} references",
+        "uncarriedContext": "The {{flow}} flow starts from your prompt only. Left on this screen: {{items}}. Add what you need in the flow's own step.",
         "documentNames": {
           "storyboard": "New storyboard",
           "video": "New video",
@@ -6184,11 +6244,11 @@
           "workflow": "New workflow",
           "app": "New app",
           "game": "New game",
-          "entity": "New entity"
+          "entity": "New reference"
         },
         "entryCards": {
           "entity": {
-            "title": "Entity",
+            "title": "Reference",
             "description": "Create a reusable character, place, style, or prop."
           },
           "storyboard": {
@@ -6251,13 +6311,13 @@
         "heading": "What would you like to create?",
         "intro": "Turn an idea into images, videos, apps and workflows. Ask a question, or describe what to make.",
         "chatPromptLabel": "Chat prompt",
-        "promptPlaceholder": "Describe what you want to create. Type / for a skill, @ for a file or entity.",
+        "promptPlaceholder": "Describe what you want to create. Type / for a skill, @ for a file or reference.",
         "removeReference": "Remove {{name}}",
         "attachFiles": "Attach files",
         "attachedFileCountShort_one": "Files · {{count}}",
         "attachedFileCountShort_other": "Files · {{count}}",
-        "entitiesNone": "Entities · none",
-        "entitiesSelected": "Entities · {{entities}}",
+        "entitiesNone": "References · none",
+        "entitiesSelected": "References · {{entities}}",
         "selectedModel": "Model · {{name}}",
         "selectModel": "Select a model",
         "sendToChat": "Send to chat",
@@ -6277,12 +6337,13 @@
         "blankDocumentDescription": "— opens as a loose tab, outside any project",
         "browseExamples": "Browse examples",
         "tutorials": "Tutorials",
-        "entitiesDialogTitle": "Entities for this project",
+        "entitiesDialogTitle": "References for this project",
         "blankStoryboard": "Blank storyboard",
         "renderedExampleShots_one": "{{count}} shot, already rendered",
         "renderedExampleShots_other": "{{count}} shots, already rendered",
         "blankEntries": {
           "workflow": "Workflow",
+          "comfy-workflow": "Comfy workflow",
           "chat": "Chat",
           "text": "Text",
           "image": "Sketch",
@@ -6331,6 +6392,10 @@
           "model3d": {
             "title": "3D model",
             "description": "A blank 3D model to edit by hand. No AI provider needed."
+          },
+          "effects": {
+            "title": "Add an effect to a photo",
+            "description": "Turn one picture into a short effect clip"
           }
         },
         "allTypes": {
@@ -6362,6 +6427,39 @@
             "title": "Workflow examples",
             "description": "Automations, multi-step"
           }
+        },
+        "goals": {
+          "label": "What to start",
+          "chat": "Chat",
+          "image": "Image",
+          "video": "Video",
+          "audio": "Audio"
+        },
+        "attachedFileActions": {
+          "label": "Start from your files",
+          "hint": "Files attached. Describe what to make, or start from them:",
+          "animate": "Animate into a video",
+          "image": "Make new images",
+          "retake": "Edit the video",
+          "script": "Turn into a script",
+          "ask": "Ask about them",
+          "askPrompt": "Look at the attached files and suggest what I could make from them."
+        },
+        "entitiesHint": "Characters, places, styles and props you reuse, so they look the same in every picture and video.",
+        "goalHints": {
+          "chat": "Ask a question or talk through an idea. The answer appears as a chat.",
+          "image": "Describe a picture. Send opens the image maker with your words filled in.",
+          "video": "Describe a short clip. Send opens the video maker with your words filled in.",
+          "audio": "Type the words to hear. Send opens the voice maker to read them aloud."
+        },
+        "showAllWays": "Show all ways to start",
+        "showAllWaysHint": "Studios, skills, ready-made examples, your projects and blank documents",
+        "needHelp": "New to NodeTool? Watch a tutorial, or open an example that runs as is.",
+        "community": {
+          "label": "Community",
+          "lead": "NodeTool is open source.",
+          "star": "Star on GitHub",
+          "discord": "Join the Discord"
         }
       }
     }
@@ -6407,16 +6505,42 @@
           "export": "Export",
           "archive": "Archive",
           "restore": "Restore",
-          "delete": "Delete"
+          "delete": "Delete",
+          "collect": "Collect files"
         },
         "projectActions": "Project actions",
         "actionsForProject": "Actions for {{projectName}}",
         "exporting": "Exporting…",
         "deleteProject": "Delete project",
         "confirmDeleteTitle": "Delete {{projectName}}?",
-        "confirmDeleteBody": "Delete {{projectName}} and all of its documents, conversations, generated outputs, assets, jobs, and project files.",
+        "confirmDeleteBody": "Delete {{projectName}} and all of its documents, conversations, jobs, and assets stored outside the project folder.",
         "deleteIrreversible": "This cannot be undone.",
-        "error": "Could not {{action}} {{projectName}}: {{error}}"
+        "deleteFolderTrash": "The project folder moves to the trash.",
+        "deleteFolderRemove": "The project folder and every file in it are deleted from cloud storage.",
+        "deleteFolderKeep": "The project folder stays where it is with every file in it. NodeTool removes only the .nodetool folder inside it.",
+        "deleteFolderMissing": "The project folder cannot be reached, so NodeTool leaves it as it is.",
+        "folderMovedAsideTo": "The trash could not be reached. The project folder moved to {{path}}.",
+        "folderMovedAside": "The trash could not be reached. The project folder moved to the .trash folder in the projects folder.",
+        "folderTrashFailedAt": "The project folder could not be moved to the trash. It stays at {{path}}.",
+        "folderTrashFailed": "The project folder could not be moved to the trash. It stays where it is.",
+        "error": "Could not {{action}} {{projectName}}: {{error}}",
+        "collecting": "Collecting files…",
+        "collectResult": "Collected files into {{projectName}}: {{copied}} copied, {{skipped}} skipped, {{failed}} failed.",
+        "linkedTitle": "{{projectName}} links files outside its folder",
+        "linkedBody": "An export holds the project folder. These files are linked from somewhere else and are not in it:",
+        "linkedChoice": "Collect and export copies them into the folder's Imported directory, then exports. Cancel keeps the links and exports nothing.",
+        "collectAndExport": "Collect and export"
+      }
+    },
+    "assets": {
+      "importMode": {
+        "title": "Copy or link?",
+        "confirm": "Import",
+        "copy": "Copy into the project folder",
+        "copyHint": "The project keeps its own copy. Changes to the original do not reach it.",
+        "link": "Link in place",
+        "linkHint": "Nothing is copied. The project reads the file where it is. Collect files copies it in later.",
+        "threshold": "Files of {{size}} or more are linked by default."
       }
     }
   },
@@ -6476,7 +6600,16 @@
         "couldNotLoadDocuments": "Could not load documents",
         "noDocuments": "No documents yet",
         "noMatchingDocuments": "No matching documents",
-        "searchProjectsAndDocuments": "Search projects and documents"
+        "searchProjectsDocumentsAndChats": "Search projects, documents and chats",
+        "documentsAndChats": "Documents and chats",
+        "chats": "Chats",
+        "loadingChats": "Loading chats…",
+        "couldNotLoadChats": "Could not load chats",
+        "noChats": "No chats yet",
+        "noMatchingChats": "No matching chats",
+        "allChats": "All chats",
+        "untitledChat": "Untitled chat",
+        "searchShort": "Search"
       },
       "rail": {
         "projects": "Projects"
@@ -6582,8 +6715,6 @@
       "runModeTool": "Tool",
       "runModeDescription": "How this workflow runs and can be triggered",
       "advanced": "Advanced",
-      "workspace": "Workspace",
-      "workspaceDescription": "Associate a workspace folder with this workflow for agent access",
       "toolName": "Tool name",
       "toolNameDescription": "Identifier for API/tool usage. Letters, numbers, underscores only.",
       "toolNamePlaceholder": "my_workflow_tool",
@@ -6706,7 +6837,7 @@
         "title": "Change flow?",
         "confirm": "Discard and choose",
         "cancel": "Keep this draft",
-        "description": "Your brief, and the references and entities you started with, come with you to the flow you pick next. This {{flow}} draft is discarded with anything else added on this step, such as creative context, imported files and placed media. Nothing has been generated for it yet."
+        "description": "Your brief, and the images and references you started with, come with you to the flow you pick next. This {{flow}} draft is discarded with anything else added on this step, such as creative context, imported files and placed media. Nothing has been generated for it yet."
       }
     },
     "setupFooterField": {
@@ -6744,12 +6875,12 @@
     },
     "entityDetails": {
       "title": "What should stay consistent?",
-      "description": "Give the entity a stable name and the description generation prompts should reuse.",
+      "description": "Give the reference a stable name and the description generation prompts should reuse.",
       "fields": {
-        "kind": "Entity type",
+        "kind": "Reference type",
         "name": "Name",
         "descriptor": "Descriptor",
-        "descriptorHelp": "This text is added to every prompt that uses the entity. Describe only stable visual traits.",
+        "descriptorHelp": "This text is added to every prompt that uses the reference. Describe only stable visual traits.",
         "tagsOptional": "Tags (optional)"
       },
       "placeholders": {
@@ -6792,6 +6923,7 @@
       "allCategories": "All",
       "categories": {
         "workflows": "Workflows",
+        "comfy": "ComfyUI",
         "apps": "Apps",
         "storyboards": "Storyboards",
         "timelines": "Timelines",
@@ -6844,9 +6976,9 @@
   },
   "pass3_5": {
     "entity": {
-      "title": "Entity",
+      "title": "Reference",
       "defaults": {
-        "untitledName": "Untitled entity",
+        "untitledName": "Untitled reference",
         "untitledReferenceFile": "Untitled.png"
       },
       "kinds": {
@@ -6858,38 +6990,38 @@
       "errors": {
         "canvasUnavailable": "A blank reference could not be created because the canvas is unavailable.",
         "blankImageFailed": "The blank reference image could not be rendered.",
-        "blankStart": "Could not start a blank entity: {{detail}}",
-        "referenceRequired": "Choose a reference image before creating the entity.",
-        "createdEntityUnreadable": "The entity could not be read after it was created."
+        "blankStart": "Could not start a blank reference: {{detail}}",
+        "referenceRequired": "Choose an image before creating the reference.",
+        "createdEntityUnreadable": "The reference could not be read after it was created."
       },
       "steps": {
         "details": {
           "label": "Details",
           "primary": "Choose a reference",
           "blocked": {
-            "name": "Name the entity",
+            "name": "Name the reference",
             "descriptor": "Describe the traits to preserve"
           },
           "pending": "Preparing a blank reference"
         },
         "reference": {
           "label": "Reference",
-          "primary": "Review entity",
+          "primary": "Review reference",
           "blocked": {
-            "libraryError": "Could not verify your entity library",
-            "libraryLoading": "Loading your entity library",
+            "libraryError": "Could not verify your reference library",
+            "libraryLoading": "Loading your reference library",
             "reference": "Choose a reference image"
           }
         },
         "review": {
           "label": "Review",
-          "primary": "Create entity",
-          "pending": "Creating your entity",
+          "primary": "Create reference",
+          "pending": "Creating your reference",
           "blocked": {
-            "libraryError": "Could not verify your entity library",
-            "libraryLoading": "Loading your entity library",
+            "libraryError": "Could not verify your reference library",
+            "libraryLoading": "Loading your reference library",
             "reference": "Go back and choose a reference image",
-            "name": "Go back and name the entity",
+            "name": "Go back and name the reference",
             "descriptor": "Go back and describe the traits to preserve"
           }
         }
@@ -6899,7 +7031,7 @@
         "description": "Pick the clearest image of the traits you want future generations to preserve, or create one with AI.",
         "imageCaption": "{{name}} reference",
         "selectedCaption": "Selected reference",
-        "selectedAlt": "Selected entity reference",
+        "selectedAlt": "Selected reference image",
         "assets": {
           "unavailable": "Assets unavailable",
           "loading": "Loading assets",
@@ -6925,7 +7057,7 @@
         "errors": {
           "noImage": "The image model returned no reference image.",
           "generationFailed": "The reference image could not be generated.",
-          "reportSummary": "Entity reference image failed to generate"
+          "reportSummary": "Reference image failed to generate"
         },
         "prompt": {
           "template": "A reference image of {{name}}. {{descriptor}} {{instruction}}",
@@ -6978,12 +7110,12 @@
         }
       },
       "review": {
-        "title": "Review your entity",
-        "description": "This reference and descriptor will be available anywhere entities can be added.",
+        "title": "Review your reference",
+        "description": "This reference and descriptor will be available anywhere references can be added.",
         "imageCaption": "{{name}} reference",
         "imageAlt": "{{name}} reference",
         "tags": "Tags: {{tags}}",
-        "loadingLibrary": "Loading your entity library…",
+        "loadingLibrary": "Loading your reference library…",
         "empty": {
           "title": "No reference image yet",
           "description": "Go back to the reference step and choose or generate one."
@@ -7046,8 +7178,8 @@
         "slotMusic": "{{id}}: music",
         "templates": {
           "topdown": {
-            "title": "Top-down room",
-            "description": "Walk one walled room seen from above and pick up the collectible to win."
+            "title": "Top-down adventure",
+            "description": "Explore a dungeon of rooms seen from above, collect every gem while dodging enemies and hazards, then escape through the exit."
           }
         },
         "animationFrames": "{{name}} ({{count}} frames)"
@@ -7060,7 +7192,7 @@
         "redesigning": "Re-designing",
         "cancelRedesign": "Cancel",
         "filledHint": "The designer left this out, so it is the template's own words. Write your own.",
-        "soundHint": "Sounds keep the template's built-in effect for now.",
+        "soundHint": "Sound effects keep the template's built-in effect for now.",
         "characterNameLabel": "{{slot}} name",
         "characterLookLabel": "How {{name}} looks",
         "gameSection": "The game",
@@ -7079,7 +7211,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} image",
         "slotSound": "{{id}}: sound effect",
         "slotMusic": "{{id}}: music",
-        "animationFrames": "{{name}} ({{count}} frames)"
+        "animationFrames": "{{name}} ({{count}} frames)",
+        "layoutSection": "The level",
+        "layoutDescription": "The build lays out the rooms, gems, enemies and hazards from these two choices.",
+        "sizeField": "Size",
+        "difficultyField": "Difficulty",
+        "size": {
+          "small": "Small (6 rooms)",
+          "medium": "Medium (9 rooms)",
+          "large": "Large (12 rooms)"
+        },
+        "difficulty": {
+          "relaxed": "Relaxed (5 health, slow enemies)",
+          "normal": "Normal (4 health)",
+          "hard": "Hard (3 health, fast enemies, more hazards)"
+        },
+        "musicHint": "Generated as a looping track when a music model is available. Otherwise the level plays without music."
       },
       "look": {
         "title": "Choose the look",
@@ -7091,7 +7238,7 @@
         "noStyle": "No style",
         "noStyleDescription": "The art follows the design's words alone",
         "buildDrawsHeading": "What the build draws",
-        "assetNote": "Sounds keep the template's built-in effects. You can replace any asset in the game editor.",
+        "assetNote": "The build also writes a music loop. Sound effects keep the template's built-in effects. You can replace any asset in the game editor.",
         "artModelLabel": "Art",
         "slotSprite": "{{id}}: {{width}}×{{height}} sprite, {{animations}}",
         "slotTile": "{{id}}: {{width}}×{{height}} tile",
@@ -7140,7 +7287,7 @@
         "uploadFailed": "Image upload failed",
         "promptContext": "Came with your prompt",
         "referenceImages": "Reference images",
-        "entities": "Entities",
+        "entities": "References",
         "referencesHelp": "The step-by-step brief reads these. Generating right away uses your text only.",
         "entitiesHelp": "These stay with the document as you set it up.",
         "alternativesLabel": "Other ways to start"
@@ -7150,11 +7297,11 @@
         "downloadUnreadable": "The file could not be read ({{status}}).",
         "variation": "Variation {{number}}",
         "unrecordedFailure": "This one did not render, and gave no reason.",
-        "savingEntity": "Saving to entities…",
+        "savingEntity": "Saving to references…",
         "opening": "Opening…",
-        "savedEntity": "Saved to entities.",
+        "savedEntity": "Saved to references.",
         "openedCanvas": "Opened in a new node canvas.",
-        "saveEntityFailed": "Could not save to entities.",
+        "saveEntityFailed": "Could not save to references.",
         "openCanvasFailed": "Could not open that canvas.",
         "heading": "Pick your image",
         "intro": "Every variation stays on the document, so nothing you rendered is lost.",
@@ -7173,7 +7320,7 @@
           "failed": "This one failed"
         },
         "sketchEditor": "Sketch editor",
-        "saveToEntities": "Save to entities",
+        "saveToEntities": "Save to references",
         "newNodeCanvas": "New node canvas",
         "imageToVideo": "Image to video",
         "retryVariation": "Try {{label}} again",
@@ -7406,8 +7553,8 @@
       "sourceLineCount_other": "{{count}} lines",
       "referenceCount_one": "{{count}} reference",
       "referenceCount_other": "{{count}} references",
-      "entityCount_one": "{{count}} entity",
-      "entityCount_other": "{{count}} entities"
+      "entityCount_one": "{{count}} reference",
+      "entityCount_other": "{{count}} references"
     },
     "review": {
       "addDirection": "Add direction",
@@ -7565,10 +7712,10 @@
       "checking": "Checking…",
       "connected": "Extension connected",
       "notConnected": "Not connected",
-      "installHint": "Install and attach the extension to see it here.",
+      "installHint": "Follow the steps below to connect the extension. If it is already installed, reload it in chrome://extensions and attach it to your tab again.",
       "steps": {
         "1": "Click “Connect to Chrome” below once, so Chrome can start NodeTool’s browser bridge.",
-        "2": "Download the extension (or use the build folder below).",
+        "2": "Download and unzip the extension, or use Reveal build folder below.",
         "3": "Open chrome://extensions in the Chrome you use for the target sites.",
         "4": "Enable “Developer mode” (top-right).",
         "5": "Click “Load unpacked” and select the extension folder.",
@@ -7804,14 +7951,14 @@
       "addOwnDisabledReason": "Custom styles are added while setting up a board."
     },
     "entityStillModelWarning": {
-      "message": "Entities carry reference images, but this model only takes text. Pick an image-to-image model to use them."
+      "message": "References carry images, but this model only takes text. Pick an image-to-image model to use them."
     }
   },
   "screens4_13": {
     "storyboard": {
       "entityTiles": {
         "untitled": "Untitled",
-        "chooseEntities": "Choose entities"
+        "chooseEntities": "Choose references"
       },
       "oneTake": {
         "title": "One take",
@@ -7826,7 +7973,7 @@
         "referenceStills": "Shot stills",
         "referenceEntities": "Cast and locations",
         "referenceStillsHelp": "Each shot's still fixes its framing and pose. Best for calm shots.",
-        "referenceEntitiesHelp": "Entity images fix who and where. The shot text sets framing and motion. Best for action.",
+        "referenceEntitiesHelp": "References fix who and where. The shot text sets framing and motion. Best for action.",
         "duration": "Duration",
         "aspectRatio": "Aspect ratio",
         "resolution": "Resolution",
@@ -7858,7 +8005,7 @@
         "blockers": {
           "addShot": "Add a shot to the board first.",
           "renderStill": "Render a still for at least one shot.",
-          "addEntityImage": "Give an entity on the board a reference image first.",
+          "addEntityImage": "Give a reference on the board an image first.",
           "noModel": "No video model chosen.",
           "imageLimit_one": "{{count}} image is over the limit of {{limit}}. Remove {{removeCount}}.",
           "imageLimit_other": "{{count}} images are over the limit of {{limit}}. Remove {{removeCount}}.",
@@ -7908,14 +8055,18 @@
         "remove": "Remove scene clip",
         "cancel": "Cancel",
         "render": "Render scene clip{{cost}}",
-        "description": "Renders these shots as one continuous clip. The clip lands on the first shot, and each other shot plays its window of it, so the cut keeps its order.",
+        "description": "Renders these shots as one continuous clip. The clip lands on the first shot, and each other shot plays its window of it. Each shot's action, camera, lighting and sound are sent automatically, so a re-render gets the same direction.",
         "from": "From",
         "length": "Length",
         "shotStillAlt": "Shot still",
         "imageReference": "[Image {{number}}] ",
-        "promptLabel": "Your prompt",
-        "promptPlaceholder": "One continuous move from the doorway to the window.",
-        "promptHelp": "Optional. The shots' actions, motion and sound are added after it. Refer to stills as [Image N].",
+        "references": "Reference images",
+        "referencesHelp": "Stills fix framing and pose. References fix who and where.",
+        "stills": "Stills",
+        "entities": "References",
+        "addEntity": "Add from library",
+        "noStill": "No still",
+        "noEntityImage": "No image",
         "renderSettings": "Render settings",
         "videoModel": "Video model",
         "duration": "Duration",
@@ -7927,13 +8078,17 @@
           "differentScenes": "The shots in this scene clip are no longer in one scene.",
           "addShot": "Add a shot to the board first.",
           "renderStill": "Render a still for at least one shot.",
-          "addEntityImage": "Give an entity on the board a reference image first.",
+          "addEntityImage": "Give a reference on the board an image first.",
+          "noReference": "Pick at least one reference image.",
           "noVideoModel": "No video model chosen.",
           "imageLimit": "{{imageCount}} images is over the limit of {{limit}}. Remove {{remove}}.",
           "durationUnavailable": "{{model}} does not offer a {{duration}} clip. Pick one of {{choices}}.",
           "durationLimit": "The take runs {{duration}}. One take renders at most {{limit}}.",
           "shotRange": "A scene clip covers {{min}} to {{max}} shots."
-        }
+        },
+        "playTitle": "Rendered clip",
+        "playLabel": "Scene clip",
+        "downloadClip": "Download clip"
       }
     }
   },
@@ -8007,8 +8162,8 @@
       "shotEntitiesField": {
         "label": "In this shot",
         "remove": "Remove {{name}} from this shot",
-        "empty": "No entities yet. Choose a character, location, style, or prop to keep it consistent in this shot.",
-        "newEntity": "New entity"
+        "empty": "No references yet. Choose a character, location, style, or prop to keep it consistent in this shot.",
+        "newEntity": "New reference"
       },
       "shotGraphicsEditor": {
         "title": "Graphics",
@@ -8024,7 +8179,7 @@
         "exactText": "Exact text: {{id}}",
         "protectedCopy": "Protected copy comes from the production inputs. Edit it there.",
         "assetReference": "Asset reference: {{id}}",
-        "entity": "Entity: {{id}}",
+        "entity": "Reference: {{id}}",
         "graphicNotes": "Graphic notes: {{id}}",
         "defaultText": "Your text",
         "addText": "Add text",
@@ -8101,7 +8256,11 @@
         "copyPrompt": "Copy {{promptType}}",
         "emptyPrompt": "Nothing to send yet.",
         "referenceImages_one": "Reference image for {{names}} is attached when the render starts.",
-        "referenceImages_other": "Reference images for {{names}} are attached when the render starts."
+        "referenceImages_other": "Reference images for {{names}} are attached when the render starts.",
+        "cameraClause": "Camera wording",
+        "defaultFallback": "{{model}} has no tuned wording for {{names}}, so the default wording is used.",
+        "noVideoModel": "The video model",
+        "cameraError": "The camera presets cannot compile: {{message}}"
       }
     }
   },
@@ -8118,7 +8277,7 @@
         "clipTask": {
           "image_to_video": "Animate stills",
           "text_to_video": "Generate from prompts",
-          "reference_to_video": "Use entity references"
+          "reference_to_video": "Use references"
         }
       },
       "shotScript": {
@@ -8384,6 +8543,10 @@
       "loadingImages": "Loading images",
       "noImages": "No images",
       "noImagesDescription": "Generate or upload an image first.",
+      "uploadImage": "Upload a picture",
+      "uploading": "Uploading…",
+      "uploadFailed": "The picture was not uploaded. Try again.",
+      "noImagesUploadDescription": "Upload a picture of it from your computer, or generate one first.",
       "pickImage": "Choose image {{name}}",
       "closeDialog": "Close dialog",
       "noImage": "No image",
@@ -8394,11 +8557,11 @@
         "style": "Style",
         "prop": "Prop"
       },
-      "editEntity": "Edit entity",
+      "editEntity": "Edit reference",
       "editEntityFor": "Edit {{name}}",
-      "removeEntity": "Remove entity",
+      "removeEntity": "Remove reference",
       "removeEntityFor": "Remove {{name}}",
-      "newEntity": "New entity",
+      "newEntity": "New reference",
       "save": "Save",
       "cancel": "Cancel",
       "create": "Create",
@@ -8407,33 +8570,33 @@
       "kind": "Kind",
       "name": "Name",
       "descriptor": "Descriptor",
-      "descriptorHelp": "Describe its appearance in a sentence. Every prompt that uses this entity includes this text exactly as written.",
+      "descriptorHelp": "Describe its appearance in a sentence. Every prompt that uses this reference includes this text exactly as written.",
       "voiceId": "Voice ID (optional)",
       "tags": "Tags (comma-separated)",
-      "saveFailed": "Could not save this entity. Check your connection and try again.",
-      "loadingEntities": "Loading entities",
-      "emptyTitle": "No entities yet",
-      "libraryEmptyDescription": "Add an image as a character, location, style, or prop to reuse it across shots. You can also right-click an image in the Library and choose Use as entity.",
-      "addEntity": "Add entity",
-      "backToEntities": "Back to entities",
-      "entitiesLabel": "Entities",
+      "saveFailed": "Could not save this reference. Check your connection and try again.",
+      "loadingEntities": "Loading references",
+      "emptyTitle": "No references yet",
+      "libraryEmptyDescription": "Add an image as a character, location, style, or prop to reuse it across shots. You can also right-click an image in the Library and choose Use as reference.",
+      "addEntity": "Add reference",
+      "backToEntities": "Back to references",
+      "entitiesLabel": "References",
       "librarySubtitle": "Reusable characters, locations, styles, and props",
       "retakeImage": "Generate new"
     }
   },
   "screens4_23": {
     "entities": {
-      "newEntity": "New entity",
-      "loading": "Loading entities",
-      "emptyTitle": "No entities yet",
-      "panelEmptyDescription": "Tag an image as a character, location, style, or prop with the + button above, or right-click an image in the Library and choose Use as entity.",
+      "newEntity": "New reference",
+      "loading": "Loading references",
+      "emptyTitle": "No references yet",
+      "panelEmptyDescription": "Tag an image as a character, location, style, or prop with the + button above, or right-click an image in the Library and choose Use as reference.",
       "emptyPickerDescription": "Characters, locations, styles, and props you create show up here.",
-      "noMatches": "No entities match",
+      "noMatches": "No references match",
       "noMatchesDescription": "Try another name, kind, or tag.",
       "untitled": "Untitled",
-      "searchPlaceholder": "Search entities by name, kind, or tag",
-      "searchLabel": "Search entities",
-      "kindLabel": "Entity kind",
+      "searchPlaceholder": "Search references by name, kind, or tag",
+      "searchLabel": "Search references",
+      "kindLabel": "Reference kind",
       "kindFilters": {
         "all": "All",
         "characters": "Characters",
@@ -8447,10 +8610,10 @@
         "style": "Style",
         "prop": "Prop"
       },
-      "entitiesLabel": "Entities",
-      "selectedCount_one": "{{formattedCount}} entity selected",
-      "selectedCount_other": "{{formattedCount}} entities selected",
-      "pickTitle": "Pick an entity",
+      "entitiesLabel": "References",
+      "selectedCount_one": "{{formattedCount}} reference selected",
+      "selectedCount_other": "{{formattedCount}} references selected",
+      "pickTitle": "Pick a reference",
       "done": "Done"
     }
   },
@@ -8757,8 +8920,6 @@
       "studio": "Studio",
       "switchToProject": "Switch to project {{name}}",
       "personal": "Personal",
-      "newChatInMode": "New chat: {{mode}}",
-      "newChatInModeValue": "New chat {{mode}}",
       "newTextFileValue": "New text file {{label}}",
       "newTextFile": "New text file: {{label}}",
       "newStoryboard": "New storyboard",
@@ -8799,6 +8960,12 @@
         "csv": "CSV (.csv)",
         "tsv": "TSV (.tsv)",
         "plainText": "Plain text (.txt)"
+      },
+      "createSession": {
+        "image": "New image",
+        "video": "New video",
+        "audio": "Read aloud",
+        "music": "Generate music"
       }
     },
     "googleWorkspace": {
@@ -8893,6 +9060,7 @@
         "Which kind of app sent the event (Cloud, desktop, local web), the app version and the operating system family.",
         "That the app started, a workflow was created, or a workflow ran.",
         "For a run: local or cloud, the node count as a range (such as 6–20), the duration as a range, and for a failure a category such as provider or timeout.",
+        "For a first session: that the getting-started choices were shown, which one was picked, the kind of the first result (such as chat or storyboard) with the time to it as a range, and the screen class (phone, tablet or desktop).",
         "A random ID kept in this browser that changes every 30 days, and a random ID for this session."
       ],
       "never": "Never",
@@ -8977,7 +9145,8 @@
         "provider-options": "Provider options",
         "observability": "Observability",
         "data-and-storage": "Data & storage",
-        "other": "Other"
+        "other": "Other",
+        "library-search": "Library search"
       },
       "credentials": {
         "genericButton": "Get your API key",
@@ -9005,9 +9174,25 @@
           "button": "Get Opper API key",
           "tooltip": "Go to Opper platform to get your API key"
         },
+        "CHEAPER_INFERENCE_API_KEY": {
+          "button": "Get Cheaper Inference API key",
+          "tooltip": "Go to Cheaper Inference to get your API key"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Get API Route key",
           "tooltip": "Go to API Route API keys page"
+        },
+        "RUNCRATE_API_KEY": {
+          "button": "Get Runcrate API key",
+          "tooltip": "Go to Runcrate API keys page"
+        },
+        "STANDARDCOMPUTE_API_KEY": {
+          "button": "Get Standard Compute API key",
+          "tooltip": "Go to Standard Compute API keys page"
+        },
+        "UBERLLM_API_KEY": {
+          "button": "Get UberLLM API key",
+          "tooltip": "Go to UberLLM API keys page"
         },
         "HF_TOKEN": {
           "button": "Get Hugging Face token",
@@ -9016,10 +9201,6 @@
         "REPLICATE_API_TOKEN": {
           "button": "Get Replicate API token",
           "tooltip": "Go to Replicate API tokens page"
-        },
-        "GOOGLE_APP_PASSWORD": {
-          "button": "Get Google app password",
-          "tooltip": "Go to Google account app passwords page"
         },
         "ELEVENLABS_API_KEY": {
           "button": "Get ElevenLabs API key",
@@ -9110,6 +9291,18 @@
         "gemini": {
           "description": "Reuses your Gemini key. Answers in prose and cites the pages it read.",
           "keyLink": "Get Gemini API key"
+        },
+        "antigravity": {
+          "description": "Runs Google Search through the Antigravity CLI on this machine. No key needed: sign in by running agy once.",
+          "keyLink": "Set up the Antigravity CLI"
+        },
+        "codex": {
+          "description": "Runs OpenAI web search on your ChatGPT sign-in for Codex. No API key needed.",
+          "keyLink": "Sign in to Codex in Models & Providers"
+        },
+        "claude": {
+          "description": "Runs web search through the Claude Code CLI on this machine, on your Claude subscription. No key needed: sign in by running claude once.",
+          "keyLink": "Set up Claude Code"
         }
       }
     },
@@ -9364,18 +9557,13 @@
         "title": "Manage worker profiles",
         "create": "Create profile",
         "existingHeading": "Existing profiles",
-        "emptyTitle": "No profiles yet",
-        "emptyDescription": "Create one below.",
         "deleteAria": "Delete profile {{name}}",
         "createSection": "Create a profile",
         "intro": "A profile is a saved template. Provisioning it rents one GPU box and connects this app to it.",
         "nameLabel": "Name",
-        "nameHelp": "A label to recognise this template, e.g. “A40 image worker”.",
+        "nameHelp": "Optional. Leave it blank to use “{{name}}”.",
         "providerLabel": "Provider",
         "providerHelp": "Where the GPU is rented. RunPod runs a dedicated pod; Vast picks the cheapest matching offer on its marketplace.",
-        "keySeparator": " and ",
-        "missingApiKeyTitle": "No {{key}} configured",
-        "missingApiKeyDescription": "Add it in Settings → Models & Providers before provisioning a {{provider}} worker — provisioning fails without it.",
         "gpuLabel": "GPU",
         "runpodGpuHelp": "Which machine to rent. Pick a GPU for model inference, or “CPU only” for a cheaper CPU pod (e.g. data/text nodes). More VRAM runs larger models.",
         "gpuHelp": "Which GPU to rent. More VRAM runs larger models; pick the smallest that fits to save money.",
@@ -9415,7 +9603,10 @@
         "maxLifetimeLabel": "Max lifetime (minutes)",
         "maxLifetimeHelp": "Hard cap: at this age the worker is TERMINATED — pod and volume destroyed (models lost) — to stop all billing. Blank = no cap.",
         "createError": "Could not create profile: {{message}}",
-        "deleteError": "Could not delete profile: {{message}}"
+        "deleteError": "Could not delete profile: {{message}}",
+        "setupTitle": "Set up a worker",
+        "createAndStart": "Create and start",
+        "startError": "The profile was saved, but the worker did not start: {{message}}"
       },
       "status": {
         "workerLabel": "Worker: {{name}}",
@@ -9431,13 +9622,34 @@
         "booting": "Booting",
         "bootingEllipsis": "Booting…",
         "bootingHint": "GPU is up — worker is still loading",
-        "readyHint": "Worker is responding — safe to attach"
+        "readyHint": "Worker is responding — safe to attach",
+        "provisioningHint": "Renting the GPU. This can take a few minutes.",
+        "bootingAutoAttachHint": "GPU is up. The worker is loading and attaches when it is ready.",
+        "attachingHint": "Worker is ready. Attaching…"
+      },
+      "presets": {
+        "badge": "ComfyUI",
+        "summary_one": "ComfyUI server on RunPod. About {{min}}–{{max}} per hour. Ends after {{count}} hour and deletes its files.",
+        "summary_other": "ComfyUI server on RunPod. About {{min}}–{{max}} per hour. Ends after {{count}} hours and deletes its files.",
+        "start": "Start",
+        "starting": "Starting…",
+        "startAria": "Start {{name}} on a rented GPU",
+        "bootingHint": "ComfyUI is loading. The first start can take several minutes.",
+        "readyHint": "Copy the URL into Run ComfyUI Workflow. Anyone with this URL can use the pod.",
+        "copyEndpoint": "Copy ComfyUI URL",
+        "sectionTitle": "Quick start: ComfyUI on RunPod",
+        "sectionSubtitle_one": "Rents a GPU with a ready ComfyUI server. Ends after {{count}} hour and deletes its files.",
+        "sectionSubtitle_other": "Rents a GPU with a ready ComfyUI server. Ends after {{count}} hours and deletes its files.",
+        "priceRange": "{{min}}–{{max}}/hr",
+        "running": "Running"
       },
       "provision": {
         "title": "Start a worker",
-        "confirm": "Provision",
-        "noProfiles": "No worker profiles yet. Open Manage profiles to create one.",
-        "profileLabel": "Profile"
+        "confirm": "Start",
+        "profileLabel": "Profile",
+        "idleSummary_one": "It attaches to NodeTool when it is ready and pauses after {{count}} idle minute.",
+        "idleSummary_other": "It attaches to NodeTool when it is ready and pauses after {{count}} idle minutes.",
+        "noIdleSummary": "It attaches to NodeTool when it is ready. This profile has no idle timeout, so stop the worker when you are done."
       },
       "instance": {
         "uptime": "Uptime: {{value}}",
@@ -9451,7 +9663,11 @@
         "stopAria": "Stop worker {{id}}",
         "stop": "Stop",
         "terminateAria": "Terminate worker {{id}}",
-        "terminate": "Terminate"
+        "terminate": "Terminate",
+        "moreActions": "More actions",
+        "copyId": "Copy pod ID",
+        "gpuUnknown": "GPU not set",
+        "pausedCost": "When running"
       },
       "actions": {
         "manageProfiles": "Manage profiles",
@@ -9466,7 +9682,8 @@
       },
       "empty": {
         "title": "No workers running",
-        "description": "Start one to rent a GPU for your graphs."
+        "description": "Start one to rent a GPU for your graphs.",
+        "start": "Start a worker"
       },
       "terminate": {
         "title": "Terminate worker?",
@@ -9487,7 +9704,28 @@
         "action": "Worker action failed: {{message}}",
         "reconcile": "Could not reconcile workers: {{message}}"
       },
-      "panelTitle": "Workers"
+      "panelTitle": "Workers",
+      "apiKey": {
+        "title": "Add your {{provider}} API key",
+        "description": "Workers run on your {{provider}} account and bill there. NodeTool checks the key, then stores it encrypted.",
+        "settingsDescription": "{{provider}} signs in with a client id and a secret. Add both in Settings → Models & Providers.",
+        "openSettings": "Open Settings"
+      },
+      "setup": {
+        "title": "Run graphs on a rented GPU",
+        "description": "Connect RunPod once and pick a GPU. NodeTool then runs your Python nodes on it, and idle workers pause on their own.",
+        "action": "Set up a worker"
+      },
+      "stock": {
+        "high": "High stock",
+        "medium": "In stock",
+        "low": "Low stock",
+        "none": "Out of stock"
+      },
+      "list": {
+        "title": "Your workers",
+        "subtitle": "Pods you rented. Paused pods keep their files and bill only for storage."
+      }
     }
   },
   "screens4_9": {
@@ -9788,9 +10026,9 @@
     "shotDesignFrame": {
       "ariaLabel": "Shot {{shot}} design preview",
       "errors": {
-        "entityAssetMismatch": "The asset for entity {{entityId}} does not match the selected entity.",
-        "entitySourceMismatch": "Source element {{elementId}} does not match this entity.",
-        "missingEntityReference": "Entity {{entityId}} is missing from the storyboard.",
+        "entityAssetMismatch": "The asset for reference {{entityId}} does not match the selected reference.",
+        "entitySourceMismatch": "Source element {{elementId}} does not match this reference.",
+        "missingEntityReference": "Reference {{entityId}} is missing from the storyboard.",
         "unavailable": "Shot preview is unavailable."
       },
       "pause": "Pause preview",
@@ -9873,7 +10111,7 @@
         "takes": "Takes"
       },
       "title": "Scene {{scene}}, Shot {{shot}}",
-      "untitledEntity": "Untitled entity"
+      "untitledEntity": "Untitled reference"
     },
     "shotEditTable": {
       "camera": {
@@ -10516,8 +10754,8 @@
       "sketches": "Sketches",
       "timelines": "Timelines",
       "storyboards": "Storyboards",
-      "entities": "Entities",
-      "openEntitiesFullPage": "Open entities in full page",
+      "entities": "References",
+      "openEntitiesFullPage": "Open references in full page",
       "examples": "Examples",
       "scripts": "Scripts",
       "jsScripts": "JS scripts",
@@ -10541,15 +10779,15 @@
         "sketches": "Sketches",
         "scripts": "Scripts",
         "storyboards": "Storyboards",
-        "entities": "Entities",
+        "entities": "References",
         "examples": "Examples",
         "timelines": "Timelines",
         "jsScripts": "JS scripts",
         "skills": "Skills",
         "assets": "Assets",
-        "workspace": "Workspace",
         "library": "Library",
-        "more": "More"
+        "more": "More",
+        "files": "Files"
       },
       "categoryDescriptions": {
         "documents": "Browse every document in the current project.",
@@ -10569,9 +10807,9 @@
         "jsScripts": "Create and manage reusable JavaScript code.",
         "skills": "Agent skills — markdown instructions matched to the objective.",
         "assets": "Browse assets available in the current context.",
-        "workspace": "Browse the files in the selected workspace folder.",
         "library": "Browse assets in the current project.",
-        "more": "Open additional workflow, editor, developer, and workspace panels."
+        "more": "Open additional workflow, editor, and developer panels.",
+        "files": "Browse the files in the project folder."
       }
     },
     "queue": {
@@ -10590,6 +10828,8 @@
       "queuedCount_one": "{{count}} queued",
       "queuedCount_other": "{{count}} queued",
       "collapseQueue": "Collapse queue",
+      "moveQueue": "Move queue",
+      "moveQueueHint": "Drag to move. Arrow keys move it, Home resets it.",
       "enqueued": "Enqueued"
     },
     "toolbar": {
@@ -10671,6 +10911,7 @@
       "levels_one": "{{count}} level",
       "levels_other": "{{count}} levels",
       "allLevels": "All levels",
+      "anyDepth": "Any depth",
       "spanName": "Span name",
       "focusSpan": "Focus span",
       "wholeRun": "Whole run",
@@ -10728,7 +10969,6 @@
       "noRecentRuns": "No recent runs",
       "noMatchingSpans": "No matching spans",
       "spanId": "Span {{id}}",
-      "olderRuns": "Older runs",
       "noRecordedRuns": "No recorded runs",
       "noRunsDescription": "Start an app operation, workflow, or chat turn to inspect its trace and logs.",
       "runStatus": {
@@ -11269,7 +11509,9 @@
         "directionalLight": "Directional light",
         "pointLight": "Point light",
         "spotLight": "Spot light",
-        "empty": "Empty object"
+        "empty": "Empty object",
+        "figure": "Figure",
+        "camera": "Camera"
       },
       "loading": {
         "saving": "Saving…",
@@ -11490,6 +11732,29 @@
       "decay": "Decay",
       "angle": "Angle",
       "penumbra": "Penumbra",
+      "figure": "Figure",
+      "figureBody": "Body",
+      "figureBodies": {
+        "male": "Male",
+        "female": "Female",
+        "child": "Child"
+      },
+      "figurePose": "Pose",
+      "figurePoses": {
+        "stand": "Stand",
+        "sit": "Sit",
+        "walk": "Walk",
+        "run": "Run",
+        "lie": "Lie"
+      },
+      "figureHeight": "Height",
+      "figureLabel": "Label",
+      "figureEntity": "Cast entity ID",
+      "camera": "Camera",
+      "cameraFov": "Field of view",
+      "cameraAspect": "Aspect ratio",
+      "cameraNear": "Near",
+      "cameraFar": "Far",
       "geometry": "Geometry",
       "material": "Material",
       "slot": "Slot",
@@ -11678,6 +11943,23 @@
         "properties": "Properties",
         "noProperties": "No properties",
         "noPropertiesDescription": "Select a vector layer or a generated layer to edit its properties here."
+      },
+      "simple": {
+        "modeLabel": "Editor mode",
+        "simple": "Simple",
+        "expert": "Expert",
+        "layerCount_one": "{{count}} layer",
+        "layerCount_other": "{{count}} layers",
+        "canvasSize": "{{width}} × {{height}}",
+        "newLayer": "New layer",
+        "showLayer": "Show {{name}}",
+        "hideLayer": "Hide {{name}}",
+        "generatedLayer": "Generated layer",
+        "layerPrompt": "Layer prompt",
+        "regenerateLayer": "Regenerate layer",
+        "generateLayer": "Generate layer",
+        "workflowLayer": "{{name}} comes from a workflow. Its inputs are in Expert mode.",
+        "openInExpert": "Open in Expert mode"
       }
     }
   },
@@ -12088,6 +12370,31 @@
         "undo": "Undo",
         "redo": "Redo",
         "agent": "Agent"
+      },
+      "chatApp": {
+        "stepShown": "Showed {{step}}",
+        "stepLabel": "Step {{index}} of {{total}}: {{title}}",
+        "show": "Show",
+        "hide": "Hide",
+        "pressed": "Pressed “{{control}}”",
+        "asksForStep": "go to {{title}}",
+        "asksToRun": "run {{name}}",
+        "settled": {
+          "completed": "{{name}} finished",
+          "failed": "{{name}} failed",
+          "cancelled": "{{name}} was stopped"
+        },
+        "stepsBar": "Steps bar",
+        "sendFailed": "Could not send this to the agent: {{error}}",
+        "starter": "Start with this step, or tell the agent what you want to make.",
+        "newChat": "New chat",
+        "pageView": "Page view",
+        "chatView": "Chat view",
+        "restart": "Restart",
+        "restartTitle": "Restart this app?",
+        "restartBody": "This deletes every value you entered and every result. The app starts again at the first step.",
+        "cancel": "Cancel",
+        "composerPlaceholder": "Ask about a step, a result or a problem"
       }
     }
   },
@@ -12490,7 +12797,10 @@
       "speechTextPrompt": "Type text to speak and press Enter…",
       "templates": "Templates",
       "upload3dAsset": "Upload a {{formats}} asset first.",
-      "useOutput": "Use {{name}} output"
+      "useOutput": "Use {{name}} output",
+      "blockoutSet": "Blockout set",
+      "blockoutSetDescription": "Start an empty 3D set and film it with a free camera",
+      "addBlockoutSet": "Add a blockout set clip"
     },
     "preview": {
       "autoQuality": "Auto ({{quality}})",
@@ -12649,9 +12959,8 @@
       "howItWorks": "How it works",
       "workflow": "When a workflow or the chat asks ChatGPT or Gemini for an image or a video, NodeTool finds your open chatgpt.com or gemini.google.com tab and submits the prompt through the site's own page. The finished file comes back to NodeTool. Your password and cookies stay in Chrome, and each request appears in your ChatGPT or Gemini history.",
       "debuggingNotice": "Chrome shows a “Nodetool is debugging this browser” bar while a request runs. The extension does nothing on other tabs.",
-      "setup": "Set it up",
+      "setup": "Set it up here or in Settings → Integrations → Browser extension",
       "step1": "Let Chrome start NodeTool's browser bridge.",
-      "windowsUnsupported": "This is not supported on Windows yet. Media generation through the extension works on macOS and Linux.",
       "bridgeRegistered": "Done. NodeTool registered its bridge with your browsers.",
       "registering": "Registering with your browsers…",
       "registrationFailed": "Browser bridge registration failed",
@@ -12678,7 +12987,7 @@
       "disableAll": "Disable all nodes",
       "color": "Group color",
       "removeNodesHeading": "REMOVE NODES FROM GROUP",
-      "dragOutModifier": "Drag out while holding CTRL | ⌘ key",
+      "dragOutModifier": "Drag out while holding Alt (Option ⌥ on Mac)",
       "shakeToRemove": "Shake rapidly, then drag out"
     }
   },
@@ -12710,6 +13019,14 @@
     "installOnThisComputer": "Install {{installLabel}} on this computer",
     "install": "Install",
     "selectLanguageModel": "Select language model",
+    "agentFit": {
+      "noToolsLabel": "No tools",
+      "noToolsTooltip": "The provider says this model can't call tools. Agents need tool calling, so use it for plain text generation only.",
+      "freeTierLabel": "Free tier",
+      "freeTierTooltip": "OpenRouter rate limits free models per minute and per day. Agent runs make many calls, so they often stall or fail on a free model. The paid route of the same model is not under this limit.",
+      "defaultLabel": "Agent default",
+      "defaultTooltip": "NodeTool uses this model by default for agent work. It is not ranked per task yet: no test results are published for text, image or video work."
+    },
     "searchLanguageModels": "Search language models",
     "installProviderToUseModel": "Install {{installLabel}} to use this model.",
     "modelNotReady": "This model is not ready to use.",
@@ -13052,8 +13369,9 @@
         },
         "showCode": "Show code",
         "showArguments": "Show arguments",
-        "allow": "Allow",
-        "allowForChat": "Allow for this chat",
+        "allowOnce": "Allow once",
+        "allowAlways": "Always allow",
+        "allowAlwaysHint": "Run {{tool}} without asking from now on. You can change this in Settings › Permissions.",
         "deny": "Deny"
       }
     }
@@ -13135,7 +13453,7 @@
         "selectModel": "Select a model",
         "attach": {
           "assetsTab": "Assets",
-          "entitiesTab": "Entities",
+          "entitiesTab": "References",
           "documentsTab": "Documents",
           "uploadTab": "Upload",
           "tabsLabel": "What to add",
@@ -13284,25 +13602,18 @@
       "actions": {
         "copyMarkdown": "Copy conversation as Markdown",
         "newChat": "New chat",
-        "showSidebar": "Show side panel",
-        "hideSidebar": "Hide side panel",
         "scrollToBottom": "Scroll to bottom"
       },
       "errors": {
         "sendMessage": "Could not send the message: {{error}}",
         "compact": "Could not compact the conversation: {{error}}",
         "copyConversation": "Could not copy the conversation.",
-        "rewindConversation": "Could not rewind the conversation: {{error}}"
+        "rewindConversation": "Could not rewind the conversation: {{error}}",
+        "switchVersion": "Could not switch versions: {{error}}"
       },
       "notifications": {
         "copiedMessages_one": "Copied {{count}} message as Markdown.",
         "copiedMessages_other": "Copied {{count}} messages as Markdown."
-      },
-      "mobileRails": {
-        "ariaLabel": "Conversation panel",
-        "chat": "Chat",
-        "tasks": "Tasks",
-        "task": "Task"
       },
       "welcome": {
         "suggestions": {
@@ -13320,8 +13631,20 @@
         },
         "connectProviderTitle": "Connect an AI provider to get started",
         "connectProviderButton": "Connect a provider",
-        "title": "How can I help you today?",
-        "subtitle": "Ask anything, drop in files, or start with one of these:"
+        "greeting": {
+          "morning": "Good morning",
+          "afternoon": "Good afternoon",
+          "evening": "Good evening",
+          "morningName": "Good morning, {{name}}",
+          "afternoonName": "Good afternoon, {{name}}",
+          "eveningName": "Good evening, {{name}}"
+        }
+      },
+      "taskDock": {
+        "label": "Tasks",
+        "expand": "Show all tasks",
+        "collapse": "Hide task list",
+        "allDone": "All tasks done"
       }
     }
   },
@@ -13466,6 +13789,8 @@
         "revoice": "Re-voice line",
         "voice": "Voice line",
         "assignVoiceFirst": "Assign a voice to this speaker first",
+        "writeLineFirst": "Write the line first",
+        "voiceShortcut": "{{action}} ({{shortcut}})",
         "moreActions": "More line actions",
         "pauseOption": {
           "0": "No pause after",
@@ -13833,8 +14158,7 @@
       "search": "Search all panels",
       "group": {
         "workflow-tools": "Workflow tools",
-        "agent-tools": "Agent tools",
-        "workspace": "Workspace"
+        "agent-tools": "Agent tools"
       },
       "category": {
         "favorites": {
@@ -13852,10 +14176,6 @@
         "skills": {
           "label": "Skills",
           "description": "Agent skills — markdown instructions matched to the objective."
-        },
-        "workspace-files": {
-          "label": "Workspace",
-          "description": "Browse the files in the selected workspace folder."
         }
       }
     },
@@ -13867,6 +14187,10 @@
       "loadFailureTitle": "Could not load documents",
       "loadFailureSummary": "Project documents failed to load",
       "tryAgainLater": "Try again later.",
+      "cloudLoadFailure": "Cloud documents could not be listed: {{error}}",
+      "cloudLoadFailureSummary": "Cloud documents failed to list in the desktop app",
+      "cloudWindowStarting": "NodeTool is still starting. Open the cloud document again in a moment.",
+      "cloudWindowSignedOut": "Sign in to NodeTool Cloud to open this document.",
       "noMatching": "No matching documents",
       "noMatchingDescription": "This searches documents only. Conversations are in Chats, and uploads are in the Library.",
       "noDocuments": "No documents yet",
@@ -13884,8 +14208,10 @@
         "creative": "Creative documents",
         "text": "Text files",
         "agents": "Agents & code",
-        "entities": "Entities",
-        "shared": "Shared with me"
+        "entities": "References",
+        "shared": "Shared with me",
+        "cloud": "Cloud",
+        "cloudShared": "Shared with me"
       },
       "type": {
         "workflow": "Workflow",
@@ -13894,7 +14220,7 @@
         "script": "Script",
         "storyboard": "Storyboard",
         "timeline": "Timeline",
-        "entity": "Entity",
+        "entity": "Reference",
         "jsscript": "JS script",
         "game": "Game",
         "text": "Text file"
@@ -13903,7 +14229,7 @@
       "deleteFailure": "Could not delete {{name}}: {{error}}",
       "unknownError": "Unknown error",
       "deleteConfirmTitle": "Delete {{type}}?",
-      "deleteEntityDescription": "\"{{name}}\" will stop being an entity. Its asset is kept.",
+      "deleteEntityDescription": "\"{{name}}\" will stop being a reference. Its asset is kept.",
       "deleteDescription": "\"{{name}}\" will be permanently deleted.",
       "deleteAction": "Delete",
       "cancel": "Cancel",
@@ -13983,7 +14309,8 @@
       "noRecentAssets": "No files yet. Attach or drag one in.",
       "noAssetsMatch": "No assets match.",
       "noSavedAssets": "No saved assets yet.",
-      "entities": "Entities",
+      "noEntitiesMatch": "No references match.",
+      "entities": "References",
       "assetSource": "Asset source",
       "rename": "Rename {{name}}",
       "assetName": "Asset name",
@@ -14107,7 +14434,9 @@
       "connect": "Connect",
       "getKey": "Get a key from {{provider}}",
       "saveAnyway": "Save anyway",
-      "rejectedKey": "The provider rejected this key."
+      "rejectedKey": "The provider rejected this key.",
+      "regionSwitched": "{{provider}} accepted this key on its mainland China host. NodeTool now uses that host.",
+      "hfMirrorNote": "Can't reach huggingface.co? Set a mirror such as https://hf-mirror.com under Settings → Integrations → HF endpoint."
     },
     "hardware": {
       "autoDetect": "Auto-detect",
@@ -14160,6 +14489,19 @@
       "memoryEstimate_other": "{{count}} GB memory",
       "installed": "Installed",
       "download": "Download"
+    },
+    "providerSetup": {
+      "chat": "Chat needs a language model. Connect a provider to start.",
+      "image": "Generating images needs an image provider. Connect one to continue.",
+      "image_edit": "Editing images needs an image provider. Connect one to continue.",
+      "video": "Generating videos needs a video provider. Connect one to continue.",
+      "image_to_video": "Animating images needs a video provider. Connect one to continue.",
+      "reference_to_video": "Reference to video needs a video provider. Connect one to continue.",
+      "retake": "Retake needs a video provider. Connect one to continue.",
+      "extend": "Extending a video needs a video provider. Connect one to continue.",
+      "audio_to_video": "Lipsync needs a lipsync provider. Connect one to continue.",
+      "music": "Generating music needs a music provider. Connect one to continue.",
+      "audio": "Generating speech needs a text-to-speech provider. Connect one to continue."
     }
   },
   "i18n-next29": {
@@ -14510,9 +14852,6 @@
       "runGroup": {
         "groupRunning": "Group is running",
         "runGroup": "Run group"
-      },
-      "saveDestinationHint": {
-        "workspace": "Workspace"
       }
     }
   },
@@ -14662,8 +15001,8 @@
       "error": "Error: {{error}}"
     },
     "entity": {
-      "add": "Add entity",
-      "pick": "Pick entity",
+      "add": "Add reference",
+      "pick": "Pick reference",
       "untitled": "Untitled"
     },
     "collection": {
@@ -14918,14 +15257,14 @@
       "empty": {
         "favorites": {
           "title": "No favorites yet",
-          "description": "Star an asset to find it here from any folder."
+          "description": "Star an asset to find it here."
         },
         "workflow": {
           "title": "No outputs from this workflow yet",
           "description": "Run the workflow to generate assets, or drop files here to add inputs."
         },
         "folder": {
-          "title": "This folder is empty",
+          "title": "No assets yet",
           "description": "Drop files here or use the upload button to add assets"
         }
       },
@@ -14955,7 +15294,6 @@
       "csv": "CSV file",
       "unknown": "Unknown file type",
       "unknownContentType": "Unknown content type",
-      "offline": "Media offline",
       "thumbnail": "Thumbnail",
       "folder": "Folder"
     },
@@ -15636,7 +15974,9 @@
       "showDetails": "Show details",
       "collapseDetails": "Collapse details",
       "input": "Input",
-      "output": "Output"
+      "output": "Output",
+      "basic": "Basic",
+      "basicNode": "Basic · {{title}} node"
     },
     "favorites": {
       "title": "Favorites",
@@ -15666,6 +16006,7 @@
       "resizeHeight": "Resize node menu height"
     },
     "quickActions": {
+      "basics": "Basics",
       "aiNodes": "AI nodes",
       "providerModels": "Provider models",
       "constants": "Constants",
@@ -15703,7 +16044,13 @@
         "constant-list": "List",
         "constant-model-3d": "3D Model",
         "constant-string": "String",
-        "constant-video": "Video"
+        "constant-video": "Video",
+        "basic-text": "Text",
+        "basic-generate-text": "Generate text",
+        "basic-generate-image": "Generate image",
+        "basic-edit-image": "Edit image",
+        "basic-generate-video": "Generate video",
+        "basic-edit-video": "Edit video"
       }
     },
     "recent": {
@@ -15725,15 +16072,15 @@
       "sketches": "Sketches",
       "scripts": "Scripts",
       "storyboards": "Storyboards",
-      "entities": "Entities",
+      "entities": "References",
       "examples": "Examples",
       "timelines": "Timelines",
       "jsscripts": "JS scripts",
       "skills": "Skills",
       "assets": "Assets",
-      "workspace-files": "Workspace",
       "library": "Library",
-      "more": "More"
+      "more": "More",
+      "files": "Files"
     }
   },
   "i18n-next55": {
@@ -15860,10 +16207,12 @@
         "models": "Model manager",
         "packages": "Package manager",
         "collections": "Collections",
-        "workspaces": "Workspaces",
-        "entities": "Entities",
+        "entities": "References",
         "memory": "Memory",
-        "settings": "Settings"
+        "settings": "Settings",
+        "effects": "Effects",
+        "lipsync": "Lipsync",
+        "admin": "Admin"
       }
     },
     "script": {
@@ -16558,7 +16907,6 @@
       "press": "Press",
       "toggleHint": "any time to toggle this panel · Ctrl also responds to ⌘ on macOS",
       "presets": {
-        "nodetool": "NodeTool",
         "premiere": "Premiere Pro",
         "fcp": "Final Cut Pro"
       },
@@ -16573,7 +16921,8 @@
         "Keyframes & source": "Keyframes & source",
         "Zoom & view": "Zoom & view",
         "Workspaces": "Workspaces",
-        "History": "History"
+        "History": "History",
+        "3D camera (3D clip selected)": "3D camera (3D clip selected)"
       },
       "rows": {
         "selectTool": "Select tool",
@@ -16600,8 +16949,8 @@
         "extendEdit": "Extend the edit point to the playhead",
         "trimEditLeft": "Trim edit point one frame back",
         "trimEditRight": "Trim edit point one frame on",
-        "trimEditLeftLarge": "Trim edit point ten frames back",
-        "trimEditRightLarge": "Trim edit point ten frames on",
+        "trimEditLeftLarge": "Trim edit point five frames back",
+        "trimEditRightLarge": "Trim edit point five frames on",
         "duplicate": "Duplicate after the selection",
         "duplicateWithGap": "Duplicate with a 1 s gap",
         "applyDefaultTransition": "Cross-fade into selected clips",
@@ -16682,7 +17031,54 @@
         "exitExpandedPreview": "Exit the expanded preview",
         "moveOnePixel": "Move the clip one pixel",
         "moveTenPixels": "Move the clip ten pixels",
-        "resetTransform": "Reset the transform"
+        "resetTransform": "Reset the transform",
+        "extendPrevEdit": "Extend the previous edit to the playhead",
+        "extendNextEdit": "Extend the next edit to the playhead",
+        "selectPrevClip": "Select the previous clip",
+        "selectNextClip": "Select the next clip",
+        "clipVolumeUp": "Raise clip volume by 1 dB",
+        "clipVolumeDown": "Lower clip volume by 1 dB",
+        "clipVolumeUpMore": "Raise clip volume by 6 dB",
+        "clipVolumeDownMore": "Lower clip volume by 6 dB",
+        "slideLeft": "Slide selected clips one frame back",
+        "slideRight": "Slide selected clips one frame on",
+        "slowShuttleBack": "Shuttle backwards slowly (again: faster)",
+        "slowShuttleForward": "Shuttle forwards slowly (again: faster)",
+        "goToSequenceStart": "Go to the sequence start",
+        "goToSequenceEnd": "Go to the sequence end",
+        "goToSelectedStart": "Go to the start of the selection",
+        "goToSelectedEnd": "Go to the last frame of the selection",
+        "markSelection": "Mark the selection (in and out around it)",
+        "clearIn": "Clear in",
+        "clearOut": "Clear out",
+        "prevCutAnyTrack": "Previous cut on any track",
+        "nextCutAnyTrack": "Next cut on any track",
+        "prevGap": "Go to the previous gap in the sequence",
+        "nextGap": "Go to the next gap in the sequence",
+        "addRangeMarker": "Add a one-second range marker at the playhead",
+        "addMarkerInOut": "Add a marker from in to out",
+        "clearAllMarkers": "Clear all markers",
+        "playAround": "Play around the playhead",
+        "playInToOutWithRoll": "Play from in to out with preroll and postroll",
+        "playToOut": "Play from the playhead to out",
+        "expandAllTracks": "Expand all tracks (again: restore)",
+        "minimizeAllTracks": "Minimize all tracks (again: restore)",
+        "audioTracksTaller": "Make audio tracks taller",
+        "audioTracksShorter": "Make audio tracks shorter",
+        "panelSource": "Go to Source",
+        "panelTimeline": "Go to the Timeline",
+        "panelProgram": "Go to Program",
+        "panelEffectControls": "Go to Effect Controls",
+        "panelInspector": "Go to the Inspector",
+        "panelScript": "Go to Script",
+        "panelStoryboard": "Go to Storyboard",
+        "nextPanel": "Go to the next panel",
+        "prevPanel": "Go to the previous panel",
+        "keyCamera": "Key the free 3D camera at the playhead",
+        "camera3dOrbit": "Orbit the camera",
+        "camera3dTruck": "Truck a free camera and its target",
+        "camera3dDolly": "Dolly the camera",
+        "camera3dLens": "Change a free camera's lens"
       }
     },
     "vst": {
@@ -16719,14 +17115,14 @@
   },
   "i18n-next62": {
     "scriptCastPanel": {
-      "noEntity": "No entity",
+      "noEntity": "No reference",
       "noVoice": "No voice",
       "speakerName": "Speaker name",
       "hideVoiceSettings": "Hide voice settings",
       "voiceSettings": "Voice settings",
-      "linkedEntityMissing": "Linked entity missing",
-      "linkedEntity": "Linked entity",
-      "linkedEntityNotFound": "Linked entity not found — it was removed. Pick another or clear it.",
+      "linkedEntityMissing": "Linked reference missing",
+      "linkedEntity": "Linked reference",
+      "linkedEntityNotFound": "Linked reference not found — it was removed. Pick another or clear it.",
       "removeSpeaker": "Remove speaker",
       "speakerDefaultName": "Speaker {{count}}",
       "cast": "Cast",
@@ -16772,7 +17168,6 @@
       "takeCount_other": "{{count}} takes"
     },
     "scriptTakeWaveform": {
-      "notVoicedYet": "Not voiced yet",
       "playTake": "Play take"
     }
   },
@@ -16935,9 +17330,9 @@
         "imageLabel": "Image {{index}}",
         "noImages": "Add images to condition the clip on.",
         "addImage": "Add image",
-        "entitiesLabel": "Entities",
+        "entitiesLabel": "References",
         "entitiesEmpty": "Choose a character, location, style or prop to keep it consistent in the clip.",
-        "newEntity": "New entity",
+        "newEntity": "New reference",
         "pickImageTitle": "Pick a reference image"
       },
       "transcript": {
@@ -17327,7 +17722,11 @@
         "allResults": "All results",
         "home": "Home",
         "local": "Local",
-        "providers": "Providers"
+        "providers": "Providers",
+        "resultsInPath": "Results in {{path}}: {{count}} · Total matches for '{{term}}': {{total}}",
+        "resultsRelevant": "Results: {{count}} · Most relevant for '{{term}}' first",
+        "nodesInPath": "Nodes in {{path}}: {{count}}",
+        "nodesMatchFilters": "Nodes matching the filters: {{count}}"
       },
       "renderNodes": {
         "browseNodes": "Browse nodes",
@@ -17759,7 +18158,9 @@
       "seek": "Seek",
       "playbackSpeed": "Playback speed",
       "exitFullscreen": "Exit fullscreen",
-      "enterFullscreen": "Enter fullscreen"
+      "enterFullscreen": "Enter fullscreen",
+      "mute": "Mute",
+      "unmute": "Unmute"
     },
     "tagInput": {
       "placeholder": "Type and press Enter to add a tag…",
@@ -18042,6 +18443,8 @@
         "mediumDescription": "Balances speed and depth.",
         "high": "High",
         "highDescription": "Reasons longest. Slower and costs more.",
+        "xhigh": "Extra high",
+        "xhighDescription": "Reasons longest of all. Slowest and costs the most.",
         "level": "Reasoning level",
         "title": "Reasoning",
         "titleWithLevel": "Reasoning: {{level}}"
@@ -18050,9 +18453,12 @@
       "voice": {
         "record": "Record voice message",
         "recording": "Voice recording",
+        "stop": "Stop recording",
         "discard": "Discard recording",
         "accept": "Accept recording",
-        "transcribing": "Transcribing…"
+        "transcribing": "Transcribing…",
+        "cancelTranscription": "Cancel transcription",
+        "sendingOnceTranscribed": "Sending once transcribed…"
       },
       "skills": "Skills",
       "noMatchingSkills": "No matching skills",
@@ -18113,7 +18519,7 @@
         "message": "Ask anything, or type @ to add an asset…"
       },
       "messagePrompt": "Message prompt",
-      "pickModel": "Pick a {{kind}} model to {{action}}.",
+      "pickModel": "Pick the {{kind}} model to {{action}} with.",
       "generate": "Generate",
       "send": "Send",
       "messageQueued": "Message queued - {{prompt}}",
@@ -18159,9 +18565,12 @@
       "result": "Result",
       "copyResult": "Copy result",
       "editMessage": "Edit message",
-      "editWarning": "Sending replaces everything after this message.",
+      "editWarning": "Sending starts a new version. The current one stays available.",
       "editAndResend": "Edit and resend",
       "regenerate": "Regenerate",
+      "previousVersion": "Previous version",
+      "nextVersion": "Next version",
+      "versionOf": "Version {{index}} of {{count}}",
       "copyMessage": "Copy message",
       "enterCredential": "Enter a credential",
       "credentialSubtitle": "Saved to your secret store. The agent never sees the value.",
@@ -18172,11 +18581,6 @@
       "thinking": "Thinking",
       "thought": "Thought",
       "thoughtFor": "Thought for {{seconds}}s"
-    },
-    "sidebar": {
-      "activeTask": "Active agent task",
-      "noTasks": "No tasks yet",
-      "noTasksDescription": "The agent will list its plan here as it works."
     },
     "thread": {
       "conversation": "Conversation",
@@ -18404,7 +18808,7 @@
   },
   "i18n-next110": {
     "workspaceFile": {
-      "invalidReference": "Invalid workspace file reference"
+      "invalidReference": "Invalid file reference"
     }
   },
   "i18n-next109": {
@@ -18562,11 +18966,6 @@
       "saving": "Saving…",
       "saveKey": "Save key"
     },
-    "todoSidebar": {
-      "tasks": "Tasks",
-      "noTasks": "No tasks yet",
-      "noTasksDescription": "The agent will list its plan here as it works."
-    },
     "codeBlock": {
       "insertIntoEditor": "Insert into editor"
     }
@@ -18710,7 +19109,9 @@
       "addText": "Add text",
       "addMidiClip": "Add MIDI clip",
       "addGeneratedClipHere": "Add generated clip here…",
-      "closeGap": "Close gap"
+      "closeGap": "Close gap",
+      "addBlockoutSet": "Add blockout set",
+      "addBlockoutSetFailed": "Could not add the blockout set: {{error}}"
     },
     "daw": {
       "resizeDock": "Resize DAW dock"
@@ -18827,6 +19228,12 @@
     "refreshModels": "Refresh models",
     "statusUnavailable": "Status unavailable"
   },
+  "copilot": {
+    "description": "Use your GitHub Copilot account for language models. No API key needed.",
+    "install": "Install the GitHub Copilot CLI in a terminal on this computer.",
+    "signIn": "Then sign in and refresh models. Models your Copilot plan does not include do not appear.",
+    "refreshModels": "Refresh models"
+  },
   "batch2_29": {
     "storyboardPanel": {
       "hint": "Drag a shot onto a video track, or press Enter to place it at the playhead.",
@@ -18874,7 +19281,8 @@
       "timeline": "Timeline",
       "model3d": "3D model",
       "script": "Script"
-    }
+    },
+    "openAsWorkflow": "Open as workflow"
   },
   "shareDocument": {
     "description": "Anyone signed in to this server who opens a view or edit link gets the role assigned to that link. Viewers can open the document. Editors can also save changes. Only you can delete it or change who has access. Revoking a link stops new people from joining. People who already joined remain listed below.",
@@ -18884,6 +19292,35 @@
       "invalidLink": "This share link is invalid or has been revoked. Ask the document owner for a new one.",
       "goToWorkspace": "Go to workspace",
       "opening": "Opening shared document"
+    },
+    "invite": {
+      "label": "Invite people",
+      "placeholder": "Name or email",
+      "role": "Role",
+      "submit": "Invite",
+      "typeMore": "Type at least 2 characters",
+      "noMatches": "No one matches",
+      "failed": "Could not give access."
+    },
+    "options": {
+      "history": "History",
+      "historyDescription": "Viewers can open saved versions.",
+      "download": "Download",
+      "downloadDescription": "Viewers can download the original files.",
+      "duplicate": "Duplicate",
+      "duplicateDescription": "Viewers can copy it and its files into their own library.",
+      "turnedOff": "People keep anything they already downloaded or duplicated.",
+      "historyOffNotice": "Viewers of this link no longer see saved versions. Turn history on to give them back.",
+      "turnOnHistory": "Turn on history",
+      "dismiss": "Dismiss",
+      "failed": "Could not change the options."
+    },
+    "people": {
+      "from": "Access from {{sources}}",
+      "sourceInvitation": "invitation",
+      "sourceViewLink": "view link",
+      "sourceEditLink": "edit link",
+      "sourceDisabled": "{{source}} (disabled)"
     }
   },
   "timelineAutomation": {
@@ -18915,34 +19352,1749 @@
     "laneLabel": "Automation lane: {{name}}",
     "deletePoint": "Delete point"
   },
-  "generationFeed": {
-    "recent": "Recent",
-    "imageEmptyTitle": "Create images",
-    "imageEmptyDescription": "Describe a scene below and pick a model and aspect ratio. Attach an image to edit it.",
-    "videoEmptyTitle": "Create videos",
-    "videoEmptyDescription": "Describe the shot, camera motion and lighting below. Attach a frame to animate it.",
-    "audioEmptyTitle": "Generate speech and music",
-    "audioEmptyDescription": "Type a line to hear it read aloud. Switch to Generate music to compose a track.",
-    "editImage": "Edit this image",
-    "openInSketch": "Open in Sketch",
-    "addToCanvas": "Add to canvas",
-    "rerun": "Rerun",
+  "preset_chip": {
+    "label": "Presets",
+    "title": "Choose presets",
+    "dialogTitle": "Presets",
+    "fallbackWarning": "No tuned wording for this model: {{names}}. The default wording is used instead."
+  },
+  "preset_picker": {
+    "author": "By {{author}}",
+    "searchPlaceholder": "Search presets",
+    "searchLabel": "Search presets",
+    "kindLabel": "Preset kind",
+    "allKinds": "All",
+    "kind": {
+      "camera": "Camera",
+      "look": "Look",
+      "effect": "Effect",
+      "studio": "Studio"
+    },
+    "tagsLabel": "Tags",
+    "listLabel": "Presets",
+    "selectedLabel": "Selected presets",
+    "selectedCount": "{{count}} of {{max}} selected",
+    "remove": "Remove {{name}}",
+    "clearFilters": "Clear filters",
+    "reason": {
+      "limit": "You can combine up to {{max}} presets.",
+      "mode": "{{name}} is not available for this kind of generation.",
+      "notStackable": "{{name}} cannot be combined with other presets.",
+      "slot": "{{name}} already covers the same slot.",
+      "conflict": "Conflicts with {{name}}."
+    }
+  },
+  "preset_catalog": {
+    "camera": {
+      "arc": {
+        "name": "arc",
+        "description": "Camera travels through a gentle quarter-circle around the subject at constant height."
+      },
+      "bullet-time": {
+        "name": "bullet time",
+        "description": "Camera arcs around the subject while the action hangs nearly frozen in time."
+      },
+      "crane-down": {
+        "name": "crane down",
+        "description": "Camera cranes downward and tilts up to keep the subject framed."
+      },
+      "crane-up": {
+        "name": "crane up",
+        "description": "Camera cranes upward and tilts down to keep the subject framed as the surroundings appear."
+      },
+      "crash-zoom-in": {
+        "name": "crash zoom in",
+        "description": "Lens zooms rapidly into the subject from a fixed camera position."
+      },
+      "crash-zoom-out": {
+        "name": "crash zoom out",
+        "description": "Lens zooms rapidly out from the subject from a fixed camera position."
+      },
+      "dolly-in": {
+        "name": "dolly in",
+        "description": "Camera dollies smoothly toward the subject with visible depth change."
+      },
+      "dolly-out": {
+        "name": "dolly out",
+        "description": "Camera dollies smoothly away from the subject with visible depth change."
+      },
+      "dolly-zoom": {
+        "name": "dolly zoom (vertigo)",
+        "description": "Camera dollies backward while zooming in, holding subject size as the background expands."
+      },
+      "dutch-roll": {
+        "name": "dutch roll",
+        "description": "Camera rolls gradually around its optical axis, tilting the horizon."
+      },
+      "fpv-drone-fly-through": {
+        "name": "FPV drone fly-through",
+        "description": "Camera flies forward through gaps and around obstacles in a continuous FPV drone path."
+      },
+      "handheld": {
+        "name": "handheld",
+        "description": "Camera has gentle irregular handheld sway."
+      },
+      "handheld-follow": {
+        "name": "handheld follow",
+        "description": "Camera follows behind the moving subject with subtle handheld sway."
+      },
+      "low-angle-hero-rise": {
+        "name": "low-angle hero rise",
+        "description": "Camera rises from ground level toward a low-angle view of the subject."
+      },
+      "orbit": {
+        "name": "orbit",
+        "description": "Camera completes a full circle around the subject at a steady distance."
+      },
+      "orbit-left": {
+        "name": "orbit left",
+        "description": "Camera arcs left around the subject at a steady distance."
+      },
+      "orbit-right": {
+        "name": "orbit right",
+        "description": "Camera arcs right around the subject at a steady distance."
+      },
+      "overhead-spiral": {
+        "name": "overhead spiral",
+        "description": "Camera ascends in a widening spiral while looking down at the subject."
+      },
+      "pan-left": {
+        "name": "pan left",
+        "description": "Camera pans left from a fixed position."
+      },
+      "pan-right": {
+        "name": "pan right",
+        "description": "Camera pans right from a fixed position."
+      },
+      "parallax-slide": {
+        "name": "parallax slide",
+        "description": "Camera slides sideways past a nearby foreground edge, revealing depth as the background shifts more slowly."
+      },
+      "pedestal-down": {
+        "name": "pedestal down",
+        "description": "Camera lowers vertically without tilting."
+      },
+      "pedestal-up": {
+        "name": "pedestal up",
+        "description": "Camera rises vertically without tilting."
+      },
+      "pull-back-reveal": {
+        "name": "pull back reveal",
+        "description": "Camera pulls back from a close view to reveal the surroundings."
+      },
+      "rack-focus": {
+        "name": "rack focus",
+        "description": "Focus shifts smoothly from foreground to background with fixed framing."
+      },
+      "slow-pull-out": {
+        "name": "slow pull out",
+        "description": "Camera slowly pulls away from the subject."
+      },
+      "snorricam": {
+        "name": "snorricam",
+        "description": "Body-mounted camera faces the subject, keeping the face fixed as the background shifts."
+      },
+      "speed-ramp": {
+        "name": "speed ramp",
+        "description": "Motion accelerates from normal speed into a rapid burst then eases into slow motion."
+      },
+      "static": {
+        "name": "static",
+        "description": "Camera locked off with fixed framing."
+      },
+      "steadicam": {
+        "name": "steadicam",
+        "description": "Camera is stabilized on a Steadicam with smooth floating motion."
+      },
+      "through-object-pass": {
+        "name": "through-object pass",
+        "description": "Camera advances through an opening in the foreground object to reveal the subject beyond."
+      },
+      "tilt-down": {
+        "name": "tilt down",
+        "description": "Camera tilts downward from a fixed position."
+      },
+      "tilt-up": {
+        "name": "tilt up",
+        "description": "Camera tilts upward from a fixed position."
+      },
+      "top-down-rise": {
+        "name": "top-down rise",
+        "description": "Camera rises straight upward while looking vertically down, widening the view."
+      },
+      "tracking": {
+        "name": "tracking",
+        "description": "Camera tracks alongside the moving subject at matching speed."
+      },
+      "truck-left": {
+        "name": "truck left",
+        "description": "Camera translates left parallel to the subject."
+      },
+      "truck-right": {
+        "name": "truck right",
+        "description": "Camera translates right parallel to the subject."
+      },
+      "whip-pan": {
+        "name": "whip pan",
+        "description": "Camera pans rapidly sideways with directional motion blur, then settles."
+      },
+      "zoom-in": {
+        "name": "zoom in",
+        "description": "Lens zooms in from a fixed camera position."
+      },
+      "zoom-out": {
+        "name": "zoom out",
+        "description": "Lens zooms out from a fixed camera position."
+      }
+    },
+    "effect": {
+      "bioluminescent-dissolve": {
+        "name": "Bioluminescent dissolve",
+        "description": "Animates the subject to dissolve into swirling bioluminescent particles."
+      },
+      "claymation": {
+        "name": "Claymation",
+        "description": "Edits the photo to restyle it as a handmade claymation scene with visible fingerprints in the clay."
+      },
+      "confetti-burst": {
+        "name": "Confetti burst",
+        "description": "Animates the subject to explode into slow-motion colorful confetti."
+      },
+      "electric-arcs": {
+        "name": "Electric arcs",
+        "description": "Animates the subject to crackle with high-voltage blue electric arcs."
+      },
+      "frost-crystals": {
+        "name": "Frost crystals",
+        "description": "Animates the subject to freeze rapidly in branching frost and ice crystals."
+      },
+      "glass-shatter": {
+        "name": "Glass shatter",
+        "description": "Animates the subject to shatter into slow-motion crystalline glass fragments."
+      },
+      "golden-embers": {
+        "name": "Golden embers",
+        "description": "Animates the subject to ignite in rising golden embers and heat shimmer."
+      },
+      "hydraulic-press": {
+        "name": "Hydraulic press",
+        "description": "Animates the subject to compress under a studio hydraulic press."
+      },
+      "levitate": {
+        "name": "Levitate",
+        "description": "Animates the subject to levitate and float upward in zero gravity."
+      },
+      "liquid-chrome": {
+        "name": "Liquid chrome",
+        "description": "Animates the subject to melt into mirror-polished liquid chrome."
+      },
+      "marble-petrify": {
+        "name": "Marble petrify",
+        "description": "Animates the subject to petrify into veined Carrara marble sculpture."
+      },
+      "metallic-balloon": {
+        "name": "Metallic balloon",
+        "description": "Animates the subject to inflate like a glossy metallic balloon and lift off."
+      },
+      "molten-gold": {
+        "name": "Molten gold",
+        "description": "Animates the subject to transform into flowing molten gold."
+      },
+      "neon-outline": {
+        "name": "Neon outline",
+        "description": "Animates the subject to light up in pulsing neon tube outlines."
+      },
+      "origami-fold": {
+        "name": "Origami fold",
+        "description": "Animates the subject to fold itself into crisp origami paper."
+      },
+      "petal-burst": {
+        "name": "Petal burst",
+        "description": "Animates the subject to burst into a cloud of velvet botanical petals."
+      },
+      "restyle-anime": {
+        "name": "Anime restyle",
+        "description": "Restyle the video as hand-drawn anime with clean ink outlines, cel shading and painted backgrounds."
+      },
+      "restyle-clay": {
+        "name": "Clay animation restyle",
+        "description": "Restyle the video as clay animation with sculpted forms, tactile surfaces and soft studio lighting."
+      },
+      "restyle-comic": {
+        "name": "Comic book restyle",
+        "description": "Restyle the video as a comic book animation with bold ink contours, halftone shading and graphic color blocks."
+      },
+      "restyle-neon": {
+        "name": "Neon restyle",
+        "description": "Restyle the video with luminous neon lighting, cyan and magenta highlights, deep violet shadows and reflective surfaces."
+      },
+      "restyle-noir": {
+        "name": "Film noir restyle",
+        "description": "Restyle the video as black-and-white film noir with deep shadows, hard directional light and fine film grain."
+      },
+      "restyle-oil-painting": {
+        "name": "Oil painting restyle",
+        "description": "Restyle the video as animated oil painting with visible brushstrokes, layered pigments and rich canvas texture."
+      },
+      "restyle-pixel": {
+        "name": "Pixel art restyle",
+        "description": "Restyle the video as pixel art animation with crisp pixel edges, a limited palette and readable silhouettes."
+      },
+      "restyle-watercolor": {
+        "name": "Watercolor restyle",
+        "description": "Restyle the video as watercolor animation with translucent washes, soft pigment edges and textured paper."
+      },
+      "smoke-vanish": {
+        "name": "Smoke vanish",
+        "description": "Animates the subject to dissolve into drifting smoke and vanish."
+      },
+      "snow-blanket": {
+        "name": "Snow blanket",
+        "description": "Edits the photo to cover the scene in a fresh blanket of soft snow with gentle snowfall."
+      },
+      "tilt-shift-miniature": {
+        "name": "Tilt-shift miniature",
+        "description": "Edits the photo to restyle it as a tilt-shift miniature model with shallow focus and saturated colors."
+      },
+      "underwater-caustics": {
+        "name": "Underwater drift",
+        "description": "Animates the subject to drift underwater with slow caustic light ripples."
+      }
+    },
+    "look": {
+      "arri-alexa": {
+        "name": "ARRI Alexa",
+        "description": "ARRI Alexa large-format rendering: gentle highlight roll-off, open shadow detail and restrained edge sharpening."
+      },
+      "bleach-bypass": {
+        "name": "Bleach bypass",
+        "description": "Bleach-bypass grade: retain silver-like density, reduce color saturation, deepen blacks and preserve bright metallic highlights."
+      },
+      "bolex-h16": {
+        "name": "Bolex H16",
+        "description": "Bolex H16 16 mm rendering: slight gate weave, compact grain and soft corners with a subtle mechanical exposure flutter."
+      },
+      "fast-slow-fast": {
+        "name": "Fast slow fast",
+        "description": "Start with accelerated action, smoothly settle into slow motion at the midpoint, then accelerate through the finish without cuts or repeated action."
+      },
+      "fuji-eterna": {
+        "name": "Fuji Eterna 400T",
+        "description": "Fuji Eterna 400T negative emulation: muted greens, pastel skin tones, low contrast and a cool bias in the shadows."
+      },
+      "hard-noon": {
+        "name": "Hard noon sun",
+        "description": "Light with hard overhead midday sun: short dense shadows, crisp contours and bright pavement bounce beneath the face."
+      },
+      "impact-ramp": {
+        "name": "Impact speed ramp",
+        "description": "Play the action at natural speed, briefly decelerate through the moment of contact, then smoothly return to natural speed without repeating the action."
+      },
+      "kodak-5207": {
+        "name": "Kodak Vision3 250D",
+        "description": "Kodak Vision3 5207 250D daylight-negative emulation: warm skin, clear blue skies, fine grain and a long highlight shoulder."
+      },
+      "kodak-5219": {
+        "name": "Kodak Vision3 500T",
+        "description": "Kodak Vision3 5219 500T tungsten-negative emulation: warm practical bulbs, cyan shadow separation, fine grain and soft highlight halation."
+      },
+      "kodak-tri-x": {
+        "name": "Kodak Tri-X",
+        "description": "Kodak Tri-X reversal emulation in monochrome: coarse silver grain, bright whites, deep blacks and a short tonal shoulder."
+      },
+      "moonlit-blue": {
+        "name": "Moonlit blue",
+        "description": "Light with a broad cool moonlight source from the side, a low fill level and a narrow rim separating the silhouette from the dark background."
+      },
+      "new-hollywood-1970s": {
+        "name": "1970s New Hollywood",
+        "description": "Use a 1970s New Hollywood print finish: warm earth tones, subdued blues, visible 35 mm grain and slight halation around practical lights. Preserve the described scene and wardrobe."
+      },
+      "pastel-print": {
+        "name": "Pastel print",
+        "description": "Pastel print grade: lifted black floor, low saturation, peach highlights and soft blue shadows with gentle contrast."
+      },
+      "ramp-into-slow": {
+        "name": "Ramp into slow motion",
+        "description": "Begin at natural action speed, smoothly decelerate into slow motion at the action peak, then hold slow motion through the end. Keep the same action and camera path."
+      },
+      "ramp-out-of-slow": {
+        "name": "Ramp out of slow motion",
+        "description": "Begin in slow motion, smoothly accelerate to natural action speed halfway through, then hold natural speed. Keep the same action and camera path."
+      },
+      "red-v-raptor": {
+        "name": "RED V-Raptor",
+        "description": "RED V-Raptor rendering: crisp fine texture, dense blacks and clean specular highlights without digital halos."
+      },
+      "rembrandt-key": {
+        "name": "Rembrandt key",
+        "description": "Light with one soft key forty-five degrees to the face and slightly above eye level, leaving a small triangle on the shadow cheek and minimal fill."
+      },
+      "silent-1920s": {
+        "name": "1920s silent cinema",
+        "description": "Use a 1920s silent-cinema finish: monochrome orthochromatic-like tonality, luminous skin, dark reds, mild corner falloff and irregular fine scratches. Preserve the described scene and wardrobe."
+      },
+      "silver-monochrome": {
+        "name": "Silver monochrome",
+        "description": "Neutral black-and-white grade: separate skin and fabric through luminance, hold midtone detail and keep whites free of color tint."
+      },
+      "sony-venice": {
+        "name": "Sony Venice",
+        "description": "Sony Venice full-frame rendering: clean low-light detail, neutral skin tones and fine separation in saturated practical lights."
+      },
+      "teal-amber": {
+        "name": "Teal and amber",
+        "description": "Teal-and-amber grade: cool cyan shadows against warm skin, neutral whites and controlled saturation in highlights."
+      },
+      "technicolor-1950s": {
+        "name": "1950s dye-transfer print",
+        "description": "Use a 1950s three-strip dye-transfer print finish: rich reds, separated emerald greens, luminous skin and dense stable blacks. Preserve the described scene and wardrobe."
+      },
+      "tungsten-practicals": {
+        "name": "Tungsten practicals",
+        "description": "Light with visible warm tungsten practical bulbs, localized pools of amber light and dim cool ambient fill, retaining detail around each bulb."
+      },
+      "vhs-1990s": {
+        "name": "1990s VHS",
+        "description": "Use a 1990s VHS transfer finish: limited chroma resolution, slight horizontal color bleed, interlaced edge texture and soft tape noise. Preserve the described scene and wardrobe."
+      }
+    },
+    "studio": {
+      "cinematic-shot": {
+        "name": "Cinematic shot",
+        "description": "A film-look video clip from one sentence: a slow push in on tungsten film stock with a teal-and-amber grade."
+      },
+      "film-scene": {
+        "name": "Film a scene",
+        "description": "From one sentence to a storyboard of shots, then rendered stills and clips you can direct shot by shot."
+      },
+      "music-video": {
+        "name": "Music video",
+        "description": "A beat-synced treatment and storyboard cut to your track."
+      },
+      "photo-effects": {
+        "name": "Animate a photo",
+        "description": "Drop in one photo and turn it into a short clip: levitate, burst into petals, melt to gold and more."
+      },
+      "portrait-photo": {
+        "name": "Portrait photo",
+        "description": "A still portrait under a soft Rembrandt key on warm daylight film stock."
+      },
+      "product-ad": {
+        "name": "Product ad",
+        "description": "A finished launch commercial from a product page: storyboard, footage, voice, music and an edited timeline."
+      },
+      "product-hero": {
+        "name": "Product hero shot",
+        "description": "A product turning in a slow orbit, rendered crisp with clean specular highlights."
+      },
+      "talking-head": {
+        "name": "Talking head",
+        "description": "A picture of a person speaking your line in a chosen voice, lip-synced."
+      },
+      "trailer": {
+        "name": "Movie trailer",
+        "description": "A trailer from an idea: a beat sheet and shot list you can rewrite cheaply before rendering."
+      },
+      "ugc-ad": {
+        "name": "Creator testimonial",
+        "description": "A phone-shot creator video for a product: the spoken pitch, captions and a branded end card."
+      }
+    }
+  },
+  "shot_camera_field": {
+    "browse": "Browse presets",
+    "title": "Camera presets",
+    "done": "Done",
+    "remove": "Remove {{name}}"
+  },
+  "create_view": {
+    "title": "Create",
+    "promptLabel": "Describe what to create",
+    "generate": "Generate",
+    "takesHeader": "Takes per press",
+    "takes_one": "{{count}} take",
+    "takes_other": "{{count}} takes",
+    "placeholder": {
+      "image": "A lighthouse at dusk, film still",
+      "image_edit": "Make it night and add rain",
+      "video": "Slow dolly in on a lighthouse at dusk",
+      "image_to_video": "The waves crash and the light starts to turn",
+      "reference_to_video": "The character from the references walks along the pier",
+      "retake": "Change the sky to a storm",
+      "extend": "The camera keeps pulling back",
+      "audio": "Type the words to speak",
+      "music": "Slow ambient piano with soft rain"
+    },
+    "blocker": {
+      "noPrompt": "Write a prompt to generate.",
+      "noModel": {
+        "image": "Pick an image model to generate.",
+        "image_edit": "Pick an image editing model to generate.",
+        "video": "Pick a video model to generate.",
+        "image_to_video": "Pick an image-to-video model to generate.",
+        "reference_to_video": "Pick a reference-to-video model to generate.",
+        "retake": "Pick a video editing model to generate.",
+        "extend": "Pick a video extension model to generate.",
+        "audio": "Pick a speech model to generate.",
+        "music": "Pick a music model to generate."
+      },
+      "needsInput": {
+        "image_edit": "Add the picture to edit.",
+        "image_to_video": "Add the picture to animate.",
+        "reference_to_video": "Add at least one reference picture or clip.",
+        "retake": "Add the clip to change.",
+        "extend": "Add the clip to extend."
+      }
+    },
+    "sendFailed": "Started {{sent}} of {{count}} takes. The rest did not reach NodeTool. Check your connection and try again.",
+    "retakeFailed": "Could not retake: {{reason}}",
+    "olderFailed": "Older renders could not be loaded.",
+    "gridLabel": "Generations",
+    "empty": {
+      "title": "Nothing created yet",
+      "description": "Write a prompt above and press Generate. Your images, videos and audio appear here, newest first.",
+      "action": "Write a prompt",
+      "sessionTitle": "Nothing in this tab yet"
+    },
+    "item": {
+      "open": "Open {{title}}",
+      "download": "Download",
+      "downloadLabel": "Download {{title}}",
+      "retake": "Retake with the same settings",
+      "retakeLabel": "Retake {{title}} with the same settings",
+      "sendToTimeline": "Send to timeline",
+      "sendToTimelineLabel": "Send {{title}} to a timeline",
+      "openAsWorkflow": "Open as workflow",
+      "openAsWorkflowLabel": "Open {{title}} as a workflow",
+      "loadFailed": "Could not load the result: {{reason}}",
+      "downloaded": "Downloaded {{name}}",
+      "downloadFailed": "Could not download: {{reason}}",
+      "workflowName": "Create workflow",
+      "workflowFailed": "Could not build a workflow: {{reason}}",
+      "more": "More actions",
+      "moreLabel": "More actions for {{title}}",
+      "useAsReference": "Use as reference",
+      "startFrom": {
+        "image_edit": "Edit this picture",
+        "image_to_video": "Animate this picture",
+        "retake": "Change this clip",
+        "extend": "Extend this clip"
+      },
+      "openInSketch": "Open in sketch",
+      "reusePrompt": "Reuse prompt",
+      "sketchTitle": "Created picture",
+      "keyRejected": "The provider rejected the API key. Check it in Settings → Models & providers."
+    },
+    "kindLabel": "What to create",
+    "modeLabel": "How to create it",
+    "kinds": {
+      "image": "Image",
+      "video": "Video",
+      "audio": "Audio"
+    },
+    "modes": {
+      "image": "From text",
+      "image_edit": "Edit",
+      "video": "From text",
+      "image_to_video": "Animate",
+      "reference_to_video": "From references",
+      "retake": "Change",
+      "extend": "Extend",
+      "audio": "Speech",
+      "music": "Music"
+    },
+    "references": {
+      "label": "References",
+      "remove": "Remove",
+      "removeLabel": "Remove {{name}}",
+      "role": {
+        "source": "Source image",
+        "startFrame": "Start frame",
+        "sourceClip": "Source clip",
+        "reference": "Reference",
+        "unused": "Not used here"
+      },
+      "add": {
+        "image": "Add picture",
+        "video": "Add clip",
+        "image-or-video": "Add reference"
+      },
+      "hint": {
+        "image_edit": "Add or drop the picture to edit. Extra pictures guide the look.",
+        "image_to_video": "Add or drop the picture that starts the clip.",
+        "reference_to_video": "Add or drop pictures and clips of the people, places and style to keep.",
+        "retake": "Add or drop the clip to change. Pictures you add guide the look.",
+        "extend": "Add or drop the clip to extend."
+      },
+      "uploadFailed": "Could not upload {{name}}: {{reason}}"
+    },
+    "switched": "Switched to {{mode}} because you added a picture.",
+    "undoSwitch": "Back to {{from}}",
+    "scope": {
+      "label": "Which takes to show",
+      "session": "This tab",
+      "all": "All takes"
+    },
+    "renameFailed": "The tab could not be renamed: {{reason}}",
+    "sessionFailed": "This tab's takes could not be loaded.",
+    "sessionKind": "Create session",
+    "openInCreate": "Open in Create",
+    "openInCreateFailed": "Create could not open: {{reason}}"
+  },
+  "effectsGallery": {
+    "title": "Effects",
+    "subtitle": "Pick a picture, then an effect. The result appears here and in Generations.",
+    "noEffect": "No effect chosen",
+    "apply": "Apply effect",
+    "applying": "Applying…",
+    "effects": "Effects",
+    "source": {
+      "zoneLabel": "Picture for the effect",
+      "dropHint": "Drop a picture here",
+      "choose": "Choose picture",
+      "replace": "Replace picture",
+      "previewAlt": "Picture to apply the effect to",
+      "notImage": "That file is not a picture. Use a PNG, JPG or WebP file.",
+      "uploadFailed": "The picture could not be uploaded. Check your connection and try again."
+    },
+    "model": {
+      "video": "Video model",
+      "image": "Image model",
+      "choose": "Choose a model to apply the effect.",
+      "estimated": "About {{estimate}} per result.",
+      "noEstimate": "No price is listed for this model."
+    },
+    "reason": {
+      "needPicture": "Add a picture to apply an effect.",
+      "needEffect": "Pick an effect below.",
+      "needVideoModel": "Choose a video model.",
+      "needImageModel": "Choose an image model."
+    },
+    "result": {
+      "running": "Applying {{effect}}. A video can take a few minutes. You can leave this tab, and the result also appears in Generations.",
+      "done": "{{effect}} is ready.",
+      "alt": "Result of {{effect}}",
+      "failed": "The effect did not finish and no result came back. Try again or choose another model.",
+      "failedWithReason": "The effect did not finish: {{reason}} Try again or choose another model.",
+      "tryAgain": "Try again",
+      "emptyTitle": "Your result appears here",
+      "emptyPickEffect": "Pick an effect below, then choose Apply effect.",
+      "emptyAddPicture": "Add a picture, then pick an effect."
+    },
+    "card": {
+      "actions": "{{name}} actions",
+      "openAsWorkflow": "Open as workflow"
+    },
+    "studio": {
+      "showing": "Showing the effects of the {{studio}} studio.",
+      "showAll": "Show all effects"
+    }
+  },
+  "lipsync": {
+    "title": "Lipsync",
+    "subtitle": "Make a picture speak with a voice you choose.",
+    "entity": "Choose a reference",
+    "entityImage": "Choose a reference with a saved image, or upload a picture.",
+    "realPerson": "This is a real person",
+    "consent": "I have this person's consent to use their image in this generated clip.",
+    "line": "What should they say?",
+    "model": "Lipsync video model",
+    "requirements": "Add a picture and a line, then choose a speech model, voice and lipsync model. Results also appear in Generations.",
+    "render": "Render lipsync",
+    "speech": "Generating speech…",
+    "video": "Rendering lipsync…",
+    "failed": "Lipsync failed. {{reason}} Try rendering again.",
+    "result": "Lipsync result",
+    "estimate": "Video list price: {{amount}}. Final cost depends on speech length. Speech is billed separately.",
+    "noEstimate": "No price estimate is available. Speech and video are billed separately."
+  },
+  "look_preset_field": {
+    "browse": "Choose look",
+    "title": "Shot look",
+    "board": "Board look",
+    "done": "Done",
+    "remove": "Remove {{name}}",
+    "clause": "Look clause",
+    "inherit": "Empty selection inherits the board look.",
+    "inherited": "Using the board look: {{names}}"
+  },
+  "startStudios": {
+    "title": "Studios",
+    "subtitle": "Start from what you want to make. Each studio opens with its presets chosen."
+  },
+  "onePassword": {
+    "useOnePassword": "Use 1Password",
+    "title": "Use a key from 1Password",
+    "connectIntro": "NodeTool reads the key from the 1Password app each time it is used, so the key is never stored in NodeTool. In the 1Password app settings, turn on the option to integrate with SDKs. Then enter your account name as it appears at the top of the app's sidebar.",
+    "accountLabel": "1Password account",
+    "accountPlaceholder": "my.1password.com",
+    "approveHint": "Approve NodeTool when the 1Password app asks.",
+    "connect": "Connect",
+    "connecting": "Waiting for 1Password",
+    "connectFailed": "1Password did not connect: {{message}}",
+    "connectedAs": "Connected as {{account}}",
+    "switchAccount": "Use another account",
+    "loadFailed": "1Password could not be read: {{message}}",
+    "vault": "Vault",
+    "items": "Items",
+    "fields": "Fields",
+    "searchItems": "Search items",
+    "noItems": "This vault has no items.",
+    "noItemsMatch": "No items match your search.",
+    "chooseItem": "Choose an item, then the field that holds the key.",
+    "noFields": "This item has no fields.",
+    "pickedHelp": "From 1Password: {{path}}. NodeTool reads it each time the key is used."
+  },
+  "timelineSimpleMode": {
+    "modeLabel": "Editor mode",
+    "simple": "Simple",
+    "expert": "Expert",
+    "canvasSize": "{{width}} × {{height}}",
+    "frameRate": "{{fps}} fps",
+    "showAssistant": "Show assistant",
+    "hideAssistant": "Hide assistant",
+    "resizeAssistant": "Resize timeline assistant"
+  },
+  "generationBatch": {
+    "summary": "{{done}} of {{total}} done",
+    "remaining": "About {{time}} left",
+    "finishing": "Finishing",
+    "failedCount": "Failed: {{count}}",
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "completed": "Done",
+      "failed": "Failed"
+    },
+    "showRequests": "Show requests",
+    "hideRequests": "Hide requests",
+    "expected": "Expected {{time}}",
+    "took": "Took {{time}}",
+    "progressLabel": "Generation progress"
+  },
+  "workflowSteps": {
+    "stepOf": "Step {{current}} of {{total}}",
+    "allDone": "All {{total}} steps done",
+    "waiting": "Waiting",
+    "running": "Running",
+    "done": "Done",
+    "failed": "Failed",
+    "progressLabel": "Workflow progress",
+    "steps": "Steps",
+    "addStep": "Add step",
+    "removeStep": "Remove step",
+    "node": "Node",
+    "title": "Title",
+    "description": "Description",
+    "autoHint": "No steps set. The widget shows every generative node.",
+    "chooseNode": "Choose a node"
+  },
+  "admin": {
+    "page": {
+      "title": "Admin",
+      "subtitle": "Manage the people who sign in to this server.",
+      "deniedTitle": "Admin access required",
+      "deniedDescription": "Only admins of this server can open this page."
+    },
+    "users": {
+      "searchPlaceholder": "Search by name, email or user ID",
+      "filter": {
+        "label": "Status",
+        "all": "All",
+        "active": "Active",
+        "disabled": "Disabled"
+      },
+      "columns": {
+        "person": "Person",
+        "role": "Role",
+        "status": "Status",
+        "usage": "Usage",
+        "lastSeen": "Last seen",
+        "actions": "Actions"
+      },
+      "role": {
+        "admin": "Admin",
+        "member": "Member",
+        "viaGroup": "Through a group or server setting"
+      },
+      "status": {
+        "active": "Active",
+        "disabled": "Disabled"
+      },
+      "never": "Never",
+      "actions": {
+        "makeAdmin": "Make admin",
+        "removeAdmin": "Remove admin",
+        "disable": "Disable",
+        "enable": "Enable"
+      },
+      "loadFailed": "Could not load users",
+      "retry": "Try again",
+      "noMatches": "No users match this search",
+      "emptyTitle": "No users yet",
+      "emptyDescription": "People appear here after they first sign in with single sign-on.",
+      "range": "{{first}}–{{last}} of {{total}}",
+      "previous": "Previous",
+      "next": "Next",
+      "updateFailed": "Could not update the user.",
+      "disableDialog": {
+        "title": "Disable {{name}}?",
+        "body": "They are signed out everywhere at once and cannot sign in again until you enable the account. Their work stays on the server.",
+        "cancel": "Cancel"
+      }
+    },
+    "quotas": {
+      "editDefault": "Edit default limits",
+      "editLimits": "Limits",
+      "defaultTitle": "Default limits",
+      "userTitle": "Limits for {{name}}",
+      "defaultNone": "No default limits. Everyone can spend without a cap on this server's keys.",
+      "defaultSummaryDay": "Default for everyone: {{tokens}} model tokens and {{media}} for media per day.",
+      "defaultSummaryMonth": "Default for everyone: {{tokens}} model tokens and {{media}} for media per month.",
+      "unlimited": "no limit",
+      "tokensLabel": "Tokens:",
+      "mediaLabel": "Media:",
+      "usedOf": "{{used}} of {{limit}}",
+      "usedNoLimit": "{{used}}, no limit",
+      "ownLimits": "Own limits",
+      "period": {
+        "label": "Period",
+        "day": "Per day",
+        "month": "Per month"
+      },
+      "tokenLimit": "Model tokens",
+      "mediaLimit": "Media budget (USD)",
+      "noLimit": "No limit",
+      "invalid": "Enter a number of 0 or more, or leave the field empty for no limit.",
+      "useDefault": "Use the server default",
+      "useDefaultDescription": "Turn off to give this person limits of their own.",
+      "ownKeysNote": "Only work on this server's provider keys counts. Work on a key the person saved in Settings never does.",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saveFailed": "Could not save the limits."
+    },
+    "permissions": {
+      "edit": "Permissions",
+      "editDefault": "Edit default permissions",
+      "defaultTitle": "Default permissions",
+      "userTitle": "Permissions for {{name}}",
+      "defaultAll": "Default permissions: everything is allowed.",
+      "defaultBlockedCount": "Default permissions: {{count}} blocked.",
+      "blockedCount": "Blocked permissions: {{count}}",
+      "defaultIntro": "What every user may do unless you set a permission for them.",
+      "userIntro": "Each permission follows the default until you allow or block it here.",
+      "allow": "Allow",
+      "block": "Block",
+      "defaultAllowed": "Default: allowed",
+      "defaultBlocked": "Default: blocked",
+      "adminNote": "Admins always have every permission.",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saveFailed": "Could not save the permissions.",
+      "flags": {
+        "use_llm": {
+          "label": "Use language models",
+          "description": "Chat, agents and text generation."
+        },
+        "generate_media": {
+          "label": "Generate media",
+          "description": "Images, video, audio and 3D."
+        },
+        "use_server_keys": {
+          "label": "Use the server's provider keys",
+          "description": "When blocked, the person can only work with keys they add in Settings."
+        },
+        "manage_own_keys": {
+          "label": "Manage own provider keys",
+          "description": "Add, change or remove provider keys and custom providers."
+        },
+        "share_links": {
+          "label": "Create share links",
+          "description": "Links that let signed-in people view or edit a workflow or document."
+        },
+        "share_public": {
+          "label": "Share publicly",
+          "description": "Make a workflow public or create a public link anyone can open."
+        },
+        "publish_apps": {
+          "label": "Publish apps",
+          "description": "Publish, release and deploy mini apps."
+        },
+        "install_packs": {
+          "label": "Change node packs",
+          "description": "Change pack trust, turn built-in packs on or off, and reload packs. This affects every user."
+        }
+      }
+    },
+    "sharing": {
+      "open": "Sharing",
+      "title": "Sharing for {{name}}",
+      "links": "Share links",
+      "noLinks": "No active share links.",
+      "granted": "Gave access to",
+      "noGranted": "Has not given anyone access.",
+      "received": "Has access to",
+      "noReceived": "No one has given them access.",
+      "public": "Public workflows",
+      "noPublic": "No public workflows.",
+      "revoke": "Revoke",
+      "removeAccess": "Remove access",
+      "makePrivate": "Make private",
+      "untitled": "Untitled",
+      "loadFailed": "Could not load sharing.",
+      "actionFailed": "Could not make the change.",
+      "types": {
+        "workflow": "Workflow",
+        "storyboard": "Storyboard",
+        "script": "Script",
+        "timeline": "Timeline",
+        "sketch": "Sketch",
+        "application": "App",
+        "jsscript": "JS script"
+      },
+      "roles": {
+        "viewer": "Can view",
+        "editor": "Can edit",
+        "public": "Public"
+      }
+    }
+  },
+  "providerFailure": {
+    "genericTarget": "The provider",
+    "title": {
+      "billing": "{{target}} can't run: the account has no credit or billing.",
+      "quota": "{{target}} can't run: this key has no quota left for it.",
+      "auth": "{{target}} refused your API key.",
+      "model_unavailable": "{{target}} is not available to your key.",
+      "rate_limit": "{{target}} is getting too many requests."
+    },
+    "hint": {
+      "billing": "Add credit with the provider, or switch to another model.",
+      "quota": "Free-tier keys often have no quota for this model. Enable billing with the provider, or switch to another model.",
+      "auth": "Check the key in Settings, or switch to a model from another provider.",
+      "model_unavailable": "It is removed from your model lists. Pick another model.",
+      "rate_limit": "Wait a moment, then try again."
+    },
+    "repeated": "This failed the same way again, so retrying won't help. Switch to another model.",
+    "switchTo": "Use {{model}}",
+    "openKeys": "Open API keys",
+    "addCredit": "Add credit",
+    "enableBilling": "Enable billing"
+  },
+  "runReadiness": {
+    "addKey": "Add API key",
+    "missingKeysDetail": "This workflow needs {{keys}}. Add it in Settings before you run it.",
+    "costPerRun": "≈ {{cost}} per run",
+    "costUnknown": "Cost unknown"
+  },
+  "marketingEmails": {
+    "title": "Product emails",
+    "label": "Email me about launches and free offers",
+    "description": "Hear about new features, models and free offers. Every email has an unsubscribe link, and you can turn this off here any time.",
+    "saveFailed": "Your email preference was not saved. Try again."
+  },
+  "firstRun": {
+    "ariaLabel": "Start with a result",
+    "heading": "Make something in under a minute",
+    "subline": "Each one starts filled in. Try one, then change it to your own idea.",
+    "firstTask": {
+      "label": "Your first prompt",
+      "prompt": "Give me three ideas for a 30-second video about a fox in the first snow, one line each.",
+      "hint": "Answers in seconds on the free default model.",
+      "action": "Send it"
+    },
+    "game": {
+      "title": "Make a tiny game",
+      "description": "A fox looking for the last acorn. Opens on the design, one click to write it."
+    },
+    "storyboard": {
+      "title": "Storyboard a short film",
+      "description": "A lighthouse keeper and a stranded robot. Opens on the screenplay, one click to write it.",
+      "brief": "A lighthouse keeper finds a small robot washed up after a storm and teaches it to keep the light burning."
+    },
+    "template": {
+      "title": "Run a template",
+      "description": "Ad copy in three tones, with the product already filled in. Press Run."
+    },
+    "opening": "Opening…",
+    "startFailed": "Could not open the starter: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "Your coding agents",
+    "heading": "Use {{agents}} with NodeTool",
+    "description": "Found on this computer. Chat with them here in NodeTool, and connect them so they can use NodeTool from their own terminal.",
+    "connect": "Connect {{agents}}",
+    "connecting": "Connecting…",
+    "connectFailed": "Could not connect. Check that the agent's config file is writable, then try again.",
+    "connectedHeading": "{{agents}} can now use NodeTool",
+    "nextStep": "Restart {{agents}}, then ask it:",
+    "examplePrompt": "Use NodeTool to list my workflows.",
     "copyPrompt": "Copy prompt",
-    "removeFromThread": "Remove from thread",
-    "history": "History ({{total}})",
-    "tileSize": "Tile size",
-    "viewMode": "View mode",
-    "list": "List",
-    "grid": "Grid",
-    "video": "Video",
-    "speech": "Speech",
-    "music": "Music",
-    "noVideoOutput": "No video was returned.",
-    "noAudioOutput": "No audio was returned.",
-    "untitledTrack": "Audio track",
-    "extendClip": "Extend this clip",
-    "referenceAlt": "Reference {{index}}",
-    "sketchTitle": "Sketch",
-    "audio": "Audio"
+    "codePromptIntro": "To build a workflow as code, ask:",
+    "codePrompt": "Use NodeTool to build a workflow as a TypeScript file. Start with npx nodetool workflows init, check it with tsc, and save it with nodetool dsl push.",
+    "done": "Done",
+    "dismiss": "Hide",
+    "connected": "Connected",
+    "chatWith": "Chat with {{agent}}",
+    "chatSelected": "Selected for chat",
+    "signInChatGpt": "Sign in with ChatGPT",
+    "signingIn": "Waiting for sign-in…",
+    "signInFirst": "Sign in to {{agent}} on this computer to chat with it here.",
+    "connectHint": "Lets them build workflows, generate media and edit your projects in NodeTool from their own terminal."
+  },
+  "timelineClipPanels": {
+    "noClip": "No clip selected",
+    "severalClips": "Several clips selected",
+    "effectControls": {
+      "empty": "Select a clip on the timeline to adjust its transform, opacity, effects and masks.",
+      "several": "Select one clip to adjust it."
+    },
+    "motion": {
+      "empty": "Select a clip on the timeline to animate it.",
+      "several": "Select one clip to animate it.",
+      "unsupportedTitle": "Nothing to animate",
+      "unsupported": "Select a video, image, text or shape clip to animate it."
+    },
+    "color": {
+      "empty": "Select a clip on the timeline to grade it.",
+      "several": "Select one clip to grade it.",
+      "unsupportedTitle": "This clip has no picture",
+      "unsupported": "Select a video, image, text or shape clip to grade it."
+    },
+    "ai": {
+      "empty": "Select a clip on the timeline to generate from it or edit it with AI.",
+      "several": "Select one clip to generate from it.",
+      "unsupportedTitle": "No AI tools for this clip",
+      "unsupported": "Select a video or image clip, or a generated clip."
+    }
+  },
+  "toolPermissions": {
+    "tab": "Permissions",
+    "title": "Tool permissions",
+    "sidebarCategory": "Tools",
+    "intro": "Choose which tools the assistant can use without asking. A tool set to Ask shows a prompt in the chat before it runs.",
+    "modes": "In Default mode, every tool set to Ask prompts first. In Auto mode, tools run without asking, except a code action that deletes, publishes or spends money. Set Execute code to Always allow to stop that prompt too. Plan mode blocks every change, whatever the rule.",
+    "alwaysAllow": "Always allow",
+    "ask": "Ask",
+    "saveFailed": "Could not save this permission.",
+    "loadFailed": "Could not load the tool list.",
+    "noMatches": "No tools match your search."
+  },
+  "projectFolder": {
+    "name": "Project folder",
+    "picker": {
+      "title": "Select a folder"
+    },
+    "tree": {
+      "title": "Files",
+      "goToRoot": "Go to project folder root",
+      "fileBrowser": "Project files",
+      "emptyTitle": "Project folder is empty",
+      "emptyDescription": "Add files to the project folder to see them here.",
+      "noFolderTitle": "No project folder",
+      "noFolderDescription": "This project has no folder yet.",
+      "revealInFinder": "Reveal in Finder",
+      "revealInExplorer": "Show in File Explorer",
+      "revealInFileManager": "Show in file manager",
+      "newDocument": "New document",
+      "copy": "Copy",
+      "paste": "Paste",
+      "pasteIntoItself": "A folder cannot be pasted into itself or a folder inside it.",
+      "moveIntoItself": "A folder cannot move into itself or a folder inside it.",
+      "notAnAsset": "This file is not in the project's assets, so it cannot be changed here.",
+      "actionFailed": "The change was not saved: {{error}}"
+    },
+    "documentFile": {
+      "invalidTitle": "This file has an error",
+      "invalidBody": "{{path}} was not loaded: {{error}}. The last valid version stays open and still runs.",
+      "openFile": "Open file",
+      "missingTitle": "File missing",
+      "missingBody": "{{path}} is no longer in the project folder. Restore writes it again from this document.",
+      "restore": "Restore",
+      "delete": "Delete",
+      "cancel": "Cancel",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteDescription": "\"{{name}}\" and its version history are deleted permanently.",
+      "restoreFailed": "The file was not restored: {{error}}",
+      "deleteFailed": "The document was not deleted: {{error}}"
+    },
+    "migration": {
+      "title": "Move your projects into folders",
+      "intro": "NodeTool now keeps each project in its own folder on this computer. Your files, workflows and timelines move there, and you can open them in other apps.",
+      "planProjects": "Projects that get a folder",
+      "planFiles": "Files to move",
+      "planWorkflows": "Workflows saved as files",
+      "planTimelines": "Timelines saved as files",
+      "extraTitle": "Projects with more than one folder",
+      "extraBody": "Each of these projects keeps one folder. NodeTool stops showing the others, and their files stay where they are.",
+      "extraKeeps": "{{project}} keeps {{folder}}",
+      "extraHidden": "No longer shown: {{folder}}",
+      "location": "Location",
+      "changeLocation": "Change location",
+      "locationError": "This location cannot be used: {{error}}",
+      "permissionWarning": "macOS will ask whether NodeTool may use this folder. Choose Allow, or pick a folder outside Documents, Desktop, Downloads, iCloud Drive and external drives.",
+      "safety": "Nothing is lost. Each file is copied and checked before its old copy is removed. You can keep working while files move.",
+      "later": "Not now",
+      "confirm": "Move files",
+      "planError": "The plan could not be loaded: {{error}}",
+      "confirmError": "The move did not start: {{error}}",
+      "actionError": "The move could not be changed: {{error}}",
+      "progressRegion": "Moving files into project folders",
+      "progressTitle": "Moving files into project folders",
+      "pausedTitle": "Moving files is paused",
+      "doneTitle": "Files moved",
+      "progressCount": "{{done}} of {{total}} files moved",
+      "phaseFolders": "Creating project folders",
+      "phaseFiles": "Saving workflows and timelines as files",
+      "currentProject": "Now moving the files of {{project}}",
+      "pause": "Pause",
+      "resume": "Resume",
+      "failuresTitle": "Could not move ({{count}})",
+      "failureItem": "{{name}}: {{reason}}",
+      "failuresMore": "More not shown: {{count}}",
+      "retry": "Try again",
+      "donePath": "Your files are in {{path}}",
+      "close": "Close"
+    },
+    "preview": {
+      "title": "Preview",
+      "tracks": "tracks",
+      "clips": "clips",
+      "type": {
+        "workflow": "Workflow",
+        "timeline": "Timeline",
+        "storyboard": "Storyboard",
+        "script": "Script",
+        "app": "Mini app",
+        "jsscript": "JS script"
+      }
+    }
+  },
+  "assetPicker": {
+    "sourceTabs": "Asset source",
+    "projectTab": "This project",
+    "personalTab": "Personal",
+    "personalHint": "Picking from Personal copies the file into this project.",
+    "copying": "Copying into this project…",
+    "copyFailed": "Could not copy the asset into this project."
+  },
+  "assetFileStatus": {
+    "missing": "Missing",
+    "missingTooltip": "The file is not where this asset expects it. Relink it to the file's new location, or remove the asset.",
+    "linked": "Linked",
+    "linkedTooltip": "This asset uses a file outside the project folder in place.",
+    "relink": "Relink",
+    "relinkTooltip": "Pick the file's new location",
+    "relinkNoPath": "Could not read that file's location. Pick a file on this computer.",
+    "relinkFailed": "Relink failed: {{error}}",
+    "remove": "Remove",
+    "removeTooltip": "Remove this asset from NodeTool",
+    "removeTitle": "Remove \"{{name}}\"?",
+    "removeBody": "The asset is removed from NodeTool. Documents that use it can no longer show it.",
+    "cancel": "Cancel"
+  },
+  "deviceSessions": {
+    "title": "Signed-in devices",
+    "description": "Computers where you signed in to the NodeTool desktop apps. The apps on one computer share one session. Ending a session signs that computer out.",
+    "empty": "No computer is signed in.",
+    "unnamed": "Unnamed computer",
+    "signedInFrom": "Signed in from {{app}} on {{date}}",
+    "lastUsed": "Last used {{date}}",
+    "neverUsed": "Not used since sign-in",
+    "end": "End session",
+    "confirmTitle": "End this session?",
+    "confirmBody": "The NodeTool desktop apps on {{device}} are signed out within a minute.",
+    "cancel": "Cancel",
+    "ended": "Session ended.",
+    "endError": "Could not end the session: {{error}}",
+    "loadError": "Could not load signed-in devices.",
+    "apps": {
+      "nodeEditor": "Node editor",
+      "timeline": "Timeline",
+      "desktop": "Desktop app"
+    }
+  },
+  "storyboardText": {
+    "mode": "Text",
+    "editorLabel": "Storyboard as Markdown text",
+    "hint": "Type # for an act, ## for a scene, ### for a shot and - **Motion:** for a field. Type @ to mention a reference or an image.",
+    "issues": "Lines that need attention: {{lines}}",
+    "loading": "Loading the text…",
+    "warnings": {
+      "media_outside_shot": "An image belongs to a shot. Put it under a ### shot heading.",
+      "second_media": "A shot has one selected still and one selected clip. This one is not used.",
+      "unknown_shot_field": "\"{{label}}\" is not a storyboard field. It is saved in the shot's notes.",
+      "unknown_field": "\"{{label}}\" is not a field here. It is not saved.",
+      "text_in_scene": "A scene has a slugline and lighting only. Put this text under a shot, or start it with \"Lighting:\".",
+      "bad_duration": "Shot {{shot}}: \"{{value}}\" is not a number of seconds.",
+      "bad_render": "Shot {{shot}}: render is keyframe, direct or reference.",
+      "no_next_shot": "Shot {{shot}}: a transition leads to the next shot, and there is none.",
+      "missing_action": "Shot {{shot}} has no action yet. Write the visual to render under its heading."
+    },
+    "outline": "Outline",
+    "outlineEmpty": "Type ### and a title to start a shot.",
+    "untitledShot": "Untitled shot",
+    "untitledAct": "Untitled act",
+    "untitledScene": "Untitled scene",
+    "issuesTitle": "Needs attention",
+    "stillOf": "Still for shot {{shot}}",
+    "assist": {
+      "lines": "{{lines}} lines selected",
+      "proposal": "Proposed replacement",
+      "note": "Note from the agent",
+      "discard": "Discard",
+      "close": "Close",
+      "replace": "Replace selection",
+      "stale": "The passage changed after you selected it. Select it again.",
+      "thinking": "Thinking…",
+      "stop": "Stop",
+      "placeholder": "Tell the agent what to do with this passage",
+      "refinePlaceholder": "Refine the result",
+      "instruction": "Request for the agent",
+      "send": "Send to the agent",
+      "failed": "The request to the model failed.",
+      "context": "Sent with the request: the whole board, {{shots}} shots and {{entities}} references of the library.",
+      "quick": {
+        "tighten": "Tighten",
+        "visual": "More visual",
+        "camera": "Suggest camera",
+        "continuity": "Check continuity",
+        "summarize": "Summarize",
+        "inconsistencies": "Find inconsistencies"
+      },
+      "errors": {
+        "no_model": "Pick a director model for this board, or a chat model, to use the agent.",
+        "empty": "The model returned no answer. Send the request again.",
+        "failed": "The request failed. Send it again."
+      }
+    }
+  },
+  "cloudAccount": {
+    "title": "NodeTool Cloud account",
+    "description": "One sign-in for this app, the node editor and the timeline on this computer. Signing in or out here applies to all three.",
+    "signedInAs": "Signed in as {{name}}",
+    "server": "Server: {{server}}",
+    "signedOut": "Not signed in",
+    "signingIn": "Finish signing in in your browser",
+    "serverEndPending": "Signed out, session not yet ended on the server",
+    "cloudOff": "Cloud features are turned off on this computer",
+    "noKeychain": "This computer has no credential store, so the sign-in lasts until NodeTool quits.",
+    "signIn": "Sign in",
+    "cancel": "Cancel",
+    "signOut": "Sign out",
+    "signOutNote": "Changes waiting in the node editor or the timeline stay on this computer and are sent after you sign in again.",
+    "unavailable": "Cloud sign-in is not available in this build.",
+    "signOutDialog": {
+      "title": "Changes not sent yet",
+      "waiting_one": "{{count}} cloud document has changes that were not sent yet.",
+      "waiting_other": "{{count}} cloud documents have changes that were not sent yet.",
+      "unsent_one": "The server refused the changes to {{count}} cloud document.",
+      "unsent_other": "The server refused the changes to {{count}} cloud documents.",
+      "unknown": "NodeTool could not check for changes that were not sent yet.",
+      "kept": "If you sign out now, the changes stay on this computer and are sent after you sign in again with this account.",
+      "keep": "Keep on this computer and sign out",
+      "wait": "Wait until sent",
+      "cancel": "Cancel",
+      "signOutNow": "Sign out now",
+      "waitingNote": "Waiting for the changes to be sent. Keep the cloud window open."
+    },
+    "syncStatus": {
+      "savedToCloud": "Saved to cloud",
+      "changesWaiting": "Changes waiting",
+      "offline": "Offline",
+      "notSaving": "Not saving"
+    }
+  },
+  "cloudTransfer": {
+    "title": {
+      "publish": "Publish to Cloud",
+      "synchronize": "Synchronize"
+    },
+    "capturing": "Reading what changed…",
+    "running": "Sending and receiving…",
+    "collect": "Collect",
+    "collecting": "Copying linked files into the project folder…",
+    "include": "Send",
+    "includeReceive": "Receive",
+    "apply": {
+      "publish": "Publish",
+      "synchronize": "Synchronize"
+    },
+    "cancel": "Cancel",
+    "close": "Close",
+    "tryAgain": "Try again",
+    "nothing": "Nothing to send or receive.",
+    "section": {
+      "choice": "Changed here and in the cloud",
+      "receive": "Received from the cloud",
+      "send": "Sent to the cloud",
+      "deletion": "Deleted on this computer",
+      "problem": "Cannot be sent"
+    },
+    "choice": {
+      "label": "Version of {{name}} to keep",
+      "receive": "Cloud version",
+      "keepLocal": "Keep mine"
+    },
+    "deletion": {
+      "confirm": "Delete in the cloud too",
+      "note": "Unless you choose to delete it in the cloud, the cloud version comes back to this computer."
+    },
+    "missing": {
+      "confirm": "Send without this file"
+    },
+    "row": {
+      "createDocument": "New here, will be sent",
+      "replaceDocument": "Changed here, will be sent",
+      "renameDocument": "Renamed to {{name}}",
+      "keepBoth": "Will be sent as a copy beside the cloud version",
+      "addVersions": "Saved versions will be sent",
+      "putAssetFile": "File changed here, will be sent",
+      "putWorkspaceFile": "Changed in the project folder",
+      "newWorkspaceFile": "New in the project folder",
+      "workspaceBothChanged": "Changed here and in the cloud. The cloud file goes beside yours",
+      "workspaceLocalDeleted": "Deleted here, changed in the cloud",
+      "workspaceCloudDeleted": "Deleted in the cloud. Your file stays here",
+      "newInCloud": "New in the cloud",
+      "cloudChanged": "Changed in the cloud",
+      "cloudFileChanged": "A file it uses changed in the cloud",
+      "bothChanged": "Changed here and in the cloud",
+      "deleted": "Deleted on this computer",
+      "deletedCloudChanged": "Deleted on this computer, and changed in the cloud since",
+      "missingLocally": "A file it needs is missing from the project folder",
+      "tooLarge": "A file it needs is too large to send",
+      "overAllowance": "A file it needs does not fit in the storage allowance",
+      "cannotSend": "Cannot be sent: {{reason}}",
+      "documentFileMissing": "Its file is missing from the project folder, so its last saved version will be sent."
+    },
+    "message": {
+      "signInToPublish": "Sign in to publish this project.",
+      "signInToSynchronize": "Sign in to synchronize this project.",
+      "noProject": "Open a project folder to publish or synchronize it.",
+      "linkedElsewhere": "This project is linked to another cloud server or account. Sign in to that account to synchronize it.",
+      "signedOut": "Sign in again to send or receive this project.",
+      "offline": "The cloud server could not be reached. Try again when you are online.",
+      "localUnavailable": "The project server of this app did not answer.",
+      "cancelled": "The transfer stopped because the cloud account changed.",
+      "refused": "The server refused the transfer ({{reason}}).",
+      "collectFirst": "Some files this project uses are outside the project folder. Collect copies them into its Imported folder, then reads the project again.",
+      "receiveExpired": "The cloud project changed while this sheet was open. Synchronize again.",
+      "receiveChangedWhileOpen": "Something changed while this sheet was open. Check the choices again.",
+      "receivingChangedAgain": "The cloud project changed again while receiving. Choose again.",
+      "chooseAgain_one": "{{count}} document changed here or in the cloud since you chose. Choose again.",
+      "chooseAgain_other": "{{count}} documents changed here or in the cloud since you chose. Choose again.",
+      "cloudChangedChooseAgain_one": "The cloud version of {{count}} document changed since this sheet was read. Choose again.",
+      "cloudChangedChooseAgain_other": "The cloud version of {{count}} documents changed since this sheet was read. Choose again.",
+      "notPreparedAgain": "Received. The changes here could not be prepared again: {{reason}} Synchronize again to send them.",
+      "sendChangedWhileOpen": "This project changed while the sheet was open. Check what will be sent.",
+      "missingFilesUnconfirmed": "Files this project needs are missing. Confirm each one to send without it.",
+      "sendRefused": "The cloud refused the send: {{reasons}}",
+      "notCollected": "These linked files could not be copied into the project folder: {{files}}",
+      "collectInterrupted": "Copying stopped before every linked file was tried. Try again."
+    },
+    "done": {
+      "published": "Published to the cloud.",
+      "synchronized": "Synchronized.",
+      "received": "Received: {{names}}",
+      "notReceived": "Not received: {{names}}",
+      "changedDuringReceive": "Changed here while receiving, so not replaced: {{names}}",
+      "missingFiles_one": "{{count}} file could not be received.",
+      "missingFiles_other": "{{count}} files could not be received."
+    }
+  },
+  "documentEditor": {
+    "label": "Document",
+    "placeholder": "Start writing, or type # for a heading",
+    "loadError": "The document could not be loaded.",
+    "rawBlockLabel": "Markdown",
+    "view": {
+      "label": "Document view",
+      "formatted": "Formatted",
+      "markdown": "Markdown"
+    },
+    "toolbar": {
+      "heading1": "Heading 1",
+      "heading2": "Heading 2",
+      "heading3": "Heading 3",
+      "bold": "Bold",
+      "italic": "Italic",
+      "strikethrough": "Strikethrough",
+      "inlineCode": "Inline code",
+      "link": "Link",
+      "bulletList": "Bulleted list",
+      "numberedList": "Numbered list",
+      "checkList": "Task list",
+      "outdent": "Decrease list indentation",
+      "indent": "Increase list indentation",
+      "quote": "Quote",
+      "codeBlock": "Code block",
+      "table": "Table",
+      "media": "Insert media",
+      "rule": "Divider"
+    },
+    "title": {
+      "untitled": "Untitled document",
+      "ariaLabel": "Document title",
+      "clickToRename": "Click to rename",
+      "renameButton": "Rename document {{title}}",
+      "renameUntitled": "Rename document",
+      "invalidCharacters": "Title cannot contain path separators or reserved filename characters."
+    },
+    "display": {
+      "controlsLabel": "Document display",
+      "zoomOut": "Zoom out",
+      "zoomIn": "Zoom in",
+      "resetZoom": "Reset zoom to 100%",
+      "resetZoomAria": "Zoom {{percent}}%, reset to 100%",
+      "paperTheme": "Paper theme",
+      "themeApp": "App theme",
+      "themeWhite": "White paper",
+      "themeGray": "Gray paper"
+    },
+    "saveAs": {
+      "title": "Save as",
+      "confirm": "Save",
+      "format": "Format",
+      "formats": {
+        "md": "Markdown (.md)",
+        "txt": "Plain text (.txt)",
+        "pdf": "PDF (.pdf)",
+        "html": "HTML (.html)",
+        "googleDoc": "Google Doc"
+      },
+      "filename": "Filename",
+      "outputPreview": "Saves as {{file}}",
+      "folder": "Destination folder",
+      "parentFolder": "Parent folder",
+      "projectRoot": "Project root",
+      "noSubfolders": "No subfolders",
+      "openFolder": "Open folder",
+      "error": "Could not save the document."
+    },
+    "bar": {
+      "snapshot": "Snapshot",
+      "snapshotTooltip": "Save a snapshot of the current document",
+      "snapshotSaved": "Snapshot saved",
+      "openSnapshots": "Open Snapshots",
+      "closeSnapshots": "Close Snapshots",
+      "saveAs": "Save As"
+    },
+    "proposal": {
+      "title": "Assistant proposed changes",
+      "subtitle": "Review or edit the proposed version before applying.",
+      "expand": "Show proposal",
+      "collapse": "Hide proposal",
+      "staleWarning": "The document changed since this proposal was generated. Accepting applies the proposed version.",
+      "mergedNotice": "The document changed in other sections since this proposal was generated. Accept & merge applies this proposal on top of your current edits without overwriting them.",
+      "conflictWarning_one": "The document changed since this proposal was generated, with {{count}} conflicting section. Accepting will overwrite your overlapping edits.",
+      "conflictWarning_other": "The document changed since this proposal was generated, with {{count}} conflicting sections. Accepting will overwrite your overlapping edits.",
+      "overwriteConfirmTitle": "Overwrite newer edits?",
+      "overwriteConfirmBody": "Newer edits in this document overlap with this proposal. Continuing will overwrite your conflicting edits.",
+      "overwriteConfirmAction": "Overwrite my edits",
+      "acceptConflictAborted": "The document changed before the proposal was applied. Review the updated diff before accepting.",
+      "queuedBanner": "A new proposal arrived while you have unsaved edits in this proposal draft.",
+      "keepMyEdits": "Keep my edits",
+      "replaceWithQueued": "Replace with new proposal",
+      "noChanges": "No differences from the base version.",
+      "diffLabel": "Proposed diff",
+      "editLabel": "Edit proposed version",
+      "editAction": "Edit proposed version",
+      "previewAction": "Preview diff",
+      "reject": "Reject",
+      "accept": "Accept",
+      "acceptAndMerge": "Accept & merge"
+    },
+    "snapshots": {
+      "noneSelectedTitle": "No snapshot selected",
+      "noneSelectedBody": "Select a snapshot to compare it side by side and copy passages.",
+      "emptyContentTitle": "Empty snapshot",
+      "emptyContentBody": "This snapshot had no text when it was saved.",
+      "loadError": "This snapshot could not be loaded.",
+      "readOnly": "Read-only",
+      "viewerLabel": "Snapshot preview",
+      "listTitle": "Snapshots",
+      "emptyTitle": "No snapshots yet",
+      "emptyBody": "Take a snapshot before major edits to compare or restore later.",
+      "rename": "Rename",
+      "restore": "Restore",
+      "delete": "Delete",
+      "renameTitle": "Rename snapshot",
+      "nameLabel": "Snapshot name",
+      "restoreTitle": "Restore snapshot",
+      "restoreConfirmBody": "Restore {{name}} as the current document? Your current text and every prior snapshot remain in history.",
+      "deleteTitle": "Delete snapshot",
+      "deleteConfirmBody": "Permanently delete {{name}}? This cannot be undone.",
+      "renameError": "Could not rename the snapshot.",
+      "restoreError": "Could not restore the snapshot.",
+      "deleteError": "Could not delete the snapshot.",
+      "resizeSplit": "Resize snapshots list and assistant"
+    },
+    "insert": {
+      "linkAddress": "Link address",
+      "removeLink": "Remove link",
+      "applyLink": "Apply"
+    },
+    "agent": {
+      "toggle": "Assistant",
+      "welcomeTitle": "Write with the assistant",
+      "welcomeBody": "Ask for a draft, an edit or a review. The assistant sees this document and the text you selected.",
+      "directApply": "Direct apply",
+      "stagedApproval": "Review changes",
+      "directApplyTooltip": "Direct apply is on: assistant edits write immediately. Click to require approval first.",
+      "stagedApprovalTooltip": "Review changes is on: assistant edits open as a proposal to accept, edit, or reject. Click for direct apply."
+    },
+    "versions": {
+      "toggle": "Version history",
+      "title": "Versions",
+      "name": "Version name",
+      "namePlaceholder": "Name (optional)",
+      "save": "Save version",
+      "restore": "Restore",
+      "loadError": "Versions could not be loaded.",
+      "emptyTitle": "No versions yet",
+      "emptyBody": "A version is kept before each assistant change, when you save one, and every few minutes while you edit.",
+      "versionNumber": "Version {{version}}",
+      "saveTypes": {
+        "agent_turn": "Assistant",
+        "workflow_run": "Workflow run",
+        "manual": "Saved",
+        "autosave": "Interval",
+        "restore": "Before restore"
+      },
+      "usedIn": "Used in workflows: {{count}}"
+    },
+    "changes": {
+      "title": "Marked changes: {{count}}",
+      "show": "Show",
+      "hide": "Hide",
+      "dismiss": "Dismiss",
+      "dismissAll": "Dismiss all",
+      "kinds": {
+        "modified": "Changed",
+        "inserted": "Added",
+        "deleted": "Removed"
+      },
+      "actions": {
+        "modified": "Revert",
+        "inserted": "Remove",
+        "deleted": "Restore"
+      }
+    },
+    "assist": {
+      "open": "Ask assistant about selection",
+      "proposal": "Proposed replacement",
+      "editProposal": "Edit proposed replacement",
+      "note": "Note",
+      "discard": "Discard",
+      "close": "Close",
+      "replace": "Replace",
+      "thinking": "Thinking…",
+      "stop": "Stop",
+      "placeholder": "What should change?",
+      "refinePlaceholder": "Refine the answer",
+      "instruction": "Instruction",
+      "send": "Send",
+      "noModel": "Pick a model in the chat first.",
+      "failed": "The request failed."
+    },
+    "resizePanel": "Resize the side panel",
+    "picker": {
+      "label": "Project document",
+      "none": "None",
+      "placeholder": "Pick a project document",
+      "loading": "Loading…",
+      "error": "Documents could not be loaded.",
+      "empty": "No Markdown documents in this project"
+    },
+    "convert": {
+      "label": "Convert to document",
+      "tooltip": "Move this text into a project document and reference it from this node"
+    },
+    "export": {
+      "label": "Export",
+      "pdf": "Export as PDF",
+      "html": "Export as HTML",
+      "googleDoc": "Export to Google Docs"
+    },
+    "importGoogleDoc": {
+      "title": "Import Google Doc",
+      "confirm": "Import",
+      "link": "Google Doc link",
+      "help": "Paste the doc's link from your browser. You need to be signed in with Google."
+    },
+    "import": {
+      "asDocument": "Import as document",
+      "asDocumentTooltip": "Make an editable Markdown document from this file. The file itself is not changed."
+    },
+    "embed": {
+      "title": "Insert media",
+      "tabMedia": "Media",
+      "tabShot": "Storyboard shot",
+      "searchAssets": "Search assets",
+      "kindLabel": "Type",
+      "kindAll": "All media",
+      "kindImage": "Images",
+      "kindVideo": "Videos",
+      "kindAudio": "Audio",
+      "kindModel3d": "3D models",
+      "upload": "Upload",
+      "uploading": "Uploading…",
+      "uploadFailed": "The file could not be uploaded.",
+      "loadingAssets": "Loading assets…",
+      "noAssets": "No media in this project",
+      "noAssetsDescription": "Upload a file, or paste a path or URL below.",
+      "insertNamed": "Insert {{name}}",
+      "linkLabel": "Path or URL",
+      "linkPlaceholder": "assets/picture.png",
+      "insert": "Insert",
+      "storyboardLabel": "Storyboard",
+      "untitledStoryboard": "Untitled storyboard",
+      "loadingStoryboards": "Loading storyboards…",
+      "noStoryboards": "No storyboards in this project",
+      "noStoryboardsDescription": "Create a storyboard to embed its shots here.",
+      "noShots": "This storyboard has no shots yet",
+      "shotHint": "An embedded shot shows its latest clip, or its keyframe until it has one.",
+      "loadingShot": "Loading shot…",
+      "shotMissing": "Shot not found: {{name}}",
+      "shotNotRendered": "This shot has no keyframe or clip yet.",
+      "openStoryboard": "Open storyboard",
+      "tabTimeline": "Timeline",
+      "tabScript": "Voice script",
+      "untitledTimeline": "Untitled timeline",
+      "loadingTimelines": "Loading timelines…",
+      "noTimelines": "No timelines in this project",
+      "noTimelinesDescription": "Create a timeline to embed it here.",
+      "timelineHint": "An embedded timeline plays in the document and follows later edits.",
+      "loadingTimeline": "Loading timeline…",
+      "timelineMissing": "Timeline not found: {{name}}",
+      "openTimeline": "Open timeline",
+      "untitledScript": "Untitled script",
+      "lineCount_one": "{{count}} line",
+      "lineCount_other": "{{count}} lines",
+      "loadingScripts": "Loading scripts…",
+      "noScripts": "No voice scripts in this project",
+      "noScriptsDescription": "Create a voice script to embed it here.",
+      "scriptHint": "An embedded script shows each line with its current take.",
+      "loadingScript": "Loading script…",
+      "scriptMissing": "Script not found: {{name}}",
+      "scriptEmpty": "This script has no lines yet.",
+      "openScript": "Open script"
+    },
+    "sidePanel": {
+      "tabs": "Side panel",
+      "chat": "AI Chat",
+      "structure": "Structure"
+    },
+    "outline": {
+      "source": "Structure of",
+      "current": "Current",
+      "snapshot": "Snapshot",
+      "label": "Document structure",
+      "snapshotLabel": "Snapshot structure",
+      "emptyTitle": "No headings",
+      "emptyBody": "Start a line with #, ## or ### to add a heading. Headings show up here so you can jump to them.",
+      "snapshotEmptyBody": "This snapshot has no headings.",
+      "noSnapshotBody": "Select a snapshot to see its structure."
+    }
+  },
+  "librarySearch": {
+    "field": {
+      "title": "Name",
+      "prompt": "Prompt",
+      "description": "Description",
+      "body": "Text",
+      "caption": "Caption",
+      "transcript": "Transcript",
+      "image": "Matched by the picture itself"
+    },
+    "matchedIn": "{{field}}: {{snippet}}",
+    "palette": {
+      "heading": "Library",
+      "indexing": "Indexing the library: {{ready}} of {{total}} items ready",
+      "embedding": "Passages left to embed for search by meaning: {{count}}",
+      "noMatch": "Nothing in your library matches “{{query}}”. Searched every project.",
+      "failed": "Library search failed. Results from your library are missing."
+    },
+    "setup": {
+      "heading": "Search by meaning",
+      "description": "Find items by what they show or say, not only by the words in them. The local model runs on this computer, so your content stays here.",
+      "local": "Download the local model ({{size}} MB)",
+      "provider": "Use a provider model",
+      "providerNote": "Passages that will be sent to the provider you choose: {{count}}",
+      "notNow": "Not now"
+    },
+    "status": {
+      "loadFailed": "Could not read the library search status.",
+      "items": "{{ready}} of {{total}} items indexed",
+      "pending": "Waiting to be indexed: {{count}}",
+      "failed": "Could not be indexed: {{count}}",
+      "failure": "{{title}}: {{error}}",
+      "semanticOn": "Search by meaning uses {{model}}.",
+      "semanticOff": "Search by meaning is off. Keyword search works without it.",
+      "vectors": "{{embedded}} of {{total}} passages embedded",
+      "rebuildingVectors": "The new model is embedding the library. Search uses the previous model until it finishes.",
+      "images": "Images are embedded with {{model}}: {{embedded}} done, {{remaining}} left.",
+      "turnOff": "Turn search by meaning off",
+      "embedAgain": "Embed again",
+      "rebuild": "Rebuild index",
+      "providerHint": "To use a provider model, set the provider and model above. Passages sent to that provider: {{count}}"
+    }
+  },
+  "blockout3d": {
+    "pass": {
+      "clay": {
+        "label": "Clay",
+        "hint": "Grey shaded shapes with a fixed light, so the model follows the camera and staging and invents every surface"
+      },
+      "depth": {
+        "label": "Depth",
+        "hint": "Distance from the camera only, so the model invents every surface"
+      },
+      "normal": {
+        "label": "Normals",
+        "hint": "Surface direction only, so the model keeps shapes and invents materials"
+      }
+    },
+    "reference": {
+      "label": "Reference",
+      "pass": "Reference pass",
+      "render": "Render reference",
+      "renderAgain": "Render again",
+      "cancel": "Cancel",
+      "cancelProgress": "Cancel ({{done}}/{{total}})",
+      "play": "Play reference",
+      "hide": "Hide reference",
+      "stale": "Reference out of date",
+      "playerLabel": "Blockout reference",
+      "failed": "Reference render failed",
+      "otherPass": "The stored reference is in {{pass}}. Render one in this pass to use it."
+    },
+    "shot": {
+      "label": "Shot",
+      "pickerLabel": "Shot this blockout stages",
+      "none": "Not linked",
+      "elsewhere": "A shot elsewhere on the timeline",
+      "noCandidates": "No shot clip overlaps this clip. Place it under a shot's clip to link it.",
+      "help": "A take of the linked shot is generated from this clip's reference."
+    },
+    "shotPanel": {
+      "title": "Blockout",
+      "clip": "Blockout clip",
+      "none": "None",
+      "noCandidates": "Place a 3D clip under this shot's clip to use it as a blockout.",
+      "help": "The next take follows the camera and staging of the linked 3D clip.",
+      "camera": "Camera: {{move}}",
+      "selectClip": "Select clip",
+      "selectClipTooltip": "Select the blockout clip on the timeline",
+      "takeStale": "Take made from an older blockout",
+      "rendering": "Rendering the blockout reference",
+      "renderingProgress": "Rendering the blockout reference ({{done}}/{{total}})"
+    },
+    "render": {
+      "withReference": "The blockout's reference video is sent to this model with the prompt. It is rendered first when it is missing or out of date.",
+      "promptOnly": "This model does not take a reference video. The grey render is not sent, and the camera move is added to the prompt as text: {{move}}",
+      "tooLong": "The blockout runs {{blockout}} s, and this model makes takes of at most {{max}} s. The take follows only the start of the camera move. Shorten the 3D clip to fit."
+    }
   }
 }

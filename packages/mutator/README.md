@@ -116,11 +116,16 @@ and the run says so.
 Mutants of one file run at the same time, one worker per core unless
 `--max-workers` sets a lower cap. Files are taken one at a time. Each worker
 is a directory under `target/mutation-workers`. Every directory on the way to
-the owning package is real and its siblings are symlinks into the project.
+the owning package is real and its siblings link into the project. Windows
+uses directory junctions and private file copies without symlink privileges.
 The package itself is a private copy, with `node_modules`, `dist`, and other
 build output linked. The project tree is never written. Overlays are removed
 at the end of the run, and an interrupted run's overlays are removed at the
 start of the next.
+
+Windows commands run in Git Bash, with `NODETOOL_BASH` available to override
+its installation path. Timed-out commands terminate their process tree before
+worker cleanup.
 
 The default Vitest command allocates one inner test worker per mutation
 worker. The baseline runs the complete related test selection. Mutants add
@@ -135,14 +140,21 @@ deterministically. Each shard reports only its own sites and outcomes. Give
 each shard a separate `--metrics-dir` and run concurrent shards in separate
 checkouts. Startup cleanup removes old worker overlays within a checkout.
 
-The changed-function CI workflow freezes the source commit and base before
-running source-file partitions on separate machines. Each partition runs one
+The daily merged-changes CI workflow (`.github/workflows/mutation-changed.yml`)
+diffs against the head of its last successful run, scheduled or dispatched, or
+the last `main` commit from before the previous 24 hours when there is none.
+A dispatch with a recent `base` therefore clears a backlog left by failed
+days. It freezes the
+source commit and base before running source-file partitions on separate
+machines. Each partition runs one
 file with the full baseline and canonical test command. The plan splits each
 file by mutation ID hash until its partitions fit the execution capacity,
 including empty buckets that own unchanged form metrics.
 `scripts/mutation-ci.mjs` verifies that actual completed outcomes cover the
 complete selection exactly once before reporting a global score. Missing,
-cancelled, duplicate, or incomplete partitions fail that check. Execution jobs
+cancelled, duplicate, or incomplete partitions fail that check. A partition
+whose baseline tests fail before any mutant runs is skipped instead: its
+mutants leave the score, and the summary lists the file. Execution jobs
 have a 90-minute capacity budget. Baseline and mutant test commands and
 timeouts remain unchanged.
 

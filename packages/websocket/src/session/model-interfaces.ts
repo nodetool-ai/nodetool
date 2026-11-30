@@ -1,5 +1,9 @@
 import { Asset, getSecret, Message, Setting, Thread } from "@nodetool-ai/models";
 import {
+  getDefaultAssetsPath,
+  isServerEnvOnlySetting
+} from "@nodetool-ai/config";
+import {
   ProcessingContext as RuntimeProcessingContext,
   type ProcessingContextModelInterfaces,
   type AppRunContext,
@@ -10,11 +14,11 @@ import {
   createAssetModelInterface,
   updateAssetBytesModelInterface
 } from "../lib/asset-model-interface.js";
+import { textDocumentModelInterfaces } from "@nodetool-ai/asset-services/text-documents";
 import { createFalGenerationLifecycleHooks } from "@nodetool-ai/execution";
 import { documentModelInterfaces } from "../lib/document-model-interfaces.js";
 import { getAssetAdapter, getTempAdapter } from "../lib/storage.js";
 import { createTempUrlResolver } from "../lib/temp-url-resolver.js";
-import { getAssetStoragePath } from "./asset-autosave.js";
 
 /**
  * The server's persistence, as one object.
@@ -27,6 +31,10 @@ import { getAssetStoragePath } from "./asset-autosave.js";
 export function serverModelInterfaces(): ProcessingContextModelInterfaces {
   return {
     getSetting: async ({ userId, key }) => {
+      // A program the host starts is the operator's to name on a shared
+      // server: a user's stored row is never read, and the caller falls back
+      // to the environment.
+      if (isServerEnvOnlySetting(key)) return null;
       const setting = await Setting.find(userId, key);
       return setting && setting.value.length > 0 ? setting.value : null;
     },
@@ -34,6 +42,7 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
     // one persistence path, one home-folder default.
     createAsset: createAssetModelInterface,
     updateAssetBytes: updateAssetBytesModelInterface,
+    ...textDocumentModelInterfaces(),
     createMessage: async ({ userId, req }) => {
       // Persist an AgentNode thread message. `content` / `tool_calls` are stored
       // raw — the `content` column is a jsonText type that serializes them, so
@@ -97,15 +106,11 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
       out.sort((a, b) => a.name.localeCompare(b.name));
       return out;
     },
-    getAssetInfo: async ({ userId, assetId }) => {
-      const asset = await Asset.find(userId, assetId);
-      if (!asset) return null;
-      return {
-        id: asset.id,
-        content_type: asset.content_type,
-        name: asset.name,
-        metadata: asset.metadata ?? null
-      };
+    convertDocumentToMarkdown: async (args) => {
+      const { convertDocumentBytesToMarkdown } = await import(
+        "@nodetool-ai/agents/text-document-transfer"
+      );
+      return convertDocumentBytesToMarkdown(args);
     },
     // Documents, the entity library and the game templates: shared with the
     // CLI's local runs so a harness run writes the rows the server writes.
@@ -136,7 +141,7 @@ export function createRuntimeContext(opts: {
     | "raw";
   persistOutputAssets?: boolean;
 }): RuntimeProcessingContext {
-  const storagePath = getAssetStoragePath();
+  const storagePath = getDefaultAssetsPath();
   const tempAdapter = getTempAdapter();
   const ctx = new RuntimeProcessingContext({
     ...opts,

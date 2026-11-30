@@ -79,7 +79,7 @@ describe("harness registry", () => {
 
   it.each([
     "database-postgres", "database-sqlite", "document-processing", "execution-core",
-    "feature-documents", "models-core", "nodes-core", "provider-anthropic",
+    "models-core", "nodes-core", "provider-anthropic",
     "runtime-core", "security-core", "server-core", "server-feature-sandbox",
     "server-features", "server-minimal"
   ])("selects the execution and packed checks for the %s package", (name) => {
@@ -188,13 +188,15 @@ describe("harness registry", () => {
       "demo/scripts/encode-hero.mjs",
       "demo/scripts/vibe-track.ts",
       "demo/scripts/build-pattern-cast-media.mjs",
+      "demo/scripts/record-comfy-challenge.mjs",
       "demo/webpack-stubs/"
     ]);
 
     const plan = planGate([
       "demo/src/components/FocusCamera.tsx",
       "demo/scripts/render-tutorials.ts",
-      "demo/scripts/render-marketing.ts"
+      "demo/scripts/render-marketing.ts",
+      "demo/scripts/record-comfy-challenge.mjs"
     ]);
     expect(plan.unmappedFiles).toEqual([]);
     expect(plan.surfaces).toEqual([
@@ -203,7 +205,8 @@ describe("harness registry", () => {
         files: [
           "demo/src/components/FocusCamera.tsx",
           "demo/scripts/render-tutorials.ts",
-          "demo/scripts/render-marketing.ts"
+          "demo/scripts/render-marketing.ts",
+          "demo/scripts/record-comfy-challenge.mjs"
         ]
       }
     ]);
@@ -289,6 +292,17 @@ describe("path claims", () => {
     expect(stale).toEqual([]);
   });
 
+  it("every web journey spec is run by a harness command", () => {
+    // A journey no harness names runs in CI, but `harness gate` cannot select
+    // it for a diff and `harness audit` cannot report it.
+    const journeyDir = join(repoRoot, "web/tests/journeys");
+    const specs = readdirSync(journeyDir).filter((name) => name.endsWith(".spec.ts"));
+    expect(specs.length).toBeGreaterThan(0);
+    const commands = HARNESSES.map((h) => h.command).join("\n");
+    const unrun = specs.filter((spec) => !new RegExp(`\\b${spec.replace(/\./g, "\\.")}\\b`).test(commands));
+    expect(unrun).toEqual([]);
+  });
+
   it("audit catches a directory no surface or UNCLAIMED_PATHS entry claims", () => {
     const unclaimed = auditPathClaims(
       ["packages/models", "packages/totally-not-a-real-package"],
@@ -331,12 +345,17 @@ describe("gated capability matches a real CI trigger", () => {
     debug: "npm run examples:smoke",
     "reliability-ring0": "dev:nodetool -- harness gate",
     "app-build": "dev:nodetool -- harness gate",
+    "preset-compilation": "dev:nodetool -- harness gate",
+    "preset-ejection": "dev:nodetool -- harness gate",
     "backend-smoke": "npm run backend:smoke",
     "packed-core-cli": "node scripts/smoke-packed-cli.mjs --core-only",
-    "release-pins": "scripts/__tests__/pin-catalog.test.mjs",
+    // Its cheap selfcheck runs in the harness gate when a diff touches the
+    // release scripts. The packed workflow only listed its tests as a trigger.
+    "release-pins": "dev:nodetool -- harness gate",
     "docker-smoke": "docker-smoke.mjs http://localhost:7777",
     "provider-contract": "provider-contract-probes",
     "provider-codegen": "npm run generate:fal:check -- --strict",
+    "comfy-templates": "dev:nodetool -- harness gate",
     "node-catalog": "npm run check:node-catalog",
     recipes: "dev:nodetool -- harness gate",
     "node-pack-parity": "parity example-workflows"
@@ -423,6 +442,8 @@ describe("harness gate", () => {
   it.each([
     "native/ui_primitives/qml/EditorButton.qml",
     "native/chat/qml/ChatComposer.qml",
+    "native/node-editor/qml/Inspector.qml",
+    "native/node-editor/src/ui/EditorWindow.cpp",
     "native/model-picker/qml/ModelPicker.qml",
     "native/timeline/qml/Tracks/ToolButton.qml",
     "native/timeline/src/ui/Tempo/TempoToolbar.qml",
@@ -433,6 +454,82 @@ describe("harness gate", () => {
     expect(plan.checks.map((entry) => entry.harnessId)).toContain("native-ui-design");
     expect(plan.manual.map((entry) => entry.harnessId)).toContain("native-ui-interactions");
     expect(plan.unmappedFiles).toEqual([]);
+  });
+
+  it.each([
+    "native/graph-runner/src/main.cpp",
+    "native/graph-runner/guest/entry.mjs",
+    "native/graph-runner/parity/run.mjs",
+    "scripts/check-native-graph-runner.mjs",
+    "native/node-editor/src/server/WorkflowSession.cpp"
+  ])("lists the native graph runner check as manual work for %s", (file) => {
+    const plan = planGate([file]);
+    expect(plan.unmappedFiles).toEqual([]);
+    expect(plan.checks.map((entry) => entry.harnessId)).not.toContain("native-graph-runner");
+    expect(plan.manual.find((entry) => entry.harnessId === "native-graph-runner")?.command)
+      .toBe("node scripts/check-native-graph-runner.mjs");
+  });
+
+  it.each([
+    "packages/agents/src/host-binary-guard.ts",
+    "packages/runtime/src/index.ts",
+    "native/graph-runner/guest/module-contract.mjs"
+  ])("checks the guest bundle against its module contract for %s", (file) => {
+    const plan = planGate([file]);
+    expect(plan.unmappedFiles).toEqual([]);
+    expect(plan.checks.find((entry) => entry.harnessId === "native-guest-contract"))
+      .toMatchObject({ cost: "cheap" });
+  });
+
+  it.each([
+    "packages/realtime-compiler/src/compileRealtimeGraph.ts",
+    "native/realtime/schema/plan-v1.schema.json"
+  ])("selects the compiler schema and snapshot checks for %s", (file) => {
+    const plan = planGate([file]);
+    expect(plan.unmappedFiles).toEqual([]);
+    expect(plan.checks.find((entry) => entry.harnessId === "realtime-compiler"))
+      .toMatchObject({ command: "npm run test --workspace=packages/realtime-compiler", cost: "cheap" });
+  });
+
+  it("maps every browser comparison source to its manual harness", () => {
+    const directory = "native/realtime/spike/browser";
+    const files = readdirSync(join(repoRoot, directory))
+      .filter((name) => /\.(mjs|py|cpp)$/.test(name))
+      .map((name) => `${directory}/${name}`);
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const plan = planGate([file]);
+      expect(plan.unmappedFiles).toEqual([]);
+      expect(plan.manual.map((entry) => entry.harnessId)).toContain("realtime-browser-comparison");
+    }
+  });
+
+  it.each([
+    "native/realtime/src/offline.cpp",
+    "native/realtime/scripts/check.mjs",
+    "native/realtime/budgets/offline.json",
+    "native/graph-runner/src/main.cpp"
+  ])("selects the offline realtime check for %s", (file) => {
+    const plan = planGate([file]);
+    expect(plan.checks.find((entry) => entry.harnessId === "realtime-offline"))
+      .toMatchObject({ command: "node native/realtime/scripts/check.mjs", cost: "expensive" });
+  });
+
+  it.each([
+    "native/node-editor/CMakeLists.txt",
+    "native/node-editor/src/graph/WorkflowGraphModel.cpp",
+    "native/node-editor/qml/Inspector.qml",
+    "native/node-editor/tests/document/WorkflowDocumentTest.cpp",
+    "native/node-editor/scripts/check.mjs"
+  ])("selects native graph editor verification for %s", (file) => {
+    const plan = planGate([file]);
+    expect(plan.surfaces.map((surface) => surface.id)).toContain("native-node-editor");
+    expect(plan.manual.map((entry) => entry.harnessId)).toContain("native-node-editor");
+    expect(plan.checks.map((entry) => entry.harnessId)).not.toContain("native-node-editor");
+    expect(plan.unmappedFiles).toEqual([]);
+    expect(HARNESSES.find((entry) => entry.id === "native-node-editor")?.command)
+      .toBe("node native/node-editor/scripts/check.mjs");
+    expect(SURFACES.find((entry) => entry.id === "native-node-editor")?.gap).toContain("Qt 6.12");
   });
 
   it("reports native chat verification as manual work requiring Qt", () => {
@@ -489,8 +586,22 @@ describe("harness gate", () => {
       "packages/cli-sketch/src/commands/sketch-versions.ts"
     ]);
     expect(plan.surfaces.map((s) => s.id)).toContain("sketch");
-    expect(plan.manual.map((m) => m.harnessId)).toContain("sketch-versions");
+    expect(plan.checks.map((c) => c.harnessId)).toContain("sketch-versions");
     expect(plan.unmappedFiles).toEqual([]);
+  });
+
+  it("runs every sketch harness selfcheck for a paint-core change", () => {
+    const plan = planGate(["packages/image-editor/src/render/compose.ts"]);
+    expect(plan.unmappedFiles).toEqual([]);
+    const checks = plan.checks.filter((c) => c.surfaces.includes("sketch"));
+    expect(checks.map((c) => c.harnessId).sort()).toEqual([
+      "sketch-debug",
+      "sketch-render",
+      "sketch-validate",
+      "sketch-versions"
+    ]);
+    for (const check of checks) expect(check.cost).toBe("cheap");
+    expect(plan.manual.map((m) => m.harnessId)).not.toContain("sketch-validate");
   });
 
   it("maps a JS-script change onto the jsscript surface and its cheap selfcheck", () => {
@@ -502,6 +613,22 @@ describe("harness gate", () => {
     expect(plan.checks.map((c) => c.harnessId)).toContain("jsscript-test");
     // validate/run/debug/versions need a target, so they land in manual.
     expect(plan.manual.map((m) => m.harnessId)).toContain("jsscript-validate");
+    expect(plan.unmappedFiles).toEqual([]);
+  });
+
+  it("maps a web feature-area change onto its Jest selfcheck and journey", () => {
+    const plan = planGate([
+      "web/src/components/chat/containers/ChatView.tsx",
+      "web/src/stores/SecretsStore.ts"
+    ]);
+    const surfaces = plan.surfaces.map((s) => s.id);
+    expect(surfaces).toEqual(expect.arrayContaining(["web-chat", "web-settings", "web-editor"]));
+    expect(surfaces).not.toContain("web-library");
+    const checks = plan.checks.map((c) => c.harnessId);
+    expect(checks).toEqual(expect.arrayContaining(["web-chat-ui", "web-settings-ui"]));
+    expect(checks).not.toContain("web-library-ui");
+    // The journeys start a server and a browser, so they are manual work.
+    expect(plan.manual.map((m) => m.harnessId)).toContain("web-chat-browser");
     expect(plan.unmappedFiles).toEqual([]);
   });
 
@@ -536,6 +663,20 @@ describe("harness gate", () => {
     expect(check).toBeDefined();
     expect(check!.command).toContain("packages/video-nodes -- model3d-render");
     expect(check!.command).toContain("packages/agents -- timeline-model3d-frames");
+  });
+
+  it("maps a blockout camera change onto the blockout path suite", () => {
+    for (const file of [
+      "packages/timeline/src/model3dCameraMoves.ts",
+      "packages/timeline/src/model3dCameraKeys.ts"
+    ]) {
+      const plan = planGate([file]);
+      expect(plan.surfaces.map((s) => s.id), file).toContain("timeline-model3d");
+      const check = plan.checks.find((c) => c.harnessId === "timeline-model3d");
+      expect(check, file).toBeDefined();
+      expect(check!.command).toContain("packages/timeline -- ops.model3dCamera");
+      expect(check!.command).toContain("timeline-blockout-path");
+    }
   });
 
   it("runs the Serein frame reproduction for a fixture-only change", () => {
@@ -588,7 +729,7 @@ describe("harness gate", () => {
       );
       expect(plan.changedFiles).toEqual(["packages/timeline/src/script.ts"]);
     }
-    expect(isUnclaimedPath("./packages/compute/src/index.ts")).toBe(true);
+    expect(isUnclaimedPath("./packages/sdk/src/index.ts")).toBe(true);
   });
 
   it("reports files no surface claims", () => {
@@ -598,15 +739,24 @@ describe("harness gate", () => {
   });
 
   it("reports a touched gap surface as uncovered", () => {
-    const plan = planGate(["mobile/App.tsx"]);
-    expect(plan.uncoveredSurfaces).toEqual(["mobile"]);
+    const plan = planGate(["marketing/next.config.mjs"]);
+    expect(plan.uncoveredSurfaces).toEqual(["marketing-site"]);
     expect(plan.checks).toEqual([]);
+  });
+
+  it.each([
+    ["mobile/src/documents/documentStore.ts", "mobile-document-tools"],
+    ["electron/src/preload.ts", "electron-ipc-surface"]
+  ])("runs the app harness when %s changes", (path, harnessId) => {
+    const plan = planGate([path]);
+    expect(plan.uncoveredSurfaces).toEqual([]);
+    expect(plan.checks.map((check) => check.harnessId)).toContain(harnessId);
   });
 
   it("selfchecks are keyless commands from the repo root", () => {
     for (const h of HARNESSES) {
       if (!h.selfcheck) continue;
-      expect(h.selfcheck.command, h.id).toMatch(/^(npm|node|python3) /);
+      expect(h.selfcheck.command, h.id).toMatch(/^(npm|node|python3|py -3) /);
     }
   });
 });

@@ -47,7 +47,6 @@ import VolumeOffIcon from "@mui/icons-material/VolumeOff";
 import {
   Caption,
   Slider,
-  SelectField,
   ToolbarIconButton,
   focusRing,
   SPACING,
@@ -75,7 +74,6 @@ import { PreviewCompositor } from "./PreviewCompositor";
 import { getAssetMediaUrl } from "../../../utils/assetHelpers";
 import { useCombo } from "../../../stores/KeyPressedStore";
 import { formatTimecode } from "../Inspector/InspectorPrimitives.helpers";
-import { previewQualityScale } from "./previewQuality";
 import type { PreviewQuality } from "./previewQuality";
 import { resolvePlayStartMs } from "./playbackSync";
 import { useSettingsStore } from "../../../stores/SettingsStore";
@@ -85,6 +83,7 @@ import { DawTransport } from "../daw/transport/DawTransport";
 import { EditableTimecode } from "../EditableTimecode";
 import { Metronome } from "../daw/transport/metronome";
 import { useTimelineLayoutStore } from "../../../stores/timeline/TimelineLayoutStore";
+import { useTimelineSimpleMode } from "../../../stores/timeline/TimelineEditorMode";
 import "../daw/devices/registerFablesynthDevices";
 
 /** Space is bound by the preview itself (useCombo below), not the keymap. */
@@ -221,11 +220,6 @@ const controlBarStyles = (theme: Theme) =>
     ".toolbar-icon-button": {
       flexShrink: 0
     },
-    ".timeline-preview__quality": {
-      // Fits the longest option, "Auto (Half)", next to the arrow.
-      width: theme.spacing(SPACING.xxxl * 3 + SPACING.xl),
-      flexShrink: 0
-    },
     ".timeline-preview__volume": {
       width: theme.spacing(SPACING.xxxl),
       flexShrink: 0,
@@ -267,6 +261,9 @@ const fpsStyles = (theme: Theme) =>
     flexShrink: 0,
     userSelect: "none"
   });
+
+/** Simple mode's bar has no scrubber; this pushes mute and full screen right. */
+const spacerStyles = css({ flex: "1 1 auto" });
 
 const scrubberStyles = (theme: Theme) =>
   css({
@@ -380,8 +377,6 @@ function auditionedClips(
 export const PreviewArea: React.FC<PreviewAreaProps> = memo(
   ({
     fps = 30,
-    sequenceWidth = 1920,
-    sequenceHeight = 1080,
     showTimecode = true,
     showDuration = true,
     showFps = true,
@@ -389,6 +384,8 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
   }) => {
     const theme = useTheme();
     const { t } = useTranslation();
+    // Simple mode: go to start, play, the timecode, mute and full screen.
+    const simple = useTimelineSimpleMode();
 
     const {
       currentTimeMs,
@@ -733,34 +730,35 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
       };
       const scrubber = new AudioScrubber({
         start: async (position, isStale) => {
-          const state = timelineApi.getState();
-          const clipsNow = auditionedClips(
-            state.clips,
-            useTimelineUIStore.getState().audition,
-            state
-          );
-          const ownAudio = ownAudioClipIds(clipsNow, state.tracks);
-          const soundsAt = (clip: TimelineClip, atMs: number): boolean =>
-            clip.startMs <= atMs && isPendingAudioClip(clip, atMs, ownAudio);
-          const sounding = clipsNow.filter((c) => soundsAt(c, position()));
-          if (sounding.length === 0) return position();
-          const resolved = await Promise.all(
-            sounding.map((clip) => resolveScheduledClip(clip, lookupAsset))
-          );
-          // The cursor moved on while the clips resolved: play where it is
-          // now, with the resolved clips that still sound there.
-          const atMs = position();
-          if (isStale()) return atMs;
-          await graph.playGrain(
-            resolved.filter(
-              (c): c is ScheduledAudioClip =>
-                c !== null && soundsAt(c.clip, atMs)
-            ),
-            state.tracks,
-            atMs,
-            isStale
-          );
-          return atMs;
+          while (!isStale()) {
+            const atMs = position();
+            const state = timelineApi.getState();
+            const clipsNow = auditionedClips(
+              state.clips,
+              useTimelineUIStore.getState().audition,
+              state
+            );
+            const ownAudio = ownAudioClipIds(clipsNow, state.tracks);
+            const sounding = clipsNow.filter((clip) =>
+              clip.startMs <= atMs && isPendingAudioClip(clip, atMs, ownAudio)
+            );
+            if (sounding.length === 0) return atMs;
+            const resolved = await Promise.all(
+              sounding.map((clip) => resolveScheduledClip(clip, lookupAsset))
+            );
+            if (isStale()) return atMs;
+            if (position() !== atMs) continue;
+            // Movement during decoding invalidates this grain as well. Resolve
+            // the destination before acknowledging the pending scrub request.
+            await graph.playGrain(
+              resolved.filter((c): c is ScheduledAudioClip => c !== null),
+              state.tracks,
+              atMs,
+              () => isStale() || position() !== atMs
+            );
+            if (position() === atMs) return atMs;
+          }
+          return position();
         },
         release: (fadeMs) => graph.releaseGrain(fadeMs / 1000),
         stop: () => graph.stopAll(),
@@ -989,17 +987,21 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
       // point. Otherwise the marks do not bound playback and the live content
       // end stops it. The store `durationMs` is only set on load and never
       // recomputed as clips change.
-      const loop = useTimelineLayoutStore.getState().loopPlayback;
+      // Play Around and Play To Out bound their own playback and never loop.
       const {
         rangeInMs: markedIn,
         rangeOutMs: markedOut,
-        playingInToOut
+        playingInToOut,
+        playingSpan
       } = playbackApi.getState();
+      const loop =
+        playingSpan === null && useTimelineLayoutStore.getState().loopPlayback;
       const ranged = loop || playingInToOut;
       const rangeIn = ranged ? markedIn : null;
       const rangeOut = ranged ? markedOut : null;
       const loopStartMs = rangeIn ?? 0;
-      const endMs = rangeOut ?? contentEndMs;
+      const endMs = playingSpan?.endMs ?? rangeOut ?? contentEndMs;
+      const returnToMs = playingSpan?.returnToMs ?? null;
       // Pressing Play while parked at the end restarts from the top (or the
       // in point).
       // Global playback speed, read fresh so a rate set before pressing play
@@ -1027,7 +1029,14 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
         floorMs: loopStartMs,
         // Loop wraps at the end; otherwise the clock parks there.
         onReachEnd:
-          loop && endMs > loopStartMs
+          returnToMs !== null
+            ? () => {
+                // Play Around parks the playhead where it started.
+                const playback = playbackApi.getState();
+                playback.pause();
+                playback.seek(returnToMs);
+              }
+            : loop && endMs > loopStartMs
             ? () => {
                 // A loop wrap restarts at once: there is no scrub burst to
                 // wait out, and the debounce would stall picture and audio.
@@ -1314,13 +1323,7 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
     const containerRef = useRef<HTMLDivElement>(null);
     const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
     const [isExpanded, setIsExpanded] = useState(false);
-    const [previewQuality, setPreviewQuality] = useState<PreviewQuality>("auto");
-    const autoQualityLabel = previewQualityScale(
-      "auto",
-      sequenceWidth,
-      sequenceHeight,
-      isPlaying
-    ) === 1 ? t("i18n-next6.preview.full") : t("i18n-next6.preview.half");
+    const previewQuality: PreviewQuality = "auto";
     const isFullscreen = isNativeFullscreen || isExpanded;
     const [scrubMs, setScrubMs] = useState<number | null>(null);
 
@@ -1542,6 +1545,7 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             size="small"
           />
 
+          {!simple && (
           <ToolbarIconButton
             icon={<NavigateBeforeIcon />}
             tooltip={withActionShortcut(t("i18n-next6.preview.stepBackOneFrame"), keyboardPreset, "stepFrameBack")}
@@ -1551,6 +1555,7 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             size="small"
             className="timeline-preview__secondary-control"
           />
+          )}
 
           <ToolbarIconButton
             icon={isPlaying ? <PauseIcon /> : <PlayArrowIcon />}
@@ -1561,6 +1566,7 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             size="small"
           />
 
+          {!simple && (
           <ToolbarIconButton
             icon={<StopIcon />}
             tooltip={t("i18n-next6.preview.stopAndReturnToStart")}
@@ -1568,7 +1574,9 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             aria-label={t("i18n-next6.preview.stop")}
             size="small"
           />
+          )}
 
+          {!simple && (
           <ToolbarIconButton
             icon={<RepeatIcon />}
             tooltip={withActionShortcut(
@@ -1585,7 +1593,9 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             size="small"
             className="timeline-preview__secondary-control"
           />
+          )}
 
+          {!simple && (
           <ToolbarIconButton
             icon={<NavigateNextIcon />}
             tooltip={withActionShortcut(t("i18n-next6.preview.stepForwardOneFrame"), keyboardPreset, "stepFrameForward")}
@@ -1595,7 +1605,9 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             size="small"
             className="timeline-preview__secondary-control"
           />
+          )}
 
+          {!simple && (
           <ToolbarIconButton
             icon={<SkipNextIcon />}
             tooltip={`${t("i18n-next6.preview.goToEnd")} (End)`}
@@ -1604,10 +1616,14 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             size="small"
             className="timeline-preview__secondary-control"
           />
+          )}
 
           {showTimecode && (
             <EditableTimecode css={timecodeCss} fps={fps} />
           )}
+          {simple ? (
+            <div css={spacerStyles} />
+          ) : (
           <div css={scrubberCss}>
             <PlaybackScrubber
               max={scrubMax}
@@ -1619,35 +1635,17 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
               onChangeCommitted={handleScrubCommit}
             />
           </div>
+          )}
           {showDuration && (
             <Caption css={durationCss} className="timeline-preview__duration">
               /{durationTimecode}
             </Caption>
           )}
-          {showFps && (
+          {showFps && !simple && (
             <Caption css={fpsCss} className="timeline-preview__fps">
               {t("i18n-next6.preview.framesPerSecond", { count: fps })}
             </Caption>
           )}
-
-          <SelectField
-            label={t("i18n-next6.preview.previewQuality")}
-            hideLabel
-            size="small"
-            value={previewQuality}
-            onChange={(value) => {
-              if (value === "auto" || value === "full" || value === "half" || value === "quarter") {
-                setPreviewQuality(value);
-              }
-            }}
-            options={[
-              { value: "auto", label: t("i18n-next6.preview.autoQuality", { quality: autoQualityLabel }) },
-              { value: "full", label: t("i18n-next6.preview.full") },
-              { value: "half", label: t("i18n-next6.preview.half") },
-              { value: "quarter", label: t("i18n-next6.preview.quarter") }
-            ]}
-            className="timeline-preview__quality"
-          />
 
           <ToolbarIconButton
             icon={
@@ -1665,6 +1663,7 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             aria-pressed={isSilent}
             size="small"
           />
+          {!simple && (
           <div className="timeline-preview__volume">
             <Slider
               aria-label={t("i18n-next6.preview.volume")}
@@ -1677,7 +1676,9 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
               density="compact"
             />
           </div>
+          )}
 
+          {!simple && (
           <ToolbarIconButton
             icon={<FilterBAndWOutlinedIcon />}
             tooltip={t("i18n-next6.preview.showSubjectMatte")}
@@ -1689,6 +1690,7 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             size="small"
             className="timeline-preview__matte-view"
           />
+          )}
 
           <ToolbarIconButton
             icon={isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}

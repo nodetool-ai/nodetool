@@ -7,7 +7,12 @@ import { stagePackageAssets } from "./lib/stage-package-assets.mjs";
  * the staged native/optional packages differ per profile.
  *
  * Usage:
- *   node scripts/bundle-backend.mjs [--out <dir>] [--profile desktop|server]
+ *   node scripts/bundle-backend.mjs [--out <dir>] [--profile desktop|server|timeline]
+ *
+ * The timeline profile is the desktop profile without Dawn (webgpu) and
+ * node-web-audio-api. The NodeTool Timeline app renders and mixes in C++, and
+ * its assistant gets no server tools that load either package. Both load
+ * lazily, so the server starts without them.
  *                                   [--with-migrate]
  *
  * Defaults preserve the Electron flow: --out electron/backend-bundle,
@@ -34,6 +39,7 @@ import Module from "module";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import { verifyBackendBundle } from "./verify-backend-bundle.mjs";
+import { isMediaPath } from "./package-media.mjs";
 import { backendServerBuildOptions } from "./backend-server-build-options.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -94,9 +100,9 @@ function parseArgs(argv) {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
-  if (opts.profile !== "desktop" && opts.profile !== "server") {
+  if (!["desktop", "server", "timeline"].includes(opts.profile)) {
     throw new Error(
-      `--profile must be "desktop" or "server", got: ${opts.profile}`
+      `--profile must be "desktop", "server" or "timeline", got: ${opts.profile}`
     );
   }
   return opts;
@@ -114,6 +120,9 @@ const PROFILE = OPTIONS.profile;
 // webgpu (Dawn) is on this list for every profile: the server renders
 // timelines through the same GPU compositor the editor previews with, on
 // lavapipe in the container (D9, docs/plans/motion-graphics.md).
+// Packages the timeline profile does not stage.
+const TIMELINE_OMITTED_PACKAGES = new Set(["webgpu", "node-web-audio-api"]);
+
 const REQUIRED_EXTERNAL_PACKAGES = [
   "@opentelemetry/api",
   "sharp",
@@ -124,7 +133,7 @@ const REQUIRED_EXTERNAL_PACKAGES = [
   "node-av",
   "webgpu",
   "esbuild",
-];
+].filter((pkg) => PROFILE !== "timeline" || !TIMELINE_OMITTED_PACKAGES.has(pkg));
 
 // Staged into _modules/ on every profile.
 const COMMON_EXTERNAL_PACKAGES = [
@@ -174,6 +183,10 @@ const COMMON_EXTERNAL_PACKAGES = [
   // preserves import.meta.url so emscripten-module.wasm resolves next to the
   // package's own JS instead of next to backend/server.mjs.
   "@jitl/quickjs-ng-wasmfile-release-sync",
+  // 1Password SDK, lazy-imported for op:// secret references. Its core reads
+  // core_bg.wasm from its own __dirname, so it must keep its package layout.
+  "@1password/sdk",
+  "@1password/sdk-core",
   // The sandbox compiler bundles npm modules for the QuickJS guest with
   // esbuild's JS API, which refuses to run once inlined (it locates its
   // native binary relative to its own lib/main.js). Staging it keeps that
@@ -205,6 +218,10 @@ const COMMON_EXTERNAL_PACKAGES = [
   "openai",
   "ssh2",
   "cpu-features",
+
+  // The compiler behind typecheckDslProgram (packages/agents), loaded with
+  // createRequire. Without it the agent's graph type check is skipped.
+  "typescript",
 ];
 
 // Staged into _modules/ on the desktop profile only. All of these stay esbuild
@@ -218,7 +235,7 @@ const DESKTOP_ONLY_EXTERNAL_PACKAGES = [
   "keytar",
 ];
 
-// Optional runtime packages (electron/src/runtime/packages/definitions.ts).
+// Optional runtime packages (packages/runtime-install/src/packages/definitions.ts).
 // The backend loads each through `importOptionalModule`, which esbuild cannot
 // see, and the desktop app installs it from the Package Manager the first time
 // a run needs it, so the desktop profile ships none of them. The Docker image
@@ -234,17 +251,9 @@ const SERVER_OPTIONAL_PACKAGES = [
   "pdf-parse",
   "pdf-lib",
   // office-documents
-  "exceljs",
-  "docx",
   "mammoth",
-  "pptxgenjs",
-  "office-text-extractor",
-  "epub2",
   // tesseract-ocr
   "tesseract.js",
-  // email-imap
-  "imapflow",
-  "mailparser",
   // tokenizer
   "js-tiktoken",
   // headless Chromium driver: RenderTimeline (packages/video-nodes
@@ -254,9 +263,11 @@ const SERVER_OPTIONAL_PACKAGES = [
 ];
 
 const EXTERNAL_PACKAGES =
-  PROFILE === "desktop"
-    ? [...COMMON_EXTERNAL_PACKAGES, ...DESKTOP_ONLY_EXTERNAL_PACKAGES]
-    : COMMON_EXTERNAL_PACKAGES;
+  PROFILE === "server"
+    ? COMMON_EXTERNAL_PACKAGES
+    : [...COMMON_EXTERNAL_PACKAGES, ...DESKTOP_ONLY_EXTERNAL_PACKAGES].filter(
+        (pkg) => PROFILE !== "timeline" || !TIMELINE_OMITTED_PACKAGES.has(pkg)
+      );
 
 // Packages that esbuild should treat as external (to avoid bundling .node binaries)
 // but that should NOT be copied to _modules/ — they are loaded optionally at runtime
@@ -642,6 +653,13 @@ async function stageShippedSandboxPacks(sourceDirRel) {
       await fsp.copyFile(src, dest);
       staged += 1;
     }
+    // Declarations the host type-checks guest programs against
+    // (`typecheckDslProgram` in packages/agents). Not guest code, so they are
+    // not in the manifest; a pack that has them ships them in `types/`.
+    const typesDir = path.join(packRoot, "types");
+    if (fs.existsSync(typesDir)) {
+      await fsp.cp(typesDir, path.join(destRoot, "types"), { recursive: true });
+    }
     packCount += 1;
     console.log(`  Staged ${pkgJson.name} (${new Set(files).size} file(s))`);
   }
@@ -938,14 +956,27 @@ async function pruneTargetedPackages(modulesDir) {
     }
   }
 
-  // pdfjs-dist: every staged consumer (pdf-parse; office-text-extractor and
-  // @llamaindex/liteparse have no pdfjs-dist references at all) imports the
+  // pdfjs-dist: every staged consumer (pdf-parse; @llamaindex/liteparse has
+  // no pdfjs-dist references at all) imports the
   // legacy build (pdfjs-dist/legacy/*) only — see the EXTERNAL_PACKAGES
   // comment above. The modern build/ and the viewer web/ tree are dead weight.
   const pdfjsDir = path.join(modulesDir, "pdfjs-dist");
   if (fs.existsSync(pdfjsDir)) {
     await remove(path.join(pdfjsDir, "build"));
     await remove(path.join(pdfjsDir, "web"));
+  }
+
+  // node-av's postinstall downloads an FFmpeg CLI build into node-av/binary/
+  // for its optional node-av/ffmpeg export, which the backend never imports.
+  // Media runs in process on libav through node-av.node. Keep only .node
+  // files there, since node-av's binding also looks for node-av.node in it.
+  const nodeAvBinaryDir = path.join(modulesDir, "node-av", "binary");
+  if (fs.existsSync(nodeAvBinaryDir)) {
+    for (const entry of await fsp.readdir(nodeAvBinaryDir)) {
+      if (!entry.endsWith(".node")) {
+        await remove(path.join(nodeAvBinaryDir, entry));
+      }
+    }
   }
 
   return reclaimed;
@@ -1086,6 +1117,22 @@ async function buildSandboxWorkerBundle() {
   console.log("  Wrote js-sandbox-worker/worker-entry.js");
 }
 
+// The child must remain a separate executable beside the flattened server.
+async function buildPreviewRenderChildBundle() {
+  await esbuild.build({
+    entryPoints: [path.join(ROOT_DIR, "packages/agents/dist/timeline-preview/render-child.js")],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    outfile: path.join(BUNDLE_DIR, "preview-render-child.mjs"),
+    external: ESBUILD_EXTERNAL_PACKAGES,
+    banner: { js: 'import { createRequire as __ntCreateRequire } from "node:module"; const require = __ntCreateRequire(import.meta.url);' },
+    logLevel: "warning",
+  });
+}
+
+
 /**
  * Bundle the Chrome extension's native messaging host into
  * <out>/native-host-bin.js.
@@ -1095,6 +1142,7 @@ async function buildSandboxWorkerBundle() {
  * import.meta.url, which in the packaged app is server.mjs, so the file name
  * and location are part of the contract. The host uses only Node built-ins.
  */
+
 async function buildNativeHostBundle() {
   console.log("\nBundling native messaging host (native-host-bin.js)...");
   if (!fs.existsSync(NATIVE_HOST_ENTRY_POINT)) {
@@ -1495,15 +1543,22 @@ async function main() {
 
   if (fs.existsSync(assetsSrc)) {
     await fsp.mkdir(path.dirname(assetsDest), { recursive: true });
-    // Storyboard films play from media.nodetool.ai, so the app does not ship them.
+    // Package media lives on media.nodetool.ai: the manifest copied below
+    // lists it, and the server downloads a file on first use. Storyboard films
+    // play from media.nodetool.ai too and never ship.
     await fsp.cp(assetsSrc, assetsDest, {
       recursive: true,
       force: true,
       preserveTimestamps: true,
       filter: (source) =>
         path.basename(source) !== "node_modules" &&
+        !isMediaPath(path.relative(assetsSrc, source).split(path.sep).join("/")) &&
         !/[\\/]storyboards[\\/][^\\/]+[\\/][^\\/]+\.mp4$/i.test(source),
     });
+    await fsp.copyFile(
+      path.join(path.dirname(assetsSrc), "nodetool-base.media.json"),
+      path.join(path.dirname(assetsDest), "nodetool-base.media.json")
+    );
     const assetCount = (await fsp.readdir(assetsDest)).filter((f) =>
       /\.(jpg|jpeg|png|gif|webp)$/i.test(f)
     ).length;
@@ -1522,6 +1577,7 @@ async function main() {
   //     in-process without it, which blocks the event loop for a whole run) ---
   await buildSandboxWorkerBundle();
   await buildNativeHostBundle();
+  await buildPreviewRenderChildBundle();
 
   // --- Migration runner entry (opt-in) ---
   if (OPTIONS.withMigrate) {
@@ -1562,7 +1618,7 @@ async function main() {
   // regression fails the build here instead of silently shipping an app with
   // empty model lists.
   console.log("\nVerifying staged bundle layout...");
-  for (const line of verifyBackendBundle(BUNDLE_DIR)) {
+  for (const line of verifyBackendBundle(BUNDLE_DIR, { requireWebgpu: PROFILE !== "timeline" })) {
     console.log(`  ${line}`);
   }
 

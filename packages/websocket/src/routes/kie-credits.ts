@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { Secret } from "@nodetool-ai/models";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 import {
   isFiniteNumber,
   isObjectLike,
@@ -50,12 +51,12 @@ const kieCreditsRoute: FastifyPluginAsync = async (app) => {
     let apiKey: string | null = null;
     if (secret) {
       try {
-        apiKey = await secret.getDecryptedValue();
+        apiKey = await secret.getResolvedValue();
       } catch (err) {
         console.error("[kie-credits] decryption failed:", err);
       }
     }
-    apiKey ??= process.env.KIE_API_KEY ?? null;
+    apiKey ??= readCredentialEnv("KIE_API_KEY") ?? null;
 
     if (!apiKey) {
       console.info("[kie-credits] no KIE_API_KEY (db secret or env); returning 204");

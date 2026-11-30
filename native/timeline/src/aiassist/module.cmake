@@ -134,13 +134,9 @@ function(nt_shotworkflow_tests)
     add_test(NAME shot_plan_oracle COMMAND node --import tsx ${CMAKE_CURRENT_SOURCE_DIR}/src/aiassist/shot-plan.test.mjs $<TARGET_FILE:nt_shotplan_oracle>)
 endfunction()
 nt_tests(nt_shotworkflow_tests)
-nt_sources(core src/aiassist/ScriptAuthoring.h src/aiassist/ScriptAuthoring.cpp)
 nt_sources(core src/aiassist/ShotPlacement.h src/aiassist/ShotPlacement.cpp)
 nt_qml_sources(src/aiassist/ProductionReview.h src/aiassist/ProductionReview.cpp)
 function(nt_scriptpanel_tests)
-    qt_add_executable(tst_scriptauthoring src/aiassist/tst_scriptauthoring.cpp)
-    target_link_libraries(tst_scriptauthoring PRIVATE timeline_core Qt6::Test)
-    add_test(NAME tst_scriptauthoring COMMAND tst_scriptauthoring)
     qt_add_executable(tst_productionreview src/aiassist/tst_productionreview.cpp
         src/aiassist/ProductionReview.h src/aiassist/ProductionReview.cpp
         src/model/TimelineModel.h src/model/TimelineModel.cpp
@@ -150,3 +146,26 @@ function(nt_scriptpanel_tests)
     set_tests_properties(tst_productionreview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
 nt_tests(nt_scriptpanel_tests)
+nt_qml_sources(src/aiassist/AssistantCommands.h src/aiassist/AssistantCommands.cpp
+    src/aiassist/AssistantCommandTable.h src/aiassist/AssistantCommandTable.cpp)
+nt_sources(app src/aiassist/AssistantCommandsCli.cpp)
+function(nt_assistantcommands_tests)
+    qt_add_executable(tst_assistantcommands src/aiassist/tst_assistantcommands.cpp
+        src/aiassist/AssistantSession.h src/aiassist/AssistantSession.cpp
+        src/edit/sourceEdit/SourceKeyActions.cpp src/assets/libraryscrub/LibraryScrubActions.cpp ${NT_app})
+    set_target_properties(tst_assistantcommands PROPERTIES MACOSX_BUNDLE FALSE)
+    target_compile_options(tst_assistantcommands PRIVATE ${NT_WARNINGS})
+    target_compile_definitions(tst_assistantcommands PRIVATE NT_TIMELINE_BINARY="$<TARGET_FILE:nodetool-timeline>")
+    target_link_libraries(tst_assistantcommands PRIVATE timeline_core timeline_decode timeline_audio timeline_server
+        Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
+    nt_add_timeline_qml(tst_assistantcommands OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_assistantcommands_qml/NodeTool/Timeline)
+    add_dependencies(tst_assistantcommands nodetool-timeline)
+    add_test(NAME tst_assistantcommands COMMAND tst_assistantcommands)
+    set_tests_properties(tst_assistantcommands PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    # Frames need a real graphics backend, like the other render tests.
+    add_test(NAME assistant_capture COMMAND tst_assistantcommands readScopesAndCaptureFrame)
+    set_tests_properties(assistant_capture PROPERTIES LABELS render ENVIRONMENT_MODIFICATION "QT_QUICK_BACKEND=unset:")
+    # The binary's own registrations, including the ones only it compiles.
+    add_test(NAME assistant_commands_audit COMMAND nodetool-timeline --audit-assistant-commands)
+endfunction()
+nt_tests(nt_assistantcommands_tests)

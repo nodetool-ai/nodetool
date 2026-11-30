@@ -486,6 +486,24 @@ describe("storyboards capability behaviour", () => {
     );
   });
 
+  it("keeps a camera sent as one sentence as structured direction", async () => {
+    // Boards holding a string camera failed storyboards.get with a ZodError.
+    const board = await makeBoard([shot({ id: "s1", index: 0 })]);
+
+    expect(
+      await run(ctx()).invoke("edit_storyboard", {
+        storyboard_id: board.id,
+        ops: [
+          { op: "update_shot", target: "s1", camera: "Close-up pushing in rapidly" }
+        ]
+      })
+    ).toMatchObject({ applied: 1, failed: 0 });
+
+    expect(
+      (await Storyboard.findById(board.id))?.toDocument().shots[0].camera
+    ).toEqual({ movement: "Close-up pushing in rapidly" });
+  });
+
   it("stores full owned source IDs from add/update graphics, production and board cast edits", async () => {
     const id = "a".repeat(32);
     await new Asset({id, user_id: "u1", name: "Product", content_type: "image/png"}).save();
@@ -525,6 +543,40 @@ describe("storyboards capability behaviour", () => {
       expect((await Storyboard.findById(board.id))!.toDocument()).toEqual(before);
       expect((await Storyboard.findById(board.id))!.revision).toBe(board.revision);
     }
+  });
+
+  it("keeps the revision when every op in a batch fails", async () => {
+    const board = await makeBoard([]);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const result = (await run(ctx()).invoke("edit_storyboard", {
+        storyboard_id: board.id,
+        expected_revision: board.revision,
+        ops: [{ op: "add_shot", action: { description: "Wide" } }]
+      })) as { applied: number; failed: number; revision: number; saved: boolean };
+      expect(result).toMatchObject({ applied: 0, failed: 1, revision: board.revision, saved: false });
+    }
+    expect((await Storyboard.findById(board.id))!.revision).toBe(board.revision);
+  });
+
+  it("says add_shot got an object for action and shows the flat shape", async () => {
+    const board = await makeBoard([]);
+    const result = (await run(ctx()).invoke("edit_storyboard", {
+      storyboard_id: board.id,
+      ops: [{ op: "add_shot", action: { description: "Wide", duration_seconds: 4 } }]
+    })) as { ops: Array<{ error: string }> };
+    expect(result.ops[0].error).toContain("got an object for `action`");
+    expect(result.ops[0].error).toContain('{"op": "add_shot", "action": "');
+  });
+
+  it("names the op when it is used as the key instead of `op`", async () => {
+    const board = await makeBoard([]);
+    const result = (await run(ctx()).invoke("edit_storyboard", {
+      storyboard_id: board.id,
+      ops: [{ add_shot: { action: "Wide" } }]
+    })) as { error: string };
+    expect(result.error).toContain("ops[0] has no `op` field");
+    expect(result.error).toContain('{"op": "add_shot", ...fields}');
+    expect(result.error).not.toContain("undefined");
   });
 
   it("refuses malformed storyboard graphics intent without saving it", async () => {
@@ -882,6 +934,46 @@ describe("storyboards capability behaviour", () => {
   });
 
   it.each([
+    ["the pick() ref", { type: "image_model", provider: "fal_ai", id: "img-picked" }],
+    ["the whole pick() result", { provider: "fal_ai", model_id: "img-picked", ref: { type: "image_model", provider: "fal_ai", id: "img-picked" } }]
+  ])("renders with %s passed as model", async (_label, model) => {
+    const board = await makeBoard([shot({ id: "s1", index: 0 })], {
+      imageModel: null
+    });
+    const context = ctx();
+    const result = (await run(context).invoke("render_storyboard_stills", {
+      storyboard_id: board.id,
+      model
+    })) as { rendered: number };
+    expect(result).toMatchObject({ rendered: 1 });
+    const req = context.runProviderPrediction.mock.calls[0][0] as unknown as {
+      provider: string;
+      model: string;
+    };
+    expect(req).toMatchObject({ provider: "fal_ai", model: "img-picked" });
+  });
+
+  it("names the model object it could not read instead of dropping it", async () => {
+    const board = await makeBoard([shot({ id: "s1", index: 0 })]);
+    const result = (await run(ctx()).invoke("render_storyboard_stills", {
+      storyboard_id: board.id,
+      model: { name: "Flux" }
+    })) as { error: string };
+    expect(result.error).toContain('model {"name":"Flux"} names no model');
+    expect(result.error).toContain("nodetool.models.pick()");
+  });
+
+  it("points the missing-model error at a callable that exists", async () => {
+    const board = await makeBoard([shot({ id: "s1", index: 0 })], {
+      imageModel: null
+    });
+    const result = (await run(ctx()).invoke("render_storyboard_stills", {
+      storyboard_id: board.id
+    })) as { error: string };
+    expect(result.error).toContain('nodetool.models.pick("text_to_image")');
+  });
+
+  it.each([
     productionRequirement.parse({ media_strategy: "still_motion_graphics" }),
     productionRequirement.parse({ protected_inputs: [{ id: "product", kind: "product", asset_id: "exact-product" }] })
   ])("refuses revision when policy changes while loading its source", async (policy) => {
@@ -899,6 +991,21 @@ describe("storyboards capability behaviour", () => {
     });
     expect(result).toHaveProperty("error");
     expect(context.runProviderPrediction).not.toHaveBeenCalled();
+  });
+
+  it("compiles restyle preset ids for a video revision", async () => {
+    const board = await makeBoard([renderedShot("s1", 0)]);
+    const context = ctx();
+    context.resolveAssetBytes = vi.fn(async () => ({ bytes: MP4, attempts: [] }));
+    const result = await run(context).invoke("revise_storyboard_clip", {
+      storyboard_id: board.id, target: "s1", instruction: "A dancer",
+      preset_ids: ["effect.restyle-anime"]
+    });
+    expect(result).not.toHaveProperty("error");
+    expect(context.runProviderPrediction).toHaveBeenCalledWith(expect.objectContaining({
+      capability: "video_to_video",
+      params: expect.objectContaining({ prompt: expect.stringContaining("hand-drawn 2D anime") })
+    }));
   });
 
   it("refuses to revise a shot with no clip", async () => {

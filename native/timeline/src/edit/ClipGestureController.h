@@ -45,11 +45,15 @@
 #include <QSet>
 #include <QQuickItem>
 #include <QStringList>
+#include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
+
+class TrimMode;
 
 class ClipGestureController : public QQuickItem {
     Q_OBJECT
     QML_ELEMENT
+    Q_MOC_INCLUDE("edit/trim/TrimMode.h")
     Q_PROPERTY(TimelineModel* timeline READ timeline WRITE setTimeline NOTIFY changed)
     Q_PROPERTY(TimelineViewState* viewState READ viewState WRITE setViewState NOTIFY changed)
     Q_PROPERTY(TrackWindowModel* rows READ rows WRITE setRows NOTIFY changed)
@@ -68,13 +72,28 @@ class ClipGestureController : public QQuickItem {
     Q_PROPERTY(QString gestureKind READ gestureKind NOTIFY gestureChanged)
     // The candidate a moving edge locked onto, or -1.
     Q_PROPERTY(double snapGuideMs READ snapGuideMs NOTIFY snapGuideChanged)
+    Q_PROPERTY(QString snapGuideLabel READ snapGuideLabel NOTIFY snapGuideChanged)
     Q_PROPERTY(int liveUpdates READ liveUpdates NOTIFY gestureChanged)
+    // Goes up when the live list of a move changes (liveStartMs).
+    Q_PROPERTY(int liveRevision READ liveRevision NOTIFY liveChanged)
     Q_PROPERTY(double trackDropY READ trackDropY NOTIFY gestureChanged)
     Q_PROPERTY(QVariantMap rubberBand READ rubberBand NOTIFY gestureChanged)
     Q_PROPERTY(QVariantMap selectedGap READ selectedGap NOTIFY selectionChanged)
+    Q_PROPERTY(QVariantMap trimSourceRange READ trimSourceRange NOTIFY gestureChanged)
+    Q_PROPERTY(QVariantMap toolPreview READ toolPreview NOTIFY toolPreviewChanged)
+    // The edge E and the keyboard trims act on: {clipId, edge}, or empty.
+    Q_PROPERTY(QVariantMap selectedEdit READ selectedEdit NOTIFY selectionChanged)
+    // The inspector row Add Keyframe keys: the one last changed there.
+    Q_PROPERTY(QString keyframeRow READ keyframeRow WRITE setKeyframeRow NOTIFY optionsChanged)
+    // While set, as the open Effect Controls panel sets it, the keyframe navigation keys step
+    // through keyframeRow alone instead of every keyframe of the clip.
+    Q_PROPERTY(bool keyframeRowOnly READ keyframeRowOnly WRITE setKeyframeRowOnly NOTIFY optionsChanged)
+    // Selected edit points, keyboard and dynamic trimming, and the Trim Monitor's state.
+    Q_PROPERTY(TrimMode* trimMode READ trimMode CONSTANT)
 
 public:
     explicit ClipGestureController(QQuickItem* parent = nullptr);
+    ~ClipGestureController() override;
 
     TimelineModel* timeline() const { return m_timeline; }
     void setTimeline(TimelineModel* m);
@@ -103,10 +122,34 @@ public:
     QString activeClipId() const { return m_gesture.clipId; }
     QString gestureKind() const { return m_gesture.kind; }
     double snapGuideMs() const { return m_snapGuideMs; }
+    QString snapGuideLabel() const;
     int liveUpdates() const { return m_liveUpdates; }
+    int liveRevision() const { return m_liveUpdates; }
+    // The place of a clip a move shows before the document has it. -1: the
+    // clip is not in the live list, so the document has its place.
+    Q_INVOKABLE QString resolveKeyAction(int key, const QString& text, int modifiers) const;
+    Q_INVOKABLE double liveStartMs(const QString& clipId) const;
+    Q_INVOKABLE double liveDurationMs(const QString& clipId) const;
     double trackDropY() const { return m_trackDropY; }
     QVariantMap rubberBand() const { return m_rubberBand; }
     QVariantMap selectedGap() const { return m_selectedGap; }
+    QVariantMap trimSourceRange() const { return m_trimSourceRange; }
+    QVariantMap toolPreview() const { return m_toolPreview; }
+    Q_INVOKABLE void updateToolHover(const QString& clipId, const QString& part, double sceneX, double sceneY, int modifiers = 0);
+    Q_INVOKABLE void clearToolHover(const QString& clipId = {});
+    Q_INVOKABLE bool previewsCut(const QString& clipId) const { return m_razorTargets.contains(clipId); }
+    QVariantMap selectedEdit() const { return m_selectedEdit; }
+    // Selects the gap at this time on the track, as a click on it does. False: there is none.
+    Q_INVOKABLE bool selectGapAt(const QString& trackId, double timeMs);
+    // Selects an edge of a clip as the edit point.
+    Q_INVOKABLE void selectEdit(const QString& clipId, const QString& edge);
+    // The cut at an edge of a clip: {leftId, rightId}, either empty at the end of a gap.
+    Q_INVOKABLE QVariantMap editPointAt(const QString& clipId, const QString& edge) const;
+    QString keyframeRow() const { return m_keyframeRow; }
+    bool keyframeRowOnly() const { return m_keyframeRowOnly; }
+    void setKeyframeRowOnly(bool only);
+    void setKeyframeRow(const QString& row);
+    TrimMode* trimMode() const { return m_trimMode; }
     Q_INVOKABLE bool pressTrack(const QString& trackId, const QString& kind, double sceneX, double sceneY);
     Q_INVOKABLE void pressEmptyLane(const QString& trackId, double sceneX, double sceneY, int modifiers);
     Q_INVOKABLE QVariantMap groupSpan(const QString& clipId) const;
@@ -119,7 +162,13 @@ public:
     nt::edit::EditDoc editDoc() const;
 
     Q_INVOKABLE bool runAction(const QString& action, const QVariantMap& context = {});
+    // Moves the selected edit point to `edgeTargetMs` as one undo entry. Ripple
+    // mode decides whether later clips follow. A `merge` folds into the previous
+    // keyboard trim, for a held key. False when no edit point is selected.
+    bool trimEditPoint(double edgeTargetMs, bool merge);
     Q_INVOKABLE QVariantMap clipData(const QString& clipId) const;
+    // True when the last clips change touched the clip (TimelineModel::clipTouched).
+    Q_INVOKABLE bool clipTouched(const QString& clipId) const { return !m_timeline || m_timeline->clipTouched(clipId); }
 
 public slots:
     // A press on a clip: `part` is "body", "start" or "end". Grabs the mouse.
@@ -149,26 +198,37 @@ public slots:
     // The keymap actions handleKey runs, and the pointer gestures of the
     // sheet's key-only rows that work here.
     static QSet<QString> availableActions();
+    // Whether the preset uses this key for an action, so a default key gives way to it.
+    static bool presetUsesKey(const QString& preset, const QKeySequence& sequence);
 
 signals:
     void changed();
     void selectionChanged();
     void optionsChanged();
     void gestureChanged();
+    void liveChanged();
     void snapGuideChanged();
+    void toolPreviewChanged();
     // The `?` key: open or close the shortcut sheet.
     void shortcutsToggled();
     void pasteAttributesRequested(QVariantMap source, QVariantList targets);
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseUngrabEvent() override;
     void updatePolish() override;
 
 private:
+    void watchWindow(QQuickWindow* window);
+    friend class TrimMode;
     bool runBuiltinAction(const QString& action, bool autoRepeat, const QVariantMap& context);
 
+    struct SnapCandidates {
+        std::vector<double> points;
+        QHash<double, QString> labels;
+    };
     struct Gesture {
         QString kind;  // clip move/trim/slip/slide, track resize/reorder, or marquee
         QString clipId;
@@ -182,6 +242,7 @@ private:
         bool copyOnDrag = false;
         bool copiesCreated = false;
         bool additiveSelection = false;
+        bool shiftAtPress = false;
         QPointF laneStart;
         double trackHeightAtStart = 64;
         QString trackType;
@@ -195,7 +256,7 @@ private:
         double durationMsAtStart = 0;
         double inAtStart = 0;  // slip: the source in-point at the press
         bool dragging = false;
-        std::vector<double> candidates;
+        SnapCandidates candidates;
         QJsonArray before;
         // The document the gesture edits; a replacement ends it.
         quint64 generation = 0;
@@ -205,8 +266,12 @@ private:
                                    const std::function<nt::edit::ClipList()>& fallback,
                                    std::optional<double> maxSourceDurationMs = std::nullopt) const;
     void setDoc(const nt::edit::ClipList& clips);
+    void setLiveDoc(const nt::edit::ClipList& clips);
+    void flushLive();
+    void clearLive();
     void applyMove();
     void applyTrim();
+    void updateTrimFeedback(const nt::edit::EditDoc& doc, const QJsonObject& clip, double requestedMs, bool landed);
     void applySlip();
     void applySlide();
     void updateTrackDrag();
@@ -214,32 +279,37 @@ private:
     QJsonObject targetingPayload() const;
     double laneMsAt(double sceneX) const;
     void finishGesture(bool completed, Qt::KeyboardModifiers modifiers);
+    void selectEditPoint(const Gesture& g);
     void clickSelect(const QString& clipId, Qt::KeyboardModifiers modifiers);
     void setSnapGuide(double ms);
     QString trackUnderPointer(double sceneX, double sceneY) const;
-    std::vector<double> collectSnapCandidates(const nt::edit::IdSet& exclude) const;
+    SnapCandidates collectSnapCandidates(const nt::edit::IdSet& exclude) const;
     double playheadMs() const;
     void nudge(double deltaMs, bool merge);
     void dropGesture();
+    double resizedTrackHeight(const Gesture& g) const;
     std::optional<double> sourceCap(const QJsonObject& clip);
-    void probeSources();
+    void probeSources(bool all = true);
     void syncPlaybackRange();
+    // Ends a selection of clips, an edge and a gap, leaving trim mode's edit points.
+    void clearClipSelection();
 
-    mutable QHash<QString, QJsonObject> m_clipData;
-    mutable std::uint64_t m_clipDataRevision = 0;
+    TrimMode* m_trimMode = nullptr;
     QPointer<TimelineModel> m_timeline;
     QPointer<TimelineViewState> m_view;
     QPointer<TrackWindowModel> m_rows;
     QPointer<PlaybackClock> m_clock;
     QPointer<QQuickItem> m_viewport;
+    QPointer<QQuickWindow> m_eventWindow;
     QStringList m_selection;
     bool m_rippleMode = false;
     bool m_snapEnabled = true;
     bool m_linked = true;
     QString m_dropMode = QStringLiteral("overwrite");
     QString m_tool = QStringLiteral("select");
-    QString m_preset = QStringLiteral("nodetool");
+    QString m_preset = QStringLiteral("premiere");
     Gesture m_gesture;
+    QTimer m_autoScrollTimer;
     double m_snapGuideMs = -1;
     // Probed source lengths by media file, and the furthest out-point seen
     // per asset (`observedSourceEnds`).
@@ -249,8 +319,34 @@ private:
     // Bumped by a document replacement: older probe results are dropped.
     quint64 m_probeGeneration = 0;
     int m_liveUpdates = 0;
+    // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
+    mutable std::shared_ptr<const QHash<QString, int>> m_editIndex;
+    // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
+    mutable std::shared_ptr<const std::unordered_map<std::string, std::size_t>> m_editIndexSource;
+    // A move's changed clips (start, duration) and its whole result, while
+    // the document does not have them.
+    QHash<QString, QPair<double, double>> m_live;
+    nt::edit::ClipList m_liveClips;
+    // The snapshot the lanes last heard of while a move shows its steps live.
+    // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
+    std::shared_ptr<const nt::Timeline> m_liveBase;
     double m_trackDropY = -1;
     QStringList m_trackOrder;
     QVariantMap m_rubberBand;
     QVariantMap m_selectedGap;
+    QVariantMap m_trimSourceRange;
+    QVariantMap m_toolPreview;
+    QString m_hoverPlanId;
+    nt::edit::ClipList m_hoverClips;
+    QJsonObject m_hoverClip;
+    QHash<QString, bool> m_hoverRollAvailable;
+    nt::edit::IdSet m_hoverMediaOwners;
+    bool m_hoverAvailable = false;
+    QString m_hoverReason;
+    QSet<QString> m_razorTargets;
+    QString m_hoverPart;
+    QPointF m_hoverScene;
+    QVariantMap m_selectedEdit;
+    QString m_keyframeRow = QStringLiteral("opacity");
+    bool m_keyframeRowOnly = false;
 };

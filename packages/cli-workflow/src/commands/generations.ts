@@ -35,6 +35,7 @@ import { createProviderStrict } from "@nodetool-ai/cli-providers";
 import { asJson, printTable, printKv } from "@nodetool-ai/cli-common/commands/output";
 import { setupLocalDb, LOCAL_USER_ID } from "@nodetool-ai/cli-local/local-db";
 import { isString } from "@nodetool-ai/cli-common/predicates";
+import { assetKind, promptOf, registerGenerationsPreviewCommand, type GalleryDeps } from "./generations-preview.js";
 
 const PUBLIC_STATUSES = new Set([
   "pending",
@@ -124,6 +125,16 @@ function record(row: Prediction): Record<string, unknown> {
   };
 }
 
+/**
+ * A direct call that saved its result itself never moves `output_status` off
+ * its "pending" default. Show it as done once the generation completed.
+ */
+function outputCell(row: Prediction): string {
+  const output = row.output_status ?? "";
+  if (output === "pending" && publicGenerationStatus(row) === "completed") return "saved";
+  return output;
+}
+
 function summaryRow(row: Prediction): Record<string, string> {
   return {
     id: row.id,
@@ -133,7 +144,7 @@ function summaryRow(row: Prediction): Record<string, string> {
     capability: row.capability ?? "",
     cost: costCell(row.cost),
     assets: (row.asset_ids ?? []).join(","),
-    output: row.output_status ?? "",
+    output: outputCell(row),
     started: row.started_at ?? row.created_at ?? ""
   };
 }
@@ -184,6 +195,46 @@ function providerSummaryRow(row: ProviderGeneration): Record<string, string> {
     cost: costCell(row.cost),
     started: row.created_at ?? "",
     outputs: String(row.output_urls.length)
+  };
+}
+
+/** The gallery's database reads: the listed generations and their saved assets. */
+async function galleryDeps(filters: Parameters<typeof Prediction.listGenerations>[1]): Promise<GalleryDeps> {
+  const { Asset } = await import("@nodetool-ai/models");
+  const { ProcessingContext } = await import("@nodetool-ai/runtime");
+  const { FileStorageAdapter } = await import("@nodetool-ai/storage");
+  const { getDefaultAssetsPath } = await import("@nodetool-ai/config");
+  const context = new ProcessingContext({
+    jobId: "generations-preview",
+    userId: LOCAL_USER_ID,
+    storage: new FileStorageAdapter(getDefaultAssetsPath())
+  });
+  return {
+    list: async () => {
+      const [rows] = await Prediction.listGenerations(LOCAL_USER_ID, filters);
+      const assets = new Map(
+        (await Asset.findMany(LOCAL_USER_ID, rows.flatMap((row) => row.asset_ids ?? []))).map((asset) => [asset.id, asset])
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        status: publicGenerationStatus(row),
+        provider: row.provider,
+        model: row.model,
+        capability: row.capability ?? null,
+        cost: row.cost ?? null,
+        prompt: promptOf(row.parameters),
+        startedAt: row.started_at ?? row.created_at ?? null,
+        durationSeconds: row.duration ?? null,
+        error: row.error ?? lifecycleError(row, "provider_error") ?? lifecycleError(row, "output_error"),
+        assets: (row.asset_ids ?? []).flatMap((id) => {
+          const asset = assets.get(id);
+          return asset
+            ? [{ id, name: asset.name, contentType: asset.content_type, kind: assetKind(asset.content_type) }]
+            : [];
+        })
+      }));
+    },
+    assetPath: (assetId) => context.localPath(assetId)
   };
 }
 
@@ -247,6 +298,11 @@ export function registerGenerationsCommands(program: Command): void {
         }
       }
     );
+
+  registerGenerationsPreviewCommand(generations, async (filters) => {
+    await setupLocalDb();
+    return galleryDeps(filters);
+  });
 
   generations
     .command("get <generation_id>")

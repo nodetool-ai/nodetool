@@ -22,6 +22,7 @@ import {
   OLLAMA_DEFAULT_URL,
   OllamaProvider,
   LMSTUDIO_DEFAULT_URL,
+  safeFetch,
   type ProviderId,
   type RecommendedUnifiedModel
 } from "@nodetool-ai/runtime";
@@ -40,7 +41,10 @@ import {
   getModelsByHfType,
   filterModelsByHfType,
   deleteCachedHfModel,
-  isLlamaCppModelCached as isFlatLlamaCppModelCached
+  isLlamaCppModelCached as isFlatLlamaCppModelCached,
+  isSharedHfHost,
+  resolveHfHubAccess,
+  type HfHubAccess
 } from "@nodetool-ai/huggingface";
 import type { TjsModelRef } from "@nodetool-ai/transformers-js-nodes";
 import type { UnifiedModel } from "@nodetool-ai/protocol";
@@ -710,14 +714,20 @@ function hubModelToUnified(
 }
 
 /**
- * Search the live HuggingFace Hub (https://huggingface.co/api/models) by
- * free-text and/or pipeline tag. Returns downloadable repos sorted by
- * popularity. Network/HTTP failures degrade to an empty list.
+ * Search the live HuggingFace Hub (`<endpoint>/api/models`, where the endpoint
+ * is https://huggingface.co or the user's `HF_ENDPOINT` mirror) by free-text
+ * and/or pipeline tag. Returns downloadable repos sorted by popularity.
+ * Network/HTTP failures degrade to an empty list.
+ *
+ * `access` comes from `resolveHfHubAccess`, which sends server credentials
+ * only to the operator endpoint. On a shared server a user's own endpoint is
+ * fetched through `safeFetch`.
  */
-async function searchHuggingFaceHub(
+export async function searchHuggingFaceHub(
   query: string | undefined,
   pipelineTag: string | undefined,
-  limit: number
+  limit: number,
+  access: HfHubAccess
 ): Promise<UnifiedModel[]> {
   if (!query && !pipelineTag) return [];
   const params = new URLSearchParams();
@@ -728,14 +738,14 @@ async function searchHuggingFaceHub(
   params.set("direction", "-1");
 
   const headers: Record<string, string> = { Accept: "application/json" };
-  const token = process.env.HF_TOKEN || process.env.HUGGING_FACE_HUB_TOKEN;
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (access.token) headers.Authorization = `Bearer ${access.token}`;
 
   try {
-    const res = await fetch(
-      `https://huggingface.co/api/models?${params.toString()}`,
-      { headers }
-    );
+    const url = `${access.endpoint}/api/models?${params.toString()}`;
+    const res =
+      access.userEndpoint && isSharedHfHost()
+        ? await safeFetch(url, { headers })
+        : await fetch(url, { headers });
     if (!res.ok) {
       log.warn("HF Hub search failed: %d %s", res.status, res.statusText);
       return [];
@@ -1110,7 +1120,12 @@ async function collectProviderModelsForKind(
           }
           case "text_to_music": {
             const models = await instance.getAvailableMusicModels();
-            for (const m of models) out.push(toUnifiedModel(m, "music_model"));
+            for (const m of models) {
+              // A cover-, edit- or stem-only model cannot generate from a prompt.
+              if (m.supportedTasks && !m.supportedTasks.includes(kind))
+                continue;
+              out.push(toUnifiedModel(m, "music_model"));
+            }
             return;
           }
           case "audio_to_audio": {
@@ -1413,11 +1428,16 @@ export const modelsRouter = router({
   huggingfaceHubSearch: protectedProcedure
     .input(hfHubSearchInput)
     .output(modelsListOutput)
-    .query(async ({ input }) => {
+    .query(async ({ ctx, input }) => {
+      const access = await resolveHfHubAccess(
+        (key) => getStoredSecret(key, ctx.userId),
+        "search"
+      );
       return await searchHuggingFaceHub(
         input.query,
         input.pipeline_tag,
-        input.limit ?? 50
+        input.limit ?? 50,
+        access
       );
     }),
 
@@ -1534,6 +1554,17 @@ export const modelsRouter = router({
           cacheSizes.get(ref.repo_id) ?? null
         )
       );
+    }),
+
+  ollamaStatus: protectedProcedure
+    .output(z.enum(["connected", "unreachable", "unavailable"]))
+    .query(async ({ ctx }) => {
+      if (isProduction()) {
+        return "unavailable" as const;
+      }
+      const getSecret = secretResolverFor(ctx.userId);
+      const url = ((await getSecret("OLLAMA_API_URL")) || process.env.OLLAMA_API_URL || OLLAMA_DEFAULT_URL).replace(/\/+$/, "");
+      return await isServerReachable(`${url}/api/tags`) ? "connected" as const : "unreachable" as const;
     }),
 
   ollama: protectedProcedure.output(ollamaModelsOutput).query(async ({ ctx }) =>
@@ -1904,6 +1935,47 @@ export const modelsRouter = router({
           if (!instance) return [];
           const models = await instance.getAvailableVideoModels();
           return models.map((m) => toUnifiedModel(m, "video_model"));
+        },
+        []
+      )
+    ),
+
+  /** 3D generation models from every available provider (Model3DModelSelect). */
+  model3d: protectedProcedure.output(modelsListOutput).query(async ({ ctx }) => {
+    const availableIds = await getAvailableProviderIds(ctx.userId);
+    const results = await Promise.all(
+      availableIds.map((providerId) =>
+        safeProviderCall(
+          "model3d (aggregate)",
+          { provider: providerId, userId: ctx.userId },
+          async () => {
+            const instance = await instantiateProvider(providerId, ctx.userId);
+            if (!instance) return [] as UnifiedModel[];
+            const models = await instance.getAvailable3DModels();
+            return models.map((m) => toUnifiedModel(m, "model_3d_model"));
+          },
+          [] as UnifiedModel[]
+        )
+      )
+    );
+    return results.flat();
+  }),
+
+  model3dByProvider: protectedProcedure
+    .input(providerInput)
+    .output(modelsListOutput)
+    .query(async ({ ctx, input }) =>
+      safeProviderCall(
+        "model3dByProvider",
+        { provider: input.provider, userId: ctx.userId },
+        async () => {
+          const instance = await instantiateProvider(
+            input.provider as ProviderId,
+            ctx.userId
+          );
+          if (!instance) return [];
+          const models = await instance.getAvailable3DModels();
+          return models.map((m) => toUnifiedModel(m, "model_3d_model"));
         },
         []
       )

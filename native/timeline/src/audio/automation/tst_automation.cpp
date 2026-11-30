@@ -1,12 +1,17 @@
 #include "audio/automation/Automation.h"
+#include "audio/automation/Meters.h"
 #include "audio/Mixer.h"
 #include "audio/automation/Meters.h"
 #include "model/TimelineJson.h"
+#include "nodetool/kernels.h"
+#include "preview/SceneEval.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QJsonDocument>
 #include <QtTest>
 #include <array>
+#include <cmath>
+#include <vector>
 #include <utility>
 using namespace nt::automation;
 namespace {
@@ -20,11 +25,36 @@ QJsonObject lane(QString kind, QString param, QJsonArray points) {
 class TestAutomation : public QObject {
     Q_OBJECT
 private slots:
+    void pictureSegmentCrossesClipEdges() {
+        const auto doc = QJsonDocument::fromJson(R"({"fps":30,"durationMs":1000,
+            "tracks":[{"id":"v","type":"video","index":0,"automation":[{
+                "id":"opacity","target":{"kind":"clip","property":"opacity"},
+                "points":[{"timeMs":0,"value":1},{"timeMs":1000,"value":0,"easing":"easeInOut"}]}]}],
+            "clips":[{"id":"c","trackId":"v","mediaType":"video","status":"generated",
+                "currentAssetId":"opaque-source","startMs":200,"durationMs":600,"opacity":1}]})").object();
+        const auto parsed = nt::parseTimelineJson(QJsonDocument(doc).toJson());
+        QVERIFY(parsed.timeline);
+        const auto scene = nt::evaluateScene(*parsed.timeline, 250);
+        QCOMPARE(scene.layers.size(), std::size_t(1));
+        // Full segment easeInOut(0.25) = 0.0625, even though both keys lie outside the clip.
+        QCOMPARE(scene.layers[0].opacity, 0.9375);
+    }
     void valuesAndBreakpoints() {
         const QJsonArray points{QJsonObject{{"timeMs",0},{"value",-20}},QJsonObject{{"timeMs",100},{"value",0},{"easing","hold"}}};
         QCOMPARE(automationValueAt(points, 50), -20.);
         QCOMPARE(automationBreakpoints(points, 0).size(), 3);
         QCOMPARE(automationValueAt({}, 10, 17), 17.);
+    }
+    void breakpointsShareOneGrid() {
+        // B73: a play start inside an eased segment ramps through the same cuts as a start at zero.
+        const QJsonArray points{QJsonObject{{"timeMs",0},{"value",0}},QJsonObject{{"timeMs",1000},{"value",1},{"easing","easeIn"}}};
+        const QJsonObject options{{"maxStepMs",30}};
+        const auto fromZero = automationBreakpoints(points, 0, options);
+        auto fromInside = automationBreakpoints(points, 245, options);
+        fromInside.removeFirst();
+        QJsonArray expected;
+        for (const auto& bp : fromZero) { if (bp.toObject()["timeMs"].toDouble() > 245) { expected.append(bp); } }
+        QCOMPARE(fromInside, expected);
     }
     void pointEdits() {
         const auto added = addAutomationPoint({}, {{"timeMs",-2},{"value",3},{"easing","linear"}});
@@ -91,6 +121,49 @@ private slots:
         // ConstantSourceNode gain sample from dsp-reference.mjs sampleParam.
         QCOMPARE(plan.tracks[0].gainSource->valueAt(5,1),0.1129462718963623);
     }
+    // The mixer's filter and EQ inserts use the biquad design of the
+    // lib.audio nodes (native/kernels), so a filter sounds the same in both.
+    void filtersShareTheKernelDesign() {
+        auto doc = document(); auto tracks = doc["tracks"].toArray(); auto track = tracks[0].toObject();
+        track["effects"] = QJsonArray{
+            QJsonObject{{"id","f"},{"type","filter"},{"enabled",true},{"mode","highpass"},{"frequency",700},{"q",6}},
+            QJsonObject{{"id","e"},{"type","eq3"},{"enabled",true},{"lowFreq",150},{"lowGainDb",4},{"midFreq",900},
+                        {"midQ",2},{"midGainDb",-5},{"highFreq",6000},{"highGainDb",3}}};
+        tracks[0] = track; doc["tracks"] = tracks;
+        const auto parsed = nt::parseTimelineJson(QJsonDocument(doc).toJson()); QVERIFY(parsed.timeline);
+        const auto plan = nt::audio::buildMixPlan(*parsed.timeline);
+        std::shared_ptr<nt::audio::BlockProcessor> filter, eq;
+        for (const auto& p : plan.tracks[0].processors) {
+            if (p->id == "f") { filter = p; }
+            if (p->id == "e") { eq = p; }
+        }
+        QVERIFY(filter && eq);
+        const double rate = 48000;
+        filter->prepare(rate); eq->prepare(rate);
+        constexpr std::size_t frames = 512;
+        std::vector<float> mixed(frames * 2);
+        for (std::size_t i = 0; i < mixed.size(); ++i) {
+            mixed[i] = static_cast<float>(0.6 * std::sin(0.031 * static_cast<double>(i * i % 977)) - 0.2 * std::cos(0.7 * static_cast<double>(i)));
+        }
+        auto expected = mixed;
+        const nt::audio::BlockContext context{rate, 0, 1000. / rate};
+        filter->process(mixed, context); eq->process(mixed, context);
+
+        const auto apply = [&](int type, double frequency, double q, double gain) {
+            double coeffs[NT_BIQUAD_COEFFS_LEN];
+            QCOMPARE(nt_biquad_design_webaudio(type, rate, frequency, q, gain, coeffs), NT_OK);
+            std::vector<double> state(NT_BIQUAD_STATE_LEN * 2);
+            nt_biquad_process(coeffs, state.data(), expected.data(), expected.data(), frames, 2);
+        };
+        apply(NT_BIQUAD_HIGHPASS, 700, 6, 0);
+        apply(NT_BIQUAD_LOWSHELF, 150, 1, 4);
+        apply(NT_BIQUAD_PEAKING, 900, 2, -5);
+        apply(NT_BIQUAD_HIGHSHELF, 6000, 1, 3);
+        // Effects.cpp may contract a multiply-add on arm64; the kernels do not.
+        double worst = 0;
+        for (std::size_t i = 0; i < mixed.size(); ++i) { worst = std::max(worst, std::abs(double(mixed[i]) - expected[i])); }
+        QVERIFY2(worst < 1e-6, qPrintable(QString::number(worst)));
+    }
     void panMatchesAudioParam() {
         auto doc = document(); auto tracks = doc["tracks"].toArray(); auto track = tracks[0].toObject();
         track["automation"] = QJsonArray{lane("mixer","pan",{
@@ -114,7 +187,7 @@ private slots:
     }
 };
 int main(int argc, char** argv) {
-    QCoreApplication app(argc, argv); ensureRegistered();
+    QCoreApplication app(argc, argv); registerMeterStage();
     if (app.arguments().contains("--json")) {
         QFile in; if (!in.open(stdin,QIODevice::ReadOnly)) { return 2; }
         QJsonArray out;

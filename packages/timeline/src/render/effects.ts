@@ -1,7 +1,12 @@
-import { fitCurve, channelMidtones } from "./curveFitting.js";
+import type { TemporalSources } from "./denoise.js";
+import { stabilizationNeutral } from "./stabilization.js";
+import { secondaryCurveTransfer, secondaryNeutral } from "./secondaryColor.js";
+import { hueSatCurvesNeutral, hueSatCurvesTransfer } from "./hueSatCurves.js";
+import { curveTransfer } from "./curveTransfer.js";
 import { GENERATOR_MODES, STYLIZE_MODES, type ClipEffect, type TrackEffect } from "../types.js";
 import {
   isClipBlurEffect,
+  isClipDenoiseEffect, isClipStabilizeEffect, isClipDebandEffect, isClipSecondaryColorEffect, isClipHueSatCurvesEffect, isClipExposureEffect,
   isClipChromaKeyEffect,
   isClipColorEffect,
   isClipCurvesEffect,
@@ -20,8 +25,9 @@ import {
   createLabeledTexture,
   createRecipeRunner,
   LabeledTexture,
+  filtersDenoiseSpatialV1, filtersDenoiseTemporalV1, transformStabilizeV1, filterDebandV1, colorSecondaryV1, colorHueSatCurvesV1, colorExposureLinearV1,
   colorCdlV1,
-  colorCurvesV1,
+  colorCurveTransferV1,
   colorGradeV1,
   colorLevelsV1,
   colorLiftGammaGainV1,
@@ -29,7 +35,8 @@ import {
   filtersGlowV1,
   mixerDropShadowV1,
   sharpenUnsharpMaskV1,
-  vignetteV1,
+  sharpenGaussianV1,
+  vignetteV2,
   filtersGrainV2,
   filtersPixelateV1,
   colorPosterizeV1,
@@ -38,6 +45,7 @@ import {
   filtersVisualFxV1,
   chromaKeyV1,
   maskApplyV1,
+  maskMixV1,
   maskFromImageV1,
   alphaPremulToStraightV1,
   alphaStraightToPremulV1,
@@ -54,6 +62,7 @@ import type { AnyWgslStruct, Infer } from "typegpu/data";
 import { parseCssColorOrBlack } from "./color.js";
 import { parseCubeLut, type CubeLut } from "./cubeLut.js";
 import { trackEffectsAsClipEffects } from "./trackEffects.js";
+import { effectMaskCoverage, effectMasksOf, isMaskedEffect } from "../effectMasks.js";
 
 interface AggregatedColor {
   brightness: number;
@@ -83,6 +92,13 @@ interface IntermediatePool {
   textures: [LabeledTexture, LabeledTexture];
   /** Currently holds the latest pixel state (input to next pass). */
   currentIndex: 0 | 1;
+  /** The input of a masked effect, held for the mix after it. */
+  saved?: LabeledTexture;
+}
+
+interface CachedCoverage {
+  key: string;
+  texture: GPUTexture;
 }
 
 interface CachedLut {
@@ -151,8 +167,9 @@ export class WebGPUEffectsProcessor {
 
   private pools = new Map<string, IntermediatePool>();
   private lutTextures = new Map<string, CachedLut>();
+  private coverages = new Map<string, CachedCoverage>();
 
-  constructor(device: GPUDevice) {
+  constructor(device: GPUDevice, private readonly workingFormat: "rgba8unorm" | "rgba16float" = "rgba8unorm") {
     this.device = device;
     this.ctx = createGPUContextFromDevice(device);
     this.executor = createExecutor();
@@ -184,7 +201,7 @@ export class WebGPUEffectsProcessor {
    * {@link WebGPUEffectsProcessor.stepClipEffect} is the only place that knows
    * which shader module an effect type is.
    *
-   * Order: the track key first, on pixels nothing has graded; then the clip's
+   * Order: source noise reduction and stabilization, then the track key and the clip's
    * own new-type effects in the order the document lists them; then the
    * aggregated clip+track colour and blur, and the track sharpen and vignette.
    * The aggregate is one pass over both scopes, so a clip `color` cannot hold
@@ -207,9 +224,11 @@ export class WebGPUEffectsProcessor {
      * and the GPU idles between them. Given an encoder, this records and lets
      * the caller submit the frame once. Omitted, it behaves as it always did.
      */
-    frameEncoder?: GPUCommandEncoder
+    frameEncoder?: GPUCommandEncoder,
+    temporalSources?: TemporalSources<GPUTexture>
   ): GPUTexture {
-    const enabledClip = clipEffects.filter((e) => e.enabled);
+    const enabledClip = clipEffects.filter((e) => e.enabled && !(isMaskedEffect(e) && (isClipColorEffect(e) || isClipBlurEffect(e))));
+    const maskedAggregates = clipEffects.filter((e) => isMaskedEffect(e) && (isClipColorEffect(e) || isClipBlurEffect(e)));
     const enabledTrack = trackEffectsAsClipEffects(trackEffects).filter(
       (e) => e.enabled
     );
@@ -226,7 +245,10 @@ export class WebGPUEffectsProcessor {
     const sharpenActive = sharpen != null && sharpen.amount > 0.001;
     const vignetteActive = vignette != null && vignette.amount > 0.001;
     const chromaKeyActive = chromaKey != null && chromaKey.tolerance > 0.001;
-    const shaderClip = enabledClip.filter(isShaderStepEffect);
+    const shaderClip = [
+      ...clipEffects.filter((e) => e.enabled && (isShaderStepEffect(e) || maskedAggregates.includes(e))),
+      ...enabledTrack.filter(isClipExposureEffect)
+    ];
 
     if (
       !colorActive &&
@@ -242,7 +264,8 @@ export class WebGPUEffectsProcessor {
     if (!frameEncoder) {
       this.ctx.uniformRing.beginSubmission();
     }
-    const pool = this.getPool(poolKey, width, height);
+    const workingFormat = this.workingFormat === "rgba16float" && source.format === "rgba16float" ? "rgba16float" : "rgba8unorm";
+    const pool = this.getPool(poolKey, width, height, workingFormat);
     const encoder =
       frameEncoder ??
       this.device.createCommandEncoder({
@@ -258,10 +281,10 @@ export class WebGPUEffectsProcessor {
     // straight→premul→straight round-trip when chromaKey runs first.
     const sourceLabeled = new LabeledTexture(source, {
       label: `preview-effects-${poolKey}-src`,
-      format: "rgba8unorm",
+      format: source.format,
       width,
       height,
-      meta: { colorSpace: "srgb", alpha: sourceAlpha, bindingKind: "texture_2d" }
+      meta: { colorSpace: "encoded-sdr", alpha: sourceAlpha, bindingKind: "texture_2d" }
     });
     let pendingFirst = true;
 
@@ -289,11 +312,21 @@ export class WebGPUEffectsProcessor {
     ): void => {
       const { input, outIdx } = pick();
       const [wgX, wgY] = module.workgroupSize;
+      const inputs: Record<string, LabeledTexture> = {source: input};
+      if (module.id === filtersDenoiseTemporalV1.id) {
+        if (!temporalSources) { throw new Error("Temporal noise reduction requires neighboring source frames."); }
+        for (const key of ["before", "after"] as const) {
+          const texture = temporalSources[key];
+          inputs[key] = new LabeledTexture(texture, {label: `${poolKey}-denoise-${key}`, format: texture.format, width: texture.width, height: texture.height,
+            meta: {colorSpace: "encoded-sdr", alpha: "straight", bindingKind: "texture_2d"}});
+        }
+      }
       this.executor.encode({
         ctx: this.ctx,
+        workingFormat,
         module,
         encoder,
-        inputs: { source: input },
+        inputs,
         output: pool.textures[outIdx],
         params,
         dispatch:
@@ -313,6 +346,7 @@ export class WebGPUEffectsProcessor {
       const { input, outIdx } = pick();
       this.recipes.encode({
         ctx: this.ctx,
+        workingFormat,
         module,
         encoder,
         inputs: { source: input },
@@ -324,15 +358,18 @@ export class WebGPUEffectsProcessor {
       settle(outIdx, module.io.output.alpha);
     };
 
+    for (const effect of shaderClip.filter(isClipDenoiseEffect)) { this.stepClipEffect(effect, width, height, step, stepRecipe); }
+    for (const effect of shaderClip.filter(isClipStabilizeEffect)) { this.stepClipEffect(effect, width, height, step, stepRecipe); }
     if (chromaKeyActive && chromaKey) {
       this.stepClipEffect(chromaKey, width, height, step, stepRecipe);
     }
-    for (const effect of shaderClip) {
+    for (const effect of shaderClip.filter(effect => !isClipStabilizeEffect(effect) && !isClipDenoiseEffect(effect))) {
       if (effect.type === "lut" && typeof effect.cube === "string") {
         const { texture: lut, parsed } = this.getLutTexture(effect.cube);
         const { input, outIdx } = pick();
         this.executor.encode({
           ctx: this.ctx,
+        workingFormat,
           module: colorCubeLutV1,
           encoder,
           inputs: { source: input, lut },
@@ -346,6 +383,47 @@ export class WebGPUEffectsProcessor {
           dispatch: { kind: "fragment" }
         });
         settle(outIdx, colorCubeLutV1.io.output.alpha);
+      } else if (isMaskedEffect(effect)) {
+        let before: LabeledTexture;
+        if (pendingFirst) {
+          before = sourceLabeled;
+        } else {
+          const current = pool.textures[pool.currentIndex];
+          pool.saved ??= this.makeIntermediate(`preview-effects-${poolKey}-saved`, width, height, workingFormat);
+          encoder.copyTextureToTexture({ texture: current.texture }, { texture: pool.saved.texture }, [width, height, 1]);
+          pool.saved.meta.alpha = current.meta.alpha;
+          before = pool.saved;
+        }
+        if (isClipColorEffect(effect)) {
+          const own = aggregateColor([effect], []);
+          if (isColorActive(own)) step(colorGradeV1, { ...own });
+        } else if (isClipBlurEffect(effect)) {
+          const radius = aggregateBlurRadius([effect], []);
+          if (radius >= 0.5) {
+            step(blurGaussianV1, { radius, sigma: radius / 3, direction: d.vec2f(1, 0) });
+            step(blurGaussianV1, { radius, sigma: radius / 3, direction: d.vec2f(0, 1) });
+          }
+        } else {
+          this.stepClipEffect(effect, width, height, step, stepRecipe);
+        }
+        if (pendingFirst) continue;
+        const coverage = this.coverageTexture(poolKey, effect, width, height);
+        const { input, outIdx } = pick();
+        this.executor.encode({
+          ctx: this.ctx,
+          workingFormat,
+          module: maskMixV1,
+          encoder,
+          inputs: {
+            source: input,
+            base: before,
+            mask: this.label(coverage, `${poolKey}-effect-mask`, width, height, "premultiplied")
+          },
+          output: pool.textures[outIdx],
+          params: { amount: 1 },
+          dispatch: { kind: "fragment" }
+        });
+        settle(outIdx, maskMixV1.io.output.alpha);
       } else {
         this.stepClipEffect(effect, width, height, step, stepRecipe);
       }
@@ -391,8 +469,8 @@ export class WebGPUEffectsProcessor {
    * Encode one clip effect as its shader step, with the parameters
    * `packages/image-nodes/src/nodes/lib-image-*.ts` already settled for the
    * same modules (D7). Only the units the timeline document differs in are
-   * converted here: pixel offsets become UV, a control-point curve becomes the
-   * parametric knobs `color.curves@1` takes.
+   * converted here: pixel offsets become UV and control-point curves become
+   * transfer samples.
    */
   private stepClipEffect(
     effect: ClipEffect,
@@ -404,6 +482,49 @@ export class WebGPUEffectsProcessor {
     ) => void,
     stepRecipe: <P>(module: RecipeModule<P>, params: P) => void
   ): void {
+    if (isClipDenoiseEffect(effect)) {
+      if ((effect.temporalStrength ?? 0) > 0) { step(filtersDenoiseTemporalV1, {strength: effect.temporalStrength!}); }
+      if ((effect.lumaStrength ?? 0) > 0 || (effect.chromaStrength ?? 0) > 0) {
+        step(filtersDenoiseSpatialV1, {lumaStrength: effect.lumaStrength ?? 0, chromaStrength: effect.chromaStrength ?? 0, radius: Math.round(Math.max(1, Math.min(4, effect.radius ?? 2)))});
+      }
+      return;
+    }
+    if (isClipStabilizeEffect(effect)) {
+      if (effect._matrix && !stabilizationNeutral(effect)) {
+        const [a, b, x, c, e, y] = effect._matrix;
+        step(transformStabilizeV1, {a, b, x, c, e, y});
+      }
+      return;
+    }
+    if (isClipDebandEffect(effect)) {
+      step(filterDebandV1, {strength: effect.strength ?? 0, range: Math.round(Math.max(1, Math.min(64, effect.range ?? 16))), threshold: effect.threshold ?? 0.02, dither: effect.dither ?? 0.5});
+      return;
+    }
+    if (isClipSecondaryColorEffect(effect)) {
+      step(colorSecondaryV1, {
+        hueCenter: effect.hueCenter ?? 0,
+        hueWidth: effect.hueWidth ?? 180,
+        hueSoftness: effect.hueSoftness ?? 15,
+        rangeSoftness: effect.rangeSoftness ?? 0.1,
+        saturationMin: effect.saturationMin ?? 0,
+        saturationMax: effect.saturationMax ?? 1,
+        lightnessMin: effect.lightnessMin ?? 0,
+        lightnessMax: effect.lightnessMax ?? 1,
+        hueShift: effect.hueShift ?? 0,
+        saturation: effect.saturation ?? 1,
+        lightness: effect.lightness ?? 0,
+        table: secondaryCurveTransfer(effect).map(value => d.vec4f(...value))
+      });
+      return;
+    }
+    if (isClipExposureEffect(effect)) {
+      step(colorExposureLinearV1, {exposure: effect.exposure ?? 0, rolloff: effect.rolloff ?? 0, whites: effect.whites ?? 0, blacks: effect.blacks ?? 0});
+      return;
+    }
+    if (isClipHueSatCurvesEffect(effect)) {
+      step(colorHueSatCurvesV1, {table: hueSatCurvesTransfer(effect).map(value => d.vec4f(...value))});
+      return;
+    }
     if (effect.type === "stylize" && typeof effect.mode === "string") {
       const index = (STYLIZE_MODES as readonly string[]).indexOf(effect.mode);
       if (index >= 0) {
@@ -463,14 +584,13 @@ export class WebGPUEffectsProcessor {
       return;
     }
     if (isClipGlowEffect(effect)) {
-      // `color` tints the bloom, which `filters.glow@1` has no knob for; the
-      // bloom takes the source's own colour. Threshold and softness are the
-      // recipe's defaults, which is what `lib.image.effects.Glow` ships.
+      const [r, g, b] = colorChannels(effect.color ?? "#ffffff");
       stepRecipe(filtersGlowV1, {
         threshold: filtersGlowV1.paramDefaults.threshold,
         softness: filtersGlowV1.paramDefaults.softness,
         radius: effect.radius,
-        intensity: effect.intensity
+        intensity: effect.intensity,
+        tint: d.vec3f(r, g, b)
       });
       return;
     }
@@ -491,18 +611,25 @@ export class WebGPUEffectsProcessor {
     if (isClipVignetteEffect(effect)) {
       // Without a midpoint the vignette starts where `lib.image.filter.Vignette`
       // starts. A track vignette always carries one.
-      step(vignetteV1, {
+      step(vignetteV2, {
         intensity: effect.amount,
-        radius: effect.radius ?? vignetteV1.paramDefaults.radius,
-        softness: effect.softness
+        radius: effect.radius ?? vignetteV2.paramDefaults.radius,
+        softness: effect.softness,
+        centerX: effect.centerX ?? 0.5,
+        centerY: effect.centerY ?? 0.5,
+        roundness: effect.roundness ?? 0
       });
       return;
     }
     if (isClipSharpenEffect(effect)) {
-      // `radius` has no knob on `filters.sharpen.unsharpMask@1` — its kernel
-      // is fixed — so it is carried in the document and not applied here.
+      const radius = Math.max(0, Math.min(256, effect.radius ?? 1));
+      if (radius > 1) {
+        stepRecipe(sharpenGaussianV1, {amount: effect.amount, threshold: effect.threshold ?? 0, radius});
+        return;
+      }
+      // Preserve the historical box kernel at radius 1.
       step(sharpenUnsharpMaskV1, {
-        amount: effect.amount,
+        amount: effect.amount * radius,
         threshold:
           effect.threshold ?? sharpenUnsharpMaskV1.paramDefaults.threshold
       });
@@ -534,17 +661,7 @@ export class WebGPUEffectsProcessor {
       return;
     }
     if (isClipCurvesEffect(effect)) {
-      const master = fitCurve(effect.master);
-      step(colorCurvesV1, {
-        blackPoint: master.blackPoint,
-        whitePoint: master.whitePoint,
-        shadows: master.shadows,
-        midtones: master.midtones,
-        highlights: master.highlights,
-        redMidtones: channelMidtones(effect.r),
-        greenMidtones: channelMidtones(effect.g),
-        blueMidtones: channelMidtones(effect.b)
-      });
+      step(colorCurveTransferV1, {table: curveTransfer(effect).map(value => d.vec4f(...value))});
       return;
     }
     if (isClipLevelsEffect(effect)) {
@@ -628,7 +745,8 @@ export class WebGPUEffectsProcessor {
     if (!frameEncoder) {
       this.ctx.uniformRing.beginSubmission();
     }
-    const pool = this.getPool(poolKey, width, height);
+    const workingFormat = this.workingFormat === "rgba16float" && source.format === "rgba16float" ? "rgba16float" : "rgba8unorm";
+    const pool = this.getPool(poolKey, width, height, workingFormat);
     const encoder =
       frameEncoder ??
       this.device.createCommandEncoder({
@@ -636,6 +754,7 @@ export class WebGPUEffectsProcessor {
       });
     this.executor.encode({
       ctx: this.ctx,
+      workingFormat,
       module: maskApplyV1,
       encoder,
       inputs: {
@@ -659,6 +778,7 @@ export class WebGPUEffectsProcessor {
     const [wgX, wgY] = alphaPremulToStraightV1.workgroupSize;
     this.executor.encode({
       ctx: this.ctx,
+      workingFormat,
       module: alphaPremulToStraightV1,
       encoder,
       inputs: { source: pool.textures[0] },
@@ -704,6 +824,7 @@ export class WebGPUEffectsProcessor {
     if (!frameEncoder) {
       this.ctx.uniformRing.beginSubmission();
     }
+    const workingFormat = this.workingFormat === "rgba16float" && source.format === "rgba16float" ? "rgba16float" : "rgba8unorm";
     const pool = this.getPool(poolKey, width, height);
     const encoder =
       frameEncoder ??
@@ -714,7 +835,7 @@ export class WebGPUEffectsProcessor {
       mode === "luma"
         ? this.premultiplyForLuma(
             encoder,
-            pool,
+            workingFormat === "rgba16float" ? this.getPool(`${poolKey}:luma`, width, height, workingFormat) : pool,
             source,
             poolKey,
             width,
@@ -724,6 +845,7 @@ export class WebGPUEffectsProcessor {
         : this.label(source, `${poolKey}-src`, width, height, sourceAlpha);
     this.executor.encode({
       ctx: this.ctx,
+      workingFormat,
       module: maskFromImageV1,
       encoder,
       inputs: {
@@ -759,6 +881,7 @@ export class WebGPUEffectsProcessor {
     const [wgX, wgY] = alphaStraightToPremulV1.workgroupSize;
     this.executor.encode({
       ctx: this.ctx,
+      workingFormat: pool.textures[1].format === "rgba16float" ? "rgba16float" : "rgba8unorm",
       module: alphaStraightToPremulV1,
       encoder,
       inputs: {
@@ -793,21 +916,61 @@ export class WebGPUEffectsProcessor {
   ): LabeledTexture {
     return new LabeledTexture(texture, {
       label: `preview-effects-${label}`,
-      format: "rgba8unorm",
+      format: texture.format,
       width,
       height,
-      meta: { colorSpace: "srgb", alpha, bindingKind: "texture_2d" }
+      meta: { colorSpace: "encoded-sdr", alpha, bindingKind: "texture_2d" }
     });
   }
 
-  private getPool(key: string, width: number, height: number): IntermediatePool {
+  private makeIntermediate(label: string, width: number, height: number, format: "rgba8unorm" | "rgba16float"): LabeledTexture {
+    return createLabeledTexture(this.device, {
+      label,
+      width,
+      height,
+      format,
+      usage: intermediateUsage(),
+      meta: { colorSpace: "encoded-sdr", alpha: "premultiplied" }
+    });
+  }
+
+  /** The effect's mask coverage in alpha (RGB = alpha, valid premultiplied), cached per effect. */
+  private coverageTexture(poolKey: string, effect: ClipEffect, width: number, height: number): GPUTexture {
+    const masks = effectMasksOf(effect);
+    const id = `${poolKey}:${effect.id}`;
+    const key = `${width}x${height}:${JSON.stringify(masks)}`;
+    const cached = this.coverages.get(id);
+    if (cached && cached.key === key) return cached.texture;
+    cached?.texture.destroy();
+    const coverage = effectMaskCoverage(masks, width, height) ?? new Float32Array(width * height).fill(1);
+    const bytesPerRow = Math.ceil(width * 4 / 256) * 256;
+    const bytes = new Uint8Array(bytesPerRow * height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const v = Math.round(Math.max(0, Math.min(1, coverage[y * width + x]!)) * 255);
+        bytes.fill(v, y * bytesPerRow + x * 4, y * bytesPerRow + x * 4 + 4);
+      }
+    }
+    const texture = this.device.createTexture({
+      label: `preview-effects-${id}-mask`,
+      size: [width, height],
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+    });
+    this.device.queue.writeTexture({ texture }, bytes, { bytesPerRow }, [width, height]);
+    this.coverages.set(id, { key, texture });
+    return texture;
+  }
+
+  private getPool(key: string, width: number, height: number, format: "rgba8unorm" | "rgba16float" = "rgba8unorm"): IntermediatePool {
     const existing = this.pools.get(key);
-    if (existing && existing.width === width && existing.height === height) {
+    if (existing && existing.width === width && existing.height === height && existing.textures[0].format === format) {
       return existing;
     }
     if (existing) {
       existing.textures[0].destroy();
       existing.textures[1].destroy();
+      existing.saved?.destroy();
     }
     // `alpha` here is only the label a fresh, never-written texture carries.
     // Every pass re-labels its output with what that module declares it wrote,
@@ -817,9 +980,9 @@ export class WebGPUEffectsProcessor {
         label,
         width,
         height,
-        format: "rgba8unorm",
+        format,
         usage: intermediateUsage(),
-        meta: { colorSpace: "srgb", alpha: "premultiplied" }
+        meta: { colorSpace: "encoded-sdr", alpha: "premultiplied" }
       });
     const pool: IntermediatePool = {
       width,
@@ -868,7 +1031,7 @@ export class WebGPUEffectsProcessor {
       format: "rgba16float",
       width,
       height,
-      meta: { colorSpace: "srgb", alpha: "premultiplied", bindingKind: "texture_2d" }
+      meta: { colorSpace: "data", alpha: "premultiplied", bindingKind: "texture_2d" }
     });
     const entry = { texture: labeled, parsed };
     this.lutTextures.set(cube, entry);
@@ -884,7 +1047,11 @@ export class WebGPUEffectsProcessor {
   }
 
   retainOnly(keys: Iterable<string>): void {
-    const keep = new Set(keys);
+    const keep = new Set<string>();
+    for (const key of keys) {
+      keep.add(key);
+      keep.add(`${key}:luma`);
+    }
     for (const key of [...this.pools.keys()]) {
       if (!keep.has(key)) this.releasePool(key);
     }
@@ -894,8 +1061,11 @@ export class WebGPUEffectsProcessor {
     for (const pool of this.pools.values()) {
       pool.textures[0].destroy();
       pool.textures[1].destroy();
+      pool.saved?.destroy();
     }
     this.pools.clear();
+    for (const coverage of this.coverages.values()) coverage.texture.destroy();
+    this.coverages.clear();
     for (const lut of this.lutTextures.values()) lut.texture.destroy();
     this.lutTextures.clear();
     this.ctx.scratch.dispose();
@@ -987,6 +1157,12 @@ function clamp(v: number, lo: number, hi: number): number {
  */
 function isShaderStepEffect(effect: ClipEffect): boolean {
   return (
+    (isClipDenoiseEffect(effect) && !!(effect.lumaStrength || effect.chromaStrength || effect.temporalStrength)) ||
+    (isClipStabilizeEffect(effect) && !stabilizationNeutral(effect)) ||
+    (isClipDebandEffect(effect) && (effect.strength ?? 0) > 0) ||
+    (isClipSecondaryColorEffect(effect) && !secondaryNeutral(effect)) ||
+    (isClipHueSatCurvesEffect(effect) && !hueSatCurvesNeutral(effect)) ||
+    (isClipExposureEffect(effect) && !!(effect.exposure || effect.rolloff || effect.whites || effect.blacks)) ||
     effect.type === "lut" ||
     effect.type === "stylize" ||
     effect.type === "generator" ||
@@ -1004,4 +1180,16 @@ function isShaderStepEffect(effect: ClipEffect): boolean {
     isClipLiftGammaGainEffect(effect) ||
     isClipGrainEffect(effect)
   );
+}
+
+/** Enabled effect types the GPU chain cannot execute, including future types. */
+export function unsupportedGpuEffectTypes(layers: readonly { effects?: ClipEffect[]; trackEffects?: TrackEffect[] }[]): string[] {
+  const supported = new Set(["denoise", "stabilize", "deband", "secondaryColor", "hueSatCurves", "exposure", "color", "blur", "dropShadow", "glow", "vignette", "sharpen", "chromaKey", "curves", "levels", "liftGammaGain", "grain", "pixelate", "posterize", "directionalBlur", "lensDistortion", "stylize", "generator", "lut"]);
+  const found = new Set<string>();
+  for (const layer of layers) {
+    for (const effect of [...layer.effects ?? [], ...trackEffectsAsClipEffects(layer.trackEffects)]) {
+      if (effect.enabled && !supported.has(effect.type)) found.add(effect.type);
+    }
+  }
+  return [...found].sort();
 }

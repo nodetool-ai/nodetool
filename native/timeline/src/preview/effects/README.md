@@ -1,6 +1,8 @@
 # Timeline effects
 
-The app compiles `EffectsRegistrations.cpp` directly into its executable.
+The effects, their shaders and their hook registration are in the
+[timeline player module](../../../../timeline-player/README.md#standard-hooks).
+The app links its startup registrar, `nodetool_timeline_effects_registrar`.
 It registers hooks only with a `QGuiApplication`, so `--dump-plan` keeps the
 existing plan. Blend handlers receive container-sized premultiplied surfaces
 with opacity already applied. They undo premultiplication for the channel
@@ -35,7 +37,7 @@ step 2 effects, all stylize modes, all generator modes, shape masks and mattes.
 clip. `visualFxFixtures` in `check-effects.mjs` lists every mode and frame.
 Animated stylize and generator effects receive clip evaluation time in seconds,
 stepped for leaves and unstepped for groups. The context hooks in
-[`SceneHooks.h`](../layers/SceneHooks.h) also carry the document, the clip's
+[`SceneHooks.h`](../../../../timeline-player/src/preview/layers/SceneHooks.h) also carry the document, the clip's
 track, clip evaluation time, sequence time, fps and sequence frame index.
 Fixed grain keeps its authored seed.
 Animated grain uses the context's sequence frame index,
@@ -43,6 +45,14 @@ Animated grain uses the context's sequence frame index,
 sequence clock stays unstepped for grouped clips and temporal echoes.
 Missing document fps defaults to 30 in the timeline parser.
 The driver compares every listed frame with the export.
+
+Authored tone curves use piecewise-linear transfer samples, with the master
+curve applied before each channel curve. A 256-entry table matches the encoded
+8-bit input grid and interpolates between samples for unpremultiplied values.
+Native rendering stores the table in a cached RGBA16F texture. Shared GPU
+rendering uses uniform samples, and CPU rendering uses the same transfer table.
+This preserves channel bends and endpoint values that parametric curve fitting
+discarded. It does not change the pipeline's encoded-light working space.
 
 `clip-grain-animated` and `group-grain-animated` use a static image at 24 fps,
 with golden frames 17 and 18. An optional `distinctFrames` array lists pairs
@@ -157,3 +167,5 @@ ctest --test-dir build -R '^(tst_masks|tst_effectplan|tst_effectresources|effect
 
 `tst_effectresources` uses QRhi’s Null backend to check cache reuse, bounded
 LUT eviction and resource lifetime without a GPU.
+
+A numeric parameter from the Effects panel can be keyed. Its curve is the `paramCurves` entry `effect:<effectId>:<param>` (`src/scene/ParamCurves.h`). `decorateEffects` writes the value at the frame over the effect's static one, so the plan reads a plain number. `kEffectParams` in `src/edit/keyframes/Keyframes.cpp` lists what can be keyed, and `tst_effectplan` checks that each one reaches the plan.

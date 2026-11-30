@@ -11,7 +11,13 @@
 import { recordGenerationReceipt } from "../generation-receipt.js";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
-import { BaseProvider, type ProviderCapability } from "./base-provider.js";
+import {
+  BaseProvider,
+  type EndpointCallRequest,
+  type EndpointCallResult,
+  type MediaUpload,
+  type ProviderCapability
+} from "./base-provider.js";
 import { safeFetch } from "./safe-url.js";
 import { isString } from "@nodetool-ai/protocol";
 import { createLogger } from "@nodetool-ai/config";
@@ -24,7 +30,12 @@ import type {
   ImageToVideoParams,
   LanguageModel,
   Message,
+  MusicCoverParams,
+  MusicExtendParams,
+  MusicInpaintParams,
   MusicModel,
+  MusicSourceParams,
+  MusicTask,
   ProviderStreamItem,
   TextToImageParams,
   TextToMusicParams,
@@ -46,11 +57,29 @@ import {
   getManifestNodeMeta,
   selectPrimaryImageInput,
   selectMaskImageInput,
+  selectEndFrameInput,
+  endFrameUnsupportedError,
   type ModelInputField
 } from "./manifest-models.js";
 import { validateReferenceInputs } from "./manifest-models.js";
 import { registerWebhookWait } from "./kie-webhook-registry.js";
+import {
+  KIE_API_BASE,
+  KIE_MANIFEST_PATH,
+  KIE_MANIFEST_PKG,
+  KIE_SUNO_CALLBACK,
+  KIE_UPLOAD_URL,
+  callKieEndpoint,
+  checkKieStatus,
+  downloadKieMedia,
+  fetchKieTaskCredits,
+  getWebhookBaseUrl,
+  kieHeaders,
+  kieWebhookCallbackUrl,
+  uploadKieMedia
+} from "./kie-endpoint.js";
 import { sniffAudioMime } from "./audio-mime.js";
+import { probeDurationSec } from "../media/probe.js";
 import { detectImageMime, extForImageMime } from "./image-mime.js";
 import { sniffMediaMime } from "./media-mime.js";
 import { OpenAIProvider } from "./openai-provider.js";
@@ -67,27 +96,31 @@ import {
 
 const log = createLogger("nodetool.runtime.providers.kie");
 
+/**
+ * Suno endpoints that edit an uploaded song, by KIE model id, and the music
+ * task each performs. Their fields come from the KIE manifest
+ * (`kie-codegen/src/configs/audio.ts`, read from docs.kie.ai).
+ */
+const KIE_MUSIC_EDIT_MODELS: Readonly<Record<string, MusicTask>> = {
+  "upload-and-cover-audio": "music_cover",
+  "upload-and-extend-audio": "music_extend",
+  "add-vocals": "music_inpaint",
+  "add-instrumental": "music_inpaint"
+};
+
+const KIE_MUSIC_EDIT_NAMES: Readonly<Record<string, string>> = {
+  "upload-and-cover-audio": "Suno Cover (upload)",
+  "upload-and-extend-audio": "Suno Extend (upload)",
+  "add-vocals": "Suno Add Vocals",
+  "add-instrumental": "Suno Add Instrumental"
+};
+
+export { kieEnvelopeError } from "./kie-endpoint.js";
+
 function combineSignals(signal: AbortSignal | undefined, timeout: AbortSignal | undefined): AbortSignal | undefined {
   if (!signal) return timeout;
   if (!timeout) return signal;
   return AbortSignal.any([signal, timeout]);
-}
-
-const KIE_API_BASE = "https://api.kie.ai";
-const KIE_UPLOAD_URL =
-  "https://kieai.redpandaai.co/api/file-stream-upload";
-// The Suno API always requires a callBackUrl. When KIE_WEBHOOK_URL is set we
-// use it; otherwise a placeholder satisfies the requirement (we poll instead).
-const KIE_SUNO_CALLBACK = "https://nodetool.ai/kie-callback";
-
-/**
- * When set, KIE tasks are submitted with a real callBackUrl and the provider
- * waits for the webhook instead of polling. Set to the public base URL of this
- * server (e.g. `https://myserver.example.com`).
- */
-function getWebhookBaseUrl(): string | undefined {
-  const url = process.env.KIE_WEBHOOK_URL;
-  return url && url.trim() ? url.replace(/\/+$/, "") : undefined;
 }
 
 type KieChatApi = "openai" | "anthropic" | "responses";
@@ -321,13 +354,6 @@ function chatModel(model: string): KieChatModel | undefined {
   return KIE_CHAT_MODELS.find((m) => m.id === model);
 }
 
-function headers(apiKey: string) {
-  return {
-    Authorization: `Bearer ${apiKey}`,
-    "Content-Type": "application/json"
-  };
-}
-
 /** Resolve the abort reason as an Error (mirrors the gemini provider). */
 function abortError(signal?: AbortSignal): Error {
   return signal?.reason instanceof Error ? signal.reason : new Error("Aborted");
@@ -352,49 +378,9 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/**
- * KIE reports API errors inside HTTP-200 bodies as `{code, msg}`. Map the known
- * error codes to a message and throw; code 200 (and any unmapped code) passes
- * through. Mirrors kie-base's `checkStatus` — without this a failed job returns
- * a 200 that the poll loop reads as "not done yet" and runs to full timeout.
- */
-/** The `code` values KIE returns inside an HTTP-200 error envelope. */
-const KIE_ERROR_CODES: Record<number, string> = {
-  401: "Unauthorized",
-  402: "Insufficient Credits",
-  404: "Not Found",
-  422: "Validation Error",
-  429: "Rate Limited",
-  455: "Service Unavailable",
-  500: "Server Error",
-  501: "Generation Failed",
-  505: "Feature Disabled"
-};
-
-/**
- * Classify a KIE response envelope. Returns the error KIE announced inside an
- * otherwise-successful HTTP response, or null when the envelope is not an
- * error. The live contract probe reads this to check that the error envelope
- * still looks the way the provider expects.
- */
-export function kieEnvelopeError(
-  data: Record<string, unknown>
-): { code: number; label: string; message: string } | null {
-  const code = Number(data.code);
-  const label = KIE_ERROR_CODES[code];
-  if (!label) return null;
-  const message = isString(data.msg) ? data.msg : "";
-  return { code, label, message };
-}
-
-function checkStatus(data: Record<string, unknown>): void {
-  const error = kieEnvelopeError(data);
-  if (error) throw new Error(`${error.label}: ${JSON.stringify(data)}`);
-}
-
 /** Decode a `createTask` body into the task id it announces. */
 export function decodeKieTaskSubmission(data: Record<string, unknown>): string {
-  checkStatus(data);
+  checkKieStatus(data);
   const taskId = (data.data as Record<string, unknown>)?.taskId;
   if (!isString(taskId) || taskId.length === 0) {
     throw new Error(`No taskId in Kie response: ${JSON.stringify(data)}`);
@@ -407,7 +393,7 @@ export function decodeKieRecordInfo(data: Record<string, unknown>): {
   state: string;
   failMsg: string;
 } {
-  checkStatus(data);
+  checkKieStatus(data);
   const payload = (data.data as Record<string, unknown>) ?? {};
   const state = payload.state;
   if (!isString(state) || state.length === 0) {
@@ -421,7 +407,7 @@ export function decodeKieRecordInfo(data: Record<string, unknown>): {
  * as a JSON *string* under `data.resultJson`, so this is two decodes.
  */
 export function decodeKieResultUrls(data: Record<string, unknown>): string[] {
-  checkStatus(data);
+  checkKieStatus(data);
   const resultJsonStr = (data.data as Record<string, unknown>)?.resultJson;
   if (!isString(resultJsonStr)) {
     throw new Error("No resultJson in Kie response");
@@ -443,7 +429,7 @@ export function decodeKieResultUrls(data: Record<string, unknown>): string[] {
  * Parse a KIE JSON response defensively: a gateway 502 returns an HTML page, not
  * JSON, so read the text and surface a "Kie <label> failed: <status> …" error
  * with a body snippet rather than a bare SyntaxError. Applies the HTTP-200 error
- * envelope check ({@link checkStatus}) on every parsed body.
+ * envelope check ({@link checkKieStatus}) on every parsed body.
  */
 async function parseKieJson(
   res: Response,
@@ -458,7 +444,7 @@ async function parseKieJson(
       `Kie ${label} failed: ${res.status} ${text.slice(0, 200)}`
     );
   }
-  if (data.code !== undefined) checkStatus(data);
+  if (data.code !== undefined) checkKieStatus(data);
   return data;
 }
 
@@ -595,7 +581,7 @@ async function submitTask(
 ): Promise<string> {
   const res = await fetch(`${KIE_API_BASE}/api/v1/jobs/createTask`, {
     method: "POST",
-    headers: headers(apiKey),
+    headers: kieHeaders(apiKey),
     body: JSON.stringify({ model, input }),
     signal
   });
@@ -622,10 +608,8 @@ async function submitTaskWithWebhook(
   input: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<string> {
-  const webhookBase = getWebhookBaseUrl();
-  const finalInput = webhookBase
-    ? { ...input, callBackUrl: `${webhookBase}/api/kie/webhook` }
-    : input;
+  const webhookUrl = kieWebhookCallbackUrl();
+  const finalInput = webhookUrl ? { ...input, callBackUrl: webhookUrl } : input;
   return submitTask(apiKey, model, finalInput, signal);
 }
 
@@ -639,14 +623,14 @@ async function pollUntilDone(
   const url = `${KIE_API_BASE}/api/v1/jobs/recordInfo?taskId=${taskId}`;
   // KIE reports failures two ways that both look like "still running" to a naive
   // loop: a persistent non-OK poll (429/5xx/revoked key) after createTask
-  // succeeded, and an HTTP-200 body carrying an error `code` (checkStatus). Both
+  // succeeded, and an HTTP-200 body carrying an error `code` (checkKieStatus). Both
   // used to run the full maxAttempts (~20 min) before blaming a slow job. Fail
   // fast: on a bounded run of consecutive HTTP errors, and immediately on a code
   // envelope (via parseKieJson).
   const MAX_CONSECUTIVE_ERRORS = 5;
   let consecutiveErrors = 0;
   for (let i = 0; i < maxAttempts; i++) {
-    const res = await fetch(url, { headers: headers(apiKey), signal });
+    const res = await fetch(url, { headers: kieHeaders(apiKey), signal });
     if (!res.ok) {
       consecutiveErrors += 1;
       if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
@@ -703,7 +687,7 @@ async function downloadResultBytes(
   signal?: AbortSignal
 ): Promise<Uint8Array> {
   const url = `${KIE_API_BASE}/api/v1/jobs/recordInfo?taskId=${taskId}`;
-  const res = await fetch(url, { headers: headers(apiKey), signal });
+  const res = await fetch(url, { headers: kieHeaders(apiKey), signal });
   if (!res.ok) throw new Error(`Failed to get Kie result: ${res.status}`);
   const resultUrls = decodeKieResultUrls(
     await parseKieJson(res, "recordInfo")
@@ -725,13 +709,11 @@ async function submitSuno(
   input: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<string> {
-  const callBackUrl = getWebhookBaseUrl()
-    ? `${getWebhookBaseUrl()}/api/kie/webhook`
-    : KIE_SUNO_CALLBACK;
+  const callBackUrl = kieWebhookCallbackUrl() ?? KIE_SUNO_CALLBACK;
   const body = { ...input, callBackUrl };
   const res = await fetch(`${KIE_API_BASE}${endpoint}`, {
     method: "POST",
-    headers: headers(apiKey),
+    headers: kieHeaders(apiKey),
     body: JSON.stringify(body),
     signal
   });
@@ -760,7 +742,7 @@ async function pollSuno(
     "SENSITIVE_WORD_ERROR"
   ]);
   for (let i = 0; i < maxAttempts; i++) {
-    const res = await fetch(url, { headers: headers(apiKey), signal });
+    const res = await fetch(url, { headers: kieHeaders(apiKey), signal });
     const data = await parseKieJson(res, "record-info");
     const status = (data.data as Record<string, unknown>)?.status as string;
     if (status === "SUCCESS") return data;
@@ -776,9 +758,6 @@ async function pollSuno(
   );
 }
 
-const KIE_MANIFEST_PKG = "@nodetool-ai/kie-nodes";
-const KIE_MANIFEST_PATH = "kie-manifest.json";
-
 export class KieProvider extends BaseProvider {
   private apiKey: string;
 
@@ -793,7 +772,10 @@ export class KieProvider extends BaseProvider {
       "extend_video",
       "upscale_video",
       "text_to_speech",
-      "text_to_music"
+      "text_to_music",
+      "music_cover",
+      "music_extend",
+      "music_inpaint"
     ];
   }
 
@@ -815,6 +797,56 @@ export class KieProvider extends BaseProvider {
       throw new Error("KIE_API_KEY is not configured");
     }
     return this.apiKey;
+  }
+
+  override supportsEndpointCalls(): boolean {
+    return true;
+  }
+
+  /**
+   * Run a KIE endpoint the way the kie-nodes pack calls it. `route` selects
+   * the endpoint family:
+   *
+   * - no route: the job API (`createTask`, then `recordInfo` polling).
+   *   `model` is the KIE model name and `input` its arguments.
+   * - `suno:<path>`: a Suno endpoint such as `suno:/api/v1/generate`, polled
+   *   through `record-info`. `input` is the request body.
+   * - `direct:<path>`: an endpoint that answers in its submit response, such
+   *   as `direct:/api/v1/omni/audio/create`. `input` is the request body.
+   *
+   * Any other route is rejected. With `KIE_WEBHOOK_URL` set, job and Suno
+   * tasks wait for KIE's callback instead of polling. `metadata.creditsConsumed`
+   * carries the credits KIE reported for the task.
+   */
+  override async callEndpoint(
+    req: EndpointCallRequest
+  ): Promise<EndpointCallResult> {
+    return callKieEndpoint(this.requireApiKey(), req);
+  }
+
+  /** Upload to KIE's file host. The top-level MIME type picks the folder. */
+  override async uploadMedia(upload: MediaUpload): Promise<string> {
+    return uploadKieMedia(this.requireApiKey(), upload);
+  }
+
+  /** Screened download that retries 429/5xx, since the result is billed. */
+  override async downloadMedia(
+    url: string,
+    signal?: AbortSignal
+  ): Promise<Uint8Array> {
+    return downloadKieMedia(url, signal);
+  }
+
+  /**
+   * The credits KIE billed for a task, for the cost reconciler. Null when no
+   * key is configured or KIE reports no credits for the task.
+   */
+  async fetchBillingCost(
+    requestId: string
+  ): Promise<{ creditsConsumed: number } | null> {
+    if (!this.apiKey || !this.apiKey.trim()) return null;
+    const creditsConsumed = await fetchKieTaskCredits(this.apiKey, requestId);
+    return creditsConsumed === undefined ? null : { creditsConsumed };
   }
 
   private makeOpenAIProvider(basePath: string): OpenAIProvider {
@@ -1003,8 +1035,27 @@ export class KieProvider extends BaseProvider {
     return loadTTSModels(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, "kie");
   }
 
+  /**
+   * The manifest's music generators, plus the Suno upload endpoints in
+   * {@link KIE_MUSIC_EDIT_MODELS}, listed under the task each performs. The
+   * manifest reader leaves those out of the music list because they require a
+   * source song.
+   */
   override async getAvailableMusicModels(): Promise<MusicModel[]> {
-    return loadMusicModels(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, "kie");
+    const generators = loadMusicModels(
+      KIE_MANIFEST_PKG,
+      KIE_MANIFEST_PATH,
+      "kie"
+    ).filter((m) => !(m.id in KIE_MUSIC_EDIT_MODELS));
+    const editors: MusicModel[] = Object.entries(KIE_MUSIC_EDIT_MODELS).map(
+      ([id, task]) => ({
+        id,
+        name: KIE_MUSIC_EDIT_NAMES[id] ?? id,
+        provider: "kie",
+        supportedTasks: [task]
+      })
+    );
+    return [...generators, ...editors];
   }
 
   /** Resolve poll interval and attempt count for a model's async task. */
@@ -1056,36 +1107,16 @@ export class KieProvider extends BaseProvider {
     const modelId = params.model.id;
     log.debug("Kie textToMusic", { model: modelId });
 
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    if (KIE_MUSIC_EDIT_MODELS[modelId]) {
+      throw new Error(
+        `${modelId} edits an uploaded song and cannot generate from a prompt`
+      );
+    }
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const meta = getManifestNodeMeta(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
     if (meta?.useSuno && meta.sunoEndpoint) {
       const input = this.buildSunoInput(modelId, params);
-      const taskId = await submitSuno(apiKey, meta.sunoEndpoint, input, signal);
-      const { pollInterval, maxAttempts } = this.sunoPollConfig(
-        meta.pollInterval,
-        meta.maxAttempts,
-        params.timeoutSeconds
-      );
-      if (getWebhookBaseUrl()) {
-        const timeoutMs = pollInterval * maxAttempts;
-        log.info("Waiting for KIE Suno webhook callback", { taskId, timeoutMs });
-        await registerWebhookWait(taskId, timeoutMs, signal);
-        // After webhook fires, fetch the record to download audio
-        const url = `${KIE_API_BASE}/api/v1/generate/record-info?taskId=${taskId}`;
-        const res = await fetch(url, { headers: headers(apiKey), signal });
-        const record = await parseKieJson(res, "record-info");
-        const bytes = await this.downloadSunoAudio(record, signal);
-        return { data: bytes, mimeType: sniffAudioMime(bytes) };
-      }
-      const record = await pollSuno(
-        apiKey,
-        taskId,
-        pollInterval,
-        maxAttempts,
-        signal
-      );
-      const bytes = await this.downloadSunoAudio(record, signal);
-      return { data: bytes, mimeType: sniffAudioMime(bytes) };
+      return this.runSuno(apiKey, modelId, input, params.timeoutSeconds, signal);
     }
 
     // Fallback: a music model that doesn't route through Suno.
@@ -1102,6 +1133,175 @@ export class KieProvider extends BaseProvider {
     await waitForCompletion(apiKey, taskId, pollInterval, maxAttempts, signal);
     const bytes = await downloadResultBytes(apiKey, taskId, signal);
     return { data: bytes, mimeType: sniffAudioMime(bytes) };
+  }
+
+  /**
+   * Submit a Suno task, wait for it (webhook or poll) and download the first
+   * track it produced.
+   */
+  private async runSuno(
+    apiKey: string,
+    modelId: string,
+    input: Record<string, unknown>,
+    timeoutSeconds: number | null | undefined,
+    signal: AbortSignal | undefined
+  ): Promise<EncodedAudioResult> {
+    const meta = getManifestNodeMeta(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
+    if (!meta?.useSuno || !meta.sunoEndpoint) {
+      throw new Error(`KIE model ${modelId} is not a Suno endpoint`);
+    }
+    const taskId = await submitSuno(apiKey, meta.sunoEndpoint, input, signal);
+    const { pollInterval, maxAttempts } = this.sunoPollConfig(
+      meta.pollInterval,
+      meta.maxAttempts,
+      timeoutSeconds
+    );
+    if (getWebhookBaseUrl()) {
+      const timeoutMs = pollInterval * maxAttempts;
+      log.info("Waiting for KIE Suno webhook callback", { taskId, timeoutMs });
+      await registerWebhookWait(taskId, timeoutMs, signal);
+      // After webhook fires, fetch the record to download audio
+      const url = `${KIE_API_BASE}/api/v1/generate/record-info?taskId=${taskId}`;
+      const res = await fetch(url, { headers: kieHeaders(apiKey), signal });
+      const record = await parseKieJson(res, "record-info");
+      const bytes = await this.downloadSunoAudio(record, signal);
+      return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    }
+    const record = await pollSuno(
+      apiKey,
+      taskId,
+      pollInterval,
+      maxAttempts,
+      signal
+    );
+    const bytes = await this.downloadSunoAudio(record, signal);
+    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+  }
+
+  /** The upload endpoint for `modelId`, checked against the task. */
+  private requireMusicEditModel(modelId: string, task: MusicTask): void {
+    if (KIE_MUSIC_EDIT_MODELS[modelId] === task) return;
+    const fits = Object.entries(KIE_MUSIC_EDIT_MODELS)
+      .filter(([, t]) => t === task)
+      .map(([id]) => id);
+    throw new Error(
+      `KIE model ${modelId} does not support ${task}. Use one of: ${fits.join(", ")}`
+    );
+  }
+
+  /**
+   * Upload the source song and build the Suno body every upload endpoint
+   * shares. On these endpoints `style` carries the target style and `lyrics`
+   * the words; `prompt` would be read as lyrics, so it is not sent.
+   */
+  private async sunoUploadInput(
+    modelId: string,
+    source: Uint8Array,
+    params: MusicSourceParams,
+    signal: AbortSignal | undefined
+  ): Promise<Record<string, unknown>> {
+    if (source.byteLength === 0) throw new Error("source audio is empty");
+    signal?.throwIfAborted();
+    const uploadUrl = await this.uploadMedia({
+      bytes: source,
+      mimeType: params.sourceMimeType || sniffAudioMime(source),
+      signal
+    });
+    const fields = getModelInputFields(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
+    const has = (name: string) => this.declaresField(fields, name);
+    const input: Record<string, unknown> = { uploadUrl };
+    const style = params.prompt?.trim();
+    if (style) input[has("tags") ? "tags" : "style"] = style;
+    const lyrics = params.lyrics?.trim();
+    if (lyrics) input.lyrics = lyrics;
+    // The add-* endpoints require a title and negative tags.
+    if (has("title")) input.title = "NodeTool";
+    if (has("negativeTags")) input.negativeTags = "low quality, distorted";
+    for (const f of fields) {
+      if (f.required && input[f.name] === undefined) {
+        const d = defaultForField(f);
+        if (d !== undefined && d !== "") input[f.name] = d;
+      }
+    }
+    return input;
+  }
+
+  /** Suno cover of an uploaded song (`/api/v1/generate/upload-cover`). */
+  override async musicCover(
+    source: Uint8Array,
+    params: MusicCoverParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    this.requireMusicEditModel(modelId, "music_cover");
+    const apiKey = this.requireApiKey();
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
+    const input = await this.sunoUploadInput(modelId, source, params, signal);
+    const instrumental = params.instrumental === true;
+    input.instrumental = instrumental;
+    if (instrumental) delete input.lyrics;
+    if (params.strength != null) {
+      input.audioWeight = Math.round(Math.min(1, Math.max(0, params.strength)) * 100) / 100;
+    }
+    return this.runSuno(apiKey, modelId, input, params.timeoutSeconds, signal);
+  }
+
+  /**
+   * Suno continuation of an uploaded song (`/api/v1/generate/upload-extend`).
+   * Suno branches off at `continueAt`, which must fall inside the song, so an
+   * unset point becomes one second before the end.
+   */
+  override async musicExtend(
+    source: Uint8Array,
+    params: MusicExtendParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    this.requireMusicEditModel(modelId, "music_extend");
+    if (params.extendBeforeSeconds) {
+      throw new Error("Suno extends forward only; extendBeforeSeconds is not supported");
+    }
+    const apiKey = this.requireApiKey();
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
+    let continueAt = params.continueAtSeconds ?? undefined;
+    if (continueAt == null) {
+      const total = await probeDurationSec(source, { signal });
+      if (total == null || !(total > 1)) {
+        throw new Error("Could not read the source audio's duration; set continueAtSeconds");
+      }
+      continueAt = Math.floor(total - 1);
+    }
+    const input = await this.sunoUploadInput(modelId, source, params, signal);
+    input.continueAt = continueAt;
+    input.instrumental = !params.lyrics?.trim();
+    return this.runSuno(apiKey, modelId, input, params.timeoutSeconds, signal);
+  }
+
+  /**
+   * Suno overdub: `layer` with `track: "vocals"` sings over an instrumental
+   * (`add-vocals`), with `track: "instrumental"` builds a backing around an
+   * a cappella (`add-instrumental`). Both work on the whole song. Suno's
+   * section replacement and stem separation need a Suno task id, not an
+   * uploaded song, so `replace` and `extract` are not offered here.
+   */
+  override async musicInpaint(
+    source: Uint8Array,
+    params: MusicInpaintParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    this.requireMusicEditModel(modelId, "music_inpaint");
+    const mode = params.mode ?? "replace";
+    const wanted = modelId === "add-vocals" ? "vocals" : "instrumental";
+    if (mode !== "layer" || (params.track && params.track !== wanted)) {
+      throw new Error(
+        `KIE ${modelId} supports mode "layer" with track "${wanted}" only`
+      );
+    }
+    if (params.startSeconds != null || params.endSeconds != null) {
+      throw new Error(`KIE ${modelId} layers over the whole song; a time window is not supported`);
+    }
+    const apiKey = this.requireApiKey();
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
+    const input = await this.sunoUploadInput(modelId, source, params, signal);
+    return this.runSuno(apiKey, modelId, input, params.timeoutSeconds, signal);
   }
 
   /** Poll interval/attempts for a Suno task, honoring a per-call timeout. */
@@ -1212,7 +1412,7 @@ export class KieProvider extends BaseProvider {
 
     log.debug("Kie textToVideo", { model: modelId });
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const { pollInterval, maxAttempts } = this.pollConfig(
       modelId,
       params.timeoutSeconds
@@ -1522,7 +1722,7 @@ export class KieProvider extends BaseProvider {
       throw new Error(`Kie model ${params.model.id} does not support image_to_video`);
     }
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const imageUrls = await this.uploadImages(apiKey, [image], signal);
     if (imageUrls.length === 0) {
       throw new Error("The input image is empty.");
@@ -1531,6 +1731,14 @@ export class KieProvider extends BaseProvider {
     const modelId = params.model.id;
     const fields = getModelInputFields(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
     const input: Record<string, unknown> = this.imageInput(modelId, imageUrls);
+    if (params.endImage?.length) {
+      const endField = selectEndFrameInput(
+        getModelImageInputs(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId)
+      );
+      if (!endField) throw endFrameUnsupportedError("Kie", modelId);
+      const [endUrl] = await this.uploadImages(apiKey, [params.endImage], signal);
+      if (endUrl) input[endField.apiName] = endField.isList ? [endUrl] : endUrl;
+    }
     if (params.prompt) input.prompt = params.prompt;
     this.applyEditOptions(input, fields, params);
     this.applyVideoDuration(input, fields, params);
@@ -1655,7 +1863,7 @@ export class KieProvider extends BaseProvider {
       throw new Error(`Kie model ${modelId} does not support upscale_video`);
     }
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const videoUrl = await uploadMediaBytes(apiKey, video, signal, "video");
     const fields = getModelInputFields(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
     const videoField = getModelMediaInputs(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId)

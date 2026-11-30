@@ -6,13 +6,15 @@ import AddToCanvasIcon from "@mui/icons-material/AddPhotoAlternate";
 import { MessageContent } from "../../../stores/ApiTypes";
 import ImageView from "../../node/ImageView";
 import AudioPlayer from "../../audio/AudioPlayer";
+import { MessageDocumentAttachment } from "./MessageDocumentAttachment";
 import {
   BORDER_RADIUS,
   MOTION,
   SPACING,
   ToolbarIconButton,
   Z_INDEX,
-  getSpacingPx
+  getSpacingPx,
+  ICON_SIZE
 } from "../../ui_primitives";
 import {
   useAddMediaToCanvas,
@@ -54,7 +56,7 @@ const wrapperStyles = css({
       backgroundColor: "var(--palette-c_scrim_strong)"
     },
     "& svg": {
-      fontSize: 14
+      fontSize: ICON_SIZE.xs
     }
   },
   "&:hover .add-to-canvas-button": {
@@ -245,7 +247,7 @@ export const MessageContentRenderer: React.FC<MessageContentRendererProps> = Rea
       );
     }
     case "document":
-      return <div>{t("i18n-next54.message.document")}</div>;
+      return <MessageDocumentAttachment document={content.document} />;
     default:
       return null;
   }

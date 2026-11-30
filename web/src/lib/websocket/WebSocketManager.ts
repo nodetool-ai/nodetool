@@ -59,6 +59,12 @@ export interface WebSocketConfig {
    * the server to route it back to. Falls back to `url` when it throws.
    */
   urlProvider?: () => string | Promise<string>;
+  /**
+   * Opens the socket. Defaults to the browser's `WebSocket`. The desktop app
+   * passes `CloudWebSocket` for a cloud document, whose socket the main
+   * process opens with the account's credential (D25).
+   */
+  createSocket?: (url: string, protocols?: string | string[]) => WebSocket;
 }
 
 export interface WebSocketMessage {
@@ -121,10 +127,14 @@ const STATE_TRANSITIONS: Record<string, ConnectionStateTransition> = {
   }
 };
 
+/** The fields of a `CloseEvent` the manager reads, so a synthesized close can be passed too. */
+type CloseDetails = Pick<CloseEvent, "code" | "reason" | "wasClean">;
+
 export class WebSocketManager extends EventEmitter<WebSocketManagerEvents> {
-  private config: Required<Omit<WebSocketConfig, "protocols" | "urlProvider">> & {
+  private config: Required<Omit<WebSocketConfig, "protocols" | "urlProvider" | "createSocket">> & {
     protocols?: string | string[];
     urlProvider?: () => string | Promise<string>;
+    createSocket?: (url: string, protocols?: string | string[]) => WebSocket;
   };
   private ws: WebSocket | null = null;
   private state: ConnectionState = "disconnected";
@@ -165,7 +175,8 @@ export class WebSocketManager extends EventEmitter<WebSocketManagerEvents> {
       heartbeatInterval: config.heartbeatInterval ?? 45000,
       heartbeatTimeout: config.heartbeatTimeout ?? 10000,
       maxQueueSize: config.maxQueueSize ?? 100,
-      urlProvider: config.urlProvider
+      urlProvider: config.urlProvider,
+      createSocket: config.createSocket
     };
   }
 
@@ -339,7 +350,9 @@ export class WebSocketManager extends EventEmitter<WebSocketManagerEvents> {
           "arrayBuffer" in event.data &&
           isFunction(event.data.arrayBuffer)
         ) {
-          const buf = await (event.data.arrayBuffer as () => Promise<ArrayBuffer>)();
+          // SAFETY: a non-Blob object exposing arrayBuffer() is a Blob-like
+          // (React Native, jsdom), whose arrayBuffer() resolves an ArrayBuffer.
+          const buf = await (event.data.arrayBuffer() as Promise<ArrayBuffer>);
           data = unpack(new Uint8Array(buf));
         } else if (isString(event.data)) {
           data = JSON.parse(event.data);
@@ -370,9 +383,7 @@ export class WebSocketManager extends EventEmitter<WebSocketManagerEvents> {
    */
   private handleLivenessFrame(data: unknown): boolean {
     const type =
-      data && isObjectLike(data)
-        ? (data as { type?: unknown }).type
-        : undefined;
+      data && isObjectLike(data) ? data.type : undefined;
 
     if (type === "ping") {
       try {
@@ -391,7 +402,7 @@ export class WebSocketManager extends EventEmitter<WebSocketManagerEvents> {
     this.emit("error", new Error("WebSocket error occurred"));
   }
 
-  private handleClose(event: CloseEvent): void {
+  private handleClose(event: CloseDetails): void {
     console.info(
       `WebSocket closed: code=${event.code}, reason=${event.reason}, clean=${event.wasClean}, intentional=${this.intentionalDisconnect}`
     );
@@ -434,7 +445,7 @@ export class WebSocketManager extends EventEmitter<WebSocketManagerEvents> {
     }
   }
 
-  private shouldReconnect(event: CloseEvent): boolean {
+  private shouldReconnect(event: CloseDetails): boolean {
     // Don't reconnect if:
     // 1. Reconnection is disabled
     // 2. It was an intentional disconnect
@@ -532,7 +543,9 @@ export class WebSocketManager extends EventEmitter<WebSocketManagerEvents> {
       this.connectionRejector = reject;
 
       try {
-        this.ws = new WebSocket(url, this.config.protocols);
+        this.ws = this.config.createSocket
+          ? this.config.createSocket(url, this.config.protocols)
+          : new WebSocket(url, this.config.protocols);
         this.ws.binaryType = this.config.binaryType;
         this.setupEventHandlers();
         this.startConnectionTimeout();
@@ -689,7 +702,7 @@ export class WebSocketManager extends EventEmitter<WebSocketManagerEvents> {
       code: 1006,
       reason: "Heartbeat timeout",
       wasClean: false
-    } as CloseEvent);
+    });
   }
 
   private startConnectionTimeout(): void {

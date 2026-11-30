@@ -56,6 +56,7 @@ export {
 export type { CapabilityRunSource } from "./adapters.js";
 export {
   UNGATED,
+  capabilityAlwaysAsks,
   contextSecretAvailability,
   createCapabilityRun,
   capabilityProviderTool,
@@ -63,6 +64,7 @@ export {
   ungatedCapabilityRun
 } from "./invoke.js";
 export type { CreateCapabilityRunOptions } from "./invoke.js";
+export { surfaceServerTools } from "./surface-tools.js";
 export { gateFromContext } from "./gate-from-context.js";
 export {
   VIDEO_PRODUCTION_SCHEMA_VERSION,

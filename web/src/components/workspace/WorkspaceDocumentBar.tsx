@@ -1,5 +1,7 @@
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import { useMediaQuery } from "@mui/material";
+import { useTheme } from "@mui/material/styles";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 
@@ -9,7 +11,9 @@ import {
   type WorkspaceTabMode,
   type WorkspaceTabType
 } from "../../stores/WorkspaceTabsStore";
+import { useCloudSyncStatusStore, cloudSyncStatusKey } from "../../stores/CloudSyncStatusStore";
 import { useRenameDocument } from "../../hooks/useRenameDocument";
+import { CloudSyncStatusLabel } from "../cloud/CloudSyncStatusLabel";
 import { DocumentBar, ModeSwitch } from "../ui_primitives";
 import type { DocumentBarProps } from "../ui_primitives";
 import { tabCanRename } from "./tabRename";
@@ -27,6 +31,7 @@ export const SUPPORTS_BOTH_MODES = {
   skill: true,
   model3d: true,
   text: true,
+  document: false,
   audio: true,
   "workspace-file": true,
   chat: false,
@@ -37,7 +42,8 @@ export const SUPPORTS_BOTH_MODES = {
   "project-list": false,
   project: false,
   "guided-flow": false,
-  "project-new": false
+  "project-new": false,
+  create: false
 } satisfies Record<WorkspaceTabType, boolean>;
 
 interface ViewEditSwitchProps {
@@ -84,16 +90,24 @@ export interface WorkspaceDocumentBarProps
 }
 
 /**
- * The document bar of one workspace tab: its title (renamed through the same
- * path as the tab), the View/Edit switch where the type has both modes, and
- * the slots the surface fills.
+ * The document bar of one workspace tab: the View/Edit switch where the type
+ * has both modes, and the slots the surface fills. On desktop the tab already
+ * shows the name and renames it, so the bar leaves the title out. Phones show
+ * no tabs, so there the bar keeps the title and its inline rename.
  */
 const WorkspaceDocumentBar = ({
   tab,
   mode,
   ...slots
 }: WorkspaceDocumentBarProps) => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const renameDocument = useRenameDocument();
+  // In the cloud window the synchronization status replaces the editor's save
+  // readout, so Saved shows only once the server holds the edits.
+  const cloudStatus = useCloudSyncStatusStore(
+    (state) => state.statuses[cloudSyncStatusKey(tab.type, tab.ref)]
+  );
   const canRename = tabCanRename(tab.type);
   const rename = useCallback(
     (name: string) => {
@@ -116,9 +130,11 @@ const WorkspaceDocumentBar = ({
   return (
     <DocumentBar
       title={tab.title}
+      showTitle={isMobile}
       onRename={canRename ? rename : undefined}
       mode={modeSlot}
       {...slots}
+      status={cloudStatus ? <CloudSyncStatusLabel status={cloudStatus} /> : slots.status}
     />
   );
 };

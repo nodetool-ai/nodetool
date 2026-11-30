@@ -76,8 +76,37 @@ const TRPC_CODE_BY_API_CODE = {
   // The operator does not sell this managed model here — a refusal, not a
   // malformed request.
   [ApiErrorCode.MODEL_NOT_AVAILABLE]: "FORBIDDEN",
-  [ApiErrorCode.MISSING_RUNTIME_PACKAGE]: "PRECONDITION_FAILED"
+  [ApiErrorCode.MISSING_RUNTIME_PACKAGE]: "PRECONDITION_FAILED",
+  [ApiErrorCode.SCHEMA_DOWNGRADE]: "CONFLICT",
+  [ApiErrorCode.CLIENT_TOO_OLD]: "PRECONDITION_FAILED",
+  // The attach rule: the save names a file the writer may not read.
+  [ApiErrorCode.FILE_NOT_READABLE]: "FORBIDDEN",
+  [ApiErrorCode.ATTEMPT_CONTENT_MISMATCH]: "CONFLICT",
+  [ApiErrorCode.REVISION_SET_EXPIRED]: "CONFLICT",
+  // The local server reached the cloud on the app's behalf. These describe
+  // the cloud's answer, not a fault of the local request.
+  [ApiErrorCode.CLOUD_SIGNED_OUT]: "PRECONDITION_FAILED",
+  [ApiErrorCode.CLOUD_UNREACHABLE]: "BAD_GATEWAY",
+  [ApiErrorCode.CLOUD_REFUSED]: "BAD_GATEWAY"
 } satisfies Record<ApiErrorCode, TRPCError["code"]>;
+
+/**
+ * Run a check that throws a refusal carrying an API code, and rethrow the
+ * refusal as the tRPC error for that code.
+ */
+export function withApiRefusal<T>(
+  check: () => T,
+  isRefusal: (error: unknown) => error is Error & { code: ApiErrorCode }
+): T {
+  try {
+    return check();
+  } catch (error) {
+    if (isRefusal(error)) {
+      throwApiError(error.code, error.message);
+    }
+    throw error;
+  }
+}
 
 export function throwApiError(
   apiCode: ApiErrorCode,

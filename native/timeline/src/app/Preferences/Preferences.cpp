@@ -1,6 +1,8 @@
 #include "Preferences.h"
 #include "edit/ClipGestureController.h"
 #include "audio/LoopbackCapture.h"
+#include "playback/PlaybackClock.h"
+#include "server/BundledServer.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QFileInfo>
@@ -17,7 +19,7 @@
 namespace nt::app {
 namespace {
 bool validLayout(const QString& layout) {
-    return layout == "nodetool" || layout == "premiere" || layout == "fcp";
+    return layout == "premiere" || layout == "fcp";
 }
 bool validDecoder(const QString& mode) {
     return mode == "sw" || mode == "hw" || mode == "auto";
@@ -42,9 +44,10 @@ Preferences::Preferences(QObject* parent) : QObject(parent) {
     }
 }
 QString Preferences::keyboardLayout() const {
-    const QString value = m_settings->value("keyboardLayout", "nodetool").toString();
-    return validLayout(value) ? value : QStringLiteral("nodetool");
+    const QString value = m_settings->value("keyboardLayout", "premiere").toString();
+    return validLayout(value) ? value : QStringLiteral("premiere");
 }
+bool Preferences::keyboardLayoutChosen() const { return m_settings->contains("keyboardLayout"); }
 QString Preferences::cacheFolder() const { return m_settings->value("cacheFolder").toString(); }
 qint64 Preferences::cacheBudgetMb() const {
     return readCacheBudgetMb(*m_settings);
@@ -54,6 +57,22 @@ QString Preferences::decoderMode() const {
     return validDecoder(value) ? value : QStringLiteral("sw");
 }
 QString Preferences::audioDevice() const { return m_settings->value("audioDevice").toString(); }
+double Preferences::trackHeaderWidth() const {
+    bool ok = false;
+    const double value = m_settings->value("layout/trackHeaderWidth", -1).toDouble(&ok);
+    return ok && std::isfinite(value) && value > 0 ? value : -1;
+}
+void Preferences::setTrackHeaderWidth(double value) {
+    if (std::isfinite(value) && (value > 0 || value == -1)) { write("layout/trackHeaderWidth", value); }
+}
+QStringList Preferences::hiddenTransportButtons() const {
+    return m_settings->value("monitor/hiddenTransportButtons").toStringList();
+}
+void Preferences::setHiddenTransportButtons(const QStringList& value) {
+    if (value != hiddenTransportButtons()) { write("monitor/hiddenTransportButtons", value); }
+}
+bool Preferences::scrubAudio() const { return m_settings->value("playback/scrubAudio", true).toBool(); }
+bool Preferences::shuttleKeepsPitch() const { return m_settings->value("playback/shuttleKeepsPitch", true).toBool(); }
 QString Preferences::themePreference() const {
     const QString value = m_settings->value("appearance/themePreference", "System").toString();
     return validTheme(value) ? value : QStringLiteral("System");
@@ -89,12 +108,26 @@ void Preferences::setKeyboardLayout(const QString& value) {
 }
 void Preferences::setCacheFolder(const QString& value) { write("cacheFolder", value); }
 void Preferences::setCacheBudgetMb(qint64 value) { write("cacheBudgetMb", std::clamp(value, -kMaxCacheBudgetMb, kMaxCacheBudgetMb)); }
+double Preferences::prerollSeconds() const {
+    return std::max(0.0, m_settings->value("playback/prerollMs", kDefaultPrerollMs).toDouble()) / 1000;
+}
+double Preferences::postrollSeconds() const {
+    return std::max(0.0, m_settings->value("playback/postrollMs", kDefaultPostrollMs).toDouble()) / 1000;
+}
+void Preferences::setPrerollSeconds(double value) {
+    if (std::isfinite(value) && value >= 0) write("playback/prerollMs", value * 1000);
+}
+void Preferences::setPostrollSeconds(double value) {
+    if (std::isfinite(value) && value >= 0) write("playback/postrollMs", value * 1000);
+}
 void Preferences::setDecoderMode(const QString& value) {
     if (validDecoder(value)) {
         write("decoderMode", value);
     }
 }
 void Preferences::setAudioDevice(const QString& value) { write("audioDevice", value); }
+void Preferences::setScrubAudio(bool value) { write("playback/scrubAudio", value); }
+void Preferences::setShuttleKeepsPitch(bool value) { write("playback/shuttleKeepsPitch", value); }
 void Preferences::setThemePreference(const QString& value) {
     if (validTheme(value)) write("appearance/themePreference", value);
 }
@@ -128,6 +161,15 @@ QString safeServerUrl(const QUrl& url) {
         return {};
     }
     return url.adjusted(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment).toString(QUrl::FullyEncoded);
+}
+// The HTTPS origin of a cloud server, or empty: a cloud entry never names a
+// path, a plain HTTP address or user info.
+QString cloudOrigin(const QUrl& url) {
+    if (url.scheme() != "https" || url.host().isEmpty()) {
+        return {};
+    }
+    return url.adjusted(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment)
+        .toString(QUrl::FullyEncoded);
 }
 struct InteractiveSource { bool interactive = true; QString path; };
 InteractiveSource interactiveSource(const QStringList& arguments) {
@@ -171,8 +213,16 @@ QVariantList Preferences::recentTimelines() const {
         const QVariantMap entry = value.toObject().toVariantMap();
         if (!recentTimelineArguments(entry).isEmpty()) {
             if (entry.value("kind") == "server") {
-                entries.append(QVariantMap{{"kind", "server"}, {"label", entry.value("label")},
-                    {"server", safeServerUrl(QUrl(entry.value("server").toString()))}, {"timelineId", entry.value("timelineId")}});
+                QVariantMap server{{"kind", "server"}, {"label", entry.value("label")},
+                    {"server", safeServerUrl(QUrl(entry.value("server").toString()))}, {"timelineId", entry.value("timelineId")}};
+                if (entry.value("bundled").toBool()) {
+                    server.insert("bundled", true);
+                }
+                entries.append(server);
+            } else if (entry.value("kind") == "cloud") {
+                entries.append(QVariantMap{{"kind", "cloud"}, {"label", entry.value("label")},
+                    {"server", cloudOrigin(QUrl(entry.value("server").toString()))},
+                    {"timelineId", entry.value("timelineId")}, {"role", entry.value("role")}});
             } else {
                 entries.append(QVariantMap{{"kind", "file"}, {"label", entry.value("label")}, {"path", entry.value("path")}});
             }
@@ -208,12 +258,30 @@ void Preferences::addRecentFile(const QString& label, const QString& path) {
     addRecent({{"kind", "file"}, {"label", label}, {"path", QDir::cleanPath(QFileInfo(path).absoluteFilePath())}});
 }
 void Preferences::addRecentServer(const QString& label, const nt::server::SaveTarget& target) {
-    addRecent({{"kind", "server"}, {"label", label}, {"server", safeServerUrl(target.server)}, {"timelineId", target.timelineId}});
+    QVariantMap entry{{"kind", "server"}, {"label", label}, {"server", safeServerUrl(target.server)}, {"timelineId", target.timelineId}};
+    // The bundled server listens on a new port at every launch, so the entry names it, not its URL.
+    const QString bundled = safeServerUrl(nt::server::bundledServerUrl());
+    if (!bundled.isEmpty() && entry.value("server").toString() == bundled) {
+        entry.insert("bundled", true);
+    }
+    addRecent(entry);
+}
+void Preferences::addRecentCloud(const QString& label, const nt::server::CloudSource& cloud) {
+    addRecent({{"kind", "cloud"}, {"label", label}, {"server", cloudOrigin(cloud.origin)},
+               {"timelineId", cloud.timelineId}, {"role", cloud.role}});
 }
 void Preferences::clearRecentTimelines() { writeRecent({}); }
 QStringList recentTimelineArguments(const QVariantMap& entry) {
+    if (entry.value("kind") == "cloud") {
+        const QString server = cloudOrigin(QUrl(entry.value("server").toString()));
+        const QString id = entry.value("timelineId").toString();
+        const QString role = entry.value("role").toString();
+        if (server.isEmpty() || id.isEmpty() || !QStringList{"owner", "editor", "viewer"}.contains(role)) return {};
+        return {"--cloud-server", server, "--cloud-timeline", id, "--cloud-role", role};
+    }
     if (entry.value("kind") == "server") {
-        const QString server = safeServerUrl(QUrl(entry.value("server").toString()));
+        const QString bundled = entry.value("bundled").toBool() ? safeServerUrl(nt::server::bundledServerUrl()) : QString();
+        const QString server = bundled.isEmpty() ? safeServerUrl(QUrl(entry.value("server").toString())) : bundled;
         const QString id = entry.value("timelineId").toString();
         return server.isEmpty() || id.isEmpty() ? QStringList() : QStringList{"--server", server, "--timeline", id};
     }
@@ -222,10 +290,15 @@ QStringList recentTimelineArguments(const QVariantMap& entry) {
 }
 bool interactiveTimelineRun(const QStringList& arguments) { return interactiveSource(arguments).interactive; }
 bool recordOpenedTimeline(Preferences& preferences, const QStringList& arguments, bool active, const QString& label,
-                          const std::optional<nt::server::SaveTarget>& target) {
+                          const std::optional<nt::server::SaveTarget>& target,
+                          const std::optional<nt::server::CloudSource>& cloud) {
     const auto source = interactiveSource(arguments);
     if (!active || !source.interactive) {
         return false;
+    }
+    if (cloud) {
+        preferences.addRecentCloud(label, *cloud);
+        return !cloudOrigin(cloud->origin).isEmpty();
     }
     if (target && !safeServerUrl(target->server).isEmpty() && !target->timelineId.isEmpty()) {
         preferences.addRecentServer(label, *target);
@@ -324,6 +397,20 @@ void ShellPreferences::bind() {
             });
         }
         controller->setKeyboardPreset(m_store->keyboardLayout());
+        if (auto* clock = controller->clock()) {
+            clock->setScrubAudio(m_store->scrubAudio());
+            clock->setKeepShuttlePitch(m_store->shuttleKeepsPitch());
+            if (!m_clocks.contains(clock)) {
+                m_clocks.append(clock);
+                // A key or menu toggles the clock; the store keeps it for the next launch.
+                connect(clock, &PlaybackClock::scrubAudioChanged, this, [this, clock]() {
+                    if (m_store) m_store->setScrubAudio(clock->scrubAudio());
+                });
+                connect(clock, &PlaybackClock::keepShuttlePitchChanged, this, [this, clock]() {
+                    if (m_store) m_store->setShuttleKeepsPitch(clock->keepShuttlePitch());
+                });
+            }
+        }
     }
 }
 void ShellPreferences::recordActiveTimeline() {
@@ -333,7 +420,8 @@ void ShellPreferences::recordActiveTimeline() {
     for (auto* item = m_anchor.data(); item; item = item->parentItem()) {
         const auto timeline = item->property("timeline");
         if (auto* model = qobject_cast<TimelineModel*>(timeline.value<QObject*>())) {
-            m_recorded = recordOpenedTimeline(*m_store, QCoreApplication::arguments(), true, model->name(), nt::server::serverSaveTarget());
+            m_recorded = recordOpenedTimeline(*m_store, QCoreApplication::arguments(), true, model->name(), nt::server::serverSaveTarget(),
+                                              nt::server::cloudTimelineSource());
             return;
         }
     }

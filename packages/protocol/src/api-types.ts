@@ -288,6 +288,36 @@ export interface StoryboardRef {
   writable?: boolean;
 }
 
+/**
+ * Reference to a persisted workflow, picked on the canvas and passable
+ * between workflow nodes. Mirrors ScriptRef / TimelineRef.
+ */
+export interface WorkflowDocumentRef {
+  type: "workflow";
+  /** Id of the persisted workflow. */
+  id?: string | null;
+}
+
+/**
+ * Reference to a persisted mini app, editable in the app builder and
+ * passable between workflow nodes. Mirrors ScriptRef / TimelineRef.
+ */
+export interface ApplicationRef {
+  type: "application";
+  /** Id of the persisted application. */
+  id?: string | null;
+}
+
+/**
+ * Reference to a persisted JS script document, editable in the script
+ * editor and passable between workflow nodes. Mirrors ScriptRef / TimelineRef.
+ */
+export interface JsScriptRef {
+  type: "jsscript";
+  /** Id of the persisted JS script. */
+  id?: string | null;
+}
+
 export interface WorkflowRef {
   type: "workflow_ref";
   id: string;
@@ -418,10 +448,15 @@ export interface Asset {
   thumb_url: string | null;
   etag?: string | null;
   /**
-   * Set only on an asset that references a local file in place: true when
-   * that file is missing or changed since import or relink.
+   * True when the asset's file is missing: a file referenced in place that
+   * is missing or changed since import or relink, or a file gone from its
+   * project folder.
    */
   offline?: boolean;
+  /** True on an asset that references a file outside its project folder in place. */
+  linked?: boolean;
+  /** The project-relative path of the asset's file in its project folder. */
+  workspace_path?: string;
   /**
    * Set only on a video asset on a local server: the state of its all-intra
    * preview proxy.
@@ -542,6 +577,8 @@ export interface Thread {
   /** Workflow this conversation belongs to, or null for global chat. */
   workflow_id?: string | null;
   title: string | null;
+  /** "chat" for a conversation, "create" for a Create session. */
+  kind?: "chat" | "create";
   created_at: string;
   updated_at: string;
   etag?: string | null;
@@ -595,7 +632,11 @@ export interface MessageAudioContent {
 
 export interface MessageDocumentContent {
   type: "document";
-  document: DocumentRef;
+  /**
+   * `title` is the attached file's name. Chat shows it on the attachment
+   * card, and providers that take a document title (Anthropic) pass it on.
+   */
+  document: DocumentRef & { title?: string };
 }
 
 export interface MessageThoughtContent {
@@ -726,9 +767,9 @@ export interface Message {
   permission_mode?: "plan" | "default" | "auto" | null;
   /**
    * Reasoning level for the chat turn. The server forwards it only to models
-   * that `supportsReasoningEffort` accepts. Omitted keeps the provider default.
+   * whose `reasoningEffortLevels` include it. Omitted keeps the provider default.
    */
-  reasoning_effort?: "low" | "medium" | "high" | null;
+  reasoning_effort?: "low" | "medium" | "high" | "xhigh" | null;
   /**
    * The read-only `run_search` fan-out primitive — a `run_search` tool next to
    * `run_subtask` whose child loop is restricted to read-only tools and cannot
@@ -781,7 +822,8 @@ export interface UiDocumentRef {
    * The document's id: `image_documents.id` for sketch, `timeline_sequences.id`
    * for timeline, `storyboards.id`, `scripts.id`, `js_scripts.id` for
    * `jsscript`, `workflows.id` for `workflow`, `applications.id` for
-   * `app`, and `assets.id` for `svg` and `audio`.
+   * `app`, `assets.id` for `svg`, `audio` and `document`, and the app run id (the app
+   * instance, else the application) for `app_run`, a chat app being run.
    */
   id: string;
   title?: string | null;
@@ -798,7 +840,9 @@ export type UiSurfaceType =
   | "app"
   | "svg"
   | "audio"
-  | "chat";
+  | "document"
+  | "chat"
+  | "app_run";
 
 /**
  * Chat surface that sent a turn. Distinct from {@link UiContext.focused}: the
@@ -818,7 +862,9 @@ export type ChatSource =
   | "text_editor"
   | "model3d_assistant"
   | "svg_assistant"
-  | "audio_assistant";
+  | "audio_assistant"
+  | "document_assistant"
+  | "app_run";
 
 export interface UiRunReference {
   run_id: string;
@@ -840,11 +886,33 @@ export interface UiContext {
     component_ids?: string[] | null;
     entity_ids?: string[] | null;
     behavior_index?: number | null;
+    /** The text selected in a Markdown document. */
+    text?: string | null;
   } | null;
   /** Chat surface the user typed in. The server names it in the system prompt. */
   source?: ChatSource | null;
   /** The stored run the user asked the agent to inspect. Readers enforce ownership. */
   run?: UiRunReference | null;
+  /**
+   * How agent edits to the focused Markdown document apply (PRD D2):
+   * `"staged"` (default when omitted) holds edits as a proposal for review
+   * without touching disk; `"direct"` writes immediately.
+   */
+  document_edit_mode?: "staged" | "direct" | null;
+}
+
+/**
+ * Staged proposal emitted over WebSocket when `document_edit_mode` is not
+ * `"direct"` and an agent proposes edits to the open Markdown document (PRD D2, R8, R9).
+ */
+export interface DocumentProposalEvent {
+  type: "document_proposal";
+  proposal_id: string;
+  asset_id: string;
+  thread_id: string;
+  turn_id: string;
+  base_content: string;
+  proposed_content: string;
 }
 
 export interface MessageCreateRequest {
@@ -903,6 +971,7 @@ export interface FalUnitPricing {
 }
 
 export interface NodeMetadata {
+  audio_sink?: "live" | "render";
   title: string;
   description: string;
   namespace: string;
@@ -917,6 +986,8 @@ export interface NodeMetadata {
   properties: Property[];
   outputs: OutputSlot[];
   primary_output?: string;
+  /** Outputs persist as assets under this node id, so its history reloads. */
+  auto_save_asset?: boolean;
 
   recommended_models: UnifiedModel[];
   inline_fields?: string[];
@@ -1165,6 +1236,9 @@ export const PROVIDER_IDS = {
   // Google models via the Antigravity CLI (`agy`) in headless mode (no API
   // key — uses the machine's signed-in Antigravity account, spawning the CLI).
   ANTIGRAVITY: "antigravity",
+  // GitHub Copilot via the `copilot` CLI's Agent Client Protocol server (no API
+  // key — uses the machine's signed-in Copilot account, spawning the CLI).
+  COPILOT: "copilot",
   // Dreamina (CapCut) driven through the NodeTool Chrome extension in the
   // user's own logged-in Chrome tab (no API key, local installs only).
   DREAMINA: "dreamina",
@@ -1174,20 +1248,35 @@ export const PROVIDER_IDS = {
   // Gemini driven through the NodeTool Chrome extension in the user's own
   // logged-in gemini.google.com tab (no API key, local installs only).
   GEMINI_WEB: "gemini_web",
+  // Google Flow driven through the NodeTool Chrome extension in the user's own
+  // logged-in flow.google.com tab (no API key, local installs only).
+  GOOGLE_FLOW: "google_flow",
   GEMINI: "gemini",
+  // Gemini through Vertex AI, billed to the user's Google Cloud project.
+  GEMINI_VERTEX: "gemini_vertex",
   GROQ: "groq",
   MISTRAL: "mistral",
   MOONSHOT: "moonshot",
+  // Sarvam AI (India): Token Factory chat, Bulbul TTS, Saaras speech-to-text.
+  SARVAM: "sarvam",
   MINIMAX: "minimax",
+  // Z.ai (Zhipu) GLM chat, GLM-Image and CogVideoX.
+  ZAI: "zai",
   DEEPSEEK: "deepseek",
   XAI: "xai",
   COHERE: "cohere",
   OPENROUTER: "openrouter",
   REQUESTY: "requesty",
   OPPER: "opper",
+  CHEAPER_INFERENCE: "cheaperinference",
   API_ROUTE: "api_route",
+  RUNCRATE: "runcrate",
+  STANDARD_COMPUTE: "standardcompute",
+  UBERLLM: "uberllm",
   TOGETHER: "together",
   ALIBABA: "alibaba",
+  // ByteDance BytePlus ModelArk: Seed chat, Seedream images, Seedance video.
+  BYTEPLUS: "byteplus",
   CEREBRAS: "cerebras",
   EVOLINK: "evolink",
   GMI: "gmi",
@@ -1215,6 +1304,7 @@ export const PROVIDER_IDS = {
   USEAPI: "useapi",
   VGENV: "vgenv",
   TOAPIS: "toapis",
+  KLING: "kling",
   AKI: "aki",
   MESHY: "meshy",
   RODIN: "rodin",
@@ -1227,6 +1317,8 @@ export const PROVIDER_IDS = {
   LLAMA_CPP: "llama_cpp",
   NODE_LLAMA_CPP: "node_llama_cpp",
   STABLE_DIFFUSION_CPP: "stable_diffusion_cpp",
+  // A Wan2GP server the user runs, reached over MCP.
+  WANGP: "wangp",
   WHISPER_CPP: "whisper_cpp",
   WHISPER_CPP_SERVER: "whisper_cpp_server",
   VLLM: "vllm",
@@ -1624,6 +1716,7 @@ export interface SecretResponse {
   created_at?: string | null;
   updated_at?: string | null;
   is_configured: boolean;
+  source?: "user" | "server";
   is_unreadable?: boolean;
   is_set?: boolean;
   group?: string;

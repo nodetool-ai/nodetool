@@ -55,6 +55,9 @@ import {
 } from "./user-event.js";
 
 import { accessTokens } from "./schema/access-tokens.js";
+import { userAccounts } from "./schema/user-accounts.js";
+import { userQuotas } from "./schema/user-quotas.js";
+import { userPermissions } from "./schema/user-permissions.js";
 import {
   applicationBudgets,
   applicationInvocations
@@ -76,8 +79,30 @@ import { imageDocumentVersions } from "./schema/image-document-versions.js";
 import { imageDocuments } from "./schema/image-documents.js";
 import { jobs } from "./schema/jobs.js";
 import { jsScriptVersions } from "./schema/js-script-versions.js";
+import { textDocumentVersions } from "./schema/text-document-versions.js";
+import { searchChunks, searchItems } from "./schema/search-index.js";
 import { jsScripts } from "./schema/js-scripts.js";
-import { mcpOauthGrants, mcpOauthTokens } from "./schema/mcp-oauth.js";
+import {
+  mcpOauthGrants,
+  mcpOauthTokens,
+  oauthPendingEntries
+} from "./schema/mcp-oauth.js";
+import { cloudDrafts, cloudOpenState } from "./schema/cloud-local.js";
+import { deletedDocuments } from "./schema/deleted-documents.js";
+import { projectBlobs } from "./schema/project-blobs.js";
+import { projectErasedFiles, projectMissingFiles, projectWorkspaceHashes } from "./schema/project-file-lists.js";
+import { recoveryCopies, transferPlacements, transferredConversations } from "./schema/transfer-files.js";
+import { documentActivity } from "./schema/document-activity.js";
+import { revisionSetEntries, revisionSetFiles, revisionSets, revisionSetWorkspaceFiles } from "./schema/revision-sets.js";
+import {
+  cloudLinkDocuments,
+  cloudLinkFiles,
+  cloudLinks,
+  cloudLinkWorkspaceFiles,
+  cloudReceives,
+  cloudSends
+} from "./schema/cloud-links.js";
+import { cloudTransferAttempts, cloudTransfers } from "./schema/cloud-transfers.js";
 import { memories } from "./schema/memories.js";
 import { messages } from "./schema/messages.js";
 import { oauthCredentials } from "./schema/oauth-credentials.js";
@@ -101,7 +126,8 @@ import { exportRunTraceTable, eraseRunTraceTable } from "./run-trace.js";
 import { bugReports } from "./schema/bug-reports.js";
 import {
   documentCollaborators,
-  documentShares
+  documentShares,
+  shareRoleLimits
 } from "./schema/document-sharing.js";
 import {
   workflowCollaborators,
@@ -433,7 +459,19 @@ export const ERASURE_STEPS: readonly ErasureStep[] = [
     (c) => c.grantIds
   ),
   directStep("mcp_oauth_grants", mcpOauthGrants, mcpOauthGrants.user_id),
+  directStep(
+    "oauth_pending_entries",
+    oauthPendingEntries,
+    oauthPendingEntries.user_id
+  ),
   directStep("access_tokens", accessTokens, accessTokens.user_id),
+  directStep("nodetool_user_accounts", userAccounts, userAccounts.user_id),
+  directStep("nodetool_user_quotas", userQuotas, userQuotas.user_id),
+  directStep(
+    "nodetool_user_permissions",
+    userPermissions,
+    userPermissions.user_id
+  ),
   directStep(
     "external_identities",
     externalIdentities,
@@ -466,6 +504,20 @@ export const ERASURE_STEPS: readonly ErasureStep[] = [
         eq(documentCollaborators.invited_by, ctx.userId)
       );
       return deleted("nodetool_document_collaborators", "delete", total);
+    }
+  },
+  {
+    table: "nodetool_share_role_limits",
+    async run(ctx) {
+      let total = await deleteRows(
+        shareRoleLimits,
+        eq(shareRoleLimits.user_id, ctx.userId)
+      );
+      total += await deleteRows(
+        shareRoleLimits,
+        eq(shareRoleLimits.set_by, ctx.userId)
+      );
+      return deleted("nodetool_share_role_limits", "delete", total);
     }
   },
 
@@ -513,13 +565,59 @@ export const ERASURE_STEPS: readonly ErasureStep[] = [
   ),
   directStep("nodetool_workflows", workflows, workflows.user_id),
 
+  // The library search index, a copy of asset and document text. Chunks
+  // first: they are reached through the person's items.
+  {
+    table: "nodetool_search_chunks",
+    async run(ctx) {
+      const items = getPortableDb()
+        .select({ id: searchItems.id })
+        .from(searchItems)
+        .where(eq(searchItems.user_id, ctx.userId));
+      return deleted(
+        "nodetool_search_chunks",
+        "delete",
+        await deleteRows(searchChunks, inArray(searchChunks.item_id, items))
+      );
+    }
+  },
+  directStep("nodetool_search_items", searchItems, searchItems.user_id),
+
   // Content the person authored.
+  directStep(
+    "text_document_versions",
+    textDocumentVersions,
+    textDocumentVersions.user_id
+  ),
   directStep("nodetool_assets", assets, assets.user_id),
   { table: "nodetool_run_spans", async run(ctx) { return deleted("nodetool_run_spans", "delete", await eraseRunTraceTable(ctx.userId, "spans")); } },
   { table: "nodetool_run_traces", async run(ctx) { return deleted("nodetool_run_traces", "delete", await eraseRunTraceTable(ctx.userId, "traces")); } },
   directStep("nodetool_messages", messages, messages.user_id),
   directStep("nodetool_threads", threads, threads.user_id),
   directStep("nodetool_memories", memories, memories.user_id),
+  directStep("cloud_drafts", cloudDrafts, cloudDrafts.user_id),
+  directStep("nodetool_deleted_documents", deletedDocuments, deletedDocuments.user_id),
+  directStep("transfer_placements", transferPlacements, transferPlacements.user_id),
+  directStep("recovery_copies", recoveryCopies, recoveryCopies.user_id),
+  directStep("transferred_conversations", transferredConversations, transferredConversations.user_id),
+  directStep("document_activity", documentActivity, documentActivity.user_id),
+  directStep("revision_set_files", revisionSetFiles, revisionSetFiles.user_id),
+  directStep("revision_set_workspace_files", revisionSetWorkspaceFiles, revisionSetWorkspaceFiles.user_id),
+  directStep("revision_set_entries", revisionSetEntries, revisionSetEntries.user_id),
+  directStep("revision_sets", revisionSets, revisionSets.user_id),
+  directStep("cloud_sends", cloudSends, cloudSends.user_id),
+  directStep("cloud_receives", cloudReceives, cloudReceives.user_id),
+  directStep("cloud_link_files", cloudLinkFiles, cloudLinkFiles.user_id),
+  directStep("cloud_link_workspace_files", cloudLinkWorkspaceFiles, cloudLinkWorkspaceFiles.user_id),
+  directStep("cloud_link_documents", cloudLinkDocuments, cloudLinkDocuments.user_id),
+  directStep("cloud_links", cloudLinks, cloudLinks.user_id),
+  directStep("project_missing_files", projectMissingFiles, projectMissingFiles.user_id),
+  directStep("project_erased_files", projectErasedFiles, projectErasedFiles.user_id),
+  directStep("project_workspace_hashes", projectWorkspaceHashes, projectWorkspaceHashes.user_id),
+  directStep("project_blobs", projectBlobs, projectBlobs.user_id),
+  directStep("cloud_transfer_attempts", cloudTransferAttempts, cloudTransferAttempts.user_id),
+  directStep("cloud_transfers", cloudTransfers, cloudTransfers.user_id),
+  directStep("cloud_open_state", cloudOpenState, cloudOpenState.user_id),
   directStep("nodetool_error_traces", errorTraces, errorTraces.user_id),
   directStep("nodetool_bug_reports", bugReports, bugReports.user_id),
   directStep("nodetool_settings", appSettings, appSettings.user_id),
@@ -845,11 +943,18 @@ export const EXPORT_HANDLERS: Readonly<Record<string, ExportHandler>> = {
   image_documents: directExport(imageDocuments, imageDocuments.user_id),
   js_script_versions: directExport(jsScriptVersions, jsScriptVersions.user_id),
   js_scripts: directExport(jsScripts, jsScripts.user_id),
+  text_document_versions: directExport(
+    textDocumentVersions,
+    textDocumentVersions.user_id
+  ),
   mcp_oauth_grants: directExport(mcpOauthGrants, mcpOauthGrants.user_id),
   nodetool_assets: directExport(assets, assets.user_id),
   nodetool_credit_ledger: directExport(creditLedger, creditLedger.user_id),
   nodetool_jobs: directExport(jobs, jobs.user_id),
   nodetool_memories: directExport(memories, memories.user_id),
+  cloud_drafts: directExport(cloudDrafts, cloudDrafts.user_id),
+  nodetool_deleted_documents: directExport(deletedDocuments, deletedDocuments.user_id),
+  cloud_open_state: directExport(cloudOpenState, cloudOpenState.user_id),
   nodetool_error_traces: directExport(errorTraces, errorTraces.user_id),
   nodetool_bug_reports: directExport(bugReports, bugReports.user_id),
   nodetool_messages: directExport(messages, messages.user_id),
@@ -861,6 +966,12 @@ export const EXPORT_HANDLERS: Readonly<Record<string, ExportHandler>> = {
   nodetool_secrets: directExport(secrets, secrets.user_id),
   nodetool_settings: directExport(appSettings, appSettings.user_id),
   nodetool_threads: directExport(threads, threads.user_id),
+  nodetool_user_accounts: directExport(userAccounts, userAccounts.user_id),
+  nodetool_user_quotas: directExport(userQuotas, userQuotas.user_id),
+  nodetool_user_permissions: directExport(
+    userPermissions,
+    userPermissions.user_id
+  ),
   nodetool_user_events: directExport(userEvents, userEvents.user_id),
   nodetool_user_subscriptions: directExport(
     userSubscriptions,
@@ -873,6 +984,10 @@ export const EXPORT_HANDLERS: Readonly<Record<string, ExportHandler>> = {
   nodetool_document_shares: directExport(
     documentShares,
     documentShares.created_by
+  ),
+  nodetool_share_role_limits: directExport(
+    shareRoleLimits,
+    shareRoleLimits.user_id
   ),
   nodetool_workflow_collaborators: directExport(
     workflowCollaborators,

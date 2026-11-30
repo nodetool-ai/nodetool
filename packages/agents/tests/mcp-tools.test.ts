@@ -408,6 +408,8 @@ describe("create_workflow", () => {
   // what refuses it, before any node executes.
   describe("unset model warning", () => {
     const modelRegistry = Object.assign(new NodeRegistry(), {
+      // Every node type these graphs name exists. Only the agent is checked.
+      availability: () => "executable" as const,
       has: (type: string) => type === "nodetool.agents.Agent",
       getMetadata: () => undefined,
       resolveMetadata: () => undefined,
@@ -477,6 +479,7 @@ describe("create_workflow", () => {
      * as unselected.
      */
     const bagRegistry = Object.assign(new NodeRegistry(), {
+      availability: () => "executable" as const,
       has: (type: string) => type === "nodetool.agents.Agent",
       getMetadata: () => undefined,
       resolveMetadata: () => undefined,
@@ -1197,6 +1200,47 @@ describe("validate_workflow", () => {
     expect(result.ok).toBe(false);
     const issue = result.issues.find((i) => i.code === "unknown_model");
     expect(issue?.message).toContain("wan/2-7-image-to-video");
+  });
+});
+
+describe("validate_workflow document references (R15)", () => {
+  it("reports a document that no longer exists", async () => {
+    const { Asset } = await import("@nodetool-ai/models");
+    const kept = await Asset.create({
+      user_id: ctx.userId ?? "1",
+      name: "kept.md",
+      content_type: "text/markdown"
+    });
+    const registry = Object.assign(new NodeRegistry(), {
+      has: () => true,
+      getMetadata: () => ({ properties: [], outputs: [] }),
+      validateNode: () => []
+    });
+    const withRegistry = capTool("validate_workflow", {
+      nodeRegistry: registry,
+      modelCatalogs: RUNTIME_MODEL_CATALOGS
+    });
+    const result = (await withRegistry.process(ctx, {
+      graph: {
+        nodes: [
+          {
+            id: "kept",
+            type: "nodetool.constant.Document",
+            data: { value: { type: "document", asset_id: kept.id } }
+          },
+          {
+            id: "gone",
+            type: "nodetool.constant.Document",
+            data: { value: { type: "document", uri: "asset://deadbeefdeadbeefdeadbeefdeadbeef" } }
+          }
+        ],
+        edges: []
+      }
+    })) as { ok: boolean; issues: Array<{ code: string; nodeId?: string }> };
+    expect(result.ok).toBe(false);
+    expect(
+      result.issues.filter((issue) => issue.code === "missing_document").map((issue) => issue.nodeId)
+    ).toEqual(["gone"]);
   });
 });
 

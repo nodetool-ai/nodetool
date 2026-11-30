@@ -1232,9 +1232,10 @@ describe("OpenAIProvider – getAvailableLanguageModels", () => {
 });
 
 describe("OpenAIProvider – audio model discovery", () => {
+  // No live listing, so the known models are returned.
   const provider = new OpenAIProvider(
     { OPENAI_API_KEY: "k" },
-    { client: {} as any }
+    { client: {} as any, fetchFn: vi.fn().mockResolvedValue({ ok: false, status: 401 }) as any }
   );
 
   it("lists the current transcription models", async () => {
@@ -1258,6 +1259,62 @@ describe("OpenAIProvider – audio model discovery", () => {
     );
     expect(tts1?.voices).toHaveLength(9);
     expect(tts1?.voices).not.toContain("marin");
+  });
+});
+
+describe("OpenAIProvider – live media model listings", () => {
+  const listing = {
+    data: [
+      { id: "gpt-image-2" },
+      { id: "gpt-image-3" },
+      { id: "gpt-image-2.6-flare" },
+      { id: "gpt-image-2.6-sunburst" },
+      { id: "gpt-image-2.6-flare-2026-11-04" },
+      { id: "gpt-image-1-2025-04-15" },
+      { id: "tts-1" },
+      { id: "gpt-5-tts" },
+      { id: "tts-1-1106" },
+      { id: "whisper-1" },
+      { id: "gpt-5-transcribe" },
+      { id: "text-embedding-3-small" },
+      { id: "text-embedding-4" },
+      { id: "gpt-5.5" }
+    ]
+  };
+  const provider = () =>
+    new OpenAIProvider(
+      { OPENAI_API_KEY: "k" },
+      {
+        client: {} as any,
+        fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify(listing))) as any
+      }
+    );
+
+  it("lists the image models the API serves, without dated snapshots", async () => {
+    expect((await provider().getAvailableImageModels()).map((m) => m.id)).toEqual([
+      "gpt-image-2.6-flare",
+      "gpt-image-2.6-sunburst",
+      "gpt-image-2",
+      "gpt-image-3"
+    ]);
+  });
+
+  it("keeps known voices and gives new speech models the newest voices", async () => {
+    const models = await provider().getAvailableTTSModels();
+    expect(models.map((m) => m.id)).toEqual(["tts-1", "gpt-5-tts"]);
+    expect(models[0].voices).toHaveLength(9);
+    expect(models[1].voices).toContain("marin");
+  });
+
+  it("lists the transcription and embedding models the API serves", async () => {
+    expect((await provider().getAvailableASRModels()).map((m) => m.id)).toEqual([
+      "whisper-1",
+      "gpt-5-transcribe"
+    ]);
+    expect((await provider().getAvailableEmbeddingModels()).map((m) => m.id)).toEqual([
+      "text-embedding-3-small",
+      "text-embedding-4"
+    ]);
   });
 });
 
@@ -1865,4 +1922,31 @@ describe("OpenAIProvider – generateMessages with tools", () => {
     expect(req.presence_penalty).toBe(0.1);
     expect(req.frequency_penalty).toBe(0.2);
   });
+});
+
+describe("OpenAIProvider – GPT Image 2.6", () => {
+  it.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"])(
+    "passes %s and flexible dimensions to generation and editing",
+    async (id) => {
+      const data = [{ b64_json: Buffer.from("image").toString("base64") }];
+      const generate = vi.fn().mockResolvedValue({ data });
+      const edit = vi.fn().mockResolvedValue({ data });
+      const provider = new OpenAIProvider(
+        { OPENAI_API_KEY: "k" },
+        { client: { images: { generate, edit } } as unknown as OpenAI }
+      );
+      const model = { id, name: id, provider: "openai" as const };
+      await provider.textToImage({ model, prompt: "a dot", width: 2048, height: 1152, quality: "high" });
+      await provider.imageToImage([new Uint8Array([1])], {
+        model, prompt: "a red dot", targetWidth: 2048, targetHeight: 1152, quality: "high"
+      });
+      const expectedRequest = expect.objectContaining({
+        model: id,
+        size: "2048x1152",
+        quality: "high"
+      });
+      expect(generate).toHaveBeenCalledWith(expectedRequest, { signal: undefined });
+      expect(edit).toHaveBeenCalledWith(expectedRequest, { signal: undefined });
+    }
+  );
 });

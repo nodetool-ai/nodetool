@@ -469,6 +469,7 @@ export enum IpcChannels {
   CLIPBOARD_AVAILABLE_FORMATS = "clipboard-available-formats",
   MENU_EVENT = "menu-event",
   MENU_SET_SNAP_TO_GRID = "menu-set-snap-to-grid",
+  MENU_SET_CLOUD_TRANSFER = "menu-set-cloud-transfer",
   ON_CREATE_WORKFLOW = "on-create-workflow",
   ON_UPDATE_WORKFLOW = "on-update-workflow",
   ON_DELETE_WORKFLOW = "on-delete-workflow",
@@ -543,8 +544,130 @@ export enum IpcChannels {
   VST_OPEN_EDITOR = "vst-open-editor",
   VST_CLOSE_EDITOR = "vst-close-editor",
   VST_EVENT = "vst-event",
+  // The cloud account the native apps share, through nodetool-account-helper
+  CLOUD_ACCOUNT_STATE = "cloud-account-state",
+  CLOUD_ACCOUNT_SIGN_IN = "cloud-account-sign-in",
+  CLOUD_ACCOUNT_CANCEL_SIGN_IN = "cloud-account-cancel-sign-in",
+  CLOUD_ACCOUNT_SIGN_OUT = "cloud-account-sign-out",
+  CLOUD_ACCOUNT_EVENT = "cloud-account-event",
+  // Cloud requests and transfer calls, sent with the account by the helper
+  CLOUD_REQUEST = "cloud-request",
+  CLOUD_TRANSFER = "cloud-transfer",
+  CLOUD_SOCKET_OPEN = "cloud-socket-open",
+  CLOUD_SOCKET_SEND = "cloud-socket-send",
+  CLOUD_SOCKET_CLOSE = "cloud-socket-close",
+  CLOUD_SOCKET_EVENT = "cloud-socket-event",
+  CLOUD_WINDOW_OPEN = "cloud-window-open",
+  CLOUD_WINDOW_ORIGIN = "cloud-window-origin",
+  CLOUD_WINDOW_READY = "cloud-window-ready",
+  CLOUD_WINDOW_DOCUMENT = "cloud-window-document",
+  CLOUD_WINDOW_CLOSING = "cloud-window-closing",
+  CLOUD_WINDOW_FLUSHED = "cloud-window-flushed",
+  CLOUD_LOCAL_CALL = "cloud-local-call",
   // Native OS notifications, shown while no app window is focused
   SYSTEM_NOTIFICATION_SHOW = "system-notification-show",
+}
+
+/**
+ * The cloud account as the renderer sees it. It holds no token: the session
+ * stays in the account helper.
+ */
+export interface CloudAccountState {
+  /** False when this build has no account helper, or it stopped. */
+  available: boolean;
+  state: "signedOut" | "signingIn" | "signedIn";
+  displayName: string;
+  /** The signed-in account's id, empty otherwise. Not a credential. */
+  accountId: string;
+  serverOrigin: string;
+  /** Signed out on this computer, and the server has not confirmed the end of the session yet. */
+  serverEndPending: boolean;
+  /** False when a managed policy turns the cloud features off. */
+  cloudAvailable: boolean;
+  /** False when the computer has no credential store. A sign-in then lasts until the app quits. */
+  keychainAvailable: boolean;
+  /** Why the last sign-in did not complete, or the policy's reason. */
+  message: string;
+}
+
+/** Methods a cloud request may use. */
+export type CloudMethod = "GET" | "HEAD" | "POST";
+
+/**
+ * A request of the renderer to the signed-in cloud server. It names no
+ * credential: the account helper adds it.
+ */
+export interface CloudRequestInput {
+  method: CloudMethod;
+  /** A path on the signed-in server, with its query, such as `/trpc/workflows.get?input=…`. */
+  path: string;
+  headers: Record<string, string>;
+  body?: string | Uint8Array;
+}
+
+export type CloudRequestError = "SIGNED_OUT" | "OFFLINE" | "REFUSED" | "CANCELLED" | "BUSY";
+
+/** The server's answer, with any status, or why no request was sent or answered. */
+export type CloudResponse =
+  | { ok: true; status: number; headers: [string, string][]; body: Uint8Array }
+  | { ok: false; error: CloudRequestError };
+
+/** The workflow socket of a cloud document, opened by the main process (D25). */
+/** A document of the signed-in cloud server that opens in the cloud window (D26, D27). */
+export interface CloudDocumentRef {
+  type: "workflow" | "timeline" | "jsscript" | "script" | "storyboard" | "sketch" | "application";
+  id: string;
+}
+
+/** The server and account the cloud window was opened for. */
+export interface CloudWindowOrigin {
+  server: string;
+  account: string;
+}
+
+export type CloudWindowOpenResult = { ok: true } | { ok: false; error: "SIGNED_OUT" | "STARTING" };
+
+/** A `cloudLocal.*` call of the cloud window, answered by the local server. */
+export interface CloudLocalCall {
+  procedure: string;
+  input: Record<string, unknown>;
+}
+
+export type CloudLocalResult =
+  | { ok: true; data: unknown }
+  | { ok: false; error: "REFUSED" | "UNAVAILABLE" | "FAILED"; message?: string };
+
+export type CloudSocketOpenResult = { ok: true; id: number } | { ok: false; error: "SIGNED_OUT" | "OFFLINE" | "BUSY" };
+
+export interface CloudSocketSendInput {
+  id: number;
+  data: Uint8Array | string;
+}
+
+export interface CloudSocketCloseInput {
+  id: number;
+}
+
+/** A frame or a change of a cloud socket. `close` ends it. */
+export type CloudSocketEvent =
+  | { id: number; kind: "open" }
+  | { id: number; kind: "message"; data: Uint8Array | string }
+  | { id: number; kind: "close"; code: number; reason: string };
+
+/** A call of the local server's `cloudTransfer` router, without account or token. */
+export interface CloudTransferInput {
+  procedure: string;
+  input: Record<string, unknown>;
+}
+
+export type TransferStatus = "ok" | "signedOut" | "offline" | "refused" | "localUnavailable" | "cancelled";
+
+export interface TransferResult {
+  status: TransferStatus;
+  /** The API code when the call did not succeed. */
+  reason: string;
+  /** The procedure's result when `status` is `ok`. */
+  data: unknown;
 }
 
 /** Whether VST3 instruments can play, and why not when they cannot. */
@@ -696,6 +819,7 @@ export interface IpcRequest {
   [IpcChannels.WINDOW_MINIMIZE]: void;
   [IpcChannels.WINDOW_MAXIMIZE]: void;
   [IpcChannels.MENU_SET_SNAP_TO_GRID]: boolean;
+  [IpcChannels.MENU_SET_CLOUD_TRANSFER]: boolean;
   [IpcChannels.CLIPBOARD_WRITE_TEXT]: { text: string; type?: ClipboardType };
   [IpcChannels.CLIPBOARD_READ_TEXT]: ClipboardType | undefined;
   [IpcChannels.CLIPBOARD_WRITE_IMAGE]: {
@@ -791,6 +915,19 @@ export interface IpcRequest {
   [IpcChannels.VST_RENDER]: VstRenderRequest;
   [IpcChannels.VST_OPEN_EDITOR]: VstOpenEditorRequest;
   [IpcChannels.VST_CLOSE_EDITOR]: string;
+  [IpcChannels.CLOUD_ACCOUNT_STATE]: void;
+  [IpcChannels.CLOUD_ACCOUNT_SIGN_IN]: void;
+  [IpcChannels.CLOUD_ACCOUNT_CANCEL_SIGN_IN]: void;
+  [IpcChannels.CLOUD_ACCOUNT_SIGN_OUT]: void;
+  [IpcChannels.CLOUD_REQUEST]: CloudRequestInput;
+  [IpcChannels.CLOUD_TRANSFER]: CloudTransferInput;
+  [IpcChannels.CLOUD_SOCKET_OPEN]: void;
+  [IpcChannels.CLOUD_SOCKET_SEND]: CloudSocketSendInput;
+  [IpcChannels.CLOUD_SOCKET_CLOSE]: CloudSocketCloseInput;
+  [IpcChannels.CLOUD_WINDOW_OPEN]: CloudDocumentRef;
+  [IpcChannels.CLOUD_WINDOW_READY]: void;
+  [IpcChannels.CLOUD_WINDOW_FLUSHED]: void;
+  [IpcChannels.CLOUD_LOCAL_CALL]: CloudLocalCall;
   [IpcChannels.SYSTEM_NOTIFICATION_SHOW]: SystemNotificationRequest;
 }
 
@@ -813,6 +950,7 @@ export interface IpcResponse {
   [IpcChannels.WINDOW_MINIMIZE]: void;
   [IpcChannels.WINDOW_MAXIMIZE]: void;
   [IpcChannels.MENU_SET_SNAP_TO_GRID]: void;
+  [IpcChannels.MENU_SET_CLOUD_TRANSFER]: void;
   [IpcChannels.CLIPBOARD_WRITE_TEXT]: void;
   [IpcChannels.CLIPBOARD_READ_TEXT]: string;
   [IpcChannels.CLIPBOARD_WRITE_IMAGE]: void;
@@ -894,6 +1032,19 @@ export interface IpcResponse {
   [IpcChannels.VST_RENDER]: VstRenderResult;
   [IpcChannels.VST_OPEN_EDITOR]: void;
   [IpcChannels.VST_CLOSE_EDITOR]: void;
+  [IpcChannels.CLOUD_ACCOUNT_STATE]: CloudAccountState;
+  [IpcChannels.CLOUD_ACCOUNT_SIGN_IN]: void;
+  [IpcChannels.CLOUD_ACCOUNT_CANCEL_SIGN_IN]: void;
+  [IpcChannels.CLOUD_ACCOUNT_SIGN_OUT]: void;
+  [IpcChannels.CLOUD_REQUEST]: CloudResponse;
+  [IpcChannels.CLOUD_TRANSFER]: TransferResult;
+  [IpcChannels.CLOUD_SOCKET_OPEN]: CloudSocketOpenResult;
+  [IpcChannels.CLOUD_SOCKET_SEND]: boolean;
+  [IpcChannels.CLOUD_SOCKET_CLOSE]: void;
+  [IpcChannels.CLOUD_WINDOW_OPEN]: CloudWindowOpenResult;
+  [IpcChannels.CLOUD_WINDOW_READY]: CloudDocumentRef[];
+  [IpcChannels.CLOUD_WINDOW_FLUSHED]: void;
+  [IpcChannels.CLOUD_LOCAL_CALL]: CloudLocalResult;
   [IpcChannels.SYSTEM_NOTIFICATION_SHOW]: boolean;
 }
 
@@ -909,6 +1060,10 @@ export interface IpcEvents {
   [IpcChannels.MENU_EVENT]: MenuEventData;
   [IpcChannels.PACKAGE_UPDATES_AVAILABLE]: PackageUpdateInfo[];
   [IpcChannels.VST_EVENT]: VstHostEvent;
+  [IpcChannels.CLOUD_ACCOUNT_EVENT]: CloudAccountState;
+  [IpcChannels.CLOUD_SOCKET_EVENT]: CloudSocketEvent;
+  [IpcChannels.CLOUD_WINDOW_DOCUMENT]: CloudDocumentRef;
+  [IpcChannels.CLOUD_WINDOW_CLOSING]: void;
 }
 
 export type PythonPackages = string[];
@@ -1018,8 +1173,10 @@ export type RuntimePackageId =
   | "rust"
   | "manimgx"
   | "sd-cpp"
+  | "blender"
+  | "chrome"
+  | "wan2gp"
   | "transformers-js"
-  | "tensorflow-js"
   | "node-llama-cpp"
   | "whisper-cpp"
   | "playwright"
@@ -1027,13 +1184,14 @@ export type RuntimePackageId =
   | "office-documents"
   | "tesseract-ocr"
   | "fabric"
-  | "email-imap"
   | "tokenizer"
   | "imaging"
   | "typescript"
   | "tracing"
   | "rapier"
-  | "esbuild";
+  | "esbuild"
+  | "media-codecs"
+  | "webgpu";
 
 export interface RuntimePackageStatus {
   /** Included in the backend bundle, with no install lifecycle. */

@@ -1,6 +1,7 @@
 #include "TransformGizmoController.h"
 #include "edit/ClipGestureController.h"
 #include "preview/FfmpegSource.h"
+#include "scene/ClipScene.h"
 #include "ui/MediaVersion.h"
 
 #include <QCoreApplication>
@@ -14,6 +15,7 @@
 #include <QPainterPath>
 #include <QThreadPool>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -28,11 +30,21 @@ QPolygonF polygon(const nt::gizmo::Geometry& box) {
     for (auto p : box.corners) { result.append(p); }
     return result;
 }
-Qt::CursorShape cursorFor(const QString& target) {
-    if (target == "tl" || target == "br") { return Qt::SizeFDiagCursor; }
-    if (target == "tr" || target == "bl") { return Qt::SizeBDiagCursor; }
-    if (target == "t" || target == "b") { return Qt::SizeVerCursor; }
-    if (target == "l" || target == "r") { return Qt::SizeHorCursor; }
+Qt::CursorShape cursorFor(const QString& target, const nt::gizmo::Geometry& box) {
+    if (scaleHandles.contains(target)) {
+        auto axis = box.handle(target) - box.center;
+        if (target.size() == 2) {
+            const auto normalized = [](QPointF vector) {
+                const double length = std::hypot(vector.x(), vector.y());
+                return length > 0 ? vector / length : QPointF();
+            };
+            axis = normalized(box.handle(target.contains('r') ? "r" : "l") - box.center) +
+                   normalized(box.handle(target.contains('b') ? "b" : "t") - box.center);
+        }
+        const int direction = (static_cast<int>(std::round(std::atan2(axis.y(), axis.x()) / (std::numbers::pi / 4))) % 4 + 4) % 4;
+        constexpr std::array cursors{Qt::SizeHorCursor, Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor};
+        return cursors[static_cast<size_t>(direction)];
+    }
     if (target == "rotate") { return Qt::OpenHandCursor; }
     return target.isEmpty() ? Qt::ArrowCursor : Qt::SizeAllCursor;
 }
@@ -43,9 +55,18 @@ TransformGizmoController::TransformGizmoController(QQuickItem* parent) : QQuickP
     setAntialiasing(true);
     connect(this, &QQuickItem::widthChanged, this, &TransformGizmoController::refresh);
     connect(this, &QQuickItem::heightChanged, this, &TransformGizmoController::refresh);
+    connect(this, &QQuickItem::xChanged, this, &TransformGizmoController::refresh);
+    connect(this, &QQuickItem::yChanged, this, &TransformGizmoController::refresh);
     connect(this, &QQuickItem::activeFocusChanged, this, [this]() { update(); });
 }
-TransformGizmoController::~TransformGizmoController() { end(); }
+TransformGizmoController::~TransformGizmoController() {
+    if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
+    if (m_drag && dragIntact()) {
+        m_drag.reset();
+        m_timeline->previewClips(QJsonArray{m_startClip});
+        m_timeline->settleTransient();
+    }
+}
 void TransformGizmoController::setTimeline(TimelineModel* value) {
     if (m_timeline == value) { return; }
     cancel();
@@ -53,21 +74,32 @@ void TransformGizmoController::setTimeline(TimelineModel* value) {
     m_timeline = value;
     ++m_probeEpoch;
     m_dimensions.clear();
+    m_pathVersions.clear();
     m_probing.clear();
     if (value) {
         connect(value, &TimelineModel::beforeCommand, this, &TransformGizmoController::cancel);
         connect(value, &TimelineModel::clipsChanged, this, [this]() {
             // Another edit owns the document now. Never restore a stale gesture over it.
-            if (m_drag && !m_writing && m_timeline->clipsJson() != m_lastPreview) { m_drag.reset(); }
-            refresh();
+            if (m_drag && !m_writing && !dragIntact()) { m_drag.reset(); clearPointerFeedback(); }
+            if (!m_writing) {
+                m_pathVersions.clear();
+                refresh();
+            }
+        });
+        connect(value, &TimelineModel::previewChanged, this, [this]() {
+            if (m_writing) { return; }
+            if (m_drag && !dragIntact()) { m_drag.reset(); clearPointerFeedback(); }
+            if (m_active && !m_drag) { refresh(); }
         });
         connect(value, &TimelineModel::documentReplaced, this, [this]() {
             m_drag.reset();
+            clearPointerFeedback();
             ++m_probeEpoch;
             m_dimensions.clear();
+            m_pathVersions.clear();
             m_probing.clear();
         });
-        connect(value, &QObject::destroyed, this, [this]() { m_drag.reset(); refresh(); });
+        connect(value, &QObject::destroyed, this, [this]() { m_drag.reset(); clearPointerFeedback(); refresh(); });
     }
     emit bindingsChanged();
     refresh();
@@ -77,16 +109,43 @@ void TransformGizmoController::setClock(PlaybackClock* value) {
     cancel();
     if (m_clock) { disconnect(m_clock, nullptr, this, nullptr); }
     m_clock = value;
-    if (value) { connect(value, &PlaybackClock::timeChanged, this, &TransformGizmoController::refresh); }
+    if (value && m_active) {
+        connect(value, &PlaybackClock::timeChanged, this, &TransformGizmoController::onClockTimeChanged);
+    }
     emit bindingsChanged();
     refresh();
 }
 void TransformGizmoController::setSelection(const QStringList& value) {
     if (m_selection == value) { return; }
-    end();
+    cancel();
     m_selection = value;
     emit bindingsChanged();
     refresh();
+}
+void TransformGizmoController::setActive(bool value) {
+    if (m_active == value) { return; }
+    if (!value) { cancel(); }
+    m_active = value;
+    if (m_clock) {
+        disconnect(m_clock, nullptr, this, nullptr);
+        if (m_active) {
+            connect(m_clock, &PlaybackClock::timeChanged, this, &TransformGizmoController::onClockTimeChanged);
+        }
+    }
+    emit bindingsChanged();
+    refresh();
+}
+void TransformGizmoController::setAlignmentEnabled(bool value) {
+    if (m_alignmentEnabled == value) { return; }
+    m_alignmentEnabled = value;
+    emit optionsChanged();
+    if (m_drag) { move(m_lastPointer, m_lastShift, m_lastBypass); }
+}
+void TransformGizmoController::setGuideColor(const QColor& value) {
+    if (m_guideColor == value) { return; }
+    m_guideColor = value;
+    emit optionsChanged();
+    update();
 }
 void TransformGizmoController::discover() {
     QQuickItem* root = nullptr;
@@ -102,9 +161,14 @@ void TransformGizmoController::discover() {
     m_monitorConnections.clear();
     QList<QQuickItem*> pending{root};
     QPointer<ClipGestureController> gestures;
+    bool frameFound = false;
     while (!pending.isEmpty()) {
         auto* item = pending.takeLast();
-        if (item->objectName() == "previewCompositor") { m_monitor = item; }
+        // The frame is the whole picture. The compositor covers only the part on screen when zoomed.
+        if (item->objectName() == "previewFrame" || (item->objectName() == "previewCompositor" && !frameFound)) {
+            frameFound = frameFound || item->objectName() == "previewFrame";
+            m_monitor = item;
+        }
         if (auto* controller = qobject_cast<ClipGestureController*>(item)) { gestures = controller; }
         pending.append(item->childItems());
     }
@@ -122,8 +186,15 @@ void TransformGizmoController::discover() {
     }
     refresh();
 }
-void TransformGizmoController::probe(const QString& path) {
+QString TransformGizmoController::versionFor(const QString& path) {
+    const auto it = m_pathVersions.constFind(path);
+    if (it != m_pathVersions.cend()) { return *it; }
     const QString version = nt::ui::mediaVersionKey(path);
+    m_pathVersions.insert(path, version);
+    return version;
+}
+void TransformGizmoController::probe(const QString& path) {
+    const QString version = versionFor(path);
     if (path.isEmpty() || m_dimensions.contains(version) || m_probing.contains(version)) { return; }
     m_probing.insert(version);
     const QPointer<TransformGizmoController> self(this);
@@ -139,25 +210,35 @@ void TransformGizmoController::probe(const QString& path) {
         QMetaObject::invokeMethod(QCoreApplication::instance(), [self, path, version, epoch, size]() {
             if (!self || self->m_probeEpoch != epoch) { return; }
             self->m_probing.remove(version);
-            if (nt::ui::mediaVersionKey(path) != version) { self->refresh(); return; }
+            if (nt::ui::mediaVersionKey(path) != version) { self->m_pathVersions.remove(path); self->refresh(); return; }
             self->m_dimensions.insert(version, size);
             self->refresh();
         });
     });
 }
+void TransformGizmoController::onClockTimeChanged() {
+    if (m_clockStaticValid && m_clock) {
+        const double t = m_clock->time();
+        const bool inside = t >= m_clockStaticStartMs && t < m_clockStaticEndMs;
+        if (inside == m_clockStaticInside) { return; }
+    }
+    refresh();
+}
 void TransformGizmoController::refresh() {
+    m_clockStaticValid = false;
     const bool wasAvailable = m_available;
     const auto previousBox = m_box;
     const auto origin = m_monitor ? m_monitor->mapToItem(this, QPointF()) : QPointF();
     m_available = false;
     const auto frame = m_monitor ? m_monitor->size() : size();
-    if (m_timeline && m_clock && m_selection.size() == 1 && frame.width() > 0 && frame.height() > 0 &&
+    if (m_active && m_timeline && m_clock && m_selection.size() == 1 && frame.width() > 0 && frame.height() > 0 &&
         m_timeline->canvasWidth() > 0 && m_timeline->canvasHeight() > 0) {
         const auto& timeline = m_timeline->timeline();
         const auto id = m_selection.first().toStdString();
         const auto clip = std::find_if(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) { return c.id == id; });
         if (clip != timeline.clips.end() && (clip->mediaType == nt::MediaType::Video || clip->mediaType == nt::MediaType::Image)) {
-            const auto layers = nt::activeLayersAt(timeline, m_clock->time());
+            const double clockMs = m_clock->time();
+            const auto layers = nt::activeLayersAt(timeline, clockMs);
             const auto layer = std::find_if(layers.begin(), layers.end(), [&](const auto& l) {
                 return l.clipId == id && (l.kind == "video" || l.kind == "image");
             });
@@ -165,7 +246,7 @@ void TransformGizmoController::refresh() {
                 QSize dimensions(clip->width.value_or(0), clip->height.value_or(0));
                 if (dimensions.isEmpty() && !clip->mediaPath.empty()) {
                     const auto path = QString::fromStdString(clip->mediaPath);
-                    const auto version = nt::ui::mediaVersionKey(path);
+                    const auto version = versionFor(path);
                     dimensions = m_dimensions.value(version);
                     probe(path);
                 }
@@ -177,6 +258,31 @@ void TransformGizmoController::refresh() {
                                layer->parentMatrix, clip->raw.value("crop").toObject()};
                     m_box = nt::gizmo::geometry(m_display, m_space);
                     m_available = true;
+                }
+            }
+            // Check whether this clip's gizmo geometry is time-invariant on
+            // each side of [startMs, endMs), so scrubbing skips activeLayersAt().
+            const auto* cs = clip->scene.get();
+            const bool hasCamera = timeline.scene && timeline.scene->camera2d;
+            const bool clipStatic =
+                !hasCamera &&
+                (!cs || (cs->parentId.empty() && (!cs->animations || cs->animations->empty()) &&
+                         !cs->paramCurves && !cs->repeater && !cs->temporalEcho && !cs->steppedFps &&
+                         !cs->matteSource)) &&
+                !clip->raw.contains(u"transitionIn") && !clip->raw.contains(u"transitionOut") &&
+                !clip->raw.contains(u"reframe") && !clip->raw.contains(u"links") &&
+                !clip->raw.contains(u"trackBinding") && !clip->raw.contains(u"audioLinks") &&
+                !clip->raw.contains(u"beat") && !clip->raw.contains(u"flex");
+            if (clipStatic) {
+                const bool trackHasTransitions = std::any_of(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) {
+                    return c.trackId == clip->trackId &&
+                           (c.raw.contains(u"transitionIn") || c.raw.contains(u"transitionOut"));
+                });
+                if (!trackHasTransitions) {
+                    m_clockStaticStartMs = clip->startMs;
+                    m_clockStaticEndMs = clip->endMs();
+                    m_clockStaticInside = clockMs >= m_clockStaticStartMs && clockMs < m_clockStaticEndMs;
+                    m_clockStaticValid = true;
                 }
             }
         }
@@ -197,46 +303,131 @@ bool TransformGizmoController::begin(const QString& target, QPointF pointer) {
     if (!m_available || !m_timeline || (!scaleHandles.contains(target) && target != "body" && target != "pivot" && target != "rotate")) { return false; }
     end();
     m_before = m_timeline->clipsJson();
-    m_lastPreview = m_before;
     m_generation = m_timeline->documentGeneration();
-    for (const auto& value : m_before) {
-        if (value.toObject().value("id") == m_clipId) { m_startClip = value.toObject(); break; }
+    m_clipIndex = -1;
+    m_startClip = {};
+    for (int i = 0; i < m_before.size(); ++i) {
+        const auto obj = m_before[i].toObject();
+        if (obj.value("id") == m_clipId) { m_startClip = obj; m_clipIndex = i; break; }
     }
+    m_previewClip = m_startClip;
+    m_previewRevision = m_timeline->timeline().revision;
     m_drag = nt::gizmo::Drag{target, m_stored, m_display, m_space, pointer, m_box};
+    m_lastPointer = pointer;
+    m_lastShift = m_lastBypass = false;
+    m_dragCursor = cursorFor(target, m_box);
+    m_hover = target;
+    setCursor(QCursor(m_dragCursor));
+    update();
     return true;
 }
+bool TransformGizmoController::dragIntact() const {
+    return m_timeline && m_generation == m_timeline->documentGeneration() &&
+           m_previewRevision == m_timeline->timeline().revision;
+}
 void TransformGizmoController::write(const nt::ClipTransform& next) {
-    if (!m_timeline || m_generation != m_timeline->documentGeneration()) { m_drag.reset(); return; }
+    if (!dragIntact()) { m_drag.reset(); clearPointerFeedback(); return; }
     const double rel = (m_clock ? m_clock->currentTimeMs() : 0) - m_startClip.value("startMs").toDouble();
     const auto at = rel >= 0 && rel <= m_startClip.value("durationMs").toDouble() ? std::optional<double>(rel) : std::nullopt;
     const auto patch = nt::gizmo::transformPatch(m_startClip, next, at);
-    auto after = m_before;
     auto clip = m_startClip;
     for (auto it = patch.begin(); it != patch.end(); ++it) { clip.insert(it.key(), it.value()); }
-    for (int i = 0; i < after.size(); ++i) {
-        if (after[i].toObject().value("id") == m_startClip.value("id")) { after[i] = clip; break; }
-    }
-    m_lastPreview = after;
+    m_previewClip = clip;
     m_writing = true;
-    m_timeline->replaceClips(after);
+    m_timeline->previewClips(QJsonArray{clip});
     m_writing = false;
+    if (!m_timeline) { m_drag.reset(); clearPointerFeedback(); return; }
+    m_previewRevision = m_timeline->timeline().revision;
+    m_stored = nt::gizmo::transformOf(clip);
+    if (m_drag) {
+        m_display = m_drag->displayTransform(next);
+        const auto previousBox = m_box;
+        m_box = nt::gizmo::geometry(m_display, m_space);
+        if (m_box.corners != previousBox.corners || m_box.center != previousBox.center || m_box.pivot != previousBox.pivot) {
+            emit geometryChanged();
+        }
+    }
 }
-void TransformGizmoController::move(QPointF pointer, bool shift) {
-    if (m_drag) { write(m_drag->update(pointer, shift)); }
+void TransformGizmoController::move(QPointF pointer, bool shift, bool bypass) {
+    if (!m_drag) { return; }
+    m_lastPointer = pointer;
+    m_lastShift = shift;
+    m_lastBypass = bypass;
+    auto next = m_drag->update(pointer, shift);
+    m_alignmentGuides.clear();
+    if (m_alignmentEnabled && !bypass && m_drag->target == "body") {
+        const auto bounds = polygon(m_drag->displayGeometry(next)).boundingRect();
+        const auto snap = [](std::array<double, 3> edges, double length) -> std::optional<std::pair<double, double>> {
+            double closest = 6;
+            std::optional<std::pair<double, double>> result;
+            for (const double target : {0.0, length / 2, length}) {
+                for (const double edge : edges) {
+                    const double delta = target - edge;
+                    if (std::abs(delta) < closest) { closest = std::abs(delta); result = {{delta, target}}; }
+                }
+            }
+            return result;
+        };
+        QPointF correction;
+        if (const auto x = snap({bounds.left(), bounds.center().x(), bounds.right()}, m_space.frame.width())) {
+            correction.setX(x->first);
+            m_alignmentGuides.insert("x", x->second);
+        }
+        if (const auto y = snap({bounds.top(), bounds.center().y(), bounds.bottom()}, m_space.frame.height())) {
+            correction.setY(y->first);
+            m_alignmentGuides.insert("y", y->second);
+        }
+        const auto delta = nt::gizmo::positionDelta(correction, m_space);
+        next.position.x += delta.x();
+        next.position.y += delta.y();
+    }
+    write(next);
+    if (!m_drag) { return; }
+    m_gestureFeedback = tr("X %1 px  Y %2 px  Scale %3%, %4%  Angle %5°")
+        .arg(m_display.position.x, 0, 'f', 1).arg(m_display.position.y, 0, 'f', 1)
+        .arg(m_display.scale.x * 100, 0, 'f', 1).arg(m_display.scale.y * 100, 0, 'f', 1)
+        .arg(m_display.rotation * 180 / std::numbers::pi, 0, 'f', 1);
+    if (!m_alignmentGuides.isEmpty()) { m_gestureFeedback += tr(" · Snapped"); }
+    emit gestureChanged();
+    update();
 }
 void TransformGizmoController::end() {
+    clearPointerFeedback();
     if (!m_drag) { return; }
     m_drag.reset();
-    if (m_timeline && m_generation == m_timeline->documentGeneration() && m_timeline->clipsJson() == m_lastPreview) {
-        m_timeline->commitEdit(tr("Transform"), m_before, m_lastPreview);
+    if (dragIntact()) {
+        QJsonArray after = m_before;
+        if (m_clipIndex >= 0 && m_clipIndex < after.size() &&
+            after[m_clipIndex].toObject().value("id") == m_clipId) {
+            after[m_clipIndex] = m_previewClip;
+        }
+        m_writing = true;
+        m_timeline->commitEdit(tr("Transform"), m_before, after);
+        m_timeline->settleTransient();
+        m_writing = false;
+        refresh();
     }
 }
 void TransformGizmoController::cancel() {
+    clearPointerFeedback();
     if (!m_drag) { return; }
     m_drag.reset();
-    if (m_timeline && m_generation == m_timeline->documentGeneration() && m_timeline->clipsJson() == m_lastPreview) {
-        m_timeline->replaceClips(m_before);
+    if (dragIntact()) {
+        m_writing = true;
+        m_timeline->previewClips(QJsonArray{m_startClip});
+        m_timeline->settleTransient();
+        m_writing = false;
+        refresh();
     }
+}
+void TransformGizmoController::clearPointerFeedback() {
+    m_alignmentGuides.clear();
+    m_gestureFeedback.clear();
+    emit gestureChanged();
+    m_hover.clear();
+    unsetCursor();
+    setKeepMouseGrab(false);
+    update();
 }
 void TransformGizmoController::action(const QString& name) {
     if (!m_available || !m_timeline) { return; }
@@ -251,6 +442,11 @@ void TransformGizmoController::action(const QString& name) {
     if (begin("body", m_box.center)) { write(next); end(); }
 }
 bool TransformGizmoController::handleKey(int key, int modifiers) {
+    if (key == Qt::Key_Escape && m_drag) {
+        cancel();
+        ungrabMouse();
+        return true;
+    }
     if (!m_available) { return false; }
     if (key == Qt::Key_Period) { action("reset"); return true; }
     const double step = (modifiers & Qt::ShiftModifier) != 0 ? 10 : 1;
@@ -275,6 +471,9 @@ QString TransformGizmoController::targetAt(QPointF point) const {
     return polygon(m_box).containsPoint(point, Qt::OddEvenFill) ? QStringLiteral("body") : QString();
 }
 bool TransformGizmoController::contains(const QPointF& point) const {
+    // The item covers only the on-screen preview: a box that reaches past it leaves the
+    // transport and tracks their clicks.
+    if (!QRectF(QPointF(), size()).contains(point)) { return false; }
     const auto local = point - m_origin;
     if (m_monitor && !QRectF(QPointF(), m_frame).contains(local)) { return false; }
     return !targetAt(local).isEmpty();
@@ -283,6 +482,15 @@ void TransformGizmoController::paint(QPainter* painter) {
     if (!m_available) { return; }
     painter->setRenderHint(QPainter::Antialiasing);
     painter->translate(m_origin);
+    painter->setPen(QPen(m_guideColor, 1));
+    if (m_alignmentGuides.contains("x")) {
+        const double x = m_alignmentGuides.value("x").toDouble();
+        painter->drawLine(QPointF(x, 0), QPointF(x, m_space.frame.height()));
+    }
+    if (m_alignmentGuides.contains("y")) {
+        const double y = m_alignmentGuides.value("y").toDouble();
+        painter->drawLine(QPointF(0, y), QPointF(m_space.frame.width(), y));
+    }
     QPen boxPen(primary(0.8), 1);
     boxPen.setDashPattern({4, 4});
     painter->setPen(boxPen);
@@ -326,18 +534,35 @@ void TransformGizmoController::mousePressEvent(QMouseEvent* event) {
         event->accept();
     } else { event->ignore(); }
 }
-void TransformGizmoController::mouseMoveEvent(QMouseEvent* event) { move(event->position() - m_origin, event->modifiers().testFlag(Qt::ShiftModifier)); event->accept(); }
-void TransformGizmoController::mouseReleaseEvent(QMouseEvent* event) { end(); setKeepMouseGrab(false); event->accept(); }
-void TransformGizmoController::mouseUngrabEvent() { end(); }
+void TransformGizmoController::mouseMoveEvent(QMouseEvent* event) {
+    move(event->position() - m_origin, event->modifiers().testFlag(Qt::ShiftModifier), event->modifiers().testFlag(Qt::AltModifier));
+    event->accept();
+}
+void TransformGizmoController::mouseReleaseEvent(QMouseEvent* event) { end(); event->accept(); }
+void TransformGizmoController::mouseUngrabEvent() { cancel(); }
 void TransformGizmoController::hoverMoveEvent(QHoverEvent* event) {
-    m_hover = targetAt(event->position() - m_origin);
-    setCursor(QCursor(cursorFor(m_hover)));
+    if (m_drag) { setCursor(QCursor(m_dragCursor)); return; }
+    const auto nextHover = targetAt(event->position() - m_origin);
+    if (nextHover == m_hover) { return; }
+    m_hover = nextHover;
+    setCursor(QCursor(cursorFor(m_hover, m_box)));
     update();
 }
-void TransformGizmoController::hoverLeaveEvent(QHoverEvent*) { m_hover.clear(); unsetCursor(); update(); }
+void TransformGizmoController::hoverLeaveEvent(QHoverEvent*) { if (!m_drag) { clearPointerFeedback(); } }
 void TransformGizmoController::keyPressEvent(QKeyEvent* event) {
+    if (m_drag && event->key() == Qt::Key_Alt) {
+        move(m_lastPointer, m_lastShift, true);
+        event->accept();
+        return;
+    }
     if (handleKey(event->key(), event->modifiers().toInt())) { m_focusVisible = true; update(); event->accept(); }
     else { event->ignore(); }
+}
+void TransformGizmoController::keyReleaseEvent(QKeyEvent* event) {
+    if (m_drag && event->key() == Qt::Key_Alt) {
+        move(m_lastPointer, m_lastShift, false);
+        event->accept();
+    } else { event->ignore(); }
 }
 void TransformGizmoController::focusInEvent(QFocusEvent* event) {
     m_focusVisible = event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason ||

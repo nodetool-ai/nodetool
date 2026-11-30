@@ -25,10 +25,12 @@ import AspectRatioOutlinedIcon from "@mui/icons-material/AspectRatioOutlined";
 import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
 import SubjectIcon from "@mui/icons-material/Subject";
 import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import { useDocumentDraftStore } from "../../stores/DocumentDraftStore";
 import { useTimelineStoreApi } from "../../stores/timeline/TimelineStore";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
 import WorkspaceDocumentBar from "../workspace/WorkspaceDocumentBar";
+import type { TimelineEditorMode } from "../../stores/timeline/TimelineEditorMode";
 
 export interface TimelineDocumentBarProps {
   /** The workspace tab. Without one (the Studio page) the bar shows `title`. */
@@ -39,6 +41,17 @@ export interface TimelineDocumentBarProps {
   isSaving?: boolean;
   /** Undo and Redo of the timeline document. Off while it is unavailable. */
   showHistory?: boolean;
+  /**
+   * The Simple / Expert switch, and in Simple mode the format chips. Shown
+   * first in the view slot.
+   */
+  modeControls?: React.ReactNode;
+  /**
+   * Simple or Expert. Without `modeControls` (phones, where the bar has no
+   * room for the switch) the choice sits in the ⋮ menu.
+   */
+  editorMode?: TimelineEditorMode;
+  onSetEditorMode?: (mode: TimelineEditorMode) => void;
   /** The Workspace menu (video or DAW, then the layouts). Omit on phones. */
   workspaceMenu?: React.ReactNode;
   /**
@@ -53,6 +66,9 @@ export interface TimelineDocumentBarProps {
   /** Shows or hides the right panel. Omit where there is none (phones). */
   onToggleSidePanel?: () => void;
   sidePanelVisible?: boolean;
+  /** Shows or hides Simple mode's assistant column. Omit where there is none. */
+  onToggleAssistant?: () => void;
+  assistantVisible?: boolean;
   onExportVideo?: () => void;
   isExporting?: boolean;
   onOpenSettings?: () => void;
@@ -112,6 +128,9 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
     sequenceId,
     isSaving = false,
     showHistory = true,
+    modeControls,
+    editorMode = "expert",
+    onSetEditorMode,
     workspaceMenu,
     dawMode = false,
     onSetDawMode,
@@ -119,6 +138,8 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
     transcriptVisible = true,
     onToggleSidePanel,
     sidePanelVisible = true,
+    onToggleAssistant,
+    assistantVisible = true,
     onExportVideo,
     isExporting = false,
     onOpenSettings,
@@ -149,7 +170,8 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
     );
     const showCode = hasCode && !!onOpenCode;
     const dawInMenu = !workspaceMenu && !!onSetDawMode;
-    const hasOverflowActions =
+    const modeInMenu = !modeControls && !!onSetEditorMode;
+    const hasOtherOverflowActions =
       dawInMenu ||
       !!onOpenSettings ||
       !!onAdaptFormat ||
@@ -158,10 +180,16 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
       !!onExportPremiere ||
       !!onExportMedia ||
       showCode;
+    const hasOverflowActions = modeInMenu || hasOtherOverflowActions;
 
     const view =
-      workspaceMenu || onToggleTranscript || onToggleSidePanel ? (
+      modeControls ||
+      workspaceMenu ||
+      onToggleTranscript ||
+      onToggleSidePanel ||
+      onToggleAssistant ? (
         <>
+          {modeControls}
           {workspaceMenu}
           {onToggleTranscript && (
             <ToolbarIconButton
@@ -179,6 +207,21 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
               active={sidePanelVisible}
             >
               <ViewSidebarOutlinedIcon />
+            </ToolbarIconButton>
+          )}
+          {onToggleAssistant && (
+            <ToolbarIconButton
+              onClick={onToggleAssistant}
+              tooltip={
+                assistantVisible
+                  ? t("timelineSimpleMode.hideAssistant")
+                  : t("timelineSimpleMode.showAssistant")
+              }
+              active={assistantVisible}
+              aria-pressed={assistantVisible}
+              data-testid="timeline-assistant-toggle"
+            >
+              <AutoAwesomeIcon />
             </ToolbarIconButton>
           )}
         </>
@@ -215,6 +258,23 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
                 onClose={closeOverflow}
               >
                 {/* A menu takes no Fragment children. */}
+                {modeInMenu && onSetEditorMode && [
+                  <MenuItemPrimitive
+                    key="simple"
+                    label={t("timelineSimpleMode.simple")}
+                    checkable="radio"
+                    checked={editorMode === "simple"}
+                    onClick={runFromMenu(() => onSetEditorMode("simple"))}
+                  />,
+                  <MenuItemPrimitive
+                    key="expert"
+                    label={t("timelineSimpleMode.expert")}
+                    checkable="radio"
+                    checked={editorMode === "expert"}
+                    dividerAfter={hasOtherOverflowActions}
+                    onClick={runFromMenu(() => onSetEditorMode("expert"))}
+                  />
+                ]}
                 {dawInMenu && onSetDawMode && [
                   <MenuItemPrimitive
                     key="video"

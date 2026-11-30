@@ -564,6 +564,19 @@ describe("RenderStillsNode", () => {
     expect(h.generations).toHaveLength(1);
   });
 
+  it("compiles a board look into each still", async () => {
+    seedBoard(h, "tpl", boardDocument({ look_preset_ids: ["look.bleach-bypass"] }));
+    const node = new RenderStillsNode();
+    node.assign({ storyboard: writable("tpl") });
+
+    const result = await node.process(h.context);
+
+    expect(result.rendered).toEqual(["shot-1", "shot-2"]);
+    expect(
+      h.boards.get("tpl")?.document.shots[0].keyframe?.render_inputs?.look_preset_ids
+    ).toEqual(["look.bleach-bypass"]);
+  });
+
   it("names find_model when neither the board nor the node sets one", async () => {
     seedBoard(h, "tpl", boardDocument({ imageModel: null }));
     const node = new RenderStillsNode();
@@ -1304,6 +1317,38 @@ describe("CreateStoryboardNode", () => {
       "text_to_image",
       "text_to_image"
     ]);
+  });
+
+  it("drops preset ids the catalog does not know, so the stills still render", async () => {
+    h.withBoardListing();
+    const node = new CreateStoryboardNode();
+    node.assign({
+      screenplay: {
+        ...screenplay,
+        shots: [
+          {
+            action: "Nova waits on the pier",
+            look_preset_ids: ["fake", "look.arri-alexa"],
+            camera: { framing: "wide", preset_ids: ["fake", "camera.arc", "look.arri-alexa"] }
+          },
+          { action: "Nova checks the parcel", look_preset_ids: ["fake"] }
+        ]
+      },
+      image_model: imageModel
+    });
+
+    const out = await node.process(h.context);
+
+    const [first, second] = h.boards.get(out.storyboard.id!)!.document.shots;
+    expect(first.look_preset_ids).toEqual(["look.arri-alexa"]);
+    expect(first.camera).toEqual({ framing: "wide", preset_ids: ["camera.arc"] });
+    expect(second.look_preset_ids).toBeUndefined();
+
+    const stills = new RenderStillsNode();
+    stills.assign({ storyboard: out.storyboard });
+    const rendered = await stills.process(h.context);
+    expect(rendered.failed).toEqual([]);
+    expect(rendered.rendered).toHaveLength(2);
   });
 
   it("returns the board it made last run instead of creating a second", async () => {

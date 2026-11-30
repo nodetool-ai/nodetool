@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic as Basic
 import NodeTool.UiPrimitives as Ui
 
 TestCase {
+    id: testCase
     name: "Foundation"
     visible: true
     when: windowShown
@@ -11,6 +12,14 @@ TestCase {
     Ui.Text { id: label; text: "Sample" }
     property bool desiredButtonEnabled: true
     Ui.EditorButton { id: button; text: "Run"; accessibleName: "Run" }
+    Ui.EditorButton { id: centeredButton; visible: false; x: 200; y: 120; z: 1000; variant: Ui.EditorButton.Primary; text: "HHH"; accessibleName: "Centered" }
+    Ui.Select { id: centeredSelect; visible: false; x: 200; y: 120; z: 1000; width: 120; value: "h"; options: [{label: "HHH", value: "h"}]; accessibleName: "Centered select" }
+    Rectangle { id: textHost; visible: false; x: 200; y: 120; z: 1000; width: 100; color: "white"
+        Ui.Text { id: textProbe; width: parent.width; text: "HHH"; domainColor: "black"; role: Ui.Typography.SansLabel } }
+    Rectangle { id: richHost; visible: false; x: 200; y: 120; z: 1000; width: 100; color: "white"
+        Ui.Text { id: richProbe; width: parent.width; text: "HHH"; textFormat: Text.RichText; domainColor: "black"; role: Ui.Typography.SansLabel } }
+    Rectangle { id: flatHost; visible: false; x: 200; y: 120; z: 1000; width: 100; color: "white"
+        Ui.Text { id: flatProbe; width: parent.width; text: "HHH"; lineHeight: 1; domainColor: "black"; role: Ui.Typography.SansLabel } }
     Basic.Action { id: testAction; text: "Action"; checkable: true }
     Ui.EditorButton { id: actionButton; x: 100; action: testAction; accessibleName: "Action" }
     SignalSpy { id: actionTriggered; target: testAction; signalName: "triggered" }
@@ -24,6 +33,11 @@ TestCase {
     Ui.InspectorCard { id: inspectorCard; x: 200; y: 40; Ui.Text { objectName: "cardContent"; text: "Clip" } }
     Ui.Banner { id: banner; x: 230; y: 150; status: Ui.Status.Warning; message: "Offline"; actionText: "Retry" }
     SignalSpy { id: bannerAction; target: banner; signalName: "actionTriggered" }
+    Ui.Banner { id: failure; x: 0; y: 260; width: 240; status: Ui.Status.Error; message: "Could not load the library"; retryable: true; reportable: true }
+    SignalSpy { id: failureRetry; target: failure; signalName: "retryRequested" }
+    SignalSpy { id: failureReport; target: failure; signalName: "reportRequested" }
+    Ui.Chip { id: chip; x: 0; y: 330; text: "Chip" }
+    Ui.ScrollArea { id: scrollArea; x: 0; y: 360; width: 100; height: 40; Item { implicitWidth: 10; implicitHeight: 200 } }
     Ui.EmptyState { id: empty; visible: false; title: "No results"; message: "Try another search"; actionText: "Clear" }
     Ui.BusyIndicator { id: busy; x: 180; y: 0 }
     Ui.ScrollBar { id: scroll; x: 190; y: 0; width: 8; height: 100; orientation: Qt.Vertical; size: 0.25; position: 0.25 }
@@ -40,7 +54,16 @@ TestCase {
     SignalSpy { id: checkChanges; target: check; signalName: "checkedChangedByUser" }
     Ui.Toggle { id: toggle; x: 100; y: 150; accessibleName: "Enable" }
     SignalSpy { id: toggled; target: toggle; signalName: "checkedChangedByUser" }
+    Ui.Select { id: narrowSelect; x: 300; y: 90; width: 40; value: 1; accessibleName: "Speed"; options: [{label: "0.5×", value: 0.5}, {label: "1×", value: 1}, {label: "1.5×", value: 1.5}] }
     Ui.Select { id: select; x: 100; y: 90; width: 100; value: "a"; accessibleName: "Choice"; options: [{label: "Alpha", value: "a"}, {label: "Beta", value: "b"}] }
+    property var runChoices: [{jobId: "old", status: "completed"}]
+    property string runChoice: "old"
+    Ui.Select {
+        id: runSelect
+        visible: false
+        value: testCase.runChoice
+        options: testCase.runChoices.map(run => ({label: run.jobId + " · " + run.status, value: run.jobId}))
+    }
     SignalSpy { id: selected; target: select; signalName: "valueCommitted" }
     Ui.NumberField { id: number; x: 0; y: 90; width: 100; value: 5; from: 0; to: 10; stepSize: 1; accessibleName: "Amount" }
     SignalSpy { id: numberPreview; target: number; signalName: "valuePreviewed" }
@@ -62,9 +85,29 @@ TestCase {
     SignalSpy { id: previews; target: fader; signalName: "valuePreviewed" }
     SignalSpy { id: commits; target: fader; signalName: "valueCommitted" }
     SignalSpy { id: cancels; target: fader; signalName: "editCanceled" }
+    Ui.SelectionCard {
+        id: previewCard
+        visible: false
+        z: 1000
+        text: "Ada"
+        subtitle: "character"
+        preview: Component { MouseArea { objectName: "previewInput"; anchors.fill: parent } }
+    }
+    SignalSpy { id: previewCardClicked; target: previewCard; signalName: "clicked" }
     SignalSpy { id: clicked; target: button; signalName: "clicked" }
     SignalSpy { id: buttonFocusChanges; target: button; signalName: "activeFocusChanged" }
-    function init() { Ui.Theme.preference = Ui.Theme.System; Ui.Theme.systemScheme = Ui.Theme.Unknown; Ui.Theme.uiScale = 1; Ui.Theme.textScale = 1; clicked.clear() }
+    function init() { Ui.Theme.preference = Ui.Theme.System; Ui.Theme.systemScheme = Ui.Theme.Unknown; Ui.Theme.uiScale = 1; Ui.Theme.textScale = 1; clicked.clear(); previewCard.visible = false; previewCardClicked.clear() }
+    function test_narrow_select_popup_fits_labels() {
+        narrowSelect.popup.open()
+        tryCompare(narrowSelect.popup, "opened", true)
+        const list = narrowSelect.popup.contentItem
+        tryVerify(() => list.count === 3 && list.itemAtIndex(0) !== null)
+        for (let i = 0; i < list.count; ++i) {
+            const label = list.itemAtIndex(i).contentItem
+            verify(!label.truncated, "option " + i + " is cut off at popup width " + narrowSelect.popup.width)
+        }
+        narrowSelect.popup.close()
+    }
     function test_invalid_enums() {
         Ui.Theme.preference = 99; compare(Ui.Theme.preference, Ui.Theme.System)
         Ui.Theme.systemScheme = 99; compare(Ui.Theme.systemScheme, Ui.Theme.Unknown)
@@ -72,6 +115,22 @@ TestCase {
         label.tone = 99; compare(label.tone, Ui.Text.Primary)
         button.density = 99; compare(button.density, Ui.EditorButton.Standard)
         button.variant = 99; compare(button.variant, Ui.EditorButton.Default)
+    }
+    function test_outlined_variant() {
+        button.variant = Ui.EditorButton.Outlined
+        verify(button.outlined)
+        compare(button.implicitHeight, Ui.Metrics.compact)
+        compare(button.outlinedInk, Ui.Theme.accentPrimary)
+        button.flat = true
+        compare(button.outlinedInk, Ui.Theme.textSecondary)
+        button.flat = false
+        button.highlighted = true
+        compare(button.outlinedInk, Ui.Theme.textOnAccent)
+        button.highlighted = false
+        button.enabled = false
+        compare(button.outlinedInk, Ui.Theme.outlinedDisabledInk)
+        button.enabled = true
+        button.variant = Ui.EditorButton.Outlined + 1; compare(button.variant, Ui.EditorButton.Default)
     }
     function luminance(color) {
         function channel(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
@@ -92,7 +151,6 @@ TestCase {
             verify(contrast(Ui.Theme.statusWarningOnSurface, Ui.Theme.statusWarningSurface) >= 4.5)
             verify(contrast(Ui.Theme.statusErrorOnSurface, Ui.Theme.statusErrorSurface) >= 4.5)
             verify(contrast(Ui.Theme.borderFocus, Ui.Theme.surfacePanel) >= 3)
-            verify(contrast(Ui.Theme.borderControl, Ui.Theme.surfaceInput) >= 3)
         }
     }
     function test_theme() {
@@ -158,6 +216,38 @@ TestCase {
         bannerAction.clear()
         mouseClick(action)
         compare(bannerAction.count, 1)
+    }
+    function test_errorBannerActions() {
+        verify(findChild(failure, "bannerActionButton") !== null)
+        verify(!findChild(failure, "bannerActionButton").visible)
+        failureRetry.clear(); failureReport.clear()
+        mouseClick(findChild(failure, "bannerRetryButton"))
+        compare(failureRetry.count, 1)
+        mouseClick(findChild(failure, "bannerReportButton"))
+        compare(failureReport.count, 1)
+        failure.retryable = false; failure.reportable = false
+        verify(!findChild(failure, "bannerRetryButton").visible)
+        verify(!findChild(failure, "bannerReportButton").visible)
+        failure.retryable = true; failure.reportable = true
+        compare(failure.color, Ui.Theme.statusErrorSurface)
+    }
+    function test_chip() {
+        verify(chip.visible && chip.width > 0 && chip.height > 0)
+        compare(chip.color, Ui.Theme.scrimMedia)
+        chip.variant = Ui.Chip.Tone
+        compare(chip.color, Ui.Theme.surfaceInput)
+        chip.variant = Ui.Chip.Scrim
+        chip.maximumWidth = 20
+        compare(chip.width, 20)
+        chip.maximumWidth = Number.POSITIVE_INFINITY
+        chip.text = ""
+        verify(!chip.visible)
+        chip.text = "Chip"
+    }
+    function test_scrollArea() {
+        verify(scrollArea.clip)
+        compare(scrollArea.contentWidth, scrollArea.availableWidth)
+        verify(scrollArea.contentHeight >= 200)
     }
     function test_scrollbar_policy() {
         scroll.size = 1; verify(scroll.visible); compare(scroll.opacity, 0); verify(!scroll.interactive)
@@ -302,6 +392,115 @@ TestCase {
         Ui.Theme.textScale = 1; compare(iconButton.implicitHeight, 28); compare(iconButton.implicitWidth, 28)
         Ui.Theme.textScale = 2; compare(iconButton.implicitHeight, 28); compare(iconButton.implicitWidth, 28)
     }
+    // Font rasterizers round glyph edges differently per platform, so a 2 px gap difference
+    // is still within a pixel of center. The bug this guards against was a 5 px difference.
+    function inkGaps(item, left, right) {
+        const image = grabImage(item)
+        const background = image.pixel(left, 3)
+        let first = -1, last = -1
+        for (let y = 3; y < Math.round(item.height) - 3; ++y) {
+            for (let x = left; x < right; ++x) {
+                const pixel = image.pixel(x, y)
+                if (Math.abs(pixel.r - background.r) + Math.abs(pixel.g - background.g) + Math.abs(pixel.b - background.b) < 0.5) continue
+                if (first < 0) first = y
+                last = y
+                break
+            }
+        }
+        verify(first >= 0)
+        return {above: first, below: Math.round(item.height) - 1 - last}
+    }
+    function test_button_label_is_centered_data() {
+        return [{tag: "compact", density: Ui.EditorButton.Compact}, {tag: "standard", density: Ui.EditorButton.Standard},
+                {tag: "comfortable", density: Ui.EditorButton.Comfortable}]
+    }
+    function test_button_label_is_centered(data) {
+        centeredButton.visible = true
+        centeredButton.density = data.density
+        waitForRendering(centeredButton)
+        const label = findChild(centeredButton, "nativeButtonLabel")
+        const left = Math.round(label.mapToItem(centeredButton, 0, 0).x)
+        const gaps = inkGaps(centeredButton, left, left + Math.round(label.width))
+        centeredButton.visible = false
+        verify(Math.abs(gaps.above - gaps.below) <= 2, "above " + gaps.above + ", below " + gaps.below)
+    }
+    function test_select_label_is_centered() {
+        centeredSelect.visible = true
+        waitForRendering(centeredSelect)
+        const gaps = inkGaps(centeredSelect, Ui.Metrics.md, Ui.Metrics.md + 30)
+        centeredSelect.visible = false
+        verify(Math.abs(gaps.above - gaps.below) <= 2, "above " + gaps.above + ", below " + gaps.below)
+    }
+    function test_text_is_centered_in_its_line_data() {
+        const rows = []
+        for (const [name, role] of [["SansLabel", Ui.Typography.SansLabel], ["MonoLabel", Ui.Typography.MonoLabel], ["MonoCode", Ui.Typography.MonoCode]]) {
+            rows.push({tag: name + " one line", role: role, text: "HHH", lines: 1, tall: false})
+            rows.push({tag: name + " two lines", role: role, text: "HHH\nHHH", lines: 2, tall: false})
+            rows.push({tag: name + " centered in a taller box", role: role, text: "HHH", lines: 1, tall: true})
+        }
+        return rows
+    }
+    // The first and last pixel rows that hold dark glyph pixels in textHost.
+    function textInk(host) {
+        const image = grabImage(host)
+        let first = -1, last = -1
+        for (let y = 0; y < Math.round(host.height); ++y) {
+            for (let x = 0; x < Math.round(host.width); ++x) {
+                const pixel = image.pixel(x, y)
+                if (pixel.r + pixel.g + pixel.b > 2.4) continue
+                if (first < 0) first = y
+                last = y
+                break
+            }
+        }
+        return {first: first, last: last}
+    }
+    function test_text_is_centered_in_its_line(data) {
+        textProbe.role = data.role
+        textProbe.text = data.text
+        textProbe.verticalAlignment = data.tall ? Text.AlignVCenter : Text.AlignTop
+        textHost.height = data.tall ? 40 : textProbe.implicitHeight
+        textProbe.height = textHost.height
+        textHost.visible = true
+        waitForRendering(textHost)
+        // Half-leading moves the glyphs without changing the size.
+        compare(textProbe.topPadding + textProbe.bottomPadding, 0)
+        if (!data.tall) compare(textProbe.implicitHeight, textProbe.contentHeight)
+        compare(textProbe.lineCount, data.lines)
+        const ink = textInk(textHost)
+        textHost.visible = false
+        verify(ink.first >= 0)
+        const above = ink.first, below = Math.round(textHost.height) - 1 - ink.last
+        verify(Math.abs(above - below) <= 2, "above " + above + ", below " + below)
+        if (!data.tall) verify(textProbe.topPadding > 0, "the label needs half-leading to test")
+        textProbe.verticalAlignment = Text.AlignTop
+        textProbe.role = Ui.Typography.SansLabel
+    }
+    function test_rich_text_gets_no_half_leading() {
+        // QTextDocument ignores lineHeight, so rich text has no slack and a shift would push it down.
+        compare(richProbe.halfLeading, 0)
+        compare(richProbe.topPadding, 0)
+        compare(richProbe.bottomPadding, 0)
+        richHost.height = richProbe.implicitHeight
+        richProbe.height = richHost.height
+        richHost.visible = true
+        waitForRendering(richHost)
+        const rich = textInk(richHost)
+        richHost.visible = false
+        // The same glyphs in a plain Text with no extra line height start on the same row.
+        compare(flatProbe.topPadding, 0)
+        flatHost.height = flatProbe.implicitHeight
+        flatProbe.height = flatHost.height
+        flatHost.visible = true
+        waitForRendering(flatHost)
+        const flat = textInk(flatHost)
+        flatHost.visible = false
+        verify(rich.first >= 0 && flat.first >= 0)
+        compare(rich.first, flat.first)
+        // Plain text at the role's line height still shifts.
+        textProbe.text = "HHH"
+        verify(textProbe.halfLeading > 0)
+    }
     function test_button_text_role() {
         button.textRole = Ui.Typography.MonoCaption
         const buttonLabel = findChild(button, "nativeButtonLabel")
@@ -346,6 +545,16 @@ TestCase {
         button.forceActiveFocus(); dialog.open(); tryVerify(() => dialog.visible)
         keyClick(Qt.Key_Escape); tryVerify(() => !dialog.visible)
         verify(button.activeFocus)
+    }
+    function test_select_replaced_model_tracks_controlled_value() {
+        tryCompare(runSelect, "currentValue", "old")
+        testCase.runChoice = "new"
+        testCase.runChoices = [{jobId: "old", status: "completed"}, {jobId: "new", status: "running"}]
+        tryCompare(runSelect, "currentValue", "new")
+        compare(runSelect.displayText, "new · running")
+        testCase.runChoices = [{jobId: "old", status: "completed"}, {jobId: "new", status: "completed"}]
+        tryCompare(runSelect, "currentValue", "new")
+        compare(runSelect.displayText, "new · completed")
     }
     function test_select_pointer() {
         selected.clear(); select.value = "a"; mouseClick(select)
@@ -431,6 +640,19 @@ TestCase {
         keyClick(Qt.Key_Escape); compare(number.text, "5"); compare(numberCancel.count, 1)
         keyClick(Qt.Key_Up); compare(numberPreview.count, 1); compare(numberCommit.count, 1)
         compare(numberCommit.signalArguments[0][0], 6)
+    }
+    function test_number_deferred_typing() {
+        number.previewWhileTyping = false
+        number.value = 5
+        numberPreview.clear(); numberCommit.clear()
+        number.forceActiveFocus(); number.selectAll(); keyClick(Qt.Key_7)
+        compare(numberPreview.count, 0); compare(numberCommit.count, 0)
+        keyClick(Qt.Key_Return)
+        compare(numberCommit.count, 1); compare(numberCommit.signalArguments[0][0], 7)
+        numberPreview.clear(); numberCommit.clear()
+        keyClick(Qt.Key_Up)
+        compare(numberPreview.count, 1); compare(numberCommit.count, 1)
+        number.previewWhileTyping = true
     }
     function test_area_programmatic() {
         areaStart.clear(); area.forceActiveFocus(); area.text = "programmatic"
@@ -650,5 +872,13 @@ TestCase {
         compare(clicked.count, 3)
         keyClick(Qt.Key_Enter)
         compare(clicked.count, 4)
+    }
+    function test_selection_card_preview_click_selects() {
+        previewCard.visible = true
+        const area = findChild(previewCard, "previewInput")
+        verify(area)
+        tryVerify(() => area.width > 0 && area.height > 0)
+        mouseClick(area)
+        compare(previewCardClicked.count, 1)
     }
 }

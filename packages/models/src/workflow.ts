@@ -4,24 +4,43 @@
  * Port of Python's `nodetool.models.workflow`.
  */
 
-import { eq, and, desc, or, isNull, lt, inArray, type SQL } from "drizzle-orm";
+import { eq, and, desc, or, isNull, lt, inArray, count, max, type SQL } from "drizzle-orm";
 import {
   DBModel,
   ModelChangeEvent,
   ModelChangeMeta,
   ModelObserver,
+  computeEtag,
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { allowLegacyProjectWritesForTests, getPortableDb } from "./db.js";
+import { projects } from "./schema/projects.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
 import { workflows } from "./schema/workflows.js";
+import { workflowVersions } from "./schema/workflow-versions.js";
+import { saveKeepingRevision, type KeepRevision } from "./kept-revision.js";
 import { WorkflowCollaborator } from "./workflow-collaborator.js";
-import { WorkflowShare } from "./workflow-share.js";
-import { WorkflowVersion } from "./workflow-version.js";
 import { TriggerRegistration } from "./trigger-registration.js";
+import {
+  assertDocumentFileMayLeave,
+  deleteWithFile,
+  type DocumentFileLocation,
+  type DocumentFileSync
+} from "./document-file-sync.js";
 import type { GraphLink } from "@nodetool-ai/protocol";
 import type { WorkflowRunMode } from "@nodetool-ai/protocol/api-schemas/workflows.js";
+import { workflowCollaborators, workflowShares } from "./schema/workflow-sharing.js";
+import { shareRoleLimits } from "./schema/document-sharing.js";
+import {
+  deleteDocumentKeeping,
+  documentRefTables,
+  insertDependents,
+  insertDocumentRow,
+  registerDeletedDocumentKind,
+  type DependentTable
+} from "./deleted-document.js";
+import { changingAccess } from "./access-epoch.js";
 
 export type AccessLevel = "private" | "public";
 export type { WorkflowRunMode };
@@ -66,7 +85,30 @@ export type WorkflowUpdateFields = Partial<{
   app_doc: Record<string, unknown> | null;
   receive_clipboard: boolean | null;
   access: AccessLevel;
+  last_writer_instance: string | null;
+  schema_version: number;
 }>;
+
+let workflowFileSync: DocumentFileSync<Workflow> | null = null;
+
+/**
+ * Per workflow instance: the project whose folder holds the file at
+ * `file_path`, as last read from or written to the database. A save that
+ * changes `project_id` uses it to remove the file from the folder the
+ * workflow left.
+ */
+const fileProjects = new WeakMap<Workflow, string>();
+
+/**
+ * Install what writes a workflow's file in its project folder after the row
+ * is saved, and deletes it after the row is deleted. See
+ * {@link DocumentFileSync}.
+ */
+export function setWorkflowFileSync(
+  sync: DocumentFileSync<Workflow> | null
+): void {
+  workflowFileSync = sync;
+}
 
 export class Workflow extends DBModel {
   static override table = workflows;
@@ -90,13 +132,207 @@ export class Workflow extends DBModel {
   declare app_doc: Record<string, unknown> | null;
   declare receive_clipboard: boolean | null;
   declare access: AccessLevel;
+  /** The workflow's file, relative to its project's folder. */
+  declare file_path: string | null;
+  /**
+   * SHA-256 of the file as NodeTool last wrote or imported it. A file with
+   * another hash holds an edit NodeTool has not seen. Null until the row is
+   * first synced with a file. A host with no file sync leaves it as it is,
+   * and the reconcile then finds the row newer than its untouched file.
+   */
+  declare file_hash: string | null;
+  /** What the last reconcile found wrong with the file, or null. */
+  declare file_error: string | null;
+  /**
+   * The editing instance that wrote the stored revision, or null when that
+   * save carried none. A save from another instance first keeps the stored
+   * revision as a version.
+   */
+  declare last_writer_instance: string | null;
+  /** The document schema version the stored revision was written in. */
+  declare schema_version: number;
   declare created_at: string;
   declare updated_at: string;
 
   override async delete(): Promise<void> {
     await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: this.id });
-    await super.delete();
+    await deleteWithFile(workflowFileSync, this, async () => {
+      await super.delete();
+      return this;
+    });
     await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: this.id });
+  }
+
+  /**
+   * The etag of the workflow, without the state of its file. Where the file
+   * is, its hash and what the last reconcile found wrong with it are records
+   * about the file and no content of the workflow. Recording them must not
+   * read as a change of the workflow to a client that holds its etag, such
+   * as an SDK client checking `workflow_etag` or an open editor.
+   * The writer instance and schema version describe the save, and stay out
+   * of the etag for the same reason.
+   */
+  override getEtag(): string {
+    const {
+      file_path: _path,
+      file_hash: _hash,
+      file_error: _error,
+      last_writer_instance: _writer,
+      schema_version: _schema,
+      ...content
+    } = this.toRow();
+    return computeEtag(content);
+  }
+
+  /** Every create and save of a workflow row writes its file afterwards. */
+  protected override async persist(event: ModelChangeEvent): Promise<this> {
+    const previous = this.previousFile();
+    if (previous && workflowFileSync) {
+      // The save moves the workflow to another project. The stored row is
+      // asked first, because its file in the folder it leaves is deleted.
+      const [stored] = await getPortableDb()
+        .select()
+        .from(workflows)
+        .where(eq(workflows.id, this.id))
+        .limit(1);
+      await assertDocumentFileMayLeave(
+        workflowFileSync,
+        stored ? new Workflow(stored) : null
+      );
+    }
+    await super.persist(event);
+    await this.syncFile(previous);
+    return this;
+  }
+
+  /** The file this row had in another project, when a save moved the row. */
+  private previousFile(): DocumentFileLocation | null {
+    const project = fileProjects.get(this);
+    return this.file_path && project !== undefined && project !== this.project_id
+      ? { project_id: project, file_path: this.file_path }
+      : null;
+  }
+
+  /** Write the file of this row, which a restore inserted without one. */
+  async writeFile(): Promise<void> {
+    await this.syncFile(null);
+  }
+
+  private async syncFile(previous: DocumentFileLocation | null): Promise<void> {
+    await workflowFileSync?.saved(this, previous);
+    this.rememberFileProject();
+  }
+
+  private rememberFileProject(): void {
+    if (this.file_path) fileProjects.set(this, this.project_id);
+    else fileProjects.delete(this);
+  }
+
+  /**
+   * Record the file the row was last synced with. `updated_at` stays as it
+   * is, because the file is not content: bumping it would break the
+   * compare-and-swap save of an editor that has the workflow open. No change
+   * is announced for the same reason.
+   */
+  static async setFileState(
+    id: string,
+    state: Partial<Pick<Workflow, "file_path" | "file_hash" | "file_error">>
+  ): Promise<void> {
+    await getPortableDb()
+      .update(workflows)
+      .set(state)
+      .where(eq(workflows.id, id));
+  }
+
+  /**
+   * Create a workflow without ever rewriting a row that already exists.
+   *
+   * `create()` and `save()` are upserts, and the primary key is
+   * install-global: an id the caller did not mint, such as one read from a
+   * file in a project folder, could otherwise replace the workflow of
+   * another user or another project. This inserts and answers null on
+   * conflict, leaving the existing row as it is. A lookup before the insert
+   * does not replace it, since another writer can create the row in between.
+   *
+   * It applies the project rule of every save: the project must be the
+   * owner's and not deleted. The file sync runs and the creation is
+   * announced, as for `create()`.
+   */
+  static async insertNew(
+    data: Record<string, unknown>
+  ): Promise<Workflow | null> {
+    const workflow = new Workflow(data);
+    workflow.beforeSave();
+    const db = getPortableDb();
+    if (workflow.project_id !== "default" && !allowLegacyProjectWritesForTests()) {
+      const [project] = await db
+        .select({ deletedAt: projects.deleted_at })
+        .from(projects)
+        .where(
+          and(
+            eq(projects.id, workflow.project_id),
+            eq(projects.user_id, workflow.user_id)
+          )
+        )
+        .limit(1);
+      if (!project) throw new Error("Project not found");
+      if (project.deletedAt) throw new Error("Project has been deleted");
+    }
+    const rows = await db
+      .insert(workflows)
+      // SAFETY: `toRow` holds the table's columns, which the constructor
+      // filled. The dynamic base model cannot express the insert shape.
+      .values(workflow.toRow() as typeof workflows.$inferInsert)
+      .onConflictDoNothing()
+      .returning();
+    const row = rows[0];
+    if (!row) return null;
+    const created = new Workflow(row);
+    await created.syncFile(null);
+    ModelObserver.notify(created, ModelChangeEvent.CREATED);
+    return created;
+  }
+
+  /** The workflows whose files belong in the folder of `projectIds`. */
+  static async listForProjects(
+    userId: string,
+    projectIds: readonly string[]
+  ): Promise<Workflow[]> {
+    if (projectIds.length === 0) return [];
+    const rows = await getPortableDb()
+      .select()
+      .from(workflows)
+      .where(
+        and(
+          eq(workflows.user_id, userId),
+          inArray(workflows.project_id, [...projectIds])
+        )
+      );
+    return rows.map((row) => new Workflow(row));
+  }
+
+  /**
+   * The projects that hold a workflow whose file was never written, each
+   * with its owner and how many such documents it holds, for every user or
+   * for `userId`. A workflow from before project folders is one of them.
+   */
+  static async projectsWithUnwrittenFiles(userId?: string): Promise<
+    Array<{ user_id: string; project_id: string; count: number }>
+  > {
+    return getPortableDb()
+      .select({
+        user_id: workflows.user_id,
+        project_id: workflows.project_id,
+        count: count()
+      })
+      .from(workflows)
+      .where(
+        and(
+          isNull(workflows.file_path),
+          userId === undefined ? undefined : eq(workflows.user_id, userId)
+        )
+      )
+      .groupBy(workflows.user_id, workflows.project_id);
   }
 
   constructor(data: Record<string, unknown>) {
@@ -119,6 +355,12 @@ export class Workflow extends DBModel {
     this.html_app ??= null;
     this.app_doc ??= null;
     this.access ??= "private";
+    this.file_path ??= null;
+    this.file_hash ??= null;
+    this.file_error ??= null;
+    this.last_writer_instance ??= null;
+    this.schema_version ??= 1;
+    this.rememberFileProject();
     this.created_at ??= now;
     this.updated_at ??= now;
 
@@ -181,24 +423,65 @@ export class Workflow extends DBModel {
     id: string,
     expectedUpdatedAt: string,
     fields: WorkflowUpdateFields,
-    meta?: ModelChangeMeta
+    meta?: ModelChangeMeta,
+    keep?: KeepRevision
   ): Promise<Workflow | null> {
     const db = getPortableDb();
-    const rows = await db
-      .update(workflows)
-      .set({
-        ...fields,
-        updated_at: nextUpdatedAtAfter(expectedUpdatedAt)
-      })
-      .where(
-        and(eq(workflows.id, id), eq(workflows.updated_at, expectedUpdatedAt))
-      )
-      .returning();
-
-    const row = rows[0];
+    // A change of project leaves the file in the folder the workflow was in.
+    // The row is read first so the file can be taken along, and so that a
+    // file edit that would be lost with the file refuses the move.
+    let previous: DocumentFileLocation | null = null;
+    if (workflowFileSync && fields.project_id !== undefined) {
+      const [before] = await db
+        .select()
+        .from(workflows)
+        .where(eq(workflows.id, id))
+        .limit(1);
+      if (before?.file_path && before.project_id !== fields.project_id) {
+        await assertDocumentFileMayLeave(workflowFileSync, new Workflow(before));
+        previous = { project_id: before.project_id, file_path: before.file_path };
+      }
+    }
+    const unchanged = and(
+      eq(workflows.id, id),
+      eq(workflows.updated_at, expectedUpdatedAt)
+    );
+    const set = { ...fields, updated_at: nextUpdatedAtAfter(expectedUpdatedAt) };
+    let row: typeof workflows.$inferSelect | null | undefined;
+    if (keep) {
+      // The replaced revision becomes a version in the same transaction as
+      // the compare-and-set, so a lost race or a crash writes neither.
+      row = await saveKeepingRevision<
+        typeof workflows.$inferSelect,
+        typeof workflows.$inferSelect
+      >({
+        stored: (tx) => tx.select().from(workflows).where(unchanged).limit(1),
+        highestVersion: (tx) =>
+          tx
+            .select({ value: max(workflowVersions.version) })
+            .from(workflowVersions)
+            .where(eq(workflowVersions.workflow_id, id)),
+        keep: (tx, stored, version) =>
+          tx.insert(workflowVersions).values({
+            id: createTimeOrderedUuid(),
+            workflow_id: id,
+            user_id: stored.user_id,
+            name: keep.name ?? stored.name,
+            description: keep.description ?? null,
+            graph: stored.graph,
+            version,
+            save_type: keep.saveType,
+            created_at: new Date().toISOString()
+          }),
+        write: (tx) => tx.update(workflows).set(set).where(unchanged).returning()
+      });
+    } else {
+      [row] = await db.update(workflows).set(set).where(unchanged).returning();
+    }
     if (!row) return null;
 
     const updated = new Workflow(row);
+    await updated.syncFile(previous);
     ModelObserver.notify(updated, ModelChangeEvent.UPDATED, meta);
     return updated;
   }
@@ -277,20 +560,48 @@ export class Workflow extends DBModel {
    * recreated under the same id; a grant left behind would then apply to a
    * workflow its holder was never given.
    */
-  static async deleteOwned(userId: string, id: string): Promise<boolean> {
-    const wf = await Workflow.get<Workflow>(id);
-    if (!wf || wf.user_id !== userId) return false;
-    await wf.delete();
-    // `id` may be a 12-character prefix; the dependent rows key on the full id.
-    await WorkflowCollaborator.removeAllForWorkflow(wf.id);
-    await WorkflowShare.removeAllForWorkflow(wf.id);
-    // No foreign key ties registrations to the workflow, so a deleted
-    // workflow's webhook kept accepting events and its file watch kept firing.
-    await TriggerRegistration.deleteByWorkflow(wf.id);
-    // Version rows hold full graph snapshots; left behind they kept the
-    // deleted workflow's content (and any secrets typed into it) on disk.
-    await WorkflowVersion.deleteForWorkflow(wf.id);
-    return true;
+  static async deleteOwned(
+    userId: string,
+    id: string,
+    options: { deletedWithProject?: string } = {}
+  ): Promise<boolean> {
+    return changingAccess([{ kind: "workflow", id }], async () => {
+      const wf = await Workflow.getForUser<Workflow>(userId, id);
+      if (!wf) return false;
+      // `id` may be a 12-character prefix; the rows below key on the full id.
+      // The row, its versions, grants and references go in one transaction,
+      // with the copy kept for a restore (PRD D4).
+      await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: wf.id });
+      // The file goes under the same folder lock as the row, so a reconcile
+      // cannot find the file without its row and import it again.
+      let sharedWith: string[] | undefined;
+      const gone = await deleteWithFile(workflowFileSync, wf, async () => {
+        const deleted = await deleteDocumentKeeping({
+          kind: "workflow",
+          userId,
+          table: workflows,
+          where: and(eq(workflows.id, wf.id), eq(workflows.user_id, userId)) as SQL,
+          dependents: workflowDependents(wf.id),
+          grants: "workflow_collaborators",
+          deletedWithProject: options.deletedWithProject,
+          describe: (row) => ({
+            documentId: String(row["id"]),
+            projectId: (row["project_id"] as string | null) ?? null,
+            name: String(row["name"])
+          })
+        });
+        if (!deleted) return null;
+        sharedWith = deleted.sharedWith;
+        return new Workflow(deleted.row);
+      });
+      if (!gone) return false;
+      ModelObserver.notify(gone, ModelChangeEvent.DELETED, { sharedWith });
+      await eraseRunTraceParentForModelDeletion({ kind: "workflow", id: gone.id });
+      // No foreign key ties registrations to the workflow, so a deleted
+      // workflow's webhook kept accepting events and its file watch kept firing.
+      await TriggerRegistration.deleteByWorkflow(wf.id);
+      return true;
+    });
   }
 
   static async paginate(
@@ -325,6 +636,7 @@ export class Workflow extends DBModel {
             eq(workflows.run_mode, "workflow"),
             eq(workflows.run_mode, "layer"),
             eq(workflows.run_mode, "clip"),
+            eq(workflows.run_mode, "comfy"),
             isNull(workflows.run_mode)
           )
         )
@@ -409,6 +721,7 @@ export class Workflow extends DBModel {
           eq(workflows.run_mode, "workflow"),
           eq(workflows.run_mode, "layer"),
           eq(workflows.run_mode, "clip"),
+            eq(workflows.run_mode, "comfy"),
           isNull(workflows.run_mode)
         )
       )
@@ -566,3 +879,42 @@ export class Workflow extends DBModel {
     return row ? new Workflow(row) : null;
   }
 }
+
+/**
+ * The rows kept with a deleted workflow and put back on restore. Trigger
+ * registrations are not kept: a restored workflow registers its triggers
+ * again when it is next saved or run.
+ */
+function workflowDependents(id: string): DependentTable[] {
+  return [
+    { name: "workflow_versions", table: workflowVersions, where: eq(workflowVersions.workflow_id, id) },
+    {
+      name: "workflow_collaborators",
+      table: workflowCollaborators,
+      where: eq(workflowCollaborators.workflow_id, id)
+    },
+    { name: "workflow_shares", table: workflowShares, where: eq(workflowShares.workflow_id, id) },
+    {
+      name: "share_role_limits",
+      table: shareRoleLimits,
+      where: and(eq(shareRoleLimits.document_type, "workflow"), eq(shareRoleLimits.document_id, id)) as SQL
+    },
+    ...documentRefTables("workflow", id)
+  ];
+}
+
+registerDeletedDocumentKind("workflow", {
+  *restore(tx, payload) {
+    const id = String(payload.row["id"]);
+    yield insertDocumentRow(tx, workflows, payload.row);
+    yield* insertDependents(tx, workflowDependents(id), payload.dependents);
+  },
+  async restored(payload) {
+    const restored = await Workflow.get<Workflow>(String(payload.row["id"]));
+    if (!restored) return;
+    ModelObserver.notify(restored, ModelChangeEvent.CREATED);
+    // The file is written after the rows commit. A row without a file path
+    // gets its file at its next save.
+    await restored.writeFile();
+  }
+});

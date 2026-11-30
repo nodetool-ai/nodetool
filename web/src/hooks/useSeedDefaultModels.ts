@@ -9,8 +9,8 @@
  * user set is never overwritten.
  *
  * It then starts the chat on that default (the chat store otherwise holds an
- * unsendable placeholder), starts the composer's speech mode on the speech
- * default, and fills the empty model properties of nodes in the
+ * unsendable placeholder), starts the composer's picture and speech modes on
+ * their defaults, and fills the empty model properties of nodes in the
  * open workflows, so connecting a key does not leave a node on "Select model".
  */
 
@@ -22,7 +22,10 @@ import useMetadataStore from "../stores/MetadataStore";
 import useModelPreferencesStore from "../stores/ModelPreferencesStore";
 import type { DefaultModel } from "../stores/ModelPreferencesStore";
 import type { LanguageModel, TTSModel } from "../stores/ApiTypes";
-import { audioModelPatch } from "../components/chat/composer/modelSelection";
+import {
+  audioModelPatch,
+  imageModelPatch
+} from "../components/chat/composer/modelSelection";
 import { applyDefaultModels } from "../utils/applyDefaultModels";
 import { isLocalProvider } from "../utils/providerDisplay";
 import { useWorkflowManagerStore } from "../contexts/WorkflowManagerContext";
@@ -32,10 +35,11 @@ import {
   useTTSModelsByProvider
 } from "./useModelsByProvider";
 import { useModelAvailability } from "./useModelAvailability";
+import { recommendedModelKey } from "./useRecommendedModelKeys";
 import {
-  recommendedModelKey,
-  useRecommendedModelKeys
-} from "./useRecommendedModelKeys";
+  FREE_TEXT_MODEL_KEY,
+  useDefaultLanguageModelKeys
+} from "./useDefaultLanguageModelKeys";
 
 type Seedable = {
   provider?: string | null;
@@ -73,6 +77,27 @@ export const pickSeedModel = <T extends Seedable>(
   return null;
 };
 
+/**
+ * True for a saved default on OpenRouter's free router that this account can
+ * no longer run. Cloud accounts were seeded onto it while the server's
+ * OpenRouter key served everyone. That key is now withheld from users and the
+ * free model is `nodetool/free`, so the old default is picked again.
+ */
+export const isStaleFreeDefault = <T extends Seedable>(
+  saved: Pick<DefaultModel, "provider" | "id"> | null | undefined,
+  models: readonly T[],
+  isAvailable: (model: T) => boolean
+): boolean => {
+  if (!saved || recommendedModelKey(saved.provider, saved.id) !== FREE_TEXT_MODEL_KEY) {
+    return false;
+  }
+  return !models.some(
+    (m) =>
+      recommendedModelKey(m.provider ?? "", m.id) === FREE_TEXT_MODEL_KEY &&
+      isAvailable(m)
+  );
+};
+
 const toDefault = (
   model: Seedable & { supported_tasks?: string[] | null }
 ): DefaultModel => {
@@ -99,8 +124,12 @@ export const useSeedDefaultModels = (): void => {
   const tts = useTTSModelsByProvider();
   const ttsDefault = useModelPreferencesStore((s) => s.defaults["tts_model"]);
   const speechModel = useMediaGenerationStore((s) => s.audio.model);
+  const imageDefault = useModelPreferencesStore(
+    (s) => s.defaults["image_model"]
+  );
+  const hasImageModel = useMediaGenerationStore((s) => s.image.model !== null);
   const getAvailability = useModelAvailability();
-  const recommendedKeys = useRecommendedModelKeys();
+  const recommendedKeys = useDefaultLanguageModelKeys();
 
   useEffect(() => {
     if (language.isLoading || image.isLoading) {
@@ -109,7 +138,14 @@ export const useSeedDefaultModels = (): void => {
     const preferences = useModelPreferencesStore.getState();
     let seeded = false;
 
-    if (!preferences.defaults["language_model"]) {
+    if (
+      !preferences.defaults["language_model"] ||
+      isStaleFreeDefault(
+        preferences.defaults["language_model"],
+        language.models,
+        (m: LanguageModel) => getAvailability(m).available
+      )
+    ) {
       const pick = pickSeedModel(
         language.models,
         (m: LanguageModel) => getAvailability(m).available,
@@ -155,9 +191,16 @@ export const useSeedDefaultModels = (): void => {
     workflowManager
   ]);
 
-  // The chat starts on the Settings default instead of an empty choice.
+  // The chat starts on the Settings default instead of an empty choice. A chat
+  // left on the retired server-funded free router follows the default too.
   useEffect(() => {
-    if (languageDefault && !isModelSelected(selectedModel)) {
+    const onRetiredFree =
+      isModelSelected(selectedModel) &&
+      recommendedModelKey(selectedModel?.provider, selectedModel?.id) ===
+        FREE_TEXT_MODEL_KEY &&
+      recommendedModelKey(languageDefault?.provider, languageDefault?.id) !==
+        FREE_TEXT_MODEL_KEY;
+    if (languageDefault && (!isModelSelected(selectedModel) || onRetiredFree)) {
       setSelectedModel({
         type: "language_model",
         provider: languageDefault.provider,
@@ -166,6 +209,22 @@ export const useSeedDefaultModels = (): void => {
       } as LanguageModel);
     }
   }, [languageDefault, selectedModel, setSelectedModel]);
+
+  // Pictures start on the Settings default too. Without this, connecting a
+  // key from the picture composer left it on "Select model" with one model.
+  useEffect(() => {
+    if (!imageDefault || hasImageModel) {
+      return;
+    }
+    const model = image.models.find(
+      (m) => m.provider === imageDefault.provider && m.id === imageDefault.id
+    );
+    if (model) {
+      const { setImageParams, image: current } =
+        useMediaGenerationStore.getState();
+      setImageParams(imageModelPatch(model, current));
+    }
+  }, [imageDefault, hasImageModel, image.models]);
 
   // Speech starts on the Settings default too, with that model's voices.
   useEffect(() => {

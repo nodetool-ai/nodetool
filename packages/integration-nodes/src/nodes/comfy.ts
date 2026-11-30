@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import { comfyDynamicSlots } from "./comfy-schema.js";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
@@ -15,11 +16,14 @@ import {
   type ComfyProgressEvent
 } from "@nodetool-ai/runtime";
 import { ComfyCloudWorkflowNode } from "./comfy-cloud.js";
+import { ComfyCloudGraphNode } from "./comfy-graph-cloud.js";
 import {
   extFromUri,
   isMediaRef,
   runComfyWorkflow,
+  sniffMedia,
   stripTrailingSlashes,
+  workerHttpOrigin,
   UPLOAD_DEFAULTS,
   v2Transport,
   type ComfyPrompt,
@@ -39,27 +43,7 @@ function httpBaseUrl(address: string): string {
   return stripTrailingSlashes(withScheme);
 }
 
-/**
- * Turn a worker WebSocket URL into the HTTP origin its API v2 routes live on:
- * `ws:` becomes `http:`, `wss:` becomes `https:`, and path and query are
- * dropped (`wss://abc-7777.proxy.runpod.net/ws` →
- * `https://abc-7777.proxy.runpod.net`).
- */
-export function workerHttpOrigin(workerUrl: string): string {
-  const address = workerUrl.trim();
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(address)
-    ? address
-    : `ws://${address}`;
-  let url: URL;
-  try {
-    url = new URL(withScheme);
-  } catch {
-    throw new Error(`Worker URL is not a valid URL: ${workerUrl}`);
-  }
-  if (url.protocol === "ws:") url.protocol = "http:";
-  else if (url.protocol === "wss:") url.protocol = "https:";
-  return url.origin;
-}
+export { workerHttpOrigin } from "./comfy-sdk.js";
 
 /**
  * Run one prompt over a Comfy API v2 transport, enforcing the node's `timeout`
@@ -464,6 +448,9 @@ export class ComfyWorkflowNode extends BaseNode {
       }
     } finally {
       signal?.removeEventListener("abort", onAbort);
+      if (settledResult === null) {
+        cancel();
+      }
     }
 
     if (settledResult === null) {
@@ -487,53 +474,6 @@ export class ComfyWorkflowNode extends BaseNode {
     // Final frame: raw ComfyUI history on the static `output` slot.
     yield { output: res.raw_output ?? {} };
   }
-}
-
-/** Sniff a media kind + mime from the leading bytes of a ComfyUI output blob. */
-function sniffMedia(bytes: Uint8Array) {
-  const b = bytes;
-  // PNG
-  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
-    return { kind: "image", mime: "image/png" };
-  }
-  // JPEG
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) {
-    return { kind: "image", mime: "image/jpeg" };
-  }
-  // GIF
-  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) {
-    return { kind: "image", mime: "image/gif" };
-  }
-  // RIFF container — disambiguate by the form type in bytes 8-11. RIFF is
-  // generic (WEBP, WAVE, AVI, …), so only classify on an exact form match and
-  // fall through otherwise rather than assuming WebP.
-  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46) {
-    // "WEBP"
-    if (b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) {
-      return { kind: "image", mime: "image/webp" };
-    }
-    // "WAVE"
-    if (b[8] === 0x57 && b[9] === 0x41 && b[10] === 0x56 && b[11] === 0x45) {
-      return { kind: "audio", mime: "audio/wav" };
-    }
-    // "AVI "
-    if (b[8] === 0x41 && b[9] === 0x56 && b[10] === 0x49 && b[11] === 0x20) {
-      return { kind: "video", mime: "video/x-msvideo" };
-    }
-  }
-  // ftyp box → MP4/MOV
-  if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) {
-    return { kind: "video", mime: "video/mp4" };
-  }
-  // OGG
-  if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) {
-    return { kind: "audio", mime: "audio/ogg" };
-  }
-  // ID3 / MPEG audio
-  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) {
-    return { kind: "audio", mime: "audio/mpeg" };
-  }
-  return { kind: "image", mime: "image/png" };
 }
 
 /**
@@ -735,33 +675,6 @@ export class ComfyWorkerWorkflowNode extends BaseNode {
     url: string,
     context?: ProcessingContext
   ): Promise<Record<string, unknown>> {
-    // Deep clone so injected inputs never mutate the stored workflow prop.
-    const prompt = JSON.parse(JSON.stringify(source)) as ComfyPrompt;
-
-    // Inject dynamic inputs. Media refs are sent as bridge blobs referenced
-    // from the workflow via "blob:<key>" placeholders; scalars go in directly.
-    const blobs: Record<string, Uint8Array> = {};
-    for (const [handle, value] of this.dynamicProps) {
-      if (value === undefined || value === null) continue;
-      const sep = handle.indexOf(":");
-      if (sep <= 0) continue;
-      const nodeId = handle.slice(0, sep);
-      const field = handle.slice(sep + 1);
-      const node = prompt[nodeId];
-      if (!node || typeof node.inputs !== "object" || node.inputs === null) {
-        continue;
-      }
-      if (isMediaRef(value)) {
-        const bytes = await loadMediaRefBytes(value, context);
-        if (!bytes) continue;
-        const key = `${nodeId}_${field}`;
-        blobs[key] = bytes;
-        node.inputs[field] = `blob:${key}`;
-      } else {
-        node.inputs[field] = value;
-      }
-    }
-
     const nodeId = this.__node_id;
     const nodeName = this.__node_name ?? "Run ComfyUI Workflow (Worker)";
     const logLine = (
@@ -777,43 +690,85 @@ export class ComfyWorkerWorkflowNode extends BaseNode {
       });
     };
 
-    const onEvent = (event: ComfyEvent): void => {
-      switch (event.event) {
-        case "started":
-          logLine("Execution started");
-          break;
-        case "cached":
-          if (event.nodes?.length) {
-            logLine(`Reused cache for ${event.nodes.length} node(s)`);
-          }
-          break;
-        case "executing":
-          if (event.node) {
-            const cls = prompt[event.node]?.class_type ?? event.node;
-            logLine(`Executing ${cls} (#${event.node})`);
-          }
-          break;
-        case "progress":
-          if (
-            typeof event.value === "number" &&
-            typeof event.max === "number" &&
-            event.max > 0
-          ) {
-            context?.postMessage({
-              type: "node_progress",
-              node_id: nodeId,
-              progress: event.value,
-              total: event.max
-            });
-          }
-          break;
-        default:
-          break;
-      }
+    const signal = context?.signal;
+    const canceledError = (): Error => {
+      const err = new Error("ComfyUI worker execution was canceled");
+      err.name = "AbortError";
+      return err;
     };
 
     let result: ComfyExecuteResult;
     try {
+      if (signal?.aborted) {
+        throw canceledError();
+      }
+
+      // Deep clone so injected inputs never mutate the stored workflow prop.
+      const prompt = JSON.parse(JSON.stringify(source)) as ComfyPrompt;
+
+      // Inject dynamic inputs. Media refs are sent as bridge blobs referenced
+      // from the workflow via "blob:<key>" placeholders; scalars go in directly.
+      const blobs: Record<string, Uint8Array> = {};
+      for (const [handle, value] of this.dynamicProps) {
+        if (value === undefined || value === null) continue;
+        const sep = handle.indexOf(":");
+        if (sep <= 0) continue;
+        const targetNodeId = handle.slice(0, sep);
+        const field = handle.slice(sep + 1);
+        const node = prompt[targetNodeId];
+        if (!node || typeof node.inputs !== "object" || node.inputs === null) {
+          continue;
+        }
+        if (isMediaRef(value)) {
+          const bytes = await loadMediaRefBytes(value, context);
+          if (!bytes) continue;
+          const key = `${targetNodeId}_${field}`;
+          blobs[key] = bytes;
+          node.inputs[field] = `blob:${key}`;
+        } else {
+          node.inputs[field] = value;
+        }
+      }
+
+      if (signal?.aborted) {
+        throw canceledError();
+      }
+
+      const onEvent = (event: ComfyEvent): void => {
+        switch (event.event) {
+          case "started":
+            logLine("Execution started");
+            break;
+          case "cached":
+            if (event.nodes?.length) {
+              logLine(`Reused cache for ${event.nodes.length} node(s)`);
+            }
+            break;
+          case "executing":
+            if (event.node) {
+              const cls = prompt[event.node]?.class_type ?? event.node;
+              logLine(`Executing ${cls} (#${event.node})`);
+            }
+            break;
+          case "progress":
+            if (
+              typeof event.value === "number" &&
+              typeof event.max === "number" &&
+              event.max > 0
+            ) {
+              context?.postMessage({
+                type: "node_progress",
+                node_id: nodeId,
+                progress: event.value,
+                total: event.max
+              });
+            }
+            break;
+          default:
+            break;
+        }
+      };
+
       if (!bridge.supportsComfy()) {
         throw new Error(
           "The connected worker does not front a ComfyUI server " +
@@ -823,15 +778,41 @@ export class ComfyWorkerWorkflowNode extends BaseNode {
       }
       const nodeCount = Object.keys(prompt).length;
       logLine(`Running ComfyUI workflow (${nodeCount} nodes) on ${url}`);
-      result = await bridge.comfyExecute(
+      const requestId = randomUUID();
+      const execPromise = bridge.comfyExecute(
         prompt,
         {
           blobs: Object.keys(blobs).length > 0 ? blobs : undefined,
           previews: this.previews,
           timeout: Math.max(1, this.timeout)
         },
-        onEvent
+        onEvent,
+        requestId
       );
+      if (signal) {
+        let onAbort: (() => void) | undefined;
+        try {
+          result = await new Promise<ComfyExecuteResult>((resolve, reject) => {
+            onAbort = () => {
+              bridge.cancelComfyExecute?.(requestId);
+              reject(canceledError());
+            };
+            if (signal.aborted) {
+              onAbort();
+              return;
+            }
+            signal.addEventListener("abort", onAbort, { once: true });
+            execPromise.then(resolve, reject);
+          });
+        } finally {
+          if (onAbort) signal.removeEventListener("abort", onAbort);
+          execPromise.catch(() => {
+            // Suppress late rejection after cancellation.
+          });
+        }
+      } else {
+        result = await execPromise;
+      }
     } finally {
       bridge.close();
     }
@@ -863,5 +844,6 @@ export class ComfyWorkerWorkflowNode extends BaseNode {
 export const COMFY_NODES = tagAsServer([
   ComfyWorkflowNode,
   ComfyWorkerWorkflowNode,
-  ComfyCloudWorkflowNode
+  ComfyCloudWorkflowNode,
+  ComfyCloudGraphNode
 ]);

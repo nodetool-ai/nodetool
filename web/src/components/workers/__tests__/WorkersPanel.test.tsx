@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import React from "react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
@@ -71,6 +72,9 @@ const makeHookValue = (
     typeof useWorkers
   >["instancesQuery"],
   apiKeyStatus: { runpod: true, vast: true, verda: true },
+  comfyPresets: [],
+  gpuAvailability: [],
+  startComfyPreset: jest.fn(async () => makeInstance()),
   createProfile: jest.fn(async () => makeProfile()),
   deleteProfile: jest.fn(async () => undefined),
   provision: jest.fn(async () => makeInstance()),
@@ -101,18 +105,98 @@ describe("WorkersPanel", () => {
     mockUseWorkerHealth.mockReturnValue(healthResult({ healthy: true }));
   });
 
-  it("renders an instance row with status, cost, and a Stop button", () => {
+  describe("one-click models", () => {
+    const preset = {
+      id: "minimax-h3",
+      label: "MiniMax H3",
+      profileName: "ComfyUI MiniMax H3",
+      gpus: ["NVIDIA RTX PRO 4500 Blackwell", "NVIDIA GeForce RTX 5090"],
+      hourlyUsd: { min: 0.72, max: 1.19 },
+      maxLifetimeMinutes: 120
+    };
+
+    it("starts a model with one click", async () => {
+      const startComfyPreset = jest.fn(async () => makeInstance());
+      mockUseWorkers.mockReturnValue(
+        makeHookValue({ instances: [], comfyPresets: [preset], startComfyPreset })
+      );
+      renderPanel();
+      expect(screen.getByText(/Quick start: ComfyUI on RunPod/)).toBeInTheDocument();
+      expect(screen.getByText(/ready ComfyUI server/i)).toBeInTheDocument();
+      expect(screen.getByText("$0.72–$1.19/hr")).toBeInTheDocument();
+      expect(screen.getByText("NVIDIA RTX PRO 4500 Blackwell")).toBeInTheDocument();
+      expect(screen.getByText("NVIDIA GeForce RTX 5090")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: /MiniMax H3/ }));
+      expect(startComfyPreset).toHaveBeenCalledWith("minimax-h3");
+    });
+
+    it("shows the RunPod stock of each preset GPU", () => {
+      mockUseWorkers.mockReturnValue(
+        makeHookValue({
+          instances: [],
+          comfyPresets: [preset],
+          gpuAvailability: [
+            {
+              id: "NVIDIA RTX PRO 4500 Blackwell",
+              displayName: "RTX PRO 4500",
+              secure: "Low",
+              community: "High"
+            },
+            {
+              id: "NVIDIA GeForce RTX 5090",
+              displayName: "RTX 5090",
+              secure: null,
+              community: null
+            }
+          ]
+        })
+      );
+      renderPanel();
+      expect(screen.getByText("RTX PRO 4500")).toBeInTheDocument();
+      expect(screen.getByText("High stock")).toBeInTheDocument();
+      expect(screen.getByText("RTX 5090")).toBeInTheDocument();
+      expect(screen.getByText("Out of stock")).toBeInTheDocument();
+    });
+
+    it("refuses a second pod while the model runs", () => {
+      mockUseWorkers.mockReturnValue(
+        makeHookValue({
+          instances: [makeInstance({ profile_name: preset.profileName })],
+          comfyPresets: [preset]
+        })
+      );
+      renderPanel();
+      expect(screen.getByRole("button", { name: /MiniMax H3/ })).toBeDisabled();
+    });
+
+    it("offers the URL and no attach on a ready ComfyUI pod", () => {
+      mockUseWorkerHealth.mockReturnValue(
+        healthResult({ healthy: true, comfyEndpoint: "https://p-8188.proxy" })
+      );
+      mockUseWorkers.mockReturnValue(makeHookValue());
+      renderPanel();
+      expect(
+        screen.queryByRole("button", { name: /attach/i })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /copy/i })
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("renders an instance row with status, cost, and an actions menu", () => {
     mockUseWorkers.mockReturnValue(makeHookValue());
     renderPanel();
 
     expect(screen.getByText("hf-a40")).toBeInTheDocument();
     // A healthy `running` worker is presented as "ready" (probe answered).
     expect(screen.getByText(/ready/i)).toBeInTheDocument();
-    // The row shows the per-instance cost; the header shows the live rate.
-    expect(screen.getByText(/Cost: \$0\.50/)).toBeInTheDocument();
-    expect(screen.getByText("$0.50/hr")).toBeInTheDocument();
+    // The row and the header both show the hourly rate.
+    expect(screen.getAllByText("$0.50/hr")).toHaveLength(2);
+    expect(screen.getByText(/\$[\d.,]+ · [\d:]+/)).toBeInTheDocument();
+    expect(screen.getByText("pod-abc")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /stop worker i-1/i })
+      screen.getByRole("button", { name: /more actions/i })
     ).toBeInTheDocument();
   });
 
@@ -148,9 +232,8 @@ describe("WorkersPanel", () => {
     mockUseWorkers.mockReturnValue(value);
     renderPanel();
 
-    await userEvent.click(
-      screen.getByRole("button", { name: /stop worker i-1/i })
-    );
+    await userEvent.click(screen.getByRole("button", { name: /more actions/i }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /^stop$/i }));
 
     expect(value.stop).toHaveBeenCalledWith("i-1");
   });
@@ -160,9 +243,8 @@ describe("WorkersPanel", () => {
     mockUseWorkers.mockReturnValue(value);
     renderPanel();
 
-    await userEvent.click(
-      screen.getByRole("button", { name: /terminate worker i-1/i })
-    );
+    await userEvent.click(screen.getByRole("button", { name: /more actions/i }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /^terminate$/i }));
 
     expect(value.terminate).not.toHaveBeenCalled();
     expect(screen.getByText("Terminate worker?")).toBeInTheDocument();
@@ -178,9 +260,8 @@ describe("WorkersPanel", () => {
     mockUseWorkers.mockReturnValue(value);
     renderPanel();
 
-    await userEvent.click(
-      screen.getByRole("button", { name: /terminate worker i-1/i })
-    );
+    await userEvent.click(screen.getByRole("button", { name: /more actions/i }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /^terminate$/i }));
     await userEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
 
     expect(value.terminate).not.toHaveBeenCalled();
@@ -194,9 +275,11 @@ describe("WorkersPanel", () => {
     renderPanel();
 
     // Paused rows are shown (so they can be resumed) and offer Resume, not Stop.
+    await userEvent.click(screen.getByRole("button", { name: /more actions/i }));
     expect(
-      screen.queryByRole("button", { name: /stop worker i-1/i })
+      screen.queryByRole("menuitem", { name: /^stop$/i })
     ).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
 
     await userEvent.click(
       screen.getByRole("button", { name: /resume worker i-1/i })
@@ -225,12 +308,104 @@ describe("WorkersPanel", () => {
 
     // Dialog opens; the profile select defaults to the only profile.
     await userEvent.click(
-      screen.getByRole("button", { name: /^provision$/i })
+      screen.getByRole("button", { name: /^start$/i })
     );
 
     await waitFor(() => {
       expect(value.provision).toHaveBeenCalledWith("hf-a40");
     });
+  });
+
+  it("offers worker setup when there are no profiles yet", async () => {
+    mockUseWorkers.mockReturnValue(
+      makeHookValue({ profiles: [], instances: [] })
+    );
+    renderPanel();
+
+    expect(screen.getByText(/run graphs on a rented gpu/i)).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: /^set up a worker$/i })
+    );
+    // The setup form opens directly, not an empty profile picker.
+    expect(
+      screen.getByRole("button", { name: /^create and start$/i })
+    ).toBeInTheDocument();
+  });
+
+  it("Start worker opens the setup form when there are no profiles", async () => {
+    mockUseWorkers.mockReturnValue(
+      makeHookValue({ profiles: [], instances: [] })
+    );
+    renderPanel();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /^start worker$/i })
+    );
+    expect(
+      screen.getByRole("button", { name: /^create and start$/i })
+    ).toBeInTheDocument();
+  });
+
+  it("asks for the provider key before starting a worker without one", async () => {
+    mockUseWorkers.mockReturnValue(
+      makeHookValue({
+        instances: [],
+        apiKeyStatus: { runpod: false, vast: true, verda: true }
+      })
+    );
+    renderPanel();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /^start worker$/i })
+    );
+    expect(screen.getByText(/add your runpod api key/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^start$/i })).toBeDisabled();
+  });
+
+  it("attaches a worker it started once the worker answers", async () => {
+    // A health probe the test can flip, re-rendering the rows that read it.
+    let healthy = false;
+    const listeners = new Set<() => void>();
+    mockUseWorkerHealth.mockImplementation(() => {
+      const [, rerender] = React.useReducer((n: number) => n + 1, 0);
+      React.useEffect(() => {
+        listeners.add(rerender);
+        return () => {
+          listeners.delete(rerender);
+        };
+      }, []);
+      return healthResult({ healthy });
+    });
+    const value = makeHookValue({
+      instances: [makeInstance({ status: "running" })]
+    });
+    mockUseWorkers.mockReturnValue(value);
+    renderPanel();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /^start worker$/i })
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^start$/i }));
+    await waitFor(() => expect(value.provision).toHaveBeenCalledWith("hf-a40"));
+
+    // Still booting: nothing to attach to yet.
+    expect(screen.getByText(/attaches when it is ready/i)).toBeInTheDocument();
+    expect(value.attach).not.toHaveBeenCalled();
+
+    act(() => {
+      healthy = true;
+      listeners.forEach((notify) => notify());
+    });
+
+    await waitFor(() => expect(value.attach).toHaveBeenCalledWith("i-1"));
+    expect(value.attach).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not attach on its own when the user started nothing", () => {
+    const value = makeHookValue();
+    mockUseWorkers.mockReturnValue(value);
+    renderPanel();
+    expect(value.attach).not.toHaveBeenCalled();
   });
 
   it("shows an empty hint when no workers are live", () => {
@@ -280,9 +455,8 @@ describe("WorkersPanel", () => {
     mockUseWorkers.mockReturnValue(value);
     renderPanel();
 
-    await userEvent.click(
-      screen.getByRole("button", { name: /stop worker i-1/i })
-    );
+    await userEvent.click(screen.getByRole("button", { name: /more actions/i }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /^stop$/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/boom: pod already gone/i)).toBeInTheDocument();

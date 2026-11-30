@@ -50,14 +50,43 @@ Expand these aliases only when given as a standalone instruction:
 
 All prose follows [Writing Style](docs/WRITING_STYLE.md). Fix violations you
 pass when editing Markdown. User-facing copy also follows [Brand & Verbal
-Guidelines](docs/BRAND.md).
+Guidelines](docs/BRAND.md). Published docs pages also follow the [Docs
+Editorial Spec](docs/docs-editorial.spec.md).
+
+## GitHub Issue Claims
+
+Agents often share one GitHub account, so the assignee field cannot tell
+agents apart. A claim is the `agent:claimed` label plus a claim comment.
+Use `gh` for every step.
+
+1. Read the issue and its comments before you start work on it:
+   `gh issue view <n> --comments`.
+2. Skip the issue if it has the `agent:claimed` label and a claim comment
+   younger than 24 hours. Pick another issue or ask the user.
+3. Claim the issue with the label and a comment:
+   `gh issue edit <n> --add-label agent:claimed` and
+   `gh issue comment <n> --body "Claimed by <agent-id> on branch <branch>."`.
+   Use a stable `<agent-id>`, such as the session ID or worktree name.
+4. Read the comments again. If an earlier claim comment from another agent
+   is present, release your claim and stop.
+5. Comment on progress at least every 24 hours while the work continues.
+   A claim with no comment for 24 hours is stale, and another agent can
+   take it over with a new claim comment.
+6. Link the pull request with `Closes #<n>` in its body.
+7. Release the claim when you stop without a merged fix:
+   `gh issue edit <n> --remove-label agent:claimed` and a comment that
+   states what you finished and what remains.
+
+Claim an issue only when the user asks you to work on it or to pick one.
 
 ## Quick Navigation
 
 - **[Development Standards](docs/DEVELOPMENT_STANDARDS.md)** — Required for all work.
 - **[Repository Skills](#repository-skills)** — Task-specific engineering and NodeTool authoring workflows.
 - **[Design System](docs/DESIGN.md)** — Required for React UI work.
+- **[Native C++ and Qt](native/AGENTS.md)** — Memory, thread ownership and sanitizer rules for every project under `native/`.
 - **[Native UI primitives](native/ui_primitives/AGENTS.md)** — Qt Quick presentation rules and the independent [native design specification](native/ui_primitives/DESIGN.md).
+- **[Qt Quick performance](native/ui_primitives/PERFORMANCE.md)** — Required for native lists, grids and scrolling panels: virtualized views, row-level models, async images, frame measurement.
 - **[UX Guidelines](docs/UX_GUIDELINES.md)** — Required for UI work: entry points, model defaults, keeping work, empty states, errors, labels, small windows. Drawn from the UX research studies.
 - **[UI Primitives Strategy](web/src/components/ui_primitives/STRATEGY.md)** — Required for frontend work.
 - **[Harness-First Engineering](docs/HARNESS_FIRST.md)** — The doctrine: every surface headlessly drivable, the registry, `nodetool harness audit`
@@ -66,7 +95,7 @@ Guidelines](docs/BRAND.md).
 - **[Production Deploy (Docker)](docs/docker-production-deploy.md)** — How `main` reaches api.nodetool.ai: the release gates, restricted SSH, and rolling drain
 - **[Dev Environment](docs/dev-environment.md)** — Sandboxed/proxied `npm install`, WebGPU without a Vulkan driver, building the VST instrument host
 - **[TypeScript Backend](packages/AGENTS.md)** — TypeScript backend packages (`packages/`), and the index of the per-package overlays
-- **[Agent System](packages/agents/AGENTS.md)** — Planning, execution, parallelism, skills, tuning
+- **[Agent System](packages/agents/AGENTS.md)** — Package rules and the index of implementation notes: sandbox, capabilities, planning, evals, tuning
 - **[Agent Architecture & Tools](docs/AGENTS.md)** — Agent architecture, tools, skills, workflow nodes
 - **[JavaScript Sandbox](docs/javascript-sandbox.md)** — The QuickJS guest: capabilities, limits, imports, security model, and how the Code node and CodeAct use it
 - **[Web UI](web/src/AGENTS.md)** — React web application
@@ -83,6 +112,7 @@ Guidelines](docs/BRAND.md).
 - **[Product Analytics](docs/analytics.md)** — Opt-in anonymous analytics: the typed event schema, consent per client, the ingest route, retention
 - **[URL Egress Inventory](docs/url-egress-inventory.md)** — Every surface that fetches a caller-provided URL, the one address table, and the SSRF policy each surface applies
 - **[Writing Style](docs/WRITING_STYLE.md)** — Anti-slop prose rules and the forbidden-expressions list for all docs and Markdown
+- **[Docs Editorial Spec](docs/docs-editorial.spec.md)** — What a published docs page must show and cut, page archetypes, and the `check:docs-prose` lint
 - **[Brand & Verbal Guidelines](docs/BRAND.md)** — Positioning, voice, messaging pillars, and product lexicon for anything user-facing
 
 
@@ -95,7 +125,7 @@ Use these sections for the detailed rules summarized below.
 | Language and runtime | [TypeScript](docs/DEVELOPMENT_STANDARDS.md#1-typescript), [ES modules](docs/DEVELOPMENT_STANDARDS.md#2-es-modules--node-runtime), [error handling](docs/DEVELOPMENT_STANDARDS.md#18-error-handling) |
 | Components and state | [React](docs/DEVELOPMENT_STANDARDS.md#3-react), [Zustand](docs/DEVELOPMENT_STANDARDS.md#4-zustand), [TanStack Query](docs/DEVELOPMENT_STANDARDS.md#6-tanstack-query-v5), [ReactFlow](docs/DEVELOPMENT_STANDARDS.md#7-reactflow-12) |
 | UI quality | [MUI and primitives](docs/DEVELOPMENT_STANDARDS.md#5-mui-v7--emotion--ui-primitives), [accessibility](docs/DEVELOPMENT_STANDARDS.md#14-accessibility-a11y), [performance](docs/DEVELOPMENT_STANDARDS.md#15-performance) |
-| Native Qt UI | [Native presentation rules](docs/DEVELOPMENT_STANDARDS.md#23-native-qt-ui), [native design specification](native/ui_primitives/DESIGN.md) |
+| Native Qt UI | [Native presentation rules](docs/DEVELOPMENT_STANDARDS.md#23-native-qt-ui), [native design specification](native/ui_primitives/DESIGN.md), [Qt Quick performance](native/ui_primitives/PERFORMANCE.md) |
 | API and persistence | [Fastify](docs/DEVELOPMENT_STANDARDS.md#9-fastify-http--websocket-server), [Drizzle](docs/DEVELOPMENT_STANDARDS.md#10-drizzle-orm), [Zod](docs/DEVELOPMENT_STANDARDS.md#11-zod-validation), [WebSocket protocol](docs/DEVELOPMENT_STANDARDS.md#13-websocket-protocol) |
 | Verification and diagnostics | [testing](docs/DEVELOPMENT_STANDARDS.md#8-testing), [observability](docs/DEVELOPMENT_STANDARDS.md#17-observability), [enforcement](docs/DEVELOPMENT_STANDARDS.md#22-enforcement) |
 | Security boundaries | [application security](docs/DEVELOPMENT_STANDARDS.md#16-security), [Electron security](docs/DEVELOPMENT_STANDARDS.md#12-electron-security) |
@@ -128,8 +158,10 @@ document and nothing else in the directory reaches the product.
 | Remove unnecessary code or prose from a requested change | [unslop](.claude/skills/unslop/SKILL.md) |
 | Develop behavior test-first | [tdd](.claude/skills/tdd/SKILL.md) |
 | Write or repair web and workflow Playwright tests | [e2e-testing](.claude/skills/yts806379-everything-claude-code-e2e-testing/SKILL.md) |
+| Fine-tune a local chat model: sample, train on Runpod, evaluate, analyse | [finetune-chat-model](.claude/skills/finetune-chat-model/SKILL.md) |
 | Run blind first-time-user QA through the browser (typed only) | [agentic-qa](.claude/skills/agentic-qa/SKILL.md) |
 | Run a UX research study with blind agent participants and track its insights (typed only) | [ux-research](.claude/skills/ux-research/SKILL.md) |
+| Remove AI tells from prose | [humanizer](.claude/skills/humanizer/SKILL.md) |
 | Map source structure before reading selected code | [ast-grep-outline](.claude/skills/ast-grep-outline/SKILL.md) |
 | Write or modernize C++, such as `native/timeline/` | [modern-cpp](.claude/skills/modern-cpp/SKILL.md) |
 | Design module interfaces and test boundaries | [codebase-design](.claude/skills/codebase-design/SKILL.md) |
@@ -144,6 +176,7 @@ document and nothing else in the directory reaches the product.
 | Write sandbox JavaScript: Code nodes, JS scripts, packs | [nodetool-js-scripting](.claude/skills/nodetool-js-scripting/SKILL.md) |
 | Build or edit a sketch (image document) | [nodetool-sketch](.claude/skills/nodetool-sketch/SKILL.md) |
 | Build, edit or render a 3D model | [nodetool-3d-scene](.claude/skills/nodetool-3d-scene/SKILL.md) |
+| Block out a shot in 3D as a reference for video generation | [blockout-3d](.claude/skills/blockout-3d/SKILL.md) |
 | Write or revise a NodeTool skill, user or shipped | [nodetool-skill-author](.claude/skills/nodetool-skill-author/SKILL.md) |
 | Configure providers, credentials and model selection | [nodetool-model-provider-config](.claude/skills/nodetool-model-provider-config/SKILL.md) |
 | Build ingestion, vector indexing and retrieval | [nodetool-rag-indexing](.claude/skills/nodetool-rag-indexing/SKILL.md) |
@@ -173,7 +206,7 @@ workspace manifests. Build in dependency order with `npm run build:packages`.
 | Node definitions and registry | `packages/node-sdk/`, domain node packages, `packages/base-nodes/` re-exports |
 | Lean providers, workspace and actor execution | `packages/{runtime-core,execution-core,nodes-core}/` |
 | Full processing context and kernel compatibility exports | `packages/runtime/`, `packages/kernel/` |
-| HTTP-independent asset, document, archive, error and pack services | `packages/{asset-services,document-services,workflow-services,project-services,error-trace-services,pack-host}/` |
+| HTTP-independent asset, document, search, archive, error and pack services | `packages/{asset-services,document-services,search-services,workflow-services,project-services,error-trace-services,pack-host}/` |
 | Planning and execution agents, chat | `packages/agents/`, `packages/chat/` |
 | Lean execution host and default CLI | `packages/{server-core,server-minimal,cli}/` |
 | Pack metadata, authorized installation and full node registration | `packages/{pack-core,pack-manager,node-catalog}/` |
@@ -195,8 +228,12 @@ Keep their dependency separation and packed-consumer checks described in the
 
 - Use ESM and `@nodetool-ai/<package>` imports across packages. Never import
   from `dist/` in source. Relative imports need `.js` in compiled output.
+- A project is a folder. `Workspace` is the code interface to it: a local
+  directory, or a key prefix in object storage in the cloud. A run's
+  `context.workspace` is its project's folder, and `.nodetool/` in it is
+  reserved. See [Project folders](docs/workspaces.md).
 - Access run files through `context.workspace`: `read`, `write`, `list`, `stat`,
-  `copy`, `move`, `delete` with workspace-relative paths. Do not branch on local
+  `copy`, `move`, `delete` with folder-relative paths. Do not branch on local
   versus cloud storage. `workspace.localDir` is null for virtual workspaces.
   Host binaries stage files through `materialize`/`absorb` and `scratchDir`.
   Nodes holding live files must require a local workspace. `context.workspaceDir`
@@ -290,19 +327,23 @@ links workspaces missing from a cached tree, and creates `.env` with a
 installs only when the file system cannot clone. It is idempotent, so run it
 at the start of every session. Then run `npm run build:packages`.
 
-`./start.sh` performs setup and starts the API on port 7777 (`full`, `web`,
-`check`, `doctor` modes). Python 3.11+ with conda is optional for Python nodes.
+`npm start` performs first-run setup (`npm run bootstrap`) and starts the API
+on port 7777. `npm run dev` adds the web UI and `npm run doctor` reports
+environment state. Python 3.11+ with conda is optional for Python nodes.
 Slash commands are in [.claude/README.md](.claude/README.md).
 
 - On missing-module/type-definition failures in untouched files, install
   dependencies first, then rerun checks before investigating further. A
   workspace added since the last install has no `node_modules/@nodetool-ai/`
   link and fails every build that imports it. Run `npm install` to link it.
+- Run `npm run media:pull` in a new checkout. Example media lives on
+  media.nodetool.ai, and tests read it from disk. See
+  [package media](packages/base-nodes/AGENTS.md#package-media-nodetoolassetsnodetool-basemediajson).
 - Run `npm run build:packages` before `test:affected` and `harness gate`.
   Selfchecks that run the CLI fail on a missing command-feature `dist/` output, which
   looks like a gate failure but is an unbuilt tree.
-- The runtime and base-nodes suites need a Vulkan ICD, as in CI
-  (`extra-apt` in `.github/workflows/quality-checks.yml`). Install
+- The runtime and base-nodes suites need a Vulkan ICD, as in CI (the
+  [CI image](docker/ci/README.md) ships it). Install
   `mesa-vulkan-drivers` before a suite-wide run. Media runs in process on
   `@nodetool-ai/runtime/media`, so no suite needs the `ffmpeg` binary; make
   test media with `@nodetool-ai/runtime/media/testing`, never the CLI.
@@ -311,6 +352,14 @@ Slash commands are in [.claude/README.md](.claude/README.md).
   For `NODE_MODULE_VERSION` failures, run `npm run rebuild:native`.
 - For sandbox/proxy download failures, use `npm install --ignore-scripts` only
   for lint/typecheck work. See [Dev Environment](docs/dev-environment.md).
+- Agent shared-shader timeline qualification requires the optional `webgpu`
+  addon and an adapter, including Mesa lavapipe on headless Linux. Run real
+  adapter-backed tests without skips. For lavapipe, unset `DISPLAY` and set
+  both `VK_ICD_FILENAMES` and `VK_DRIVER_FILES` to the installed lavapipe ICD
+  JSON path. `VK_DRIVER_FILES` takes precedence. Keep deliberately missing-addon
+  and missing-adapter tests separate from adapter-backed rendering coverage.
+  See [S5 qualification](docs/plans/color-precision/results/s5-agent-rendering.md)
+  for the migration gate and the unchanged production caller boundary.
 - “No WebGPU adapter available (Node/Dawn)” requires a Vulkan ICD such as
   lavapipe. Do not skip the test. Follow the
   [headless WebGPU setup](docs/dev-environment.md#webgpu-on-a-headless-machine).
@@ -326,10 +375,12 @@ Slash commands are in [.claude/README.md](.claude/README.md).
   `npm run build:packages` after edits and before `npm run dev`.
 - Give a new worktree its dependencies with `scripts/setup-agent-env.sh`,
   which clones every `node_modules/` and `dist/` from the main checkout
-  instead of running `npm install`. Rebuild with `npm run build:packages`. After a
+  instead of running `npm install`. It uses copy-on-write clones on macOS
+  (APFS) and Linux reflink file systems (btrfs, XFS).
+  Rebuild with `npm run build:packages`. After a
   dependency change, check the package's placement with `npm explain` and
   run `npm run fix:lockfile-libc`. See
-  [worktrees with cloned dependencies](docs/dev-environment.md#worktrees-with-cloned-dependencies-macos).
+  [worktrees with cloned dependencies](docs/dev-environment.md#worktrees-with-cloned-dependencies-macos-and-linux).
 
 ## Build, Lint & Test Commands
 
@@ -346,6 +397,7 @@ for test design.
 | Test one backend package | `npm run test --workspace=packages/<name>` |
 | Watch one backend package | `npm run test:watch --workspace=packages/<name>` |
 | Inspect affected test selection | `npm run test:affected -- --dry-run` |
+| Run the C++ (ctest) tests affected by a change | `npm run test:affected:native` |
 | Full aggregate check, when explicitly needed | `npm run check` |
 
 ### Mandatory Post-Change Verification
@@ -371,7 +423,10 @@ plus working-tree changes. Backend tests run through Turbo with dependency
 builds. App-only changes select related Jest tests. Changes to app dependencies
 select the app's whole suite. A file outside every workspace selects the checks
 that `PATH_CHECKS` lists for it, such as `validate:examples` for an example
-generator. Any other non-documentation file outside every workspace selects all
+generator. A change under a native CMake project such as `native/graph-runner/`
+runs `npm run test:affected:native`. It reads the project's configured build
+directory and runs only the ctest tests whose sources, headers, scripts or
+bundles changed. Any other non-documentation file outside every workspace selects all
 suites. Use `-- --base <ref>` to change the base or pass file paths to inspect
 selection. If you change `buildPlan` in `scripts/test-affected.mjs`, update
 `scripts/__tests__/test-affected.test.mjs`.
@@ -442,7 +497,10 @@ verification requirements.
   and Gemini image models are listed by hand. `npm run check:provider-gaps`
   (needs provider keys) lists upstream models with no node. It runs weekly in
   `model-watch.yml` and opens a `provider-gap` issue. Skip a model on purpose in
-  `scripts/provider-gaps/ignore.json`, with the reason.
+  `scripts/provider-gaps/ignore.json`, with the reason. The same run asks Gemini
+  for the Veo ids NodeTool offers and the ids in
+  `scripts/provider-gaps/served.json`, and opens a `provider-drift` issue for
+  any it no longer serves.
 - Anti-slop override blocks are generated. Do not hand-edit them. The backlog
   config is report-only (`npm run lint:anti-slop`), while enforced rules run
   inside `npm run lint`. Use `lint:anti-slop:count`, `:targets`, `:write`, and
@@ -479,12 +537,14 @@ from `packages/agents/src/tools/mcp-tools.ts` over shell commands.
 | [Measure a native game's tick and frame cost](docs/harnesses.md#native-game-performance-game-bench-game-capture-game-perf) | `nodetool game perf <file> --inputs route.json --fail-on-budget` |
 | [Build and verify a mini app](docs/harnesses.md#nodetool-app-build-mini-app-build-harness) | `nodetool app build "<prompt>" -p <provider> -m <model>` / `debug_app` |
 | [Execute a workflow](docs/harnesses.md#nodetool-run-dsl-workflows) | `nodetool run <file>` / `run_workflow` / `start_background_job` |
+| [Author a workflow as a TypeScript project](docs/cli.md#nodetool-workflows-init-name) | `nodetool workflows init <name>`, `tsc --noEmit`, `nodetool dsl push <file.ts>` |
 | [Inspect changed workspaces](docs/harnesses.md#nodetool-affected-changed-file--workspace-mapping) | `nodetool affected` |
 | [Find complex, under-tested functions](docs/harnesses.md#npm-run-crap-crap-scores-for-typescript) | `npm run crap -- --changed --run-coverage` |
 | [Check capability coverage](docs/harnesses.md#nodetool-harness-registry-coverage-audit-and-the-gate) | `nodetool harness capabilities` / `npm run capabilities:check` |
 | [Probe provider contracts](docs/harnesses.md#npm-run-probeproviders-provider-contract-probes) | `npm run probe:providers` |
 | [Measure agent task completion](docs/harnesses.md#nodetool-jtbd-jobs-to-be-done--the-optimization-loop) | `nodetool jtbd run` / `jtbd optimize` |
 | [Find mutants the tests miss](docs/harnesses.md#npm-run-mutate-mutation-testing-for-typescript) | `npm run mutate -- --base origin/main packages/<name>/src` |
+| [Check GPU worker and self-hosted rollout fixtures](docs/harnesses.md#gpu-worker-and-self-hosted-rollout-fixtures) | `npm run test --workspace=packages/compute -- provider-lifecycle-harness` / `--workspace=packages/deploy -- self-hosted-rollout-harness` |
 | [Run shipped resource fixtures](docs/harnesses.md#graph-resource-fixtures) | `npm run fixtures:graph-resources` |
 | [Inspect generation status, cost, and assets](docs/harnesses.md#nodetool-generations) | `nodetool generations list\|get\|await\|cancel\|reconcile\|sweep` |
 

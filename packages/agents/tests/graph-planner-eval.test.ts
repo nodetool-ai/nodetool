@@ -158,6 +158,32 @@ describe("runGraphPlannerEval", () => {
     expect(report.summary.successRate).toBe(0);
   }, 120_000);
 
+  it("counts the validate_workflow calls an authoring run makes", async () => {
+    // The stub registry knows no node, so the check refuses the graph; the
+    // action carries on and hands the graph back anyway.
+    const validating = GOOD_PROGRAM.replace(
+      "await finish(graph);",
+      "try { await nodetool.workflows.validate(graph); } catch (e) {}\nawait finish(graph);"
+    );
+    const provider = createScriptedProvider([validating]);
+    const report = await runGraphPlannerEval({
+      provider,
+      model: "test-model",
+      registry: stubRegistry,
+      cases: [CASES[0]],
+      maxIterations: 2
+    });
+    const r = report.cases[0];
+    expect(r.accepted).toBe(true);
+    expect(r.toolCalls["validate_workflow"]).toBe(1);
+    expect(r.metrics.validationCalls).toBe(1);
+    expect(r.metrics.validationFailures).toBe(1);
+    expect(r.firstValidationPassed).toBe(false);
+    expect(report.summary.metrics.avgValidationCalls).toBe(1);
+    expect(report.summary.metrics.firstValidationPassRate).toBe(0);
+    expect(formatEvalReport(report)).toContain("avg validations 1.0 (1.0 refused)");
+  }, 120_000);
+
   it("formats a readable report", async () => {
     const provider = createScriptedProvider([GOOD_PROGRAM]);
     const report = await runGraphPlannerEval({

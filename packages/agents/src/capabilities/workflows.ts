@@ -22,19 +22,20 @@ import { importPack } from "@nodetool-ai/node-catalog";
  * `nodetool.workflows`".
  */
 
+import { libraryMatchIds, ownedRowsInOrder } from "./library-matches.js";
 import { randomUUID } from "node:crypto";
-import type { GraphValidationReport } from "@nodetool-ai/node-sdk";
+import type {
+  GraphValidationIssue,
+  GraphValidationReport
+} from "@nodetool-ai/node-sdk";
 import type { Workflow as WorkflowRow } from "@nodetool-ai/models";
 import {
   NO_EXAMPLES,
   RUNTIME_MODEL_CATALOGS,
   annotateEscalatedRun,
   jobRecord,
-  leftoverWiringHandleError,
   lightWorkflowList,
-  modelSelectionError,
   noRegistryError,
-  normalizeWorkflowGraph,
   outcomeResult,
   resolveRunEnvironment,
   summarizeWorkflowGraph,
@@ -44,9 +45,7 @@ import {
 } from "../tools/mcp-tool-support.js";
 import {
   addGraphLink,
-  pruneGraphLinks,
   removeGraphLink,
-  type GraphLink,
   PLAN_CORE_NODE_TYPES,
   checkWorkflowPlan,
   planInputSample,
@@ -89,6 +88,14 @@ import {
 } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import { declareDynamicOutputsInGraph } from "../dynamic-slots.js";
+import {
+  annotateNodeLines,
+  type NodeSourceLines
+} from "../graph-dsl-source-lines.js";
+import {
+  graphNodeIds,
+  prepareWorkflowGraphForSave
+} from "../workflow-graph-save.js";
 import { findCapability } from "./registry.js";
 import { REQUEST_SECRET_TOOL_NAME } from "./settings.specs.js";
 import type {
@@ -116,6 +123,7 @@ import {
   validateWorkflowSpec,
   startBackgroundJobSpec,
   getExampleWorkflowSpec,
+  searchExamplesSpec,
   exportWorkflowDigraphSpec,
   setWorkflowSetupSpec,
   planWorkflowSpec,
@@ -144,9 +152,26 @@ function runEnvironmentOf(run: CapabilityRun) {
 
 async function listUserWorkflows(
   run: CapabilityRun,
-  limit: number
+  limit: number,
+  query?: string
 ): Promise<unknown> {
   const { Workflow } = await import("@nodetool-ai/models");
+  if (query) {
+    // The library index matches the name, description, tags and the text in
+    // the graph's nodes.
+    const userId = userIdOf(run.context);
+    const options: { limit: number; projectId?: string } = { limit };
+    if (run.projectId) options.projectId = run.projectId;
+    const matches = await ownedRowsInOrder(
+      await libraryMatchIds(userId, "workflow", query, options),
+      userId,
+      (id) => Workflow.find(userId, id)
+    );
+    return lightWorkflowList({
+      workflows: matches.map((w) => workflowRecord(w)),
+      next: null
+    });
+  }
   const [workflows, next] = await Workflow.paginate(userIdOf(run.context), {
     limit,
     projectId: run.projectId
@@ -167,7 +192,10 @@ interface ExampleListOptions {
 interface CodeErrorReport {
   status: string;
   error: string;
+  stack?: string;
   logs?: string[];
+  /** Type errors found in the program before it was evaluated. */
+  issues?: GraphValidationIssue[];
 }
 
 async function listExampleWorkflows(
@@ -188,7 +216,10 @@ const listWorkflows: CapabilityExport = {
   spec: listWorkflowsSpec,
   impl: async (run, params) => {
     const workflowType = String(params["workflow_type"] ?? "user");
-    const query = params["query"] as string | undefined;
+    const query =
+      isString(params["query"]) && params["query"].trim()
+        ? params["query"].trim()
+        : undefined;
     const limit = Number(params["limit"] ?? 100);
 
     if (workflowType === "example") {
@@ -197,10 +228,10 @@ const listWorkflows: CapabilityExport = {
     if (workflowType === "all") {
       return {
         examples: await listExampleWorkflows(run, query, limit),
-        user: await listUserWorkflows(run, limit)
+        user: await listUserWorkflows(run, limit, query)
       };
     }
-    return listUserWorkflows(run, limit);
+    return listUserWorkflows(run, limit, query);
   }
 };
 
@@ -233,20 +264,15 @@ const createWorkflow: CapabilityExport = {
     ) {
       return { error: "Project not found." };
     }
-    // Declare before normalizing, so the handle is on the node the editor,
-    // the validator and every later run read. Without a registry this is the
-    // identity function and the graph is stored exactly as it arrived.
-    const authored = run.nodeRegistry
-      ? declareDynamicOutputsInGraph(params["graph"], run.nodeRegistry)
-      : params["graph"];
-    const graph = normalizeWorkflowGraph(authored);
-    const badModels = await modelSelectionError(
-      graph,
-      run.modelCatalogs ?? RUNTIME_MODEL_CATALOGS
-    );
-    if (badModels) return badModels;
-    const leftoverHandles = leftoverWiringHandleError(graph);
-    if (leftoverHandles) return leftoverHandles;
+    // Dynamic outputs are declared before the graph is normalized, so the
+    // handle is on the node the editor, the validator and every later run
+    // read. Without a registry the graph is stored as it arrived.
+    const prepared = await prepareWorkflowGraphForSave(params["graph"], {
+      nodeRegistry: run.nodeRegistry,
+      modelCatalogs: run.modelCatalogs
+    });
+    if (!prepared.ok) return prepared.error;
+    const graph = prepared.graph;
     const unselected = run.nodeRegistry
       ? unsetModelSelectionWarning(graph, run.nodeRegistry)
       : null;
@@ -254,8 +280,7 @@ const createWorkflow: CapabilityExport = {
     const created = (await Workflow.create({
       user_id: userIdOf(run.context),
       name: String(params["name"]),
-      description:
-        isString(params["description"]) ? params["description"] : "",
+      description: isString(params["description"]) ? params["description"] : "",
       tags: Array.isArray(params["tags"]) ? (params["tags"] as string[]) : [],
       access: params["access"] === "public" ? "public" : "private",
       graph: graph as WorkflowRow["graph"],
@@ -295,27 +320,27 @@ const updateWorkflow: CapabilityExport = {
   spec: updateWorkflowSpec,
   impl: async (run, params) => {
     const { Workflow } = await import("@nodetool-ai/models");
-    const id = String(params["workflow_id"]);
-    const existing = await findOwnedWorkflow(run, id);
-    if (!existing) return notYours(id);
+    const requested = String(params["workflow_id"]);
+    const existing = await findOwnedWorkflow(run, requested);
+    if (!existing) return notYours(requested);
+    // The row may have been found by its 12-character prefix: every write and
+    // version row below keys on the full id.
+    const id = existing.id;
 
     const fields: Record<string, unknown> = {};
     let unselected: Record<string, unknown> | null = null;
     if (params["graph"] !== undefined) {
-      // The same three passes create_workflow runs, in the same order: an
-      // update that skipped them could store a graph the create path would
-      // have refused.
-      const authored = run.nodeRegistry
-        ? declareDynamicOutputsInGraph(params["graph"], run.nodeRegistry)
-        : params["graph"];
-      const graph = withLinksKept(normalizeWorkflowGraph(authored), existing);
-      const badModels = await modelSelectionError(
-        graph,
-        run.modelCatalogs ?? RUNTIME_MODEL_CATALOGS
-      );
-      if (badModels) return badModels;
-      const leftoverHandles = leftoverWiringHandleError(graph);
-      if (leftoverHandles) return leftoverHandles;
+      // The same passes create_workflow runs, in the same order: an update
+      // that skipped them could store a graph the create path would have
+      // refused. A workflow file edited in the project folder is imported
+      // through them too.
+      const prepared = await prepareWorkflowGraphForSave(params["graph"], {
+        nodeRegistry: run.nodeRegistry,
+        modelCatalogs: run.modelCatalogs,
+        stored: existing.graph
+      });
+      if (!prepared.ok) return prepared.error;
+      const graph = prepared.graph;
       if (run.nodeRegistry) {
         unselected = unsetModelSelectionWarning(graph, run.nodeRegistry);
       }
@@ -329,7 +354,9 @@ const updateWorkflow: CapabilityExport = {
     }
     if (Array.isArray(params["tags"])) fields.tags = params["tags"];
     if (Object.keys(fields).length === 0) {
-      return { error: "Nothing to update — pass graph, name, description or tags." };
+      return {
+        error: "Nothing to update — pass graph, name, description or tags."
+      };
     }
 
     // `access` is not in the field set on purpose. Publishing is its own
@@ -343,65 +370,32 @@ const updateWorkflow: CapabilityExport = {
       fields as Parameters<typeof Workflow.updateFieldsIfUnchanged>[2],
       // A whole-graph write names no units, so an open editor falls back to
       // diff-based touching instead of treating the graph as replaced.
-      "graph" in fields ? { ops: [{ tool: "update_graph", input: {} }] } : undefined
+      "graph" in fields
+        ? { ops: [{ tool: "update_graph", input: {} }] }
+        : undefined
     );
     if (!updated) {
       return {
-        error:
-          `Workflow ${id} changed since you read it — read it again and retry.`
+        error: `Workflow ${id} changed since you read it — read it again and retry.`
       };
     }
     return { ...workflowRecord(updated as WorkflowRow), ...unselected };
   }
 };
 
-function nodeIdsOf(graph: unknown): Set<string> {
-  const nodes = isObjectLike(graph)
-    ? (graph as { nodes?: unknown }).nodes
-    : undefined;
-  const ids = new Set<string>();
-  if (Array.isArray(nodes)) {
-    for (const node of nodes) {
-      const id = isObjectLike(node) ? (node as { id?: unknown }).id : undefined;
-      if (isString(id)) ids.add(id);
-    }
-  }
-  return ids;
-}
-
-function linksOf(graph: unknown): GraphLink[] {
-  const links = isObjectLike(graph)
-    ? (graph as { links?: unknown }).links
-    : undefined;
-  return Array.isArray(links) ? (links as GraphLink[]) : [];
-}
-
-/**
- * A replacement graph that names no `links` keeps the stored ones, so an agent
- * that rewrites nodes and edges does not silently erase lineage. Links to
- * nodes the new graph no longer has are dropped either way.
- */
-function withLinksKept(graph: unknown, existing: WorkflowRow): unknown {
-  if (!isObjectLike(graph)) return graph;
-  const record = graph as Record<string, unknown>;
-  const links = pruneGraphLinks(
-    nodeIdsOf(record),
-    "links" in record ? linksOf(record) : linksOf(existing.graph)
-  );
-  const { links: _dropped, ...rest } = record;
-  return links.length > 0 ? { ...rest, links } : rest;
-}
-
 const addWorkflowLink: CapabilityExport = {
   spec: addWorkflowLinkSpec,
   impl: async (run, params) => {
     const { Workflow } = await import("@nodetool-ai/models");
-    const id = String(params["workflow_id"]);
-    const existing = await findOwnedWorkflow(run, id);
-    if (!existing) return notYours(id);
+    const requested = String(params["workflow_id"]);
+    const existing = await findOwnedWorkflow(run, requested);
+    if (!existing) return notYours(requested);
+    // The row may have been found by its 12-character prefix: every write and
+    // version row below keys on the full id.
+    const id = existing.id;
     const graph = existing.graph;
     const added = addGraphLink(
-      nodeIdsOf(graph),
+      graphNodeIds(graph),
       graph.links ?? [],
       {
         source: String(params["source"]),
@@ -433,9 +427,12 @@ const removeWorkflowLink: CapabilityExport = {
   spec: removeWorkflowLinkSpec,
   impl: async (run, params) => {
     const { Workflow } = await import("@nodetool-ai/models");
-    const id = String(params["workflow_id"]);
-    const existing = await findOwnedWorkflow(run, id);
-    if (!existing) return notYours(id);
+    const requested = String(params["workflow_id"]);
+    const existing = await findOwnedWorkflow(run, requested);
+    if (!existing) return notYours(requested);
+    // The row may have been found by its 12-character prefix: every write and
+    // version row below keys on the full id.
+    const id = existing.id;
     const graph = existing.graph;
     const linkId = String(params["link_id"]);
     const removed = removeGraphLink(graph.links ?? [], linkId);
@@ -445,7 +442,8 @@ const removeWorkflowLink: CapabilityExport = {
       id,
       existing.updated_at,
       {
-        graph: removed.value.length > 0 ? { ...rest, links: removed.value } : rest
+        graph:
+          removed.value.length > 0 ? { ...rest, links: removed.value } : rest
       },
       { ops: [{ tool: "remove_workflow_link", input: params }] }
     );
@@ -500,9 +498,12 @@ function toVersionListItem(version: {
 const listWorkflowVersions: CapabilityExport = {
   spec: listWorkflowVersionsSpec,
   impl: async (run, params) => {
-    const id = String(params["workflow_id"]);
-    const existing = await findOwnedWorkflow(run, id);
-    if (!existing) return notYours(id);
+    const requested = String(params["workflow_id"]);
+    const existing = await findOwnedWorkflow(run, requested);
+    if (!existing) return notYours(requested);
+    // The row may have been found by its 12-character prefix: every write and
+    // version row below keys on the full id.
+    const id = existing.id;
 
     const { WorkflowVersion } = await import("@nodetool-ai/models");
     const limit = Math.max(
@@ -524,9 +525,12 @@ const listWorkflowVersions: CapabilityExport = {
 const getWorkflowVersion: CapabilityExport = {
   spec: getWorkflowVersionSpec,
   impl: async (run, params) => {
-    const id = String(params["workflow_id"]);
-    const existing = await findOwnedWorkflow(run, id);
-    if (!existing) return notYours(id);
+    const requested = String(params["workflow_id"]);
+    const existing = await findOwnedWorkflow(run, requested);
+    if (!existing) return notYours(requested);
+    // The row may have been found by its 12-character prefix: every write and
+    // version row below keys on the full id.
+    const id = existing.id;
 
     const number = versionNumber(params["version"]);
     if (typeof number !== "number") return number;
@@ -549,9 +553,12 @@ const getWorkflowVersion: CapabilityExport = {
 const createWorkflowVersion: CapabilityExport = {
   spec: createWorkflowVersionSpec,
   impl: async (run, params) => {
-    const id = String(params["workflow_id"]);
-    const existing = await findOwnedWorkflow(run, id);
-    if (!existing) return notYours(id);
+    const requested = String(params["workflow_id"]);
+    const existing = await findOwnedWorkflow(run, requested);
+    if (!existing) return notYours(requested);
+    // The row may have been found by its 12-character prefix: every write and
+    // version row below keys on the full id.
+    const id = existing.id;
 
     const { WorkflowVersion } = await import("@nodetool-ai/models");
     const nextVer = await WorkflowVersion.nextVersion(id);
@@ -577,9 +584,12 @@ const createWorkflowVersion: CapabilityExport = {
 const restoreWorkflowVersion: CapabilityExport = {
   spec: restoreWorkflowVersionSpec,
   impl: async (run, params) => {
-    const id = String(params["workflow_id"]);
-    const existing = await findOwnedWorkflow(run, id);
-    if (!existing) return notYours(id);
+    const requested = String(params["workflow_id"]);
+    const existing = await findOwnedWorkflow(run, requested);
+    if (!existing) return notYours(requested);
+    // The row may have been found by its 12-character prefix: every write and
+    // version row below keys on the full id.
+    const id = existing.id;
 
     const number = versionNumber(params["version"]);
     if (typeof number !== "number") return number;
@@ -629,9 +639,12 @@ const restoreWorkflowVersion: CapabilityExport = {
 const deleteWorkflowVersion: CapabilityExport = {
   spec: deleteWorkflowVersionSpec,
   impl: async (run, params) => {
-    const id = String(params["workflow_id"]);
-    const existing = await findOwnedWorkflow(run, id);
-    if (!existing) return notYours(id);
+    const requested = String(params["workflow_id"]);
+    const existing = await findOwnedWorkflow(run, requested);
+    if (!existing) return notYours(requested);
+    // The row may have been found by its 12-character prefix: every write and
+    // version row below keys on the full id.
+    const id = existing.id;
 
     const number = versionNumber(params["version"]);
     if (typeof number !== "number") return number;
@@ -656,10 +669,13 @@ const setWorkflowAccess: CapabilityExport = {
   spec: setWorkflowAccessSpec,
   impl: async (run, params) => {
     const { Workflow } = await import("@nodetool-ai/models");
-    const id = String(params["workflow_id"]);
+    const requested = String(params["workflow_id"]);
     const access = params["access"] === "public" ? "public" : "private";
-    const existing = await findOwnedWorkflow(run, id);
-    if (!existing) return notYours(id);
+    const existing = await findOwnedWorkflow(run, requested);
+    if (!existing) return notYours(requested);
+    // The row may have been found by its 12-character prefix: every write and
+    // version row below keys on the full id.
+    const id = existing.id;
     const updated = await Workflow.updateFieldsIfUnchanged(
       id,
       existing.updated_at,
@@ -832,127 +848,247 @@ const resolveWorkflowEscalation: CapabilityExport = {
 
 const validateWorkflow: CapabilityExport = {
   spec: validateWorkflowSpec,
-  impl: async (run, params) => {
-    let graph = params["graph"] as
-      | { nodes?: unknown[]; edges?: unknown[] }
-      | undefined;
-    const workflowId = params["workflow_id"] as string | undefined;
-    const code = isString(params["code"]) ? params["code"] : "";
-
-    // A legacy graph program can be checked in the form it was authored in
-    // rather than hand-translated to JSON first.
-    if (code.trim()) {
-      const { evaluateGraphDsl } = await import("../graph-dsl.js");
-      const evaluated = await evaluateGraphDsl(code);
-      if (!evaluated.graph) {
-        const failure: CodeErrorReport = {
-          status: "code_error",
-          error: evaluated.error ?? "Program produced no graph."
-        };
-        if (evaluated.logs?.length) failure.logs = evaluated.logs;
-        return failure;
-      }
-      graph = evaluated.graph;
-    }
-
-    if (!graph && workflowId) {
-      const { Workflow } = await import("@nodetool-ai/models");
-      const workflow = await Workflow.find(userIdOf(run.context), workflowId);
-      if (!workflow) return { error: `Workflow ${workflowId} was not found.` };
-      graph = workflow.getGraph();
-    }
-
-    if (!graph || !Array.isArray(graph.nodes)) {
-      return {
-        error:
-          "No graph to validate — pass a graph program as `code`, an inline `graph` ({nodes, edges}), or a valid `workflow_id`."
-      };
-    }
-
-    // `edges` reaches `.map()` inside validateGraph — a non-array would throw a
-    // raw TypeError past the tool's structured error shape.
-    if (graph.edges !== undefined && !Array.isArray(graph.edges)) {
-      return {
-        error:
-          "`graph.edges` must be an array of edges ({source, sourceHandle, target, targetHandle})."
-      };
-    }
-
-    const registry = run.nodeRegistry;
-    if (!registry) {
-      // Returning the graph with a note read as a pass to every caller that
-      // checks for issues rather than for prose. A validator with no registry
-      // cannot validate; say so as an error.
-      return {
-        error:
-          "Cannot validate: no node registry is available in this process. Run `nodetool validate` from the CLI, or call this tool from a server-side context with a registry.",
-        validated: false
-      };
-    }
-
-    // The provider and model catalogs are supplied by the run rather than
-    // living on NodeRegistry: the registry also runs in the browser, which has
-    // neither to reach. Without them `validateGraph` skips the
-    // `unknown_provider` and `unknown_model` checks entirely, so a model
-    // naming a provider the runtime cannot construct — or an id that provider
-    // does not offer — would pass silently on the agent surface, which is
-    // exactly where hallucinated ids come from. This capability always runs
-    // server-side, so the runtime's own catalogs are the right default.
-    const catalogs = run.modelCatalogs ?? RUNTIME_MODEL_CATALOGS;
-    // An outgoing edge declares the source's dynamic output handle. The tool
-    // path does this in `GraphBuilder`; a graph the DSL pack authors arrives
-    // here as data and has never seen one, so the same rule runs on the JSON.
-    const declared = declareDynamicOutputsInGraph(graph, registry) as {
-      nodes?: unknown[];
-      edges?: unknown[];
-    };
-    const { collectSecretRequirementSites, validateGraph } = await import(
-      "@nodetool-ai/node-sdk"
-    );
-    const registryView = {
-      has: (type: string) => registry.has(type),
-      availability: (type: string) => registry.availability(type),
-      catalogEntry: (type: string) => registry.catalogEntry(type),
-      catalogPack: (type: string) => registry.catalogPack(type),
-      getMetadata: (type: string) => registry.getMetadata(type),
-      validateNode: (
-        descriptor: Parameters<typeof registry.validateNode>[0],
-        connectedHandles: Parameters<typeof registry.validateNode>[1]
-      ) => registry.validateNode(descriptor, connectedHandles),
-      listProviderIds: () => catalogs.listProviderIds(),
-      listModelIds: (provider: string, modelType: string) =>
-        catalogs.listModelIds(provider, modelType),
-      listRequiredTextInputs: (
-        provider: string,
-        modelType: string,
-        modelId: string
-      ) => catalogs.listRequiredTextInputs?.(provider, modelType, modelId)
-    };
-    const checked = {
-      nodes: declared.nodes as never[],
-      edges: (declared.edges ?? []) as never[]
-    };
-
-    // The credentials the graph's nodes declare are collected first so the
-    // host resolves exactly those names — one store round trip per
-    // requirement, not one per key it holds. A run with no reachable store
-    // carries no resolver and the check is skipped: reporting every declared
-    // key as missing because nothing could answer is the false alarm this
-    // whole path fails toward silence to avoid.
-    let availableSecrets: ReadonlySet<string> | undefined;
-    if (run.availableSecrets) {
-      const sites = collectSecretRequirementSites(checked, registryView);
-      if (sites.length > 0) {
-        availableSecrets = await run.availableSecrets(
-          sites.map((site) => site.key)
-        );
-      }
-    }
-
-    const report = validateGraph(checked, registryView, { availableSecrets });
-    return await withSecretRemediation(run, report);
-  }
+  impl: (run, params) => validateWorkflowImpl(run, params, {})
 };
+
+interface ValidateWorkflowOptions {
+  /**
+   * Severity of `unknown_property`. Unset, a graph the caller authored (a
+   * program or an inline graph) gets an error and a saved workflow a warning.
+   */
+  unknownPropertySeverity?: "warning" | "error";
+}
+
+async function validateWorkflowImpl(
+  run: CapabilityRun,
+  params: Record<string, unknown>,
+  options: ValidateWorkflowOptions
+): Promise<unknown> {
+  let graph = params["graph"] as
+    | { nodes?: unknown[]; edges?: unknown[] }
+    | undefined;
+  const workflowId = params["workflow_id"] as string | undefined;
+  const code = isString(params["code"]) ? params["code"] : "";
+
+  // A graph program is checked in the form it was authored in rather than
+  // hand-translated to JSON first. A sandbox-dsl program also records each
+  // node's factory line, which the issues below carry.
+  let sourceLines: NodeSourceLines = {};
+  let deprecatedProgram = false;
+  let typeIssues: GraphValidationIssue[] = [];
+  if (code.trim()) {
+    typeIssues = await dslTypeIssues(code);
+    const { evaluateGraphProgram } = await import("../graph-dsl.js");
+    const { getProcessSandboxModuleCatalog } =
+      await import("@nodetool-ai/runtime");
+    const evaluated = await evaluateGraphProgram(code, {
+      catalog:
+        run.context?.sandboxModuleCatalog ?? getProcessSandboxModuleCatalog()
+    });
+    if (!evaluated.graph) {
+      const failure: CodeErrorReport = {
+        status: "code_error",
+        error: evaluated.error ?? "Program produced no graph."
+      };
+      if (evaluated.stack) failure.stack = evaluated.stack;
+      if (typeIssues.length > 0) failure.issues = typeIssues;
+      if (evaluated.logs?.length) failure.logs = evaluated.logs;
+      return failure;
+    }
+    graph = evaluated.graph;
+    sourceLines = evaluated.lines ?? {};
+    deprecatedProgram = evaluated.deprecated === true;
+  }
+
+  if (!graph && workflowId) {
+    const { Workflow } = await import("@nodetool-ai/models");
+    const workflow = await Workflow.find(userIdOf(run.context), workflowId);
+    if (!workflow) return { error: `Workflow ${workflowId} was not found.` };
+    graph = workflow.getGraph();
+  }
+
+  if (!graph || !Array.isArray(graph.nodes)) {
+    return {
+      error:
+        "No graph to validate — pass a graph program as `code`, an inline `graph` ({nodes, edges}), or a valid `workflow_id`."
+    };
+  }
+
+  // `edges` reaches `.map()` inside validateGraph — a non-array would throw a
+  // raw TypeError past the tool's structured error shape.
+  if (graph.edges !== undefined && !Array.isArray(graph.edges)) {
+    return {
+      error:
+        "`graph.edges` must be an array of edges ({source, sourceHandle, target, targetHandle})."
+    };
+  }
+
+  const registry = run.nodeRegistry;
+  if (!registry) {
+    // Returning the graph with a note read as a pass to every caller that
+    // checks for issues rather than for prose. A validator with no registry
+    // cannot validate; say so as an error.
+    return {
+      error:
+        "Cannot validate: no node registry is available in this process. Run `nodetool validate` from the CLI, or call this tool from a server-side context with a registry.",
+      validated: false
+    };
+  }
+
+  // The provider and model catalogs are supplied by the run rather than
+  // living on NodeRegistry: the registry also runs in the browser, which has
+  // neither to reach. Without them `validateGraph` skips the
+  // `unknown_provider` and `unknown_model` checks entirely, so a model
+  // naming a provider the runtime cannot construct — or an id that provider
+  // does not offer — would pass silently on the agent surface, which is
+  // exactly where hallucinated ids come from. This capability always runs
+  // server-side, so the runtime's own catalogs are the right default.
+  const catalogs = run.modelCatalogs ?? RUNTIME_MODEL_CATALOGS;
+  // An outgoing edge declares the source's dynamic output handle. The tool
+  // path does this in `GraphBuilder`; a graph the DSL pack authors arrives
+  // here as data and has never seen one, so the same rule runs on the JSON.
+  const declared = declareDynamicOutputsInGraph(graph, registry) as {
+    nodes?: unknown[];
+    edges?: unknown[];
+  };
+  const { collectSecretRequirementSites, validateGraph } =
+    await import("@nodetool-ai/node-sdk");
+  const registryView = {
+    has: (type: string) => registry.has(type),
+    availability: (type: string) => registry.availability(type),
+    catalogEntry: (type: string) => registry.catalogEntry(type),
+    catalogPack: (type: string) => registry.catalogPack(type),
+    getMetadata: (type: string) => registry.getMetadata(type),
+    validateNode: (
+      descriptor: Parameters<typeof registry.validateNode>[0],
+      connectedHandles: Parameters<typeof registry.validateNode>[1]
+    ) => registry.validateNode(descriptor, connectedHandles),
+    listProviderIds: () => catalogs.listProviderIds(),
+    listModelIds: (provider: string, modelType: string) =>
+      catalogs.listModelIds(provider, modelType),
+    listRequiredTextInputs: (
+      provider: string,
+      modelType: string,
+      modelId: string
+    ) => catalogs.listRequiredTextInputs?.(provider, modelType, modelId)
+  };
+  const checked = {
+    nodes: declared.nodes as never[],
+    edges: (declared.edges ?? []) as never[]
+  };
+
+  // The credentials the graph's nodes declare are collected first so the
+  // host resolves exactly those names — one store round trip per
+  // requirement, not one per key it holds. A run with no reachable store
+  // carries no resolver and the check is skipped: reporting every declared
+  // key as missing because nothing could answer is the false alarm this
+  // whole path fails toward silence to avoid.
+  let availableSecrets: ReadonlySet<string> | undefined;
+  if (run.availableSecrets) {
+    const sites = collectSecretRequirementSites(checked, registryView);
+    if (sites.length > 0) {
+      availableSecrets = await run.availableSecrets(
+        sites.map((site) => site.key)
+      );
+    }
+  }
+
+  // A graph the agent is authoring (a program or an inline graph) treats a
+  // property the node does not have as an error: it is a misspelled input
+  // that would run on its default. A saved workflow keeps the warning, since
+  // a person may have built it.
+  const authored = code.trim().length > 0 || params["graph"] !== undefined;
+  const report = validateGraph(checked, registryView, {
+    availableSecrets,
+    unknownPropertySeverity:
+      options.unknownPropertySeverity ?? (authored ? "error" : "warning")
+  });
+  await reportMissingDocuments(run, checked, report);
+  annotateNodeLines(report.issues, sourceLines);
+  if (typeIssues.length > 0) {
+    report.issues.unshift(...typeIssues);
+    report.counts.warnings += typeIssues.length;
+  }
+  if (deprecatedProgram) {
+    const { LEGACY_GRAPH_PROGRAM_WARNING } = await import("../graph-dsl.js");
+    report.issues.push({
+      severity: "warning",
+      code: "deprecated_program",
+      message: LEGACY_GRAPH_PROGRAM_WARNING
+    });
+    report.counts.warnings += 1;
+  }
+  return await withSecretRemediation(run, report);
+}
+
+/**
+ * One `type_error` warning per compiler error in a `@nodetool-ai/sandbox-dsl`
+ * program, with the program's own line and column. None when the program
+ * type-checks, imports no DSL module, or the host cannot check it. Warnings,
+ * not errors, while the check is new: they do not set `ok` false.
+ */
+async function dslTypeIssues(code: string): Promise<GraphValidationIssue[]> {
+  const { parseCodeBody, staticImportSpecifiers } =
+    await import("@nodetool-ai/node-sdk");
+  const parsed = parseCodeBody(code);
+  if ("error" in parsed) return [];
+  const { importsGraphDsl, typecheckDslProgram } =
+    await import("../codeact/typecheck-dsl.js");
+  if (!importsGraphDsl(staticImportSpecifiers(parsed.statements))) return [];
+  const typed = typecheckDslProgram(code);
+  if (typed.status !== "errors") return [];
+  return typed.diagnostics.map((diagnostic) => {
+    const issue: GraphValidationIssue & { line: number; column: number } = {
+      severity: "warning",
+      code: "type_error",
+      line: diagnostic.line,
+      column: diagnostic.column,
+      message: `line ${diagnostic.line}:${diagnostic.column} ${diagnostic.message} (TS${diagnostic.code})`
+    };
+    return issue;
+  });
+}
+
+/**
+ * Add a `missing_document` error for each node property that names a
+ * document the user no longer has (document editor PRD R15). Stops when the
+ * database cannot be reached: an unanswerable lookup is not a finding.
+ */
+async function reportMissingDocuments(
+  run: CapabilityRun,
+  graph: { nodes: readonly unknown[] },
+  report: GraphValidationReport
+): Promise<void> {
+  const { Asset, documentReferencesInGraph } =
+    await import("@nodetool-ai/models");
+  const references = documentReferencesInGraph({
+    nodes: graph.nodes as Record<string, unknown>[]
+  });
+  if (references.length === 0) return;
+  const userId = userIdOf(run.context);
+  const known = new Map<string, boolean>();
+  for (const reference of references) {
+    let exists = known.get(reference.assetId);
+    if (exists === undefined) {
+      try {
+        exists = (await Asset.find(userId, reference.assetId)) !== null;
+      } catch {
+        return;
+      }
+      known.set(reference.assetId, exists);
+    }
+    if (exists) continue;
+    report.issues.push({
+      severity: "error",
+      code: "missing_document",
+      nodeId: reference.nodeId,
+      nodeType: reference.nodeType,
+      message: `Property "${reference.property}" names document ${reference.assetId}, which was deleted or is not yours. Pick another document.`
+    });
+    report.counts.errors += 1;
+    report.ok = false;
+  }
+}
 
 /**
  * Tell the agent what to do about a `missing_secret` warning.
@@ -1033,6 +1169,40 @@ const getExampleWorkflow: CapabilityExport = {
 };
 
 // ---------------------------------------------------------------------------
+// search_examples
+// ---------------------------------------------------------------------------
+
+const searchExamples: CapabilityExport = {
+  spec: searchExamplesSpec,
+  impl: async (run, params) => {
+    if (!run.examples) return NO_EXAMPLES;
+    const query = isString(params["query"]) ? params["query"].trim() : "";
+    if (!query) {
+      return { error: "search_examples needs a query: say what the workflow should do." };
+    }
+    const requested = Number(params["limit"] ?? 3);
+    const limit = Number.isFinite(requested)
+      ? Math.min(5, Math.max(1, Math.floor(requested)))
+      : 3;
+    const { exampleIndexFor, renderExampleHit } = await import(
+      "../examples/example-search.js"
+    );
+    const index = await exampleIndexFor(run.examples);
+    const hits = index.search(query, { limit });
+    const result: Record<string, unknown> = {
+      query,
+      indexed: index.size,
+      examples: hits.map((hit) => renderExampleHit(hit, run.exportDsl))
+    };
+    if (hits.length === 0) {
+      result["note"] =
+        "No example matched. Try the task in other words, or search_nodes for the nodes it needs.";
+    }
+    return result;
+  }
+};
+
+// ---------------------------------------------------------------------------
 // export_workflow_digraph
 // ---------------------------------------------------------------------------
 
@@ -1068,7 +1238,6 @@ const exportWorkflowDigraph: CapabilityExport = {
     }
   }
 };
-
 
 // ── Guided setup (PRD § 11.6) ────────────────────────────────────────────────
 //
@@ -1231,7 +1400,10 @@ function placementToGraph(placement: WorkflowPlacement): {
       id: node.id,
       type: node.type,
       data: node.properties,
-      ui_properties: { position: node.position, setup_step_id: node.setupStepId },
+      ui_properties: {
+        position: node.position,
+        setup_step_id: node.setupStepId
+      },
       dynamic_properties: node.dynamicProperties ?? {},
       dynamic_outputs: node.dynamicOutputs ?? {}
     })),
@@ -1373,9 +1545,8 @@ const planWorkflow: CapabilityExport = {
         };
       }
       const { generateStructured } = await import("@nodetool-ai/runtime");
-      const { plannedCodeStepProblems } = await import(
-        "@nodetool-ai/node-sdk/code-analysis"
-      );
+      const { plannedCodeStepProblems } =
+        await import("@nodetool-ai/node-sdk/code-analysis");
       const category = owned.setup?.category ?? "";
       const terms = brief
         .split(/\s+/)
@@ -1480,7 +1651,11 @@ const updateWorkflowPlanStep: CapabilityExport = {
         return { error: "op 'move' needs an `index`." };
       }
       const [moved] = steps.splice(at, 1);
-      steps.splice(Math.max(0, Math.min(steps.length, params["index"])), 0, moved);
+      steps.splice(
+        Math.max(0, Math.min(steps.length, params["index"])),
+        0,
+        moved
+      );
     } else if (op === "add") {
       if (at !== -1) {
         return {
@@ -1548,7 +1723,10 @@ const buildWorkflowFromPlan: CapabilityExport = {
         error:
           "Every step must name a node type the registry has before the graph is built. " +
           `Unresolved: ${unknown
-            .map((entry) => `${entry.step.id} (${entry.step.node_type ?? "no type"})`)
+            .map(
+              (entry) =>
+                `${entry.step.id} (${entry.step.node_type ?? "no type"})`
+            )
             .join(", ")}. Fix them with update_workflow_plan_step.`,
         review: reviewReport(resolved)
       };
@@ -1608,7 +1786,7 @@ const buildWorkflowFromPlan: CapabilityExport = {
       submitted: savedRow !== null,
       verified_result: false,
       saved: savedRow !== null,
-      stage: save ? "done" : owned.setup?.stage ?? "setup",
+      stage: save ? "done" : (owned.setup?.stage ?? "setup"),
       graph,
       /**
        * Plan input name → the sample a test run should send, converted to the
@@ -1632,14 +1810,21 @@ const buildWorkflowFromPlan: CapabilityExport = {
   }
 };
 
-/** Run the same static checks `validate_workflow` runs, on a built graph. */
+/**
+ * Run the same static checks `validate_workflow` runs, on a built graph. The
+ * placement wrote this graph, not the agent, so an unknown property stays a
+ * warning here.
+ */
 async function validateBuiltGraph(
   run: CapabilityRun,
   graph: { nodes: unknown[]; edges: unknown[] }
 ): Promise<unknown> {
-  return validateWorkflow.impl(run, { graph });
+  return validateWorkflowImpl(
+    run,
+    { graph },
+    { unknownPropertySeverity: "warning" }
+  );
 }
-
 
 // ── Guided game setup (game-prd § 5.7) ──────────────────────────────────────
 //
@@ -1715,7 +1900,9 @@ async function requireGameTemplate(game: GameSetup | null) {
         "This workflow has no native game template yet. Pick topdown with set_game_setup."
     };
   }
-  const { getNativeTemplate, listNativeTemplates } = await importPack<typeof import("@nodetool-ai/game-nodes")>("game", "@nodetool-ai/game-nodes");
+  const { getNativeTemplate, listNativeTemplates } = await importPack<
+    typeof import("@nodetool-ai/game-nodes")
+  >("game", "@nodetool-ai/game-nodes");
   try {
     return getNativeTemplate(id);
   } catch {
@@ -1743,7 +1930,11 @@ function modelValue(
 async function loadStyle(
   run: CapabilityRun,
   entityId: string | undefined
-): Promise<{ name: string; descriptor: string; referenceAssetId?: string } | null> {
+): Promise<{
+  name: string;
+  descriptor: string;
+  referenceAssetId?: string;
+} | null> {
   if (!entityId) return null;
   const { Asset } = await import("@nodetool-ai/models");
   const asset = await Asset.find(userIdOf(run.context), entityId);
@@ -1751,7 +1942,8 @@ async function loadStyle(
   if (!marker || marker.kind !== "style") return null;
   const style: { name: string; descriptor: string; referenceAssetId?: string } =
     { name: marker.name, descriptor: marker.descriptor };
-  const referenceAssetId = marker.reference_asset_id ??
+  const referenceAssetId =
+    marker.reference_asset_id ??
     (asset?.content_type.startsWith("image/") ? asset.id : undefined);
   if (referenceAssetId) style.referenceAssetId = referenceAssetId;
   return style;
@@ -1967,7 +2159,9 @@ const updateGameDesign: CapabilityExport = {
 
     const parsed = gameDesign.safeParse(next);
     if (!parsed.success) {
-      return { error: `The edited design is malformed: ${parsed.error.message}` };
+      return {
+        error: `The edited design is malformed: ${parsed.error.message}`
+      };
     }
     const saved = await persistGame(owned.row, { design: parsed.data });
     if (isError(saved)) return saved;
@@ -2028,7 +2222,8 @@ const buildGame: CapabilityExport = {
     // on would fail this as an invalid model id and reach the registry as a
     // node type nothing answers for.
     const musicTile = gameAudioChoice(owned.game?.music_model);
-    const musicModel = musicTile === null ? null : modelValue(musicTile, "music_model");
+    const musicModel =
+      musicTile === null ? null : modelValue(musicTile, "music_model");
     if (musicTile !== null && !musicModel) {
       return {
         error: `music_model "${musicTile}" is not \`provider:model_id\`. Omit it to keep the template's placeholder music.`
@@ -2036,9 +2231,7 @@ const buildGame: CapabilityExport = {
     }
 
     const projectName =
-      owned.game?.project_name?.trim() ||
-      design.title.trim() ||
-      template.id;
+      owned.game?.project_name?.trim() || design.title.trim() || template.id;
     const { Game } = await import("@nodetool-ai/models");
     let nativeGame = owned.game?.game_id
       ? await Game.findOwned(userIdOf(run.context), owned.game.game_id)
@@ -2050,7 +2243,10 @@ const buildGame: CapabilityExport = {
       return { error: "The selected native game was not found" };
     }
     if (!nativeGame && params["save"] === false) {
-      return { error: "Create or select a native game before previewing the asset graph" };
+      return {
+        error:
+          "Create or select a native game before previewing the asset graph"
+      };
     }
     if (!nativeGame) {
       const { createNativeGame } = await import("./game.js");
@@ -2088,7 +2284,10 @@ const buildGame: CapabilityExport = {
       const written = await persistGame(
         owned.row,
         { stage: "done", project_name: projectName, game_id: nativeGame.id },
-        { graph: graph as unknown as WorkflowRow["graph"], workspaceId: nativeGame.workspace_id }
+        {
+          graph: graph as unknown as WorkflowRow["graph"],
+          workspaceId: nativeGame.workspace_id
+        }
       );
       if (isError(written)) return written;
       savedRow = written;
@@ -2098,7 +2297,7 @@ const buildGame: CapabilityExport = {
       workflow_id: id,
       game_id: nativeGame.id,
       saved: savedRow !== null,
-      stage: save ? "done" : owned.game?.stage ?? "look",
+      stage: save ? "done" : (owned.game?.stage ?? "look"),
       graph,
       node_count: placement.nodes.length,
       directory: choices.directory,
@@ -2133,6 +2332,7 @@ export const WORKFLOW_CAPABILITIES: readonly CapabilityExport[] = [
   resolveWorkflowEscalation,
   validateWorkflow,
   getExampleWorkflow,
+  searchExamples,
   exportWorkflowDigraph,
   startBackgroundJob,
   setWorkflowSetup,
@@ -2169,6 +2369,7 @@ export {
   resolveWorkflowEscalation,
   validateWorkflow,
   getExampleWorkflow,
+  searchExamples,
   exportWorkflowDigraph,
   startBackgroundJob,
   setWorkflowSetup,

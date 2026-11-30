@@ -15,6 +15,28 @@ FORBIDDEN = re.compile(
     r'(?:^|[\s/"\'])web/|'
     r'(?:\.\./)+(?:timeline|chat|model-picker|web|packages)(?:[/\s"\']|$)|'
     r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+FORBIDDEN_STORYBOARD = re.compile(
+    r'NodeTool\.(?:Timeline|Chat)|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|node_modules)\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|chat|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The Files package talks to the server itself, so it may use Qt Network, and
+# neither host app may leak into it.
+FORBIDDEN_FILES = re.compile(
+    r'NodeTool\.(?:Timeline|Chat|ModelPicker|NodeEditor|Media)|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|node_modules)\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|media|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The timeline player decodes with FFmpeg and draws with QRhi, so those are
+# allowed. The timeline app, the node editor and the web stay outside it.
+FORBIDDEN_TIMELINE_PLAYER = re.compile(
+    r'NodeTool\.(?:Timeline|Chat|ModelPicker|NodeEditor)\b|'
+    r'\bnode_modules\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
 ARGUMENTS = re.compile(r'#[^\n]*|"(?:\\.|[^"\\])*"|[()]|[^\s()"]+')
 
 
@@ -40,11 +62,110 @@ def cmake_calls(text):
             cursor += 1
         if depth:
             raise ValueError('Unclosed CMake command')
+        while name == 'cmake_language' and arguments[:1] == ['CALL'] and len(arguments) >= 2:
+            if not re.fullmatch(r'[A-Za-z_]\w*', arguments[1]):
+                break
+            name, arguments = arguments[1].lower(), arguments[2:]
         yield name, arguments
         index = cursor
 
 
-def cmake_path_errors(text, path, module):
+def module_policy(module):
+    # The shared player: the one module that may use Qt Multimedia. Hosts
+    # inject it, so neither NodeTool.Media nor NodeTool.Files depends on it.
+    if module.name == 'media-player':
+        return {
+            'subdirs': {'../ui_primitives'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.MediaPlayer', 'QtMultimedia'},
+            'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_media_player', 'nodetool_media_playerplugin'},
+            'qt': {'Multimedia'},
+            'forbidden': FORBIDDEN,
+        }
+    if module.name == 'media':
+        return {
+            'subdirs': {'../ui_primitives'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Media'},
+            'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_media', 'nodetool_mediaplugin'},
+            'forbidden': FORBIDDEN,
+        }
+    if module.name == 'files':
+        return {
+            'subdirs': {'../ui_primitives'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Files'},
+            'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_files', 'nodetool_filesplugin'},
+            'qt': {'Network'},
+            'forbidden': FORBIDDEN_FILES,
+        }
+    if module.name == 'entities':
+        return {
+            'subdirs': {'../ui_primitives', '../media'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Media', 'NodeTool.Entities'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_media', 'nodetool_mediaplugin',
+                'nodetool_entities', 'nodetool_entitiesplugin',
+            },
+            'forbidden': FORBIDDEN,
+        }
+    # The script editor builds on the storyboard drafts, and no host app leaks into it.
+    if module.name == 'script':
+        return {
+            'subdirs': {'../storyboard'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Storyboard', 'NodeTool.Script'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_storyboard', 'nodetool_storyboardplugin',
+                'nodetool_script', 'nodetool_scriptplugin', 'nodetool_script_authoring',
+            },
+            'forbidden': FORBIDDEN,
+        }
+    if module.name == 'storyboard':
+        return {
+            'subdirs': {'../ui_primitives', '../media', '../model-picker'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Media', 'NodeTool.ModelPicker', 'NodeTool.Storyboard'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_media', 'nodetool_mediaplugin',
+                'nodetool_model_picker', 'nodetool_model_pickerplugin',
+                'nodetool_storyboard', 'nodetool_storyboardplugin', 'nodetool_storyboard_markdown',
+            },
+            'forbidden': FORBIDDEN_STORYBOARD,
+        }
+    if module.name == 'timeline-player':
+        return {
+            'subdirs': {'../ui_primitives', '../kernels', '../audio-io'},
+            'include_paths': {('nodetool_timeline_player_server', '../account/qt/include')},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.TimelinePlayer'},
+            'targets': {
+                'nodetool_timeline_scene', 'yogacore',
+                'nodetool_timeline_decode', 'nodetool_timeline_audio', 'nodetool_timeline_hooks',
+                'nodetool_timeline_player', 'nodetool_timeline_playerplugin', 'nodetool_timeline_player_server',
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_kernels',
+                'nodetool_timeline_effects_registrar', 'nodetool_timeline_render2d_registrar',
+                'nodetool_timeline_playback_registrar',
+                'nodetool_audio_io', 'nodetool_audio_io_test_support',
+                'PkgConfig::FFMPEG', 'harfbuzz::harfbuzz', 'Freetype::Freetype',
+            },
+            # Values the hardware decode and audio link variables may hold.
+            'platform_links': {
+                '-framework CoreVideo', '-framework IOSurface', '-framework Metal', '-framework Foundation',
+                'd3d11', 'dxgi', 'Vulkan::Vulkan', 'PkgConfig::LIBVA',
+                '-framework CoreAudio', '-framework AudioToolbox', '-framework CoreFoundation',
+                '${CMAKE_DL_LIBS}', 'Threads::Threads', 'm',
+            },
+            'qt': {'GuiPrivate', 'Network', 'ShaderTools'},
+            'forbidden': FORBIDDEN_TIMELINE_PLAYER,
+            # Yoga's upstream build file, vendored unchanged and never added.
+            'unbuilt_cmake': {'third_party/yoga/yoga/CMakeLists.txt'},
+        }
+    return {
+        'subdirs': set(),
+        'qml_imports': {'NodeTool.UiPrimitives'},
+        'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin'},
+        'forbidden': FORBIDDEN,
+    }
+
+
+def cmake_path_errors(text, path, module, allowed_subdirs=(), allowed_include_paths=()):
     errors = []
     variables = {
         'CMAKE_CURRENT_SOURCE_DIR': str(path.parent),
@@ -98,6 +219,8 @@ def cmake_path_errors(text, path, module):
                 check(pattern)
             variables[args[1]] = ';'.join(expand(pattern) for pattern in patterns)
         if command in {'include', 'add_subdirectory'}:
+            if command == 'add_subdirectory' and args[0] in allowed_subdirs:
+                continue
             if command != 'include' or args[0] not in {'CTest', 'GNUInstallDirs', 'CMakePackageConfigHelpers'}:
                 check(args[0])
         if command == 'configure_file':
@@ -129,8 +252,109 @@ def cmake_path_errors(text, path, module):
                     check(arg)
         if command in {'target_sources', 'target_include_directories', 'qt_add_executable'}:
             for arg in args[1:]:
+                if command == 'target_include_directories' and (args[0], arg) in allowed_include_paths:
+                    continue
                 if arg not in {'PUBLIC', 'PRIVATE', 'INTERFACE', 'WIN32', 'MACOSX_BUNDLE', 'MANUAL_FINALIZATION'}:
                     check(arg)
+    return errors
+
+
+def cmake_link_errors(cmake_files, policy):
+    variable_ref = re.compile(r'\$\{(\w+)\}')
+    links = [(label, arg) for label, calls in cmake_files for command, args in calls
+             if command == 'target_link_libraries' for argument in args[1:]
+             for arg in argument.split(';') if arg not in {'PUBLIC', 'PRIVATE', 'INTERFACE'}]
+    platform_links = policy.get('platform_links', set())
+    variables = {match.group(1) for _, arg in links
+                 if platform_links and (match := variable_ref.fullmatch(arg))}
+    assigned = set()
+    link_properties = {'LINK_LIBRARIES', 'INTERFACE_LINK_LIBRARIES', 'INTERFACE_LINK_LIBRARIES_DIRECT'}
+    legacy_link_property = re.compile(r'(?:IMPORTED_)?LINK_INTERFACE_LIBRARIES(?:_.+)?')
+    link_variables = re.compile(
+        r'CMAKE_(?:(?:C|CXX)_STANDARD_LIBRARIES(?:_INIT)?|(?:EXE|SHARED)_LINKER_FLAGS(?:_\w+)?)')
+    library_option = re.compile(
+        r'(?:^|[\s,:;>"\'])-l|'
+        r'\.(?i:a|so(?:\.\d+)*|dylib|lib|dll|tbd)(?=$|[\s,;>"\'])')
+    errors = []
+    # The audit visits every branch. A removal cannot make an earlier link
+    # safe, so collect every value that can be introduced into a link list.
+    for label, calls in cmake_files:
+        initialized = set()
+        scope_depth = 0
+        for command, args in calls:
+            if command in {'endif', 'endforeach', 'endwhile', 'endfunction', 'endmacro', 'endblock'}:
+                scope_depth -= 1
+            properties = []
+            if command == 'set_property' and args[:1] == ['TARGET'] and 'PROPERTY' in args:
+                properties = args[args.index('PROPERTY') + 1:][:1]
+            elif command == 'set_target_properties' and 'PROPERTIES' in args:
+                properties = args[args.index('PROPERTIES') + 1::2]
+            if command == 'cmake_language' and args[:1] == ['CALL']:
+                errors.append(f'{label}: unresolved cmake_language(CALL) command')
+            if command == 'cmake_language' and args[:1] == ['EVAL']:
+                errors.append(f'{label}: cmake_language(EVAL CODE) bypasses static dependency checking')
+            if command == 'cmake_language' and args[:1] == ['DEFER'] and 'CALL' in args[1:]:
+                errors.append(f'{label}: cmake_language(DEFER ... CALL) bypasses static dependency checking')
+            for arg in args:
+                if link_variables.fullmatch(arg):
+                    errors.append(f'{label}: use target_link_libraries() instead of {arg}')
+            if command in {'add_link_options', 'target_link_options'}:
+                options = args[1:] if command == 'target_link_options' else args
+                for option in options:
+                    if library_option.search(option):
+                        errors.append(f'{label}: use target_link_libraries() instead of passing {option} to {command}()')
+            if command == 'link_libraries' or any(
+                name in link_properties or legacy_link_property.fullmatch(name) or '$' in name for name in properties
+            ):
+                errors.append(f'{label}: use target_link_libraries() instead of {command}() to set link dependencies')
+            if command in {'if', 'foreach', 'while', 'function', 'macro', 'block'}:
+                scope_depth += 1
+            # An indirect destination can name any of the tracked variables.
+            destination = args[:1] if command in {'set', 'unset'} else args[1:2]
+            mutates_destination = command in {'set', 'unset', 'list'} or (
+                command == 'string' and args[:1] in (['APPEND'], ['PREPEND']))
+            if variables and mutates_destination and any('$' in name for name in destination):
+                errors.append(f'{label}: unresolved {command}() variable name {destination[0]}')
+                continue
+            written = variables.intersection(args)
+            if not written or command in {'if', 'elseif'}:
+                continue
+            if command == 'set' and args[0] in written:
+                name, *values = args
+                if values[-1:] == ['PARENT_SCOPE']:
+                    values.pop()
+                elif values and 'CACHE' not in values:
+                    assigned.add(name)
+                    if scope_depth == 0:
+                        initialized.add(name)
+                else:
+                    errors.append(f'{label}: set({name}) must assign a local link value')
+            elif command == 'list' and len(args) >= 2 and args[1] in written:
+                action, name, *values = args
+                if name not in initialized:
+                    errors.append(f'{label}: set({name} "") before list({action}) of a link variable')
+                if action in {'REMOVE_ITEM', 'REMOVE_AT', 'REMOVE_DUPLICATES', 'REVERSE', 'SORT'}:
+                    continue
+                if action not in {'APPEND', 'PREPEND', 'INSERT'}:
+                    errors.append(f'{label}: unresolved list({action}) for link variable {name}')
+                    continue
+                if action == 'INSERT':
+                    values = values[1:]
+            else:
+                for name in sorted(written):
+                    errors.append(f'{label}: unresolved {command}() for link variable {name}')
+                continue
+            for value in (item for value in values for item in value.split(';') if item):
+                if value not in platform_links | policy['targets']:
+                    errors.append(f'{label}: external link target {value} in ${{{name}}}')
+    qt_modules = ALLOWED_QT | policy.get('qt', set())
+    for label, target in links:
+        if target in policy['targets'] or (target.startswith('Qt6::') and target[5:] in qt_modules):
+            continue
+        match = variable_ref.fullmatch(target)
+        if match and match.group(1) in assigned:
+            continue
+        errors.append(f'{label}: external link target {target}')
     return errors
 
 
@@ -149,8 +373,10 @@ def source_files(module):
 
 def audit_module(module):
     module = module.resolve()
+    policy = module_policy(module)
     files = source_files(module)
     errors = []
+    cmake_files = []
     if not files:
         errors.append('No native module source files inspected')
     for path in module.rglob('*'):
@@ -165,12 +391,21 @@ def audit_module(module):
         except ValueError:
             continue
         text = path.read_text(encoding='utf-8')
-        label = str(path.relative_to(module))
-        for match in FORBIDDEN.finditer(text):
+        label = path.relative_to(module).as_posix()
+        dependency_text = text
+        if label in policy.get('vendored_sources', set()):
+            dependency_text = re.sub(r'https?://[^\s"\'<>]+', '', text)
+        for match in policy['forbidden'].finditer(dependency_text):
             errors.append('{}: forbidden dependency {}'.format(label, match.group().strip()))
         if path.suffix == '.qml':
             for imported in re.findall(r'^\s*import\s+([^\s;]+)', text, re.MULTILINE):
-                if not (imported == 'NodeTool.UiPrimitives' or imported.split('.')[0] in {'QtQuick', 'QtQml', 'QtTest'}):
+                if imported.startswith('"') and imported.endswith('"'):
+                    try:
+                        (path.parent / imported[1:-1]).resolve().relative_to(module)
+                    except ValueError:
+                        errors.append('{}: QML import escapes module {}'.format(label, imported))
+                    continue
+                if not (imported in policy['qml_imports'] or imported.split('.')[0] in {'QtQuick', 'QtQml', 'QtTest'}):
                     errors.append('{}: external QML import {}'.format(label, imported))
         if path.suffix in {'.cpp', '.h', '.hpp'}:
             for include in re.findall(r'^\s*#include\s+"([^"]+)"', text, re.MULTILINE):
@@ -188,31 +423,31 @@ def audit_module(module):
                         errors.append('{}: resource escapes module {}'.format(label, resource.text))
             except ET.ParseError:
                 errors.append('{}: malformed resource XML'.format(label))
-        if path.suffix == '.cmake' or path.name == 'CMakeLists.txt':
-            errors.extend('{}: {}'.format(label, error) for error in cmake_path_errors(text, path, module))
+        if (path.suffix == '.cmake' or path.name == 'CMakeLists.txt') and label not in policy.get('unbuilt_cmake', set()):
+            path_errors = cmake_path_errors(text, path, module, policy['subdirs'], policy.get('include_paths', set()))
+            errors.extend(f'{label}: {error}' for error in path_errors)
             for qt_target in re.findall(r'Qt6::([A-Za-z0-9_]+)', text):
-                if qt_target not in ALLOWED_QT:
+                if qt_target not in ALLOWED_QT | policy.get('qt', set()):
                     errors.append('{}: forbidden Qt dependency {}'.format(label, qt_target))
             for command in re.findall(r'\b(?:execute_process|add_custom_command|add_custom_target)\s*\(([^)]*)\)', text, re.DOTALL):
                 if re.search(r'\b(?:node|npm|npx|yarn|pnpm)\b', command):
                     errors.append('{}: JavaScript build command'.format(label))
-            for links in re.findall(r'\btarget_link_libraries\s*\(([^)]*)\)', text, re.DOTALL):
-                for target in links.split()[1:]:
-                    if target in {'PUBLIC', 'PRIVATE', 'INTERFACE'}:
-                        continue
-                    if target in {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin'}:
-                        continue
-                    if target.startswith('Qt6::') and target[5:] in ALLOWED_QT:
-                        continue
-                    errors.append('{}: external link target {}'.format(label, target))
+            cmake_files.append((label, list(cmake_calls(text))))
+    errors.extend(cmake_link_errors(cmake_files, policy))
     return files, errors
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--module-root', type=Path, default=MODULE)
+    parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    files, errors = audit_module(args.module_root)
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script']
+    files = []
+    errors = []
+    for root in roots:
+        root_files, root_errors = audit_module(root)
+        files.extend(root_files)
+        errors.extend(root_errors)
     print('Inspected {} native module source files'.format(len(files)))
     for error in errors:
         print(error, file=sys.stderr)

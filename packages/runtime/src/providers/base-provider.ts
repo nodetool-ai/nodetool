@@ -30,6 +30,11 @@ import type {
   ProviderToolResult,
   EncodedAudioResult,
   TextToMusicParams,
+  MusicCoverParams,
+  MusicExtendParams,
+  MusicInpaintParams,
+  StemSeparationParams,
+  StemSeparationResult,
   TextToSpeechParams,
   RelightImageParams,
   RemoveBackgroundParams,
@@ -94,6 +99,7 @@ import type {
 } from "../turn-budget.js";
 import { isRunBudget } from "../turn-budget.js";
 import { countTokens } from "../token-counter.js";
+import { fetchExternalMedia } from "../external-media-fetch.js";
 import {
   isCallable,
   isObjectLike,
@@ -107,8 +113,16 @@ import {
 } from "./provider-error.js";
 import {
   buildProviderCallFailure,
+  providerFailureKind,
   type ProviderCallFailureInput
 } from "./provider-call-failure.js";
+import {
+  markProviderCreditExhausted,
+  readProviderCredit,
+  type CreditAccount,
+  type ProviderCredit,
+  type ReadProviderCreditOptions
+} from "./provider-credits.js";
 import { applyEntityReferences } from "./entity-references.js";
 import {
   expandVideoContentAsFrames,
@@ -213,6 +227,12 @@ export function splitToolResultImages(
  * strings consumed by client-side filters like `useImageModelProviders`,
  * `useTTSProviders`, etc.
  */
+/** One image to embed: encoded bytes (PNG, JPEG, WebP) and their MIME type. */
+export interface EmbeddingImage {
+  data: Uint8Array;
+  mimeType?: string;
+}
+
 export type ProviderCapability =
   | "generate_message"
   | "generate_messages"
@@ -238,6 +258,10 @@ export type ProviderCapability =
   | "lip_sync"
   | "text_to_speech"
   | "text_to_music"
+  | "music_cover"
+  | "music_extend"
+  | "music_inpaint"
+  | "stem_separation"
   | "audio_to_audio"
   | "video_to_audio"
   | "automatic_speech_recognition"
@@ -337,6 +361,48 @@ export interface ProviderUsageTotals {
   inputTokens: number;
   outputTokens: number;
   cachedTokens: number;
+}
+
+/** A progress report from a running endpoint call. */
+export interface EndpointProgress {
+  /** Human-readable status, such as a queue position or a vendor log line. */
+  message?: string;
+  /** 0 to 1 when the vendor reports it. */
+  progress?: number;
+}
+
+/** One raw call to a vendor endpoint, with arguments in the vendor's shape. */
+export interface EndpointCallRequest {
+  /** The vendor's endpoint or model id, such as "fal-ai/flux/dev",
+   * "owner/model:version" or a KIE model name. */
+  model: string;
+  /** Arguments exactly as the vendor expects them. Media inputs are URLs the
+   * caller obtained from uploadMedia or already had. */
+  input: Record<string, unknown>;
+  /** A vendor sub-route for providers with several endpoint families, such as
+   * a KIE custom endpoint path or the Suno route. Providers document the
+   * values they accept and reject others. */
+  route?: string;
+  signal?: AbortSignal;
+  onProgress?: (event: EndpointProgress) => void;
+}
+
+export interface EndpointCallResult {
+  /** The vendor's output JSON, unchanged. */
+  output: unknown;
+  /** The vendor's request, prediction or task id. */
+  requestId: string | null;
+  /** Vendor billing data the pack needs for cost reporting, such as KIE
+   * credits consumed. Opaque to the runtime. */
+  metadata?: Record<string, unknown>;
+}
+
+/** Bytes to store where a vendor can read them. */
+export interface MediaUpload {
+  bytes: Uint8Array;
+  mimeType: string;
+  filename?: string;
+  signal?: AbortSignal;
 }
 
 export abstract class BaseProvider {
@@ -439,6 +505,9 @@ export abstract class BaseProvider {
    * @internal
    */
   recordCallFailure(input: Omit<ProviderCallFailureInput, "provider">): void {
+    if (this._creditAccount && providerFailureKind(input.error) === "payment") {
+      markProviderCreditExhausted(this._creditAccount.key, this.provider);
+    }
     logProviderRequestFailure({
       provider: this.provider,
       model: input.model ?? "unknown",
@@ -656,6 +725,30 @@ export abstract class BaseProvider {
    */
   async unavailableReason(): Promise<string | null> {
     return null;
+  }
+
+  private _creditAccount: CreditAccount | null = null;
+
+  /**
+   * Tie this instance to the credential it was built with, so its remaining
+   * credit can be read and a payment refusal remembered for that credential.
+   * The registry calls it right after construction.
+   * @internal
+   */
+  bindCreditAccount(account: CreditAccount): void {
+    this._creditAccount = account;
+  }
+
+  /**
+   * The remaining credit on this provider's account, or `null` when nothing
+   * is known: no balance endpoint and no payment refusal on record. Answers
+   * from a short cache. See `provider-credits.ts`.
+   */
+  async creditStatus(
+    options: ReadProviderCreditOptions = {}
+  ): Promise<ProviderCredit | null> {
+    if (!this._creditAccount) return null;
+    return readProviderCredit(this._creditAccount, options);
   }
 
   /**
@@ -1334,6 +1427,13 @@ export abstract class BaseProvider {
        */
       workspaceDir?: string;
       /**
+       * A native web search turn (`runNativeWebSearch`). A provider that
+       * drives its own agent loop over host built-ins (the Claude Agent SDK)
+       * offers only its search built-in and runs in an empty scratch
+       * directory. Ignored here.
+       */
+      webSearchOnly?: boolean;
+      /**
        * User-defined skills to expose to a provider that drives its own agent
        * loop with a native skill mechanism (the Claude Agent SDK). That
        * override materializes them as an isolated local plugin so its `Skill`
@@ -1374,6 +1474,7 @@ export abstract class BaseProvider {
       providedToolsOnly: _omitProvidedToolsOnly,
       turnBudget: budgetArg,
       workspaceDir: _omitWorkspaceDir,
+      webSearchOnly: _omitWebSearchOnly,
       skills: _omitSkills,
       resolveMedia,
       ...turnArgs
@@ -1889,6 +1990,48 @@ export abstract class BaseProvider {
   }
 
   /**
+   * Re-render a song in a new style while it keeps its melody and structure
+   * (`music_cover`). The source bytes are passed positionally. Providers list
+   * the models that take it with `supportedTasks: ["music_cover"]`.
+   */
+  async musicCover(
+    _source: Uint8Array,
+    _params: MusicCoverParams
+  ): Promise<EncodedAudioResult> {
+    throw new Error(`${this.provider} does not support musicCover`);
+  }
+
+  /**
+   * Continue a song forward, add an intro before it, or branch off at a
+   * point inside it (`music_extend`).
+   */
+  async musicExtend(
+    _source: Uint8Array,
+    _params: MusicExtendParams
+  ): Promise<EncodedAudioResult> {
+    throw new Error(`${this.provider} does not support musicExtend`);
+  }
+
+  /**
+   * Regenerate a time window of a song, add a layer over it, or extract one
+   * part of it (`music_inpaint`). See {@link MusicInpaintParams.mode}.
+   */
+  async musicInpaint(
+    _source: Uint8Array,
+    _params: MusicInpaintParams
+  ): Promise<EncodedAudioResult> {
+    throw new Error(`${this.provider} does not support musicInpaint`);
+  }
+
+  /** Split a finished mix into its stems (`stem_separation`). */
+  async separateStems(
+    _source: Uint8Array,
+    _params: StemSeparationParams
+  ): Promise<StemSeparationResult> {
+    throw new Error(`${this.provider} does not support separateStems`);
+  }
+
+  /**
    * Optional video-conditioned sound task. Call through requestVideoToAudio
    * for input and capability validation before dispatch.
    */
@@ -2046,9 +2189,60 @@ export abstract class BaseProvider {
     throw new Error(`${this.provider} does not support generateEmbedding`);
   }
 
+  /**
+   * Embed images with a multimodal model. The vectors share a space with
+   * `generateEmbedding` text from the same model, so a text query can rank
+   * images. Providers with a multimodal embedding model override this.
+   */
+  async generateImageEmbedding(_args: {
+    images: EmbeddingImage[];
+    model: string;
+    dimensions?: number;
+  }): Promise<number[][]> {
+    throw new Error(`${this.provider} does not support image embeddings`);
+  }
+
   /** Score each document against the query, most relevant first. */
   async rerank(_params: RerankParams): Promise<RerankResult[]> {
     throw new Error(`${this.provider} does not support rerank`);
+  }
+
+  /**
+   * True when callEndpoint is implemented. uploadMedia may still throw when
+   * the vendor has no standalone upload step (Topaz uploads inside a job,
+   * Hugging Face and ElevenLabs take inputs inline).
+   */
+  supportsEndpointCalls(): boolean {
+    return false;
+  }
+
+  /**
+   * Call one vendor endpoint with vendor-shaped arguments. Node packs reach
+   * this through `ProcessingContext.callProviderEndpoint`, which wraps it in
+   * the generation seam.
+   */
+  async callEndpoint(_req: EndpointCallRequest): Promise<EndpointCallResult> {
+    throw new Error(`${this.provider} does not support endpoint calls`);
+  }
+
+  /** Store bytes where the vendor can read them and return the URL. */
+  async uploadMedia(_upload: MediaUpload): Promise<string> {
+    throw new Error(`${this.provider} does not support media uploads`);
+  }
+
+  /**
+   * Fetch a result URL the vendor returned. The default uses
+   * fetchExternalMedia, which applies the media egress policy. A provider
+   * whose result URLs need credentials overrides it.
+   */
+  async downloadMedia(url: string, signal?: AbortSignal): Promise<Uint8Array> {
+    const response = await fetchExternalMedia(url, signal ? { signal } : undefined);
+    if (!response.ok) {
+      throw new Error(
+        `${this.provider} media download failed: HTTP ${response.status}`
+      );
+    }
+    return new Uint8Array(await response.arrayBuffer());
   }
 
   /**
@@ -2263,6 +2457,10 @@ const MODALITY_PROMISE_METHODS = [
   "segmentImage",
   "textToSpeechEncoded",
   "textToMusic",
+  "musicCover",
+  "musicExtend",
+  "musicInpaint",
+  "separateStems",
   "videoToAudio",
   "automaticSpeechRecognition",
   "textToVideo",
@@ -2279,6 +2477,7 @@ const MODALITY_PROMISE_METHODS = [
   "textTo3D",
   "imageTo3D",
   "generateEmbedding",
+  "generateImageEmbedding",
   "rerank"
 ] as const;
 

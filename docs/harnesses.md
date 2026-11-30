@@ -56,8 +56,9 @@ node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pin-
 ```
 
 The
-`release-pins` job in `packed-core-cli.yml` verifies actual Linux measurement
-and packing without publishing.
+`packed-install` job in `packed-core-cli.yml` verifies actual Linux measurement
+and packing without publishing, then smoke-tests the packed CLI from those
+tarballs.
 
 ## CLI
 
@@ -94,10 +95,11 @@ npm run dev:chat -- --url ws://localhost:7777/ws
 Chat flags:
 ```
 -p, --provider <name>    anthropic, openai, gemini, xai, groq, mistral, deepseek,
-                         moonshot, minimax, cerebras, meta, alibaba, together,
-                         openrouter, requesty, opper, api_route, huggingface, replicate, kie,
-                         aki, ollama, lmstudio, claude_agent_sdk, codex, gmi, mlx,
-                         node_llama_cpp
+                         moonshot, minimax, zai, cerebras, meta, alibaba, together,
+                         openrouter, requesty, opper, cheaperinference, api_route,
+                         runcrate, standardcompute, uberllm, huggingface, replicate,
+                         kie, aki, ollama, lmstudio, claude_agent_sdk, codex, gmi,
+                         mlx, node_llama_cpp
                          (any registry provider id also works, e.g. vllm, llama_cpp)
 -m, --model <id>         Model ID (e.g. claude-sonnet-5, gpt-5.4-mini)
 -w, --workspace <path>   Workspace directory for file tools
@@ -145,6 +147,13 @@ npm run dev:nodetool -- serve                     # Start on localhost:7777
 npm run dev:nodetool -- serve --host 0.0.0.0      # Bind all interfaces
 npm run dev:nodetool -- serve --port 8080          # Custom port
 ```
+
+The `api-routes` selfcheck runs the whole websocket suite and needs
+`--expensive`. The `api-access-control` selfcheck runs only the router files
+that check who may call a procedure: document sharing, agent access, cloud
+drafts, bug reports, MCP config, project folder migration and app instances.
+`test:affected` already runs these files for an API diff, so the gate lists the
+check as a suite and runs it with `--include-suites`.
 
 ### MCP bundle (.mcpb) for Claude Desktop
 
@@ -630,8 +639,10 @@ npm run dev:nodetool -- validate <id> --warnings-as-errors        # exit non-zer
 ```
 
 The same check is exposed to agents through the **`validate_workflow`** tool:
-pass an inline `graph` ({nodes, edges}) to check a graph being built, or a
-`workflow_id` to fetch and validate a saved one. The validator core is
+pass an inline `graph` ({nodes, edges}) to check a graph being built, a
+`code` program written with `@nodetool-ai/sandbox-dsl` (each issue then names
+the line of the node at fault), or a `workflow_id` to fetch and validate a
+saved one. The validator core is
 `validateGraph` in `@nodetool-ai/node-sdk`.
 
 The credential warning reaches that tool too, on a graph as well as a saved
@@ -697,8 +708,9 @@ tool: pass an inline `document` to check a timeline being built, or a
 timeline assistant is told to call it after edits, before the user renders.
 
 The bundle (`nodetool-debug/timeline-<id>-<ts>/`) holds `report.json`,
-`report.md`, and `timeline.json` (the input document). Exit code 0 only when
-the verdict is ok. Validation and report rules live in
+`report.md`, and `timeline.json`: the document after the last interaction,
+wrapped with the target's size, frame rate and duration so `timeline render`
+reads it unchanged. Exit code 0 only when the verdict is ok. Validation and report rules live in
 `@nodetool-ai/execution/timeline-debug`; the CLI keeps target resolution, the
 interaction script, and the bundle.
 
@@ -728,6 +740,34 @@ Video exports mix audio-track clips, MIDI clips, and embedded video audio at
 their timeline offsets. Stills, contact sheets, PNG sequences, and video frame
 selections carry no audio. Flags are in
 [CLI Reference](cli.md#nodetool-timeline-render-timeline_id_or_file).
+
+### nodetool timeline preflight (Export Check)
+
+Renders a built-in shape-and-text timeline to a small MP4 through the real
+compositor and encoder, and exits `1` with the error and the configured Vulkan
+driver manifest when the machine cannot export. Run it before a long render on
+a new host. Its selfcheck runs the command from source, so the harness gate
+exercises a real render wherever it has a WebGPU adapter, as in the CI image.
+The no-root lavapipe setup is in
+[Headless Linux rendering](cli.md#headless-linux-rendering).
+
+```bash
+npm run dev:nodetool -- timeline preflight --json
+```
+
+### nodetool timeline preview (Web Preview Server)
+
+Serves a timeline or a storyboard as a web page on a host with no display.
+Timeline frames render on demand through the export compositor and are cached
+per document version. A storyboard shows each shot's still and take from the
+local asset store. The page follows edits to the file or row, so a person can
+watch an agent work. The server code is in `packages/cli-timeline/src/preview/`
+and its tests drive the routes with a fake renderer. Flags are in
+[CLI Reference](cli.md#nodetool-timeline-preview-timeline_or_storyboard).
+
+```bash
+npm run dev:nodetool -- timeline preview sequence.json --port 0
+```
 
 ### nodetool timeline score (Timeline Craft Scorecard)
 
@@ -832,11 +872,44 @@ Two fields on a 3D layer's report say what the pixels do not:
 
 - `camera` — the pose the layer was drawn with (mode, azimuth, elevation, fov,
   zoom, and the glTF camera's name in `scene` mode), the clip's authored camera
-  already folded with the four animated camera channels. A turntable mid-sweep
-  and a static pose are the same picture at one instant.
+  already folded with the animated camera channels. A turntable mid-sweep
+  and a static pose are the same picture at one instant. A `free` camera also
+  reports `position`, `target` and `roll_deg`.
 - `animation_time_sec` — the glTF animation's own clock: the clip's source time
   times `animation.speed`. It is not the timeline time, so a trimmed or retimed
   clip's animation is readable from the report.
+
+`pass` picks what a 3D layer draws: `beauty` (default, the clip's own
+lighting), `clay` (one grey matte material under a fixed light), `depth` or
+`normal`. Only the 3D renderer has passes. With any pass but `beauty`, every
+other layer draws as usual and is reported as a `render_pass_not_applied`
+degradation, and a baked 3D clip is drawn live so the pass applies to it. A
+3D layer's report carries the `pass` it drew. Several `times_ms` with
+`pass: "clay"` and `sheet: true` give one contact sheet of a blockout.
+
+A blockout is a `model3d` clip with a `free` camera. `edit_timeline` sets and
+keys that camera with `set_model3d_style` (`keyAtMs`, lens as `focalLengthMm`
+or `fovDeg`), keys a move preset with `apply_model3d_camera_move`, and renders
+the grey reference video with `render_model3d_reference`. The
+`timeline-model3d` harness runs
+`packages/agents/tests/timeline-blockout-path.test.ts`, which drives set,
+free camera, moves and clay frames in one pass. The design is
+[Blockout 3D](https://github.com/nodetool-ai/nodetool/blob/main/docs/plans/blockout-3d.md).
+
+`render_model3d_reference` takes `target` and an optional `pass` (`clay`,
+`depth` or `normal`, default `clay`). The server draws the clip's span through
+the headless three.js host with a fixed light on an opaque neutral background,
+whatever lighting and background the clip has, encodes the frames to H.264 MP4
+in process, stores the video as an asset and writes
+`model3dStyle.reference` (`assetId`, `dependencyHash`, `pass`). The result
+carries `reference`, `referenceRendered` and `cameraMove`, a sentence that
+describes the keyed move. A reference whose hash still matches the clip is
+returned without a render. The browser tool
+`ui_timeline_render_model3d_reference` runs the same op and renders in the
+page. From a shell, `nodetool timeline reference <timeline_id> <clip>` runs it
+against the local database ([CLI flags](cli.md#nodetool-timeline-reference-timeline_id-clip)).
+Its suite is `packages/agents/tests/capabilities-timeline-reference.test.ts`,
+which reads frames back out of the stored video.
 
 A clip whose bake is still current draws as a video layer instead, which the
 decoder seeks by clip-local time; a hash that no longer matches puts the live
@@ -1072,6 +1145,17 @@ check `sketch validate` runs. An old document is restored against today's
 schema, so what it used to pass is not what it passes now — a restore whose
 document no longer validates exits non-zero and prints the issues. Layer
 bitmaps stay opaque to that check.
+
+`nodetool harness gate` runs a keyless selfcheck for each of the four sketch
+harnesses when a diff touches the sketch surface, `packages/image-editor/`
+included. These are the checked-in suites, not a run against a saved sketch:
+
+| Harness | Suites |
+| --- | --- |
+| `sketch-validate` | `execution` sketch-debug; `cli-sketch` sketch-command, sketch-target |
+| `sketch-debug` | `cli-sketch` sketch-harness |
+| `sketch-render` | all of `image-editor`; `agents` capabilities-sketch-render; `cli-sketch` sketch-render-command |
+| `sketch-versions` | `agents` sketch-version-tools; `cli-sketch` sketch-versions-command |
 
 ### nodetool jsscript (JS Script Harness)
 
@@ -1359,8 +1443,9 @@ An agent builds and fixes a 3D model without an editor open:
 one holding an empty glTF scene (optionally applying operations in the same
 call), **`get_model3d`** lists every object with its transform, visibility and
 material color plus the scene's world-space bounds, **`edit_model3d`** runs the
-`ui_3d_*` verbs — add and delete primitives and lights, set transforms, rename,
-show and hide, recolor, select — against the stored document and saves it back
+`ui_3d_*` verbs — add and delete primitives, lights, blockout figures,
+cameras and other library models, set transforms, rename, show and hide, recolor, pose a figure, aim a
+camera, select — against the stored document and saves it back
 over the same asset, **`validate_model3d`** checks a document statically,
 and **`render_model3d`** renders one through headless Blender and stores the
 PNG.
@@ -1372,7 +1457,17 @@ it names — an imported model keeps its meshes, textures, skins and animations.
 Object ids are stamped into `node.extras.nodetool_id`, because glTF addresses
 nodes by array index and a delete renumbers them.
 
-The camera has no headless equivalent: `ui_3d_frame_scene` and
+A blockout set is built with the same operations. `add_object` with kind
+`figure` adds a jointed mannequin (`body`, `pose`, `height`, `entityId`,
+`label`) that `get_model3d` lists as one object of type `Figure`, and
+`set_figure` changes its preset. `pose_figure` sets its humanoid bones, a
+look point and arm aim points, and `key_figure_pose` keys them over time as a
+glTF animation. Kind `camera` adds a named perspective camera
+(`position`, `lookAt`, `fovDeg`) that a `model3d` clip selects with
+`sceneCameraName`, and `set_camera` re-aims it. The figure geometry and poses
+are in `packages/model3d/src/figure.ts`.
+
+The viewport has no headless equivalent: `ui_3d_frame_scene` and
 `ui_3d_capture_view` need a WebGL context, and `get_model3d`'s bounds are what
 answers "how big is this and where is it" without one. Implementations:
 `packages/agents/src/capabilities/model3d.ts`. The `ui_3d_*` tools remain the
@@ -1447,6 +1542,8 @@ review. The
 builds a standalone web player. Run `nodetool game smoke <directory>` after
 export to render 300 scripted frames in Chromium and check errors, missing
 assets, and tick progress. The `game-flow` selfcheck includes the smoke suite.
+`nodetool game preview <game_file>` serves the same web player for a person to
+play on a host with no display, and rebuilds it when the file changes.
 A legacy export node reports a migration
 diagnostic; external-engine scene behavior requires manual reconstruction.
 
@@ -1514,9 +1611,14 @@ headless capabilities use. `design_game` writes a reviewed game design to
 workflow settings, and `build_game` creates or selects a game in the
 workflow's project and stages a generation graph. The web flow
 (`web/src/components/setup/game/`) designs with the same prompt and parser,
-then builds without a graph: it creates the template's game, records its id on
-the workflow, and generates each image slot through `games.generateAsset` with
-the chosen style and image model. Sound slots keep the template's built-in
+then builds without a graph. For the top-down template it generates a level
+with `createAdventureGame` (`packages/game-runtime/src/adventure.ts`): rooms
+and corridors, gems, enemies, hazards, a locked exit, health, and win and lose
+rules, sized by the design's `layout`. It records the game's id on the
+workflow, generates each image slot through `games.generateAsset` with the
+chosen style and image model, and generates the music slot when a music model
+answers. `bindAdventureArt` then points the sprites, animation clips and wall
+tiles at the generated frames. Sound effect slots keep the template's built-in
 effects. The built-in templates and their manifests live in
 `packages/protocol/src/native-game-templates.ts`, and the inspiration chips for
 them in `NATIVE_GAME_INSPIRATION_CHIPS`. The pure design, prompt, and
@@ -1674,12 +1776,52 @@ manifest). Currently covers text-to-image (and image-to-image with `--image`).
 Resolves the provider key from the secret store or env (e.g. `FAL_API_KEY`).
 
 ```bash
-npm run dev:nodetool -- generate fal-ai flux-schnell "a red fox in snow" -o fox.png
-npm run dev:nodetool -- generate fal-ai flux-schnell "a logo" --aspect-ratio 1:1 -n 4
-npm run dev:nodetool -- generate fal-ai flux-dev "restyle this" --image in.png --strength 0.6
-npm run dev:nodetool -- generate fal-ai --list-models              # discover model ids
-npm run dev:nodetool -- generate fal-ai flux-schnell "..." --json  # machine-readable
+npm run dev:nodetool -- generate fal_ai flux-schnell "a red fox in snow" -o fox.png
+npm run dev:nodetool -- generate fal_ai flux-schnell "a logo" --aspect-ratio 1:1 -n 4
+npm run dev:nodetool -- generate fal_ai flux-dev "restyle this" --image in.png --strength 0.6
+npm run dev:nodetool -- generate fal_ai --list-models              # discover model ids
+npm run dev:nodetool -- generate fal_ai flux-schnell "..." --json  # machine-readable
 ```
+
+### nodetool presets
+
+Browse, compile and eject the generation presets in `@nodetool-ai/presets`
+without a workflow, a browser or a provider call. Every command prints JSON.
+The compile is the same one `generate_media`, the storyboard renders and the
+agent tools run, so a prompt printed here is the prompt a provider receives.
+The command lives in `packages/cli-models`. The concepts, the schema and how to
+write a preset are in [Presets](presets.md).
+
+```bash
+npm run dev:nodetool -- presets list --kind camera --mode video --family kling
+npm run dev:nodetool -- presets show camera.dolly-zoom
+npm run dev:nodetool -- presets compile camera.dolly-zoom camera.handheld --model <model id> --mode image_to_video --prompt "a red fox"
+npm run dev:nodetool -- presets eject camera.dolly-zoom --provider <provider> --model <model id> --out graph.json
+```
+
+`compile` takes up to three ids and prints `{ prompt, params, applied, warnings }`.
+A non-empty `warnings` array means a preset has no fragment for the model's family
+and used `default`. An unknown id, an unsupported mode or a stack that breaks the
+slot and conflict rules fails with the reason. `--provider nodetool`
+resolves a NodeTool delegate model to its underlying model before the family is
+chosen. `eject` writes the graph that the web's **Open as workflow** creates.
+
+The agent-facing form is `list_presets`, `get_preset` and `compile_presets`, and
+`preset_ids` on `generate_image`, `edit_image`, `generate_video` and
+`animate_image`.
+
+Two selfchecks cover the catalogue:
+
+| Selfcheck | What it runs | Fails on |
+|---|---|---|
+| `preset-compilation` | `compile-all` in `packages/presets` | A preset that compiles to an empty prompt in any mode for any model family |
+| `preset-ejection` | `preset-ejection` in `packages/cli-execution`, a suite-only check (add `--include-suites` to the gate) | An ejected graph that fails `nodetool validate` |
+
+The gate selects them from the **Generation presets** surface when a file under
+`packages/presets/`, the `Effects Gallery.json` template or
+`scripts/presets/sync-effects-template.mjs` changes. Previews are rendered by
+hand with the scripts in [scripts/presets/README.md](https://github.com/nodetool-ai/nodetool/blob/main/scripts/presets/README.md)
+and are not a selfcheck.
 
 ### nodetool eval (Agent Evaluation Suites)
 
@@ -1780,14 +1922,14 @@ npm run dev:nodetool -- eval subtask --list
 npm run dev:nodetool -- eval subtask -p anthropic -m claude-sonnet-5
 ```
 
-Alongside `graph-planner` (graph authoring) there are thirteen **tool-loop**
+Alongside `graph-planner` (graph authoring) there are fifteen **tool-loop**
 suites that drive a real provider through the frontend `ui_*` tool contract against a
 headless bridge — no browser — and score the multi-turn tool-calling flow
 structurally: `tool-loop` (graph editor), `workflow-escalation`, `script-tools`,
 `jsscript-tools`, `sketch-tools`, `timeline-tools`, `storyboard-tools`,
-`model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`, and
-`creative-pipeline`. Same flags, metrics, and `--min-success` CI gate as `graph-planner`. Details:
-[packages/agents/AGENTS.md](https://github.com/nodetool-ai/nodetool/blob/main/packages/agents/AGENTS.md).
+`model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`,
+`text-document-tools`, `creative-pipeline`, and `game-tools`. Same flags, metrics, and `--min-success` CI gate as `graph-planner`. Details:
+[packages/agents/docs/evals.md](https://github.com/nodetool-ai/nodetool/blob/main/packages/agents/docs/evals.md#tool-loop-eval-suites-frontend-ui_-surfaces).
 
 `workflow-escalation` runs the graph tools over objectives that are missing
 something only the user can decide — a name, permission to delete, a choice
@@ -1884,6 +2026,37 @@ The catalogue's own invariants are tested rather than trusted
 grades at least one outcome, names no tool in its objective, and **fails its own
 checks on an untouched world** — a job whose outcomes pass before the agent does
 anything is measuring nothing.
+
+### Product-chat jobs and fine-tuning data
+
+`jtbd run` hands a job's tools to the model as native tool calls. The product
+never does that. A chat turn with tools runs in CodeAct behind the chat system
+prompt, and the browser's `ui_*` tools are called from inside `execute_code`.
+`packages/websocket/src/chat-jtbd.ts` runs a job through that real path:
+
+- A `WebSocketClientSession` receives the objective as a `chat_message`.
+- The job's headless bridge plays the browser. It is registered as the client
+  tool manifest and answers every `tool_call` frame.
+- The harness approves every tool and declines every key request, as an
+  unattended user would.
+- The job's own checks grade the world afterwards.
+
+A job is skipped when one of its tool names is also a server capability,
+because the dispatcher would route the call to the server instead of the
+bridge.
+
+```bash
+npx tsx packages/websocket/scripts/chat-jtbd.ts -p ollama -m gemma4:12b-it-qat \
+  --manifest manifest.json --out nodetool-debug/chat-jtbd/gemma.json
+```
+
+`packages/websocket/scripts/finetune-data.ts` builds training data on the same
+path. It covers the jobs and the `tool-loop` eval cases the chat path can run.
+It also generates tasks from seeded families, each with its own starting
+document, checks and reference solution. It records each model request and
+reply at the wire, and keeps only runs whose checks passed. The training side, its render
+and loss-mask rules, and the measurement loop are in
+[scripts/finetune/README.md](https://github.com/nodetool-ai/nodetool/blob/main/scripts/finetune/README.md).
 
 ### nodetool packs compile (Sandbox npm Modules)
 
@@ -1995,7 +2168,7 @@ bills for it. Apify is now a **capability module**
 (`@nodetool-ai/sandbox-nodetool/apify`): the token never leaves the host, every
 actor passes an allowlist and a session budget, actor inputs are SSRF-screened,
 cancellation aborts the remote run, and files it produces become NodeTool
-assets. See [docs/apify-integration.md](apify-integration.md).
+assets. See [Integration Tools](developer/integration-tools.md#apify).
 
 **SerpAPI is a capability module** (`@nodetool-ai/sandbox-nodetool/serpapi`),
 and the engine list is discovered rather than declared. SerpAPI is one endpoint
@@ -2009,7 +2182,7 @@ the parameter bag is checked against the engine's contract before the call —
 SerpAPI *ignores* an unknown parameter, so a typo is otherwise a billed search
 that answers a different question. `web_search` stays what it is: one query
 against whichever `SERP_PROVIDER` this install configured. See
-[docs/serpapi-integration.md](serpapi-integration.md).
+[Integration Tools](developer/integration-tools.md#serpapi).
 
 **Google Workspace is a capability module too**
 (`@nodetool-ai/sandbox-nodetool/google`), and the only Drive/Gmail/Docs/Sheets/
@@ -2031,7 +2204,11 @@ holds without their values, and there is **no `set_secret`**. The definitions
 come from `settingCatalog()` in `@nodetool-ai/config` — the same table the tRPC
 settings router answers `settings.list` from — so the capability knows which
 names hold credentials instead of guessing from the name, and refuses to read or
-write one.
+write one. On the cloud profile it applies the router's boundary: the host
+groups in `CLOUD_HIDDEN_SETTING_GROUPS` are neither listed, read nor written, and
+no value falls back to the server's environment. `set_setting` on a setting the
+catalog marks `hostPath` (a program or a path on the server's disk) asks the user
+every time, even in `auto`.
 
 Setting a secret goes through a bespoke dialog. `request_secret` takes a name, a
 reason and a help URL — never a value. The host sends a `secret_request` frame,
@@ -2046,10 +2223,9 @@ headless run (a workflow on the kernel, the CLI, an eval) carries no
 `CapabilityRun.secretPrompt` and the call is refused by name rather than
 quietly writing something nobody approved.
 
-The last three replaced nodes rather than bridges. `lib.browser.WebFetch`,
+These replaced nodes rather than bridges. `lib.browser.WebFetch`,
 `DownloadFile`, `Browser` and `SpiderCrawl` are the `fetch` capability plus
-`-html`; `lib.excel.*` is `-xlsx`; `lib.ocr.*` is `-ocr`; and
-`lib.tensorflow.*` is `-tfjs`. Each was a chain of
+`-html`, and `lib.ocr.*` is `-ocr`. Each was a chain of
 near-identical nodes that one script now expresses; only `lib.browser.Screenshot`
 (a real page over CDP) and `lib.sqlite.GetDatabasePath` stayed nodes.
 
@@ -2143,6 +2319,66 @@ messages, never a body — no credential, prompt, request id, or signed URL
 survives. Manifest:
 `packages/runtime/src/providers/contract/probe-manifest.ts`. Details:
 [docs/provider-contract-probes.md](provider-contract-probes.md).
+
+### GPU worker and self-hosted rollout fixtures
+
+Two keyless harnesses drive the remote-compute packages against fakes of
+their external systems. Neither needs a provider key, a GPU, Docker or a
+reachable host.
+
+```bash
+npm run test --workspace=packages/compute -- provider-lifecycle-harness
+npm run test --workspace=packages/deploy -- self-hosted-rollout-harness
+```
+
+- **GPU workers (`packages/compute`).** The real `WorkerManager`, the RunPod
+  and Vast.ai providers and their HTTP transports run against a stateful fake
+  of both APIs, installed as the global `fetch`
+  (`src/__tests__/fixtures/fake-provider-api.ts`). Each case provisions a
+  worker, polls it to running, then lets `runReaperOnce` pause it at the idle
+  window and destroy it at the hard TTL. It asserts the exact provider calls
+  and request bodies. Failure cases cover a pod or instance that dies while
+  polling: it must be deleted and no instance row written. A call the fake
+  does not route is recorded as unexpected and fails the case. The Verda
+  provider is not driven by the fake and relies on its unit tests.
+- **Self-hosted Docker (`packages/deploy`).** `DockerDeployer.plan()` and
+  `apply()` run with the real `SSHConnection`, `DockerRunGenerator` and
+  `StateManager` on a temporary `deployment.yaml`. Only the ssh2 transport is
+  replaced, through `_setClientCtorForTest`, by a fake host that answers from a
+  small simulated Docker state. The cases assert the exact command sequence of
+  a first rollout, a redeploy that replaces the old and a legacy container,
+  and a rollout whose health probe never passes. A dry run must open no
+  connection. The image transfer from a local Docker daemon is not covered.
+
+Both run as selfchecks for diffs under their package.
+
+### Pause points, races and process kills
+
+Crash and race tests for the cloud transfer and the access rules stop code at
+a named step. Server code marks the step with `await pausePoint("<step>")`
+from `@nodetool-ai/config/pause-points`. Outside a test it returns at once.
+
+- **Races in one process.** `PauseGate` from
+  `@nodetool-ai/config/testing/pause-harness` holds every caller that reaches
+  the named steps and releases them in an order the test picks
+  (`release(step, position)`). `repeatUnordered` runs the same concurrent
+  tasks many times with their start order shuffled.
+- **Crashes.** `startPausableProcess` starts a child with
+  `NODETOOL_PAUSE_AT=<step>`. The child writes `NODETOOL_PAUSED <step>` to
+  stderr and blocks. The test kills it with SIGKILL and starts a new process
+  on the same database and files. A thrown exception does not stand in for
+  the kill, because it runs rollback and cleanup code that a killed process
+  never runs. `NODETOOL_PAUSE_AT` is ignored when `NODE_ENV` is `production`.
+- **Races between processes.** `startPostgresServer` in
+  `packages/models/tests/helpers/postgres-server.ts` runs `initdb` and
+  `pg_ctl` on a temporary directory, so two server processes can wait on one
+  row lock. PGlite cannot show that, since it runs in one process. The CI
+  image installs the `postgresql` package. Elsewhere set
+  `NODETOOL_TEST_PG_BIN` to the server's `bin` directory.
+
+Tests: `packages/config/tests/pause-points.test.ts` and
+`packages/models/tests/two-process-postgres.test.ts`. Design:
+[technical design, Harnesses](https://github.com/nodetool-ai/nodetool/blob/main/docs/plans/native-cloud-sync/technical-design.md#harnesses).
 
 ### npm run crap (CRAP Scores for TypeScript)
 
@@ -2252,7 +2488,30 @@ is stale or when a new capability arrives with no check and no gap note. It
 also carries a fingerprint of what each capability *declares*, so
 `harness gate --base <ref>` can refuse a contract change that left its coverage
 mapping untouched while saying nothing about an ordinary refactor. See
-[packages/agents/AGENTS.md § Capability coverage](https://github.com/nodetool-ai/nodetool/blob/main/packages/agents/AGENTS.md).
+[packages/agents/docs/capabilities.md § Capability coverage](https://github.com/nodetool-ai/nodetool/blob/main/packages/agents/docs/capabilities.md#capability-coverage--every-capability-names-its-check).
+
+### Web feature suites
+
+The web app's feature areas outside the graph canvas each have a surface in the
+registry: chat, the library (assets, collections, workflow list), models and
+provider onboarding, settings (secrets, API keys, costs, workers, node packs,
+sharing), and project files. A diff in one of them runs that area's Jest suites
+as a cheap selfcheck, in addition to the `web-editor` checks that claim all of
+`web/`.
+
+| Harness | Runs |
+| --- | --- |
+| `web-chat-ui` | Chat components, thread runtime, chat hooks and stores |
+| `web-library-ui` | Asset browser, asset viewer, collections, workflow list and their stores |
+| `web-models-ui` | Model menu, Hugging Face model list, provider onboarding and model stores |
+| `web-settings-ui` | Settings menus, costs, workers, packages, sharing, secrets and pack stores |
+| `web-project-files-ui` | Projects, workspace file tree, text editor and document stores |
+
+The matching [user journeys](https://github.com/nodetool-ai/nodetool/blob/main/web/tests/journeys/README.md) are manual
+harnesses, because each one starts the seeded backend and a browser:
+`web-chat-browser`, `web-library-browser`, `web-project-files-browser`,
+`storyboard-browser` and `web-editor-browser`. Their commands run
+`npm run test:journeys --workspace=web -- <spec files>`.
 
 ### nodetool reliability (Cross-Surface Journey Diffs)
 
@@ -2301,6 +2560,24 @@ runs every journey on the kernel and the ws-server with `--diff`, and the
 packaged backend with `--packaged`, on every push to `main`. A journey added to
 `reliability/journeys/` joins Ring 1 automatically. Add it to `RING0_JOURNEYS`
 when it is hermetic and fast.
+
+### npm run parity (Native vs Web Editor Parity)
+
+Compares the native Qt node editor with the web editor to rank what to port or
+fix next. `npm run parity:census` counts shortcuts, property editor types and
+components from the two source trees and prints parity and review coverage.
+`npm run parity` mounts one component at a time on both sides with the same
+fixture: the Qt side in `nodetool-parity-host`, built without the editor
+window or the graph runner, and the web side on `web/parity.html` under
+Playwright. It plays a scenario and compares probe state, the intents each
+component sent its host, and screenshots. Neither runs in CI. Setup, the
+scenario format and how to add a component are in
+[native/parity/README.md](https://github.com/nodetool-ai/nodetool/blob/main/native/parity/README.md).
+
+```bash
+npm run parity:census
+npm run parity -- --scenario node-menu.search-add
+```
 
 ### nodetool package (Node-Pack Authoring)
 
@@ -2392,7 +2669,14 @@ npm run dev:nodetool -- apps list                          # id, name, operation
 npm run dev:nodetool -- apps export-bundle <application_id> -o my.app.json
 npm run dev:nodetool -- apps export-bundle <id> --released # the released snapshot, not the draft
 npm run dev:nodetool -- apps import-bundle my.app.json --project default
+npm run dev:nodetool -- apps publish <application_id>      # release the draft as a new version
+npm run dev:nodetool -- apps versions <application_id>     # published versions, newest first
+npm run dev:nodetool -- apps release <application_id> 2    # serve version 2 again
 ```
+
+`publish` and `release` refuse an app with a live public link, whose release the
+server checks before visitors get it. See
+[CLI reference](cli.md#nodetool-apps-publish-versions-release).
 
 A bundled workflow carrying a `sourceId` gets a row id derived from it, so two
 bundles that ship the same workflow reuse the row instead of duplicating it —
@@ -2490,6 +2774,7 @@ npm run dev:nodetool -- generations await <generation_id> [--timeout 300]   # ex
 npm run dev:nodetool -- generations cancel <generation_id>
 npm run dev:nodetool -- generations reconcile <generation_id>              # ask the provider what it billed
 npm run dev:nodetool -- generations sweep                                  # close orphaned rows, drain the reconcile queue once
+npm run dev:nodetool -- generations preview [list filters] [--port 0]      # gallery page of the outputs, for a host with no display
 ```
 
 Reconciliation is a queue on the table: a row with a provider request id and
@@ -2559,6 +2844,15 @@ backend falls back to the flat key on a miss.
 npm run dev:nodetool -- storage migrate-keys --dry-run     # Report, write nothing
 npm run dev:nodetool -- storage migrate-keys               # Move them
 npm run dev:nodetool -- storage migrate-keys --user-id <id> --json
+```
+
+Uploads store `Cache-Control: max-age=<signed URL lifetime>` on each object.
+`refresh-cache-control` rewrites asset objects stored before that with
+`no-cache`, which made browsers download them again on every mount.
+
+```bash
+npm run dev:nodetool -- storage refresh-cache-control --dry-run
+npm run dev:nodetool -- storage refresh-cache-control
 ```
 
 ### nodetool auth
@@ -2647,9 +2941,38 @@ database, providers, and caches by default — no server required. Pass
 `--api-url <url>` (env: `NODETOOL_API_URL`) to route through a remote server
 instead.
 
+## Native node editor
+
+Run the standalone workflow graph editor's native build and tests:
+
+```bash
+node native/node-editor/scripts/check.mjs
+node --test native/node-editor/scripts/check.test.mjs
+```
+
+The check configures CMake with testing enabled, builds with Ninja, then runs
+CTest offscreen with software rendering. Configuration, build, test failures,
+and an empty test registry return a nonzero exit. The script regression suite
+uses real CMake/CTest fixtures, including deliberate build and test failures.
+
+Prerequisites are CMake 3.24 or newer, Ninja, a C++20 compiler, and Qt 6.12
+or newer with the modules listed in
+[`CMakeLists.txt`](https://github.com/nodetool-ai/nodetool/blob/main/native/node-editor/CMakeLists.txt).
+Set `CMAKE_PREFIX_PATH` to the Qt kit, or install a Qt 6.12 kit under `~/qt`.
+Set `NODETOOL_NODE_EDITOR_BUILD_DIR` to choose a separate build directory.
+First configure needs Git and access to the pinned QtNodes repository unless
+its FetchContent source is already cached. Missing prerequisites fail the
+check and remain visible in its command output.
+
+Changes under `native/node-editor/` select `native-node-editor` in the harness
+registry. The root gate reports it as manual work requiring these native
+prerequisites. Run the check explicitly to establish native test results.
+Offscreen tests do not establish platform input, accessibility, or installed-app
+rendering acceptance. See the [editor plan](https://github.com/nodetool-ai/nodetool/blob/main/docs/plans/native-node-editor.md).
+
 ## Native Qt presentation checks
 
-The native UI library has a standalone [build and test interface](https://github.com/nodetool-ai/nodetool/blob/9088532457a79398ef1130aaf688ffa8c61bc0a5/native/ui_primitives/README.md).
+The native UI library has a standalone [build and test interface](https://github.com/nodetool-ai/nodetool/blob/main/native/ui_primitives/README.md).
 Its checks read native configuration and sources. They do not import web tokens
 or require npm packages.
 
@@ -2658,6 +2981,9 @@ python3 native/ui_primitives/tools/check_design.py --strict
 python3 native/ui_primitives/tools/check_dependencies.py
 python3 native/ui_primitives/tools/check_isolated_build.py --qt-prefix /path/to/Qt
 ```
+
+On Windows, use `py -3` in place of `python3`. The harness gate selects the
+Windows Python launcher automatically.
 
 The design check audits the native migration inventory and presentation rules.
 The dependency check rejects feature, backend, and web dependencies in the
@@ -2669,7 +2995,7 @@ and loads its packaged QML resources offscreen.
 `harness gate` runs the Python contracts for changes to the primitive module
 or migrated QML chrome. It reports Qt interaction tests as manual work when
 run outside the dedicated native workflow. The standalone
-[`native-ui-primitives` workflow](https://github.com/nodetool-ai/nodetool/blob/9088532457a79398ef1130aaf688ffa8c61bc0a5/.github/workflows/native-ui-primitives.yml)
+[`native-ui-primitives` workflow](https://github.com/nodetool-ai/nodetool/blob/main/.github/workflows/native-ui-primitives.yml)
 provides Qt and runs the native tests separately from web and backend builds.
 Offscreen tests do not establish physical mixed-DPI behavior, screen-reader
 compatibility, or operating-system IME behavior.
@@ -2781,7 +3107,7 @@ Each line in the file is one span:
 }
 ```
 
-See [packages/agents/AGENTS.md](https://github.com/nodetool-ai/nodetool/blob/main/packages/agents/AGENTS.md) for agent architecture, parallel execution, skills, and tuning.
+See [packages/agents/AGENTS.md](https://github.com/nodetool-ai/nodetool/blob/main/packages/agents/AGENTS.md) for the agent package rules and its index of implementation notes on parallel execution, skills, and tuning.
 
 ## App runs phase 1
 
@@ -2911,3 +3237,99 @@ npm run test:journeys --workspace=web -- app-instances.spec.ts run-observability
 The registry lists browser journeys as manual checks. Instance tabs retain the
 application and instance IDs separately. Selecting a historical run is inspection
 state and does not replace working variables or invoke an operation.
+
+## Deployed app session walk
+
+Run the deployed-app session check from the repository root:
+
+```bash
+npm run test --workspace=packages/websocket -- app-session-route-walk
+```
+
+A deployed mini app's visitor holds an `nda_` session token that
+authenticates as the app's owner. The auth hook in `server.ts` grants it on
+`/ws` and refuses it on every other path. The check boots the real server with
+`NODETOOL_ENV=production` and no node packs, publishes and deploys an app,
+and mints a session through the public route. It then walks every route the
+live Fastify instance registered, collected from `onRoute`. A root
+`preParsing` hook answers each probed request and records the identity the
+auth chain resolved, so no handler runs.
+
+The walk asserts that the token opens no route except `/ws` and that every
+route a caller without a credential cannot reach answers it with 401. An owner
+credential walks the same routes as a control. On `/ws` the check opens a real
+socket with the token and confirms the app scope, the command allowlist, the
+refusal of `/ws/download`, expired, tampered and foreign-key tokens, and the
+refusal outside production.
+
+The `public-app-deployments` entry in the
+[harness registry](https://github.com/nodetool-ai/nodetool/blob/main/packages/cli-harness/src/harness/registry.ts)
+selects this check and the browser suite below.
+
+### Public app link in a logged-out browser
+
+```bash
+npm run test:public-app --workspace=web
+```
+
+The route walk proves what the auth hook does with a token. This suite checks
+what a person with the link sees. Its global setup starts the real server with
+`NODETOOL_ENV=production`, `NODETOOL_TRUST_LOCALHOST=false` and an owner
+`SERVER_AUTH_TOKEN`, so a request without a token is refused even from the
+Vite proxy on loopback. The owner then creates an Echo workflow and an app,
+sets a budget, publishes and deploys it. Vite starts on its own port and
+proxies to that server through `PROXY_API_TARGET`.
+
+Each test starts from a browser context with no session:
+
+- The visitor opens `/a/<token>`, types into the app and runs it, and the
+  output shows the echoed text. Every tRPC call the page shell makes along the
+  way must be refused, and the page must throw no error.
+- A link that was never minted shows the unavailable page.
+- The session the link mints, and no token at all, both get 401 or worse from
+  the owner's library procedures and `/api/workflows`.
+
+The suite runs in the `User Journeys` workflow after the journey suite. With
+`NODETOOL_TRUST_LOCALHOST=true` the first and third tests fail, which is how
+the suite was checked to catch an open server.
+
+
+### Native graph runner
+
+```bash
+node scripts/check-native-graph-runner.mjs
+```
+
+The default gate lists this check as manual work for `native/graph-runner/`
+and the native editor's local execution bridge, because it needs native
+libraries that the gate's runner does not install. The
+`native-graph-runner.yml` workflow builds and tests the runner in CI. The check parses the guest and harness JavaScript
+modules, rebuilds the guest and shader catalog, configures and builds the
+C++ runner, runs CTest with empty test registries rejected, and compares
+fixture message streams against the TypeScript reference. This is focused
+conformance, not the full node parity inventory. Editor changes also retain
+the separate manual Qt editor check.
+
+Install the workspace dependencies first. The check requires Node, CMake
+3.28 or newer, a C++20 compiler, and a GPU adapter or software Vulkan ICD for
+GPU tests. CMake fetches dependencies pinned in the runner's CMake files on
+the first build. Set `NODETOOL_GRAPH_RUNNER_BUILD_DIR` to reuse a populated
+CMake build directory. The default is `native/graph-runner/build`. The wrapper
+always rebuilds sources and guest artifacts before testing, including when
+reusing a build. Missing prerequisites and failed commands return nonzero.
+
+### Native graph runner guest contract
+
+```bash
+node native/graph-runner/guest/build.mjs native/graph-runner/build/contract-check/guest.js
+```
+
+The default gate runs this check for changes to the guest and to the
+packages whose sources the guest bundle contains, such as `packages/agents`
+and `packages/runtime`. It bundles the guest with esbuild and fails when
+bundled code imports a host package export that
+`native/graph-runner/guest/module-contract.mjs` does not classify, or when the
+contract classifies an export its provider lacks. It needs Node and
+`npm run build:packages`, but no native libraries. The
+`native-graph-runner.yml` workflow runs the same build, but it does not
+trigger on most of these packages.

@@ -11,6 +11,7 @@
  */
 
 import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 import { GeminiSearchProvider } from "./serp-providers/gemini-provider.js";
 import { isFunction, isString } from "../utils/type-guards.js";
 
@@ -21,7 +22,7 @@ async function getGeminiApiKey(context?: ProcessingContext): Promise<string> {
     isFunction(context?.getSecret)
       ? await context.getSecret("GEMINI_API_KEY")
       : null;
-  const key = fromCtx ?? process.env["GEMINI_API_KEY"];
+  const key = fromCtx ?? readCredentialEnv("GEMINI_API_KEY");
   if (!key) throw new Error("GEMINI_API_KEY is not set");
   return key;
 }
@@ -38,7 +39,7 @@ export async function geminiSearchConfigured(
     isFunction(context?.getSecret)
       ? await context.getSecret("GEMINI_API_KEY")
       : null;
-  return Boolean(fromCtx ?? process.env["GEMINI_API_KEY"]);
+  return Boolean(fromCtx ?? readCredentialEnv("GEMINI_API_KEY"));
 }
 
 /** Search the web with Gemini's grounded-search tool. */

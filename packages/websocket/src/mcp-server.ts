@@ -20,12 +20,13 @@ import {
   isInitializeRequest,
   isJSONRPCRequest,
   isJSONRPCResultResponse,
+  LATEST_PROTOCOL_VERSION,
   type JSONRPCMessage,
   type JSONRPCRequest,
   type RequestId
 } from "@modelcontextprotocol/sdk/types.js";
 import { Agent as UndiciAgent } from "undici";
-import { MCP_GUEST_CONTRACT } from "@nodetool-ai/agents";
+import { MCP_SERVER_INSTRUCTIONS } from "@nodetool-ai/agents";
 import { createLogger } from "@nodetool-ai/config";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import type { FrontendRendererService } from "./frontend-renderer-registry.js";
@@ -89,7 +90,7 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
       name: "NodeTool API Server",
       version: "1.0.0"
     },
-    { instructions: MCP_GUEST_CONTRACT }
+    { instructions: MCP_SERVER_INSTRUCTIONS }
   );
 
   registerAgentMcpTools(server, options);
@@ -373,10 +374,111 @@ const sessionOwners = new Map<string, string>();
 // oldest session when they are over their cap.
 const sessionLastSeen = new Map<string, number>();
 
+// Requests each session is still answering. Eviction skips a session with a
+// call in flight, because closing its transport drops that call's response.
+const sessionInFlight = new Map<string, number>();
+
 function forgetSession(sessionId: string): void {
   sessionTransports.delete(sessionId);
   sessionOwners.delete(sessionId);
   sessionLastSeen.delete(sessionId);
+  sessionInFlight.delete(sessionId);
+}
+
+function isSessionBusy(sessionId: string): boolean {
+  return (sessionInFlight.get(sessionId) ?? 0) > 0;
+}
+
+/** JSON-RPC error code for a request the client cancelled (LSP's value). */
+const REQUEST_CANCELLED_CODE = -32800;
+
+/** The ids of the JSON-RPC requests (not notifications) in a POST body. */
+export async function jsonRpcRequestIds(
+  request: Request
+): Promise<Array<string | number>> {
+  if (request.method !== "POST") return [];
+  let body: unknown;
+  try {
+    body = await request.clone().json();
+  } catch {
+    return [];
+  }
+  const messages = Array.isArray(body) ? body : [body];
+  const ids: Array<string | number> = [];
+  for (const message of messages) {
+    if (typeof message !== "object" || message === null) continue;
+    const { id, method } = message as { id?: unknown; method?: unknown };
+    if (typeof method !== "string") continue;
+    if (typeof id === "string" || typeof id === "number") ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * When the client drops the HTTP request before its response is sent, cancel
+ * the calls it carried as if the client had sent `notifications/cancelled`
+ * for each. The SDK aborts each handler's `extra.signal` on that
+ * notification, and the transport does not watch the request's own signal.
+ * Returns the function that removes the listener.
+ */
+async function cancelOnDisconnect(
+  transport: WebStandardStreamableHTTPServerTransport,
+  request: Request
+): Promise<() => void> {
+  const signal = request.signal;
+  const ids = await jsonRpcRequestIds(request);
+  if (ids.length === 0) return () => {};
+  const cancel = (): void => {
+    for (const requestId of ids) {
+      transport.onmessage?.({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId, reason: "The client disconnected." }
+      });
+      // The SDK sends nothing for a cancelled call, and a JSON-response
+      // transport waits for every id in the batch before it answers. This
+      // error settles the pending response so the request (and its in-flight
+      // count) completes instead of hanging.
+      void transport
+        .send({
+          jsonrpc: "2.0",
+          id: requestId,
+          error: { code: REQUEST_CANCELLED_CODE, message: "Request cancelled" }
+        })
+        .catch(() => {
+          // Already answered: the call finished as the client left.
+        });
+    }
+  };
+  if (signal.aborted) {
+    cancel();
+    return () => {};
+  }
+  signal.addEventListener("abort", cancel, { once: true });
+  return () => signal.removeEventListener("abort", cancel);
+}
+
+/**
+ * Answer one request on a session, counting it as in flight until the
+ * response is ready, and touch the session again when it completes so a long
+ * call does not read as idle.
+ */
+async function handleSessionRequest(
+  sessionId: string,
+  transport: WebStandardStreamableHTTPServerTransport,
+  request: Request
+): Promise<Response> {
+  sessionInFlight.set(sessionId, (sessionInFlight.get(sessionId) ?? 0) + 1);
+  const stopOnDisconnect = await cancelOnDisconnect(transport, request);
+  try {
+    return await transport.handleRequest(request);
+  } finally {
+    stopOnDisconnect();
+    const remaining = (sessionInFlight.get(sessionId) ?? 1) - 1;
+    if (remaining > 0) sessionInFlight.set(sessionId, remaining);
+    else sessionInFlight.delete(sessionId);
+    touchSession(sessionId);
+  }
 }
 
 function touchSession(sessionId: string, now: number = Date.now()): void {
@@ -403,20 +505,27 @@ function closeSession(sessionId: string): void {
  * so an idle process holds no timer. */
 function sweepIdleSessions(now: number): void {
   for (const [sessionId, lastSeen] of sessionLastSeen) {
-    if (now - lastSeen > MCP_SESSION_IDLE_TTL_MS) {
+    if (now - lastSeen > MCP_SESSION_IDLE_TTL_MS && !isSessionBusy(sessionId)) {
       log.debug("Evicting idle MCP session", { sessionId });
       closeSession(sessionId);
     }
   }
 }
 
-/** Close a user's oldest sessions until opening one more keeps them at the cap. */
-function evictOverflowForUser(userId: string): void {
+/**
+ * Close a user's oldest idle sessions until opening one more keeps them at the
+ * cap. Returns false when their busy sessions alone fill it: those are never
+ * closed, so the new session must be refused instead.
+ */
+function evictOverflowForUser(userId: string): boolean {
   const owned = [...sessionOwners]
-    .filter(([, owner]) => owner === userId)
+    .filter(([sessionId, owner]) => owner === userId && !isSessionBusy(sessionId))
     .map(([sessionId]) => sessionId);
-  const overflow = owned.length - (MCP_MAX_SESSIONS_PER_USER - 1);
-  if (overflow <= 0) return;
+  const busy = [...sessionOwners].filter(
+    ([sessionId, owner]) => owner === userId && isSessionBusy(sessionId)
+  ).length;
+  const overflow = owned.length + busy - (MCP_MAX_SESSIONS_PER_USER - 1);
+  if (overflow <= 0) return true;
   const oldestFirst = owned.sort(
     (a, b) => (sessionLastSeen.get(a) ?? 0) - (sessionLastSeen.get(b) ?? 0)
   );
@@ -427,6 +536,7 @@ function evictOverflowForUser(userId: string): void {
     });
     closeSession(sessionId);
   }
+  return owned.length >= overflow;
 }
 
 /** Close every open HTTP session. For shutdown, and for tests that need a
@@ -435,6 +545,11 @@ export function closeAllMcpHttpSessions(): void {
   for (const sessionId of [...sessionTransports.keys()]) {
     closeSession(sessionId);
   }
+}
+
+/** Open HTTP sessions in this process, for tests and diagnostics. */
+export function mcpHttpSessionCount(): number {
+  return sessionTransports.size;
 }
 
 /**
@@ -459,18 +574,26 @@ function sessionNotFound(): Response {
   return new Response("Session not found", { status: 404 });
 }
 
+const SERVER_SESSIONS_FULL_MESSAGE =
+  "This server is holding its maximum number of MCP sessions. " +
+  "Close an existing session with DELETE /mcp, or retry later.";
+
+const USER_SESSIONS_BUSY_MESSAGE =
+  `Every one of your ${MCP_MAX_SESSIONS_PER_USER} MCP sessions has a call ` +
+  "running. Wait for one to finish, or close one with DELETE /mcp, then retry.";
+
 /** Refusal for an initialize the mount has no room for. Retryable: an idle
- * session frees a slot on the next sweep. */
-function sessionsExhausted(): Response {
+ * session frees a slot on the next sweep, and a busy one when its call ends. */
+function sessionsExhausted(
+  message: string = SERVER_SESSIONS_FULL_MESSAGE
+): Response {
   return new Response(
     JSON.stringify({
       jsonrpc: "2.0",
       id: null,
       error: {
         code: -32002,
-        message:
-          "This server is holding its maximum number of MCP sessions. " +
-          "Close an existing session with DELETE /mcp, or retry later."
+        message
       }
     }),
     {
@@ -504,9 +627,137 @@ function scopeRefusal(challenge?: string): Response {
   );
 }
 
+/** Session ids this mount accepts: the spec's visible-ASCII range, bounded. */
+const SESSION_ID_PATTERN = /^[\x21-\x7E]{1,128}$/;
+
+/** JSON-RPC error body, the shape the SDK transport uses for its own refusals. */
+function jsonRpcError(status: number, code: number, message: string): Response {
+  return new Response(
+    JSON.stringify({ jsonrpc: "2.0", id: null, error: { code, message } }),
+    { status, headers: { "content-type": "application/json" } }
+  );
+}
+
+/**
+ * Build a transport and server for the scoped user. With `sessionId`, the
+ * transport reuses that id instead of minting one, which is how a lost session
+ * comes back under the id its client already holds.
+ */
+async function openSessionTransport(
+  options: McpServerOptions & {
+    agentToolsScope: NonNullable<McpServerOptions["agentToolsScope"]>;
+  },
+  sessionId?: string
+): Promise<WebStandardStreamableHTTPServerTransport> {
+  const ownerUserId = options.agentToolsScope.userId;
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    enableJsonResponse: true,
+    sessionIdGenerator: () => sessionId ?? crypto.randomUUID(),
+    onsessioninitialized: (id) => {
+      sessionTransports.set(id, transport);
+      sessionOwners.set(id, ownerUserId);
+      sessionLastSeen.set(id, Date.now());
+    }
+  });
+  // Evict the session when the transport closes (client disconnect without an
+  // explicit DELETE) so sessionTransports — and the McpServer each entry keeps
+  // alive — does not grow unbounded over the process lifetime. A transport
+  // that a revival already replaced must not forget its successor.
+  transport.onclose = () => {
+    const id = transport.sessionId;
+    if (id && sessionTransports.get(id) === transport) forgetSession(id);
+  };
+  const server = createMcpServer(options);
+  await server.connect(transport);
+  return transport;
+}
+
+/**
+ * Replay a handshake on a fresh transport so it serves `sessionId` again.
+ *
+ * A session id only lives in the process that minted it. Production runs two
+ * replicas behind cookie affinity that MCP clients do not carry, every deploy
+ * replaces both processes, and idle or over-cap sessions are closed here. Each
+ * of those used to answer the client's next request with a 404, and most MCP
+ * clients surface that as a dead connection the user has to reconnect by hand.
+ *
+ * Nothing a client negotiates is needed again: this server sends no
+ * server-initiated requests and reads no client capability. Every tool runs
+ * against the authenticated caller, so the id grants nothing by itself — a
+ * revived session is bound to whoever presented it, exactly like a new one.
+ * What does not survive is in-process state: queued, uncommitted graph edits
+ * from earlier actions.
+ */
+async function reviveSession(
+  request: Request,
+  sessionId: string,
+  options: McpServerOptions & {
+    agentToolsScope: NonNullable<McpServerOptions["agentToolsScope"]>;
+  }
+): Promise<WebStandardStreamableHTTPServerTransport | Response> {
+  const transport = await openSessionTransport(options, sessionId);
+  const protocolVersion =
+    request.headers.get("mcp-protocol-version") ?? LATEST_PROTOCOL_VERSION;
+  const post = (body: unknown, withSession: boolean): Promise<Response> => {
+    const headers = new Headers({
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream"
+    });
+    if (withSession) {
+      headers.set("mcp-session-id", sessionId);
+      headers.set("mcp-protocol-version", protocolVersion);
+    }
+    return transport.handleRequest(
+      new Request(request.url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body)
+      })
+    );
+  };
+  const initialized = await post(
+    {
+      jsonrpc: "2.0",
+      id: "nodetool-session-revival",
+      method: "initialize",
+      params: {
+        protocolVersion,
+        capabilities: {},
+        clientInfo: { name: "nodetool-session-revival", version: "1.0.0" }
+      }
+    },
+    false
+  );
+  if (!initialized.ok || transport.sessionId !== sessionId) {
+    void transport.close().catch(() => undefined);
+    if (transport.sessionId === sessionId) forgetSession(sessionId);
+    log.warn("Could not revive MCP session", {
+      sessionId,
+      status: initialized.status
+    });
+    return sessionNotFound();
+  }
+  await post({ jsonrpc: "2.0", method: "notifications/initialized" }, true);
+  log.info("Revived MCP session", {
+    sessionId,
+    userId: options.agentToolsScope.userId
+  });
+  return transport;
+}
+
+// Revivals in flight, so concurrent requests on one lost id share one session.
+const pendingRevivals = new Map<
+  string,
+  Promise<WebStandardStreamableHTTPServerTransport | Response>
+>();
+
 /**
  * Handle an MCP HTTP request at the /mcp path.
  * Uses WebStandardStreamableHTTPServerTransport for stateful sessions.
+ *
+ * A failure inside the mount answers with a JSON-RPC error rather than
+ * escaping to the HTTP framework, whose generic 500 body an MCP client cannot
+ * parse.
  */
 export async function handleMcpHttpRequest(
   request: Request,
@@ -514,80 +765,101 @@ export async function handleMcpHttpRequest(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/mcp")) return null;
+  try {
+    return await routeMcpHttpRequest(request, options);
+  } catch (err) {
+    log.error("MCP HTTP request failed", {
+      method: request.method,
+      error: err instanceof Error ? err.message : String(err)
+    });
+    return jsonRpcError(
+      500,
+      ErrorCode.InternalError,
+      "The NodeTool MCP server failed to handle this request. Retry it."
+    );
+  }
+}
 
+async function routeMcpHttpRequest(
+  request: Request,
+  options?: McpServerOptions
+): Promise<Response> {
   const method = request.method;
   const now = Date.now();
   sweepIdleSessions(now);
 
   if (method === "POST") {
-    // Check for existing session
     const sessionId = request.headers.get("mcp-session-id");
     if (sessionId && sessionTransports.has(sessionId)) {
       if (isForeignSession(sessionId, options)) return sessionNotFound();
       const transport = sessionTransports.get(sessionId)!;
       touchSession(sessionId, now);
-      return transport.handleRequest(request);
-    }
-    // A session id that is present but unknown must NOT fall through to the
-    // new-session path: that constructed a fresh transport + server per stale
-    // request (leaking both). Reject it — only an initialize request without a
-    // session id creates a new session.
-    if (sessionId) {
-      return sessionNotFound();
+      return handleSessionRequest(sessionId, transport, request);
     }
 
     // A session this mount cannot bind to a user is refused here, at
-    // initialize, rather than answering with an empty surface.
+    // initialize or revival, rather than answering with an empty surface.
     if (!options?.agentToolsScope) {
       log.warn("Refusing MCP session: no authenticated user to bind");
       return scopeRefusal(options?.unauthorizedChallenge);
     }
+    const scoped = { ...options, agentToolsScope: options.agentToolsScope };
+    if (sessionId && !SESSION_ID_PATTERN.test(sessionId)) {
+      return sessionNotFound();
+    }
 
-    // New session — create transport and server
-    const ownerUserId = options.agentToolsScope.userId;
     // One user's clients cannot crowd out everyone else's: their oldest
     // session goes first. The global cap is what is left after that, and it
     // refuses rather than evicting a stranger's live session.
-    evictOverflowForUser(ownerUserId);
-    if (sessionTransports.size >= MCP_MAX_SESSIONS) {
-      log.warn("Refusing MCP session: server session cap reached", {
-        cap: MCP_MAX_SESSIONS
-      });
-      return sessionsExhausted();
-    }
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      enableJsonResponse: true,
-      sessionIdGenerator: () => crypto.randomUUID(),
-      onsessioninitialized: (id) => {
-        sessionTransports.set(id, transport);
-        sessionOwners.set(id, ownerUserId);
-        sessionLastSeen.set(id, Date.now());
+    const ownerUserId = scoped.agentToolsScope.userId;
+    if (!(sessionId && pendingRevivals.has(sessionId))) {
+      if (!evictOverflowForUser(ownerUserId)) {
+        log.warn("Refusing MCP session: user's sessions are all busy", {
+          cap: MCP_MAX_SESSIONS_PER_USER
+        });
+        return sessionsExhausted(USER_SESSIONS_BUSY_MESSAGE);
       }
-    });
-    // Evict the session when the transport closes (client disconnect without an
-    // explicit DELETE) so sessionTransports — and the McpServer each entry keeps
-    // alive — does not grow unbounded over the process lifetime.
-    transport.onclose = () => {
-      if (transport.sessionId) forgetSession(transport.sessionId);
-    };
+      if (sessionTransports.size >= MCP_MAX_SESSIONS) {
+        log.warn("Refusing MCP session: server session cap reached", {
+          cap: MCP_MAX_SESSIONS
+        });
+        return sessionsExhausted();
+      }
+    }
 
-    const server = createMcpServer(options);
-    await server.connect(transport);
+    if (sessionId) {
+      // A session id this process does not hold: another replica minted it,
+      // a deploy restarted the process, or it was closed here as idle or over
+      // the cap. Bring it back instead of making the client reconnect.
+      let pending = pendingRevivals.get(sessionId);
+      if (!pending) {
+        pending = reviveSession(request, sessionId, scoped).finally(() => {
+          pendingRevivals.delete(sessionId);
+        });
+        pendingRevivals.set(sessionId, pending);
+      }
+      const revived = await pending;
+      if (revived instanceof Response) return revived;
+      if (isForeignSession(sessionId, options)) return sessionNotFound();
+      touchSession(sessionId, Date.now());
+      return handleSessionRequest(sessionId, revived, request);
+    }
+
+    const transport = await openSessionTransport(scoped);
     return transport.handleRequest(request);
   }
 
   if (method === "GET") {
-    const sessionId = request.headers.get("mcp-session-id");
-    if (
-      sessionId &&
-      sessionTransports.has(sessionId) &&
-      !isForeignSession(sessionId, options)
-    ) {
-      const transport = sessionTransports.get(sessionId)!;
-      touchSession(sessionId, now);
-      return transport.handleRequest(request);
-    }
-    return sessionNotFound();
+    // This mount answers every request in its POST response and never sends
+    // a server-initiated message, so it offers no standalone SSE stream. The
+    // spec's answer for that is 405, which clients treat as "no stream". An
+    // open stream here was never delivered: the route buffers the whole
+    // response body, so the request hung, and the stream it registered made
+    // every later GET on the session fail with 409.
+    return new Response("Method not allowed", {
+      status: 405,
+      headers: { allow: "POST, DELETE" }
+    });
   }
 
   if (method === "DELETE") {

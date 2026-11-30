@@ -11,7 +11,7 @@ import { getSecret as getStoredSecret } from "@nodetool-ai/models";
 import {
   getDownloadManager,
   getExistingDownloadManager,
-  resolveWorkerHfToken,
+  resolveHfHubAccess,
   type DownloadStateSnapshot,
   type DownloadUpdate
 } from "@nodetool-ai/huggingface";
@@ -64,7 +64,8 @@ interface CreateSdkV1ModelDownloadServiceOptions {
   startTransformersJsDownload?: (
     request: SdkV1ModelDownloadStartRequest,
     signal: AbortSignal,
-    onProgress: (update: DownloadUpdate) => void
+    onProgress: (update: DownloadUpdate) => void,
+    userId?: string
   ) => Promise<void>;
   startWorkerDownload?: (
     userId: string,
@@ -139,31 +140,43 @@ export function createSdkV1ModelDownloadService(
   const byUser = new Map<string, Map<string, DownloadRun>>();
   const startHuggingFaceDownload =
     options.startHuggingFaceDownload ??
-    (async (userId, request, onProgress) =>
-      getDownloadManager(userId).startDownload(request.repo_id, {
+    (async (userId, request, onProgress) => {
+      const access = await resolveHfHubAccess(
+        (key) => getStoredSecret(key, userId),
+        "download"
+      );
+      return getDownloadManager(userId).startDownload(request.repo_id, {
         path: request.path ?? null,
-        token:
-          (await resolveWorkerHfToken((key) => getStoredSecret(key, userId))) ??
-          null,
+        token: access.token ?? false,
+        endpoint: access.endpoint,
         allowPatterns: request.path
           ? [request.path]
           : (request.allow_patterns ?? null),
         ignorePatterns: request.path ? [] : (request.ignore_patterns ?? null),
         modelType: request.model_type,
         onProgress
-      }));
+      });
+    });
   const cancelHuggingFaceDownload =
     options.cancelHuggingFaceDownload ??
     ((userId, request) =>
       getDownloadManager(userId).cancelDownload(managerId(request)));
   const startTransformersJsDownload =
     options.startTransformersJsDownload ??
-    ((request, signal, onProgress) =>
+    (async (request, signal, onProgress, userId) =>
       runTransformersJsModelDownload(
         request.repo_id,
         request.model_type,
         signal,
-        onProgress
+        onProgress,
+        userId
+          ? (
+              await resolveHfHubAccess(
+                (key) => getStoredSecret(key, userId),
+                "download"
+              )
+            ).endpoint
+          : undefined
       ));
   const listHuggingFaceDownloads =
     options.listHuggingFaceDownloads ??
@@ -276,7 +289,8 @@ export function createSdkV1ModelDownloadService(
             await startTransformersJsDownload(
               request,
               run.abortController.signal,
-              update
+              update,
+              userId
             );
           } else {
             await startHuggingFaceDownload(userId, request, update);

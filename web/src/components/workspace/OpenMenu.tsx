@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
+import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 
 import {
   ContextMenu,
@@ -20,7 +21,8 @@ import {
   type NewDocumentSubmenu
 } from "./newDocumentCatalog";
 import { useGuidedFlowStarters } from "./useGuidedFlowStarters";
-import { MEDIA_MODES } from "../chat/composer/mediaModes";
+import { openPageTab } from "./openPageTab";
+import { useEffectsGalleryStore } from "../../stores/EffectsGalleryStore";
 
 interface OpenMenuProps {
   anchorEl: HTMLElement | null;
@@ -94,7 +96,6 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
 
   const {
     entries,
-    createChat,
     createTextFile,
     createBlankStoryboard,
     installStoryboardExample,
@@ -174,6 +175,22 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
             disabled={busy}
           />
         )),
+        <MenuItemPrimitive key="lipsync" label={t("lipsync.title")} secondary={t("lipsync.subtitle")}
+          icon={<AutoAwesomeOutlinedIcon fontSize="small" />} disabled={busy}
+          onClick={() => { openPageTab("lipsync"); close(); }} />,
+        // The gallery is a page, not a guided flow, so it has no starter.
+        <MenuItemPrimitive
+          key="guided-effects"
+          label={t("pass3_32.projects.home.createCards.effects.title")}
+          icon={<AutoAwesomeOutlinedIcon fontSize="small" />}
+          secondary={t("pass3_32.projects.home.createCards.effects.description")}
+          onClick={() => {
+            useEffectsGalleryStore.getState().showAllEffects();
+            openPageTab("effects");
+            close();
+          }}
+          disabled={busy}
+        />,
         <Divider key="blank-divider" className="open-menu-section-divider" />,
         <ListSubheader key="blank-label" className="open-menu-blank-section">
           {t("batch2_0.blankDocuments")}
@@ -187,24 +204,6 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
             onClick={() =>
               entry.submenu ? setView(entry.submenu) : void entry.create?.()
             }
-            disabled={busy}
-          />
-        ))
-      ]}
-
-      {view === "chats" && [
-        backRow,
-        // Modes marked "Soon" in the composer have nothing to start yet.
-        ...MEDIA_MODES.filter((mode) => mode.enabled).map((mode) => (
-          <MenuItemPrimitive
-            key={mode.id}
-            label={t(`i18n-next22.chat.composer.mediaMode.modes.${mode.labelKey}`)}
-            secondary={
-              mode.descriptionKey &&
-              t(`i18n-next22.chat.composer.mediaMode.modes.${mode.descriptionKey}`)
-            }
-            icon={mode.icon}
-            onClick={() => void createChat(mode.id)}
             disabled={busy}
           />
         ))

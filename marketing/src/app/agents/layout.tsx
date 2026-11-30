@@ -1,9 +1,10 @@
 import JsonLd from "../../components/JsonLd";
 import type { Metadata } from "next";
+import { languageAlternates } from "@/i18n/routes";
 
 const TITLE = "Open-Source Creative Harness for AI Agents | NodeTool";
 const DESCRIPTION =
-  "NodeTool is the open-source creative harness for AI agents. Your agent gets generation tools and eight editors, runs on your keys, and leaves editable work.";
+  "NodeTool is the open-source creative harness for AI agents. Your agent gets generation tools and editors, runs on your keys, and leaves editable work.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://nodetool.ai"),
   alternates: {
     canonical: "/agents",
+    languages: languageAlternates("/agents"),
   },
   keywords: [
     "open-source creative harness",

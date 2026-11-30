@@ -19,12 +19,17 @@
  * Design: docs/tool-class-retirement-design.md § Migration.
  */
 
+import { compileMediaPresets, mediaPresetSettings } from "@nodetool-ai/presets";
+import { presetCatalog } from "./presets.js";
+
+
 import { Buffer } from "node:buffer";
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import type { Message, MessageContent } from "@nodetool-ai/protocol";
-import { missingRuntimeDetailsOf } from "@nodetool-ai/protocol";
+import { missingRuntimeDetailsOf, missingRuntimePackageError } from "@nodetool-ai/protocol";
+import { generateBatch } from "./generate-batch.js";
 import type {
   GenerationRequest,
   BaseProvider,
@@ -35,12 +40,15 @@ import type {
   Workspace
 } from "@nodetool-ai/runtime";
 import {
+  assertLocalPathIsOwn,
   currentGenerationReceipt,
   DEFAULT_YT_DLP_FORMAT,
+  ensureRunFile,
+  loadMediaModule,
   loadMediaRefBytes,
-  splitYtDlpFormat
+  splitYtDlpFormat,
+  selectedYtDlpFormats
 } from "@nodetool-ai/runtime";
-import { muxStreamCopy } from "@nodetool-ai/runtime/media";
 import { getMaxLocalUploadBytes } from "@nodetool-ai/storage";
 import {
   backgroundGenerationLimitError,
@@ -55,8 +63,9 @@ import {
 import {
   MAX_DOWNLOAD_BYTES,
   buildYtDlpArgv,
-  confineArgvToWorkspace,
   confineMediaPaths,
+  confineOutputTemplate,
+  hostMediaPath,
   refuseFlagLikeValue
 } from "../host-binary-guard.js";
 import {
@@ -84,6 +93,7 @@ import {
   extractJSONAllowingTruncation
 } from "../utils/json-parser.js";
 import { isYtDlpEnabled } from "../yt-dlp-gate.js";
+import { modelFromRecord, type ModelArgs } from "./model-args.js";
 import {
   isFunction,
   isNonBlankString,
@@ -122,15 +132,12 @@ import {
   MAX_COMPARE_IMAGES,
   MAX_UNDERSTAND_VIDEO_TOKENS
 } from "./media.specs.js";
+import { assetUriForBareId, ownedStorageReference } from "./storage-reference.js";
 
 const MAX_INLINE_TEXT_PREVIEW = 500;
 const MAX_ADHERENCE_QUESTIONS = 12;
 const JUDGE_MAX_TOKENS = 1500;
 
-interface MediaModelArgs {
-  provider: string;
-  model: string;
-}
 
 const generateText: CapabilityExport = {
   spec: generateTextSpec,
@@ -192,29 +199,6 @@ function readModelId(value: unknown): string | undefined {
 }
 
 /**
- * Read a provider+model from the shapes find_model actually returns: a hit
- * (`provider` + `model_id` + `ref`), its `.ref` (`provider` + `id`), or the
- * documented `{provider, model}` pair. Nested `model` objects win over the
- * top-level pair so `generate_video({prompt, model: hit.ref})` works.
- */
-function modelFromRecord(value: unknown): MediaModelArgs | null {
-  if (!isRecord(value)) return null;
-  if (isRecord(value.ref)) {
-    const fromRef = modelFromRecord(value.ref);
-    if (fromRef !== null) return fromRef;
-  }
-  const provider = readModelId(value.provider);
-  const id =
-    readModelId(value.model_id) ??
-    (isNonEmptyString(value.model) ? value.model : undefined) ??
-    readModelId(value.id);
-  if (provider !== undefined && id !== undefined) {
-    return { provider, model: id };
-  }
-  return null;
-}
-
-/**
  * A provider rejection, with the model that was called in it.
  *
  * "text_to_video failed: Unprocessable Entity" told a live session nothing:
@@ -225,7 +209,7 @@ function modelFromRecord(value: unknown): MediaModelArgs | null {
  */
 function predictionError(
   capability: string,
-  m: MediaModelArgs,
+  m: ModelArgs,
   e: unknown
 ): { error: string } {
   const detail = e instanceof Error ? e.message : String(e);
@@ -239,7 +223,7 @@ function predictionError(
 
 function parseModelArgs(
   params: Record<string, unknown>
-): MediaModelArgs | { error: string } {
+): ModelArgs | { error: string } {
   const fromModel = modelFromRecord(params.model);
   if (fromModel !== null) return fromModel;
   if (isRecord(params.model) && isNonEmptyString(params.provider)) {
@@ -307,7 +291,7 @@ async function readWorkspaceOrAssetFile(
  */
 function outputError(
   capability: string,
-  m: MediaModelArgs,
+  m: ModelArgs,
   missing: string
 ): { error: string } {
   return {
@@ -343,7 +327,7 @@ function outputFileOf(params: Record<string, unknown>): string | undefined {
 /** What a capability asks the seam for, beyond the provider parameters. */
 interface MediaGeneration {
   capability: GenerationRequest["capability"];
-  m: MediaModelArgs;
+  m: ModelArgs;
   params: Record<string, unknown>;
   namePrefix: string;
   type: "image" | "video" | "audio";
@@ -359,7 +343,12 @@ function generationRequest(
 ): GenerationRequest {
   const outputFile = outputFileOf(params);
   const persist: GenerationRequest["persist"] = {};
-  if (outputFile) persist.name = path.basename(outputFile);
+  // A named output is the asset's file: the seam saves it at that path in
+  // the project folder, so no second copy is written for the workspace.
+  if (outputFile) {
+    persist.name = path.basename(outputFile);
+    persist.path = outputFile;
+  }
   if (spec.mime) persist.mime = spec.mime;
   return {
     id,
@@ -373,9 +362,10 @@ function generationRequest(
 }
 
 /**
- * Write the bytes where the caller can read them back: the asset the seam
- * saved when it could, plus a workspace copy when `output_file` was named or
- * no asset exists. `persistOutput` handles the no-asset case as before.
+ * Answer with the asset the seam saved. With `output_file` the seam wrote
+ * the file at that path in the project folder; the run's workspace gets the
+ * bytes only when it is another folder. `persistOutput` handles the no-asset
+ * case as before.
  */
 async function finishOutput(
   context: ProcessingContext,
@@ -394,10 +384,16 @@ async function finishOutput(
     asset_uri: first.uri,
     url: first.uri
   };
-  if (opts.outputFile && context.workspace) {
+  if (opts.outputFile) {
     try {
-      await context.workspace.write(opts.outputFile, bytes, opts.mime);
-      result.path = opts.outputFile;
+      const written = await ensureRunFile(
+        context,
+        bytes,
+        opts.outputFile,
+        opts.mime,
+        first.asset_id
+      );
+      if (written) result.path = written;
     } catch {
       // Non-fatal — the asset is the handle.
     }
@@ -437,11 +433,13 @@ function startMediaBackgroundGeneration(
   const started = startBackgroundGeneration(context, async () => {
     const result = await context.runGeneration(req);
     const bytes = generatedBytes(result.output);
-    if (bytes && outputFile && context.workspace) {
-      await context.workspace.write(
-        outputFile,
+    if (bytes && outputFile) {
+      await ensureRunFile(
+        context,
         bytes,
-        spec.mime ?? inferImageMime(bytes)
+        outputFile,
+        spec.mime ?? inferImageMime(bytes),
+        result.assets[0]?.asset_id ?? null
       );
     }
   });
@@ -462,7 +460,19 @@ async function runMediaGeneration(
   spec: MediaGeneration
 ): Promise<unknown> {
   const context = run.context;
+  let presetWarnings: string[] | undefined;
   const id = randomUUID();
+  if (params["preset_ids"] !== undefined) {
+    try {
+      const modes: Record<string, string> = { text_to_image: "image", image_to_image: "image_edit", text_to_video: "video", image_to_video: "image_to_video", video_to_video: "video_edit" };
+      const mode = modes[spec.capability] ?? spec.capability;
+      const compiled = compileMediaPresets(params["preset_ids"], spec.m.provider, spec.m.model, mode, String(spec.params["prompt"] ?? ""), presetCatalog());
+      presetWarnings = compiled.warnings;
+      spec = { ...spec, params: { ...spec.params, ...mediaPresetSettings(compiled, mode), prompt: compiled.prompt } };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  }
   const req = generationRequest(id, params, spec);
   if (params["background"] === true) {
     return startMediaBackgroundGeneration(context, req, spec, params);
@@ -496,6 +506,7 @@ async function runMediaGeneration(
       };
     }
     return {
+      preset_warnings: presetWarnings,
       type: spec.type,
       provider: spec.m.provider,
       model: spec.m.model,
@@ -769,9 +780,16 @@ const animateImage: CapabilityExport = {
     const inputFile = params["input_file"];
     if (!isNonEmptyString(inputFile))
       return { error: "input_file is required" };
+    const endFrameFile = aliased(params, "end_frame_file", "endFrameFile");
+    if (endFrameFile !== undefined && !isNonEmptyString(endFrameFile))
+      return { error: "end_frame_file must be a non-empty string" };
     let image: Uint8Array;
+    let endImage: Uint8Array | undefined;
     try {
       image = await readWorkspaceOrAssetFile(context, inputFile);
+      if (endFrameFile !== undefined) {
+        endImage = await readWorkspaceOrAssetFile(context, endFrameFile);
+      }
     } catch (e) {
       return predictionError("image_to_video", m, e);
     }
@@ -792,7 +810,7 @@ const animateImage: CapabilityExport = {
       type: "video",
       namePrefix: "animated-video",
       mime: "video/mp4",
-      params: { image, prompt: params["prompt"], ...shape }
+      params: { image, end_image: endImage, prompt: params["prompt"], ...shape }
     });
   }
 };
@@ -991,6 +1009,30 @@ function audioFormatFromOutputFile(
   return AUDIO_EXT_TO_FORMAT[ext] ?? null;
 }
 
+/**
+ * The caller's file name with the extension the bytes really have. Providers
+ * may answer in another container than the one asked for (fal-ai/kokoro
+ * always answers WAV), and no encoder runs here, so the file takes the true
+ * extension — as streamed PCM already does with `.wav` — and the result
+ * reports that path.
+ */
+function outputFileForMime(
+  outputFile: string | undefined,
+  mime: string
+): string | undefined {
+  if (!outputFile) return outputFile;
+  const actualExt = MIME_TO_EXT[mime];
+  if (!actualExt || actualExt === "bin") return outputFile;
+  const requested = audioFormatFromOutputFile(outputFile);
+  if (requested && requested === AUDIO_EXT_TO_FORMAT[actualExt]) {
+    return outputFile;
+  }
+  return path.join(
+    path.dirname(outputFile),
+    `${path.basename(outputFile, path.extname(outputFile))}.${actualExt}`
+  );
+}
+
 function concatUint8(parts: Uint8Array[]): Uint8Array {
   let total = 0;
   for (const p of parts) total += p.length;
@@ -1026,7 +1068,7 @@ interface EncodedSpeechParams {
  */
 async function encodedSpeech(
   context: ProcessingContext,
-  m: MediaModelArgs,
+  m: ModelArgs,
   params: EncodedSpeechParams,
   generation?: Pick<GenerationRequest, "id" | "origin" | "persist">
 ): Promise<{ data?: Uint8Array; mimeType?: string } | null> {
@@ -1072,7 +1114,7 @@ interface GeneratedAudio {
 async function speechAudio(
   context: ProcessingContext,
   provider: BaseProvider | null,
-  m: MediaModelArgs,
+  m: ModelArgs,
   params: EncodedSpeechParams,
   signal: AbortSignal,
   outputFile?: string
@@ -1213,8 +1255,10 @@ function runAudioGeneration(
       req,
       async (provider, signal) => {
         const audio = await call(provider, signal);
+        audio.outputFile = outputFileForMime(audio.outputFile, audio.mimeType);
         if (audio.outputFile && req.persist) {
           req.persist.name = path.basename(audio.outputFile);
+          req.persist.path = audio.outputFile;
         }
         return audio;
       },
@@ -1250,7 +1294,15 @@ function runAudioGeneration(
               };
             }
             try {
-              await context.workspace.write(destination, output.data, mime);
+              // The seam already wrote a named file into the project folder,
+              // which is the run's workspace on every server host.
+              await ensureRunFile(
+                context,
+                output.data,
+                destination,
+                mime,
+                outputFile ? (saved.asset_id ?? null) : null
+              );
             } catch (error) {
               return {
                 status: "failed",
@@ -2061,17 +2113,17 @@ const readMediaBytes: CapabilityExport = {
     if (!isNonBlankString(uri)) {
       return { error: "uri is required and must be a non-empty string" };
     }
-    const trimmed = uri.trim();
+    // A bare id is what an agent reaches for after reading `asset_id` off a
+    // generation result; read it as the asset it names.
+    const trimmed = assetUriForBareId(uri.trim());
     if (filesystemPathForUri(trimmed) !== null) {
       return {
         error: `read_media_bytes does not read filesystem paths (${trimmed}). Use read_file for a workspace file, or pass an asset:// URI.`
       };
     }
-    // A bare id is what an agent reaches for after reading `asset_id` off a
-    // generation result; accept it rather than making that a failed round trip.
-    const ref = trimmed.includes("://")
-      ? { uri: trimmed }
-      : { uri: trimmed, asset_id: trimmed };
+    const owned = await ownedStorageReference(run.context, trimmed, run.projectId);
+    if (!owned.ok) return { error: owned.error };
+    const ref = { uri: owned.ref };
     try {
       const bytes = await loadMediaRefBytes(ref, run.context);
       if (!bytes) {
@@ -2164,7 +2216,9 @@ async function persistWorkspaceFile(
   let abs: string;
   try {
     const root = workspace.localDir ?? (await workspace.scratchDir());
-    abs = path.join(root, workspace.key(relPath));
+    abs = hostMediaPath({ cwd: root, workspace }, relPath);
+    // What a binary wrote is read back only when it is the run's own file.
+    await assertLocalPathIsOwn(workspace, root, abs, relPath);
   } catch (e) {
     return { persist_error: e instanceof Error ? e.message : String(e) };
   }
@@ -2202,7 +2256,8 @@ async function stageInputs(
   context: ProcessingContext,
   workspace: Workspace,
   cwd: string,
-  raw: unknown
+  raw: unknown,
+  projectId: string | null | undefined
 ): Promise<{ staged: Record<string, number> } | { error: string }> {
   if (raw === undefined || raw === null) return { staged: {} };
   if (!isRecord(raw)) {
@@ -2218,7 +2273,11 @@ async function stageInputs(
     };
   }
   const names = entries.map(([name]) => name);
-  const refusal = await confineMediaPaths(names, cwd, MEDIA_PATH_REMEDY);
+  const refusal = await confineMediaPaths(
+    names,
+    { cwd, workspace },
+    MEDIA_PATH_REMEDY
+  );
   if (refusal) return refusal;
 
   const staged: Record<string, number> = {};
@@ -2249,7 +2308,9 @@ async function stageInputs(
       // `loadMediaRefBytes` reads `file://` URIs and absolute paths straight
       // off the host disk. A filesystem-shaped ref resolves through the
       // storage adapter alone, which keeps it inside the storage root.
-      const uri = ref.trim();
+      const owned = await ownedStorageReference(context, ref.trim(), projectId);
+      if (!owned.ok) throw new Error(owned.error);
+      const uri = owned.ref;
       bytes =
         filesystemPathForUri(uri) !== null
           ? ((await context.storage?.retrieve(uri)) ?? null)
@@ -2347,7 +2408,8 @@ async function prepareMediaPaths(
   workspace: Workspace,
   cwd: string,
   paths: readonly string[],
-  extraInputs: unknown
+  extraInputs: unknown,
+  projectId: string | null | undefined
 ): Promise<
   { resolved: Map<string, string>; staged: Record<string, number> } | { error: string }
 > {
@@ -2374,10 +2436,14 @@ async function prepareMediaPaths(
       resolved.set(item, item);
     }
   });
-  const stagedResult = await stageInputs(context, workspace, cwd, toStage);
+  const stagedResult = await stageInputs(context, workspace, cwd, toStage, projectId);
   if ("error" in stagedResult) return stagedResult;
   const local = [...new Set(resolved.values())];
-  const refusal = await confineMediaPaths(local, cwd, MEDIA_PATH_REMEDY);
+  const refusal = await confineMediaPaths(
+    local,
+    { cwd, workspace },
+    MEDIA_PATH_REMEDY
+  );
   if (refusal) return refusal;
   await stageHostBinaryInputs(workspace, local);
   return { resolved, staged: stagedResult.staged };
@@ -2403,7 +2469,7 @@ const mediaEdit: CapabilityExport = {
     if ("error" in root) return root;
     const { workspace, cwd } = root;
     const { parseMediaEditRequest, mediaEditInputs, probeFile, runMediaEdit } =
-      await import("../media-edit.js");
+      await importMediaEdit();
     const request = parseMediaEditRequest(params);
     if ("error" in request) return request;
 
@@ -2412,7 +2478,8 @@ const mediaEdit: CapabilityExport = {
       workspace,
       cwd,
       mediaEditInputs(request),
-      params["inputs"]
+      params["inputs"],
+      run.projectId
     );
     if ("error" in prepared) return prepared;
     const local = (file: string | undefined): string | undefined =>
@@ -2426,12 +2493,14 @@ const mediaEdit: CapabilityExport = {
     };
     const outputRefusal = await confineMediaPaths(
       [request.output],
-      cwd,
+      { cwd, workspace },
       MEDIA_PATH_REMEDY
     );
     if (outputRefusal) return outputRefusal;
 
-    const absolute = (file: string): string => path.join(cwd, workspace.key(file));
+    // The same reading of a path that `confineMediaPaths` judged.
+    const absolute = (file: string): string =>
+      hostMediaPath({ cwd, workspace }, file);
     try {
       const outputDir =
         request.operation === "extract_frames"
@@ -2495,15 +2564,19 @@ const mediaProbe: CapabilityExport = {
       workspace,
       cwd,
       [requested],
-      params["inputs"]
+      params["inputs"],
+      run.projectId
     );
     if ("error" in prepared) return prepared;
     const probePath = prepared.resolved.get(requested) ?? requested;
-    const { probeFile } = await import("../media-edit.js");
+    const { probeFile } = await importMediaEdit();
     try {
       const report: Record<string, unknown> = {
         path: requested,
-        ...(await probeFile(path.join(cwd, workspace.key(probePath)), run.context.signal))
+        ...(await probeFile(
+          hostMediaPath({ cwd, workspace }, probePath),
+          run.context.signal
+        ))
       };
       if (Object.keys(prepared.staged).length > 0) {
         report["staged"] = prepared.staged;
@@ -2589,7 +2662,10 @@ const ytDlp: CapabilityExport = {
 
     // The template is the caller's, so it escapes the workspace as easily as
     // an edit path would. `format` reaches yt-dlp as a selector, never a path.
-    const refusal = await confineArgvToWorkspace([outputFile], cwd);
+    const refusal = await confineOutputTemplate(outputFile, {
+      cwd,
+      workspace
+    });
     if (refusal) return refusal;
     const flagLike =
       refuseFlagLikeValue(outputFile, "output_file") ??
@@ -2644,6 +2720,17 @@ const ytDlp: CapabilityExport = {
     });
 
     try {
+      if (formats.length === 2) {
+        const selection = await runHostBinary(
+          "yt-dlp",
+          ["--ignore-config", "--no-exec", "--no-playlist", "--no-warnings", "--skip-download", "--dump-single-json", "-f", format, "--", url],
+          { cwd, timeoutMs: Math.max(1000, deadline - Date.now()) }
+        );
+        if (selection.exitCode !== 0) {
+          return { success: false, url, error: `yt-dlp format selection failed: ${selection.stderr || selection.stdout}`, exit_code: selection.exitCode };
+        }
+        formats = selectedYtDlpFormats(JSON.parse(selection.stdout) as unknown);
+      }
       if (formats.length === 1) {
         const result = await download(outputFile, formats[0]);
         const printed = lastPrintedLine(result.stdout);
@@ -2693,8 +2780,21 @@ const ytDlp: CapabilityExport = {
         const lines = result.stdout.trim().split("\n").filter(Boolean);
         const printed = lines.at(-1);
         if (!printed) return noFile(stdout, stderr, result.exitCode);
+        // yt-dlp prints a file it skipped because it already exists, and the
+        // printed paths are muxed and then removed. Each must be the run's
+        // own: `confineMediaPaths` judges the path `hostMediaPath` opens with
+        // `assertLocalPathIsOwn`.
+        const relative = workspaceRelative(cwd, printed);
+        const refusal = await confineMediaPaths(
+          [relative],
+          { cwd, workspace },
+          "yt_dlp neither muxes nor removes it."
+        );
+        if (refusal) {
+          return { success: false, url, ...refusal, stdout, stderr, exit_code: 0 };
+        }
         files.push({
-          path: path.resolve(cwd, workspaceRelative(cwd, printed)),
+          path: hostMediaPath({ cwd, workspace }, relative),
           formatId: lines.at(-2) ?? ""
         });
       }
@@ -2707,7 +2807,7 @@ const ytDlp: CapabilityExport = {
       let muxed: string;
       try {
         muxed = (
-          await muxStreamCopy({
+          await (await loadMediaModule()).muxStreamCopy({
             videoPath: video.path,
             audioPath: audio.path,
             outStem,
@@ -2765,6 +2865,7 @@ export const MEDIA_CAPABILITIES: readonly CapabilityExport[] = [
   videoFromReferences,
   generateSpeech,
   generateMusic,
+  generateBatch,
   transcribeAudio,
   embedText,
   readMediaBytes,
@@ -2803,3 +2904,24 @@ export {
   mediaProbe,
   ytDlp
 };
+
+/**
+ * The media edit module. It imports node-av, the optional media-codecs
+ * runtime package, so a missing package becomes an error that names the
+ * install command.
+ */
+export async function importMediaEdit(): Promise<typeof import("../media-edit.js")> {
+  try {
+    return await import("../media-edit.js");
+  } catch (cause) {
+    let message = "";
+    for (let e: unknown = cause, depth = 0; depth < 4 && e; depth += 1) {
+      message += e instanceof Error ? `${e.message}\n` : String(e);
+      e = e instanceof Error ? e.cause : undefined;
+    }
+    if (/node-av|@mediabunny\/server/.test(message)) {
+      throw missingRuntimePackageError("node-av", "media-codecs", cause);
+    }
+    throw cause;
+  }
+}

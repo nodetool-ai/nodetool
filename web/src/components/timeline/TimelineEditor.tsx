@@ -1,4 +1,6 @@
 /** @jsxImportSource @emotion/react */
+import { timelineColorSpaceError } from "@nodetool-ai/timeline";
+import { UnsupportedTimeline } from "./UnsupportedTimeline";
 /**
  * TimelineEditor — top-level page shell for the timeline route.
  *
@@ -16,6 +18,12 @@
  * and takes the Source, Timeline and Script panels out of the dock: a
  * transport strip (the preview mounted audio-only), the tracks, and a
  * resizable dock with the mixer, the device chain, the piano roll and harmony.
+ *
+ * Simple mode, the default, has no dock: the document bar carries the
+ * format chips and the Simple / Expert switch, the preview sits over the
+ * tracks, and the tracks keep their essential controls. The DAW, the
+ * workspaces, the side panels and the status bar are Expert mode's. The
+ * choice is kept per user (`stores/timeline/TimelineEditorMode`).
  *
  * On phones there is no room for a dock: the preview takes the full width, so
  * preview and tracks — the two surfaces you need simultaneously to edit — stay
@@ -53,6 +61,7 @@ import {
   TabGroup,
   type TabItem,
   ToolbarIconButton,
+  ResizableDock,
   ResizeHandle
 } from "../ui_primitives";
 import { isElectron, isLocalhost } from "../../lib/env";
@@ -69,6 +78,10 @@ import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
 import SubtitlesOutlinedIcon from "@mui/icons-material/SubtitlesOutlined";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
+import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
+import AnimationOutlinedIcon from "@mui/icons-material/AnimationOutlined";
+import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
+import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
 import PianoOutlinedIcon from "@mui/icons-material/PianoOutlined";
 import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
 
@@ -94,7 +107,11 @@ import {
 } from "../../hooks/useTimelineSequence";
 import { TracksRegion } from "./Tracks/TracksRegion";
 import { PianoRollPanel } from "./pianoRoll/PianoRollPanel";
-import { useTimelineUIStore, useTimelineUIStoreApi } from "../../stores/timeline/TimelineUIStore";
+import {
+  useTimelineUIStore,
+  useTimelineUIStoreApi,
+  type TimelineUIState
+} from "../../stores/timeline/TimelineUIStore";
 import { useTimelineStore } from "../../stores/timeline/TimelineStore";
 import {
   useAssetsSelectedAsset,
@@ -109,6 +126,12 @@ import { DawWorkspace } from "./daw/dock/DawWorkspace";
 import { FieldDensityContext } from "../ui_primitives";
 import { TimelineInstrumentsPanel } from "./TimelineInstrumentsPanel";
 import { TimelineInspector } from "./Inspector/TimelineInspector";
+import {
+  TimelineAiPanel,
+  TimelineColorPanel,
+  TimelineEffectControlsPanel,
+  TimelineMotionPanel
+} from "./Inspector/TimelineClipPanels";
 import { SourceViewerPanel } from "./SourceViewerPanel";
 import MovieFilterOutlinedIcon from "@mui/icons-material/MovieFilterOutlined";
 import TimelineAgentPanel from "./TimelineAgentPanel";
@@ -123,6 +146,11 @@ import {
 } from "../../hooks/timeline/useLinkedScript";
 import { useHasScript } from "../../hooks/timeline/useHasScript";
 import { useTimelineLayoutStore } from "../../stores/timeline/TimelineLayoutStore";
+import {
+  TimelineSimpleModeContext,
+  useTimelineEditorMode
+} from "../../stores/timeline/TimelineEditorMode";
+import { TimelineFormatChips, TimelineModeSwitch } from "./TimelineModeControls";
 import { useTimelineDockLayoutStore } from "../../stores/timeline/useTimelineDockLayoutStore";
 import { TIMELINE_SIDE_PANEL_IDS, type TimelinePanelId } from "../../stores/timeline/TimelineDockLayout";
 import { DockCanvas, type DockMaximizeController } from "../dock/DockCanvas";
@@ -154,6 +182,7 @@ import { useWorkflowFreshnessCheck } from "../../hooks/timeline/useWorkflowFresh
 import { useTimelineGenerationSubscriptions } from "../../hooks/timeline/useGenerateClip";
 import { useLoadTimelineIntoStore } from "../../hooks/timeline/useLoadTimelineIntoStore";
 import { useTimelineAutosave } from "../../hooks/timeline/useTimelineAutosave";
+import { useCloudWindowTimelineDrafts } from "../../hooks/timeline/useCloudWindowTimelineDrafts";
 import { useTimelineExternalSync } from "../../hooks/timeline/useTimelineExternalSync";
 import { useTimelineSave } from "../../hooks/timeline/useTimelineSave";
 import { useTimelineExport } from "../../hooks/timeline/useTimelineExport";
@@ -169,6 +198,9 @@ import "./fonts.css";
 /** Phone drag handle — 6px is under any reasonable touch target. */
 const TOUCH_HANDLE_HEIGHT_PX = SPACING.xxl * 4;
 /** Phone layout only: on desktop the dock sizes the Timeline panel. */
+/** Width of Simple mode's assistant column, in px. Matches the other editors. */
+const SIMPLE_ASSISTANT_WIDTH = 340;
+
 const DEFAULT_TRACKS_HEIGHT_PX = 240;
 const MIN_TRACKS_HEIGHT_PX = 80;
 const MAX_TRACKS_HEIGHT_PX = 600;
@@ -359,10 +391,14 @@ const PreviewRegion: React.FC<{
 });
 PreviewRegion.displayName = "PreviewRegion";
 
-type InspectorTab = "inspector" | "shot" | "source" | "instrument" | "agent" | "history" | "script" | "code";
+type InspectorTab = TimelineUIState["panelTab"];
 
 const INSPECTOR_TABS = [
   { value: "inspector", label: "Inspector", icon: <TuneOutlinedIcon fontSize="small" /> },
+  { value: "effectControls", label: "Effect Controls", icon: <LayersOutlinedIcon fontSize="small" /> },
+  { value: "motion", label: "Motion", icon: <AnimationOutlinedIcon fontSize="small" /> },
+  { value: "color", label: "Color", icon: <PaletteOutlinedIcon fontSize="small" /> },
+  { value: "ai", label: "AI", icon: <AutoFixHighOutlinedIcon fontSize="small" /> },
   { value: "instrument", label: "Instruments", icon: <PianoOutlinedIcon fontSize="small" /> },
   { value: "source", label: "Source", icon: <MovieFilterOutlinedIcon fontSize="small" /> },
   { value: "agent", label: "Assistant", icon: <AutoAwesomeIcon fontSize="small" /> },
@@ -414,7 +450,8 @@ const useAvailableInspectorTabs = (
     (item.value !== "instrument" || hasMidiTrack) &&
     (item.value !== "source" || hasSourceAsset)
   );
-  if (hasShotClip) tabs.splice(1, 0, SHOT_TAB);
+  // Shot follows the clip panels, as it does in the dock.
+  if (hasShotClip) tabs.splice(5, 0, SHOT_TAB);
   if (hasScript) tabs.push(SCRIPT_TAB);
   if (hasCode) tabs.push(CODE_TAB);
   const activeTab = tabs.some((item) => item.value === tab) ? tab : "inspector";
@@ -424,6 +461,10 @@ const useAvailableInspectorTabs = (
 /** The dock panel each `panelTab` request opens. The phone sheet shows the tab itself. */
 const PANEL_TAB_DOCK_ID: Record<InspectorTab, TimelinePanelId> = {
   inspector: "inspector",
+  effectControls: "effectControls",
+  motion: "motion",
+  color: "color",
+  ai: "ai",
   shot: "shot",
   source: "source",
   instrument: "instruments",
@@ -481,6 +522,14 @@ const MobilePanelSheet: React.FC<{
       <FlexColumn fullWidth sx={{ height: "52vh", minHeight: 0 }}>
         {activeTab === "inspector" ? (
           <TimelineInspector />
+        ) : activeTab === "effectControls" ? (
+          <TimelineEffectControlsPanel />
+        ) : activeTab === "motion" ? (
+          <TimelineMotionPanel />
+        ) : activeTab === "color" ? (
+          <TimelineColorPanel />
+        ) : activeTab === "ai" ? (
+          <TimelineAiPanel />
         ) : activeTab === "shot" ? (
           <TimelineShotPanel />
         ) : activeTab === "instrument" ? (
@@ -582,6 +631,18 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   const navigate = useNavigate();
   const theme = useTheme();
   const isMobile = useTimelineIsMobile();
+  const { mode: editorMode, setMode: setEditorMode } = useTimelineEditorMode();
+  const simpleMode = editorMode === "simple";
+  /** Phones and Simple mode stack the preview over the tracks, with no dock. */
+  const stacked = isMobile || simpleMode;
+  // Simple mode docks the assistant at the right edge on desktop, as the
+  // other editors do. Phones keep the stacked editor alone.
+  const [simpleAssistantOpen, setSimpleAssistantOpen] = useState(true);
+  const toggleSimpleAssistant = useCallback(
+    () => setSimpleAssistantOpen((open) => !open),
+    []
+  );
+  const simpleAssistantShown = simpleMode && !isMobile && simpleAssistantOpen;
   const [generateOpen, setGenerateOpen] = useState(false);
   const openGenerate = useCallback(() => setGenerateOpen(true), []);
   const closeGenerate = useCallback(() => setGenerateOpen(false), []);
@@ -648,6 +709,9 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   // declaration order on unmount, so autosave's closing flush must come
   // before the load hook's store reset or the last edits are lost.
   const { flush: flushAutosave } = useTimelineAutosave();
+
+  // In the desktop app's cloud window, keep unsent edits as local drafts.
+  useCloudWindowTimelineDrafts();
 
   // Mirror the fetched sequence into the TimelineStore so store-bound
   // components (Tracks, Inspector, ActivityIndicator) render its content.
@@ -804,7 +868,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     const observer = new ResizeObserver(update);
     observer.observe(column);
     return () => observer.disconnect();
-  }, [isMobile]);
+  }, [stacked]);
   const effectiveTracksHeight = Math.min(tracksHeight, maxTracksHeight);
   /** Apply and remember a height the user chose (drag, keys, reset). */
   const commitTracksHeight = useCallback((height: number) => {
@@ -905,7 +969,11 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   /** Query finished without a usable row (disabled id, error, or empty). */
   const sequenceUnavailable = !isLoading && (isError || !sequence);
   /** Loading and error states keep the video layout, which shows them. */
-  const dawActive = dawMode && !isLoading && !sequenceUnavailable;
+  const dawActive = dawMode && !simpleMode && !isLoading && !sequenceUnavailable;
+  // Simple mode has no DAW, so entering it leaves DAW mode.
+  useEffect(() => {
+    if (simpleMode && dawMode) setDawMode(false);
+  }, [simpleMode, dawMode, setDawMode]);
 
   const { data: userTimelines } = useTimelines(undefined, {
     enabled: sequenceUnavailable
@@ -989,9 +1057,13 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     { id: "transcript", node: <TimelineScriptPanel />, visible: (hasScript || !!linkedScriptId) && !dawActive },
     { id: "storyboard", node: <TimelineStoryboardPanel />, visible: !dawActive },
     { id: "inspector", node: <TimelineInspector /> },
+    { id: "effectControls", node: <TimelineEffectControlsPanel /> },
+    { id: "motion", node: <TimelineMotionPanel /> },
+    { id: "color", node: <TimelineColorPanel /> },
     { id: "shot", node: <TimelineShotPanel />, visible: hasShotClip },
     { id: "instruments", node: <TimelineInstrumentsPanel />, visible: hasMidiTrack },
     { id: "assistant", node: <TimelineAgentPanel /> },
+    { id: "ai", node: <TimelineAiPanel /> },
     { id: "history", node: <TimelineVersionHistoryPanel sequenceId={sequenceId} /> },
     { id: "code", node: <CodePanel />, visible: hasCode }
   ];
@@ -1007,7 +1079,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   });
   const dock = useMemo<TimelineDockController | null>(
     () =>
-      isMobile
+      stacked
         ? null
         : createTimelineDockController({
             store: dockStore,
@@ -1025,7 +1097,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
                 content: message
               })
           }),
-    [dockStore, isMobile, uiStoreApi]
+    [dockStore, stacked, uiStoreApi]
   );
   useTimelineDockCommands(dock, dockStore);
 
@@ -1073,7 +1145,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   // Video or DAW, then the layouts: one Workspace menu (no phone dock).
   const workspaceMenu = useMemo(
     () =>
-      isMobile ? undefined : (
+      stacked ? undefined : (
         <DockLayoutMenu
           store={dockStore}
           panels={dockRegistrations.filter((entry) =>
@@ -1108,9 +1180,9 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       dockStore,
       dockRegistrations,
       dockPanelIds,
-      isMobile,
       sequenceUnavailable,
       setDawMode,
+      stacked,
       t
     ]
   );
@@ -1121,13 +1193,45 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     allowInInputs: true
   });
 
-  const documentBar = (
+  // A phone's bar has no room for the switch, so the ⋮ menu carries the mode.
+  const modeControls = isMobile ? undefined : (
+    <>
+      {simpleMode && !sequenceUnavailable && (
+        <TimelineFormatChips onOpenSettings={handleOpenSettings} />
+      )}
+      <TimelineModeSwitch mode={editorMode} onChange={setEditorMode} />
+    </>
+  );
+
+  // Simple mode keeps the title, undo, the save state and Export. The rest
+  // of the bar (workspaces, panel toggles, the ⋮ menu) is Expert mode's.
+  const documentBar = simpleMode ? (
     <TimelineDocumentBar
       tab={tab}
       title={sequence?.name ?? ""}
       sequenceId={sequenceUnavailable ? undefined : sequenceId}
       isSaving={isSaving}
       showHistory={!sequenceUnavailable}
+      modeControls={modeControls}
+      editorMode={editorMode}
+      onSetEditorMode={setEditorMode}
+      onToggleAssistant={
+        isMobile || sequenceUnavailable ? undefined : toggleSimpleAssistant
+      }
+      assistantVisible={simpleAssistantOpen}
+      onExportVideo={sequenceUnavailable ? undefined : handleExportVideo}
+      isExporting={isExporting}
+    />
+  ) : (
+    <TimelineDocumentBar
+      tab={tab}
+      title={sequence?.name ?? ""}
+      sequenceId={sequenceUnavailable ? undefined : sequenceId}
+      isSaving={isSaving}
+      showHistory={!sequenceUnavailable}
+      modeControls={modeControls}
+      editorMode={editorMode}
+      onSetEditorMode={setEditorMode}
       workspaceMenu={workspaceMenu}
       dawMode={dawMode}
       onSetDawMode={sequenceUnavailable ? undefined : setDawMode}
@@ -1181,6 +1285,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   return (
     <FieldDensityContext.Provider value="compact">
     <TimelineDockContext.Provider value={dock}>
+    <TimelineSimpleModeContext.Provider value={simpleMode}>
     <FlexColumn fullWidth fullHeight css={editorStyles(theme)}>
       {documentBar}
       {conflictBanner}
@@ -1197,7 +1302,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
         onSelectFolder={(folderId) => void saveAsAsset(folderId, sequence?.name)}
       />
 
-      {isMobile ? (
+      {stacked ? (
       <FlexRow fullWidth sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
       <FlexColumn ref={editorColumnRef} sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
       {dawActive ? (
@@ -1260,6 +1365,20 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       </>
       )}
       </FlexColumn>
+      {simpleAssistantShown && !sequenceUnavailable && (
+        <ResizableDock
+          storageKey="timeline_simple_assistant"
+          defaultWidth={SIMPLE_ASSISTANT_WIDTH}
+          ariaLabel={t("timelineSimpleMode.resizeAssistant")}
+        >
+          <FlexColumn
+            fullWidth
+            sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+          >
+            <TimelineAgentPanel />
+          </FlexColumn>
+        </ResizableDock>
+      )}
       </FlexRow>
       ) : (
       /* ── Desktop: the dock ─────────────────────────────────────── */
@@ -1287,6 +1406,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       )}
 
       {/* ── Bottom status bar ─────────────────────────────────────── */}
+      {!simpleMode && (
       <TimelineStatusBar
         actionSlot={
           isMobile ? (
@@ -1304,9 +1424,10 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
           ) : undefined
         }
       />
+      )}
 
       {/* ── Phone panel sheet ─────────────────────────────────────── */}
-      {isMobile && (
+      {isMobile && !simpleMode && (
         <MobilePanelSheet
           open={panelSheetOpen}
           onClose={closePanelSheet}
@@ -1378,6 +1499,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       </Dialog>
 
     </FlexColumn>
+    </TimelineSimpleModeContext.Provider>
     </TimelineDockContext.Provider>
     </FieldDensityContext.Provider>
   );
@@ -1391,14 +1513,18 @@ TimelineEditorBody.displayName = "TimelineEditorBody";
  * autosave hooks run inside the body, under the provider, so they bind to this
  * instance's stores rather than a shared singleton.
  */
-export const TimelineEditor: React.FC<TimelineEditorProps> = ({
-  active = true,
-  ...bodyProps
-}) => (
-  <TimelineProvider active={active}>
-    <TimelineEditorBody {...bodyProps} active={active} />
-  </TimelineProvider>
-);
+export const TimelineEditor: React.FC<TimelineEditorProps> = ({ active = true, ...bodyProps }) => {
+  const { sequenceId: routeId } = useParams<{ sequenceId: string }>();
+  const { data: sequence } = useTimeline(bodyProps.sequenceId ?? routeId);
+  if (sequence && timelineColorSpaceError(sequence)) {
+    return <UnsupportedTimeline sequence={sequence} />;
+  }
+  return (
+    <TimelineProvider active={active}>
+      <TimelineEditorBody {...bodyProps} active={active} />
+    </TimelineProvider>
+  );
+};
 
 TimelineEditor.displayName = "TimelineEditor";
 

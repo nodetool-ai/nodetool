@@ -1,3 +1,4 @@
+#include "../../tests/TestAssetCacheRoot.h"
 #include "edit/ClipGestureController.h"
 #include "ai/GenerationController.h"
 #include "../../tests/TestHttpServer.h"
@@ -37,7 +38,9 @@ private slots:
         TimelineModel timeline;
         timeline.setTimeline(std::move(*parsed.timeline));
         PlaybackClock clock;
+        TestAssetCacheRoot assetCache;
         QQmlEngine engine;
+        assetCache.install(engine);
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/TimelineEditor.qml"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> editor(component.createWithInitialProperties({
@@ -79,6 +82,9 @@ private slots:
         QVERIFY(generation);
         generation->m_target = nt::server::SaveTarget{server.base(), {}, "timeline", cache.path()};
         gestures->setSelection({QStringLiteral("clip")});
+        QVariant aiShown;
+        QVERIFY(QMetaObject::invokeMethod(editor.get(), "focusPanel", Q_RETURN_ARG(QVariant, aiShown), Q_ARG(QVariant, QStringLiteral("ai"))));
+        QVERIFY(aiShown.toBool());
         const std::function<QQuickItem*(QQuickItem*, const QString&)> findNamed = [&](QQuickItem* item, const QString& name) -> QQuickItem* {
             if (item->objectName() == name) return item;
             for (auto* child : item->childItems()) if (auto* found = findNamed(child, name)) return found;
@@ -143,7 +149,9 @@ private slots:
         TimelineModel timeline;
         timeline.setTimeline(std::move(*parsed.timeline));
         PlaybackClock clock;
+        TestAssetCacheRoot assetCache;
         QQmlEngine engine;
+        assetCache.install(engine);
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/TimelineEditor.qml"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> editor(component.createWithInitialProperties({
@@ -183,7 +191,9 @@ private slots:
         gestures.setTimeline(&timeline);
         gestures.setClock(&clock);
 
+        TestAssetCacheRoot assetCache;
         QQmlEngine engine;
+        assetCache.install(engine);
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/ai/GenerateToolbar.qml"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         const QVariantMap props{{"timeline", QVariant::fromValue(&timeline)}, {"gestures", QVariant::fromValue(&gestures)}};

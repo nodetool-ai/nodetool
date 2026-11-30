@@ -26,6 +26,7 @@
  * `timeline/outputFormats.ts`.
  */
 
+import { assertTimelineColorSpaceSupported } from "@nodetool-ai/timeline";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { DocumentRef, TimelineRef, VideoRef } from "@nodetool-ai/protocol";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
@@ -65,6 +66,7 @@ import {
   type TimelineTrack
 } from "@nodetool-ai/timeline";
 import { tagAsNode, tagAsServer } from "@nodetool-ai/nodes-utils";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -367,6 +369,13 @@ function audioEffectSteps(effect: TrackEffect): string[] {
         `highshelf=f=${biquadHz(effect.highFreq)}:g=${effect.highGainDb}:t=s:w=1`
       ];
     case "filter": {
+      if (
+        effect.mode !== "lowpass" &&
+        effect.mode !== "highpass" &&
+        effect.mode !== "bandpass"
+      ) {
+        return [];
+      }
       const q =
         effect.mode === "bandpass"
           ? Math.max(0.0001, effect.q)
@@ -660,7 +669,10 @@ class MidiFiles {
       instrument,
       sampleRate: MIDI_SAMPLE_RATE
     });
-    const file = path.join(this.workDir, `midi_${clip.id}.wav`);
+    const safeId = /^[A-Za-z0-9_-]{1,128}$/.test(clip.id)
+      ? clip.id
+      : createHash("sha256").update(clip.id).digest("hex").slice(0, 24);
+    const file = path.join(this.workDir, `midi_${safeId}.wav`);
     await fs.writeFile(file, encodeWavPcm16(mono, MIDI_SAMPLE_RATE));
     return file;
   }
@@ -1153,6 +1165,7 @@ export class RenderTimelineNode extends BaseNode {
     context?: ProcessingContext
   ): Promise<RenderTimelineNodeOutputs> {
     const seq = await loadTimelineSequence(this.timeline, context);
+    assertTimelineColorSpaceSupported(seq);
     const ctx = context as ProcessingContext;
     const scale = previewScaleOf(this.preview_scale);
     const width = evenScaled(seq.width > 0 ? seq.width : 1920, scale);
@@ -1196,6 +1209,16 @@ export class RenderTimelineNode extends BaseNode {
       let renderMode: "browser" | "composited" | "rough_cut";
 
       const browserPath = path.join(workDir, `rendered.${output.extension}`);
+      const missingBrowserAssets = new Set<string>();
+      const resolveFinalAssetPath = async (assetId: string): Promise<string | null> => {
+        // Managed preview sidecars may be supplied as URIs as well as asset IDs.
+        const proxy = /(?:^|[/\\])[a-f0-9]{32}_proxy(?:\.(?:mp4|webm|json))?(?:[?#].*)?$/;
+        if (proxy.test(assetId)) {
+          return null;
+        }
+        const file = await assets.path(assetId);
+        return file && !proxy.test(file) ? file : null;
+      };
       const renderedInBrowser = browserRendererEnabled()
         ? await this.renderInBrowser(ctx, {
             sequence: seq,
@@ -1205,12 +1228,23 @@ export class RenderTimelineNode extends BaseNode {
             durationMs,
             output,
             bitrate: Math.max(0, Number(this.bitrate) || 0),
-            resolveAssetPath: (assetId) => assets.path(assetId),
+            resolveAssetPath: async (assetId) => {
+              const file = await resolveFinalAssetPath(assetId);
+              if (!file) {
+                missingBrowserAssets.add(assetId);
+              }
+              return file;
+            },
             outPath: browserPath,
             workDir
           })
         : false;
       if (renderedInBrowser) {
+        if (missingBrowserAssets.size > 0) {
+          throw new Error(
+            `Timeline export is incomplete: media asset ${[...missingBrowserAssets].map((id) => `"${id}"`).join(", ")} has no readable original. Restore the original media and export again.`
+          );
+        }
         basePath = browserPath;
         renderMode = "browser";
         // The browser writes picture only: every audible clip is mixed in
@@ -1227,7 +1261,7 @@ export class RenderTimelineNode extends BaseNode {
           height,
           fps,
           durationMs,
-          resolveAssetPath: (assetId) => assets.path(assetId),
+          resolveAssetPath: resolveFinalAssetPath,
           outPath: basePath,
           output,
           onProgress: this.progressReporter(ctx),
@@ -1251,6 +1285,11 @@ export class RenderTimelineNode extends BaseNode {
             "warning"
           );
         }
+        this.log(
+          ctx,
+          `Rendered ${result.totalFrames} frames with the Node/Dawn WebGPU compositor (${result.adapter ?? "unknown adapter"}).`,
+          "info"
+        );
         renderMode = "composited";
         // A composite carries no sound: every audible clip is mixed in below,
         // including the audio muxed into video clips.

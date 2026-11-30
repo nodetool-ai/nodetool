@@ -14,10 +14,24 @@ vi.mock("@nodetool-ai/node-sdk", async (orig) => ({
 }));
 
 // ── Mock @nodetool-ai/models ────────────────────────────────────────────────────
+// Reference sets live in the database this suite replaces with stubs. Their
+// behavior is covered by tests/document-refs.test.ts.
+vi.mock("../src/lib/document-refs.js", () => ({
+  checkAttach: vi.fn().mockResolvedValue([]),
+  findUnreadableFile: vi.fn().mockResolvedValue({ unreadable: null, toAdmit: [] }),
+  fileNotReadableMessage: (file: string) => file,
+  ensureCurrentSet: vi.fn().mockResolvedValue("current:"),
+  publishSave: vi.fn().mockResolvedValue(undefined),
+  ensureVersionSets: vi.fn().mockResolvedValue(undefined),
+  readableSharedFiles: vi.fn().mockResolvedValue(new Set())
+}));
+
 vi.mock("@nodetool-ai/models", async (orig) => {
   const actual = await orig<typeof import("@nodetool-ai/models")>();
   return {
     ...actual,
+    // Collaborator names come from the user directory; these tests have none.
+    getUserAccounts: vi.fn(async () => new Map()),
     Workflow: {
       ...actual.Workflow,
       get: vi.fn(),
@@ -59,6 +73,11 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       grantedWorkflowIds: vi.fn(),
       listForWorkflow: vi.fn(),
       listForUser: vi.fn(),
+      listFor: vi.fn(async () => []),
+      findInvitation: vi.fn(),
+      invite: vi.fn(),
+      redeem: vi.fn(),
+      setRole: vi.fn(),
       upsert: vi.fn(),
       remove: vi.fn(),
       removeAllForWorkflow: vi.fn()
@@ -99,6 +118,14 @@ import {
   WorkflowShare
 } from "@nodetool-ai/models";
 import { syncTriggerRegistrations } from "../src/lib/workflow-service.js";
+
+// Permission flags are covered in permissions.test.ts. Here every flag is held.
+vi.mock("../src/lib/permissions.js", () => ({
+  requirePermission: async () => undefined,
+  permissionsFor: async () => new Proxy({}, { get: () => true }),
+  permissionRefusal: (flag: string) => flag,
+  forgetPermissions: () => undefined
+}));
 
 const createCaller = createCallerFactory(appRouter);
 
@@ -459,7 +486,9 @@ describe("workflows router", () => {
       expect(Workflow.updateFieldsIfUnchanged).toHaveBeenCalledWith(
         "wf-1",
         wf.updated_at,
-        expect.objectContaining({ name: "Updated Name" })
+        expect.objectContaining({ name: "Updated Name" }),
+        undefined,
+        expect.objectContaining({ saveType: "checkpoint" })
       );
     });
 
@@ -609,7 +638,13 @@ describe("workflows router", () => {
       expect(Workflow.updateFieldsIfUnchanged).toHaveBeenCalledWith(
         "wf-1",
         wf.updated_at,
-        { graph: { nodes: [], edges: [] } }
+        {
+          graph: { nodes: [], edges: [] },
+          schema_version: 1,
+          last_writer_instance: null
+        },
+        undefined,
+        expect.objectContaining({ saveType: "checkpoint" })
       );
       expect(wf.save).not.toHaveBeenCalled();
     });
@@ -636,7 +671,13 @@ describe("workflows router", () => {
       expect(Workflow.updateFieldsIfUnchanged).toHaveBeenCalledWith(
         "wf-cp",
         wf.updated_at,
-        { graph: { nodes: [], edges: [] } }
+        {
+          graph: { nodes: [], edges: [] },
+          schema_version: 1,
+          last_writer_instance: null
+        },
+        undefined,
+        expect.objectContaining({ saveType: "checkpoint" })
       );
       expect(WorkflowVersion).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -777,7 +818,12 @@ describe("workflows router", () => {
         (
           result.workflows as Array<{ name: string; needs?: unknown }>
         ).find((workflow) => workflow.name === name)?.needs;
-      expect(needsOf("Blur an Image")).toEqual({
+      expect(result.workflows).toContainEqual(expect.objectContaining({
+        name: "Comfy Z-Image Turbo",
+        run_mode: "comfy",
+        needs: { modelKinds: [], requiredSettings: ["COMFY_API_KEY"] }
+      }));
+      expect(needsOf("Trim a Clip")).toEqual({
         modelKinds: [],
         requiredSettings: []
       });
@@ -1084,7 +1130,9 @@ describe("workflows router", () => {
         expect(Workflow.updateFieldsIfUnchanged).toHaveBeenCalledWith(
           "wf-1",
           wf.updated_at,
-          { graph: ver.graph }
+          { graph: ver.graph, last_writer_instance: null, schema_version: 1 },
+          undefined,
+          expect.objectContaining({ description: "Before restore to v1" })
         );
         expect(wf.save).not.toHaveBeenCalled();
         expect(syncTriggerRegistrations).toHaveBeenCalledWith(
@@ -1131,7 +1179,7 @@ describe("workflows router", () => {
     });
 
     describe("delete", () => {
-      it("deletes a version by id", async () => {
+      it("lets an editor delete a version they saved", async () => {
         const ver = makeVersion({
           id: "ver-1",
           user_id: "user-1",
@@ -1140,6 +1188,12 @@ describe("workflows router", () => {
         (WorkflowVersion.get as ReturnType<typeof vi.fn>).mockResolvedValue(
           ver
         );
+        (Workflow.get as ReturnType<typeof vi.fn>).mockResolvedValue(
+          makeWorkflow({ id: "wf-1", user_id: "other-owner" })
+        );
+        (
+          WorkflowCollaborator.findFor as ReturnType<typeof vi.fn>
+        ).mockResolvedValue({ role: "editor" });
 
         const caller = createCaller(makeCtx());
         const result = await caller.workflows.versions.delete({
@@ -1148,6 +1202,32 @@ describe("workflows router", () => {
         });
         expect(result).toEqual({ ok: true });
         expect(ver.delete).toHaveBeenCalled();
+      });
+
+      it("keeps a version from its author once they no longer hold editor", async () => {
+        const ver = makeVersion({
+          id: "ver-1",
+          user_id: "user-1",
+          workflow_id: "wf-1"
+        });
+        (WorkflowVersion.get as ReturnType<typeof vi.fn>).mockResolvedValue(
+          ver
+        );
+        (Workflow.get as ReturnType<typeof vi.fn>).mockResolvedValue(
+          makeWorkflow({ id: "wf-1", user_id: "other-owner" })
+        );
+        (
+          WorkflowCollaborator.findFor as ReturnType<typeof vi.fn>
+        ).mockResolvedValue({ role: "viewer" });
+
+        const caller = createCaller(makeCtx());
+        await expect(
+          caller.workflows.versions.delete({
+            id: "wf-1",
+            version_id: "ver-1"
+          })
+        ).rejects.toMatchObject({ code: "NOT_FOUND" });
+        expect(ver.delete).not.toHaveBeenCalled();
       });
 
       it("throws NOT_FOUND when version does not exist", async () => {
@@ -1311,7 +1391,9 @@ describe("workflows.sharing router", () => {
       expect(Workflow.updateFieldsIfUnchanged).toHaveBeenCalledWith(
         "wf-1",
         wf.updated_at,
-        expect.not.objectContaining({ access: expect.anything() })
+        expect.not.objectContaining({ access: expect.anything() }),
+        undefined,
+        expect.objectContaining({ saveType: "checkpoint" })
       );
     });
 
@@ -1422,9 +1504,14 @@ describe("workflows.sharing router", () => {
         makeShare({ role: "editor" })
       );
       asMock(Workflow.get).mockResolvedValue(wf);
-      asMock(WorkflowCollaborator.upsert).mockResolvedValue(
+      const share = makeShare({ role: "editor" });
+      asMock(WorkflowShare.findByToken).mockResolvedValue(share);
+      asMock(WorkflowCollaborator.redeem).mockResolvedValue(
         makeGrant({ user_id: "user-1", role: "editor" })
       );
+      asMock(WorkflowCollaborator.listFor).mockResolvedValue([
+        makeGrant({ user_id: "user-1", role: "editor" })
+      ]);
 
       const caller = createCaller(makeCtx());
       const result = await caller.workflows.sharing.accept({
@@ -1432,12 +1519,10 @@ describe("workflows.sharing router", () => {
       });
       expect(result.workflow.id).toBe("wf-1");
       expect(result.role).toBe("editor");
-      expect(WorkflowCollaborator.upsert).toHaveBeenCalledWith({
-        workflowId: "wf-1",
-        userId: "user-1",
-        role: "editor",
-        invitedBy: "user-1"
-      });
+      expect(WorkflowCollaborator.redeem).toHaveBeenCalledWith(
+        share,
+        "user-1"
+      );
     });
 
     it("does not grant the owner a collaborator row", async () => {
@@ -1450,7 +1535,7 @@ describe("workflows.sharing router", () => {
         token: "tok_abc"
       });
       expect(result.workflow.id).toBe("wf-1");
-      expect(WorkflowCollaborator.upsert).not.toHaveBeenCalled();
+      expect(WorkflowCollaborator.redeem).not.toHaveBeenCalled();
     });
 
     it("rejects revoked tokens", async () => {
@@ -1484,12 +1569,31 @@ describe("workflows.sharing router", () => {
       await expect(
         caller.workflows.sharing.accept({ token: "tok_abc" })
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
-      expect(WorkflowCollaborator.upsert).not.toHaveBeenCalled();
+      expect(WorkflowCollaborator.redeem).not.toHaveBeenCalled();
     });
 
     it("duplicatePublic copies the workflow into the caller's account", async () => {
       const graph = {
-        nodes: [{ id: "n1", type: "nodetool.input.StringInput", data: {} }],
+        nodes: [
+          {
+            id: "n1",
+            type: "nodetool.input.StringInput",
+            data: {
+              workflow_json: {
+                graph: {
+                  nodes: [
+                    {
+                      id: "bot",
+                      type: "messaging.discord.DiscordBotTrigger",
+                      data: { token: "FAKE_TEST_SECRET", message: "hello" }
+                    }
+                  ],
+                  edges: []
+                }
+              }
+            }
+          }
+        ],
         edges: []
       };
       asMock(WorkflowShare.findByToken).mockResolvedValue(
@@ -1516,8 +1620,32 @@ describe("workflows.sharing router", () => {
           user_id: "user-1",
           name: "Shared",
           access: "private",
-          graph
+          graph: {
+            ...graph,
+            nodes: [
+              expect.objectContaining({
+                data: {
+                  workflow_json: {
+                    graph: {
+                      nodes: [
+                        {
+                          id: "bot",
+                          type: "messaging.discord.DiscordBotTrigger",
+                          data: { token: "", message: "hello" }
+                        }
+                      ],
+                      edges: []
+                    }
+                  }
+                }
+              })
+            ]
+          }
         })
+      );
+      expect(JSON.stringify(result)).not.toContain("FAKE_TEST_SECRET");
+      expect(graph.nodes[0].data.workflow_json.graph.nodes[0].data.token).toBe(
+        "FAKE_TEST_SECRET"
       );
       expect(WorkflowCollaborator.upsert).not.toHaveBeenCalled();
     });
@@ -1554,9 +1682,11 @@ describe("workflows.sharing router", () => {
         user_id: "user-2"
       });
       expect(result.ok).toBe(true);
+      // The remover is passed so the removal holds against a kept link.
       expect(WorkflowCollaborator.remove).toHaveBeenCalledWith(
         "wf-1",
-        "user-2"
+        "user-2",
+        "user-1"
       );
     });
 

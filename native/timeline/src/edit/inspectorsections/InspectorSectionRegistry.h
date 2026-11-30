@@ -5,10 +5,12 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 namespace nt::inspector {
-// Web sequence: Media 10, Timing 20, Render 30, Transform 40, Color 50,
-// Effects 60, Mask 70, Transition 80, Animate 90. Render/Transform/Animate
-// are hosted directly. Register other sections before 30 or between 40 and 90.
-bool registerInspectorSection(QString id, QUrl source, int order, QString title);
+// Sections are small components, and `panel` names the panel that hosts one. "inspector" lists its
+// sections in order: Text 5, Shape 6, Media 10, Timing 20, Caption 25, Transition 80. "motion" lists
+// its own in order after Animate, which it hosts directly, and "ai" lists its own after the
+// generate section. Effect Controls places each section it
+// hosts as a group, by id. Moving a section between panels is this one argument.
+bool registerInspectorSection(QString id, QUrl source, int order, QString title, QString panel = QStringLiteral("inspector"));
 }
 
 class InspectorSectionRegistry : public QObject {

@@ -5,7 +5,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import type { Theme } from "@mui/material/styles";
 import { useCallback, useEffect, useMemo, useRef, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
-import type { ChatSource } from "@nodetool-ai/protocol";
+import { isModelSelected, type ChatSource } from "@nodetool-ai/protocol";
 import {
   Node,
   Edge,
@@ -19,7 +19,6 @@ import {
 } from "../../../stores/ApiTypes";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
 import {
   FlexColumn,
   FlexRow,
@@ -31,18 +30,13 @@ import {
 import ChatThreadView from "../thread/ChatThreadView";
 import { isCompactionMessage } from "../message/CompactionCard";
 import ChatInputSection from "./ChatInputSection";
+import ChatTitleMenu from "./ChatTitleMenu";
 import ChatErrorBanner from "./ChatErrorBanner";
-import MobileRailTabs, { type MobileRail } from "./MobileRailTabs";
-import { TodoSidebar } from "../sidebar/TodoSidebar";
-import { TaskUpdateSidebar } from "../sidebar/TaskUpdateSidebar";
+import { TaskDock } from "../composer/TaskDock";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
-import useMediaGenerationStore from "../../../stores/MediaGenerationStore";
-import ImageGenerationFeed from "../generation/ImageGenerationFeed";
-import VideoGenerationFeed from "../generation/VideoGenerationFeed";
-import AudioGenerationFeed from "../generation/AudioGenerationFeed";
-import { inferMediaCategory } from "../generation/extractGenerationTurns";
 import { getThreadRuntime } from "../../../core/chat/threadRuntime";
 import { useNotificationStore } from "../../../stores/NotificationStore";
+import { useThreadVersions } from "../../../serverState/useThreadVersions";
 import { useCombo } from "../../../stores/KeyPressedStore";
 import { useClipboard } from "../../../hooks/browser/useClipboard";
 import { canTakeFocus, isTextInputActive } from "../../../utils/browser";
@@ -57,10 +51,7 @@ import {
 } from "../types/chat.types";
 import { conversationToMarkdown } from "../utils/conversationMarkdown";
 import { isTitleFromQuestion, titleFromQuestion } from "../utils/threadUtils";
-import type {
-  ChatOutgoingMessage,
-  MediaGenerationRequest
-} from "../types/media.types";
+import type { ChatOutgoingMessage } from "../types/media.types";
 
 const styles = (theme: Theme) =>
   css({
@@ -115,6 +106,15 @@ const styles = (theme: Theme) =>
       zIndex: Z_INDEX.dropdown,
       "& svg": { fontSize: "var(--fontSizeNormal)" }
     },
+    ".chat-overlay-title": {
+      position: "absolute",
+      top: getSpacingPx(SPACING.md),
+      left: getSpacingPx(SPACING.lg),
+      zIndex: Z_INDEX.dropdown,
+      maxWidth: "50%",
+      minWidth: 0,
+      "& .chat-title-button": { maxWidth: "100%", minWidth: 0 }
+    },
     "&::before": {
       content: '""',
       position: "absolute",
@@ -132,11 +132,29 @@ const styles = (theme: Theme) =>
       maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px`,
       alignSelf: "center"
     },
-    // The rails size themselves for the desktop column; full width is the
-    // only thing that changes when one takes the conversation's place.
-    ".chat-mobile-rail > aside": {
-      width: "100%",
-      borderLeft: "none"
+    // The conversation scrolls across the whole panel, so the wheel works over
+    // the margins and the scrollbar sits at the panel edge. The message list
+    // keeps itself to the reading column.
+    ".chat-thread-container.has-thread": {
+      maxWidth: "none"
+    },
+    // The new chat: greeting and composer as one block in the middle, a
+    // little above centre so the composer sits at eye height.
+    ".chat-main.empty-centered": {
+      justifyContent: "center",
+      paddingBottom: "12vh"
+    },
+    ".chat-main.empty-centered .chat-thread-container": {
+      flex: "0 1 auto",
+      paddingBottom: theme.spacing(SPACING.xl)
+    },
+    ".chat-main.empty-centered .chat-welcome": {
+      flex: "0 1 auto",
+      paddingTop: 0,
+      paddingBottom: 0
+    },
+    ".chat-main.empty-centered .chat-input-section": {
+      marginTop: 0
     },
     ".chat-controls": {
       padding: "0",
@@ -172,7 +190,6 @@ type ChatViewProps = {
   onModelChange?: (model: LanguageModel) => void;
   onStop?: () => void;
   onNewChat?: () => void;
-  workflowAssistant?: boolean;
   /** Context-specific system-prompt addendum appended to the base chat prompt. */
   systemPrompt?: string;
   /**
@@ -193,6 +210,11 @@ type ChatViewProps = {
    * Optional React node to display when there are no messages yet.
    */
   noMessagesPlaceholder?: React.ReactNode;
+  /**
+   * Before the first message, sit the placeholder and the composer together
+   * in the middle of the panel, as Claude's new chat does.
+   */
+  centerEmptyState?: boolean;
   onInsertCode?: (text: string, language?: string) => void;
   allowedProviders?: string[];
   /** Hide non-tool-capable models in the composer's language model picker. */
@@ -200,8 +222,6 @@ type ChatViewProps = {
   workflowId?: string | null;
   /** Override the composer's textarea placeholder. */
   composerPlaceholder?: string;
-  /** Pure chat panel: hide the media mode picker and force chat mode. */
-  hideModePicker?: boolean;
   /** Hide the language-model chip (the Studio shell pins the model). */
   hideModelPicker?: boolean;
   /**
@@ -210,6 +230,12 @@ type ChatViewProps = {
    * with its own new-chat button leave it off. Defaults to off.
    */
   showNewChatButton?: boolean;
+  /**
+   * Show the thread title with a menu (rename, copy, delete) at the top of a
+   * conversation, as claude.ai does. Surfaces whose own header names the
+   * thread leave it off.
+   */
+  showTitleMenu?: boolean;
   /**
    * Bind thread-scoped store reads (todos) to this thread instead of the
    * store's current one. Pass it when the surface renders a specific thread
@@ -220,7 +246,18 @@ type ChatViewProps = {
   focusMessage?: { messageId: string; requestId: number } | null;
   /** A deterministic replay owns thread scrolling. */
   externalScroll?: boolean;
+  /**
+   * A prompt to send on the user's behalf as soon as the view is connected
+   * and has a model. `claim` returns false when another surface already sent
+   * it, so two mounted views never send it twice.
+   */
+  autoSend?: ChatAutoSend | null;
 };
+
+export interface ChatAutoSend {
+  prompt: string;
+  claim: () => boolean;
+}
 
 /**
  * Only a surface that names no thread follows the store's current one. `null`
@@ -265,7 +302,6 @@ const ChatView = ({
   onModelChange,
   onStop,
   onNewChat,
-  workflowAssistant = false,
   systemPrompt,
   uiContext,
   chatSource,
@@ -274,6 +310,7 @@ const ChatView = ({
   currentLogUpdate,
   externalScroll = false,
   noMessagesPlaceholder,
+  centerEmptyState = false,
   graph,
   onInsertCode,
   runningToolCallId,
@@ -281,43 +318,35 @@ const ChatView = ({
   requireToolSupport,
   workflowId,
   composerPlaceholder,
-  hideModePicker,
   hideModelPicker,
   showNewChatButton = false,
+  showTitleMenu = false,
   threadId,
-  focusMessage
+  focusMessage,
+  autoSend
 }: ChatViewProps) => {
   const theme = useTheme();
   const { t } = useTranslation();
   const cssStyles = useMemo(() => styles(theme), [theme]);
   const rootRef = useRef<HTMLDivElement>(null);
 
+  // A chat always sends a chat turn. Media is generated in Create tabs, or by
+  // the agent through its tools.
   const buildOutgoing = useCallback(
-    (
-      content: MessageContent[],
-      mediaGeneration?: MediaGenerationRequest | null
-    ): ChatOutgoingMessage => {
-      const isMedia = Boolean(
-        mediaGeneration && mediaGeneration.mode !== "chat"
-      );
-      return {
-        type: "message",
-        name: "",
-        role: "user",
-        provider: isMedia
-          ? ((mediaGeneration?.provider ??
-              model?.provider) as ChatOutgoingMessage["provider"])
-          : model?.provider,
-        model: isMedia ? mediaGeneration?.model ?? model?.id : model?.id,
-        content: content,
-        system_prompt: systemPrompt,
-        ui_context: resolveUiContext(uiContext, chatSource),
-        graph: graph,
-        workflow_id: workflowId ?? undefined,
-        workflow_target: graph ? "workflow" : undefined,
-        media_generation: isMedia ? mediaGeneration ?? null : null
-      };
-    },
+    (content: MessageContent[]): ChatOutgoingMessage => ({
+      type: "message",
+      name: "",
+      role: "user",
+      provider: model?.provider,
+      model: model?.id,
+      content: content,
+      system_prompt: systemPrompt,
+      ui_context: resolveUiContext(uiContext, chatSource),
+      graph: graph,
+      workflow_id: workflowId ?? undefined,
+      workflow_target: graph ? "workflow" : undefined,
+      media_generation: null
+    }),
     [model, systemPrompt, uiContext, chatSource, graph, workflowId]
   );
 
@@ -328,29 +357,14 @@ const ChatView = ({
   const effectiveThreadId = useGlobalChatStore((state) =>
     resolveThreadId(threadId, state.currentThreadId)
   );
-  const threadMediaMode = useMediaGenerationStore((state) =>
-    effectiveThreadId && state.threadModes[effectiveThreadId] !== undefined
-      ? state.threadModes[effectiveThreadId]
-      : undefined
-  );
-  const mediaCategory = useMemo(() => {
-    if (workflowAssistant || hideModePicker) {
-      return null;
-    }
-    return inferMediaCategory(threadMediaMode, messages);
-  }, [hideModePicker, messages, threadMediaMode, workflowAssistant]);
   const [failedSubmission, setFailedSubmission] = useState<{
     threadId: string | null;
   } | null>(null);
 
   const handleSendMessage = useCallback(
-    async (
-      content: MessageContent[],
-      _prompt: string,
-      mediaGeneration?: MediaGenerationRequest
-    ) => {
+    async (content: MessageContent[]) => {
       try {
-        await sendMessage(buildOutgoing(content, mediaGeneration));
+        await sendMessage(buildOutgoing(content));
         setFailedSubmission(null);
         return true;
       } catch (error) {
@@ -367,6 +381,18 @@ const ChatView = ({
     },
     [sendMessage, buildOutgoing, addNotification, effectiveThreadId, t]
   );
+
+  const autoSentRef = useRef<ChatAutoSend | null>(null);
+  const autoSendReady = status === "connected" && isModelSelected(model);
+  useEffect(() => {
+    if (!autoSend || !autoSendReady || autoSentRef.current === autoSend) {
+      return;
+    }
+    autoSentRef.current = autoSend;
+    if (autoSend.claim()) {
+      void handleSendMessage([{ type: "text", text: autoSend.prompt }]);
+    }
+  }, [autoSend, autoSendReady, handleSendMessage]);
 
   const compactThread = useGlobalChatStore((state) => state.compactThread);
   const handleCompact = useCallback(async () => {
@@ -401,7 +427,6 @@ const ChatView = ({
   });
   const clearError = useGlobalChatStore((state) => state.clearError);
 
-  const railsFit = useMediaQuery(theme.breakpoints.up("md"));
   // Copying a conversation is a desktop gesture and the button crowds the
   // phone header. New chat stays: the composer has no new-chat action.
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -410,42 +435,12 @@ const ChatView = ({
     [messages]
   );
   const isBusy = status === "loading" || status === "streaming";
-  const hasTaskRail =
-    isBusy && Boolean(currentTaskUpdate) && !hasAgentExecutionMessages;
-  // The header toggle hides the desktop rail to give the conversation the
-  // full width. Phones switch rails with tabs instead.
-  const [railHidden, setRailHidden] = useState(false);
-  const hasDesktopRail = railsFit && (hasTaskRail || todos.length > 0);
-  const showTaskSidebar = railsFit && !railHidden && hasTaskRail;
-  const showTodoSidebar =
-    railsFit && !railHidden && !hasTaskRail && todos.length > 0;
-  const handleToggleRail = useCallback(() => {
-    setRailHidden((hidden) => !hidden);
-  }, []);
-  const railToggleLabel = railHidden
-    ? t("i18n-next23.chat.actions.showSidebar")
-    : t("i18n-next23.chat.actions.hideSidebar");
-
-  const [mobileRail, setMobileRail] = useState<MobileRail>("chat");
-  const mobileRails = useMemo<MobileRail[]>(() => {
-    const rails: MobileRail[] = ["chat"];
-    if (!railsFit && todos.length > 0) {
-      rails.push("todos");
-    }
-    if (!railsFit && hasTaskRail) {
-      rails.push("task");
-    }
-    return rails;
-  }, [todos.length, hasTaskRail, railsFit]);
-  const showMobileRails = mobileRails.length > 1;
-  // A rail whose content went away leaves the conversation hidden behind an
-  // option that is no longer offered.
-  useEffect(() => {
-    if (!mobileRails.includes(mobileRail)) {
-      setMobileRail("chat");
-    }
-  }, [mobileRails, mobileRail]);
-  const activeMobileRail = showMobileRails ? mobileRail : "chat";
+  // The running agent task takes the dock while it runs. An agent_execution
+  // message already renders it inline, so the dock stays on the todos then.
+  const dockTaskUpdate =
+    isBusy && currentTaskUpdate && !hasAgentExecutionMessages
+      ? currentTaskUpdate
+      : null;
 
   const { writeClipboard } = useClipboard();
   const handleCopyConversation = useCallback(async () => {
@@ -465,6 +460,11 @@ const ChatView = ({
       });
     }
   }, [messages, writeClipboard, addNotification, t]);
+
+  const titleMenuThreadId =
+    showTitleMenu && messages.length > 0 ? effectiveThreadId : null;
+  const showCopyButton =
+    !isMobile && messages.length > 0 && !titleMenuThreadId;
 
   const lastUserMessage = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index--) {
@@ -529,11 +529,7 @@ const ChatView = ({
       if (retitle && text !== undefined) {
         void updateThreadTitle(effectiveThreadId, titleFromQuestion(text));
       }
-      await handleSendMessage(
-        content,
-        "",
-        (message as ChatOutgoingMessage).media_generation ?? undefined
-      );
+      await handleSendMessage(content);
     },
     [effectiveThreadId, rewindThread, addNotification, handleSendMessage, t]
   );
@@ -547,23 +543,35 @@ const ChatView = ({
   // into the history a rewind cuts.
   const canResend = !isBusy && !externalScroll && Boolean(effectiveThreadId);
 
-  const handleDeleteTurn = useCallback(
-    async (message: Message) => {
-      if (!effectiveThreadId || !message.id) {
-        return;
-      }
-      try {
-        await rewindThread(effectiveThreadId, message.id);
-      } catch (error) {
-        addNotification({
-          type: "error",
-          content: t("i18n-next23.chat.errors.rewindConversation", {
-            error: error instanceof Error ? error.message : String(error)
-          })
-        });
-      }
+  // Edit and Retry keep the turns they replace as an earlier version, which
+  // the message where the versions part shows as "‹ 1/2 ›". A message the
+  // server never stored (a local placeholder) cannot be a fork yet, and a
+  // brand-new local thread has no server row until its first message lands.
+  const storedMessageIds = useMemo(
+    () =>
+      messages.map((message) =>
+        message.id && !message.id.startsWith("local-stream-") ? message.id : ""
+      ),
+    [messages]
+  );
+  const versionsSignature = storedMessageIds.join(",");
+  const hasStoredMessages = storedMessageIds.some((id) => id.length > 0);
+  const handleSwitchError = useCallback(
+    (error: unknown) => {
+      addNotification({
+        type: "error",
+        content: t("i18n-next23.chat.errors.switchVersion", {
+          error: error instanceof Error ? error.message : String(error)
+        })
+      });
     },
-    [addNotification, effectiveThreadId, rewindThread, t]
+    [addNotification, t]
+  );
+  const { navByMessageId: versionNavByMessageId } = useThreadVersions(
+    effectiveThreadId,
+    versionsSignature,
+    canResend && hasStoredMessages,
+    handleSwitchError
   );
 
   // `/rewind` takes back the last prompt. A compaction record is stored as a
@@ -674,29 +682,29 @@ const ChatView = ({
   return (
     <div
       className="chat-view"
-      data-media-category={mediaCategory ?? undefined}
       css={cssStyles}
       ref={rootRef}
     >
-      <div className="chat-main">
-        {((!isMobile && messages.length > 0 && !mediaCategory) ||
-          hasDesktopRail ||
-          (showNewChatButton && onNewChat)) && (
+      <div
+        className={`chat-main${
+          centerEmptyState && messages.length === 0 ? " empty-centered" : ""
+        }`}
+      >
+        {titleMenuThreadId && (
+          <div className="chat-overlay-title">
+            <ChatTitleMenu
+              threadId={titleMenuThreadId}
+              onCopyConversation={handleCopyConversation}
+            />
+          </div>
+        )}
+        {(showCopyButton || (showNewChatButton && onNewChat)) && (
           <FlexRow className="chat-overlay-actions" align="center" gap={SPACING.md}>
-            {!isMobile && messages.length > 0 && !mediaCategory && (
+            {showCopyButton && (
               <ToolbarIconButton
                 onClick={handleCopyConversation}
                 tooltip={t("i18n-next23.chat.actions.copyMarkdown")}
                 icon={<ContentCopyIcon fontSize="small" />}
-              />
-            )}
-            {hasDesktopRail && (
-              <ToolbarIconButton
-                onClick={handleToggleRail}
-                tooltip={railToggleLabel}
-                ariaLabel={railToggleLabel}
-                active={!railHidden}
-                icon={<ViewSidebarOutlinedIcon fontSize="small" />}
               />
             )}
             {showNewChatButton && onNewChat && (
@@ -708,81 +716,35 @@ const ChatView = ({
             )}
           </FlexRow>
         )}
-        {showMobileRails && (
-          <FlexRow
-            justify="center"
-            sx={{
-              width: "100%",
-              maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px`,
-              alignSelf: "center",
-              pb: SPACING.sm
-            }}
-          >
-            <MobileRailTabs
-              value={activeMobileRail}
-              available={mobileRails}
-              onChange={setMobileRail}
+        <div
+          className={`chat-thread-container${messages.length > 0 ? " has-thread" : ""}`}
+        >
+          {messages.length > 0 ? (
+            <ChatThreadView
+              threadId={effectiveThreadId}
+              focusMessage={focusMessage}
+              messages={messages}
+              status={status}
+              replayElapsedSeconds={replayElapsedSeconds}
+              progress={progress}
+              total={total}
+              progressMessage={progressMessage}
+              runningToolCallId={runningToolCallId}
+              currentPlanningUpdate={currentPlanningUpdate}
+              currentTaskUpdate={currentTaskUpdate}
+              currentLogUpdate={currentLogUpdate}
+              onInsertCode={onInsertCode}
+              showTaskUpdate={false}
+              externalScroll={externalScroll}
+              onResendFrom={canResend ? handleResendFrom : undefined}
+              versionNavByMessageId={
+                canResend ? versionNavByMessageId : undefined
+              }
             />
-          </FlexRow>
-        )}
-        {activeMobileRail === "chat" ? (
-          <div className="chat-thread-container">
-            {mediaCategory === "image" ? (
-              <ImageGenerationFeed
-                messages={messages}
-                status={status}
-                threadId={effectiveThreadId}
-                onResendFrom={canResend ? handleResendFrom : undefined}
-              />
-            ) : mediaCategory === "video" ? (
-              <VideoGenerationFeed
-                messages={messages}
-                status={status}
-                threadId={effectiveThreadId}
-                onResendFrom={canResend ? handleResendFrom : undefined}
-                onRewindTo={canResend ? handleDeleteTurn : undefined}
-              />
-            ) : mediaCategory === "audio" ? (
-              <AudioGenerationFeed
-                messages={messages}
-                status={status}
-                onResendFrom={canResend ? handleResendFrom : undefined}
-                onRewindTo={canResend ? handleDeleteTurn : undefined}
-              />
-            ) : messages.length > 0 ? (
-              <ChatThreadView
-                threadId={effectiveThreadId}
-                focusMessage={focusMessage}
-                messages={messages}
-                status={status}
-                replayElapsedSeconds={replayElapsedSeconds}
-                progress={progress}
-                total={total}
-                progressMessage={progressMessage}
-                runningToolCallId={runningToolCallId}
-                currentPlanningUpdate={currentPlanningUpdate}
-                currentTaskUpdate={currentTaskUpdate}
-                currentLogUpdate={currentLogUpdate}
-                onInsertCode={onInsertCode}
-                showTaskUpdate={false}
-                externalScroll={externalScroll}
-                onResendFrom={canResend ? handleResendFrom : undefined}
-              />
-            ) : (
-              noMessagesPlaceholder ?? <div style={{ flex: 1 }} />
-            )}
-          </div>
-        ) : (
-          <FlexColumn
-            className="chat-mobile-rail"
-            sx={{ flex: 1, minHeight: 0, width: "100%" }}
-          >
-            {activeMobileRail === "todos" && <TodoSidebar todos={todos} />}
-            {activeMobileRail === "task" && currentTaskUpdate && (
-              <TaskUpdateSidebar taskUpdate={currentTaskUpdate} />
-            )}
-          </FlexColumn>
-        )}
+          ) : (
+            noMessagesPlaceholder ?? <div style={{ flex: 1 }} />
+          )}
+        </div>
 
         {chatError && (
           <FlexColumn
@@ -790,7 +752,7 @@ const ChatView = ({
             sx={{
               maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px`,
               alignSelf: "center",
-              pb: mediaCategory ? 20 : SPACING.sm,
+              pb: SPACING.sm,
               zIndex: Z_INDEX.dropdown
             }}
           >
@@ -798,6 +760,10 @@ const ChatView = ({
               error={chatError}
               onDismiss={handleDismissError}
               onRetry={!isBusy && failedSubmission?.threadId !== effectiveThreadId && lastUserMessage ? handleRetry : undefined}
+              model={model}
+              onModelChange={hideModelPicker ? undefined : onModelChange}
+              allowedProviders={allowedProviders}
+              requireToolSupport={requireToolSupport}
             />
           </FlexColumn>
         )}
@@ -812,16 +778,13 @@ const ChatView = ({
           allowedProviders={allowedProviders}
           requireToolSupport={requireToolSupport}
           placeholder={composerPlaceholder}
-          hideModePicker={hideModePicker}
           hideModelPicker={hideModelPicker}
           threadId={effectiveThreadId}
-          mediaCategory={mediaCategory}
+          aboveComposer={
+            <TaskDock todos={todos} taskUpdate={dockTaskUpdate} />
+          }
         />
       </div>
-      {showTaskSidebar && currentTaskUpdate && (
-        <TaskUpdateSidebar taskUpdate={currentTaskUpdate} />
-      )}
-      {showTodoSidebar && <TodoSidebar todos={todos} />}
     </div>
   );
 };

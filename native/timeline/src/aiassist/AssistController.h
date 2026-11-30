@@ -1,4 +1,5 @@
 #pragma once
+#include "assets/TimelineMediaConsumer.h"
 #include "model/TimelineModel.h"
 #include "server/ServerClient.h"
 #include "assets/AssetMedia.h"
@@ -6,8 +7,9 @@
 #include <functional>
 #include <atomic>
 #include <QtQmlIntegration/qqmlintegration.h>
-class AssistController : public QObject {
+class AssistController : public nt::assets::TimelineMediaConsumer {
     Q_OBJECT
+    Q_INTERFACES(QQmlParserStatus)
     QML_ELEMENT
     Q_PROPERTY(TimelineModel* timeline READ model WRITE setModel NOTIFY changed)
     Q_PROPERTY(QVariantList words READ words NOTIFY changed)
@@ -20,12 +22,15 @@ class AssistController : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariant result READ result NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    // True after a call found no server. Panels show this as a state, not as an error.
+    Q_PROPERTY(bool offline READ offline NOTIFY changed)
     Q_PROPERTY(bool documentOnly MEMBER m_documentOnly)
 public:
     using MediaResolver = std::function<nt::Clip(const QJsonObject&)>;
     void setMediaResolver(MediaResolver resolver) { m_mediaResolver = std::move(resolver); }
     using Call = std::function<nt::server::QueryResult(bool, const QString&, const QJsonObject&)>;
     explicit AssistController(QObject* parent = nullptr);
+    explicit AssistController(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
     ~AssistController() override;
     TimelineModel* model() const { return m_model; }
     void setModel(TimelineModel* model);
@@ -53,6 +58,7 @@ public:
     QString error() const { return m_error; }
     QVariant result() const { return m_result; }
     bool busy() const { return m_busy; }
+    bool offline() const { return m_offline; }
     Q_INVOKABLE bool correctWord(const QString& clipId, int index, const QString& text);
     Q_INVOKABLE bool deleteWords(double startMs, double endMs);
     Q_INVOKABLE bool removeFillers();
@@ -72,6 +78,14 @@ public:
     Q_INVOKABLE bool linkScript(const QString& id, bool linked);
     Q_INVOKABLE bool saveScript(const QJsonObject& script);
     Q_INVOKABLE bool saveStoryboard(const QJsonObject& storyboard);
+    // The StoryWorkspace contract: drafts stay per server and timeline, and
+    // the scripts and storyboards that clips on this timeline link.
+    Q_INVOKABLE QString draftScope() const;
+    Q_INVOKABLE QVariantList linkedResources() const;
+    // Merges fields into one line or speaker of the open script and saves it.
+    Q_INVOKABLE bool scriptOnTimeline() const;
+    Q_INVOKABLE bool updateScriptLine(const QString& lineId, const QJsonObject& fields);
+    Q_INVOKABLE bool updateScriptSpeaker(const QString& speakerId, const QJsonObject& fields);
 signals:
     void changed();
     void scriptDraftsChanged();
@@ -82,9 +96,10 @@ private:
     QPointer<TimelineModel> m_model;
     Call m_call;
     MediaResolver m_mediaResolver;
-    std::shared_ptr<nt::assets::MediaProtection> m_mediaProtection = std::make_shared<nt::assets::MediaProtection>();
     bool m_busy = false;
+    bool m_offline = false;
     bool m_documentOnly = false;
+    // native-rules #1: std::shared_ptr atomic flag shared with a worker, no justification comment
     std::shared_ptr<std::atomic_bool> m_cancelled;
     QString m_error;
     QVariant m_result;
@@ -93,4 +108,5 @@ private:
     QHash<QString, QHash<QString, LineDraft>> m_scriptDrafts;
     quint64 m_scriptDraftRevision = 0;
     QString m_pendingCommitId;
+    QString m_timelineId;
 };

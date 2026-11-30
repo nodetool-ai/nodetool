@@ -87,6 +87,38 @@ function codexHttpError(message: string, status: number): Error {
   return Object.assign(new Error(message), { status });
 }
 
+/** Parse a Responses SSE stream into its JSON events. */
+async function* readSseEvents(
+  body: ReadableStream<Uint8Array>
+): AsyncGenerator<Record<string, unknown>> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let sep: number;
+      while ((sep = buffer.indexOf("\n\n")) !== -1) {
+        const rawEvent = buffer.slice(0, sep);
+        buffer = buffer.slice(sep + 2);
+        const dataLine = rawEvent.split("\n").find((l) => l.startsWith("data:"));
+        if (!dataLine) continue;
+        const payload = dataLine.slice("data:".length).trim();
+        if (!payload || payload === "[DONE]") continue;
+        try {
+          yield JSON.parse(payload) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /**
  * The id Codex groups one conversation's requests under. The Codex CLI sends
  * its conversation id as both the `session_id` header and `prompt_cache_key`,
@@ -132,7 +164,7 @@ function codexDefaultHeaders(
 }
 
 export class CodexProvider extends OpenAIProvider {
-  private imageOrchestratorModel: Promise<string> | null = null;
+  private defaultModel: Promise<string> | null = null;
 
   protected override declaredCapabilities(): readonly ProviderCapability[] {
     return [
@@ -152,7 +184,11 @@ export class CodexProvider extends OpenAIProvider {
   constructor(secrets: { CODEX_ACCESS_TOKEN?: string }) {
     const token = secrets.CODEX_ACCESS_TOKEN;
     if (!token) {
-      throw new Error("CODEX_ACCESS_TOKEN is required");
+      throw new Error(
+        "Codex is not signed in (no CODEX_ACCESS_TOKEN). Connect your ChatGPT " +
+          "account under Settings > Providers. The nodetool command line also " +
+          "uses the Codex CLI login: run `codex login`."
+      );
     }
     const accountId = extractChatGptAccountId(token);
     const originator =
@@ -184,36 +220,50 @@ export class CodexProvider extends OpenAIProvider {
 
   /**
    * Return the account- and version-specific models served by Codex, minus
-   * the ones Codex itself hides from its picker. Use {@link CODEX_FALLBACK_MODELS}
-   * only when the live listing is unavailable or empty.
+   * the ones Codex itself hides from its picker. Throws when the live listing
+   * is unavailable or empty, so a caller choosing a default model can tell
+   * the account's catalog from {@link CODEX_FALLBACK_MODELS}.
+   */
+  async listAccountLanguageModels(): Promise<LanguageModel[]> {
+    const url = `${CODEX_BACKEND_BASE_URL}/models?client_version=${encodeURIComponent(codexClientVersion())}`;
+    const res = await fetch(url, {
+      headers: this.buildHeaders("application/json")
+    });
+    if (!res.ok) {
+      throw codexHttpError(`Codex model listing failed with HTTP ${res.status}`, res.status);
+    }
+    const payload = (await res.json()) as {
+      models?: Array<{
+        slug?: string;
+        display_name?: string;
+        visibility?: string;
+      }>;
+    };
+    const models = (payload.models ?? [])
+      .filter(
+        (m): m is { slug: string; display_name?: string } =>
+          typeof m.slug === "string" &&
+          m.slug.length > 0 &&
+          m.visibility !== "hide"
+      )
+      .map((m) => ({
+        id: m.slug,
+        name: m.display_name ?? m.slug,
+        provider: PROVIDER_IDS.CODEX
+      }));
+    if (models.length === 0) {
+      throw new Error("Codex listed no models for this account");
+    }
+    return models;
+  }
+
+  /**
+   * The account's live Codex catalog, or {@link CODEX_FALLBACK_MODELS} when
+   * the live listing is unavailable or empty.
    */
   override async getAvailableLanguageModels(): Promise<LanguageModel[]> {
     try {
-      const url = `${CODEX_BACKEND_BASE_URL}/models?client_version=${encodeURIComponent(codexClientVersion())}`;
-      const res = await fetch(url, {
-        headers: this.buildHeaders("application/json")
-      });
-      if (!res.ok) return CODEX_FALLBACK_MODELS;
-      const payload = (await res.json()) as {
-        models?: Array<{
-          slug?: string;
-          display_name?: string;
-          visibility?: string;
-        }>;
-      };
-      const models = (payload.models ?? [])
-        .filter(
-          (m): m is { slug: string; display_name?: string } =>
-            typeof m.slug === "string" &&
-            m.slug.length > 0 &&
-            m.visibility !== "hide"
-        )
-        .map((m) => ({
-          id: m.slug,
-          name: m.display_name ?? m.slug,
-          provider: PROVIDER_IDS.CODEX
-        }));
-      return models.length > 0 ? models : CODEX_FALLBACK_MODELS;
+      return await this.listAccountLanguageModels();
     } catch {
       return CODEX_FALLBACK_MODELS;
     }
@@ -226,13 +276,12 @@ export class CodexProvider extends OpenAIProvider {
   // --- Image generation (via the Responses image_generation tool) --------
 
   override async getAvailableImageModels(): Promise<ImageModel[]> {
-    // The Responses `image_generation` tool accepts a `model` field; every
-    // gpt-image variant the OpenAI image API exposes works against the Codex
-    // backend too (verified live).
+    // Pass the selected image model to the Responses image_generation tool.
     return [
+      { id: "gpt-image-2.6-flare", name: "GPT Image 2.6 Flare" },
+      { id: "gpt-image-2.6-sunburst", name: "GPT Image 2.6 Sunburst" },
       { id: "gpt-image-2", name: "GPT Image 2" },
       { id: "gpt-image-1.5", name: "GPT Image 1.5" },
-      { id: "gpt-image-1", name: "GPT Image 1" },
       { id: "gpt-image-1-mini", name: "GPT Image 1 Mini" }
     ].map((m) => ({
       ...m,
@@ -242,15 +291,16 @@ export class CodexProvider extends OpenAIProvider {
   }
 
   /**
-   * The chat model that calls the `image_generation` tool. The Codex backend
-   * has no images endpoint, and the models it serves change by account and
-   * over time, so use the first model of the live listing.
+   * The chat model that calls a built-in tool (`image_generation`,
+   * `web_search`). The Codex backend has no images or search endpoint, and the
+   * models it serves change by account and over time, so use the first model
+   * of the live listing.
    */
-  private resolveImageOrchestratorModel(): Promise<string> {
-    this.imageOrchestratorModel ??= this.getAvailableLanguageModels().then(
+  private resolveDefaultModel(): Promise<string> {
+    this.defaultModel ??= this.getAvailableLanguageModels().then(
       (models) => models[0]?.id ?? CODEX_FALLBACK_MODELS[0].id
     );
-    return this.imageOrchestratorModel;
+    return this.defaultModel;
   }
 
   /**
@@ -274,13 +324,14 @@ export class CodexProvider extends OpenAIProvider {
     };
     const size = this.resolveImageSize(
       params.width ?? undefined,
-      params.height ?? undefined
+      params.height ?? undefined,
+      params.model.id
     );
     if (size) imageTool.size = size;
     if (params.quality) imageTool.quality = params.quality;
 
     const body = {
-      model: await this.resolveImageOrchestratorModel(),
+      model: await this.resolveDefaultModel(),
       instructions:
         "Generate the image the user describes by calling the image_generation tool. Do not ask clarifying questions.",
       input: [
@@ -360,6 +411,87 @@ export class CodexProvider extends OpenAIProvider {
       throw new Error("Codex image generation returned no image data.");
     }
     return Uint8Array.from(Buffer.from(b64, "base64"));
+  }
+
+  // --- Web search (via the Responses web_search tool) --------------------
+
+  /**
+   * Answer a query with the Responses built-in `web_search` tool. The Codex
+   * backend runs the search server-side, as it does for the Codex CLI.
+   * Returns the answer and the pages it cites.
+   */
+  async webSearch(args: {
+    query: string;
+    model?: string;
+    signal?: AbortSignal;
+  }): Promise<{ text: string; sources: Array<{ title: string; url: string }> }> {
+    const query = sanitizeCodexControlTokens(args.query).trim();
+    if (!query) throw new Error("Search query cannot be empty");
+
+    const body = {
+      model: args.model || (await this.resolveDefaultModel()),
+      instructions:
+        "Search the web to answer the user's query from current information. Cite the pages you used.",
+      input: [
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: query }]
+        }
+      ],
+      tools: [{ type: "web_search" }],
+      tool_choice: "auto",
+      store: false,
+      stream: true
+    };
+
+    const res = await fetch(`${CODEX_BACKEND_BASE_URL}/responses`, {
+      method: "POST",
+      headers: this.buildHeaders(),
+      body: JSON.stringify(body),
+      signal: args.signal
+    });
+    if (!res.ok || !res.body) {
+      const detail = await res.text().catch(() => "");
+      throw codexHttpError(
+        `Codex web search failed (${res.status}): ${detail.slice(0, 300)}`,
+        res.status
+      );
+    }
+
+    let streamed = "";
+    const messages: string[] = [];
+    const sources: Array<{ title: string; url: string }> = [];
+    for await (const event of readSseEvents(res.body)) {
+      if (event.type === "response.output_text.delta" && isString(event.delta)) {
+        streamed += event.delta;
+      } else if (event.type === "response.output_item.done") {
+        const item = event.item as Record<string, unknown> | undefined;
+        if (item?.type !== "message" || !Array.isArray(item.content)) continue;
+        for (const part of item.content as Array<Record<string, unknown>>) {
+          if (part.type !== "output_text" || !isString(part.text)) continue;
+          messages.push(part.text);
+          const annotations = Array.isArray(part.annotations)
+            ? (part.annotations as Array<Record<string, unknown>>)
+            : [];
+          for (const a of annotations) {
+            if (a.type !== "url_citation" || !isString(a.url)) continue;
+            if (sources.some((s) => s.url === a.url)) continue;
+            sources.push({ title: isString(a.title) ? a.title : a.url, url: a.url });
+          }
+        }
+      } else if (event.type === "response.failed" || event.type === "error") {
+        const response = event.response as Record<string, unknown> | undefined;
+        const error = (response?.error ?? event.error ?? event) as Record<string, unknown>;
+        throw new Error(
+          `Codex web search failed: ${isString(error.message) ? error.message : "unknown error"}`
+        );
+      }
+    }
+
+    const text = messages.length > 0 ? messages.join("\n") : streamed;
+    if (!text) throw new Error("Codex web search returned no answer.");
+    return { text, sources };
   }
 
   // --- Responses API transport -------------------------------------------

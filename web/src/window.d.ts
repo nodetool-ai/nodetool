@@ -78,7 +78,9 @@ export type MenuEventType =
   | "openHelp"
   | "openDownloads"
   | "openModelManager"
-  | "openPackageManager";
+  | "openPackageManager"
+  | "publishToCloud"
+  | "synchronizeProject";
 
 export interface MenuEventData {
   type: MenuEventType;
@@ -109,6 +111,58 @@ interface VaultListResult {
   vaults: Vault[];
   activeVaultId: string;
 }
+
+/** The cloud sign-in shared with the native apps. It holds no token. */
+export interface CloudAccountState {
+  /** False when this build has no account helper, or it stopped. */
+  available: boolean;
+  state: "signedOut" | "signingIn" | "signedIn";
+  displayName: string;
+  /** The signed-in account's id, empty otherwise. Not a credential. */
+  accountId: string;
+  serverOrigin: string;
+  /** Signed out here, and the server has not confirmed the end of the session yet. */
+  serverEndPending: boolean;
+  /** False when a managed policy turns the cloud features off. */
+  cloudAvailable: boolean;
+  /** False when the computer has no credential store. */
+  keychainAvailable: boolean;
+  /** Why the last sign-in did not complete, or the policy's reason. */
+  message: string;
+}
+
+/** A request to the signed-in cloud server. The desktop app adds the credential. */
+export interface CloudRequestInput {
+  method: "GET" | "HEAD" | "POST";
+  /** A path on the signed-in server, with its query. */
+  path: string;
+  headers: Record<string, string>;
+  body?: string | Uint8Array;
+}
+
+export type CloudResponse =
+  | { ok: true; status: number; headers: [string, string][]; body: Uint8Array }
+  | { ok: false; error: "SIGNED_OUT" | "OFFLINE" | "REFUSED" | "CANCELLED" | "BUSY" };
+
+export interface CloudTransferResult {
+  status: "ok" | "signedOut" | "offline" | "refused" | "localUnavailable" | "cancelled";
+  reason: string;
+  data: unknown;
+}
+
+/** A document of the signed-in cloud server, as the cloud window opens it. */
+export interface CloudDocumentRef {
+  type: "workflow" | "timeline" | "jsscript" | "script" | "storyboard" | "sketch" | "application";
+  id: string;
+}
+
+export type CloudLocalResult =
+  | { ok: true; data: unknown }
+  | { ok: false; error: "REFUSED" | "UNAVAILABLE" | "FAILED"; message?: string };
+
+export type CloudWindowOpenResult =
+  | { ok: true }
+  | { ok: false; error: "SIGNED_OUT" | "STARTING" };
 
 interface McpBundleInstallResult {
   ok: boolean;
@@ -181,6 +235,8 @@ declare global {
       unregisterMenuEvent: (callback: (data: MenuEventData) => void) => void;
       /** Mirror the snap-to-grid setting onto the desktop View menu checkbox. */
       setMenuSnapToGrid?: (enabled: boolean) => void;
+      /** Enable File > Publish to Cloud and Synchronize for this window's project. Main window only. */
+      setMenuCloudTransfer?: (enabled: boolean) => void;
       onCreateWorkflow: (workflow: Workflow) => Promise<void>;
       onUpdateWorkflow: (workflow: Workflow) => Promise<void>;
       onDeleteWorkflow: (workflow: Workflow) => Promise<void>;
@@ -189,6 +245,65 @@ declare global {
       };
       /** VST3 instruments. Desktop only. */
       vst?: VstBridge;
+      /**
+       * The cloud sign-in that this app, the node editor and the timeline
+       * share on one computer. Desktop only.
+       */
+      cloudAccount?: {
+        state: () => Promise<CloudAccountState>;
+        signIn: () => Promise<void>;
+        cancelSignIn: () => Promise<void>;
+        signOut: () => Promise<void>;
+        /** Returns the unsubscribe function. */
+        onChange: (callback: (state: CloudAccountState) => void) => () => void;
+      };
+      /**
+       * Requests to the signed-in cloud server and the local transfer router,
+       * sent with the shared account. No token reaches the page. Desktop only.
+       */
+      cloud?: {
+        request: (request: CloudRequestInput) => Promise<CloudResponse>;
+        transfer: (request: {
+          procedure: string;
+          input: Record<string, unknown>;
+        }) => Promise<CloudTransferResult>;
+        /** The workflow socket of a cloud document, opened by the desktop app. */
+        socket: {
+          open: () => Promise<
+            { ok: true; id: number } | { ok: false; error: "SIGNED_OUT" | "OFFLINE" | "BUSY" }
+          >;
+          send: (id: number, data: Uint8Array | string) => Promise<boolean>;
+          close: (id: number) => Promise<void>;
+          onEvent: (
+            callback: (
+              event:
+                | { id: number; kind: "open" }
+                | { id: number; kind: "message"; data: Uint8Array | string }
+                | { id: number; kind: "close"; code: number; reason: string }
+            ) => void
+          ) => () => void;
+        };
+        /** Opens a document of the signed-in server in the cloud window (D27). */
+        openDocument: (document: CloudDocumentRef) => Promise<CloudWindowOpenResult>;
+        /** In the cloud window, its server and account. Null in every other window. */
+        window: { server: string; account: string } | null;
+        /** The cloud window's page is ready: the documents asked for so far. */
+        windowReady: () => Promise<CloudDocumentRef[]>;
+        /** Documents opened in the cloud window after it was ready. Returns the unsubscribe function. */
+        onWindowDocument: (callback: (document: CloudDocumentRef) => void) => () => void;
+        /**
+         * The cloud window closes because its account signed out or changed.
+         * Write the drafts, then call `windowFlushed`. Returns the unsubscribe function.
+         */
+        onWindowClosing: (callback: () => void) => () => void;
+        /** The closing cloud window wrote its drafts: the desktop app closes it now. */
+        windowFlushed: () => Promise<void>;
+        /**
+         * In the cloud window, a `cloudLocal.*` call on this computer's server.
+         * The desktop app names the server key and account. Refused elsewhere.
+         */
+        local: (procedure: string, input: Record<string, unknown>) => Promise<CloudLocalResult>;
+      };
       /** Native OS notifications. Desktop only. */
       notifications?: {
         /** Resolves whether a notification was shown: none while focused. */

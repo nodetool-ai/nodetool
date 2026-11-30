@@ -5,7 +5,11 @@ import type {
   OutputCorrelation,
   FolderRef
 } from "@nodetool-ai/protocol";
-import { isRawRgbaImage } from "@nodetool-ai/protocol";
+import {
+  isRawRgbaImage,
+  referenceMarkerStyle,
+  tagReferenceNumbers
+} from "@nodetool-ai/protocol";
 import type {
   VideoRef,
   ImageRef,
@@ -15,6 +19,8 @@ import type {
 } from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import {
+  sniffImageMime,
+  sniffAudioMime,
   loadMediaRefBytes,
   mapPromptAssetsToInputs,
   resolveEntities
@@ -35,17 +41,19 @@ import {
   packetTimes,
   pngFrames,
   probeDurationSec,
-  probeMedia,
   probeVideoStream,
   transformMedia,
   type StreamPlan
 } from "@nodetool-ai/runtime/media";
 import {
+  atempoChain,
   videoRef,
   defaultVideoRef,
+  escapeFilterPath,
   filePath,
   folderPath,
   dateName,
+  sanitizeFfmpegColor,
   uniqueTargetPath,
   probeVideoInfo,
   withTempFile,
@@ -62,7 +70,12 @@ import {
   isString
 } from "@nodetool-ai/node-sdk";
 import {
-  writeSavedFile,
+  assertSaveTargetIsOwn,
+  writeSaveTargetFile,
+  writeSavedFileAsset,
+  savedMediaRef,
+  workspaceFolderOf,
+  type FolderValue,
   VISIBLE_WHEN_NOT_SAVING_TO_WORKSPACE,
   SAVE_TO_WORKSPACE_DESCRIPTION,
   SAVE_TO_WORKSPACE_TITLE
@@ -525,7 +538,7 @@ export class ImageToVideoNode extends BaseNode {
     output: "video"
   };
   static readonly inlineFields: string[] = [];
-  static readonly inputFields: string[] = ["image", "prompt"];
+  static readonly inputFields: string[] = ["image", "end_image", "prompt"];
   static readonly autoSaveAsset = true;
 
   @prop({
@@ -536,6 +549,16 @@ export class ImageToVideoNode extends BaseNode {
       "Input image(s) to animate. Only the first non-empty image is used as the start frame. Use Reference To Video for reference media."
   })
   declare image: ImageRef[];
+
+  @prop({
+    type: "image",
+    required: false,
+    default: { type: "image", uri: "", asset_id: null, data: null, metadata: null },
+    title: "End Image",
+    description:
+      "Optional frame the clip ends on. The run fails on a model that takes no last frame."
+  })
+  declare end_image: ImageRef;
 
   @prop({
     type: "video_model",
@@ -618,6 +641,9 @@ export class ImageToVideoNode extends BaseNode {
   })
   declare timeout_seconds: number;
 
+  @prop({ type: "int", default: -1, title: "Seed", description: "Generation seed. Use -1 for a random seed." })
+  declare seed: number;
+
   async process(context?: ProcessingContext): Promise<ImageToVideoNodeOutputs> {
     let images = normalizeImageList(this.image);
     let prompt = String(this.prompt ?? "");
@@ -653,6 +679,13 @@ export class ImageToVideoNode extends BaseNode {
     if (image.length === 0) {
       throw new Error("A non-empty input image is required for Image To Video.");
     }
+    let endImage: Uint8Array | undefined;
+    if (imageRefHasSource(this.end_image)) {
+      endImage = await imageBytesAsync(this.end_image, context);
+      if (endImage.length === 0) {
+        throw new Error("The end image for Image To Video could not be read.");
+      }
+    }
     const { providerId, modelId } = modelConfig(this.serialize());
     if (!canUseProvider(context, providerId, modelId)) {
       throw new Error("No provider available for image-to-video generation.");
@@ -664,7 +697,9 @@ export class ImageToVideoNode extends BaseNode {
       model: modelId,
       params: {
         image,
+        end_image: endImage,
         prompt,
+        seed: this.seed >= 0 ? this.seed : undefined,
         negative_prompt: this.negative_prompt,
         entities: await resolveEntities(this.entities, context),
         duration_seconds: Number(this.duration ?? 0) || undefined,
@@ -726,7 +761,7 @@ export class ReferenceToVideoNode extends BaseNode {
   })
   declare model: VideoModelRef;
 
-  @prop({ type: "str", default: "", title: "Prompt", description: "Describe the video using image 1, image 2, video 1, and video 2 numbering in list order." })
+  @prop({ type: "str", default: "", title: "Prompt", description: "Describe the video using image 1, image 2, video 1, and video 2 numbering in list order. An image mentioned in the prompt joins the references after the wired ones and takes the next number." })
   declare prompt: string;
 
   @prop({ type: "bool", default: false, title: "Use Reference Video Audio", description: "Use audio tracks carried by reference videos where supported." })
@@ -759,6 +794,22 @@ export class ReferenceToVideoNode extends BaseNode {
     ]);
     const referenceImages = imageBytes.filter((bytes) => bytes.length > 0);
     const referenceVideos = videoBytes.filter((bytes) => bytes.length > 0);
+
+    // An `asset://` image mentioned in the prompt joins the references after
+    // the wired ones, and its mention becomes its number: "image 3".
+    const wiredCount = referenceImages.length;
+    const overrides = await mapPromptAssetsToInputs(
+      [{ name: "prompt", value: String(this.prompt ?? "") }],
+      [{ name: "reference_images", kind: "image", list: true, hasSource: false, labelAt: (index) => `image ${wiredCount + index + 1}` }],
+      context
+    );
+    const prompt = isString(overrides.prompt) ? overrides.prompt : String(this.prompt ?? "");
+    if (Array.isArray(overrides.reference_images)) {
+      for (const mentioned of overrides.reference_images as ImageRefLike[]) {
+        const bytes = await imageBytesAsync(mentioned, context);
+        if (bytes.length > 0) referenceImages.push(bytes);
+      }
+    }
     if (referenceImages.length === 0 && referenceVideos.length === 0) {
       throw new Error("Reference To Video requires at least one reference image or video.");
     }
@@ -774,7 +825,10 @@ export class ReferenceToVideoNode extends BaseNode {
         params: {
           reference_images: referenceImages,
           reference_videos: referenceVideos,
-          prompt: await expandPromptMentions(String(this.prompt ?? ""), context),
+          prompt: tagReferenceNumbers(
+            prompt,
+            referenceMarkerStyle(providerId, modelId)
+          ),
           use_reference_video_audio: this.use_reference_video_audio,
           negative_prompt: this.negative_prompt,
           entities: await resolveEntities(this.entities, context),
@@ -838,20 +892,22 @@ function saveFolder(rawFolder: unknown, context?: ProcessingContext): string {
   );
 }
 
-/** Output handles SaveVideoFileVideoNode.process() emits. */
-type SaveVideoFileVideoNodeOutputs = {
+/** Output handles SaveVideoNode.process() emits. */
+type SaveVideoNodeOutputs = {
   output: VideoRef;
+  path: string;
 };
 
-export class SaveVideoFileVideoNode extends BaseNode {
-  static readonly nodeType = "nodetool.video.SaveVideoFile";
-  static readonly title = "Save Video File";
+export class SaveVideoNode extends BaseNode {
+  static readonly nodeType = "nodetool.video.SaveVideo";
+  static readonly title = "Save Video";
   static readonly description =
-    "Write a video file to disk.\n    video, output, save, file\n\n    The filename can include time and date variables:\n    %Y - Year, %m - Month, %d - Day\n    %H - Hour, %M - Minute, %S - Second";
+    "Save a video into the project folder, or to a folder on disk.\n    video, output, save, file, asset\n\n    The filename can include time and date variables:\n    %Y - Year, %m - Month, %d - Day\n    %H - Hour, %M - Minute, %S - Second";
   static readonly metadataOutputTypes = {
-    output: "video"
+    output: "video",
+    path: "str"
   };
-  static readonly inlineFields: string[] = ["save_to_workspace"];
+  static readonly inlineFields: string[] = ["save_to_workspace", "filename"];
   static readonly inputFields: string[] = ["video"];
 
   @prop({
@@ -877,7 +933,7 @@ export class SaveVideoFileVideoNode extends BaseNode {
     description: "Folder where the file will be saved",
     json_schema_extra: VISIBLE_WHEN_NOT_SAVING_TO_WORKSPACE
   })
-  declare folder: string;
+  declare folder: FolderValue;
 
   @prop({
     type: "str",
@@ -888,19 +944,31 @@ export class SaveVideoFileVideoNode extends BaseNode {
   })
   declare filename: string;
 
-  async process(context?: ProcessingContext): Promise<SaveVideoFileVideoNodeOutputs> {
+  @prop({
+    type: "bool",
+    default: false,
+    title: "Overwrite",
+    description:
+      "Overwrite the file if it already exists, otherwise file will be renamed"
+  })
+  declare overwrite: boolean;
+
+  async process(context?: ProcessingContext): Promise<SaveVideoNodeOutputs> {
     // dateName resolves to second granularity, so two saves in the same second
-    // collide — resolveSaveTarget numbers them rather than overwriting.
+    // collide — writeSavedFile numbers them rather than overwriting.
     const bytes = await videoBytesAsync(this.video, context);
-    const p = await writeSavedFile({
+    const { path: p, asset_id } = await writeSavedFileAsset({
       folder: this.folder,
       filename: dateName(String(this.filename || "video.mp4")),
+      workspaceFolder: await workspaceFolderOf(this.folder, context),
       saveToWorkspace: this.save_to_workspace,
       workspace: context?.workspace,
       workspaceDir: context?.workspaceDir,
+      context: context ?? null,
+      overwrite: this.overwrite,
       bytes
     });
-    return { output: videoRef(bytes, { uri: `file://${p}` }) };
+    return { output: savedMediaRef(videoRef(bytes, { uri: `file://${p}` }), asset_id), path: p };
   }
 }
 
@@ -990,66 +1058,6 @@ export class LoadVideoAssetsNode extends BaseNode {
       yield { video: item.video, name: item.name };
     }
     yield { videos: allVideos, names: allNames };
-  }
-}
-
-/** Output handles SaveVideoNode.process() emits. */
-type SaveVideoNodeOutputs = {
-  output: VideoRef;
-};
-
-export class SaveVideoNode extends BaseNode {
-  static readonly nodeType = "nodetool.video.SaveVideo";
-  static readonly title = "Save Video Asset";
-  static readonly description =
-    "Save a video to an asset folder.\n    video, save, file, output";
-  static readonly metadataOutputTypes = {
-    output: "video"
-  };
-  static readonly inlineFields: string[] = [];
-  static readonly inputFields: string[] = ["video"];
-
-  @prop({
-    type: "video",
-    default: defaultVideoRef(),
-    title: "Video",
-    description: "The video to save."
-  })
-  declare video: VideoRef;
-
-  @prop({
-    type: "folder",
-    default: {
-      type: "folder",
-      uri: "",
-      asset_id: null,
-      data: null,
-      metadata: null
-    },
-    title: "Folder",
-    description: "The asset folder to save the video in."
-  })
-  declare folder: FolderRef;
-
-  @prop({
-    type: "str",
-    default: "%Y-%m-%d-%H-%M-%S.mp4",
-    title: "Name",
-    description:
-      "\n        Name of the output video.\n        You can use time and date variables to create unique names:\n        %Y - Year\n        %m - Month\n        %d - Day\n        %H - Hour\n        %M - Minute\n        %S - Second\n        "
-  })
-  declare name: string;
-
-  async process(context?: ProcessingContext): Promise<SaveVideoNodeOutputs> {
-    const folder = saveFolder(this.folder, context);
-    const filename = dateName(String(this.name || "video.mp4"));
-    await fs.mkdir(path.resolve(folder), { recursive: true });
-    // dateName resolves to second granularity, so two saves in the same second
-    // collide — de-duplicate with a -1/-2/… suffix rather than overwrite.
-    const full = await uniqueTargetPath(path.resolve(folder, filename));
-    const bytes = await videoBytesAsync(this.video, context);
-    await fs.writeFile(full, bytes);
-    return { output: videoRef(bytes, { uri: `file://${full}` }) };
   }
 }
 
@@ -1616,37 +1624,22 @@ export class SetSpeedVideoNode extends BaseNode {
 
   async process(context?: ProcessingContext): Promise<SetSpeedVideoNodeOutputs> {
     const bytes = await videoBytesAsync(this.video, context);
-    const speed = Math.max(0.1, Number(this.speed_factor ?? 1));
+    const rawSpeed = Number(this.speed_factor ?? 1);
+    if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) {
+      throw new Error(`Invalid speed factor: ${this.speed_factor}`);
+    }
+    const speed = Math.max(0.1, rawSpeed);
 
-    // Build chained atempo filters for values outside 0.5-2.0 range
-    // Each atempo filter is limited to 0.5-2.0, so we chain them
-    const buildAtempo = (s: number): string => {
-      const parts: string[] = [];
-      let remaining = s;
-      if (remaining > 1) {
-        while (remaining > 2) {
-          parts.push("atempo=2.0");
-          remaining /= 2;
-        }
-        parts.push(`atempo=${remaining}`);
-      } else {
-        while (remaining < 0.5) {
-          parts.push("atempo=0.5");
-          remaining /= 0.5;
-        }
-        parts.push(`atempo=${remaining}`);
-      }
-      return parts.join(",");
-    };
-
-    const atempoChain = buildAtempo(speed);
+    const atempoFilter = atempoChain(speed)
+      .map((f) => `atempo=${f}`)
+      .join(",");
     // First attempt retimes audio too (fails on videos with no audio stream);
     // the video-only fallback is the terminal attempt and throws on failure.
     const setpts = `setpts=${1 / speed}*PTS`;
     const transformed =
       (await mediaTransform(
         bytes,
-        { video: { filter: setpts }, audio: { filter: atempoChain } },
+        { video: { filter: setpts }, audio: { filter: atempoFilter } },
         { allowFallback: true }
       )) ??
       (await mediaTransform(bytes, { video: { filter: setpts }, audio: null }));
@@ -2294,16 +2287,18 @@ export class AddSubtitlesVideoNode extends BaseNode {
     const chunks = Array.isArray(this.chunks) ? this.chunks : [];
     if (chunks.length === 0) return { output: videoRef(bytes) };
 
-    const fontSize = Math.max(1, Number(this.font_size ?? 24));
+    const rawFontSize = Number(this.font_size ?? 24);
+    const fontSize = Number.isFinite(rawFontSize) ? Math.max(1, rawFontSize) : 24;
     const fontColorObj = this.font_color as { value?: string } | undefined;
-    const fontColor = String(fontColorObj?.value ?? "#FFFFFF").replace("#", "0x");
+    const fontColor = sanitizeFfmpegColor(fontColorObj?.value, "0xFFFFFF");
     // `||` (not `??`): the default font ref has name "", which must also
     // fall back rather than producing drawtext's font=''. Strip filtergraph-
     // significant characters \u2014 a font family name never contains them, and
     // leaving them in would let a crafted name break the -vf argument.
-    const fontName = String(
-      (this.font as { name?: string } | undefined)?.name || "Sans"
-    ).replace(/['\\:,;[\]%]/g, "");
+    const fontName =
+      String((this.font as { name?: string } | undefined)?.name || "Sans")
+        .replace(/['\\:,;[\]%]/g, "")
+        .trim() || "Sans";
     const align = String(this.align ?? "bottom");
 
     let yExpr: string;
@@ -2329,13 +2324,15 @@ export class AddSubtitlesVideoNode extends BaseNode {
         const text = String(chunk.text ?? chunk.content ?? "").trim();
         if (!text) continue;
         const ts = Array.isArray(chunk.timestamp) ? chunk.timestamp : [];
-        const start = Number(ts[0] ?? chunk.start ?? 0);
-        const end = Number(ts[1] ?? chunk.end ?? start + 5);
+        const rawStart = Number(ts[0] ?? chunk.start ?? 0);
+        const start = Number.isFinite(rawStart) ? rawStart : 0;
+        const rawEnd = Number(ts[1] ?? chunk.end ?? start + 5);
+        const end = Number.isFinite(rawEnd) ? rawEnd : start + 5;
         const textPath = path.join(dir, `sub_${idx}.txt`);
         await fs.writeFile(textPath, text, "utf8");
         idx += 1;
         drawFilters.push(
-          `drawtext=textfile='${textPath}':expansion=none` +
+          `drawtext=textfile='${escapeFilterPath(textPath)}':expansion=none` +
             `:x=(w-text_w)/2:y=${yExpr}` +
             `:fontcolor=${fontColor}:fontsize=${fontSize}` +
             `:font='${fontName}'` +
@@ -2399,6 +2396,69 @@ type TransitionVideoNodeOutputs = {
   output: VideoRef;
 };
 
+const XFADE_TRANSITION_TYPES = [
+  "fade",
+  "wipeleft",
+  "wiperight",
+  "wipeup",
+  "wipedown",
+  "slideleft",
+  "slideright",
+  "slideup",
+  "slidedown",
+  "circlecrop",
+  "rectcrop",
+  "distance",
+  "fadeblack",
+  "fadewhite",
+  "radial",
+  "smoothleft",
+  "smoothright",
+  "smoothup",
+  "smoothdown",
+  "circleopen",
+  "circleclose",
+  "vertopen",
+  "vertclose",
+  "horzopen",
+  "horzclose",
+  "dissolve",
+  "pixelize",
+  "diagtl",
+  "diagtr",
+  "diagbl",
+  "diagbr",
+  "hlslice",
+  "hrslice",
+  "vuslice",
+  "vdslice",
+  "hblur",
+  "fadegrays",
+  "wipetl",
+  "wipetr",
+  "wipebl",
+  "wipebr",
+  "squeezeh",
+  "squeezev",
+  "zoomin",
+  "fadefast",
+  "fadeslow",
+  "hlwind",
+  "hrwind",
+  "vuwind",
+  "vdwind",
+  "coverleft",
+  "coverright",
+  "coverup",
+  "coverdown",
+  "revealleft",
+  "revealright",
+  "revealup",
+  "revealdown"
+] as const;
+
+const XFADE_TRANSITION_SET = new Set<string>(XFADE_TRANSITION_TYPES);
+
 export class TransitionVideoNode extends BaseNode {
   static readonly nodeType = "nodetool.video.Transition";
   static readonly title = "Transition";
@@ -2429,66 +2489,7 @@ export class TransitionVideoNode extends BaseNode {
     default: "fade",
     title: "Transition Type",
     description: "Type of transition effect",
-    values: [
-      "fade",
-      "wipeleft",
-      "wiperight",
-      "wipeup",
-      "wipedown",
-      "slideleft",
-      "slideright",
-      "slideup",
-      "slidedown",
-      "circlecrop",
-      "rectcrop",
-      "distance",
-      "fadeblack",
-      "fadewhite",
-      "radial",
-      "smoothleft",
-      "smoothright",
-      "smoothup",
-      "smoothdown",
-      "circleopen",
-      "circleclose",
-      "vertopen",
-      "vertclose",
-      "horzopen",
-      "horzclose",
-      "dissolve",
-      "pixelize",
-      "diagtl",
-      "diagtr",
-      "diagbl",
-      "diagbr",
-      "hlslice",
-      "hrslice",
-      "vuslice",
-      "vdslice",
-      "hblur",
-      "fadegrays",
-      "wipetl",
-      "wipetr",
-      "wipebl",
-      "wipebr",
-      "squeezeh",
-      "squeezev",
-      "zoomin",
-      "fadefast",
-      "fadeslow",
-      "hlwind",
-      "hrwind",
-      "vuwind",
-      "vdwind",
-      "coverleft",
-      "coverright",
-      "coverup",
-      "coverdown",
-      "revealleft",
-      "revealright",
-      "revealup",
-      "revealdown"
-    ]
+    values: [...XFADE_TRANSITION_TYPES]
   })
   declare transition_type: string;
 
@@ -2507,8 +2508,12 @@ export class TransitionVideoNode extends BaseNode {
     const b = await videoBytesAsync(this.video_b, context);
     if (b.length === 0) return { output: videoRef(a) };
     if (a.length === 0) return { output: videoRef(b) };
-    const duration = Math.max(0.1, Number(this.duration ?? 1));
+    const rawDuration = Number(this.duration ?? 1);
+    const duration = Number.isFinite(rawDuration) ? Math.max(0.1, rawDuration) : 1;
     const transitionType = String(this.transition_type ?? "fade");
+    if (!XFADE_TRANSITION_SET.has(transitionType)) {
+      throw new Error(`Invalid transition type: ${transitionType}`);
+    }
 
     // Probe video_a duration to compute offset (transition starts at end of video_a)
     const tempA = await withTempFile(".mp4", a);
@@ -2706,9 +2711,11 @@ export class ChromaKeyVideoNode extends BaseNode {
   async process(context?: ProcessingContext): Promise<ChromaKeyVideoNodeOutputs> {
     const bytes = await videoBytesAsync(this.video, context);
     const keyColorObj = this.key_color as { value?: string } | undefined;
-    const color = String(keyColorObj?.value ?? "#00FF00").replace("#", "0x");
-    const similarity = Number(this.similarity ?? 0.3);
-    const blend = Number(this.blend ?? 0.1);
+    const color = sanitizeFfmpegColor(keyColorObj?.value, "0x00FF00");
+    const rawSimilarity = Number(this.similarity ?? 0.3);
+    const similarity = Number.isFinite(rawSimilarity) ? rawSimilarity : 0.3;
+    const rawBlend = Number(this.blend ?? 0.1);
+    const blend = Number.isFinite(rawBlend) ? rawBlend : 0.1;
     const transformed =
       (await mediaTransform(bytes, videoFilter(`colorkey=${color}:${similarity}:${blend}`)));
     return { output: videoRef(transformed) };
@@ -2820,7 +2827,7 @@ export class ExtractFrameVideoNode extends BaseNode {
     const inputFile = await withTempFile(".mp4", bytes);
     try {
       const time = Math.max(0, Number(this.time ?? 0));
-      const alpha = (await probeMedia(inputFile.path)).video?.alpha ?? false;
+      const alpha = (await probeVideoStream(inputFile.path))?.alpha ?? false;
       for await (const png of pngFrames({ filePath: inputFile.path, seekSec: time, limit: 1, alpha })) {
         return {
           output: {
@@ -3033,7 +3040,7 @@ export class LipSyncNode extends BaseNode {
     "Drive a face in a video to match speech in an audio track using any supported lip-sync provider.\n    video, lip-sync, lipsync, talking-head, dubbing, AI";
   static readonly metadataOutputTypes = { output: "video" };
   static readonly inlineFields: string[] = [];
-  static readonly inputFields: string[] = ["video", "audio"];
+  static readonly inputFields: string[] = ["image", "video", "audio"];
   static readonly autoSaveAsset = true;
 
   @prop({
@@ -3053,6 +3060,7 @@ export class LipSyncNode extends BaseNode {
 
   @prop({
     type: "video",
+    required: false,
     default: defaultVideoRef(),
     title: "Video",
     description: "The input video containing the face to drive"
@@ -3061,14 +3069,31 @@ export class LipSyncNode extends BaseNode {
 
   @prop({
     type: "audio",
-    default: { type: "audio", uri: "", asset_id: null, data: null, metadata: null },
+    default: {
+      type: "audio",
+      uri: "",
+      asset_id: null,
+      data: null,
+      metadata: null
+    },
     title: "Audio",
     description: "The audio track the mouth motion should follow"
   })
   declare audio: AudioRef;
 
+  @prop({
+    type: "image",
+    required: false,
+    default: { type: "image", uri: "" },
+    title: "Image",
+    description: "Optional source picture instead of a video"
+  })
+  declare image: ImageRef;
+
   async process(context?: ProcessingContext): Promise<LipSyncNodeOutputs> {
-    const video = await videoBytesAsync(this.video, context);
+    const image = await imageBytesAsync(this.image, context);
+    const video =
+      image.length > 0 ? image : await videoBytesAsync(this.video, context);
     if (video.length === 0) throw new Error("The input video is empty.");
     const audio = await audioBytesAsync(this.audio, context);
     if (audio.length === 0) throw new Error("The input audio is empty.");
@@ -3078,11 +3103,18 @@ export class LipSyncNode extends BaseNode {
     }
     const output = coerceProviderBytes(
       await context.runProviderPrediction({
-      provider: providerId,
-      capability: "lip_sync",
-      model: modelId,
-      params: { video, audio }
-    }),
+        provider: providerId,
+        capability: "lip_sync",
+        model: modelId,
+        params: {
+          video,
+          audio,
+          audioMimeType: sniffAudioMime(audio),
+          ...(image.length > 0 && {
+            visualMimeType: sniffImageMime(image) ?? "image/png"
+          })
+        }
+      }),
       "Lip Sync"
     );
     return { output: videoRef(output) };
@@ -3094,7 +3126,6 @@ export const VIDEO_NODES = [
   ImageToVideoNode,
   ReferenceToVideoNode,
   LoadVideoFileNode,
-  SaveVideoFileVideoNode,
   LoadVideoAssetsNode,
   SaveVideoNode,
   ForEachFrameNode,

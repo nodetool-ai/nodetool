@@ -1,5 +1,7 @@
 #include "ChatClient.h"
 #include <QBuffer>
+#include <QDesktopServices>
+#include <QUuid>
 #include <QFile>
 #include <QFileInfo>
 #include <QHttpMultiPart>
@@ -11,6 +13,34 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 namespace nt::chat {
+namespace {
+// Sets `Authorization: Bearer <token>` only on a request to the connected
+// server's origin, with ws and wss counted as http and https. Chat builds
+// without the account service, so this mirrors its ServerToken.h
+// (native/account/qt) rather than including it.
+void attachServerToken(QNetworkRequest &request, const QUrl &server, const QString &token) {
+  const auto http = [](const QString &scheme) {
+    return scheme == u"wss" ? QStringLiteral("https") : scheme == u"ws" ? QStringLiteral("http") : scheme;
+  };
+  const QUrl &url = request.url();
+  const QString scheme = http(url.scheme());
+  if (token.isEmpty() || scheme != http(server.scheme()) || (scheme != u"http" && scheme != u"https") ||
+      url.host().isEmpty() || url.host().compare(server.host(), Qt::CaseInsensitive) != 0) {
+    return;
+  }
+  const int port = scheme == u"https" ? 443 : 80;
+  if (url.port(port) != server.port(port)) {
+    return;
+  }
+  request.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+  // Qt copies the headers to every redirect it follows, to any origin.
+  const QVariant policy = request.attribute(QNetworkRequest::RedirectPolicyAttribute);
+  if (!policy.isValid() || policy.toInt() != QNetworkRequest::ManualRedirectPolicy) {
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+  }
+}
+} // namespace
+
 ChatClient::ChatClient(QObject *parent)
     : QObject(parent), m_network(this),
       m_socket(QString(), QWebSocketProtocol::VersionLatest, this) {
@@ -28,8 +58,7 @@ ChatClient::ChatClient(QObject *parent)
             const auto map = QByteArray::fromHex(
                 "de0001a76d657373616765b04d6f64652073657420746f2074657874");
             if (bytes == fix || bytes == map) {
-              m_ready = true;
-              emit statusChanged("connected");
+              acknowledgeMode();
             } else {
               emit errorOccurred(
                   "Unexpected binary chat frame after text-mode negotiation");
@@ -67,17 +96,17 @@ void ChatClient::connectToServer(const QUrl &base, const QString &token) {
   url.setFragment({});
   QNetworkRequest request(url);
   request.setRawHeader("X-Nodetool-Client", "native-chat");
-  if (!token.isEmpty()) {
-    request.setRawHeader("Authorization", "Bearer " + token.toUtf8());
-  }
+  attachServerToken(request, base, token);
   m_socket.open(request);
 }
 void ChatClient::disconnectFromServer() {
   ++m_epoch;
+  m_mediaFiles.reset();
   for (auto *reply : m_network.findChildren<QNetworkReply *>()) {
     reply->abort();
   }
   m_network.clearAccessCache();
+  // native-rules #2: Qt parent is not documented
   m_network.setCookieJar(new QNetworkCookieJar(&m_network));
   m_ready = false;
   m_socket.abort();
@@ -97,8 +126,7 @@ void ChatClient::receive(const QByteArray &bytes) {
   }
   const auto event = doc.object();
   if (event["message"] == "Mode set to text") {
-    m_ready = true;
-    emit statusChanged("connected");
+    acknowledgeMode();
     return;
   }
   if (event["type"] == "ping") {
@@ -106,6 +134,25 @@ void ChatClient::receive(const QByteArray &bytes) {
     return;
   }
   emit eventReceived(event);
+}
+void ChatClient::acknowledgeMode() {
+  m_ready = true;
+  sendOpenProject();
+  emit statusChanged("connected");
+}
+void ChatClient::setOpenProject(const QString &projectId) {
+  const auto id = projectId.isEmpty() ? QStringLiteral("default") : projectId;
+  if (id == m_openProject) {
+    return;
+  }
+  m_openProject = id;
+  if (m_ready) {
+    sendOpenProject();
+  }
+}
+void ChatClient::sendOpenProject() {
+  send({{"command", "set_open_project"},
+        {"data", QJsonObject{{"project_id", m_openProject}}}});
 }
 bool ChatClient::send(const QJsonObject &object) {
   if (!m_ready) {
@@ -128,9 +175,12 @@ void ChatClient::upload(const QString &id, const QUrl &local, Callback callback,
     callback({}, "Choose a local file");
     return;
   }
+  // native-rules #2: naked new with no owner until setParent() after post
   auto *multipart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+  // native-rules #2: Qt parent is not documented
   auto *file = new QFile(local.toLocalFile(), multipart);
   if (!file->open(QIODevice::ReadOnly) || file->size() > 32 * 1024 * 1024) {
+    // native-rules #2: naked delete of a Qt object
     delete multipart;
     callback({}, "File is unreadable or exceeds 32 MiB");
     return;
@@ -150,9 +200,7 @@ void ChatClient::upload(const QString &id, const QUrl &local, Callback callback,
   request.setTransferTimeout(60000);
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                        QNetworkRequest::ManualRedirectPolicy);
-  if (!m_token.isEmpty()) {
-    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
-  }
+  attachServerToken(request, m_base, m_token);
   auto *reply = m_network.post(request, multipart);
   reply->setProperty("uploadId", id);
   multipart->setParent(reply);
@@ -184,7 +232,71 @@ void ChatClient::upload(const QString &id, const QUrl &local, Callback callback,
             callback(QJsonDocument::fromJson(body).object(), {});
           });
 }
+void ChatClient::openMedia(const QUrl &input, Callback callback) {
+  downloadMedia(input, [callback](const QJsonValue &file, const QString &error) {
+    if (!error.isEmpty()) { callback({}, error); return; }
+    if (!QDesktopServices::openUrl(QUrl(file.toString()))) { callback({}, "No system media viewer available"); }
+    else { callback({}, {}); }
+  });
+}
+void ChatClient::downloadMedia(const QUrl &input, Callback callback) {
+  const auto url = m_base.resolved(input);
+  if ((url.scheme() != "https" && url.scheme() != "http") ||
+      url.host() != m_base.host() || url.port() != m_base.port() || url.scheme() != m_base.scheme()) {
+    callback({}, "Media must be served by the connected server");
+    return;
+  }
+  if (m_mediaRequests >= 4) { callback({}, "Media downloads are busy. Try again."); return; }
+  QNetworkRequest request(url);
+  request.setTransferTimeout(30000);
+  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+  attachServerToken(request, m_base, m_token);
+  auto *reply = m_network.get(request);
+  ++m_mediaRequests;
+  const auto epoch = m_epoch;
+  connect(reply, &QNetworkReply::readyRead, this, [reply] {
+    if (reply->bytesAvailable() > 32 * 1024 * 1024) { reply->abort(); }
+  });
+  connect(reply, &QNetworkReply::finished, this, [this, reply, epoch, callback] {
+    --m_mediaRequests;
+    reply->deleteLater();
+    if (epoch != m_epoch) { return; }
+    const auto mime = reply->header(QNetworkRequest::ContentTypeHeader).toString().section(';', 0, 0);
+    const QHash<QString, QString> extensions{{"audio/mpeg", ".mp3"}, {"audio/wav", ".wav"},
+      {"audio/ogg", ".ogg"}, {"audio/mp4", ".m4a"}, {"video/mp4", ".mp4"}, {"video/webm", ".webm"}};
+    if (reply->error() != QNetworkReply::NoError || reply->bytesAvailable() > 32 * 1024 * 1024 || !extensions.contains(mime)) {
+      callback({}, "Media unavailable or unsupported (32 MiB download limit)"); return;
+    }
+    if (!m_mediaFiles) { m_mediaFiles = std::make_unique<QTemporaryDir>(); }
+    const auto path = m_mediaFiles->filePath(QUuid::createUuid().toString(QUuid::Id128) + extensions[mime]);
+    QFile file(path);
+    const auto bytes = reply->readAll();
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+      callback({}, "Could not save media"); return;
+    }
+    file.close();
+    callback(QUrl::fromLocalFile(path).toString(), {});
+  });
+}
 void ChatClient::fetchMedia(const QUrl &input, Callback callback) {
+  if (input.scheme() == "data") {
+    const auto source = input.toString();
+    if (source.size() > 2 * 1024 * 1024) { callback({}, "Image preview too large"); return; }
+    const auto comma = source.indexOf(',');
+    const auto bytes = QByteArray::fromBase64(source.mid(comma + 1).toLatin1());
+    QBuffer buffer;
+    buffer.setData(bytes);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer);
+    const auto size = reader.size();
+    if (comma < 0 || source.size() > 2 * 1024 * 1024 ||
+        (!source.startsWith("data:image/png;base64,") && !source.startsWith("data:image/jpeg;base64,")) ||
+        !size.isValid() || qint64(size.width()) * size.height() > 16000000) {
+      callback({}, "Image preview unavailable"); return;
+    }
+    callback(source, {});
+    return;
+  }
   if (m_mediaRequests >= 4) {
     callback({}, "Too many image previews in flight");
     return;
@@ -203,10 +315,7 @@ void ChatClient::fetchMedia(const QUrl &input, Callback callback) {
   request.setTransferTimeout(30000);
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                        QNetworkRequest::ManualRedirectPolicy);
-  if (url.scheme() == m_base.scheme() && url.host() == m_base.host() &&
-      url.port() == m_base.port() && !m_token.isEmpty()) {
-    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
-  }
+  attachServerToken(request, m_base, m_token);
   auto *reply = m_network.get(request);
   ++m_mediaRequests;
   const auto epoch = m_epoch;
@@ -262,9 +371,7 @@ void ChatClient::call(const QString &procedure, QJsonObject input,
                        QNetworkRequest::ManualRedirectPolicy);
   request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
   request.setRawHeader("X-Nodetool-Client", "native-chat");
-  if (!m_token.isEmpty()) {
-    request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8());
-  }
+  attachServerToken(request, m_base, m_token);
   auto *reply =
       mutation ? m_network.post(request, body) : m_network.get(request);
   connect(reply, &QNetworkReply::readyRead, this, [reply] {

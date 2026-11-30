@@ -43,9 +43,16 @@ export {
   extractRepoId,
   getPipeline,
   getTransformersJsCacheDir,
+  getTransformersJsHubEndpoint,
   loadTransformers,
   setTransformersJsCacheDir,
+  setTransformersJsRemoteHost,
   tjsModelDefault,
+  type ClipImageProcessor,
+  type ClipTensor,
+  type ClipTextModel,
+  type ClipTokenizer,
+  type ClipVisionModel,
   type HfModelRef,
   type RawImage
 } from "./transformers-base.js";

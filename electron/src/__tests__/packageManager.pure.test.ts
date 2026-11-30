@@ -1,23 +1,7 @@
-import {
-  getRuntimePackageStatuses,
-  needsTorchPlatformDetection,
-  validateRepoId,
-} from "../packageManager";
-import { runtimeRegistry } from "../runtime/packages/registry";
+import { getRuntimePackageStatuses, validateRepoId } from "../packageManager";
+import { getDesktopRuntimeRegistry } from "../runtimeHost";
 
-describe("needsTorchPlatformDetection", () => {
-  it("returns true for known torch-dependent packages", () => {
-    expect(needsTorchPlatformDetection("nodetool-huggingface")).toBe(true);
-  });
-
-  it("returns false for other packages", () => {
-    expect(needsTorchPlatformDetection("nodetool-core")).toBe(false);
-  });
-
-  it("normalises dashes/underscores", () => {
-    expect(needsTorchPlatformDetection("nodetool_huggingface")).toBe(true);
-  });
-});
+const runtimeRegistry = getDesktopRuntimeRegistry();
 
 describe("validateRepoId", () => {
   it("accepts valid owner/project format", () => {
@@ -60,20 +44,20 @@ describe("getRuntimePackageStatuses", () => {
   it("passes an npm package's installed and pinned versions to the renderer", async () => {
     jest.spyOn(runtimeRegistry, "statuses").mockResolvedValue([
       {
-        id: "tensorflow-js",
+        id: "transformers-js",
         installed: true,
-        installedVersion: "4.20.0",
-        latestVersion: "4.22.0",
+        installedVersion: "3.7.0",
+        latestVersion: "3.8.1",
         updateAvailable: true,
       },
     ]);
     const [status] = await getRuntimePackageStatuses();
     expect(status).toMatchObject({
-      id: "tensorflow-js",
-      name: "TensorFlow.js Models",
+      id: "transformers-js",
+      name: "Transformers.js",
       installed: true,
-      installedVersion: "4.20.0",
-      latestVersion: "4.22.0",
+      installedVersion: "3.7.0",
+      latestVersion: "3.8.1",
       updateAvailable: true,
     });
   });

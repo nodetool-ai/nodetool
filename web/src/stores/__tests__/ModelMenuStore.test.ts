@@ -12,11 +12,13 @@ describe("ModelMenuStore", () => {
     it("asks no key from providers that sign in or run on this computer", () => {
       for (const id of [
         "gemini_web",
+        "google_flow",
         "chatgpt",
         "dreamina",
         "claude_agent_sdk",
         "codex",
         "antigravity",
+        "copilot",
         "huggingface-local",
         "mlx",
         "node_llama_cpp",
@@ -62,6 +64,15 @@ describe("ModelMenuStore", () => {
       expect(requiredSecretForProvider("moonshot")).toBe("KIMI_API_KEY");
       expect(requiredSecretForProvider("Moonshot")).toBe("KIMI_API_KEY");
       expect(requiredSecretForProvider("kimi")).toBe("KIMI_API_KEY");
+    });
+
+    it("returns SARVAM_API_KEY for the Sarvam provider", () => {
+      expect(requiredSecretForProvider("sarvam")).toBe("SARVAM_API_KEY");
+    });
+
+    it("returns ZAI_API_KEY for the Z.ai provider", () => {
+      expect(requiredSecretForProvider("zai")).toBe("ZAI_API_KEY");
+      expect(requiredSecretForProvider("ZAI")).toBe("ZAI_API_KEY");
     });
 
     it("returns AKI_API_KEY for valid AKI provider variants", () => {

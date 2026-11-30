@@ -1,4 +1,5 @@
 #pragma once
+#include "../../tests/TestAssetCacheRoot.h"
 #include "edit/ClipGestureController.h"
 #include "DockLayoutStore.h"
 #include "edit/targeting/TrackTargeting.h"
@@ -12,6 +13,7 @@
 // Production editor setup and pointer helpers shared with the step 1 fixture.
 class WiringFixture : public QObject {
 protected:
+    TestAssetCacheRoot m_testCache;
     TimelineModel model;
     PlaybackClock clock;
     std::unique_ptr<QQuickView> view;
@@ -30,6 +32,11 @@ protected:
     void click(const QString& name, Qt::KeyboardModifiers mods = Qt::NoModifier) {
         auto* target = item(name);
         QVERIFY2(target, qPrintable("Missing production item: " + name));
+        // A window that is not rendering does not lay out its positioners, so recreated
+        // delegates still share one spot. Lay out the target's ancestors before aiming.
+        QList<QQuickItem*> ancestors;
+        for (auto* ancestor = target; ancestor; ancestor = ancestor->parentItem()) { ancestors.prepend(ancestor); }
+        for (auto* ancestor : ancestors) { ancestor->ensurePolished(); }
         QTest::mouseClick(view.get(), Qt::LeftButton, mods, center(target));
         QCoreApplication::processEvents();
     }
@@ -72,6 +79,7 @@ protected:
         clock.setDurationMs(10000);
         clock.seek(1500);
         view = std::make_unique<QQuickView>();
+        m_testCache.install(*view->engine());
         view->setInitialProperties({{"timeline", QVariant::fromValue(&model)}, {"clock", QVariant::fromValue(&clock)}});
         view->loadFromModule("NodeTool.Timeline", "TimelineEditor");
         QVERIFY2(view->status() == QQuickView::Ready, qPrintable(view->errors().isEmpty() ? QString() : view->errors().first().toString()));

@@ -8,6 +8,7 @@
  *
  * Video exports mix the timeline audio after compositing the picture.
  */
+import { assertTimelineColorSpaceSupported } from "@nodetool-ai/timeline";
 import { importPack } from "@nodetool-ai/node-catalog";
 
 import type { Command } from "commander";
@@ -260,7 +261,7 @@ function slugOf(name: string): string {
  * database opens on the first asset a clip needs, so a pure motion-graphics
  * timeline renders without one.
  */
-async function localAssetResolver(
+export async function localAssetResolver(
   workDir: string
 ): Promise<(assetId: string) => Promise<string | null>> {
   let files:
@@ -427,6 +428,7 @@ export async function runTimelineRender(
     await importPack<typeof import("@nodetool-ai/video-nodes/nodes/timeline/contactSheet")>("video", "@nodetool-ai/video-nodes/nodes/timeline/contactSheet");
 
   const resolved = await resolveTimelineTarget(ref, { loadSequence });
+  assertTimelineColorSpaceSupported(resolved.document);
   const { target, meta } = resolved;
   const fps = meta.fps && meta.fps > 0 ? meta.fps : 30;
   const scale = positiveNumber(opts.scale, "--scale") ?? 1;

@@ -10,7 +10,18 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { ModelObserver, Project, initTestDb } from "@nodetool-ai/models";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  Asset,
+  ModelObserver,
+  Prediction,
+  Project,
+  Setting,
+  Storyboard,
+  initTestDb
+} from "@nodetool-ai/models";
 import { module as projects } from "../src/capabilities/projects.js";
 import { createCapabilityRun, UNGATED } from "../src/capabilities/invoke.js";
 import {
@@ -23,9 +34,19 @@ import type { ProjectDeleter } from "../src/tools/mcp-tools.js";
 const NAMES = [
   "list_projects",
   "search_projects",
+  "get_project",
+  "summarize_projects",
+  "create_project",
   "update_project",
+  "move_to_project",
   "delete_project"
 ] as const;
+
+/** A host delete that had no folder to dispose of. */
+const DELETED = {
+  outcome: "deleted",
+  folder: { action: "none", path: null }
+} as const;
 
 const run = (
   opts: { userId?: string; projectId?: string; deleteProject?: ProjectDeleter } = {}
@@ -153,12 +174,73 @@ describe("projects capability behaviour", () => {
     );
   });
 
+  it("reads a project's documents and spend, without card art", async () => {
+    const project = await makeProject("p-read", "Coffee spot");
+    const board = await Storyboard.create<Storyboard>({
+      user_id: "u1",
+      project_id: project.id,
+      name: "Opening board",
+      document: JSON.stringify({ shots: [] })
+    });
+    await Prediction.create<Prediction>({
+      user_id: "u1",
+      project_id: project.id,
+      document_id: board.id,
+      status: "completed",
+      cost: 0.125
+    });
+
+    const read = (await run().invoke("get_project", {
+      project_id: project.id
+    })) as {
+      project: { id: string; name: string };
+      documents: Record<string, unknown>[];
+      spend: { total_usd: number; unpriced_count: number };
+    };
+    expect(read.project).toMatchObject({ id: "p-read", name: "Coffee spot" });
+    expect(read.documents).toHaveLength(1);
+    expect(read.documents[0]).toMatchObject({
+      type: "storyboard",
+      id: board.id,
+      name: "Opening board",
+      spend_usd: 0.13
+    });
+    expect(read.documents[0]).not.toHaveProperty("thumbnails");
+    expect(read.documents[0]).not.toHaveProperty("preview");
+    expect(read.spend.total_usd).toBe(0.13);
+  });
+
+  it("rolls up every active project you own", async () => {
+    await makeProject("p-a", "Alpha");
+    await makeProject("p-b", "Beta");
+    await makeProject("p-theirs", "Theirs", { userId: "u2" });
+    await Storyboard.create<Storyboard>({
+      user_id: "u1",
+      project_id: "p-a",
+      name: "Board",
+      document: JSON.stringify({ shots: [] })
+    });
+
+    const rolled = (await run().invoke("summarize_projects", {})) as {
+      projects: { id: string; documents_by_type: Record<string, number> }[];
+    };
+    const ids = rolled.projects.map((p) => p.id);
+    expect(ids).toEqual(expect.arrayContaining(["p-a", "p-b"]));
+    expect(ids).not.toContain("p-theirs");
+    expect(rolled.projects.find((p) => p.id === "p-a")?.documents_by_type).toEqual({
+      storyboard: 1
+    });
+  });
+
   it("reads another user's project as missing", async () => {
     await makeProject("p-other", "Theirs", { userId: "u2" });
     expect(
       await run().invoke("update_project", { project_id: "p-other", name: "Mine" })
     ).toEqual({ error: "Project p-other was not found." });
     expect((await Project.findOwned("u2", "p-other"))?.name).toBe("Theirs");
+    expect(
+      await run().invoke("get_project", { project_id: "p-other" })
+    ).toEqual({ error: "Project p-other was not found." });
   });
 
   it("delegates delete to the host and maps its refusals", async () => {
@@ -168,17 +250,25 @@ describe("projects capability behaviour", () => {
     const calls: [string, string][] = [];
     const deleter: ProjectDeleter = async (userId, projectId) => {
       calls.push([userId, projectId]);
-      if (projectId === personal.id) return "personal";
+      if (projectId === personal.id) return { outcome: "personal" };
       // Another request deleted it between the lookup and the host's delete.
-      if (projectId === "p2") return "not_found";
-      return "deleted";
+      if (projectId === "p2") return { outcome: "not_found" };
+      return {
+        outcome: "deleted",
+        folder: { action: "trashed", path: "/trash/Mine" }
+      };
     };
 
     expect(
       await run({ deleteProject: deleter }).invoke("delete_project", {
         project_id: "p1"
       })
-    ).toEqual({ project_id: "p1", deleted: true });
+    ).toEqual({
+      project_id: "p1",
+      deleted: true,
+      // What the host did with the project folder reaches the model.
+      folder: { action: "trashed", path: "/trash/Mine" }
+    });
     expect(
       await run({ deleteProject: deleter }).invoke("delete_project", {
         project_id: personal.id
@@ -214,7 +304,7 @@ describe("projects capability behaviour", () => {
       projectId: "p1",
       deleteProject: async () => {
         called = true;
-        return "deleted";
+        return DELETED;
       }
     }).invoke("delete_project", { project_id: "p1" })) as { error?: string };
     expect(own.error).toMatch(/belongs to that project/);
@@ -254,10 +344,14 @@ describe("projects capability behaviour", () => {
       const result = await run({
         deleteProject: async (_userId, projectId) => {
           calls.push(projectId);
-          return "deleted";
+          return DELETED;
         }
       }).invoke("delete_project", { project_id: project.id.slice(0, 12) });
-      expect(result).toEqual({ project_id: project.id, deleted: true });
+      expect(result).toEqual({
+        project_id: project.id,
+        deleted: true,
+        folder: DELETED.folder
+      });
       expect(calls).toEqual([project.id]);
     });
 
@@ -268,7 +362,7 @@ describe("projects capability behaviour", () => {
         projectId: project.id,
         deleteProject: async () => {
           called = true;
-          return "deleted";
+          return DELETED;
         }
       }).invoke("delete_project", {
         project_id: project.id.slice(0, 12)
@@ -289,6 +383,124 @@ describe("projects capability behaviour", () => {
         project.id
       );
       expect(tombstone?.deleted_at).toBeTruthy();
+    });
+  });
+
+  describe("create and move", () => {
+    let root: string;
+
+    beforeEach(async () => {
+      root = await mkdtemp(join(tmpdir(), "projects-capability-"));
+      await Setting.upsert({ userId: "u1", key: "PROJECTS_DIR", value: root });
+    });
+
+    afterEach(async () => {
+      await rm(root, { recursive: true, force: true });
+    });
+
+    it("creates a project with its folder", async () => {
+      const result = (await run().invoke("create_project", {
+        name: "Woofly launch",
+        kind: "campaign"
+      })) as { project: { id: string; name: string; kind: string } };
+      expect(result.project.name).toBe("Woofly launch");
+      expect(result.project.kind).toBe("campaign");
+      expect((await stat(join(root, "Woofly launch"))).isDirectory()).toBe(true);
+      const row = await Project.findOwned("u1", result.project.id);
+      expect(row?.workspace_id).toBeTruthy();
+    });
+
+    it("refuses a blank name and the Personal kind", async () => {
+      expect(await run().invoke("create_project", { name: " " })).toEqual({
+        error: "name must be 1 to 200 characters."
+      });
+      const personal = (await run().invoke("create_project", {
+        name: "X",
+        kind: "personal"
+      })) as { error?: string };
+      expect(personal.error).toMatch(/reserved/);
+    });
+
+    it("moves an asset and a storyboard by short id", async () => {
+      await makeProject("dest-project", "Destination");
+      const asset = (await Asset.create({
+        user_id: "u1",
+        name: "dog.png",
+        content_type: "image/png",
+        project_id: "default"
+      })) as Asset;
+      const board = await Storyboard.create<Storyboard>({
+        user_id: "u1",
+        project_id: "default",
+        name: "Board",
+        document: JSON.stringify({ shots: [] })
+      });
+
+      expect(
+        await run().invoke("move_to_project", {
+          project_id: "dest-project",
+          type: "asset",
+          id: asset.id.slice(0, 12)
+        })
+      ).toEqual({
+        moved: true,
+        type: "asset",
+        id: asset.id,
+        project_id: "dest-project"
+      });
+      expect((await Asset.find("u1", asset.id))?.project_id).toBe(
+        "dest-project"
+      );
+
+      await run().invoke("move_to_project", {
+        project_id: "dest-project",
+        type: "storyboard",
+        id: board.id.slice(0, 12)
+      });
+      expect((await Storyboard.get<Storyboard>(board.id))?.project_id).toBe(
+        "dest-project"
+      );
+    });
+
+    it("reads another user's item or project as missing", async () => {
+      await makeProject("mine", "Mine");
+      await makeProject("theirs", "Theirs", { userId: "u2" });
+      const board = await Storyboard.create<Storyboard>({
+        user_id: "u2",
+        project_id: "theirs",
+        name: "Board",
+        document: JSON.stringify({ shots: [] })
+      });
+      expect(
+        await run().invoke("move_to_project", {
+          project_id: "theirs",
+          type: "storyboard",
+          id: board.id
+        })
+      ).toEqual({ error: "Project theirs was not found." });
+      expect(
+        await run().invoke("move_to_project", {
+          project_id: "mine",
+          type: "storyboard",
+          id: board.id
+        })
+      ).toEqual({ error: `storyboard ${board.id} was not found.` });
+      expect((await Storyboard.get<Storyboard>(board.id))?.project_id).toBe(
+        "theirs"
+      );
+    });
+
+    it("refuses an unknown type", async () => {
+      await makeProject("mine", "Mine");
+      const result = (await run().invoke("move_to_project", {
+        project_id: "mine",
+        type: "workflow",
+        id: "x"
+      })) as { error?: string };
+      expect(result).toEqual({
+        error:
+          "type must be one of asset, entity, storyboard, script, timeline, sketch, application, jsscript."
+      });
     });
   });
 

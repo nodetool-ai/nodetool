@@ -14,6 +14,7 @@
 
 export * from "./render/sceneModel.js";
 export * from "./render/model3dBakeSamples.js";
+export * from "./render/model3dReferenceSamples.js";
 export * from "./render/transform.js";
 export * from "./render/transition.js";
 export * from "./render/draw.js";
@@ -27,3 +28,5 @@ export * from "./render/layout.js";
 export * from "./render/spatial.js";
 export * from "./render/temporal.js";
 export * from "./render/headlessRender.js";
+
+export { hasTemporalDenoise, denoiseSourceTimes, type TemporalSources } from "./render/denoise.js";

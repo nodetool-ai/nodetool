@@ -43,11 +43,13 @@ const RUNTIME_GROUP: Record<string, RuntimeGroup> = {
   rust: "language",
   "yt-dlp": "media",
   manimgx: "media",
+  blender: "media",
+  chrome: "media",
   "transformers-js": "ai",
-  "tensorflow-js": "ai",
   "node-llama-cpp": "ai",
   "whisper-cpp": "ai",
   "sd-cpp": "ai",
+  wan2gp: "ai",
   "tesseract-ocr": "ai",
   playwright: "media"
 };

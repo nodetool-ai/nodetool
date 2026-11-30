@@ -7,44 +7,48 @@ export const contentDates: {
 } = {
   "routes": {
     "/agents": {
-      "date": "2026-10-30",
-      "hash": "79098662cdd9d180"
+      "date": "2026-11-21",
+      "hash": "4bb19192b76ad026"
     },
     "/marketing": {
-      "date": "2026-10-17",
-      "hash": "3096463add7ce4af"
+      "date": "2026-11-21",
+      "hash": "9588275884052993"
     },
     "/gamedev": {
-      "date": "2026-10-30",
-      "hash": "a64808b0e6373aae"
+      "date": "2026-11-26",
+      "hash": "ea9f63dd7a2bd46a"
     },
     "/gamedev/ai-game-engines": {
-      "date": "2026-10-17",
-      "hash": "b9a7ae3e72adb4a0"
+      "date": "2026-11-26",
+      "hash": "4bfc62ca95d49f37"
     },
     "/ai-video-editor": {
-      "date": "2026-10-30",
-      "hash": "bbfdb7c6713787be"
+      "date": "2026-11-28",
+      "hash": "e23aae9808651f4e"
     },
     "/ai-image-editor": {
-      "date": "2026-10-20",
-      "hash": "f766b366d635ba58"
+      "date": "2026-11-26",
+      "hash": "62fbc4f03b37e1be"
     },
     "/mcp": {
-      "date": "2026-10-30",
-      "hash": "6565a6e3cc7f6c2e"
+      "date": "2026-11-21",
+      "hash": "2bbb613b0f51816d"
+    },
+    "/indian-languages": {
+      "date": "2026-11-28",
+      "hash": "a6a7ad3e0e20ab09"
     },
     "/developers": {
-      "date": "2026-10-30",
-      "hash": "77d284892b9ad83e"
+      "date": "2026-11-09",
+      "hash": "f6cbe1983f0825ce"
     },
     "/studio": {
-      "date": "2026-10-21",
-      "hash": "433560c11ef97883"
+      "date": "2026-11-25",
+      "hash": "8e308c65ad58cc32"
     },
     "/storyboards": {
-      "date": "2026-10-17",
-      "hash": "ef8648e0de40ca4b"
+      "date": "2026-11-21",
+      "hash": "a732ef5f361741a4"
     },
     "/storyboards/bowl-time": {
       "date": "2026-10-06",

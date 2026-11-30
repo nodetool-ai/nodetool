@@ -43,6 +43,7 @@ export const PACKAGE_RUNTIME_ASSETS: readonly PackageAssetRef[] = [
   { pkg: "@nodetool-ai/game-runtime", path: "native-game-notices.txt" },
   { pkg: "@nodetool-ai/game-runtime", path: "native-game-worker", optional: true },
   { pkg: "@nodetool-ai/game-runtime", path: "native-game-worker.exe", optional: true },
+  { pkg: "@nodetool-ai/presets", path: "preset-catalog.json" },
   { pkg: "@nodetool-ai/pack-core", path: "index.json" },
   { pkg: "@nodetool-ai/pack-core", path: "nodes.ndjson.gz" },
   { pkg: "@nodetool-ai/atlascloud-nodes", path: "atlascloud-manifest.json" },
@@ -51,6 +52,7 @@ export const PACKAGE_RUNTIME_ASSETS: readonly PackageAssetRef[] = [
   { pkg: "@nodetool-ai/kie-nodes", path: "kie-manifest.json" },
   { pkg: "@nodetool-ai/replicate-nodes", path: "replicate-manifest.json" },
   { pkg: "@nodetool-ai/runtime", path: "providers/aki-manifest.json" },
+  { pkg: "@nodetool-ai/runtime", path: "providers/comfy-gpu-catalog.json" },
   { pkg: "@nodetool-ai/together-nodes", path: "together-manifest.json" },
   { pkg: "@nodetool-ai/topaz-nodes", path: "topaz-manifest.json" },
   { pkg: "@nodetool-ai/video-nodes", path: "render3d-page.js" },
@@ -217,7 +219,7 @@ export const NPM_RUNTIME_RESOURCE_DIRS: readonly {
   { pkg: "@nodetool-ai/agents", sourceDir: SHIPPED_SYSTEM_SKILLS_SOURCE_DIR, distDir: SHIPPED_SYSTEM_SKILLS_BUNDLE_DIR },
   { pkg: "@nodetool-ai/node-sdk", sourceDir: SHIPPED_SANDBOX_PACKS_SOURCE_DIR, distDir: SHIPPED_SANDBOX_PACKS_BUNDLE_DIR },
   { pkg: "@nodetool-ai/timeline", sourceDir: "packages/base-nodes/nodetool/examples/timelines", distDir: "examples/timelines" },
-  { pkg: "@nodetool-ai/websocket", sourceDir: "packages/base-nodes/nodetool/examples/nodetool-base", distDir: "examples/nodetool-base" }
+  { pkg: "@nodetool-ai/project-services", sourceDir: "packages/base-nodes/nodetool/examples/nodetool-base", distDir: "examples/nodetool-base" }
 ];
 
 /** Registry lookup by exact pkg + path. */

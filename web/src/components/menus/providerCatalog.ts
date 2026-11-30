@@ -56,6 +56,23 @@ export interface ProviderMeta {
   mono?: boolean;
   /** Extra hint rendered under the description (e.g. required key scope). */
   note?: string;
+  /** Catalog key of a translated hint, shown in place of `note`. */
+  noteKey?: string;
+  /**
+   * Other names people search for: the provider's name in another language
+   * or the product its console is known by, such as 百炼 for Alibaba Cloud.
+   */
+  aliases?: readonly string[];
+  /**
+   * Also generates images, video or speech, though it is listed with the
+   * language models, so a media connect dialog offers it.
+   */
+  media?: boolean;
+  /**
+   * Reachable from mainland China without a VPN and sells keys there. The
+   * connect dialog lists these first when the interface is in Chinese.
+   */
+  mainlandChina?: boolean;
   /** Provider supports OAuth sign-in in place of (or alongside) an API key. */
   oauth?: "openai" | "hf" | "claude";
   /**
@@ -70,8 +87,12 @@ export interface ProviderMeta {
    * to its filesystem. Hidden on hosted deployments, where it can't complete.
    */
   localOnly?: boolean;
-  /** Multi-field credentials (e.g. login + password). Single-field providers omit this. */
-  fields?: Array<{ key: string; label: string; secret?: boolean }>;
+  /**
+   * Multi-field credentials (e.g. login + password). Single-field providers
+   * omit this. An `optional` field may stay empty; the card counts as
+   * connected once every other field is set.
+   */
+  fields?: Array<{ key: string; label: string; secret?: boolean; optional?: boolean }>;
   /** One copied value that is parsed into the separately stored credential fields. */
   combinedCredential?: {
     label: string;
@@ -97,6 +118,13 @@ export interface ProviderMeta {
    */
   oauthProviderId?: ProviderId;
 }
+
+/** Whether a search for `query` (already lower-cased) names this provider. */
+export const providerMatchesSearch = (meta: ProviderMeta, query: string): boolean =>
+  !query ||
+  [meta.name, meta.description, meta.key, ...(meta.aliases ?? [])].some((text) =>
+    text.toLowerCase().includes(query)
+  );
 
 /** Hosted deployments can't finish a same-machine sign-in — hide those cards. */
 export const isProviderAvailable = (meta: ProviderMeta): boolean =>
@@ -130,6 +158,17 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "language",
     docsUrl: "https://antigravity.google/docs/cli/install/",
     icon: googleColorIcon,
+    localOnly: true
+  },
+  {
+    key: "COPILOT_CLI",
+    providerId: PROVIDER_IDS.COPILOT,
+    name: "GitHub Copilot",
+    description: "Use your GitHub Copilot account for language models. No API key needed.",
+    section: "language",
+    docsUrl: "https://docs.github.com/copilot/concepts/agents/about-copilot-cli",
+    icon: githubIcon,
+    mono: true,
     localOnly: true
   },
   {
@@ -192,6 +231,25 @@ export const PROVIDER_META: ProviderMeta[] = [
     icon: geminiColorIcon
   },
   {
+    // Gemini through Vertex AI: billed to a Google Cloud project instead of
+    // an AI Studio key. A local install can leave both credentials empty and
+    // use `gcloud auth application-default login`.
+    key: "GOOGLE_CLOUD_PROJECT",
+    providerId: PROVIDER_IDS.GEMINI_VERTEX,
+    name: "Gemini (Google Cloud)",
+    description: "Gemini on Vertex AI, billed to your Google Cloud project.",
+    section: "popular",
+    docsUrl: "https://cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth",
+    icon: geminiColorIcon,
+    note: "Paste a service account key or a Vertex AI API key. On this computer you can instead run `gcloud auth application-default login` and leave both empty.",
+    fields: [
+      { key: "GOOGLE_CLOUD_PROJECT", label: "Project ID" },
+      { key: "GOOGLE_CLOUD_LOCATION", label: "Location (default: global)", optional: true },
+      { key: "GOOGLE_VERTEX_CREDENTIALS", label: "Service account key (JSON)", secret: true, optional: true },
+      { key: "GOOGLE_VERTEX_API_KEY", label: "Vertex AI API key", secret: true, optional: true }
+    ]
+  },
+  {
     key: "GROQ_API_KEY",
     providerId: PROVIDER_IDS.GROQ,
     name: "Groq",
@@ -217,7 +275,9 @@ export const PROVIDER_META: ProviderMeta[] = [
     description: "State-of-the-art open models.",
     section: "language",
     docsUrl: "https://platform.deepseek.com/docs",
-    icon: deepseekColorIcon
+    icon: deepseekColorIcon,
+    aliases: ["深度求索"],
+    mainlandChina: true
   },
   {
     key: "XAI_API_KEY",
@@ -293,15 +353,30 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "language",
     docsUrl: "https://platform.moonshot.cn/docs",
     icon: moonshotIcon,
-    mono: true
+    mono: true,
+    aliases: ["月之暗面", "Moonshot"],
+    mainlandChina: true
   },
   {
-    key: "ZHIPU_API_KEY",
-    name: "Z.AI",
-    description: "GLM models via Z.AI's OpenAI-compatible API.",
+    key: "SARVAM_API_KEY",
+    providerId: PROVIDER_IDS.SARVAM,
+    name: "Sarvam AI",
+    description:
+      "Indian-language chat, Bulbul text-to-speech, and Saaras speech-to-text.",
     section: "language",
-    docsUrl: "https://open.bigmodel.cn/",
-    icon: zhipuColorIcon
+    docsUrl: "https://docs.sarvam.ai/"
+  },
+  {
+    key: "ZAI_API_KEY",
+    providerId: PROVIDER_IDS.ZAI,
+    name: "Z.ai",
+    description: "GLM chat, GLM-Image, CogVideoX video and GLM-ASR.",
+    section: "language",
+    docsUrl: "https://docs.z.ai/",
+    icon: zhipuColorIcon,
+    aliases: ["智谱", "智谱清言", "Zhipu", "ChatGLM", "BigModel"],
+    media: true,
+    mainlandChina: true
   },
   {
     key: "MINIMAX_API_KEY",
@@ -310,16 +385,41 @@ export const PROVIDER_META: ProviderMeta[] = [
     description: "MiniMax AI models.",
     section: "language",
     docsUrl: "https://platform.minimax.chat/",
-    icon: minimaxColorIcon
+    icon: minimaxColorIcon,
+    aliases: ["海螺", "稀宇", "Hailuo"],
+    media: true,
+    mainlandChina: true
   },
   {
     key: "DASHSCOPE_API_KEY",
     providerId: PROVIDER_IDS.ALIBABA,
     name: "Alibaba Cloud",
-    description: "Qwen models via Alibaba Cloud Model Studio.",
+    description: "Qwen chat, Qwen-Image, Wan video, and Qwen TTS via Alibaba Cloud Model Studio.",
     section: "language",
     docsUrl: "https://www.alibabacloud.com/help/en/model-studio/",
-    icon: alibabacloudColorIcon
+    icon: alibabacloudColorIcon,
+    aliases: [
+      "阿里云",
+      "阿里云百炼",
+      "百炼",
+      "通义千问",
+      "千问",
+      "通义万相",
+      "万相",
+      "DashScope",
+      "Bailian"
+    ],
+    media: true,
+    mainlandChina: true
+  },
+  {
+    key: "BYTEPLUS_ARK_API_KEY",
+    providerId: PROVIDER_IDS.BYTEPLUS,
+    name: "BytePlus",
+    description: "Seed chat, Seedream images, and Seedance video via BytePlus ModelArk.",
+    section: "language",
+    docsUrl: "https://docs.byteplus.com/en/docs/ModelArk/",
+    media: true
   },
   {
     key: "HF_TOKEN",
@@ -329,7 +429,9 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "language",
     docsUrl: "https://huggingface.co/docs",
     icon: huggingfaceColorIcon,
-    oauth: "hf"
+    oauth: "hf",
+    noteKey: "i18n-next33.provider.hfMirrorNote",
+    aliases: ["镜像", "mirror", "hf-mirror"]
   },
   {
     key: "COHERE_API_KEY",
@@ -394,7 +496,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     providerId: PROVIDER_IDS.COMFY_CLOUD,
     name: "Comfy Cloud",
     description:
-      "Run ComfyUI workflows on Comfy's hosted GPUs with your own key.",
+      "Image, video, speech and chat models through the Comfy Router, and ComfyUI workflows on Comfy's hosted GPUs, with one key.",
     section: "media",
     docsUrl: "https://platform.comfy.org",
     icon: comfyuiIcon,
@@ -453,6 +555,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     description: "GPT Image generation and editing, and Seedance 2 video.",
     section: "media",
     docsUrl: "https://docs.toapis.com/"
+  },
+  {
+    key: "KLING_API_KEY",
+    providerId: PROVIDER_IDS.KLING,
+    name: "Kling AI",
+    description: "Kling 4.0, 3.0, O1, and 2.6 video, and Kling Image 3.0 and O1.",
+    section: "media",
+    docsUrl: "https://kling.ai/document-api/api/get-started/authentication",
+    aliases: ["可灵"]
   },
   {
     key: "REVE_API_KEY",
@@ -530,12 +641,44 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://docs.opper.ai"
   },
   {
+    key: "CHEAPER_INFERENCE_API_KEY",
+    providerId: PROVIDER_IDS.CHEAPER_INFERENCE,
+    name: "Cheaper Inference",
+    description: "Access multiple AI models through one OpenAI-compatible gateway.",
+    section: "gateways",
+    docsUrl: "https://cheaperinference.com/docs"
+  },
+  {
     key: "API_ROUTE_API_KEY",
     providerId: PROVIDER_IDS.API_ROUTE,
     name: "API Route",
     description: "Use hosted chat models through an OpenAI-compatible API.",
     section: "gateways",
     docsUrl: "https://www.api-route.com/docs/quickstart"
+  },
+  {
+    key: "RUNCRATE_API_KEY",
+    providerId: PROVIDER_IDS.RUNCRATE,
+    name: "Runcrate",
+    description: "Use open-weight chat models through an OpenAI-compatible API.",
+    section: "gateways",
+    docsUrl: "https://runcrate.ai/docs/models/overview"
+  },
+  {
+    key: "STANDARDCOMPUTE_API_KEY",
+    providerId: PROVIDER_IDS.STANDARD_COMPUTE,
+    name: "Standard Compute",
+    description: "Use open and frontier chat models through an OpenAI-compatible gateway.",
+    section: "gateways",
+    docsUrl: "https://docs.standardcompute.com"
+  },
+  {
+    key: "UBERLLM_API_KEY",
+    providerId: PROVIDER_IDS.UBERLLM,
+    name: "UberLLM",
+    description: "Chat and image models on one key through an OpenAI-compatible gateway.",
+    section: "gateways",
+    docsUrl: "https://uberllm.dev/docs"
   },
   {
     key: "SERPAPI_API_KEY",
@@ -608,10 +751,12 @@ export const PROVIDER_META: ProviderMeta[] = [
   {
     key: "GOOGLE_MAIL_USER",
     name: "Google Mail",
-    description: "Email address and app password for Google mail integration.",
+    description:
+      "Gmail address and app password for the Gmail Search, Add Label and Move To Archive nodes.",
     section: "advanced",
-    docsUrl: "https://support.google.com/mail/",
+    docsUrl: "https://support.google.com/accounts/answer/185833",
     icon: googleColorIcon,
+    note: "Use a Google app password, not your account password. Google offers app passwords once 2-step verification is on.",
     fields: [
       { key: "GOOGLE_MAIL_USER", label: "Email address" },
       { key: "GOOGLE_APP_PASSWORD", label: "App password", secret: true }

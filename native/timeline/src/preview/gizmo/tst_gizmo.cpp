@@ -1,9 +1,11 @@
+#include "../../../tests/TestAssetCacheRoot.h"
 #include "GizmoMath.h"
 #include "TransformGizmoController.h"
 #include "app/PanelRegistry.h"
 #include "model/TimelineJson.h"
 #include <QJsonDocument>
 #include "edit/ClipGestureController.h"
+#include "edit/keyframes/ClipInspectorController.h"
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickWindow>
@@ -79,6 +81,144 @@ void near(QPointF a, QPointF b) { QVERIFY2(QLineF(a, b).length() < 0.001, qPrint
 class TestGizmo : public QObject {
     Q_OBJECT
 private slots:
+    void pointerCancellation_data() {
+        QTest::addColumn<bool>("loseGrab");
+        QTest::newRow("escape") << false;
+        QTest::newRow("grab-loss") << true;
+    }
+    void pointerCancellation() {
+        QFETCH(bool, loseGrab);
+        TimelineModel model;
+        auto c = clip();
+        nt::ClipTransform transform;
+        transform.scale = {0.5, 0.5};
+        c.insert("transform", transformJson(transform));
+        load(model, c);
+        PlaybackClock clock;
+        clock.setDurationMs(3000);
+        clock.seek(1100);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import NodeTool.Timeline
+TransformGizmoController { width: 300; height: 200; selection: ["picture"] })", QUrl());
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {"timeline", QVariant::fromValue(&model)}, {"clock", QVariant::fromValue(&clock)}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* g = qobject_cast<TransformGizmoController*>(object.get());
+        QVERIFY(g);
+        QQuickWindow window;
+        window.resize(400, 300);
+        g->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto before = model.documentJson();
+        const auto point = (g->box().center + QPointF(15, 10)).toPoint();
+        QTest::mousePress(&window, Qt::LeftButton, {}, point);
+        QTest::mouseMove(&window, point + QPoint(20, 10));
+        QVERIFY(model.documentJson() != before);
+        QCOMPARE(model.undoStack()->count(), 0);
+        if (loseGrab) { g->ungrabMouse(); }
+        else { QTest::keyClick(&window, Qt::Key_Escape); }
+        QCOMPARE(model.documentJson(), before);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, point + QPoint(20, 10));
+        QCOMPARE(model.undoStack()->count(), 0);
+        QCOMPARE(g->cursor().shape(), Qt::ArrowCursor);
+        g->setParentItem(nullptr);
+    }
+    void pointerResizeCursor_data() {
+        QTest::addColumn<double>("rotation");
+        QTest::addColumn<double>("flip");
+        QTest::addColumn<QString>("handle");
+        QTest::addColumn<int>("cursor");
+        QTest::newRow("right") << 0.0 << 1.0 << QString("r") << int(Qt::SizeHorCursor);
+        QTest::newRow("rotated-right") << std::numbers::pi / 2 << 1.0 << QString("r") << int(Qt::SizeVerCursor);
+        QTest::newRow("rotated-corner") << std::numbers::pi / 4 << 1.0 << QString("br") << int(Qt::SizeVerCursor);
+        QTest::newRow("flipped-corner") << 0.0 << -1.0 << QString("br") << int(Qt::SizeBDiagCursor);
+    }
+    void pointerResizeCursor() {
+        QFETCH(double, rotation);
+        QFETCH(double, flip);
+        QFETCH(QString, handle);
+        QFETCH(int, cursor);
+        TimelineModel model;
+        auto c = clip();
+        nt::ClipTransform transform;
+        transform.scale = {0.5 * flip, 0.5};
+        transform.rotation = rotation;
+        c.insert("transform", transformJson(transform));
+        load(model, c);
+        PlaybackClock clock;
+        clock.setDurationMs(3000);
+        clock.seek(1100);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import NodeTool.Timeline
+TransformGizmoController { width: 300; height: 200; selection: ["picture"] })", QUrl());
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {"timeline", QVariant::fromValue(&model)}, {"clock", QVariant::fromValue(&clock)}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* g = qobject_cast<TransformGizmoController*>(object.get());
+        QVERIFY(g);
+        QQuickWindow window;
+        window.resize(400, 300);
+        g->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto point = g->box().handle(handle).toPoint();
+        QTest::mouseMove(&window, point);
+        QTRY_COMPARE(int(g->cursor().shape()), cursor);
+        QTest::mousePress(&window, Qt::LeftButton, {}, point);
+        QTest::mouseMove(&window, {390, 290});
+        QCOMPARE(int(g->cursor().shape()), cursor);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, {390, 290});
+        QCOMPARE(model.undoStack()->count(), 1);
+        QCOMPARE(g->cursor().shape(), Qt::ArrowCursor);
+        g->setParentItem(nullptr);
+    }
+    void bodyMovementShowsAlignmentGuidesAndBypassesThem() {
+        TimelineModel model;
+        auto c = clip();
+        nt::ClipTransform transform;
+        transform.scale = {0.5, 0.5};
+        transform.position.x = 10;
+        c.insert("transform", transformJson(transform));
+        load(model, c);
+        PlaybackClock clock;
+        clock.setDurationMs(3000);
+        clock.seek(1100);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import NodeTool.Timeline
+TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", QUrl());
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {"timeline", QVariant::fromValue(&model)}, {"clock", QVariant::fromValue(&clock)}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* g = qobject_cast<TransformGizmoController*>(object.get());
+        QVERIFY(g);
+        QQuickWindow window;
+        window.resize(300, 200);
+        g->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTest::mousePress(&window, Qt::LeftButton, {}, {120, 60});
+        QTest::mouseMove(&window, {111, 60});
+        QVERIFY(std::abs(transformOf(model.clipsJson()[0].toObject()).position.x) < 0.00001);
+        QVERIFY(!g->property("alignmentGuides").toMap().isEmpty());
+        QVERIFY(!g->property("gestureFeedback").toString().isEmpty());
+        QTest::keyPress(&window, Qt::Key_Alt);
+        QTest::mouseEvent(QTest::MouseMove, &window, Qt::NoButton, Qt::AltModifier, {112, 60});
+        QCOMPARE(transformOf(model.clipsJson()[0].toObject()).position.x, 2.0);
+        QVERIFY(g->property("alignmentGuides").toMap().isEmpty());
+        QTest::keyRelease(&window, Qt::Key_Alt);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, {112, 60});
+        QCOMPARE(model.undoStack()->count(), 1);
+        QVERIFY(g->property("gestureFeedback").toString().isEmpty());
+        QVERIFY(g->property("alignmentGuides").toMap().isEmpty());
+        g->setParentItem(nullptr);
+    }
     void qmlPanelDiscoversEditorAndFollowsMonitor() {
         const auto panels = PanelRegistry().forSlot("preview");
         QVERIFY(std::any_of(panels.begin(), panels.end(), [](const auto& panel) {
@@ -89,7 +229,9 @@ private slots:
         PlaybackClock clock;
         clock.setDurationMs(3000);
         clock.seek(1100);
+        TestAssetCacheRoot assetCache;
         QQmlEngine engine;
+        assetCache.install(engine);
         QQmlComponent component(&engine);
         component.loadFromModule("NodeTool.Timeline", "TimelineEditor");
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
@@ -121,6 +263,9 @@ private slots:
         center = monitor->mapToItem(g, g->box().center);
         QVERIFY(g->contains(center));
         QCOMPARE(g->box().center.x(), monitor->width() / 2);
+        // B18: a box that reaches past the on-screen preview takes no clicks there.
+        g->setHeight(center.y() - 1);
+        QVERIFY(!g->contains(center));
     }
     void pointerRoutingFocusAndMenu() {
         TimelineModel model;
@@ -133,6 +278,7 @@ private slots:
         component.setData(R"(
             import QtQuick
             import NodeTool.Timeline
+            import NodeTool.TimelinePlayer
             Item {
                 required property TimelineModel timeline
                 required property PlaybackClock clock
@@ -320,6 +466,27 @@ private slots:
         display.position.y += changed.position.y;
         near(geometry(display, s).center, g.center);
     }
+    // D17: the monitor handles and Effect Controls edit one document. A drag shows in the row at once.
+    void effectControlsRowFollowsAGizmoDrag() {
+        TimelineModel model;
+        load(model);
+        PlaybackClock clock;
+        clock.seek(100);
+        ClipInspectorController rows;
+        rows.setTimeline(&model);
+        rows.setClock(&clock);
+        rows.setClipId("picture");
+        TransformGizmoController controller;
+        bind(controller, model, clock);
+        QCOMPARE(rows.rowLive("position").value("values").toList().at(0).toDouble(), 0.0);
+        QVERIFY(controller.begin("body", {100, 50}));
+        controller.move({120, 50});
+        controller.end();
+        QCOMPARE(model.undoStack()->count(), 1);
+        const double dragged = transformOf(model.clipsJson()[0].toObject()).position.x;
+        QVERIFY(dragged > 0);
+        QCOMPARE(rows.rowLive("position").value("values").toList().at(0).toDouble(), dragged);
+    }
     void gestureIsOneUndoAndActionsAreSeparate() {
         TimelineModel model;
         load(model);
@@ -504,6 +671,25 @@ private slots:
         geometryChanges.clear();
         clock.seek(60);
         QCOMPARE(geometryChanges.count(), 0);
+        // Crossing back into [startMs, endMs) restores availability cleanly.
+        clock.seek(500);
+        QVERIFY(controller.available());
+        QCOMPARE(geometryChanges.count(), 1);
+        // Animated clips must still re-evaluate geometry on every clock tick.
+        auto animated = clip();
+        animated.insert("animations", QJsonArray{QJsonObject{
+            {"id", "anim"}, {"preset", "custom"}, {"role", "emphasis"}, {"durationMs", 2000},
+            {"params", QJsonObject{{"keyframed", true}}}, {"easing", "linear"},
+            {"custom", QJsonObject{{"curves", QJsonArray{
+                QJsonObject{{"property", "offsetX"}, {"keyframes", QJsonArray{
+                    QJsonObject{{"t", 0}, {"value", 0}}, QJsonObject{{"t", 1}, {"value", 100}}
+                }}}
+            }}}}}});
+        load(model, animated);
+        clock.seek(100);
+        const auto startCenter = controller.box().center;
+        clock.seek(1100);
+        QVERIFY(std::abs(controller.box().center.x() - startCenter.x()) > 10.0);
     }
     void selectionAndPlayheadDoNotEdit() {
         TimelineModel model;
@@ -524,6 +710,97 @@ private slots:
         QVERIFY(!controller.available());
         QCOMPARE(modelChanges.count(), 0);
         QCOMPARE(model.timeline().revision, revision);
+    }
+    void inactiveGizmoSkipsClockRefreshes() {
+        TimelineModel model;
+        load(model);
+        PlaybackClock clock;
+        TransformGizmoController controller;
+        bind(controller, model, clock);
+        QVERIFY(controller.available());
+        controller.setActive(false);
+        QVERIFY(!controller.available());
+        QSignalSpy geometryChanges(&controller, &TransformGizmoController::geometryChanged);
+        clock.seek(50);
+        clock.seek(1100);
+        clock.seek(1500);
+        QCOMPARE(geometryChanges.count(), 0);
+        QVERIFY(!controller.available());
+        controller.setActive(true);
+        QVERIFY(controller.available());
+        QCOMPARE(geometryChanges.count(), 1);
+    }
+    void dragUsesTransientPreviewUntilRelease() {
+        TimelineModel model;
+        load(model);
+        PlaybackClock clock;
+        TransformGizmoController controller;
+        bind(controller, model, clock);
+        TransformGizmoController peer;
+        bind(peer, model, clock);
+        QVERIFY(controller.available());
+        QVERIFY(peer.available());
+
+        QSignalSpy clipsChanged(&model, &TimelineModel::clipsChanged);
+        QSignalSpy timelineChanged(&model, &TimelineModel::timelineChanged);
+        QSignalSpy previewChanged(&model, &TimelineModel::previewChanged);
+        QSignalSpy geometryChanged(&controller, &TransformGizmoController::geometryChanged);
+        QSignalSpy peerGeometry(&peer, &TransformGizmoController::geometryChanged);
+
+        const auto startCenter = controller.box().center;
+        const auto before = model.documentJson();
+        QVERIFY(controller.begin("body", startCenter));
+        for (int i = 1; i <= 5; ++i) {
+            controller.move(startCenter + QPointF(i * 4.0, i * 2.0));
+        }
+        QCOMPARE(clipsChanged.count(), 0);
+        QCOMPARE(timelineChanged.count(), 0);
+        QCOMPARE(previewChanged.count(), 5);
+        QCOMPARE(geometryChanged.count(), 5);
+        QCOMPARE(peerGeometry.count(), 5);
+        near(controller.box().center, startCenter + QPointF(20.0, 10.0));
+        near(peer.box().center, controller.box().center);
+        QCOMPARE(model.undoStack()->count(), 0);
+
+        controller.end();
+        QCOMPARE(clipsChanged.count(), 1);
+        QCOMPARE(timelineChanged.count(), 1);
+        QCOMPARE(model.undoStack()->count(), 1);
+        QCOMPARE(transformOf(model.clipsJson()[0].toObject()).position.x, 20.0);
+        QCOMPARE(transformOf(model.clipsJson()[0].toObject()).position.y, 10.0);
+
+        // Cancel restores the original clip and settles once with no undo entry.
+        clipsChanged.clear();
+        timelineChanged.clear();
+        previewChanged.clear();
+        const auto settledCenter = controller.box().center;
+        const auto committed = model.documentJson();
+        QVERIFY(controller.begin("body", settledCenter));
+        controller.move(settledCenter + QPointF(15.0, 0.0));
+        QCOMPARE(clipsChanged.count(), 0);
+        QCOMPARE(timelineChanged.count(), 0);
+        QCOMPARE(previewChanged.count(), 1);
+        controller.cancel();
+        QCOMPARE(clipsChanged.count(), 1);
+        QCOMPARE(timelineChanged.count(), 1);
+        QCOMPARE(model.documentJson(), committed);
+        QCOMPARE(model.undoStack()->count(), 1);
+        near(controller.box().center, settledCenter);
+
+        // Click without movement emits nothing and pushes no undo entry.
+        clipsChanged.clear();
+        timelineChanged.clear();
+        previewChanged.clear();
+        QVERIFY(controller.begin("body", settledCenter));
+        controller.end();
+        QCOMPARE(clipsChanged.count(), 0);
+        QCOMPARE(timelineChanged.count(), 0);
+        QCOMPARE(previewChanged.count(), 0);
+        QCOMPARE(model.undoStack()->count(), 1);
+
+        // Undo restores the initial document cleanly.
+        model.undoStack()->undo();
+        QCOMPARE(model.documentJson(), before);
     }
 };
 QTEST_MAIN(TestGizmo)

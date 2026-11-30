@@ -17,6 +17,7 @@ import {
   beforeAll,
   afterAll,
   beforeEach,
+  afterEach,
   vi
 } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -24,6 +25,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { initTestDb } from "@nodetool-ai/models";
+import {
+  personalWithFolder,
+  useProjectFolders,
+  type ProjectFolderFixture
+} from "./project-folder-fixture.js";
 import type {
   ApprovalRequest,
   PermissionGateOptions
@@ -146,13 +152,13 @@ describe("the MCP mount's permission gate", () => {
     const server = newServer();
     registerAgentMcpTools(server, { agentToolsScope: scope }, planGate);
 
-    // `http_request` is `external`, and plan mode blocks that before the
+    // `download_file` is `write`, and plan mode blocks that before the
     // implementation runs — so a blocked answer here, rather than a fetch
     // failure against an unroutable address, is the proof the call met the
     // gate. Ungated, this reached the network.
-    const response = await callTool(server, "http_request", {
+    const response = await callTool(server, "download_file", {
       url: "http://127.0.0.1:9/never",
-      method: "GET"
+      output_file: "never.bin"
     });
     const result = JSON.parse(response.content[0].text ?? "{}") as {
       error?: string;
@@ -243,6 +249,16 @@ describe("MCP installed authoring discovery", () => {
 });
 
 describe("MCP run_node", () => {
+  // The node runs with no project of its own, so in Personal's folder.
+  let folders: ProjectFolderFixture;
+  beforeEach(async () => {
+    folders = await useProjectFolders([scope.userId]);
+    await personalWithFolder(scope.userId);
+  });
+  afterEach(async () => {
+    await folders.cleanup();
+  });
+
   class Shout extends BaseNode {
     static readonly nodeType = "test.mcp.Shout";
     static readonly title = "Shout";

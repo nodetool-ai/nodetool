@@ -145,7 +145,8 @@ int renderAudioCli(int argc, char** argv) {
     }
     // A fixture file, or the timeline that --server URL --timeline ID names
     // (src/server/ServerSource.h).
-    const auto loaded = server::loadTimelineSource(parser.positionalArguments().first());
+    const server::AssetCacheRoot cache(server::timelineCacheDirectory());
+    const auto loaded = server::loadTimelineSource(parser.positionalArguments().first(), cache);
     if (!loaded.timeline) {
         std::fprintf(stderr, "error: %s\n", qPrintable(loaded.error));
         return 1;
@@ -202,6 +203,7 @@ int avSyncCli(int argc, char** argv) {
         std::fprintf(stderr, "error: %s\n", qPrintable(loaded.error));
         return 1;
     }
+    // native-rules #1: std::shared_ptr Timeline with no comment on why unique ownership is impossible
     const auto timeline = std::make_shared<const Timeline>(*loaded.timeline);
     const double periodMs = parser.value(periodOpt).toDouble();
     const double seconds = parser.value(secondsOpt).toDouble();
@@ -258,7 +260,7 @@ int avSyncCli(int argc, char** argv) {
                 const auto reading = playback::audibleTimeline(cb, dev, tickNow);
                 const auto command = engine.feed().command.load();
                 samples.push_back({reading.audibleFrames, clockMs, dev.generation,
-                                   reading.held || cb.cur().seekSeq != command.seekSeq});
+                                   reading.held || cb.cur().seekSeq != command.seekSeq, cb.cur().frame});
             }
         }
         if (!changed && tickNow - requestNs > static_cast<std::int64_t>(seconds * 0.5e9)) {
@@ -387,6 +389,7 @@ int avSyncLiveCli(int argc, char** argv) {
         std::fprintf(stderr, "error: %s\n", qPrintable(loaded.error));
         return 1;
     }
+    // native-rules #1: std::shared_ptr Timeline with no comment on why unique ownership is impossible
     const auto timeline = std::make_shared<const Timeline>(*loaded.timeline);
     const double periodMs = parser.value(periodOpt).toDouble();
     const double seconds = std::min(parser.value(secondsOpt).toDouble(), timeline->durationMs / 1000.0 - 0.5);

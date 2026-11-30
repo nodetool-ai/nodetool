@@ -41,11 +41,14 @@ import {
   getVaultList,
 } from "./vaults";
 import { applyVaultSwitch } from "./vaultSwitch";
-import { setMenuSnapToGrid } from "./menu";
+import { setMenuCloudTransfer, setMenuSnapToGrid } from "./menu";
 import { installMcpBundle } from "./mcpBundle";
 import { getVstHost } from "./vstHost";
+import { getCloudAccount, getCloudSockets } from "./cloudAccount";
+import { cloudWindowLocalCall, getCloudWindow } from "./cloudWindowHost";
 import { showSystemNotification } from "./systemNotifications";
 import { IpcRequest } from "./types.d";
+import { getMainWindow } from "./state";
 import {
   registerWorkflowShortcut,
   setupWorkflowShortcuts,
@@ -64,9 +67,9 @@ import {
   getStalePacks,
   getRuntimePackageStatuses,
   installRuntimePackage,
-  getCondaInstallLocation,
   RUNTIME_PACKAGE_IDS,
 } from "./packageManager";
+import { getCondaEnvPath } from "./config";
 import {
   installNodePack,
   trustNodePack,
@@ -83,6 +86,46 @@ import {
 import { isBoolean, isNonEmptyString } from "./typePredicates";
 
 const nodePackInstallRequestSchema = z.object({ spec: z.string() }).strict();
+// A cloud request names no credential and no host: the path is checked
+// against the list of routes in cloudRequests.ts, and the helper adds the
+// account's token.
+const cloudRequestSchema = z
+  .object({
+    method: z.enum(["GET", "HEAD", "POST"]),
+    path: z.string().max(8192),
+    headers: z.record(z.string(), z.string()),
+    body: z.union([z.string(), z.instanceof(Uint8Array)]).optional(),
+  })
+  .strict();
+const cloudTransferSchema = z
+  .object({
+    procedure: z.string().max(200),
+    input: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+const cloudSocketSendSchema = z
+  .object({
+    id: z.number().int().positive(),
+    data: z.union([z.string(), z.instanceof(Uint8Array)]),
+  })
+  .strict();
+const cloudSocketCloseSchema = z.object({ id: z.number().int().positive() }).strict();
+// A cloud document id is one path segment of a tRPC input, never a URL.
+export const cloudDocumentRefSchema = z
+  .object({
+    type: z.enum(["workflow", "timeline", "jsscript", "script", "storyboard", "sketch", "application"]),
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  })
+  .strict();
+// The cloud window's local store: main names the server key and account.
+const cloudLocalCallSchema = z
+  .object({
+    procedure: z.string().max(64),
+    input: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+// The windows whose sockets close when they are destroyed.
+const watchedSocketOwners = new Set<number>();
 const nodePackUninstallRequestSchema = z.object({ name: z.string() }).strict();
 const nodePackTrustRequestSchema = z.object({ name: z.string() }).strict();
 
@@ -154,6 +197,12 @@ const QUIET_CHANNELS = [
   "frontend-log",
   // Renders carry plug-in state and note lists, one per clip edit.
   "vst-render",
+  // Cloud documents send one per query and save. Their bodies are document
+  // content, so they are never logged.
+  "cloud-request",
+  "cloud-transfer",
+  // One per frame of a cloud document's run.
+  "cloud-socket-send",
 ];
 /**
  * Defense-in-depth check for URLs passed to `shell.openExternal` / browser.
@@ -685,6 +734,15 @@ export function initializeIpcHandlers(): void {
     }
   });
 
+  ipcMain.on(IpcChannels.MENU_SET_CLOUD_TRANSFER, (event, enabled: unknown) => {
+    // Only the main window names the project the menu entries act on.
+    const mainWindow = getMainWindow();
+    if (!isBoolean(enabled) || !mainWindow || event.sender !== mainWindow.webContents) {
+      return;
+    }
+    setMenuCloudTransfer(enabled);
+  });
+
   ipcMain.on(IpcChannels.MENU_SET_SNAP_TO_GRID, (_event, enabled: unknown) => {
     if (!isBoolean(enabled)) {
       return;
@@ -913,7 +971,7 @@ export function initializeIpcHandlers(): void {
   );
 
   createIpcMainHandler(IpcChannels.RUNTIME_GET_INSTALL_LOCATION, async () => {
-    return getCondaInstallLocation();
+    return getCondaEnvPath();
   });
 
   createIpcMainHandler(
@@ -1015,6 +1073,92 @@ export function initializeIpcHandlers(): void {
   createIpcMainHandler(IpcChannels.VST_CLOSE_EDITOR, async (_event, instance) =>
     getVstHost().closeEditor(instance),
   );
+
+  // The shared cloud account (cloudAccount.ts). The requests carry no data,
+  // and the state holds no token.
+  createIpcMainHandler(IpcChannels.CLOUD_ACCOUNT_STATE, async () => getCloudAccount().state());
+  createIpcMainHandler(IpcChannels.CLOUD_ACCOUNT_SIGN_IN, async () => {
+    getCloudAccount().signIn();
+  });
+  createIpcMainHandler(IpcChannels.CLOUD_ACCOUNT_CANCEL_SIGN_IN, async () => {
+    getCloudAccount().cancelSignIn();
+  });
+  createIpcMainHandler(IpcChannels.CLOUD_ACCOUNT_SIGN_OUT, async () => {
+    getCloudAccount().signOut();
+  });
+  // Cloud requests and transfer calls of cloud documents (WP1.14). Neither
+  // the input nor the answer holds a token.
+  createIpcMainHandler(IpcChannels.CLOUD_REQUEST, async (event, request) => {
+    const parsed = cloudRequestSchema.safeParse(request);
+    if (!parsed.success) {
+      return { ok: false, error: "REFUSED" } as const;
+    }
+    if (!getCloudWindow().mayCallCloud(event.sender.id)) {
+      return { ok: false, error: "SIGNED_OUT" } as const;
+    }
+    return getCloudAccount().request(parsed.data);
+  });
+  createIpcMainHandler(IpcChannels.CLOUD_TRANSFER, async (event, request) => {
+    const parsed = cloudTransferSchema.safeParse(request);
+    if (!parsed.success) {
+      return { status: "refused", reason: "INVALID", data: null } as const;
+    }
+    if (!getCloudWindow().mayCallCloud(event.sender.id)) {
+      return { status: "signedOut", reason: "SIGNED_OUT", data: null } as const;
+    }
+    return getCloudAccount().transfer(parsed.data.procedure, parsed.data.input);
+  });
+  // The workflow socket of a cloud document (D25). The window that opens a
+  // socket is the only one that can send on it or close it.
+  createIpcMainHandler(IpcChannels.CLOUD_SOCKET_OPEN, async (event) => {
+    const sender = event.sender;
+    if (!getCloudWindow().mayCallCloud(sender.id)) {
+      return { ok: false, error: "SIGNED_OUT" } as const;
+    }
+    const sockets = getCloudSockets();
+    const result = await sockets.open(sender.id);
+    if (result.ok && !watchedSocketOwners.has(sender.id)) {
+      watchedSocketOwners.add(sender.id);
+      sender.once("destroyed", () => {
+        watchedSocketOwners.delete(sender.id);
+        sockets.closeOwner(sender.id);
+      });
+    }
+    return result;
+  });
+  createIpcMainHandler(IpcChannels.CLOUD_SOCKET_SEND, async (event, request) => {
+    const parsed = cloudSocketSendSchema.safeParse(request);
+    return parsed.success ? getCloudSockets().send(event.sender.id, parsed.data.id, parsed.data.data) : false;
+  });
+  createIpcMainHandler(IpcChannels.CLOUD_SOCKET_CLOSE, async (event, request) => {
+    const parsed = cloudSocketCloseSchema.safeParse(request);
+    if (parsed.success) {
+      getCloudSockets().close(event.sender.id, parsed.data.id);
+    }
+  });
+
+  // The cloud window (D27). Any window can open a cloud document there. Only
+  // the cloud window learns its server and account, and only from here.
+  createIpcMainHandler(IpcChannels.CLOUD_WINDOW_OPEN, async (_event, request) => {
+    const parsed = cloudDocumentRefSchema.safeParse(request);
+    return parsed.success ? getCloudWindow().open(parsed.data) : ({ ok: false, error: "SIGNED_OUT" } as const);
+  });
+  createIpcMainHandler(IpcChannels.CLOUD_WINDOW_READY, async (event) =>
+    getCloudWindow().takePending(event.sender.id),
+  );
+  createIpcMainHandler(IpcChannels.CLOUD_WINDOW_FLUSHED, async (event) => {
+    getCloudWindow().flushed(event.sender.id);
+  });
+  createIpcMainHandler(IpcChannels.CLOUD_LOCAL_CALL, async (event, request) => {
+    const parsed = cloudLocalCallSchema.safeParse(request);
+    return parsed.success
+      ? cloudWindowLocalCall(event.sender.id, parsed.data.procedure, parsed.data.input)
+      : ({ ok: false, error: "REFUSED" } as const);
+  });
+  ipcMain.removeAllListeners(IpcChannels.CLOUD_WINDOW_ORIGIN);
+  ipcMain.on(IpcChannels.CLOUD_WINDOW_ORIGIN, (event) => {
+    event.returnValue = getCloudWindow().originFor(event.sender.id);
+  });
 
   createIpcMainHandler(IpcChannels.SHELL_BEEP, async () => {
     shell.beep();

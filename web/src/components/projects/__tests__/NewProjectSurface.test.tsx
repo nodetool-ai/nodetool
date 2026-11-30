@@ -11,6 +11,11 @@ import mockTheme from "../../../__mocks__/themeMock";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
 import { useBugReportStore } from "../../../stores/BugReportStore";
 
+// Each test renders the whole start page, studios row included, and drives it
+// with userEvent, so a test takes several seconds and slower CI runners pass
+// the 10 s default.
+jest.setTimeout(30_000);
+
 jest.mock("../CurrentProjectDocuments", () => ({
   __esModule: true,
   default: () => <div data-testid="current-project-documents" />
@@ -58,6 +63,12 @@ const createProject = jest.fn(async () => ({
 }));
 const openProject = jest.fn(async () => true);
 const createNewThread = jest.fn(async () => "chat-1");
+// Image, Video and Read aloud open Create tabs; that module has its own suite.
+const openCreateSession = jest.fn(async (..._args: unknown[]) => "session-1");
+jest.mock("../../create/openCreateSession", () => ({
+  ...jest.requireActual("../../create/openCreateSession"),
+  openCreateSession: (...args: unknown[]) => openCreateSession(...args)
+}));
 
 // The Workflow card creates through the manager store, as the workspace's own
 // surfaces do; the provider is mounted app-wide in `index.tsx`.
@@ -98,9 +109,10 @@ jest.mock("../../../hooks/skills/useSkills", () => ({
   }
 }));
 
+let mockNoEntities = false;
 jest.mock("../../../serverState/useEntities", () => ({
   useEntities: () => ({
-    data: [
+    data: mockNoEntities ? [] : [
       {
         id: "e1",
         kind: "prop",
@@ -202,22 +214,6 @@ const createScript = jest.fn(async () => ({ id: "script-1" }));
 jest.mock("../../../hooks/script/useScripts", () => ({
   __esModule: true,
   useCreateScript: () => ({ mutateAsync: createScript })
-}));
-const startImageFlowMock = jest.fn(
-  async (_options: {
-    name: string;
-    projectId: string;
-    brief: string;
-    references?: { name: string }[];
-  }) => ({
-    documentId: "sketch-1",
-    name: "A picture"
-  })
-);
-jest.mock("../../setup/image/startImageFlow", () => ({
-  __esModule: true,
-  startImageFlow: (options: { name: string; projectId: string; brief: string }) =>
-    startImageFlowMock(options)
 }));
 const patchedSequence = {
   id: "seq-1",
@@ -562,6 +558,7 @@ import { clearChatTurn, peekChatTurn } from "../../chat/pendingChatTurn";
 import useOnboardingStore from "../../../stores/OnboardingStore";
 import { useProviderOnboardingStore } from "../../../stores/ProviderOnboardingStore";
 import type { Asset } from "../../../stores/ApiTypes";
+import useSubscriptionOnboardingStore from "../../../stores/SubscriptionOnboardingStore";
 
 // The real tab store behind the suite's selector mock: `creationProjectId`
 // reads it, so a "current project" pick files where these tests point it.
@@ -628,10 +625,13 @@ beforeEach(() => {
   useModelPreferencesStore.setState({ defaults: {} });
   actualTabsStore.useWorkspaceTabsStore.setState({ activeProjectId: null, personalProjectId: null });
   clearChatTurn("chat-1");
+  // Most tests describe the surface after a first result, where the
+  // getting-started checklist shows. The first-run starters have their own.
   useOnboardingStore.setState({
     completedSteps: [],
     dismissed: false,
-    ideaDescribed: false
+    ideaDescribed: false,
+    firstResult: true
   });
   skills = [
     {
@@ -650,6 +650,7 @@ beforeEach(() => {
     }
   ];
   useProviderOnboardingStore.setState({ open: false });
+  mockNoEntities = false;
 });
 
 describe("NewProjectSurface", () => {
@@ -804,12 +805,12 @@ describe("NewProjectSurface", () => {
       screen.getByPlaceholderText(/Describe what you want to create/),
       "A spot for our desk lamp"
     );
-    await userEvent.click(screen.getByRole("button", { name: "Entities · none" }));
+    await userEvent.click(screen.getByRole("button", { name: "References · none" }));
     await userEvent.click(screen.getByText("Aurora lamp"));
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: /^Entities for this project/ })
+        screen.queryByRole("dialog", { name: /^References for this project/ })
       ).not.toBeInTheDocument()
     );
     await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
@@ -879,12 +880,11 @@ describe("NewProjectSurface", () => {
     const cards = screen.getByRole("group", { name: "Start with a guided flow" });
     await userEvent.click(within(cards).getByRole("button", { name: /^Create image / }));
 
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
+    await waitFor(() => expect(openCreateSession).toHaveBeenCalled());
     expect(createProject).toHaveBeenCalledWith({ name: "A spot for our desk lamp" });
-    expect(createNewThread).toHaveBeenCalledWith(
-      "A spot for our desk lamp",
-      null,
-      expect.objectContaining({ projectId: "p9", mediaMode: "image" })
+    expect(openCreateSession).toHaveBeenCalledWith(
+      "p9",
+      expect.objectContaining({ title: "A spot for our desk lamp", mode: "image" })
     );
   });
 
@@ -959,19 +959,132 @@ describe("NewProjectSurface", () => {
     });
     await userEvent.click(within(cards).getByRole("button", { name: /^Create image / }));
 
-    await waitFor(() => expect(createNewThread).toHaveBeenCalled());
-    expect(createNewThread).toHaveBeenCalledWith(
+    await waitFor(() => expect(openCreateSession).toHaveBeenCalled());
+    expect(openCreateSession).toHaveBeenCalledWith(
       expect.any(String),
-      null,
-      expect.objectContaining({ mediaMode: "image_edit" })
+      expect.objectContaining({
+        mode: "image_edit",
+        references: [expect.objectContaining({ assetId: "lamp-asset" })]
+      })
     );
     await waitFor(() =>
       expect(addNotification).toHaveBeenCalledWith(
         expect.objectContaining({
-          content: expect.stringContaining("so 1 attached file stay")
+          content: expect.stringContaining("Left on this screen: 1 attached file.")
         })
       )
     );
+  });
+
+  // Files with no prompt leave the chat send off. The composer says so and
+  // offers a one-click start for what was attached instead of a faded button.
+  describe("next step for attached files", () => {
+    const attach = async (...files: File[]): Promise<HTMLElement> => {
+      createAsset.mockImplementation(async (file: File) => ({
+        id: `${file.name}-asset`,
+        name: file.name,
+        content_type: file.type
+      }));
+      renderSurface();
+      await userEvent.upload(screen.getByLabelText("Attach files"), files);
+      return screen.findByRole("group", { name: "Start from your files" });
+    };
+    const actionNames = (group: HTMLElement): string[] =>
+      within(group)
+        .getAllByRole("button")
+        .map((button) => button.textContent ?? "");
+
+    it("animates attached pictures, and hides once the prompt has words", async () => {
+      const actions = await attach(
+        new File(["image bytes"], "shot-10.jpg", { type: "image/jpeg" })
+      );
+      expect(
+        within(actions).getByText(/Files attached\. Describe what to make/)
+      ).toBeInTheDocument();
+      expect(actionNames(actions)).toEqual([
+        "Animate into a video",
+        "Make new images",
+        "Ask about them"
+      ]);
+
+      await userEvent.type(screen.getByLabelText("Chat prompt"), "a fox");
+      expect(
+        screen.queryByRole("group", { name: "Start from your files" })
+      ).not.toBeInTheDocument();
+      await userEvent.clear(screen.getByLabelText("Chat prompt"));
+
+      await userEvent.click(
+        within(
+          screen.getByRole("group", { name: "Start from your files" })
+        ).getByRole("button", { name: "Animate into a video" })
+      );
+      await waitFor(() => expect(openCreateSession).toHaveBeenCalled());
+      expect(openCreateSession).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          mode: "image_to_video",
+          references: [expect.objectContaining({ assetId: "shot-10.jpg-asset" })]
+        })
+      );
+    });
+
+    it("opens an attached clip as a retake of that clip", async () => {
+      const actions = await attach(
+        new File(["video bytes"], "take-3.mp4", { type: "video/mp4" })
+      );
+      expect(actionNames(actions)).toEqual(["Edit the video", "Ask about them"]);
+
+      await userEvent.click(
+        within(actions).getByRole("button", { name: "Edit the video" })
+      );
+      await waitFor(() => expect(openCreateSession).toHaveBeenCalled());
+      expect(openCreateSession).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          mode: "retake",
+          references: [
+            expect.objectContaining({
+              assetId: "take-3.mp4-asset",
+              contentType: "video/mp4"
+            })
+          ]
+        })
+      );
+    });
+
+    it("turns an attached document into a script that carries it", async () => {
+      const actions = await attach(
+        new File(["scene one"], "pilot.docx", {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        })
+      );
+      expect(actionNames(actions)).toEqual(["Turn into a script", "Ask about them"]);
+
+      await userEvent.click(
+        within(actions).getByRole("button", { name: "Turn into a script" })
+      );
+      await waitFor(() => expect(createScript).toHaveBeenCalled());
+      expect(JSON.stringify(createScript.mock.calls[0])).toContain(
+        "pilot.docx-asset"
+      );
+    });
+
+    it("writes a question about an archive into the prompt and enables send", async () => {
+      const actions = await attach(
+        new File(["zip bytes"], "assets.zip", { type: "application/zip" })
+      );
+      expect(actionNames(actions)).toEqual(["Ask about them"]);
+
+      await userEvent.click(
+        within(actions).getByRole("button", { name: "Ask about them" })
+      );
+      const promptBox = screen.getByLabelText("Chat prompt");
+      expect(promptBox).toHaveValue(
+        "Look at the attached files and suggest what I could make from them."
+      );
+      expect(promptBox).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Send to chat" })).toBeEnabled();
+    });
   });
 
   // A card started mid-upload would take only the images already uploaded,
@@ -1000,7 +1113,6 @@ describe("NewProjectSurface", () => {
       within(cards).getByRole("button", { name: /^Create image / })
     ).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(within(cards).getByRole("button", { name: /^Create image / }));
-    expect(startImageFlowMock).not.toHaveBeenCalled();
 
     finishUpload?.();
     await waitFor(() =>
@@ -1034,7 +1146,7 @@ describe("NewProjectSurface", () => {
     await waitFor(() =>
       expect(addNotification).toHaveBeenCalledWith(
         expect.objectContaining({
-          content: expect.stringContaining("2 attached files stay")
+          content: expect.stringContaining("Left on this screen: 2 attached files.")
         })
       )
     );
@@ -1092,6 +1204,25 @@ describe("NewProjectSurface", () => {
     const staged = peekChatTurn("chat-1");
     const text = staged?.[0].type === "text" ? staged[0].text : "";
     expect(text).toBe("A spot for our desk lamp");
+  });
+
+  it("opens the prompt in a Create tab when a media goal is picked", async () => {
+    renderSurface();
+    const goals = screen.getByRole("group", { name: "What to start" });
+    expect(within(goals).getByRole("button", { name: "Chat" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.type(
+      screen.getByPlaceholderText(/Describe what you want to create/),
+      "A desk lamp at dusk"
+    );
+    await userEvent.click(within(goals).getByRole("button", { name: "Video" }));
+    await userEvent.click(screen.getByRole("button", { name: "Open in Create" }));
+
+    await waitFor(() => expect(openCreateSession).toHaveBeenCalled());
+    expect(openCreateSession).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ mode: "video", prompt: "A desk lamp at dusk" })
+    );
+    expect(createNewThread).not.toHaveBeenCalled();
   });
 
   it("opens blank documents outside any project", async () => {
@@ -1218,6 +1349,76 @@ describe("NewProjectSurface", () => {
       screen.getByRole("button", { name: "Open an example or a blank doc" })
     );
     expect(openPageTab).toHaveBeenCalledWith("examples");
+  });
+
+  // UX study 17: the plan sign-ins no longer open on launch, so on a local
+  // install the checklist's connect pill is where they are offered.
+  it("offers the plan sign-ins from the connect pill on a local install", async () => {
+    hasConfiguredProvider = false;
+    useSubscriptionOnboardingStore.setState({ open: false });
+    const user = userEvent.setup();
+    renderSurface();
+    await user.click(screen.getByRole("button", { name: "Connect an AI provider" }));
+    expect(useSubscriptionOnboardingStore.getState().open).toBe(true);
+  });
+
+  // Plan A6/A7: before a first result, the starters take the checklist's
+  // place, and the guided first task starts a chat with its filled-in prompt.
+  it("starts the guided first task as a chat before the first result", async () => {
+    useOnboardingStore.setState({ firstResult: false });
+    renderSurface();
+    const starters = screen.getByRole("region", { name: "Start with a result" });
+    expect(
+      screen.queryByRole("region", { name: "Getting started checklist" })
+    ).not.toBeInTheDocument();
+    await userEvent.click(within(starters).getByRole("button", { name: "Send it" }));
+    await waitFor(() => expect(peekChatTurn("chat-1")).not.toBeNull());
+    const staged = peekChatTurn("chat-1");
+    const text = staged?.[0].type === "text" ? staged[0].text : "";
+    expect(text).toMatch(/three ideas for a 30-second video about a fox/);
+  });
+
+  // Study 17: newcomers met about ninety choices on Home and could not name
+  // "References · none" (study-17-I4) or tell Studios from examples (I5).
+  // Before a first result, Home keeps the starters, the prompt, the kinds and
+  // the creation cards, and folds the rest behind one button.
+  it("folds the secondary ways to start until the first result", async () => {
+    useOnboardingStore.setState({ firstResult: false });
+    mockNoEntities = true;
+    renderSurface();
+    expect(screen.queryByRole("group", { name: "Start from a skill" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Studios" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("current-project-documents")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^References · none/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Workflow$/ })).not.toBeInTheDocument();
+    // Help stays in view: what the picked kind does, and where to learn.
+    expect(
+      screen.getByText("Ask a question or talk through an idea. The answer appears as a chat.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tutorials" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Create image / })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Image" }));
+    expect(
+      // The chip's tooltip repeats the line while the pointer rests on it.
+      screen.getByText("Describe a picture. Send opens the image maker with your words filled in.", {
+        selector: "[aria-live='polite']"
+      })
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Show all ways to start" }));
+    expect(screen.getByRole("group", { name: "Start from a skill" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Studios" })).toBeInTheDocument();
+    expect(screen.getByTestId("current-project-documents")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^References · none/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
+  });
+
+  it("keeps the entities pill on a first run once an entity exists", () => {
+    useOnboardingStore.setState({ firstResult: false });
+    renderSurface();
+    expect(screen.getByRole("button", { name: /^References · none/ })).toBeInTheDocument();
   });
 
   it("shows the checklist until onboarding is done", () => {
@@ -1514,15 +1715,20 @@ describe("NewProjectSurface", () => {
     expect(screen.getByRole("button", { name: "Files · 1" })).toBeInTheDocument();
   });
 
-  it("writes an entity picked from `@` into the prompt as its token", async () => {
+  // UX research study 23: the raw `entity://e1` token read as broken text,
+  // and only the pill reached the picture maker.
+  it("writes an entity picked from `@` by name and adds it to the pill", async () => {
     renderSurface();
     const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
     await userEvent.type(prompt, "A spot lit by @auro");
 
-    const menu = await screen.findByRole("listbox", { name: "Entities" });
+    const menu = await screen.findByRole("listbox", { name: "References" });
     await userEvent.click(within(menu).getByText("Aurora lamp"));
 
-    expect(prompt).toHaveValue("A spot lit by entity://e1 ");
+    expect(prompt).toHaveValue("A spot lit by Aurora lamp ");
+    expect(
+      screen.getByRole("button", { name: /· Aurora lamp/ })
+    ).toBeInTheDocument();
   });
 
   // The composer opens chat; the guided cards open their own flows.
@@ -1573,6 +1779,41 @@ describe("NewProjectSurface", () => {
     expect(flowTabs[0].ref).not.toBe(flowTabs[1].ref);
     expect(flowTabs.map((tab) => tab.setupTarget.kind)).toEqual(["storyboard", "app"]);
     expect(await screen.findByRole("group", { name: "Start with a guided flow" })).toBeInTheDocument();
+  });
+
+  it("opens the Effects gallery from its studio instead of a guided flow", async () => {
+    renderSurface();
+    const studios = screen.getByRole("region", { name: "Studios" });
+    await userEvent.click(
+      within(studios).getByRole("button", { name: /^Animate a photo/ })
+    );
+    expect(openPageTab).toHaveBeenCalledWith("effects");
+    expect(createStoryboard).not.toHaveBeenCalled();
+    expect(createProject).not.toHaveBeenCalled();
+  });
+
+  it("puts a skill studio's starter in the prompt and keeps it on a second click", async () => {
+    renderSurface();
+    const prompt = screen.getByPlaceholderText(/Describe what you want to create/);
+    await userEvent.type(prompt, "A spot for our desk lamp");
+    const tile = within(screen.getByRole("region", { name: "Studios" })).getByRole(
+      "button",
+      { name: /^Product ad/ }
+    );
+    await userEvent.click(tile);
+    expect(prompt).toHaveValue("/launch-commercial A spot for our desk lamp");
+    await userEvent.click(tile);
+    expect(prompt).toHaveValue("/launch-commercial A spot for our desk lamp");
+  });
+
+  it("starts the storyboard flow from the Film a scene studio", async () => {
+    renderSurface();
+    await userEvent.click(
+      within(screen.getByRole("region", { name: "Studios" })).getByRole("button", {
+        name: /^Film a scene/
+      })
+    );
+    await waitFor(() => expect(createStoryboard).toHaveBeenCalled());
   });
 
   it("starts a guided card in the current project without a destination dialog", async () => {
@@ -1693,7 +1934,7 @@ describe("NewProjectSurface", () => {
       name: "Start with a guided flow"
     });
     for (const title of [
-      "Entity",
+      "Reference",
       "Storyboard",
       "Video",
       "Script",
@@ -1718,20 +1959,17 @@ describe("NewProjectSurface", () => {
     await user.click(within(cards).getByRole("button", { name: /^Create video / }));
 
     await waitFor(() =>
-      expect(createNewThread).toHaveBeenCalledWith(
+      expect(openCreateSession).toHaveBeenCalledWith(
         expect.any(String),
-        null,
-        expect.objectContaining({ mediaMode: "video" })
+        expect.objectContaining({ mode: "video" })
       )
     );
-    expect(openTab).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "chat", ref: "chat-1" })
-    );
+    expect(createNewThread).not.toHaveBeenCalled();
   });
 
   it("reports an error when opening the Video generation tab fails", async () => {
     const user = userEvent.setup();
-    createNewThread.mockRejectedValueOnce(new Error("Thread refused"));
+    openCreateSession.mockRejectedValueOnce(new Error("Thread refused"));
     renderSurface();
     const cards = screen.getByRole("group", {
       name: "Start with a guided flow"
@@ -1747,10 +1985,10 @@ describe("NewProjectSurface", () => {
   });
 
   it.each([
-    ["Entity", () => openTab],
-    ["Video", () => createNewThread],
+    ["Reference", () => openTab],
+    ["Video", () => openCreateSession],
     ["Script", () => createScript],
-    ["Image", () => createNewThread],
+    ["Image", () => openCreateSession],
     ["Workflow", () => managerCreateWorkflow],
     ["Game", () => managerCreateWorkflow]
   ])("starts the %s flow from its own card", async (title, mock) => {
@@ -1778,7 +2016,7 @@ describe("NewProjectSurface", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /^Entity Create a reusable character/
+        name: /^Reference Create a reusable character/
       })
     );
 
@@ -2272,8 +2510,9 @@ describe("NewProjectSurface", () => {
 
 
     await waitFor(() =>
-      expect(openTab).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "chat", projectId: "default" })
+      expect(openCreateSession).toHaveBeenCalledWith(
+        "default",
+        expect.objectContaining({ mode: "image" })
       )
     );
     expect(openProject).not.toHaveBeenCalled();
@@ -2321,12 +2560,12 @@ describe("NewProjectSurface", () => {
       new File(["image bytes"], "lamp.png", { type: "image/png" })
     );
     await screen.findByRole("button", { name: "Files · 1" });
-    await user.click(screen.getByRole("button", { name: /^Entities · none/ }));
+    await user.click(screen.getByRole("button", { name: /^References · none/ }));
     await user.click(screen.getByRole("button", { name: "Aurora lamp" }));
     await user.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: /^Entities for this project/ })
+        screen.queryByRole("dialog", { name: /^References for this project/ })
       ).not.toBeInTheDocument()
     );
     await user.click(
@@ -2342,7 +2581,7 @@ describe("NewProjectSurface", () => {
       await screen.findByRole("button", { name: "Files · 1" })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /^Entities · Aurora lamp/ })
+      screen.getByRole("button", { name: /^References · Aurora lamp/ })
     ).toBeInTheDocument();
   });
 
@@ -2352,13 +2591,13 @@ describe("NewProjectSurface", () => {
     const user = userEvent.setup();
     renderSurface();
     await user.click(
-      screen.getByRole("button", { name: /^Entities · none/ })
+      screen.getByRole("button", { name: /^References · none/ })
     );
     await user.click(screen.getByRole("button", { name: "Aurora lamp" }));
     await user.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: /^Entities for this project/ })
+        screen.queryByRole("dialog", { name: /^References for this project/ })
       ).not.toBeInTheDocument()
     );
 
@@ -2381,12 +2620,12 @@ describe("NewProjectSurface", () => {
   it("opens the video generation tab when entities are picked on Home", async () => {
     const user = userEvent.setup();
     renderSurface();
-    await user.click(screen.getByRole("button", { name: /^Entities · none/ }));
+    await user.click(screen.getByRole("button", { name: /^References · none/ }));
     await user.click(screen.getByRole("button", { name: "Aurora lamp" }));
     await user.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: /^Entities for this project/ })
+        screen.queryByRole("dialog", { name: /^References for this project/ })
       ).not.toBeInTheDocument()
     );
 
@@ -2397,11 +2636,19 @@ describe("NewProjectSurface", () => {
     );
 
     await waitFor(() =>
-      expect(createNewThread).toHaveBeenCalledWith(
+      expect(openCreateSession).toHaveBeenCalledWith(
         expect.any(String),
-        null,
-        expect.objectContaining({ mediaMode: "video" })
+        expect.objectContaining({ mode: "video" })
       )
+    );
+    // Create carries the picked entity as its token, which the server
+    // expands when the take is generated (UX research study 23).
+    expect(openCreateSession).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ prompt: expect.stringContaining("entity://e1") })
+    );
+    expect(addNotification).not.toHaveBeenCalledWith(
+      expect.objectContaining({ content: expect.stringContaining("Aurora lamp") })
     );
   });
 
@@ -2461,7 +2708,7 @@ it("leads with five creation types and reveals the others on request", async () 
     }
     expect(within(cards).queryByRole("button", { name: /^Read aloud/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /^Explore all creation types/ }));
-    for (const title of ["Script", "Read aloud", "Game", "Entity", "3D model"]) {
+    for (const title of ["Script", "Read aloud", "Game", "Reference", "3D model"]) {
       expect(
         within(cards).getByRole("button", { name: new RegExp(`^${title} `) })
       ).toBeInTheDocument();

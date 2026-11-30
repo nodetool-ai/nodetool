@@ -9,6 +9,9 @@
  * the store while message handling remains testable.
  */
 
+import { useDocumentProposalStore } from "../../stores/DocumentProposalStore";
+import { useGenerationBatchStore } from "../../stores/GenerationBatchStore";
+import { recordFirstResult } from "../../lib/analytics";
 import { visibleToolArgs } from "./toolCallFields";
 import {
   appendSubAgentChunk,
@@ -148,6 +151,21 @@ interface SecretRequestMessage {
   help_url: string | null;
 }
 
+/**
+ * Server → client staged document edit proposal emitted when
+ * `document_edit_mode` is `"staged"`. Stored per asset in
+ * `DocumentProposalStore` for review in the document editor.
+ */
+interface DocumentProposalMessage {
+  type: "document_proposal";
+  proposal_id: string;
+  asset_id: string;
+  thread_id: string;
+  turn_id: string;
+  base_content: string;
+  proposed_content: string;
+}
+
 interface ToolCallMessage {
   type: "tool_call";
   tool_call_id: string;
@@ -195,6 +213,7 @@ type MsgpackData =
   | ToolApprovalRequestMessage
   | PlanApprovalRequestMessage
   | SecretRequestMessage
+  | DocumentProposalMessage
   | ChatResumedUpdate
   | ChatTurnActiveUpdate
   | ErrorMessage;
@@ -484,6 +503,18 @@ const trailingText = (content: Message["content"]): string => {
   return "";
 };
 
+/** A finished turn that ends in visible text is the person's first result. */
+const noteFirstReply = (state: GlobalChatState, threadId: string): void => {
+  const messages = state.messageCache[threadId] || [];
+  const lastMessage = messages[messages.length - 1];
+  if (
+    lastMessage?.role === "assistant" &&
+    stripThoughtContent(trailingText(lastMessage.content)).trim().length > 0
+  ) {
+    recordFirstResult("chat");
+  }
+};
+
 /** Characters of the reply a desktop notification previews. */
 const REPLY_PREVIEW_LENGTH = 140;
 
@@ -595,6 +626,10 @@ const applyChunk = (
       content: appendTextContent(lastMessage.content, chunkText)
     };
     updatedMessages = [...messages.slice(0, -1), updatedMessage];
+  } else if (!chunkText && !chunk.done) {
+    // A media turn's progress chunk has no text. A placeholder here would
+    // separate the user message from the result that follows it.
+    updatedMessages = messages;
   } else {
     const localStreamId = `local-stream-${Date.now()}-${Math.random()
       .toString(16)
@@ -1480,7 +1515,7 @@ async function executeToolCall(
  */
 export async function sendToolApprovalResponse(
   approvalId: string,
-  decision: "allow" | "allow_for_chat" | "deny"
+  decision: "allow" | "allow_for_chat" | "allow_always" | "deny"
 ): Promise<void> {
   try {
     await globalWebSocketManager.send({
@@ -1676,6 +1711,7 @@ export async function handleChatWebSocketMessage(
     applyReducer(applyChunk, data);
     if (data.done && tid) {
       announceTurnFinished(get(), tid);
+      noteFirstReply(get(), tid);
     }
   } else if (data.type === "output_update") {
     applyReducer(applyOutputUpdate, data);
@@ -1698,6 +1734,8 @@ export async function handleChatWebSocketMessage(
     if (tid) {
       set((state) => threadRuntimeUpdate(state, tid, { logUpdate: data }));
     }
+  } else if (data.type === "generation_batch_update") {
+    useGenerationBatchStore.getState().applyUpdate(data);
   } else if (data.type === "todo_update") {
     if (tid) {
       set((state) => ({
@@ -1712,6 +1750,9 @@ export async function handleChatWebSocketMessage(
       clearSendTimeout();
     }
     applyReducer(applyMessage, data);
+    if (data.role === "assistant" && trailingText(data.content).trim().length > 0) {
+      recordFirstResult("chat");
+    }
   } else if (data.type === "node_progress") {
     applyReducer(applyNodeProgress, data);
   } else if (data.type === "prediction") {
@@ -1724,6 +1765,17 @@ export async function handleChatWebSocketMessage(
     get().addPendingPlanApproval(data);
   } else if (data.type === "secret_request") {
     get().addPendingSecretRequest(data);
+  } else if (data.type === "document_proposal") {
+    useDocumentProposalStore.getState().setProposal({
+      proposalId: data.proposal_id,
+      assetId: data.asset_id,
+      threadId: data.thread_id,
+      turnId: data.turn_id,
+      baseContent: data.base_content,
+      proposedContent: data.proposed_content,
+      draftContent: data.proposed_content,
+      receivedAt: Date.now()
+    });
   } else if (data.type === "generation_stopped") {
     // Clear the safety timeout when generation is stopped
     clearSendTimeout();

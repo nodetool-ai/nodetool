@@ -82,7 +82,8 @@ export const RENDER_STILLS_SCHEMA: JsonSchema = {
     model: {
       type: "string",
       description:
-        "Model id (from find_model). Defaults to the board's image model."
+        "Model id with `provider`, or the whole nodetool.models.pick() / " +
+        "find_model result or its `.ref`. Defaults to the board's image model."
     },
     style: {
       type: "string",
@@ -117,7 +118,8 @@ export const RENDER_CLIPS_SCHEMA: JsonSchema = {
     model: {
       type: "string",
       description:
-        "Model id (from find_model). Defaults to the board's video model."
+        "Model id with `provider`, or the whole nodetool.models.pick() / " +
+        "find_model result or its `.ref`. Defaults to the board's video model."
     },
     resolution: {
       type: "string",
@@ -152,6 +154,7 @@ export const RENDER_CLIPS_SCHEMA: JsonSchema = {
 export const REVISE_CLIP_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
+    preset_ids: { type: "array", items: { type: "string" }, maxItems: 3 },
     storyboard_id: { type: "string", description: "Storyboard id." },
     target: {
       type: "string",
@@ -203,7 +206,19 @@ export const EDIT_STORYBOARD_SCHEMA: JsonSchema = {
         "slugline?, lighting?}, create_scene {after_scene_id?}, " +
         "merge_scene {scene_id}, set_style {entity_id? | style?}, " +
         "select_version {target, kind, version}, delete_version {target, " +
-        "kind, version}, add_keyframe_version {target, asset_id, flip_of?}. " +
+        "kind, version}, add_keyframe_version {target, asset_id | svg | " +
+        "sketch_id, flip_of?}, edit_keyframe_svg {target, find, replace}. " +
+        "add_keyframe_version sets a shot's still from exactly one source: " +
+        "asset_id (any stored image, SVG included), svg (a complete SVG " +
+        "document, saved as an SVG asset: the way to draw a simple sketch, " +
+        "diagram or layout yourself) or sketch_id (a sketch from " +
+        "list_sketches, rendered to PNG; after edit_sketch, add it again to " +
+        "re-render). edit_keyframe_svg replaces one exact passage of the " +
+        "shot's selected SVG still: read the markup with read_asset on " +
+        "get_storyboard's keyframe_asset_id, and `find` must occur exactly " +
+        "once. Both add a new version and select it, so the previous still " +
+        "stays a take. An SVG or sketch still animates like any other: it " +
+        "is rendered to PNG before an image or video model reads it. " +
         "move_shot is how a shot changes scene: `position` is 0-based inside " +
         "the target scene and every shot is renumbered after, so a scene's " +
         "shots stay contiguous. set_style with an entity_id applies that " +
@@ -230,7 +245,39 @@ export const EDIT_STORYBOARD_SCHEMA: JsonSchema = {
       items: {
         type: "object",
         properties: {
+          look_preset_ids: {
+            type: "array",
+            items: { type: "string" },
+            maxItems: 3,
+            description:
+              "Look ids for set_board or a shot override. Empty shot ids inherit the board. Camera and effective look share a three-preset limit."
+          },
+          camera: {
+            type: "object",
+            properties: {
+              framing: { type: "string" }, lens: { type: "string" },
+              angle: { type: "string" }, movement: { type: "string" },
+              equipment: { type: "string" },
+              preset_ids: { type: "array", items: { type: "string" }, maxItems: 3, description: "Camera preset ids from list_presets. Compiled for the clip model instead of movement." }
+            }
+          },
           op: { type: "string", description: "Operation name from the ops description." },
+          svg: {
+            type: "string",
+            description: "add_keyframe_version: a complete SVG document, rooted at <svg>, to use as the shot's still."
+          },
+          sketch_id: {
+            type: "string",
+            description: "add_keyframe_version: a sketch id, rendered to PNG as the shot's still."
+          },
+          find: {
+            type: "string",
+            description: "edit_keyframe_svg: an exact passage of the still's SVG markup that occurs once."
+          },
+          replace: {
+            type: "string",
+            description: "edit_keyframe_svg: the text that replaces `find`. Empty deletes it."
+          },
           target: {
             anyOf: [{ type: "string", minLength: 1 }, { type: "integer", minimum: 0 }],
             description: "Required for shot edits, removal, movement, duplication and version operations. A shot id, slug or 0-based index. Use target, never shot_id."
@@ -650,7 +697,7 @@ export const getStoryboardOneTakeSpec: CapabilitySpec = {
   name: "get_storyboard_one_take",
   description:
     "Read a storyboard's one-take direction: the creator's prompt, the " +
-    "block compiled from the board (REFS, STEPS, AUDIO), the full prompt a " +
+    "block compiled from the board (REFS, then SHOTS as JSON), the full prompt a " +
     "render sends, the [Image N] references (the shot stills in shot " +
     "order, or the board's entity images when reference_source is " +
     "`entities`), each shot's window, the total duration, the stored render " +

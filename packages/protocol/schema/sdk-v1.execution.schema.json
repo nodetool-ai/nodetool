@@ -1435,8 +1435,10 @@
                                 "rust",
                                 "manimgx",
                                 "sd-cpp",
+                                "wan2gp",
+                                "blender",
+                                "chrome",
                                 "transformers-js",
-                                "tensorflow-js",
                                 "node-llama-cpp",
                                 "whisper-cpp",
                                 "playwright",
@@ -1444,13 +1446,14 @@
                                 "office-documents",
                                 "tesseract-ocr",
                                 "fabric",
-                                "email-imap",
                                 "tokenizer",
                                 "imaging",
                                 "typescript",
                                 "tracing",
                                 "rapier",
-                                "esbuild"
+                                "esbuild",
+                                "media-codecs",
+                                "webgpu"
                               ],
                               "type": "string"
                             }
@@ -2560,8 +2563,10 @@
                             "rust",
                             "manimgx",
                             "sd-cpp",
+                            "wan2gp",
+                            "blender",
+                            "chrome",
                             "transformers-js",
-                            "tensorflow-js",
                             "node-llama-cpp",
                             "whisper-cpp",
                             "playwright",
@@ -2569,13 +2574,14 @@
                             "office-documents",
                             "tesseract-ocr",
                             "fabric",
-                            "email-imap",
                             "tokenizer",
                             "imaging",
                             "typescript",
                             "tracing",
                             "rapier",
-                            "esbuild"
+                            "esbuild",
+                            "media-codecs",
+                            "webgpu"
                           ],
                           "type": "string"
                         }

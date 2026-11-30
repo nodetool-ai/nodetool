@@ -27,11 +27,13 @@ import {
 import type { PermissionMode } from "@nodetool-ai/agents";
 import {
   buildConfiguredProviders,
-  DEFAULT_MODELS,
-  KNOWN_PROVIDERS
+  defaultModelFor,
+  KNOWN_PROVIDERS,
+  resolveDefaultModel,
+  sessionDefaultProvider
 } from "@nodetool-ai/cli-providers";
 import { initDb, migrateSqliteDb } from "@nodetool-ai/models";
-import { initMasterKey } from "@nodetool-ai/security";
+import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
 import { getDefaultDbPath, configureLogging } from "@nodetool-ai/config";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import { buildFullRegistry } from "@nodetool-ai/cli-execution/node-registry";
@@ -66,7 +68,7 @@ program
   )
   .option(
     "-p, --provider <provider>",
-    `LLM provider (${KNOWN_PROVIDERS.join(", ")})`
+    `LLM provider (${KNOWN_PROVIDERS.join(", ")}). Started from Claude Code, the default is claude_agent_sdk`
   )
   .option("-m, --model <model>", "Model ID")
   .option(
@@ -195,12 +197,15 @@ try {
 try {
   await initMasterKey();
 } catch (err) {
-  const msg = err instanceof Error ? err.message : String(err);
-  process.stderr.write(
-    `[chat-cli] Could not unlock the secret store: ${msg}\n` +
-      `[chat-cli] Falling back to environment variables for API keys.\n` +
-      `[chat-cli] Tip: set SECRETS_MASTER_KEY or grant keychain access to enable DB-stored secrets.\n`
-  );
+  // A missing keychain module matters only when a stored secret is read.
+  if (!(err instanceof Error && isKeychainBackendMissing(err))) {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(
+      `[chat-cli] Could not unlock the secret store: ${msg}\n` +
+        `[chat-cli] Falling back to environment variables for API keys.\n` +
+        `[chat-cli] Tip: set SECRETS_MASTER_KEY or grant keychain access to enable DB-stored secrets.\n`
+    );
+  }
 }
 
 // The same persistence a local workflow run gets, for every context this
@@ -210,12 +215,24 @@ await installLocalModelInterfaces();
 // Load persisted settings and merge with CLI flags
 const settings = await loadSettings();
 
-const provider = opts.provider ?? settings.provider;
-const model =
-  opts.model ??
-  (opts.provider
-    ? (DEFAULT_MODELS[opts.provider] ?? settings.model)
-    : settings.model);
+// Started from Claude Code, a local run without --provider uses the session's
+// own login through claude_agent_sdk, ahead of the saved provider. A remote
+// server (--url) resolves its own providers, so it keeps the saved one.
+const chosenProvider = opts.provider ?? (opts.url ? undefined : sessionDefaultProvider());
+const provider = chosenProvider ?? settings.provider;
+// Only a local run asks the provider for an account-specific default (Codex).
+let model = opts.model ?? settings.model;
+if (!opts.model && chosenProvider) {
+  try {
+    model =
+      (opts.url
+        ? defaultModelFor(chosenProvider)
+        : await resolveDefaultModel(chosenProvider)) ?? settings.model;
+  } catch (err) {
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  }
+}
 
 // `--agent` and the persisted `agentMode` setting are deprecated no-ops —
 // every chat session now runs the unified LLM-with-tools loop, and the

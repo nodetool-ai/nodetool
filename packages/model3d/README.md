@@ -30,6 +30,32 @@ listScene(file.json); // one Mesh + one DirectionalLight
 serializeModel3D(file); // .gltf bytes, ready to store as an asset
 ```
 
+## Blockout figures and cameras
+
+`add_object` with kind `figure` adds a jointed mannequin built from plain nodes
+and simple meshes, so every glTF renderer draws it. One root node carries
+`extras.nodetool_figure` (`body`, `pose`, `height`, and the optional `bones`,
+`keys`, `entityId` and `label`). Twenty-one joint nodes under it, named and
+parented as the VRM 1.0 humanoid bones (`Hips`, `Spine`, `LeftUpperArm`...),
+each carry `extras.nodetool_figure_part` and the mesh of the limb that hangs
+from the joint. The rest pose is a T-pose with zero rotations, and a pose is a
+rotation per bone from it. `set_figure` picks a preset, `pose_figure` sets
+bones, a look point and arm aim points, and `key_figure_pose` writes the keys
+as a glTF animation. The figure
+stands on y = 0, faces +Z, and has its left side on +X. `listScene` reports it
+as one object of type `Figure`, and its joints do not resolve as targets.
+
+Kind `camera` adds a glTF perspective camera node. `lookAt` turns the node so
+its -Z axis faces a point, and `set_camera` changes the lens and the aim.
+
+```ts
+applyOperations(file, [
+  { op: "add_object", kind: "figure", name: "ana", body: "female", pose: "walk" },
+  { op: "add_object", kind: "camera", name: "cam_wide", position: [0, 1.5, 6], lookAt: [0, 1, 0] },
+  { op: "set_figure", target: "ana", pose: "sit" }
+]);
+```
+
 ## What it keeps
 
 An operation touches the nodes it names and nothing else: an imported model

@@ -178,7 +178,8 @@ authorization response (success and error) per RFC 9207, so the flag is true.
 A URL-shaped `client_id` (https, with a path) is fetched by the AS at
 authorize time and validated: the document's `client_id` must equal the URL
 exactly, the structure must carry `client_id`, `client_name`, `redirect_uris`,
-and the request's `redirect_uri` must exactly match one of them. The fetch goes
+and the request's `redirect_uri` must match one of them (see the loopback
+port rule under [Dynamic registration](#dynamic-registration-fallback)). The fetch goes
 through `safeFetch` from `@nodetool-ai/runtime` — the SSRF guard the spec's
 security considerations call for already exists and is mandatory repo policy
 for any URL somebody else chose
@@ -202,7 +203,12 @@ tick.
 
 Redirect URIs at registration and at authorize time must be `https://…` or
 loopback (`http://127.0.0.1[:port]/…`, `http://localhost[:port]/…`); anything
-else is rejected.
+else is rejected. At authorize time the match against the registered values is
+exact, except that a loopback redirect matches a registered one with the same
+host, path and query on any port (RFC 8252 §7.3). A native client binds an
+ephemeral port per session: Claude Code's metadata document lists
+`http://localhost/callback` and redirects to `http://localhost:<port>/callback`.
+`127.0.0.1` and `localhost` never stand in for each other.
 
 ## Authorize and consent
 
@@ -211,7 +217,10 @@ else is rejected.
 scope ⊆ {`mcp`}), then hands off to the web UI: a redirect to
 `/oauth/consent?request_id=…` inside the SPA, with the pending request parked
 server-side (same in-memory TTL-swept store pattern as `oauthStateStore` in
-`packages/websocket/src/oauth-api.ts`, 10-minute TTL).
+`packages/websocket/src/oauth-api.ts`, 10-minute TTL). When
+`NODETOOL_WEB_URL` names a separate web app origin, the redirect goes to
+`/oauth/consent` on that origin, because the browser's session and the
+post-login return path live in that origin's storage.
 
 The consent page runs inside the normal web app, so user authentication is
 whatever the install already enforces: Supabase session in cloud mode, the
@@ -247,8 +256,15 @@ redirect_uri) render in-page and never redirect — open-redirect rule.
 - **`grant_type=refresh_token`** — rotate: verify the `ntr_` token, issue a
   new access + refresh pair, invalidate the old refresh token. A rotated-out
   refresh token presented again is reuse-detection: revoke the whole grant.
-  The rotation runs in one transaction, and only the unique-index violation on
-  `rotated_from` counts as reuse — a transient write failure rolls the whole
+  The exception is a retry within 60 seconds of the rotation
+  (`MCP_OAUTH_REFRESH_REUSE_GRACE_MS`). A client whose refresh response was
+  lost, or that refreshed from two requests at once, gets a fresh pair instead
+  of a revoked grant. The rotation records its time in the old row's
+  `last_used_at`. The retry's refresh row has no `rotated_from`, because the
+  first successor holds that slot, and it keeps the chain's absolute expiry.
+  The rotation runs in one transaction. A unique-index violation on
+  `rotated_from` means a concurrent presentation won, so the rotation runs once
+  more and the grace rule decides. A transient write failure rolls the whole
   attempt back and propagates, rather than revoking a working grant.
 
 Response: `access_token` (`nta_…`, `expires_in: 3600`), `token_type:
@@ -300,7 +316,7 @@ escape hatch for an operator who wants token-paste only.
 ## Security checklist (spec MUSTs → where enforced)
 
 - PKCE S256 mandatory, `plain` rejected — token endpoint.
-- Exact redirect_uri match, registered values only — authorize + token.
+- Exact redirect_uri match against registered values, port-agnostic for loopback only — authorize. The token request must repeat the authorize request's URI exactly — token.
 - Single-use codes; reuse revokes issued tokens — token endpoint.
 - Refresh rotation + reuse detection for public clients — token endpoint.
 - `iss` on all authorization responses — authorize.

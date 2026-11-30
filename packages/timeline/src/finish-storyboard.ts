@@ -73,28 +73,30 @@ export function validateProducedTimeline(
   for (const clip of document.clips) {
     if (clip.storyboardBoardId !== input.boardId || !clip.storyboardShotId || !clip.storyboardElementId) continue;
     const key = identity(clip.storyboardShotId, clip.storyboardElementId);
-    layers.set(key, [...(layers.get(key) ?? []), clip]);
+    const group = layers.get(key);
+    if (group) group.push(clip);
+    else layers.set(key, [clip]);
   }
   const tracks = new Map(document.tracks.map((track) => [track.id, track]));
   const globalTransforms = hasGlobalTransforms(document);
   for (const shot of input.shots) {
+    const elements = activeStoryboardGraphics(shot);
     const protectedInputs = new Map((resolveEffectiveProductionRequirement(input.production, shot.production)?.protected_inputs ?? []).map((value) => [value.id, value]));
-    const referencedProtection = new Set(activeStoryboardGraphics(shot).map((element) => element.protected_input_id));
+    const referencedProtection = new Set(elements.map((element) => element.protected_input_id));
     for (const protection of protectedInputs.values()) {
       if (globalTransforms) {
         issues.push({ code: "forbidden_transform", shotId: shot.id, elementId: protection.id, message: `Global camera or media tracking transforms on ${protection.id} cannot be proven faithful. Remove these transforms before production validation.` });
       }
       if (!referencedProtection.has(protection.id)) issues.push({ code: "missing_element", shotId: shot.id, elementId: protection.id, message: `Protected input ${protection.id} has no editable visible graphics element.` });
     }
-    for (const element of activeStoryboardGraphics(shot)) {
+    for (const element of elements) {
       const clips = layers.get(identity(shot.id, element.id)) ?? [];
       const issue = (code: ProducedTimelineIssue["code"], message: string): void => {
         issues.push({ code, shotId: shot.id, elementId: element.id, message });
       };
       if (clips.length === 0) { issue("missing_element", `Missing ${shot.id}/${element.id}.`); continue; }
       if (clips.length > 1) { issue("duplicate_element", `Duplicate ${shot.id}/${element.id}.`); continue; }
-      const clip = clips[0];
-      validateElementClip(element, clip, tracks.get(clip.trackId), protectedInputs, input, issue);
+      validateElementClip(element, clips[0], tracks.get(clips[0].trackId), protectedInputs, input, issue);
     }
   }
   return issues;
@@ -398,7 +400,12 @@ export function materializeStoryboard(input: FinishStoryboardInput): {
     const protectedInputs = new Map((resolveEffectiveProductionRequirement(input.production, shot.production)?.protected_inputs ?? []).map((value) => [value.id, value]));
     const source = sourceClips.get(shot.id);
     if (!window) {
-      conflicts.push({ code: "missing_element", shotId: shot.id, elementId: "$source", message: `Shot ${shot.id} has no source allowed by its media strategy.` });
+      conflicts.push({
+        code: "missing_element",
+        shotId: shot.id,
+        elementId: "$source",
+        message: `Shot ${shot.id} has no source allowed by its media strategy. Attach a supported media source, or for graphics-only shots set graphics.mode to "graphics_first" and add an explicit text or shape element in graphics.elements.`
+      });
     }
     const elements = [...activeStoryboardGraphics(shot)];
     if (source) {
@@ -517,6 +524,7 @@ export function materializeStoryboard(input: FinishStoryboardInput): {
     for (const clip of outgoing) clip.animations = [...(clip.animations ?? []), { id: `${clip.id}:cut-out`, role: "out", preset: "fade", durationMs: 300 }];
     for (const clip of incoming) clip.animations = [...(clip.animations ?? []), { id: `${clip.id}:cut-in`, role: "in", preset: "fade", durationMs: 300 }];
   }
+  const continuityTransformed = new Set<TimelineClip>();
   for (const continuity of input.motionDesign?.continuities ?? []) {
     const matching = continuity.shot_ids.map((shotId) => clips.find((clip) => clip.storyboardBoardId === input.boardId && clip.storyboardShotId === shotId && clip.storyboardElementId === continuity.id));
     if (matching.some((clip) => !clip)) {
@@ -533,7 +541,10 @@ export function materializeStoryboard(input: FinishStoryboardInput): {
         const owned = parseBaseline(previous?.storyboardMaterializationBaseline);
         if (previous && owned && !same(previous.transform, owned.transform) && !same(previous.transform, first.transform)) {
           conflicts.push({ code: "manual_conflict", shotId: clip.storyboardShotId ?? "", elementId: continuity.id, message: `Manual placement on continuity ${continuity.id} conflicts with shared placement.` });
-        } else clip.transform = first.transform ? structuredClone(first.transform) : undefined;
+        } else {
+          clip.transform = first.transform ? structuredClone(first.transform) : undefined;
+          continuityTransformed.add(clip);
+        }
         clip.animations = (clip.animations ?? []).filter((animation) => animation.role !== "in");
       }
       if (index < matching.length - 1) clip.animations = (clip.animations ?? []).filter((animation) => animation.role !== "out");
@@ -544,6 +555,10 @@ export function materializeStoryboard(input: FinishStoryboardInput): {
     const owned = parseBaseline(clip.storyboardMaterializationBaseline);
     if (!owned) continue;
     owned.animations = clip.animations;
+    if (continuityTransformed.has(clip)) {
+      if (clip.transform === undefined) delete owned.transform;
+      else owned.transform = clip.transform;
+    }
     clip.storyboardMaterializationBaseline = serialize(owned);
   }
   const document: FinishedStoryboardDocument = { ...current, tracks, clips, markers: current.markers ?? [], storyboardMaterializations: [...(current.storyboardMaterializations ?? []).filter((entry) => entry.boardId !== input.boardId), { boardId: input.boardId, elementKeys: clips.filter((clip) => clip.storyboardBoardId === input.boardId).flatMap((clip) => clip.storyboardShotId && clip.storyboardElementId ? [identity(clip.storyboardShotId, clip.storyboardElementId)] : []) }] };

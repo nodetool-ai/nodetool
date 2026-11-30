@@ -97,7 +97,7 @@ Ui.Dialog {
                     label: "Keyboard layout"
                     width: Math.min(Ui.Metrics.dialogWidth / 2, parent.width)
                     value: sheet.preferences.keyboardLayout
-                    options: [{label: "NodeTool", value: "nodetool"}, {label: "Premiere Pro", value: "premiere"}, {label: "Final Cut Pro", value: "fcp"}]
+                    options: [{label: "Premiere Pro", value: "premiere"}, {label: "Final Cut Pro", value: "fcp"}]
                     onChange: value => sheet.preferences.keyboardLayout = value
                 }
             }
@@ -133,6 +133,28 @@ Ui.Dialog {
                 }
             }
             InspectorRow {
+                label: "Preroll (seconds)"
+                width: parent.width
+                InspectorPillInput {
+                    objectName: "prerollSeconds"
+                    width: Math.min(Ui.Metrics.dialogWidth / 2, parent.width)
+                    ariaLabel: "Preroll (seconds)"
+                    value: String(sheet.preferences.prerollSeconds)
+                    onCommit: value => { if (Number.isFinite(Number(value)) && Number(value) >= 0) sheet.preferences.prerollSeconds = Number(value) }
+                }
+            }
+            InspectorRow {
+                label: "Postroll (seconds)"
+                width: parent.width
+                InspectorPillInput {
+                    objectName: "postrollSeconds"
+                    width: Math.min(Ui.Metrics.dialogWidth / 2, parent.width)
+                    ariaLabel: "Postroll (seconds)"
+                    value: String(sheet.preferences.postrollSeconds)
+                    onCommit: value => { if (Number.isFinite(Number(value)) && Number(value) >= 0) sheet.preferences.postrollSeconds = Number(value) }
+                }
+            }
+            InspectorRow {
                 label: "Decoder"
                 width: parent.width
                 InspectorSelect {
@@ -158,10 +180,31 @@ Ui.Dialog {
                     onChange: value => sheet.preferences.audioDevice = value
                 }
             }
+            InspectorToggleRow {
+                objectName: "scrubAudio"
+                label: "Play audio while scrubbing"
+                width: parent.width
+                checked: sheet.preferences.scrubAudio
+                onChange: next => sheet.preferences.scrubAudio = next
+            }
+            InspectorToggleRow {
+                objectName: "shuttleKeepsPitch"
+                label: "Keep pitch while shuttling"
+                width: parent.width
+                checked: sheet.preferences.shuttleKeepsPitch
+                onChange: next => sheet.preferences.shuttleKeepsPitch = next
+            }
+            InspectorToggleRow {
+                objectName: "libraryHoverScrub"
+                label: "Scrub clips in the Library"
+                width: parent.width
+                checked: LibraryScrub.enabled
+                onChange: next => LibraryScrub.enabled = next
+            }
         }
         Ui.Text {
             width: parent.width
-            text: "System motion follows the device setting where available. Otherwise, full motion is used.\nCache folder, cache budget, decoder and audio device apply on the next launch. A cache budget of 0 or less disables eviction."
+            text: "System motion follows the device setting where available. Otherwise, full motion is used.\nCache folder, cache budget, decoder and audio device apply on the next launch. Shift+S toggles audio while scrubbing. Shift+H toggles scrubbing clips in the Library. A cache budget of 0 or less disables eviction."
             wrapMode: Text.WordWrap
             tone: Ui.Text.Secondary
             role: Ui.Typography.SansLabel

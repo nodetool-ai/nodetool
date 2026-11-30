@@ -13,9 +13,10 @@ import CardGiftcardIcon from "@mui/icons-material/CardGiftcard";
 import ShieldIcon from "@mui/icons-material/Shield";
 
 import useSecretsStore from "../../stores/SecretsStore";
-import type { SecretValidation } from "../../stores/SecretsStore";
+import { accountWarning, type SecretValidation } from "../../stores/SecretsStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useOAuthConnection } from "../../hooks/useOAuthConnection";
+import { OAuthCallbackAddress } from "../oauth/OAuthCallbackAddress";
 import { OAuthManualCompletionDialog } from "../oauth/OAuthManualCompletionDialog";
 import { useProviders } from "../../hooks/useProviders";
 import type { SecretResponse } from "../../stores/ApiTypes";
@@ -41,13 +42,20 @@ import {
 import { ToolbarIconButton } from "../ui_primitives";
 import { ConfirmDialog } from "../ui_primitives";
 import AntigravityCard from "./AntigravityCard";
+import CopilotCard from "./CopilotCard";
 import GoogleWorkspaceCard from "./GoogleWorkspaceCard";
+import LocalComfyConnect from "../comfy/LocalComfyConnect";
 import { CustomProvidersSection } from "./CustomProvidersSection";
+import { OnePasswordPicker, type OnePasswordPick } from "./OnePasswordPicker";
+import { useOnePasswordStatus } from "../../serverState/useOnePassword";
+import { useProviderCredit } from "../../serverState/useProviderCredits";
+import { formatCreditAmount } from "../../utils/formatProviderCredit";
 
 import {
   PROVIDER_META,
   getProviderMeta,
   isProviderAvailable,
+  providerMatchesSearch,
   type ProviderMeta
 } from "./providerCatalog";
 
@@ -74,8 +82,12 @@ const areAllFieldsConfigured = (
   if (!meta.fields) {
     return configuredKeys.has(meta.key);
   }
-  return meta.fields.every((field) => configuredKeys.has(field.key));
+  return requiredFields(meta).every((field) => configuredKeys.has(field.key));
 };
+
+/** The fields a multi-field card cannot be saved without. */
+const requiredFields = (meta: ProviderMeta) =>
+  (meta.fields ?? []).filter((field) => !field.optional);
 
 /* ------------------------------------------------------------------ */
 //  Provider card
@@ -90,7 +102,13 @@ interface ProviderCardProps {
 }
 
 export const ProviderCard = (props: ProviderCardProps) =>
-  props.meta.providerId === "antigravity" ? <AntigravityCard /> : <ApiKeyProviderCard {...props} />;
+  props.meta.providerId === "antigravity" ? (
+    <AntigravityCard />
+  ) : props.meta.providerId === "copilot" ? (
+    <CopilotCard />
+  ) : (
+    <ApiKeyProviderCard {...props} />
+  );
 
 const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
   secret,
@@ -103,6 +121,9 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
   const { t, i18n } = useTranslation();
   const oauth = useOAuthConnection(meta.oauth ?? null);
   const validateSecret = useSecretsStore((s) => s.validateSecret);
+  const { credit, refresh: refreshCredit } = useProviderCredit(
+    secret.is_configured ? meta.providerId : undefined
+  );
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<SecretValidation | null>(null);
   // A card has two ways to be connected and they are independent: a stored
@@ -167,10 +188,34 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
   const handleTest = useCallback(async () => {
     setTesting(true);
     setTestResult(null);
-    const result = await validateSecret(meta.key);
+    const [result] = await Promise.all([
+      validateSecret(meta.key),
+      // A test after a top-up is how a card leaves the out-of-credit state.
+      refreshCredit().catch(() => undefined)
+    ]);
     setTestResult(result);
     setTesting(false);
-  }, [validateSecret, meta.key]);
+  }, [validateSecret, refreshCredit, meta.key]);
+
+  const creditText = useMemo(() => {
+    if (!credit) return null;
+    if (credit.state === "exhausted") {
+      return t(
+        credit.source === "call_failure"
+          ? "i18n-cont-settings-01.apiKeys.creditRefused"
+          : "i18n-cont-settings-01.apiKeys.creditExhausted",
+        { provider: meta.name }
+      );
+    }
+    if (credit.remaining === undefined) return null;
+    const amount = formatCreditAmount(credit.remaining, credit, i18n.language);
+    return credit.limit === undefined
+      ? t("i18n-cont-settings-01.apiKeys.creditLeft", { amount })
+      : t("i18n-cont-settings-01.apiKeys.creditLeftOf", {
+          amount,
+          limit: formatCreditAmount(credit.limit, credit, i18n.language)
+        });
+  }, [credit, meta.name, t, i18n.language]);
 
   return (
     <FlexColumn
@@ -240,14 +285,14 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
           <Caption size="small" sx={{ lineHeight: 1.5 }}>
             {meta.description}
           </Caption>
-          {meta.note && (
+          {(meta.noteKey || meta.note) && (
             <Caption
               size="smaller"
               sx={{
                 lineHeight: 1.4
               }}
             >
-              {meta.note}
+              {meta.noteKey ? t(meta.noteKey) : meta.note}
             </Caption>
           )}
         </FlexColumn>
@@ -330,11 +375,32 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
               {t(hasKey ? "i18n-cont-settings-01.apiKeys.keyStoredUnavailable" : "i18n-cont-settings-01.apiKeys.signedInUnavailable", { provider: meta.name })}
             </Caption>
           )}
+          {hasKey && creditText && (
+            <Caption
+              size="smaller"
+              color={
+                credit?.state === "exhausted"
+                  ? "error"
+                  : credit?.state === "low"
+                    ? "warning"
+                    : "secondary"
+              }
+              sx={{
+                lineHeight: 1.5,
+                maxWidth: 280,
+                overflowWrap: "anywhere"
+              }}
+            >
+              {creditText}
+            </Caption>
+          )}
           {testResult && (
             <Caption
               size="smaller"
               color={
-                testResult.status === "valid"
+                accountWarning(testResult)
+                  ? "warning"
+                  : testResult.status === "valid"
                   ? "success"
                   : testResult.status === "invalid"
                     ? "error"
@@ -397,6 +463,17 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
               </EditorButton>
             ))}
 
+          {meta.oauth && oauth.isConnecting && (
+            <EditorButton
+              density="compact"
+              variant="text"
+              size="small"
+              onClick={oauth.cancelManual}
+            >
+              {t("common.cancel")}
+            </EditorButton>
+          )}
+
           {meta.oauthOnly ? null : hasKey ? (
             <>
               <EditorButton
@@ -437,6 +514,7 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
           )}
         </FlexRow>
       </FlexRow>
+      <OAuthCallbackAddress url={oauth.callbackUrl} />
       <OAuthManualCompletionDialog
         prompt={oauth.manualPrompt}
         label={oauth.label}
@@ -524,12 +602,25 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
   const [formValue, setFormValue] = useState("");
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [rejectedKeyValue, setRejectedKeyValue] = useState<string | null>(null);
+  const [savingSecret, setSavingSecret] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [secretToDelete, setSecretToDelete] = useState<SecretResponse | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [onePasswordOpen, setOnePasswordOpen] = useState(false);
+  const [onePasswordLabel, setOnePasswordLabel] = useState<string | null>(null);
+  const onePasswordStatus = useOnePasswordStatus(dialogOpen);
+
+  const handleOnePasswordPick = useCallback((pick: OnePasswordPick) => {
+    setFormValue(pick.reference);
+    setOnePasswordLabel(pick.label);
+    setFormError(null);
+    setRejectedKeyValue(null);
+  }, []);
 
   const addNotification = useNotificationStore((state) => state.addNotification);
   const updateSecret = useSecretsStore((state) => state.updateSecret);
+  const validateSecret = useSecretsStore((state) => state.validateSecret);
   const deleteSecret = useSecretsStore((state) => state.deleteSecret);
 
   const lowerSearch = searchTerm.toLowerCase().trim();
@@ -555,7 +646,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
       // If it's a multi-field provider, create a synthetic secret that represents all fields
       if (meta.fields) {
         const isConfigured = areAllFieldsConfigured(meta, configuredKeys);
-        if (!lowerSearch || meta.name.toLowerCase().includes(lowerSearch) || meta.description.toLowerCase().includes(lowerSearch)) {
+        if (providerMatchesSearch(meta, lowerSearch)) {
           results.push({
             secret: {
               key: meta.key,
@@ -571,7 +662,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
         }
       } else {
         // Single-field provider
-        if (!lowerSearch || meta.name.toLowerCase().includes(lowerSearch) || meta.description.toLowerCase().includes(lowerSearch)) {
+        if (providerMatchesSearch(meta, lowerSearch)) {
           results.push({ secret, meta });
           processed.add(meta.key);
         }
@@ -597,9 +688,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
         isProviderAvailable(p) &&
         !listed.has(p.key) &&
         !areAllFieldsConfigured(p, configuredKeys) &&
-        (!lowerSearch ||
-          p.name.toLowerCase().includes(lowerSearch) ||
-          p.description.toLowerCase().includes(lowerSearch))
+        providerMatchesSearch(p, lowerSearch)
     );
   }, [configuredKeys, lowerSearch, matchedProviders]);
 
@@ -639,7 +728,9 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
     const meta = getParentProviderMeta(secret.key);
     setEditingSecret(secret);
     setFormValue("");
+    setOnePasswordLabel(null);
     setFormError(null);
+    setRejectedKeyValue(null);
     if (meta?.fields) {
       setFormValues({});
     }
@@ -650,7 +741,9 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
     const meta = getParentProviderMeta(secret.key);
     setEditingSecret(secret);
     setFormValue("");
+    setOnePasswordLabel(null);
     setFormError(null);
+    setRejectedKeyValue(null);
     if (meta?.fields) {
       setFormValues({});
     }
@@ -663,10 +756,13 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
   }, []);
 
   const handleSave = useCallback(async () => {
-    if (!editingSecret) return;
+    if (!editingSecret || savingSecret) return;
 
     const meta = getParentProviderMeta(editingSecret.key);
 
+    setSavingSecret(true);
+    let accountNote: string | null = null;
+    let regionNote: string | null = null;
     try {
       if (meta?.fields) {
         // Multi-field provider: update all fields
@@ -677,43 +773,70 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
         }
         if (
           !combinedValues &&
-          !meta.fields.every((f) => formValues[f.key])
+          !requiredFields(meta).every((f) => formValues[f.key]?.trim())
         ) {
           setFormError(t("i18n-cont-settings-01.apiKeys.allFieldsRequired"));
           return;
         }
         for (const field of meta.fields) {
-          await updateSecret(
-            field.key,
-            combinedValues?.[field.key] ?? formValues[field.key]
-          );
+          const value = (
+            combinedValues?.[field.key] ??
+            formValues[field.key] ??
+            ""
+          ).trim();
+          // An empty optional field stays unset rather than stored as "".
+          if (field.optional && !value) continue;
+          await updateSecret(field.key, value);
         }
       } else {
         // Single-field provider
-        if (!formValue) {
+        const trimmed = formValue.trim();
+        if (!trimmed) {
           setFormError(t("i18n-cont-settings-01.apiKeys.secretRequired"));
           return;
         }
-        await updateSecret(editingSecret.key, formValue);
+        if (rejectedKeyValue !== trimmed) {
+          const validation = await validateSecret(editingSecret.key, trimmed);
+          if (validation.status === "invalid") {
+            setRejectedKeyValue(trimmed);
+            setFormError(t("i18n-next33.provider.keyRejected"));
+            return;
+          }
+          accountNote = accountWarning(validation);
+          if (validation.region) {
+            regionNote = t("i18n-next33.provider.regionSwitched", {
+              provider: meta?.name ?? editingSecret.key
+            });
+          }
+        }
+        await updateSecret(editingSecret.key, trimmed);
       }
 
+      // A key that works on an empty account is saved, and the user hears
+      // now that the first call would fail, not from a failed run.
       addNotification({
-        type: "success",
-        content: t("i18n-cont-settings-01.apiKeys.apiKeyUpdated", { provider: meta?.name || editingSecret.key }),
+        type: accountNote ? "warning" : "success",
+        content:
+          accountNote ??
+          regionNote ??
+          t("i18n-cont-settings-01.apiKeys.apiKeyUpdated", { provider: meta?.name || editingSecret.key }),
         alert: true
       });
       setDialogOpen(false);
       setEditingSecret(null);
       setFormValue("");
       setFormValues({});
+      setRejectedKeyValue(null);
     } catch (err) {
       addNotification({
         type: "error",
         content: t("i18n-cont-settings-01.apiKeys.updateSecretError", { error: err instanceof Error ? err.message : String(err) }),
         dismissable: true
       });
+    } finally {
+      setSavingSecret(false);
     }
-  }, [editingSecret, formValue, formValues, updateSecret, addNotification, t]);
+  }, [editingSecret, savingSecret, formValue, formValues, rejectedKeyValue, validateSecret, updateSecret, addNotification, t]);
 
   const confirmDelete = useCallback(async () => {
     if (!secretToDelete) return;
@@ -753,6 +876,8 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
     setFormValue("");
     setFormValues({});
     setFormError(null);
+    setRejectedKeyValue(null);
+    setOnePasswordLabel(null);
   }, []);
 
   const handleCloseDelete = useCallback(() => {
@@ -780,6 +905,18 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
       {/* Google Workspace has no API key — access rides on the Google login.
           Renders nothing when the backend does not offer the integration. */}
       <GoogleWorkspaceCard />
+
+      {(!lowerSearch || "comfyui comfy local server checkpoints".includes(lowerSearch)) && (
+        <FlexColumn
+          sx={{
+            border: `1px solid ${theme.vars.palette.divider}`,
+            borderRadius: BORDER_RADIUS.lg,
+            overflow: "hidden"
+          }}
+        >
+          <LocalComfyConnect />
+        </FlexColumn>
+      )}
 
       {!hasContent && lowerSearch && (
         <EmptyState
@@ -916,10 +1053,14 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
           const isMultiField = !!meta?.fields && meta.fields.length > 0;
           const allFieldsFilled =
             meta?.combinedCredential
-              ? formValue
-              : isMultiField && meta?.fields
-              ? meta.fields.every((f) => formValues[f.key])
-              : formValue;
+              ? formValue.trim()
+              : isMultiField && meta
+              ? requiredFields(meta).every((f) => formValues[f.key]?.trim())
+              : formValue.trim();
+          const isRejectedSingleKey =
+            !meta?.fields &&
+            rejectedKeyValue !== null &&
+            rejectedKeyValue === formValue.trim();
 
           return (
             <Dialog
@@ -930,8 +1071,13 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                 meta?.name || editingSecret.key
               }`}
               onConfirm={handleSave}
-              confirmText={t(editingSecret?.is_configured ? "i18n-cont-settings-01.apiKeys.update" : "i18n-cont-settings-01.apiKeys.connect")}
-              confirmDisabled={!allFieldsFilled}
+              confirmText={
+                isRejectedSingleKey
+                  ? t("i18n-next33.provider.saveAnyway")
+                  : t(editingSecret?.is_configured ? "i18n-cont-settings-01.apiKeys.update" : "i18n-cont-settings-01.apiKeys.connect")
+              }
+              isLoading={savingSecret}
+              confirmDisabled={!allFieldsFilled || savingSecret}
             >
               <FlexColumn gap={SPACING.lg}>
                 {meta?.combinedCredential ? (
@@ -977,7 +1123,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                             : undefined
                         }
                         errorMessage={
-                          formError && !formValues[field.key]
+                          formError && !field.optional && !formValues[field.key]
                             ? formError
                             : undefined
                         }
@@ -985,22 +1131,43 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                     ))}
                   </>
                 ) : (
-                  <TextInput
-                    label={t("i18n-cont-settings-01.apiKeys.apiKey")}
-                    type="password"
-                    value={formValue}
-                    onChange={(e) => {
-                      setFormValue(e.target.value);
-                      setFormError(null);
-                    }}
-                    fullWidth
-                    placeholder={t("i18n-cont-settings-01.apiKeys.apiKeyPlaceholder")}
-                    autoFocus
-                    variant="outlined"
-                    size="small"
-                    helperText={t("i18n-cont-settings-01.apiKeys.apiKeyHelp")}
-                    errorMessage={formError ?? undefined}
-                  />
+                  <FlexColumn gap={SPACING.sm}>
+                    <TextInput
+                      label={t("i18n-cont-settings-01.apiKeys.apiKey")}
+                      // A 1Password reference is not a secret, so it stays readable.
+                      type={formValue.startsWith("op://") ? "text" : "password"}
+                      value={formValue}
+                      onChange={(e) => {
+                        setFormValue(e.target.value);
+                        setOnePasswordLabel(null);
+                        setFormError(null);
+                        setRejectedKeyValue(null);
+                      }}
+                      fullWidth
+                      placeholder={t("i18n-cont-settings-01.apiKeys.apiKeyPlaceholder")}
+                      autoFocus
+                      variant="outlined"
+                      size="small"
+                      helperText={
+                        onePasswordLabel
+                          ? t("onePassword.pickedHelp", { path: onePasswordLabel })
+                          : t("i18n-cont-settings-01.apiKeys.apiKeyHelp")
+                      }
+                      errorMessage={formError ?? undefined}
+                    />
+                    {onePasswordStatus.data?.available && (
+                      <FlexRow justify="flex-start">
+                        <EditorButton
+                          density="compact"
+                          variant="text"
+                          size="small"
+                          onClick={() => setOnePasswordOpen(true)}
+                        >
+                          {t("onePassword.useOnePassword")}
+                        </EditorButton>
+                      </FlexRow>
+                    )}
+                  </FlexColumn>
                 )}
               </FlexColumn>
             </Dialog>
@@ -1008,6 +1175,11 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
         })()}
 
       {/* Delete confirmation */}
+      <OnePasswordPicker
+        open={onePasswordOpen}
+        onClose={() => setOnePasswordOpen(false)}
+        onPick={handleOnePasswordPick}
+      />
       <ConfirmDialog
         open={deleteDialogOpen}
         onClose={handleCloseDelete}

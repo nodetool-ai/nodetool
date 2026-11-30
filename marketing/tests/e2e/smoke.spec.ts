@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { recipeEntries } from "../../src/data/recipes";
-import { storyboardExamples } from "../../src/data/storyboardExamples";
 
 // Static route/metadata/media coverage lives in static-seo.spec.ts and uses
 // HTTP responses. Browser work stays representative so hydration and user
@@ -11,6 +11,29 @@ const HYDRATION_ROUTES = [
   "/recipes/ugc-product-video",
   "/download"
 ];
+
+/**
+ * Recipe result videos use preload="none", so the page fetches nothing until
+ * the reader presses play. Load the metadata here to read the duration.
+ */
+async function loadDuration(video: Locator): Promise<number> {
+  await expect(video).toHaveAttribute("preload", "none");
+  return video.evaluate(
+    (element: HTMLVideoElement) =>
+      new Promise<number>((resolve, reject) => {
+        element.addEventListener(
+          "loadedmetadata",
+          () => resolve(element.duration),
+          { once: true }
+        );
+        element.addEventListener("error", () => reject(element.error), {
+          once: true
+        });
+        element.preload = "metadata";
+        element.load();
+      })
+  );
+}
 
 test.describe("marketing smoke", () => {
   for (const path of HYDRATION_ROUTES) {
@@ -83,110 +106,47 @@ test.describe("marketing smoke", () => {
     await expect(cta).toHaveAttribute("href", "/download");
   });
 
-  test("homepage projects lead with results and one link per project", async ({
+  test("homepage keeps to its five blocks and one line per shared fact", async ({
     page
   }) => {
     await page.goto("/");
-
-    const proof = page.getByRole("region", {
-      name: "Build your next campaign"
-    });
-    await expect(proof).toBeVisible();
-    await expect(proof.getByText("Still to review")).toHaveCount(0);
-
-    const expectedRoutes = [
-      "/recipes/ecommerce-sku-visual-factory",
-      "/recipes/multilingual-video-dubber",
-      "/recipes/storyboard-to-trailer"
-    ];
-    const projectLinks = proof.locator(
-      'article a[href^="/recipes/"]:not([href="/recipes"])'
-    );
-    await expect(projectLinks).toHaveCount(expectedRoutes.length);
-    expect(
-      await projectLinks.evaluateAll((links) =>
-        links.map((link) => link.getAttribute("href"))
-      )
-    ).toEqual(expectedRoutes);
-
-    for (const route of expectedRoutes) {
-      const recipe = recipeEntries.find((entry) => entry.route === route)!;
-      const project = proof.locator("article", {
-        has: page.locator(`a[href="${route}"]`)
-      });
-
-      if (!recipe.productionRun) {
-        await expect(
-          project.getByRole("heading", { name: recipe.name })
-        ).toBeVisible();
-        await expect(project.getByText(recipe.outcome)).toBeVisible();
-        await expect(
-          project.getByRole("img", { name: /directed campaign kit mini app/i })
-        ).toBeVisible();
-        continue;
-      }
-
-      const run = recipe.productionRun;
-
-      await expect(
-        project.getByRole("heading", { name: run.proofTitle })
-      ).toBeVisible();
-      await expect(project.getByText(run.summary)).toBeVisible();
-      await expect(project.getByText(run.reviewLabel)).toHaveCount(0);
-      await expect(project.getByText(run.essentialLimitation)).toHaveCount(0);
+    // site-editorial.spec.md § Homepage: hero, workflow payoff, finished
+    // films, cost behaviour, way in. A new h2 here means a section was added without
+    // removing one.
+    await expect(page.locator("#content h2")).toHaveText([
+      "Made it once? Run it again.",
+      "Finished films, with the brief behind each.",
+      "Approve the still before you pay for the clip.",
+      "Frequently asked questions",
+      "Start making with NodeTool."
+    ]);
+    // Three cards: films, the agent, the live timeline. Node workflows have
+    // their own section, and developer surfaces stay on /developers.
+    const pillars = page
+      .getByRole("list", { name: "What NodeTool makes" })
+      .locator("a");
+    await expect(pillars).toHaveCount(3);
+    for (const href of ["/studio", "/agents", "/ai-video-editor"]) {
+      await expect(pillars.and(page.locator(`[href="${href}"]`))).toHaveCount(1);
     }
-
-    const catalogueProject = proof.locator("article", {
-      has: page.locator('a[href="/recipes/ecommerce-sku-visual-factory"]')
-    });
-    const catalogueImage = catalogueProject.getByRole("img", {
-      name: /accepted olive travel cup reference/i
-    });
-    await expect(catalogueImage).toHaveCount(1);
-
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(catalogueImage).toBeVisible();
-    expect((await catalogueImage.boundingBox())?.width ?? 0).toBeGreaterThan(
-      300
-    );
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth)
-    ).toBeLessThanOrEqual(390);
+    // The plan sign-in sits by Download, and "alpha" stays out of the buttons.
+    await expect(
+      page.getByText(/the agent can also run on your ChatGPT or Claude plan/i)
+    ).toBeVisible();
+    await expect(
+      page
+        .locator('section[aria-labelledby="hero-title"], section[aria-labelledby="closing-cta-title"]')
+        .getByRole("link", { name: /alpha/i })
+    ).toHaveCount(0);
+    // Each film shows the brief it started from.
+    await expect(page.getByText("Brief:")).toHaveCount(3);
+    await expect(page.getByText(/Made with working creatives/i)).toHaveCount(0);
   });
 
-  test("homepage shows the ad library and the example storyboards", async ({
+  test("recipe catalogue opens the impossible product worlds recipe", async ({
     page
   }) => {
-    await page.goto("/");
-
-    const ads = page.getByRole("region", {
-      name: "Ideas for your next social media ad."
-    });
-    await expect(ads.locator('a[href^="/ad-library/"]')).toHaveCount(4);
-    await expect(ads.locator('a[href="/ad-library"]')).toBeVisible();
-
-    const boards = page.getByRole("region", {
-      name: "Start from a finished storyboard."
-    });
-    await expect(boards.getByRole("article")).toHaveCount(
-      storyboardExamples.length
-    );
-    const stills = boards.locator("img");
-    await expect(stills).toHaveCount(
-      storyboardExamples.reduce((sum, board) => sum + board.shots.length, 0)
-    );
-    for (const still of await stills.all()) {
-      await still.scrollIntoViewIfNeeded();
-      await expect
-        .poll(() => still.evaluate((img: HTMLImageElement) => img.naturalWidth))
-        .toBeGreaterThan(0);
-    }
-  });
-
-  test("advertising showcase opens the impossible product worlds recipe", async ({
-    page
-  }) => {
-    await page.goto("/marketing");
+    await page.goto("/recipes");
     await page
       .getByRole("link", {
         name: "Explore the Impossible product worlds project"
@@ -209,13 +169,11 @@ test.describe("marketing smoke", () => {
       "/recipes/runs/2026-09-14-impossible-product-worlds-dreamina/final.mp4"
     );
     await expect(video).toHaveJSProperty("error", null);
-    expect(
-      await video.evaluate((element: HTMLVideoElement) => element.duration)
-    ).toBeCloseTo(15.072, 2);
+    expect(await loadDuration(video)).toBeCloseTo(15.072, 2);
     await expect(page.getByText("Still to review")).toHaveCount(0);
   });
 
-  test("every impossible product worlds step shows a source visual", async ({
+  test("the impossible product worlds guide lists its stages", async ({
     page
   }) => {
     await page.goto("/recipes/impossible-product-worlds");
@@ -223,27 +181,6 @@ test.describe("marketing smoke", () => {
     await expect(
       page.locator("#guided-flow ol").first().locator("li span:last-child")
     ).toHaveText(["Brief", "Timing", "Reference", "Generate", "Review"]);
-
-    for (const name of [
-      "01 Product",
-      "02 Brief",
-      "03 Timing",
-      "04 Reference",
-      "05 Generate",
-      "06 Review",
-      "07 Delivery"
-    ]) {
-      await page.getByRole("button", { name, exact: true }).click();
-      const image = page.locator(
-        '#recipe-step-content img[src*="impossible-product-worlds-dreamina/steps/"]'
-      );
-      await expect(image).toBeVisible();
-      await expect
-        .poll(() =>
-          image.evaluate((element: HTMLImageElement) => element.naturalWidth)
-        )
-        .toBeGreaterThan(0);
-    }
   });
 
   test("the UGC recipe exposes its playable live run", async ({ page }) => {
@@ -264,33 +201,13 @@ test.describe("marketing smoke", () => {
       "/recipes/runs/2026-09-14-emotional-support-cup/final.mp4"
     );
     await expect(video).toHaveJSProperty("error", null);
-    const duration = await video.evaluate(
-      (element: HTMLVideoElement) => element.duration
-    );
+    const duration = await loadDuration(video);
     expect(duration).toBeGreaterThan(15);
     expect(duration).toBeLessThan(15.2);
   });
 
-  test("every UGC recipe step shows its source visual", async ({ page }) => {
+  test("the UGC recipe keeps portrait and landscape proof shapes", async ({ page }) => {
     await page.goto("/recipes/ugc-product-video");
-
-    for (const name of [
-      "01 Angle",
-      "02 Creator",
-      "03 Product",
-      "04 Generate",
-      "05 Edit",
-      "06 Review"
-    ]) {
-      await page.getByRole("button", { name, exact: true }).click();
-      const image = page.locator("#recipe-step-content figure img");
-      await expect(image).toBeVisible();
-      await expect
-        .poll(() =>
-          image.evaluate((element: HTMLImageElement) => element.naturalWidth)
-        )
-        .toBeGreaterThan(0);
-    }
 
     const hero = page.getByRole("img", {
       name: "Creator speaking to camera in her kitchen while holding an olive travel cup."
@@ -304,27 +221,32 @@ test.describe("marketing smoke", () => {
     expect(proofBox?.height ?? Infinity).toBeLessThan(proofBox?.width ?? 0);
   });
 
-  test("every directed campaign step shows its source visual", async ({
+  test("every recipe step shows a step diagram with loaded pictures", async ({
     page
   }) => {
-    await page.goto("/recipes/directed-campaign-kit");
-
-    for (const name of [
-      "01 Product image",
-      "02 AI draft",
-      "03 A, B, or C",
-      "04 Generate",
-      "05 1:1 and 9:16",
-      "06 Compare"
-    ]) {
-      await page.getByRole("button", { name, exact: true }).click();
-      const image = page.locator("#recipe-step-content figure img");
-      await expect(image).toBeVisible();
-      await expect
-        .poll(() =>
-          image.evaluate((element: HTMLImageElement) => element.naturalWidth)
-        )
-        .toBeGreaterThan(0);
+    test.slow();
+    for (const recipe of recipeEntries) {
+      await page.goto(recipe.route);
+      const nav = page.getByRole("navigation", { name: "Recipe steps" });
+      const buttons = nav.getByRole("button");
+      await expect(buttons).toHaveCount(recipe.guide.steps.length);
+      for (let index = 0; index < recipe.guide.steps.length; index++) {
+        await buttons.nth(index).click();
+        const diagram = page.locator("#recipe-step-content [data-step-visual]");
+        await expect(
+          diagram,
+          `${recipe.slug} step ${recipe.guide.steps[index].id}`
+        ).toBeVisible();
+        await expect
+          .poll(() =>
+            diagram.evaluate((element) =>
+              Array.from(element.querySelectorAll("img")).every(
+                (image) => image.complete && image.naturalWidth > 0
+              )
+            )
+          )
+          .toBe(true);
+      }
     }
   });
 
@@ -400,26 +322,6 @@ test.describe("marketing smoke", () => {
       );
     });
     expect(inputsPrecedeSteps).toBe(true);
-
-    for (const step of [
-      "01 Idea",
-      "02 Story",
-      "03 Entities",
-      "04 Look",
-      "05 References",
-      "06 Clips",
-      "07 Review",
-      "08 Timeline"
-    ]) {
-      await guide.getByRole("button", { name: step }).click();
-      const image = guide.locator('img[src*="photographic-commercial/steps/"]');
-      await expect(image).toBeVisible();
-      await expect
-        .poll(() =>
-          image.evaluate((node) => (node as HTMLImageElement).naturalWidth)
-        )
-        .toBeGreaterThan(0);
-    }
   });
 
   test("no hidden duplicate-H1 SEO block remains", async ({ page }) => {
@@ -440,15 +342,24 @@ test.describe("marketing smoke", () => {
   }) => {
     await page.goto("/alternatives/comfyui");
     await expect(page).toHaveTitle(
-      "ComfyUI Alternatives: NodeTool, Figma Weave, Flora, Krea"
+      "8 ComfyUI Alternatives: Open Source, Mac, Linux & Online"
     );
     await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
       "content",
-      "ComfyUI Alternatives: NodeTool, Figma Weave, Flora, Krea"
+      "8 ComfyUI Alternatives: Open Source, Mac, Linux & Online"
     );
     await expect(
       page.locator('section[aria-labelledby="alt-list-title"] h3')
-    ).toHaveText([/^NodeTool/, "Figma Weave", "Flora", "Krea"]);
+    ).toHaveText([
+      /^NodeTool/,
+      "Figma Weave",
+      "Flora",
+      "Krea",
+      "InvokeAI",
+      "SwarmUI",
+      "Stable Diffusion WebUI Forge",
+      "Draw Things"
+    ]);
 
     await page.goto("/alternatives/lm-studio");
     await expect(page).toHaveTitle(

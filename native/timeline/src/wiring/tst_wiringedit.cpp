@@ -1,4 +1,5 @@
 #include "wiring/WiringFixture.h"
+#include <QQmlComponent>
 
 class TestWiringEdit : public WiringFixture {
     Q_OBJECT
@@ -76,7 +77,7 @@ private slots:
     void resize_data() {
         QTest::addColumn<double>("zoom"); QTest::addColumn<int>("delta"); QTest::addColumn<double>("expected");
         QTest::newRow("B11-zoom") << 2.0 << 40 << 100.0;
-        QTest::newRow("B11-min") << 1.0 << -70 << 48.0;
+        QTest::newRow("B11-min") << 1.0 << -70 << 24.0;
         QTest::newRow("B11-max") << 1.0 << 280 << 300.0;
     }
     void resize() {
@@ -87,7 +88,11 @@ private slots:
         auto* separator = item("trackResize-v"); QVERIFY(separator); QCOMPARE(separator->height(), 6.0);
         const auto before = doc(); const auto from = center(separator); const auto to = from + QPoint(0, delta);
         QTest::mousePress(view.get(), Qt::LeftButton, Qt::NoModifier, from);
+        const double startHeight = track("v").value("heightPx").toDouble(64);
         QTest::mouseMove(view.get(), to, 20); QCOMPARE(model.undoStack()->count(), 0);
+        // B64: the row follows the pointer before release.
+        QCOMPARE(track("v").value("heightPx").toDouble(), expected);
+        QTRY_VERIFY(qAbs(center(item("trackResize-v")).y() - from.y() - (expected - startHeight) * zoom) <= 1);
         QTest::mouseRelease(view.get(), Qt::LeftButton, Qt::NoModifier, to);
         QCOMPARE(track("v").value("heightPx").toDouble(), expected); QCOMPARE(model.undoStack()->count(), 1);
         click("undoButton"); QCOMPARE(doc(), before);
@@ -113,7 +118,7 @@ private slots:
         QVERIFY(!nt::targeting::TrackTargeting::current().isTargeted("v"));
         QCOMPARE(doc(), before); QCOMPARE(model.undoStack()->count(), 0);
         click("timeRuler"); clock.seek(1500);
-        QTest::keyClick(view.get(), Qt::Key_S);
+        QTest::keyClick(view.get(), Qt::Key_K, Qt::ControlModifier);
         QCOMPARE(clip("c").value("durationMs").toDouble(), 2000.0);
         QVERIFY(clip("e").isEmpty()); QCOMPARE(model.clipCount(), 6); QCOMPARE(model.undoStack()->count(), 1);
         click("undoButton"); QCOMPARE(doc(), before);
@@ -125,8 +130,8 @@ private slots:
         QTest::addColumn<int>("key"); QTest::addColumn<double>("later"); QTest::addColumn<bool>("marks");
         QTest::newRow("B27-lift") << int(Qt::Key_Semicolon) << 5000.0 << true;
         QTest::newRow("B27-extract") << int(Qt::Key_Apostrophe) << 3000.0 << true;
-        QTest::newRow("B27-trim-prev") << int(Qt::Key_BracketLeft) << 4500.0 << false;
-        QTest::newRow("B27-trim-next") << int(Qt::Key_BracketRight) << 3500.0 << false;
+        QTest::newRow("B27-trim-prev") << int(Qt::Key_Q) << 4500.0 << false;
+        QTest::newRow("B27-trim-next") << int(Qt::Key_W) << 3500.0 << false;
     }
     void rangeEdits() {
         QFETCH(int, key); QFETCH(double, later); QFETCH(bool, marks);
@@ -163,8 +168,10 @@ private slots:
     void clipboard() {
         QFETCH(QString, operation); const auto before = doc(); click("clip-c");
         if (operation == "duplicate" || operation == "duplicateWithGap") {
-            QTest::keyClick(view.get(), Qt::Key_D, operation == "duplicate" ? Qt::ControlModifier : Qt::ControlModifier | Qt::ShiftModifier);
-            QCOMPARE(model.clipCount(), 6);
+            QTest::keyClick(view.get(), Qt::Key_D, operation == "duplicate" ? Qt::AltModifier : Qt::AltModifier | Qt::ShiftModifier);
+            // With the gap, the copy (4000-6000) lands on d (5000-6000) and overwrites it, as a paste does.
+            QCOMPARE(model.clipCount(), operation == "duplicate" ? 6 : 5);
+            QCOMPARE(clip("d").isEmpty(), operation == "duplicateWithGap");
             QCOMPARE(clip(gestures()->selection().value(0)).value("startMs").toDouble(), operation == "duplicate" ? 3000.0 : 4000.0);
         } else {
             QTest::keyClick(view.get(), operation == "cut" ? Qt::Key_X : Qt::Key_C, Qt::ControlModifier);
@@ -180,12 +187,40 @@ private slots:
         }
         QCOMPARE(model.undoStack()->count(), 1); click("undoButton"); QCOMPARE(doc(), before);
     }
+    void pasteAttributes_data() {
+        QTest::addColumn<bool>("delayedOpen");
+        QTest::newRow("normal") << false;
+        QTest::newRow("delayed-open") << true;
+    }
     void pasteAttributes() {
+        QFETCH(bool, delayedOpen);
+        auto* dialog = view->rootObject()->findChild<QObject*>("pasteAttributesDialog");
+        QVERIFY(dialog);
+        if (delayedOpen) {
+            // Keep visible true before opened, as on a delayed first frame.
+            QQmlComponent component(view->engine());
+            component.setData(R"(import QtQuick
+                Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 } }
+            )", QUrl());
+            auto* transition = component.create();
+            QVERIFY2(transition, qPrintable(component.errorString()));
+            transition->setParent(dialog);
+            QVERIFY(dialog->setProperty("enter", QVariant::fromValue(transition)));
+        }
         click("clip-c"); QTest::keyClick(view.get(), Qt::Key_C, Qt::ControlModifier);
         click("clip-e"); const auto before = doc();
         QTest::keyClick(view.get(), Qt::Key_V, Qt::ControlModifier | Qt::AltModifier);
-        QTRY_VERIFY(item("pasteButton") && item("pasteButton")->isVisible());
+        // onOpened selects the attribute groups. Visibility alone can precede
+        // that signal, and the footer needs a rendered layout before clicking.
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QSignalSpy swapped(view.get(), &QQuickWindow::frameSwapped);
+        view->update();
+        QVERIFY(swapped.wait(2000));
+        auto* paste = item("pasteButton");
+        QVERIFY(paste && paste->isVisible() && paste->isEnabled());
+        QSignalSpy clicked(paste, SIGNAL(clicked()));
         QCOMPARE(model.undoStack()->count(), 0); click("pasteButton");
+        QCOMPARE(clicked.size(), 1);
         QCOMPARE(clip("e").value("opacity").toDouble(), 0.4); QCOMPARE(model.undoStack()->count(), 1);
         click("undoButton"); QCOMPARE(doc(), before);
     }
@@ -265,7 +300,7 @@ private slots:
         QTest::mouseRelease(view.get(), Qt::LeftButton, Qt::KeyboardModifiers(mods), to);
         auto selected = gestures()->selection(); selected.sort();
         const auto expected = large ? QStringList({"many1", "many2", "many3", "many4"})
-                                    : mods ? QStringList({"c", "d", "e"}) : QStringList({"c", "e"});
+                                    : mods == Qt::ShiftModifier ? QStringList({"c", "d", "e"}) : QStringList({"c", "e"});
         QCOMPARE(selected, expected);
         QVERIFY(!item("rubberBand")->isVisible()); QCOMPARE(doc(), before); QCOMPARE(model.undoStack()->count(), 0);
     }

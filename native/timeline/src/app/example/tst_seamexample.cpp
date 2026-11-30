@@ -1,3 +1,4 @@
+#include "../../../tests/TestAssetCacheRoot.h"
 #include "app/CliModes.h"
 #include "app/EditRegistry.h"
 #include <QCommandLineParser>
@@ -99,7 +100,9 @@ private slots:
         QCOMPARE(examples.first().toMap().value("source").toUrl(), QUrl("qrc:/example/ExamplePanel.qml"));
         TimelineModel model;
         PlaybackClock clock;
+        TestAssetCacheRoot assetCache;
         QQmlEngine engine;
+        assetCache.install(engine);
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/TimelineEditor.qml"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> editor(component.createWithInitialProperties({
@@ -127,12 +130,26 @@ private slots:
     }
     void menuEnabledRule() {
         MenuRegistry menus;
-        const auto disabled = menus.query("clip", {{"editable", false}});
+        // The editor registers its own clip items (src/remix/clip/RemixRegistrations.cpp), so look up the example's by action.
+        const auto exampleItems = [&menus](const QVariantMap& context) {
+            QVariantList found;
+            for (const auto& item : menus.query("clip", context)) {
+                if (item.toMap().value("action").toString() == "example.rename") {
+                    found.append(item);
+                }
+            }
+            return found;
+        };
+        const auto disabled = exampleItems({{"editable", false}});
         QCOMPARE(disabled.size(), 1);
-        QCOMPARE(disabled[0].toMap().value("action").toString(), QString("example.rename"));
         QVERIFY(!disabled[0].toMap().value("enabled").toBool());
-        QVERIFY(menus.query("clip", {{"editable", true}})[0].toMap().value("enabled").toBool());
-        QVERIFY(menus.query("ruler", {}).isEmpty());
+        const auto enabled = exampleItems({{"editable", true}});
+        QCOMPARE(enabled.size(), 1);
+        QVERIFY(enabled[0].toMap().value("enabled").toBool());
+        // The example adds nothing to the ruler menu. The editor's own items (src/ui/MonitorMenus.cpp) are there.
+        for (const auto& item : menus.query("ruler", {})) {
+            QVERIFY(!item.toMap().value("action").toString().startsWith("example."));
+        }
     }
 };
 QTEST_MAIN(TestSeamExample)

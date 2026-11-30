@@ -1,3 +1,9 @@
+import {
+  cameraPresetIdsSchema,
+  normalizeCameraDirection
+} from "@nodetool-ai/protocol";
+import { compileMediaPresets, mediaPresetSettings } from "@nodetool-ai/presets";
+import { presetCatalog } from "./presets.js";
 import { finishStoryboard, layoutStoryboard, previewStoryboardDesign } from "./finish-storyboard.js";
 /**
  * The `storyboards` capability module.
@@ -69,6 +75,7 @@ import type {
   CapabilityModule,
   CapabilityRun
 } from "./types.js";
+import { modelFromRecord } from "./model-args.js";
 import { stampScriptStoryboardId } from "./script-link.js";
 import {
   listStoryboardsSpec,
@@ -86,6 +93,7 @@ import {
   getStoryboardOneTakeSpec,
   updateStoryboardOneTakeSpec
 } from "./storyboards.specs.js";
+import { boardRevisionConflict } from "./revision-conflict.js";
 import { measureStoryboardSources } from "./storyboard-measured-sources.js";
 import { clampConcurrency } from "./concurrency.js";
 import {
@@ -96,6 +104,7 @@ import {
 } from "../utils/type-guards.js";
 
 import { resolveProjectId } from "./project-scope.js";
+import { localizeProjectAssets, withCopiedAssets } from "./project-asset-copies.js";
 import { editWithRename, parseRename, renameOwned } from "./rename.js";
 /** Shots one call may render, so a stray `targets: "all"` cannot bankrupt a run. */
 const MAX_SHOTS_PER_CALL = 24;
@@ -587,6 +596,7 @@ const getStoryboard: CapabilityExport = {
       name: row.name,
       brief: doc.brief,
       style: doc.style,
+      look_preset_ids: doc.look_preset_ids ?? [],
       aspect_ratio: doc.aspectRatio,
       image_model: doc.imageModel ?? null,
       video_model: doc.videoModel ?? null,
@@ -605,6 +615,7 @@ const getStoryboard: CapabilityExport = {
           slug: shot.slug,
           action: shot.action,
           camera: shot.camera,
+          look_preset_ids: shot.look_preset_ids ?? [],
           motion: shot.motion,
           end_state: shot.end_state,
           sound: shot.sound,
@@ -613,6 +624,10 @@ const getStoryboard: CapabilityExport = {
           duration_seconds: shot.duration_seconds,
           status: shot.status,
           has_keyframe: !!shot.keyframe,
+          keyframe_asset_id: shot.keyframe?.asset_id ?? null,
+          keyframe_sketch_id:
+            (shot.keyframe as StillVersion | null | undefined)?.sketch_id ??
+            null,
           has_clip: shotHasPicture(shot, doc.shots),
           covered_by: shot.covered_by ?? null,
           render_mode: shot.render_mode ?? "keyframe",
@@ -666,8 +681,12 @@ function renderHost(context: ProcessingContext): StoryboardRenderHost {
       return saved ? { document, updatedAt: saved.updated_at } : null;
     },
     loadMedia: async (ref) => {
-      const { loadMediaRefBytes } = await import("@nodetool-ai/runtime");
-      return loadMediaRefBytes(ref, context);
+      const { loadMediaRefBytes, rasterizeSvgInput } = await import(
+        "@nodetool-ai/runtime"
+      );
+      // Video models take raster frames, so an SVG still is rendered to PNG.
+      const bytes = await loadMediaRefBytes(ref, context);
+      return bytes ? rasterizeSvgInput(bytes) : bytes;
     },
     videoDurationSeconds: (bytes) => mp4DurationSeconds(bytes)
   };
@@ -718,7 +737,8 @@ async function filterStale(
       doc,
       entities,
       kind,
-      selected.map((shot) => shot.id)
+      selected.map((shot) => shot.id),
+      { presetCatalog: presetCatalog() }
     )
       .filter((plan) => plan.fresh)
       .map((plan) => plan.shotId)
@@ -731,13 +751,35 @@ async function filterStale(
   };
 }
 
-function modelOverrides(params: Record<string, unknown>): ShotRenderPlanOptions {
-  const options: ShotRenderPlanOptions = {};
+/**
+ * The per-call provider and model. `model` takes an id string (with
+ * `provider`) or the object `nodetool.models.pick()` / find_model return, or
+ * its `.ref`. A `model` that names no model is refused: dropping it left the
+ * board's missing model to report, and the caller retried the same call.
+ */
+function modelOverrides(
+  params: Record<string, unknown>
+): ShotRenderPlanOptions | ToolError {
+  const options: ShotRenderPlanOptions = { presetCatalog: presetCatalog() };
   if (isNonBlankString(params["provider"])) {
     options.provider = params["provider"];
   }
-  if (isNonBlankString(params["model"])) {
-    options.model = params["model"];
+  const model = params["model"];
+  if (isNonBlankString(model)) {
+    options.model = model;
+  } else if (isRecord(model)) {
+    const picked = modelFromRecord(model);
+    if (!picked) {
+      return {
+        error: `model ${JSON.stringify(model)} names no model. Pass a model id string with provider, or the result of nodetool.models.pick() (or find_model), or its .ref ({provider, id}).`
+      };
+    }
+    options.provider = picked.provider;
+    options.model = picked.model;
+  } else if (model !== undefined && model !== null && model !== "") {
+    return {
+      error: `model must be a model id string or a model object such as nodetool.models.pick().ref; got ${JSON.stringify(model)}.`
+    };
   }
   return options;
 }
@@ -746,8 +788,16 @@ function missingPlanModel(plan: ShotRenderPlan): ToolError | undefined {
   if (plan.model.provider && plan.model.model) {
     return undefined;
   }
+  const capability = plan.kind === "keyframe"
+    ? "text_to_image"
+    : plan.mode === "direct"
+      ? "text_to_video"
+      : plan.mode === "reference" ? "reference_to_video" : "image_to_video";
+  const given = plan.model.model && !plan.model.provider
+    ? ` Model "${plan.model.model}" has no provider; pass provider with it.`
+    : "";
   return {
-    error: `No ${plan.kind === "keyframe" ? "still" : "clip"} model is set for shot ${plan.shotId}. Pass provider + model (use find_model), or set one on the shot or board.`
+    error: `No ${plan.kind === "keyframe" ? "still" : "clip"} model is set for shot ${plan.shotId}.${given} Pass model: the result of nodetool.models.pick("${capability}") in code, or the find_model tool's hit, or a provider + model id pair. Or set one on the shot or board.`
   };
 }
 
@@ -861,6 +911,7 @@ const renderStoryboardStills: CapabilityExport = {
     // override is the point — a version rendered against something other than
     // the board's settings reads stale against the board, correctly.
     const planOptions = modelOverrides(params);
+    if (isError(planOptions)) return planOptions;
     if (isString(params["style"])) {
       planOptions.style = params["style"];
     }
@@ -944,6 +995,7 @@ const renderStoryboardClips: CapabilityExport = {
     const { planShotRenders, renderShots } =
       await import("@nodetool-ai/storyboard");
     const readinessOptions = modelOverrides(params);
+    if (isError(readinessOptions)) return readinessOptions;
     if (override !== undefined) {
       readinessOptions.mode = override;
     }
@@ -997,7 +1049,7 @@ const renderStoryboardClips: CapabilityExport = {
     // As in the stills path: the record says what this call rendered with, so
     // a per-call model or style override reads stale against the board.
     const planOptions: ShotRenderPlanOptions = {
-      ...modelOverrides(params),
+      ...readinessOptions,
       style: isString(params["style"]) ? params["style"] : doc.style || "",
       scriptLines: scriptLinesById(scriptDoc?.sections ?? [])
     };
@@ -1091,6 +1143,7 @@ const reviseStoryboardClip: CapabilityExport = {
 
     const { loadMediaRefBytes } = await import("@nodetool-ai/runtime");
     try {
+      const compiled = compileMediaPresets(params["preset_ids"], model.provider, model.model, "video_edit", instruction, presetCatalog());
       const source = await loadMediaRefBytes(shot.clip, context);
       if (!source || source.length === 0) {
         return {
@@ -1108,7 +1161,7 @@ const reviseStoryboardClip: CapabilityExport = {
           provider: model.provider,
           capability: "video_to_video",
           model: model.model,
-          params: { video: source, prompt: instruction }
+          params: { ...mediaPresetSettings(compiled, "video_edit"), video: source, prompt: compiled.prompt }
         },
         `shot-${shot.index + 1}-revision`,
         "video/mp4"
@@ -1420,7 +1473,8 @@ const BOARD_OPS = [
   "set_style",
   "select_version",
   "delete_version",
-  "add_keyframe_version"
+  "add_keyframe_version",
+  "edit_keyframe_svg"
 ] as const;
 
 type BoardOpName = (typeof BOARD_OPS)[number];
@@ -1436,6 +1490,9 @@ type BoardOpName = (typeof BOARD_OPS)[number];
  */
 const BOARD_OP_ALIASES: Readonly<Record<string, BoardOpName>> = {
   set_entities: "set_board",
+  set_still: "add_keyframe_version",
+  edit_still_svg: "edit_keyframe_svg",
+  edit_svg: "edit_keyframe_svg",
   set_storyboard: "set_board",
   add_shots: "add_shot",
   edit_shot: "update_shot",
@@ -1468,7 +1525,7 @@ function parseBoardOps(raw: unknown): ParsedBoardOp[] | ToolError {
   if (!Array.isArray(raw) || raw.length === 0) {
     return {
       error:
-        'ops must be a non-empty array, e.g. [{"op": "add_shot", "action": "Wide of the lighthouse at dusk"}].'
+        'ops must be a non-empty array of flat op objects. Each holds `op` and that op\'s fields side by side, and add_shot\'s `action` is the shot description as a string, e.g. [{"op": "add_shot", "action": "Wide of the lighthouse at dusk", "duration_seconds": 4}].'
     };
   }
   if (raw.length > MAX_BOARD_OPS) {
@@ -1483,6 +1540,15 @@ function parseBoardOps(raw: unknown): ParsedBoardOp[] | ToolError {
     }
     const { op, ...args } = entry as Record<string, unknown>;
     const resolved = isString(op) ? resolveBoardOpName(op) : null;
+    if (op === undefined) {
+      // `{add_shot: {...}}` keys the op by name instead of writing `op`.
+      const keyed = Object.keys(args).find((key) => resolveBoardOpName(key));
+      return {
+        error: keyed
+          ? `ops[${index}] has no \`op\` field. Write {"op": "${keyed}", ...fields} with the fields beside \`op\`, not {"${keyed}": {...}}.`
+          : `ops[${index}] has no \`op\` field. Each op is {"op": <name>, ...fields}; name is one of ${BOARD_OPS.join(", ")}.`
+      };
+    }
     if (!resolved) {
       return {
         error: `ops[${index}] names "${String(op)}"; expected one of ${BOARD_OPS.join(", ")}.`
@@ -1666,6 +1732,7 @@ const SHOT_EDIT_FIELDS = new Set([
   "action",
   "slug",
   "camera",
+  "look_preset_ids",
   "motion",
   "end_state",
   "sound",
@@ -1736,6 +1803,7 @@ function shotTarget(args: Record<string, unknown>, op: string): string {
 
 /** The board fields `set_board` may set. */
 const BOARD_EDIT_FIELDS = new Set([
+  "look_preset_ids",
   "brief",
   "style",
   "aspect_ratio",
@@ -1844,8 +1912,19 @@ function applyShotFields(
   const next: Shot = { ...shot };
   if (args["action"] !== undefined) next.action = String(args["action"]);
   if (args["slug"] !== undefined) next.slug = String(args["slug"]);
-  if (args["camera"] !== undefined)
-    next.camera = args["camera"] as Shot["camera"];
+  if (args["look_preset_ids"] !== undefined) {
+    next.look_preset_ids = cameraPresetIdsSchema.parse(args["look_preset_ids"]);
+  }
+  if (args["camera"] !== undefined) {
+    // A model often sends the camera as one sentence; keep it as structured
+    // direction so the saved board stays loadable.
+    const camera = normalizeCameraDirection(args["camera"]);
+    if (camera) next.camera = camera;
+    else delete next.camera;
+  }
+  if (next.camera?.preset_ids !== undefined) {
+    cameraPresetIdsSchema.parse(next.camera.preset_ids);
+  }
   if (args["motion"] !== undefined) next.motion = String(args["motion"]);
   for (const field of ["end_state", "sound"] as const) {
     const value = args[field];
@@ -1963,9 +2042,15 @@ function applyBoardOp(
   switch (op) {
     case "add_shot": {
       assertKnownShotFields("add_shot", args);
+      if (isRecord(args["action"])) {
+        throw new Error(
+          "add_shot got an object for `action`. `action` is the shot description as a string, and the other shot fields sit beside `op`: " +
+            '{"op": "add_shot", "action": "Wide of the lighthouse at dusk", "duration_seconds": 4}.'
+        );
+      }
       if (!isString(args["action"]) || args["action"].trim() === "") {
         throw new Error(
-          "add_shot needs a non-empty `action` describing the shot."
+          `add_shot needs a non-empty \`action\` string describing the shot; got ${args["action"] === undefined ? "no `action`" : JSON.stringify(args["action"])}.`
         );
       }
       const shot = applyShotFields(
@@ -2323,7 +2408,11 @@ function applyBoardOp(
       return { id: shot.id, kind, removed: index, remaining: remaining.length };
     }
 
-    case "add_keyframe_version": {
+    // `svg`, `sketch_id` and an SVG edit were turned into a stored asset
+    // before the ops ran (`materializeStillSources`), so both ops land here
+    // with an `asset_id`.
+    case "add_keyframe_version":
+    case "edit_keyframe_svg": {
       const target = shotTarget(args, op);
       const shot = findShot(doc.shots, target);
       if (!shot) throw new Error(`No shot matches "${target}".`);
@@ -2333,16 +2422,16 @@ function applyBoardOp(
           "add_keyframe_version needs an `asset_id` naming a stored image."
         );
       }
-      const keyframe: KeyframeVersion = {
+      const keyframe: StillVersion = {
         type: "image",
         asset_id: assetId,
         uri: `asset://${assetId}`
       };
-      const flipOf = optionalString(args["flip_of"]);
-      if (flipOf) {
-        // Provenance for a flip or an editor pass. It carries no render
-        // record, so the still never reads stale.
-        (keyframe as KeyframeVersion & { flip_of: string }).flip_of = flipOf;
+      // Provenance for a flip, an editor pass, a markup edit or a sketch
+      // render. It carries no render record, so the still never reads stale.
+      for (const field of STILL_PROVENANCE_FIELDS) {
+        const value = optionalString(args[field]);
+        if (value) keyframe[field] = value;
       }
       const versions = versionList(shot, "keyframe") as KeyframeVersion[];
       const updated: Shot = {
@@ -2367,6 +2456,11 @@ function applyBoardOp(
                   `${issue.path.join(".") || "direction"}: ${issue.message}`
               )
               .join("; ")
+        );
+      }
+      if (args["look_preset_ids"] !== undefined) {
+        doc.look_preset_ids = cameraPresetIdsSchema.parse(
+          args["look_preset_ids"]
         );
       }
       if (args["brief"] !== undefined) doc.brief = String(args["brief"]);
@@ -2483,6 +2577,185 @@ async function loadStyleEntities(
 }
 
 /** Resolve source refs before any edit writes. Guest IDs stay short, stored refs stay canonical. */
+// ── Still sources ───────────────────────────────────────────────────────────
+
+/** Provenance a still version may carry beside its image ref. */
+const STILL_PROVENANCE_FIELDS = ["flip_of", "edited_from", "sketch_id"] as const;
+
+type StillVersion = KeyframeVersion &
+  Partial<Record<(typeof STILL_PROVENANCE_FIELDS)[number], string>>;
+
+const SVG_STILL_MIME = "image/svg+xml";
+
+/** Why `markup` cannot be a still, or null when it is a parsable SVG document. */
+async function svgMarkupProblem(markup: string): Promise<string | null> {
+  const text = markup.trim();
+  const { isSvgBytes } = await import("@nodetool-ai/runtime");
+  if (!text.startsWith("<") || !isSvgBytes(new TextEncoder().encode(text))) {
+    return "`svg` must be a complete SVG document rooted at <svg>.";
+  }
+  const { XMLValidator } = await import("fast-xml-parser");
+  const valid = XMLValidator.validate(text);
+  return valid === true ? null : `The SVG does not parse: ${valid.err.msg}`;
+}
+
+/** Save SVG markup as an asset and answer its id. */
+async function saveSvgStill(run: CapabilityRun, markup: string): Promise<string> {
+  const problem = await svgMarkupProblem(markup);
+  if (problem) throw new Error(problem);
+  const { persistOutput } = await import("../tools/asset-persist.js");
+  const saved = await persistOutput(
+    run.context,
+    new TextEncoder().encode(markup.trim()),
+    { namePrefix: "storyboard-still", mime: SVG_STILL_MIME }
+  );
+  if (!saved.asset_id) {
+    throw new Error("The SVG could not be saved as an asset.");
+  }
+  return saved.asset_id;
+}
+
+/**
+ * Point an `add_keyframe_version` at a stored image. It names exactly one
+ * source: `asset_id` (any image, SVG included), `svg` (markup, saved as an
+ * SVG asset) or `sketch_id` (a sketch, rendered to PNG). The sketch id stays
+ * on the version, so the still can be re-rendered after `edit_sketch`.
+ */
+async function stillFromSource(
+  run: CapabilityRun,
+  args: Record<string, unknown>
+): Promise<void> {
+  const given = (["asset_id", "svg", "sketch_id"] as const).filter(
+    (key) => args[key] !== undefined && args[key] !== null && args[key] !== ""
+  );
+  if (given.length !== 1) {
+    throw new Error(
+      "add_keyframe_version takes exactly one of `asset_id` (a stored image, SVG included), `svg` (SVG markup) or `sketch_id` (a sketch, rendered to PNG)."
+    );
+  }
+  const svg = args["svg"];
+  if (svg !== undefined) {
+    if (!isString(svg)) throw new Error("`svg` must be a string of SVG markup.");
+    args["asset_id"] = await saveSvgStill(run, svg);
+    delete args["svg"];
+    return;
+  }
+  const sketchId = args["sketch_id"];
+  if (sketchId !== undefined) {
+    if (!isNonBlankString(sketchId)) {
+      throw new Error("`sketch_id` must be a sketch id from list_sketches.");
+    }
+    const { renderSketch } = await import("./sketches.js");
+    const rendered = (await renderSketch.impl(run, {
+      image_document_id: sketchId
+    })) as { error?: string; image?: { asset_id?: string } };
+    if (isString(rendered.error)) throw new Error(rendered.error);
+    const assetId = rendered.image?.asset_id;
+    if (!assetId) {
+      throw new Error(`Sketch ${sketchId} rendered, but the image could not be saved.`);
+    }
+    args["asset_id"] = assetId;
+    return;
+  }
+  const assetId = args["asset_id"];
+  const userId = run.context.userId;
+  if (
+    !isString(assetId) ||
+    !userId ||
+    !(isFullResourceId(assetId) || isShortResourceId(assetId))
+  ) {
+    return;
+  }
+  const { Asset } = await import("@nodetool-ai/models");
+  const asset = await Asset.find(userId, assetId);
+  if (asset && !asset.content_type.startsWith("image/")) {
+    throw new Error(
+      `Asset ${assetId} is ${asset.content_type}, not an image, so it cannot be a still.`
+    );
+  }
+}
+
+/**
+ * Turn an `edit_keyframe_svg` into the still it adds: replace one exact
+ * passage of the shot's selected SVG still and save the result as a new SVG
+ * asset. The edited still becomes a new version, so the old one stays a take.
+ */
+async function editSvgStill(
+  run: CapabilityRun,
+  doc: StoryboardDocument,
+  args: Record<string, unknown>
+): Promise<void> {
+  const target = shotTarget(args, "edit_keyframe_svg");
+  const shot = findShot(doc.shots, target);
+  if (!shot) throw new Error(`No shot matches "${target}".`);
+  const still = shot.keyframe;
+  if (!still) {
+    throw new Error(
+      `Shot "${target}" has no still to edit. Add one with add_keyframe_version {svg}.`
+    );
+  }
+  const find = args["find"];
+  const replace = args["replace"];
+  if (!isNonBlankString(find) || !isString(replace)) {
+    throw new Error(
+      "edit_keyframe_svg needs `find` (an exact passage of the still's SVG) and `replace` (its new text, empty to delete it)."
+    );
+  }
+  const { isSvgBytes, loadMediaRefBytes } = await import("@nodetool-ai/runtime");
+  const bytes = await loadMediaRefBytes(still, run.context);
+  if (!bytes || bytes.length === 0) {
+    throw new Error(`The still of shot "${target}" could not be read.`);
+  }
+  if (!isSvgBytes(bytes)) {
+    throw new Error(
+      `The still of shot "${target}" is not an SVG, so it cannot be edited as markup. Replace it with add_keyframe_version {svg} or {sketch_id}.`
+    );
+  }
+  const markup = new TextDecoder().decode(bytes);
+  const at = markup.indexOf(find);
+  if (at < 0) {
+    throw new Error(
+      "`find` does not occur in the still's SVG. Read it with read_asset and copy the passage exactly."
+    );
+  }
+  if (markup.indexOf(find, at + 1) >= 0) {
+    throw new Error(
+      "`find` occurs more than once in the still's SVG. Include surrounding markup so it occurs exactly once."
+    );
+  }
+  const edited = markup.slice(0, at) + replace + markup.slice(at + find.length);
+  args["asset_id"] = await saveSvgStill(run, edited);
+  if (still.asset_id) args["edited_from"] = still.asset_id;
+  delete args["find"];
+  delete args["replace"];
+}
+
+/**
+ * Resolve every still source in an op script to a stored asset. A source
+ * that fails is reported against its op, by index, and the op is skipped;
+ * the rest of the script still runs.
+ */
+async function materializeStillSources(
+  run: CapabilityRun,
+  ops: readonly ParsedBoardOp[],
+  doc: StoryboardDocument
+): Promise<{ ops: ParsedBoardOp[]; errors: (string | undefined)[] }> {
+  const resolved = structuredClone(ops) as ParsedBoardOp[];
+  const errors: (string | undefined)[] = [];
+  for (const [index, parsed] of resolved.entries()) {
+    try {
+      if (parsed.op === "add_keyframe_version") {
+        await stillFromSource(run, parsed.args);
+      } else if (parsed.op === "edit_keyframe_svg") {
+        await editSvgStill(run, doc, parsed.args);
+      }
+    } catch (error) {
+      errors[index] = error instanceof Error ? error.message : String(error);
+    }
+  }
+  return { ops: resolved, errors };
+}
+
 async function resolveStoryboardEditSources(run: CapabilityRun, ops: readonly ParsedBoardOp[]): Promise<ParsedBoardOp[]> {
   const { Asset } = await import("@nodetool-ai/models");
   const canonical = new Map<string, string>();
@@ -2513,7 +2786,9 @@ async function resolveStoryboardEditSources(run: CapabilityRun, ops: readonly Pa
       }
     }
     if (Array.isArray(args["entity_ids"])) {
-      args["entity_ids"] = await Promise.all(args["entity_ids"].map(async (id) => isString(id) ? resolve(id) : id));
+      args["entity_ids"] = await Promise.all(
+        args["entity_ids"].map(async (id) => (isString(id) ? resolve(id) : id))
+      );
     }
   }
   return resolved;
@@ -2532,11 +2807,19 @@ const editStoryboard: CapabilityExport = {
       rename: async (next) => {
         const board = await loadBoard(run, params["storyboard_id"]);
         if (isError(board)) return board;
+        // With ops, the op script already checked expected_revision and bumped
+        // the revision, so checking again here would refuse the call's own edit.
+        const opsRan = params["ops"] !== undefined && params["ops"] !== null;
         if (
+          !opsRan &&
           params["expected_revision"] !== undefined &&
           params["expected_revision"] !== board.row.revision
         ) {
-          return { error: "Storyboard revision conflict. Refresh the board before editing." };
+          return boardRevisionConflict(
+            "expected_revision",
+            params["expected_revision"],
+            board.row.revision
+          );
         }
         const { Storyboard } = await import("@nodetool-ai/models");
         return renameOwned(Storyboard, {
@@ -2555,17 +2838,30 @@ async function applyStoryboardEdit(
   run: CapabilityRun,
   params: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
-  const ops = parseBoardOps(params["ops"]);
-  if (isError(ops)) return ops;
+  const parsedOps = parseBoardOps(params["ops"]);
+  if (isError(parsedOps)) return parsedOps;
 
   const { Storyboard } = await import("@nodetool-ai/models");
+
+  // Stills given as markup, a sketch or an edit become assets once, before
+  // the CAS loop, so a retried write does not save them twice.
+  const initial = await loadBoard(run, params["storyboard_id"]);
+  if (isError(initial)) return initial;
+  if (params["expected_revision"] !== undefined && params["expected_revision"] !== initial.row.revision) {
+    return boardRevisionConflict("expected_revision", params["expected_revision"], initial.row.revision);
+  }
+  const { ops, errors: sourceErrors } = await materializeStillSources(
+    run,
+    parsedOps,
+    initial.doc
+  );
 
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const board = await loadBoard(run, params["storyboard_id"]);
     if (isError(board)) return board;
     const { row, doc } = board;
     if (params["expected_revision"] !== undefined && params["expected_revision"] !== row.revision) {
-      return { error: "Storyboard revision conflict. Refresh the board before editing." };
+      return boardRevisionConflict("expected_revision", params["expected_revision"], row.revision);
     }
 
     // A failing op is recorded and the script continues: stopping at the
@@ -2577,8 +2873,13 @@ async function applyStoryboardEdit(
     const entities = await loadStyleEntities(run, doc, sourceOps);
     const resolvedOps: { tool: string; input: Record<string, unknown> }[] =
       [];
-    for (const parsed of sourceOps) {
+    for (const [opIndex, parsed] of sourceOps.entries()) {
+      // The open editor merges a markup edit as the still it adds.
+      const mergeTool =
+        parsed.op === "edit_keyframe_svg" ? "add_keyframe_version" : parsed.op;
       try {
+        const sourceError = sourceErrors[opIndex];
+        if (sourceError) throw new Error(sourceError);
         const result = applyBoardOp(doc, parsed, entities) as
           | Record<string, unknown>
           | undefined;
@@ -2603,14 +2904,14 @@ async function applyStoryboardEdit(
             parsed.op === "move_shot" ||
             parsed.op === "select_version" ||
             parsed.op === "delete_version" ||
-            parsed.op === "add_keyframe_version")
+            mergeTool === "add_keyframe_version")
         ) {
           resolvedOps.push({
-            tool: parsed.op,
+            tool: mergeTool,
             input: { ...parsed.args, target: canonicalId, id: canonicalId }
           });
         } else {
-          resolvedOps.push({ tool: parsed.op, input: parsed.args });
+          resolvedOps.push({ tool: mergeTool, input: parsed.args });
         }
       } catch (e) {
         records.push({
@@ -2618,33 +2919,57 @@ async function applyStoryboardEdit(
           ok: false,
           error: e instanceof Error ? e.message : String(e)
         });
-        resolvedOps.push({ tool: parsed.op, input: parsed.args });
+        resolvedOps.push({ tool: mergeTool, input: parsed.args });
       }
+    }
+
+    const failed = records.filter((record) => !record.ok);
+    if (failed.length === records.length) {
+      // Nothing changed, so nothing is saved and the revision stays put. A
+      // write here would bump the revision and turn the caller's retry with
+      // the old `expected_revision` into a false conflict.
+      return {
+        storyboard_id: row.id,
+        updated_at: row.updated_at,
+        revision: row.revision,
+        applied: 0,
+        failed: failed.length,
+        saved: false,
+        ops: records
+      };
     }
 
     if (doc.screenplay) {
       doc.screenplay.shots = doc.shots;
     }
+    // An asset of another project is stored as its copy in this one, in the
+    // document and in the ops an open editor merges, and the op records
+    // report the copy's id.
+    const local = await localizeProjectAssets(run, row.project_id, {
+      doc,
+      ops: resolvedOps,
+      records
+    });
+    if (isError(local)) return local;
     const saved = await Storyboard.updateFieldsIfUnchanged(
       row.id,
       row.updated_at,
       {
-        document: JSON.stringify(doc)
+        document: JSON.stringify(local.value.doc)
       },
       // The ops ride on the write so an open editor can merge this change
       // per shot instead of treating the board as replaced.
-      { ops: resolvedOps }
+      { ops: local.value.ops }
     );
     if (!saved) continue;
 
-    const failed = records.filter((record) => !record.ok);
-    return {
+    return withCopiedAssets({
       storyboard_id: row.id,
       updated_at: saved.updated_at,
       revision: saved.revision,
       applied: records.length - failed.length,
       failed: failed.length,
-      ops: records,
+      ops: local.value.records,
       shots: [...doc.shots]
         .sort((a, b) => a.index - b.index)
         .map((shot) => ({
@@ -2654,7 +2979,7 @@ async function applyStoryboardEdit(
           action: shot.action,
           status: shot.status
         }))
-    };
+    }, local.copies);
   }
 
   return {
@@ -3350,7 +3675,9 @@ async function oneTakeSummary(
   const compiled = compileOneTake({
     shots: doc.shots,
     oneTake: doc.one_take,
-    entities: await loadBoardEntities(context, doc)
+    entities: await loadBoardEntities(context, doc),
+    scenes: doc.screenplay?.scenes,
+    style: doc.style
   });
   const direction = doc.one_take;
   const settings = {
@@ -3483,9 +3810,11 @@ const updateStoryboardOneTake: CapabilityExport = {
         params["expected_revision"] !== undefined &&
         params["expected_revision"] !== row.revision
       ) {
-        return {
-          error: "Storyboard revision conflict. Refresh the board before editing."
-        };
+        return boardRevisionConflict(
+          "expected_revision",
+          params["expected_revision"],
+          row.revision
+        );
       }
 
       const ops: { tool: string; input: Record<string, unknown> }[] = [];

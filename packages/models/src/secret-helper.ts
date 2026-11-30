@@ -2,18 +2,30 @@
  * Helper functions for retrieving secrets at runtime.
  *
  * Resolution order for getSecret():
- * 1. Forced env priority keys -> environment variable
+ * 1. Forced env priority keys -> environment variable. A program path the
+ *    host starts (`hostPath: "executable"` in the setting catalog) is read
+ *    only from the environment on a shared server.
  * 2. Local cache
  * 3. Database (encrypted Secret model) -- if userId provided
- * 4. Environment variable
+ * 4. Environment variable, unless `mayUseServerCredential` withholds it
+ *    (a provider credential on the cloud profile)
  * 5. Default value
+ *
+ * A value found in steps 1-4 may be a 1Password secret reference
+ * (`op://vault/item/field`). It is resolved through 1Password before it is
+ * returned (see onepassword.ts). References stored by users resolve only when
+ * userReferencesAllowed() permits it.
  *
  * NOTE on encryption compatibility: TS uses AES-256-GCM while Python uses Fernet.
  * Secrets encrypted in Python cannot be decrypted in TS and vice versa.
  * New secrets must be created via the TS endpoints for TS runtime access.
  */
 
-import { createLogger } from "@nodetool-ai/config";
+import {
+  createLogger,
+  isServerEnvOnlySetting,
+  mayUseServerCredential
+} from "@nodetool-ai/config";
 import { Secret } from "./secret.js";
 import { Setting } from "./setting.js";
 import { resolveCodexAccessToken } from "./codex-token.js";
@@ -21,6 +33,12 @@ import {
   GOOGLE_ACCESS_TOKEN_KEY,
   resolveGoogleAccessToken
 } from "./google-token.js";
+import {
+  clearOnePasswordCache,
+  isOnePasswordReference,
+  isRefusedUserReference,
+  resolveOnePasswordReference
+} from "./onepassword.js";
 
 const log = createLogger("nodetool.models.secret-helper");
 
@@ -43,6 +61,22 @@ export function clearSecretCache(userId: string, key: string): void {
 /** Clear all cached secrets. */
 export function clearAllSecretCache(): void {
   secretCache.clear();
+  clearOnePasswordCache();
+}
+
+/**
+ * Turn a raw value into the secret it stands for. Plain values pass through.
+ * secretCache holds the reference, not the secret, and the 1Password cache
+ * expires, so an item rotated in 1Password is picked up without a restart.
+ */
+async function materialize(
+  value: string,
+  userId?: string
+): Promise<string | null> {
+  if (!isOnePasswordReference(value)) {
+    return value;
+  }
+  return resolveOnePasswordReference(value, userId);
 }
 
 interface SecretLookup {
@@ -137,13 +171,23 @@ async function resolveSecret(
   if (FORCE_ENV_PRIORITY.has(key)) {
     const envVal = process.env[key];
     if (envVal !== undefined) {
-      return envVal;
+      return materialize(envVal, userId);
     }
+  }
+
+  // A program the host starts is the operator's to name on a shared server.
+  if (isServerEnvOnlySetting(key)) {
+    const envVal = process.env[key];
+    if (envVal !== undefined && envVal.length > 0) {
+      return materialize(envVal, userId);
+    }
+    return defaultValue ?? null;
   }
 
   const cacheKey = `${resolvedUserId}:${key}`;
   if (secretCache.has(cacheKey)) {
-    return secretCache.get(cacheKey) ?? null;
+    const cached = secretCache.get(cacheKey) ?? null;
+    return cached === null ? null : materialize(cached, userId);
   }
 
   if (userId) {
@@ -152,8 +196,11 @@ async function resolveSecret(
       if (secret) {
         const value = await secret.getDecryptedValue();
         if (value !== null && value !== undefined) {
+          if (isRefusedUserReference(key, value)) {
+            return null;
+          }
           secretCache.set(cacheKey, value);
-          return value;
+          return materialize(value, userId);
         }
       }
     } catch (err) {
@@ -172,8 +219,11 @@ async function resolveSecret(
     try {
       const setting = lookup ? lookup.setting(key) : await Setting.find(userId, key);
       if (setting && setting.value.length > 0) {
+        if (isRefusedUserReference(key, setting.value)) {
+          return null;
+        }
         secretCache.set(cacheKey, setting.value);
-        return setting.value;
+        return materialize(setting.value, userId);
       }
     } catch (err) {
       log.error("Setting DB lookup failed", {
@@ -184,10 +234,12 @@ async function resolveSecret(
     }
   }
 
-  const envValue = process.env[key];
+  // On the cloud profile a provider credential is never served from the
+  // server's environment: it would pay for every user who saved none.
+  const envValue = mayUseServerCredential(key) ? process.env[key] : undefined;
   if (envValue !== undefined) {
     secretCache.set(cacheKey, envValue);
-    return envValue;
+    return materialize(envValue, userId);
   }
 
   if (defaultValue !== undefined) {
@@ -218,8 +270,11 @@ export async function hasSecret(
 ): Promise<boolean> {
   const resolvedUserId = userId ?? "default";
 
-  if (process.env[key] !== undefined) {
+  if (process.env[key] !== undefined && mayUseServerCredential(key)) {
     return true;
+  }
+  if (isServerEnvOnlySetting(key)) {
+    return false;
   }
 
   const cacheKey = `${resolvedUserId}:${key}`;
@@ -232,6 +287,10 @@ export async function hasSecret(
       const secret = await Secret.find(userId, key);
       if (secret) {
         const value = await secret.getDecryptedValue();
+        // Never cache a refused reference: getSecret() trusts cached values.
+        if (isRefusedUserReference(key, value)) {
+          return false;
+        }
         secretCache.set(cacheKey, value);
         return true;
       }
@@ -250,7 +309,8 @@ export async function hasSecret(
 /**
  * Get a secret value synchronously from environment variables only.
  *
- * Does NOT check the database. Use getSecret() for full resolution.
+ * Does NOT check the database or resolve 1Password references. Use
+ * getSecret() for full resolution.
  */
 export function getSecretSync(
   key: string,
@@ -273,4 +333,34 @@ export function getSecretSync(
   }
 
   return null;
+}
+
+/** Whose credential `getSecret` would hand out for `key`. */
+export type CredentialSource = "user" | "server";
+
+/**
+ * Whether `getSecret(key, userId)` resolves to a value the user saved
+ * themselves or to the server's own (the environment, or nothing at all).
+ * Follows the same order as `getSecret`, without decrypting anything.
+ */
+export async function credentialSource(
+  key: string,
+  userId: string
+): Promise<CredentialSource> {
+  // `getSecret` resolves these from the user's own sign-in (ChatGPT for
+  // Codex, Google for Workspace) and never from the environment.
+  if (key === "CODEX_ACCESS_TOKEN" || key === GOOGLE_ACCESS_TOKEN_KEY) {
+    return "user";
+  }
+  if (FORCE_ENV_PRIORITY.has(key) && process.env[key] !== undefined) {
+    return "server";
+  }
+  if (isServerEnvOnlySetting(key)) {
+    return "server";
+  }
+  const secret = await Secret.find(userId, key);
+  if (secret) return "user";
+  const setting = await Setting.find(userId, key);
+  if (setting && setting.value.length > 0) return "user";
+  return "server";
 }

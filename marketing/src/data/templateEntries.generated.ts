@@ -239,94 +239,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/a-campaign-concept-from-a-brief",
-    "title": "A Campaign Concept from a Brief — NodeTool AI Workflow Template",
-    "description": "A brief becomes a concept with a line, a visual idea and three channel executions. Asking for the executions is what forces the concept to be one that survives contact with a media plan.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "a-campaign-concept-from-a-brief",
-    "name": "A Campaign Concept from a Brief",
-    "summary": "A brief becomes a concept with a line, a visual idea and three channel executions. Asking for the executions is what forces the concept to be one that survives contact with a media plan.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/a-campaign-concept-from-a-brief.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 385,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 366,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 398,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/a-gradient-card-as-png",
     "title": "A Gradient Card as PNG — NodeTool AI Workflow Template",
     "description": "Draw a studio pass card as vector art, with an aurora of blurred gradients, film grain and a sparkline, then rasterise it to a 1600×960 PNG. Runs with no model or key.",
@@ -1365,94 +1277,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/add-reverb-to-a-voice",
-    "title": "Add Reverb to a Voice — NodeTool AI Workflow Template",
-    "description": "Put a dry vocal in a room. Wet level is the send, dry level the original — keeping both is what makes it sound like a space rather than a wash.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "add-reverb-to-a-voice",
-    "name": "Add Reverb to a Voice",
-    "summary": "Put a dry vocal in a room. Wet level is the send, dry level the original — keeping both is what makes it sound like a space rather than a wash.",
-    "tags": [
-      "audio",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.AudioInput",
-        "label": "Audio Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "lib.audio.Reverb",
-        "label": "Reverb",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/add-reverb-to-a-voice.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.AudioInput",
-          "title": "Audio Input",
-          "x": 0,
-          "y": 367,
-          "width": 280
-        },
-        {
-          "id": "fx",
-          "type": "lib.audio.Reverb",
-          "title": "Reverb",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 426,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "fx",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "fx",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/album-art-from-a-mood",
     "title": "Album Art from a Mood — NodeTool AI Workflow Template",
     "description": "Square cover art. The aspect ratio is the requirement here — every platform crops to it, so generating anything else creates work.",
@@ -1535,6 +1359,733 @@ export const templateEntries: TemplateEntry[] = [
           "source": "gen",
           "sourceHandle": "output",
           "target": "out",
+          "targetHandle": "value",
+          "color": "any"
+        }
+      ]
+    }
+  },
+  {
+    "route": "/templates/animate-a-product-catalog-with-references",
+    "title": "Animate a Product Catalog with References — NodeTool AI Workflow Template",
+    "description": "Turn a product catalog into product videos made from reference images. Each row's own photo is image 1, and an optional background and decoration image follow it for the whole range. The prompt is filled from that row's columns, and its role placeholders become image 1, image 2 and image 3.",
+    "priority": 0.3,
+    "changeFrequency": "monthly",
+    "indexable": false,
+    "slug": "animate-a-product-catalog-with-references",
+    "name": "Animate a Product Catalog with References",
+    "summary": "Turn a product catalog into product videos made from reference images. Each row's own photo is image 1, and an optional background and decoration image follow it for the whole range. The prompt is filled from that row's columns, and its role placeholders become image 1, image 2 and image 3.",
+    "tags": [
+      "video",
+      "example"
+    ],
+    "category": "Video",
+    "nodeTypes": [
+      {
+        "type": "nodetool.input.StringInput",
+        "label": "String Input",
+        "count": 4
+      },
+      {
+        "type": "nodetool.input.IntegerInput",
+        "label": "Integer Input",
+        "count": 3
+      },
+      {
+        "type": "nodetool.code.Code",
+        "label": "Code",
+        "count": 2
+      },
+      {
+        "type": "nodetool.input.ImageInput",
+        "label": "Image Input",
+        "count": 2
+      },
+      {
+        "type": "nodetool.output.Output",
+        "label": "Output",
+        "count": 2
+      },
+      {
+        "type": "nodetool.input.SelectInput",
+        "label": "Select Input",
+        "count": 2
+      },
+      {
+        "type": "nodetool.input.DocumentInput",
+        "label": "Document Input",
+        "count": 1
+      },
+      {
+        "type": "nodetool.control.ForEach",
+        "label": "For Each",
+        "count": 1
+      },
+      {
+        "type": "nodetool.video.ReferenceToVideo",
+        "label": "Reference To Video",
+        "count": 1
+      },
+      {
+        "type": "nodetool.input.VideoModelInput",
+        "label": "Video Model Input",
+        "count": 1
+      }
+    ],
+    "nodeCount": 19,
+    "thumbnail": null,
+    "graph": {
+      "nodes": [
+        {
+          "id": "intro-comment",
+          "type": "nodetool.workflows.base_node.Comment",
+          "title": "Comment",
+          "x": 0,
+          "y": 0,
+          "width": 640,
+          "isComment": true
+        },
+        {
+          "id": "catalog",
+          "type": "nodetool.input.DocumentInput",
+          "title": "Document Input",
+          "x": 0,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "prompt_template",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 560,
+          "width": 300,
+          "subtitle": "The product from {{product_image}}: {{title}} in {{color}}, {{description}}. Set it in the scene from {{background_image}} with the props f…"
+        },
+        {
+          "id": "image_column",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 760,
+          "width": 300
+        },
+        {
+          "id": "name_column",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 900,
+          "width": 300
+        },
+        {
+          "id": "first_row",
+          "type": "nodetool.input.IntegerInput",
+          "title": "Integer Input",
+          "x": 0,
+          "y": 1040,
+          "width": 300
+        },
+        {
+          "id": "last_row",
+          "type": "nodetool.input.IntegerInput",
+          "title": "Integer Input",
+          "x": 0,
+          "y": 1180,
+          "width": 300
+        },
+        {
+          "id": "video_model",
+          "type": "nodetool.input.VideoModelInput",
+          "title": "Video Model Input",
+          "x": 400,
+          "y": 1040,
+          "width": 300
+        },
+        {
+          "id": "aspect_ratio",
+          "type": "nodetool.input.SelectInput",
+          "title": "Select Input",
+          "x": 400,
+          "y": 1200,
+          "width": 300,
+          "subtitle": "1:1"
+        },
+        {
+          "id": "resolution",
+          "type": "nodetool.input.SelectInput",
+          "title": "Select Input",
+          "x": 400,
+          "y": 1360,
+          "width": 300,
+          "subtitle": "720p"
+        },
+        {
+          "id": "duration",
+          "type": "nodetool.input.IntegerInput",
+          "title": "Integer Input",
+          "x": 400,
+          "y": 1520,
+          "width": 300
+        },
+        {
+          "id": "negative_prompt",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 400,
+          "y": 1660,
+          "width": 300,
+          "subtitle": "text, captions, changing logos, warped or melting product, morphing shape, flicker, extra objects, hands"
+        },
+        {
+          "id": "each",
+          "type": "nodetool.control.ForEach",
+          "title": "For Each",
+          "x": 800,
+          "y": 560,
+          "width": 300
+        },
+        {
+          "id": "background_image",
+          "type": "nodetool.input.ImageInput",
+          "title": "Image Input",
+          "x": 0,
+          "y": 1320,
+          "width": 300
+        },
+        {
+          "id": "decoration_image",
+          "type": "nodetool.input.ImageInput",
+          "title": "Image Input",
+          "x": 0,
+          "y": 1500,
+          "width": 300
+        },
+        {
+          "id": "read",
+          "type": "nodetool.code.Code",
+          "title": "Code",
+          "x": 400,
+          "y": 560,
+          "width": 300
+        },
+        {
+          "id": "unpack",
+          "type": "nodetool.code.Code",
+          "title": "Code",
+          "x": 1100,
+          "y": 560,
+          "width": 300
+        },
+        {
+          "id": "animate",
+          "type": "nodetool.video.ReferenceToVideo",
+          "title": "Reference To Video",
+          "x": 1450,
+          "y": 560,
+          "width": 300
+        },
+        {
+          "id": "videos",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1850,
+          "y": 560,
+          "width": 300
+        },
+        {
+          "id": "summary",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 800,
+          "y": 900,
+          "width": 300
+        }
+      ],
+      "edges": [
+        {
+          "source": "catalog",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "catalog",
+          "color": "any"
+        },
+        {
+          "source": "prompt_template",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "prompt_template",
+          "color": "any"
+        },
+        {
+          "source": "image_column",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "image_column",
+          "color": "any"
+        },
+        {
+          "source": "name_column",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "name_column",
+          "color": "any"
+        },
+        {
+          "source": "first_row",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "first_row",
+          "color": "any"
+        },
+        {
+          "source": "last_row",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "last_row",
+          "color": "any"
+        },
+        {
+          "source": "duration",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "duration",
+          "color": "any"
+        },
+        {
+          "source": "read",
+          "sourceHandle": "rows",
+          "target": "each",
+          "targetHandle": "input_list",
+          "color": "any"
+        },
+        {
+          "source": "each",
+          "sourceHandle": "output",
+          "target": "unpack",
+          "targetHandle": "item",
+          "color": "any"
+        },
+        {
+          "source": "unpack",
+          "sourceHandle": "prompt",
+          "target": "animate",
+          "targetHandle": "prompt",
+          "color": "any"
+        },
+        {
+          "source": "video_model",
+          "sourceHandle": "output",
+          "target": "animate",
+          "targetHandle": "model",
+          "color": "any"
+        },
+        {
+          "source": "aspect_ratio",
+          "sourceHandle": "output",
+          "target": "animate",
+          "targetHandle": "aspect_ratio",
+          "color": "any"
+        },
+        {
+          "source": "resolution",
+          "sourceHandle": "output",
+          "target": "animate",
+          "targetHandle": "resolution",
+          "color": "any"
+        },
+        {
+          "source": "duration",
+          "sourceHandle": "output",
+          "target": "animate",
+          "targetHandle": "duration",
+          "color": "any"
+        },
+        {
+          "source": "negative_prompt",
+          "sourceHandle": "output",
+          "target": "animate",
+          "targetHandle": "negative_prompt",
+          "color": "any"
+        },
+        {
+          "source": "animate",
+          "sourceHandle": "output",
+          "target": "videos",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "read",
+          "sourceHandle": "summary",
+          "target": "summary",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "unpack",
+          "sourceHandle": "images",
+          "target": "animate",
+          "targetHandle": "reference_images",
+          "color": "any"
+        },
+        {
+          "source": "background_image",
+          "sourceHandle": "output",
+          "target": "unpack",
+          "targetHandle": "background_image",
+          "color": "any"
+        },
+        {
+          "source": "decoration_image",
+          "sourceHandle": "output",
+          "target": "unpack",
+          "targetHandle": "decoration_image",
+          "color": "any"
+        }
+      ]
+    }
+  },
+  {
+    "route": "/templates/animate-a-product-catalog",
+    "title": "Animate a Product Catalog — NodeTool AI Workflow Template",
+    "description": "Turn a product catalog into product videos. Each row's own photo is animated with image-to-video, and the prompt is filled from that row's columns, so a whole range of products shares one camera move and light while every clip stays true to its product.",
+    "priority": 0.6,
+    "changeFrequency": "monthly",
+    "indexable": true,
+    "slug": "animate-a-product-catalog",
+    "name": "Animate a Product Catalog",
+    "summary": "Turn a product catalog into product videos. Each row's own photo is animated with image-to-video, and the prompt is filled from that row's columns, so a whole range of products shares one camera move and light while every clip stays true to its product.",
+    "tags": [
+      "video",
+      "example"
+    ],
+    "category": "Video",
+    "nodeTypes": [
+      {
+        "type": "nodetool.input.StringInput",
+        "label": "String Input",
+        "count": 4
+      },
+      {
+        "type": "nodetool.input.IntegerInput",
+        "label": "Integer Input",
+        "count": 3
+      },
+      {
+        "type": "nodetool.code.Code",
+        "label": "Code",
+        "count": 2
+      },
+      {
+        "type": "nodetool.output.Output",
+        "label": "Output",
+        "count": 2
+      },
+      {
+        "type": "nodetool.input.SelectInput",
+        "label": "Select Input",
+        "count": 2
+      },
+      {
+        "type": "nodetool.input.DocumentInput",
+        "label": "Document Input",
+        "count": 1
+      },
+      {
+        "type": "nodetool.control.ForEach",
+        "label": "For Each",
+        "count": 1
+      },
+      {
+        "type": "nodetool.video.ImageToVideo",
+        "label": "Image To Video",
+        "count": 1
+      },
+      {
+        "type": "nodetool.input.VideoModelInput",
+        "label": "Video Model Input",
+        "count": 1
+      }
+    ],
+    "nodeCount": 17,
+    "thumbnail": "/templates/animate-a-product-catalog.jpg",
+    "graph": {
+      "nodes": [
+        {
+          "id": "intro-comment",
+          "type": "nodetool.workflows.base_node.Comment",
+          "title": "Comment",
+          "x": 0,
+          "y": 0,
+          "width": 640,
+          "isComment": true
+        },
+        {
+          "id": "catalog",
+          "type": "nodetool.input.DocumentInput",
+          "title": "Document Input",
+          "x": 0,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "prompt_template",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 560,
+          "width": 300,
+          "subtitle": "{{title}} in {{color}}, {{description}}. The camera makes one slow, steady quarter orbit around the product, which stays still at the centr…"
+        },
+        {
+          "id": "image_column",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 760,
+          "width": 300
+        },
+        {
+          "id": "name_column",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 900,
+          "width": 300
+        },
+        {
+          "id": "first_row",
+          "type": "nodetool.input.IntegerInput",
+          "title": "Integer Input",
+          "x": 0,
+          "y": 1040,
+          "width": 300
+        },
+        {
+          "id": "last_row",
+          "type": "nodetool.input.IntegerInput",
+          "title": "Integer Input",
+          "x": 0,
+          "y": 1180,
+          "width": 300
+        },
+        {
+          "id": "video_model",
+          "type": "nodetool.input.VideoModelInput",
+          "title": "Video Model Input",
+          "x": 400,
+          "y": 1040,
+          "width": 300
+        },
+        {
+          "id": "aspect_ratio",
+          "type": "nodetool.input.SelectInput",
+          "title": "Select Input",
+          "x": 400,
+          "y": 1200,
+          "width": 300,
+          "subtitle": "1:1"
+        },
+        {
+          "id": "resolution",
+          "type": "nodetool.input.SelectInput",
+          "title": "Select Input",
+          "x": 400,
+          "y": 1360,
+          "width": 300,
+          "subtitle": "720p"
+        },
+        {
+          "id": "duration",
+          "type": "nodetool.input.IntegerInput",
+          "title": "Integer Input",
+          "x": 400,
+          "y": 1520,
+          "width": 300
+        },
+        {
+          "id": "negative_prompt",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 400,
+          "y": 1660,
+          "width": 300,
+          "subtitle": "text, captions, changing logos, warped or melting product, morphing shape, flicker, extra objects, hands"
+        },
+        {
+          "id": "read",
+          "type": "nodetool.code.Code",
+          "title": "Code",
+          "x": 400,
+          "y": 560,
+          "width": 300
+        },
+        {
+          "id": "each",
+          "type": "nodetool.control.ForEach",
+          "title": "For Each",
+          "x": 800,
+          "y": 560,
+          "width": 300
+        },
+        {
+          "id": "unpack",
+          "type": "nodetool.code.Code",
+          "title": "Code",
+          "x": 1100,
+          "y": 560,
+          "width": 300
+        },
+        {
+          "id": "animate",
+          "type": "nodetool.video.ImageToVideo",
+          "title": "Image To Video",
+          "x": 1450,
+          "y": 560,
+          "width": 300
+        },
+        {
+          "id": "videos",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1850,
+          "y": 560,
+          "width": 300
+        },
+        {
+          "id": "summary",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 800,
+          "y": 900,
+          "width": 300
+        }
+      ],
+      "edges": [
+        {
+          "source": "catalog",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "catalog",
+          "color": "any"
+        },
+        {
+          "source": "prompt_template",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "prompt_template",
+          "color": "any"
+        },
+        {
+          "source": "image_column",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "image_column",
+          "color": "any"
+        },
+        {
+          "source": "name_column",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "name_column",
+          "color": "any"
+        },
+        {
+          "source": "first_row",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "first_row",
+          "color": "any"
+        },
+        {
+          "source": "last_row",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "last_row",
+          "color": "any"
+        },
+        {
+          "source": "duration",
+          "sourceHandle": "output",
+          "target": "read",
+          "targetHandle": "duration",
+          "color": "any"
+        },
+        {
+          "source": "read",
+          "sourceHandle": "rows",
+          "target": "each",
+          "targetHandle": "input_list",
+          "color": "any"
+        },
+        {
+          "source": "each",
+          "sourceHandle": "output",
+          "target": "unpack",
+          "targetHandle": "item",
+          "color": "any"
+        },
+        {
+          "source": "unpack",
+          "sourceHandle": "image",
+          "target": "animate",
+          "targetHandle": "image",
+          "color": "any"
+        },
+        {
+          "source": "unpack",
+          "sourceHandle": "prompt",
+          "target": "animate",
+          "targetHandle": "prompt",
+          "color": "any"
+        },
+        {
+          "source": "video_model",
+          "sourceHandle": "output",
+          "target": "animate",
+          "targetHandle": "model",
+          "color": "any"
+        },
+        {
+          "source": "aspect_ratio",
+          "sourceHandle": "output",
+          "target": "animate",
+          "targetHandle": "aspect_ratio",
+          "color": "any"
+        },
+        {
+          "source": "resolution",
+          "sourceHandle": "output",
+          "target": "animate",
+          "targetHandle": "resolution",
+          "color": "any"
+        },
+        {
+          "source": "duration",
+          "sourceHandle": "output",
+          "target": "animate",
+          "targetHandle": "duration",
+          "color": "any"
+        },
+        {
+          "source": "negative_prompt",
+          "sourceHandle": "output",
+          "target": "animate",
+          "targetHandle": "negative_prompt",
+          "color": "any"
+        },
+        {
+          "source": "animate",
+          "sourceHandle": "output",
+          "target": "videos",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "read",
+          "sourceHandle": "summary",
+          "target": "summary",
           "targetHandle": "value",
           "color": "any"
         }
@@ -1949,598 +2500,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/batch-a-list",
-    "title": "Batch a List — NodeTool AI Workflow Template",
-    "description": "Group a stream into fixed-size batches. The standard shape for anything rate-limited or priced per call: batch, send, repeat, rather than one request per item.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "batch-a-list",
-    "name": "Batch a List",
-    "summary": "Group a stream into fixed-size batches. The standard shape for anything rate-limited or priced per call: batch, send, repeat, rather than one request per item.",
-    "tags": [
-      "data",
-      "utility",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.control.Chunk",
-        "label": "Chunk",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.List",
-        "label": "List",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/batch-a-list.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "src",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "ch",
-          "type": "nodetool.control.Chunk",
-          "title": "Chunk",
-          "x": 760,
-          "y": 514,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 498,
-          "width": 240
-        },
-        {
-          "id": "fanout1",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 390,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "src",
-          "sourceHandle": "output",
-          "target": "fanout1",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "ch",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "fanout1",
-          "sourceHandle": "output",
-          "target": "ch",
-          "targetHandle": "input_item",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/black-and-white-hard",
-    "title": "Black and White, Hard — NodeTool AI Workflow Template",
-    "description": "Grayscale first, then a soft-edged threshold. Thresholding colour directly gives you the luminance of whichever channel happens to dominate, which is rarely what you want.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "black-and-white-hard",
-    "name": "Black and White, Hard",
-    "summary": "Grayscale first, then a soft-edged threshold. Thresholding colour directly gives you the luminance of whichever channel happens to dominate, which is rarely what you want.",
-    "tags": [
-      "image",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "lib.image.filter.ConvertToGrayscale",
-        "label": "Convert To Grayscale",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "lib.image.filter.Threshold",
-        "label": "Threshold",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/black-and-white-hard.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 409,
-          "width": 280
-        },
-        {
-          "id": "g",
-          "type": "lib.image.filter.ConvertToGrayscale",
-          "title": "Convert To Grayscale",
-          "x": 380,
-          "y": 384,
-          "width": 280
-        },
-        {
-          "id": "t",
-          "type": "lib.image.filter.Threshold",
-          "title": "Threshold",
-          "x": 760,
-          "y": 366,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 417,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "g",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "g",
-          "sourceHandle": "output",
-          "target": "t",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "t",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/blog-post-to-social-thread",
-    "title": "Blog Post to Social Thread — NodeTool AI Workflow Template",
-    "description": "One long piece becomes a numbered thread. The constraint that each post stand alone is what stops the model producing a summary chopped into pieces.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "blog-post-to-social-thread",
-    "name": "Blog Post to Social Thread",
-    "summary": "One long piece becomes a numbered thread. The constraint that each post stand alone is what stops the model producing a summary chopped into pieces.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Marketing & Content",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/blog-post-to-social-thread.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 327,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 358,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/blur-a-channel",
-    "title": "Blur a Channel — NodeTool AI Workflow Template",
-    "description": "Pull one colour channel, then blur it. A deliberately odd chain: it exists to check that single-channel output stays a valid image for the next node rather than silently losing its mode.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "blur-a-channel",
-    "name": "Blur a Channel",
-    "summary": "Pull one colour channel, then blur it. A deliberately odd chain: it exists to check that single-channel output stays a valid image for the next node rather than silently losing its mode.",
-    "tags": [
-      "image",
-      "utility",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.image.Blur",
-        "label": "Blur",
-        "count": 1
-      },
-      {
-        "type": "nodetool.image.Channels",
-        "label": "Channels",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/blur-a-channel.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 383,
-          "width": 280
-        },
-        {
-          "id": "ch",
-          "type": "nodetool.image.Channels",
-          "title": "Channels",
-          "x": 380,
-          "y": 356,
-          "width": 280
-        },
-        {
-          "id": "bl",
-          "type": "nodetool.image.Blur",
-          "title": "Blur",
-          "x": 760,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 391,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ch",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "ch",
-          "sourceHandle": "output",
-          "target": "bl",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "bl",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/blur-an-image",
-    "title": "Blur an Image — NodeTool AI Workflow Template",
-    "description": "Soften an image. Useful for backplates behind text, or for anonymising a background before publishing. Local pixel work - no model, no key, no cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "blur-an-image",
-    "name": "Blur an Image",
-    "summary": "Soften an image. Useful for backplates behind text, or for anonymising a background before publishing. Local pixel work - no model, no key, no cost.",
-    "tags": [
-      "image",
-      "utility",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.image.Blur",
-        "label": "Blur",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/blur-an-image.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 364,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.image.Blur",
-          "title": "Blur",
-          "x": 380,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 372,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/boost-saturation",
-    "title": "Boost Saturation — NodeTool AI Workflow Template",
-    "description": "Push colour intensity. Values above 1 saturate, below 1 move toward greyscale. Unlike the Color Boost template this runs on the CPU media engine, so it needs no GPU. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "boost-saturation",
-    "name": "Boost Saturation",
-    "summary": "Push colour intensity. Values above 1 saturate, below 1 move toward greyscale. Unlike the Color Boost template this runs on the CPU media engine, so it needs no GPU. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "tags": [
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.video.Saturation",
-        "label": "Saturation",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/boost-saturation.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.video.Saturation",
-          "title": "Saturation",
-          "x": 380,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 354,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/brand-asset-generator",
     "title": "Brand Asset Generator — NodeTool AI Workflow Template",
     "description": "Turn a brand name and vibe into a whole social kit in one run: the graph fans out to two branches at once — a streamed gallery of four on-brand, text-overlaid social images (Instagram, LinkedIn, X, product launch) and a one-page brand brief (voice, palette, tagline options). Differentiator: structured multi-asset outputs from a single fan-out graph. Each model step uses your default model for its type, and the image steps are paid.",
@@ -2846,6 +2805,558 @@ export const templateEntries: TemplateEntry[] = [
           "source": "brief_agent",
           "sourceHandle": "text",
           "target": "out_brief",
+          "targetHandle": "value",
+          "color": "any"
+        }
+      ]
+    }
+  },
+  {
+    "route": "/templates/brand-review-for-a-batch-of-ad-images",
+    "title": "Brand Review for a Batch of Ad Images — NodeTool AI Workflow Template",
+    "description": "Write four ad variations from one brief, render each, and check every image against your brand guidelines. Approved and rejected images land in separate lists, with one review note per image.",
+    "priority": 0.3,
+    "changeFrequency": "monthly",
+    "indexable": false,
+    "slug": "brand-review-for-a-batch-of-ad-images",
+    "name": "Brand Review for a Batch of Ad Images",
+    "summary": "Write four ad variations from one brief, render each, and check every image against your brand guidelines. Approved and rejected images land in separate lists, with one review note per image.",
+    "tags": [
+      "image",
+      "batch",
+      "approval",
+      "review",
+      "brand",
+      "marketing",
+      "example"
+    ],
+    "category": "Image & Design",
+    "nodeTypes": [
+      {
+        "type": "nodetool.control.Collect",
+        "label": "Collect",
+        "count": 3
+      },
+      {
+        "type": "nodetool.output.Output",
+        "label": "Output",
+        "count": 3
+      },
+      {
+        "type": "nodetool.input.StringInput",
+        "label": "String Input",
+        "count": 2
+      },
+      {
+        "type": "nodetool.agents.Decision",
+        "label": "Decision",
+        "count": 1
+      },
+      {
+        "type": "nodetool.generators.ListGenerator",
+        "label": "List Generator",
+        "count": 1
+      },
+      {
+        "type": "nodetool.image.TextToImage",
+        "label": "Text To Image",
+        "count": 1
+      }
+    ],
+    "nodeCount": 11,
+    "thumbnail": null,
+    "graph": {
+      "nodes": [
+        {
+          "id": "intro-comment",
+          "type": "nodetool.workflows.base_node.Comment",
+          "title": "Comment",
+          "x": 0,
+          "y": 0,
+          "width": 620,
+          "isComment": true
+        },
+        {
+          "id": "brief",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Morning coffee moments with an Ember coffee cup for a social media campaign"
+        },
+        {
+          "id": "guidelines",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 600,
+          "width": 300,
+          "subtitle": "Brand: Ember Coffee Co. - Palette: warm browns, cream and burnt orange. No neon, no cold blue casts. - Light: soft natural daylight. No har…"
+        },
+        {
+          "id": "variations",
+          "type": "nodetool.generators.ListGenerator",
+          "title": "List Generator",
+          "x": 400,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Write exactly 4 image prompts for ad photos based on the brief. Vary the setting and framing. Each prompt is one self-contained sentence."
+        },
+        {
+          "id": "image",
+          "type": "nodetool.image.TextToImage",
+          "title": "Text To Image",
+          "x": 800,
+          "y": 410,
+          "width": 300
+        },
+        {
+          "id": "review",
+          "type": "nodetool.agents.Decision",
+          "title": "Decision",
+          "x": 1200,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Does this follow every rule in the brand guidelines? Answer no if any rule is broken or you cannot tell."
+        },
+        {
+          "id": "collect_approved",
+          "type": "nodetool.control.Collect",
+          "title": "Collect",
+          "x": 1600,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "collect_rejected",
+          "type": "nodetool.control.Collect",
+          "title": "Collect",
+          "x": 1600,
+          "y": 520,
+          "width": 300
+        },
+        {
+          "id": "collect_notes",
+          "type": "nodetool.control.Collect",
+          "title": "Collect",
+          "x": 1600,
+          "y": 680,
+          "width": 300
+        },
+        {
+          "id": "approved",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 2000,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "rejected",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 2000,
+          "y": 520,
+          "width": 300
+        },
+        {
+          "id": "notes",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 2000,
+          "y": 680,
+          "width": 300
+        }
+      ],
+      "edges": [
+        {
+          "source": "brief",
+          "sourceHandle": "output",
+          "target": "variations",
+          "targetHandle": "input_text",
+          "color": "any"
+        },
+        {
+          "source": "variations",
+          "sourceHandle": "item",
+          "target": "image",
+          "targetHandle": "prompt",
+          "color": "any"
+        },
+        {
+          "source": "image",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "guidelines",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "brand_guidelines",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_true",
+          "target": "collect_approved",
+          "targetHandle": "input_item",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_false",
+          "target": "collect_rejected",
+          "targetHandle": "input_item",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "reason",
+          "target": "collect_notes",
+          "targetHandle": "input_item",
+          "color": "any"
+        },
+        {
+          "source": "collect_approved",
+          "sourceHandle": "output",
+          "target": "approved",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "collect_rejected",
+          "sourceHandle": "output",
+          "target": "rejected",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "collect_notes",
+          "sourceHandle": "output",
+          "target": "notes",
+          "targetHandle": "value",
+          "color": "any"
+        }
+      ]
+    }
+  },
+  {
+    "route": "/templates/brand-review-for-an-ad-image",
+    "title": "Brand Review for an Ad Image — NodeTool AI Workflow Template",
+    "description": "Generate one ad image, then have a language model check it against your brand guidelines. Only an approved image reaches the Approved output, and the review note says why.",
+    "priority": 0.3,
+    "changeFrequency": "monthly",
+    "indexable": false,
+    "slug": "brand-review-for-an-ad-image",
+    "name": "Brand Review for an Ad Image",
+    "summary": "Generate one ad image, then have a language model check it against your brand guidelines. Only an approved image reaches the Approved output, and the review note says why.",
+    "tags": [
+      "image",
+      "approval",
+      "review",
+      "brand",
+      "marketing",
+      "example"
+    ],
+    "category": "Image & Design",
+    "nodeTypes": [
+      {
+        "type": "nodetool.output.Output",
+        "label": "Output",
+        "count": 3
+      },
+      {
+        "type": "nodetool.input.StringInput",
+        "label": "String Input",
+        "count": 2
+      },
+      {
+        "type": "nodetool.agents.Decision",
+        "label": "Decision",
+        "count": 1
+      },
+      {
+        "type": "nodetool.image.TextToImage",
+        "label": "Text To Image",
+        "count": 1
+      }
+    ],
+    "nodeCount": 7,
+    "thumbnail": null,
+    "graph": {
+      "nodes": [
+        {
+          "id": "intro-comment",
+          "type": "nodetool.workflows.base_node.Comment",
+          "title": "Comment",
+          "x": 0,
+          "y": 0,
+          "width": 620,
+          "isComment": true
+        },
+        {
+          "id": "brief",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 410,
+          "width": 300,
+          "subtitle": "A ceramic Ember coffee cup on a sunlit kitchen table, steam rising, a person's hands around it"
+        },
+        {
+          "id": "guidelines",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 600,
+          "width": 300,
+          "subtitle": "Brand: Ember Coffee Co. - Palette: warm browns, cream and burnt orange. No neon, no cold blue casts. - Light: soft natural daylight. No har…"
+        },
+        {
+          "id": "image",
+          "type": "nodetool.image.TextToImage",
+          "title": "Text To Image",
+          "x": 400,
+          "y": 410,
+          "width": 300
+        },
+        {
+          "id": "review",
+          "type": "nodetool.agents.Decision",
+          "title": "Decision",
+          "x": 800,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Does this follow every rule in the brand guidelines? Answer no if any rule is broken or you cannot tell."
+        },
+        {
+          "id": "approved",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "rejected",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 520,
+          "width": 300
+        },
+        {
+          "id": "note",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 680,
+          "width": 300
+        }
+      ],
+      "edges": [
+        {
+          "source": "brief",
+          "sourceHandle": "output",
+          "target": "image",
+          "targetHandle": "prompt",
+          "color": "any"
+        },
+        {
+          "source": "image",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "guidelines",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "brand_guidelines",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_true",
+          "target": "approved",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_false",
+          "target": "rejected",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "reason",
+          "target": "note",
+          "targetHandle": "value",
+          "color": "any"
+        }
+      ]
+    }
+  },
+  {
+    "route": "/templates/brand-review-for-an-ad-video",
+    "title": "Brand Review for an Ad Video — NodeTool AI Workflow Template",
+    "description": "Generate a short ad clip, then have a language model check frames from the start, middle and end against your brand guidelines. Only an approved clip reaches the Approved output.",
+    "priority": 0.3,
+    "changeFrequency": "monthly",
+    "indexable": false,
+    "slug": "brand-review-for-an-ad-video",
+    "name": "Brand Review for an Ad Video",
+    "summary": "Generate a short ad clip, then have a language model check frames from the start, middle and end against your brand guidelines. Only an approved clip reaches the Approved output.",
+    "tags": [
+      "video",
+      "approval",
+      "review",
+      "brand",
+      "marketing",
+      "example"
+    ],
+    "category": "Video",
+    "nodeTypes": [
+      {
+        "type": "nodetool.output.Output",
+        "label": "Output",
+        "count": 3
+      },
+      {
+        "type": "nodetool.input.StringInput",
+        "label": "String Input",
+        "count": 2
+      },
+      {
+        "type": "nodetool.agents.Decision",
+        "label": "Decision",
+        "count": 1
+      },
+      {
+        "type": "nodetool.video.TextToVideo",
+        "label": "Text To Video",
+        "count": 1
+      }
+    ],
+    "nodeCount": 7,
+    "thumbnail": null,
+    "graph": {
+      "nodes": [
+        {
+          "id": "intro-comment",
+          "type": "nodetool.workflows.base_node.Comment",
+          "title": "Comment",
+          "x": 0,
+          "y": 0,
+          "width": 620,
+          "isComment": true
+        },
+        {
+          "id": "brief",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Slow push in on an Ember coffee cup on a café counter in morning light, steam curling up"
+        },
+        {
+          "id": "guidelines",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 600,
+          "width": 300,
+          "subtitle": "Brand: Ember Coffee Co. - Palette: warm browns, cream and burnt orange. No neon, no cold blue casts. - Light: soft natural daylight. No har…"
+        },
+        {
+          "id": "clip",
+          "type": "nodetool.video.TextToVideo",
+          "title": "Text To Video",
+          "x": 400,
+          "y": 410,
+          "width": 300
+        },
+        {
+          "id": "review",
+          "type": "nodetool.agents.Decision",
+          "title": "Decision",
+          "x": 800,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Does this follow every rule in the brand guidelines? Answer no if any rule is broken or you cannot tell."
+        },
+        {
+          "id": "approved",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "rejected",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 520,
+          "width": 300
+        },
+        {
+          "id": "note",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 680,
+          "width": 300
+        }
+      ],
+      "edges": [
+        {
+          "source": "brief",
+          "sourceHandle": "output",
+          "target": "clip",
+          "targetHandle": "prompt",
+          "color": "any"
+        },
+        {
+          "source": "clip",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "guidelines",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "brand_guidelines",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_true",
+          "target": "approved",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_false",
+          "target": "rejected",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "reason",
+          "target": "note",
           "targetHandle": "value",
           "color": "any"
         }
@@ -3240,94 +3751,6 @@ export const templateEntries: TemplateEntry[] = [
         {
           "source": "vid",
           "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/bullet-points-to-press-release",
-    "title": "Bullet Points to Press Release — NodeTool AI Workflow Template",
-    "description": "Facts in, a structured release out — headline, dateline, body, boilerplate. Keeping the quote attributable to a named role stops the model inventing a spokesperson.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "bullet-points-to-press-release",
-    "name": "Bullet Points to Press Release",
-    "summary": "Facts in, a structured release out — headline, dateline, body, boilerplate. Keeping the quote attributable to a named role stops the model inventing a spokesperson.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/bullet-points-to-press-release.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 365,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 378,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
           "target": "out",
           "targetHandle": "value",
           "color": "any"
@@ -4279,14 +4702,14 @@ export const templateEntries: TemplateEntry[] = [
           "color": "any"
         },
         {
-          "source": "collection",
+          "source": "index_specs",
           "sourceHandle": "output",
           "target": "index_charging",
           "targetHandle": "collection",
           "color": "any"
         },
         {
-          "source": "collection",
+          "source": "index_charging",
           "sourceHandle": "output",
           "target": "index_warranty",
           "targetHandle": "collection",
@@ -4314,7 +4737,7 @@ export const templateEntries: TemplateEntry[] = [
           "color": "string"
         },
         {
-          "source": "collection",
+          "source": "index_warranty",
           "sourceHandle": "output",
           "target": "retrieve",
           "targetHandle": "collection",
@@ -4368,150 +4791,6 @@ export const templateEntries: TemplateEntry[] = [
           "target": "answer_output",
           "targetHandle": "value",
           "color": "string"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/chunk-a-transcript-for-indexing",
-    "title": "Chunk a Transcript for Indexing — NodeTool AI Workflow Template",
-    "description": "Split a long passage into overlapping windows the way a RAG ingest does, then count them. `length` and `overlap` are counted in WORDS, not characters — a 90 here would swallow this whole passage into one chunk. Overlap is the point: a boundary landing mid-sentence loses the claim that straddles it, so neighbouring chunks share a tail. Counting needs Collection first, because Count consumes a stream and a list handed to it arrives as a single item.",
-    "priority": 0.3,
-    "changeFrequency": "monthly",
-    "indexable": false,
-    "slug": "chunk-a-transcript-for-indexing",
-    "name": "Chunk a Transcript for Indexing",
-    "summary": "Split a long passage into overlapping windows the way a RAG ingest does, then count them. `length` and `overlap` are counted in WORDS, not characters — a 90 here would swallow this whole passage into one chunk. Overlap is the point: a boundary landing mid-sentence loses the claim that straddles it, so neighbouring chunks share a tail. Counting needs Collection first, because Count consumes a stream and a list handed to it arrives as a single item.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 2
-      },
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Count",
-        "label": "Count",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.String",
-        "label": "String",
-        "count": 1
-      }
-    ],
-    "nodeCount": 6,
-    "thumbnail": null,
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "t",
-          "type": "nodetool.constant.String",
-          "title": "String",
-          "x": 0,
-          "y": 672,
-          "width": 280,
-          "subtitle": "The keeper climbed the stair each evening. The lamp needed winding twice a night. By the third winter the mechanism had worn, and the light…"
-        },
-        {
-          "id": "ch",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 503,
-          "width": 280
-        },
-        {
-          "id": "fan",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 760,
-          "y": 385,
-          "width": 280
-        },
-        {
-          "id": "n",
-          "type": "nodetool.control.Count",
-          "title": "Count",
-          "x": 1140,
-          "y": 555,
-          "width": 280
-        },
-        {
-          "id": "o1",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 801,
-          "width": 280
-        },
-        {
-          "id": "o2",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1520,
-          "y": 560,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "t",
-          "sourceHandle": "output",
-          "target": "ch",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "ch",
-          "sourceHandle": "output",
-          "target": "o1",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "ch",
-          "sourceHandle": "output",
-          "target": "fan",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "fan",
-          "sourceHandle": "output",
-          "target": "n",
-          "targetHandle": "input_item",
-          "color": "any"
-        },
-        {
-          "source": "n",
-          "sourceHandle": "output",
-          "target": "o2",
-          "targetHandle": "value",
-          "color": "any"
         }
       ]
     }
@@ -5912,7 +6191,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 346,
-          "width": 300
+          "width": 300,
+          "subtitle": "A lighthouse on a basalt cliff at dusk, storm clouds rolling in, waves breaking white on the rocks below"
         },
         {
           "id": "gen",
@@ -5959,329 +6239,6 @@ export const templateEntries: TemplateEntry[] = [
           "source": "vid",
           "sourceHandle": "output",
           "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/conditional-logic-engine",
-    "title": "Conditional Logic Engine — NodeTool AI Workflow Template",
-    "description": "Routes one number to a low, medium or high output with two Code comparisons and If nodes. Teaches branching and how two If nodes chained on their false handles form an else branch. No model runs.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "conditional-logic-engine",
-    "name": "Conditional Logic Engine",
-    "summary": "Routes one number to a low, medium or high output with two Code comparisons and If nodes. Teaches branching and how two If nodes chained on their false handles form an else branch. No model runs.",
-    "tags": [
-      "boolean"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.control.If",
-        "label": "If",
-        "count": 4
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 4
-      },
-      {
-        "type": "nodetool.text.Prompt",
-        "label": "Prompt",
-        "count": 4
-      },
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 2
-      },
-      {
-        "type": "nodetool.input.IntegerInput",
-        "label": "Integer Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 15,
-    "thumbnail": "/templates/conditional-logic-engine.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "comment-intro",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "2",
-          "type": "nodetool.text.Prompt",
-          "title": "Prompt",
-          "x": 760,
-          "y": 523,
-          "width": 280,
-          "subtitle": "## Conditional Logic Decision Result **Input Value:** {{ value }} **Condition Checks:** - Less than 50? {{ lt_50 }} - Greater than 100? {{…"
-        },
-        {
-          "id": "3",
-          "type": "nodetool.input.IntegerInput",
-          "title": "Integer Input",
-          "x": 0,
-          "y": 943,
-          "width": 280
-        },
-        {
-          "id": "is_low",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 523,
-          "width": 280
-        },
-        {
-          "id": "is_high",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 723,
-          "width": 280
-        },
-        {
-          "id": "outer_true",
-          "type": "nodetool.control.If",
-          "title": "If",
-          "x": 760,
-          "y": 1623,
-          "width": 280
-        },
-        {
-          "id": "outer_false",
-          "type": "nodetool.control.If",
-          "title": "If",
-          "x": 1140,
-          "y": 943,
-          "width": 280
-        },
-        {
-          "id": "9",
-          "type": "nodetool.text.Prompt",
-          "title": "Prompt",
-          "x": 380,
-          "y": 1623,
-          "width": 280,
-          "subtitle": "🔴 HIGH VALUE: {{ value }} is greater than 100. Priority processing engaged."
-        },
-        {
-          "id": "inner_true",
-          "type": "nodetool.control.If",
-          "title": "If",
-          "x": 760,
-          "y": 1283,
-          "width": 280
-        },
-        {
-          "id": "inner_false",
-          "type": "nodetool.control.If",
-          "title": "If",
-          "x": 760,
-          "y": 943,
-          "width": 280
-        },
-        {
-          "id": "12",
-          "type": "nodetool.text.Prompt",
-          "title": "Prompt",
-          "x": 380,
-          "y": 1283,
-          "width": 280,
-          "subtitle": "🔵 LOW VALUE: {{ value }} is less than 50. Standard processing applied."
-        },
-        {
-          "id": "13",
-          "type": "nodetool.text.Prompt",
-          "title": "Prompt",
-          "x": 380,
-          "y": 943,
-          "width": 280,
-          "subtitle": "🟡 MEDIUM VALUE: {{ value }} is between 50 and 100. Balanced processing selected."
-        },
-        {
-          "id": "result_output",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 523,
-          "width": 280
-        },
-        {
-          "id": "out_high",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 1623,
-          "width": 280
-        },
-        {
-          "id": "out_low",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 1283,
-          "width": 280
-        },
-        {
-          "id": "out_medium",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1520,
-          "y": 943,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "3",
-          "sourceHandle": "output",
-          "target": "2",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "is_high",
-          "sourceHandle": "output",
-          "target": "2",
-          "targetHandle": "gt_100",
-          "color": "any"
-        },
-        {
-          "source": "is_low",
-          "sourceHandle": "output",
-          "target": "2",
-          "targetHandle": "lt_50",
-          "color": "any"
-        },
-        {
-          "source": "is_low",
-          "sourceHandle": "output",
-          "target": "inner_true",
-          "targetHandle": "condition",
-          "color": "any"
-        },
-        {
-          "source": "is_low",
-          "sourceHandle": "output",
-          "target": "inner_false",
-          "targetHandle": "condition",
-          "color": "any"
-        },
-        {
-          "source": "is_high",
-          "sourceHandle": "output",
-          "target": "outer_true",
-          "targetHandle": "condition",
-          "color": "any"
-        },
-        {
-          "source": "is_high",
-          "sourceHandle": "output",
-          "target": "outer_false",
-          "targetHandle": "condition",
-          "color": "any"
-        },
-        {
-          "source": "3",
-          "sourceHandle": "output",
-          "target": "9",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "3",
-          "sourceHandle": "output",
-          "target": "12",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "3",
-          "sourceHandle": "output",
-          "target": "13",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "2",
-          "sourceHandle": "output",
-          "target": "result_output",
-          "targetHandle": "value",
-          "color": "string"
-        },
-        {
-          "source": "9",
-          "sourceHandle": "output",
-          "target": "outer_true",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "12",
-          "sourceHandle": "output",
-          "target": "inner_true",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "13",
-          "sourceHandle": "output",
-          "target": "inner_false",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "inner_false",
-          "sourceHandle": "if_false",
-          "target": "outer_false",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "outer_true",
-          "sourceHandle": "if_true",
-          "target": "out_high",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "inner_true",
-          "sourceHandle": "if_true",
-          "target": "out_low",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "outer_false",
-          "sourceHandle": "if_false",
-          "target": "out_medium",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "3",
-          "sourceHandle": "output",
-          "target": "is_low",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "3",
-          "sourceHandle": "output",
-          "target": "is_high",
           "targetHandle": "value",
           "color": "any"
         }
@@ -6568,505 +6525,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/count-a-list",
-    "title": "Count a List — NodeTool AI Workflow Template",
-    "description": "Count the items flowing through a stream. The counter sits on the stream rather than on a stored array, so it works the same whether the items came from a constant, a folder scan, or a generator. Runs entirely in-process: no model, no key, no cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "count-a-list",
-    "name": "Count a List",
-    "summary": "Count the items flowing through a stream. The counter sits on the stream rather than on a stored array, so it works the same whether the items came from a constant, a folder scan, or a generator. Runs entirely in-process: no model, no key, no cost.",
-    "tags": [
-      "data",
-      "utility",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Count",
-        "label": "Count",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.List",
-        "label": "List",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/count-a-list.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "src",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.control.Count",
-          "title": "Count",
-          "x": 760,
-          "y": 501,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 485,
-          "width": 240
-        },
-        {
-          "id": "fanout1",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 377,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "src",
-          "sourceHandle": "output",
-          "target": "fanout1",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "fanout1",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "input_item",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/count-to-three-with-a-loop",
-    "title": "Count to Three with a Loop — NodeTool AI Workflow Template",
-    "description": "Start at zero and add one on each pass. Stop when the result reaches three, then return the final value.",
-    "priority": 0.3,
-    "changeFrequency": "monthly",
-    "indexable": false,
-    "slug": "count-to-three-with-a-loop",
-    "name": "Count to Three with a Loop",
-    "summary": "Start at zero and add one on each pass. Stop when the result reaches three, then return the final value.",
-    "tags": [
-      "control",
-      "loop",
-      "getting-started",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Loop",
-        "label": "Loop",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": null,
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 600,
-          "isComment": true
-        },
-        {
-          "id": "loop",
-          "type": "nodetool.control.Loop",
-          "title": "Loop",
-          "x": 0,
-          "y": 479,
-          "width": 300
-        },
-        {
-          "id": "step",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 400,
-          "y": 252,
-          "width": 340
-        },
-        {
-          "id": "final",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 400,
-          "y": 665,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "loop",
-          "sourceHandle": "value",
-          "target": "step",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "step",
-          "sourceHandle": "next",
-          "target": "loop",
-          "targetHandle": "next",
-          "color": "any"
-        },
-        {
-          "source": "step",
-          "sourceHandle": "again",
-          "target": "loop",
-          "targetHandle": "condition",
-          "color": "any"
-        },
-        {
-          "source": "loop",
-          "sourceHandle": "done",
-          "target": "final",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/crop-an-image",
-    "title": "Crop an Image — NodeTool AI Workflow Template",
-    "description": "Cut a rectangle out of an image by pixel bounds. The blunt instrument - use Fit when you want the whole frame at a new size. Local pixel work - no model, no key, no cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "crop-an-image",
-    "name": "Crop an Image",
-    "summary": "Cut a rectangle out of an image by pixel bounds. The blunt instrument - use Fit when you want the whole frame at a new size. Local pixel work - no model, no key, no cost.",
-    "tags": [
-      "image",
-      "utility",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.image.Crop",
-        "label": "Crop",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/crop-an-image.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 365,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.image.Crop",
-          "title": "Crop",
-          "x": 380,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 373,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/crop-then-fit",
-    "title": "Crop then Fit — NodeTool AI Workflow Template",
-    "description": "Two image steps composed: cut to a region, then scale that region into a thumbnail box. Doing it in this order means the crop decides the subject and the fit only decides the size.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "crop-then-fit",
-    "name": "Crop then Fit",
-    "summary": "Two image steps composed: cut to a region, then scale that region into a thumbnail box. Doing it in this order means the crop decides the subject and the fit only decides the size.",
-    "tags": [
-      "image",
-      "utility",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.image.Crop",
-        "label": "Crop",
-        "count": 1
-      },
-      {
-        "type": "nodetool.image.Fit",
-        "label": "Fit",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/crop-then-fit.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 385,
-          "width": 280
-        },
-        {
-          "id": "cr",
-          "type": "nodetool.image.Crop",
-          "title": "Crop",
-          "x": 380,
-          "y": 347,
-          "width": 280
-        },
-        {
-          "id": "ft",
-          "type": "nodetool.image.Fit",
-          "title": "Fit",
-          "x": 760,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 393,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "cr",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "cr",
-          "sourceHandle": "output",
-          "target": "ft",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "ft",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/crush-it-to-8-bits",
-    "title": "Crush It to 8 Bits — NodeTool AI Workflow Template",
-    "description": "Quantise to fewer bits and decimate the sample rate. Two independent controls: bit depth is the vertical resolution, sample-rate reduction the horizontal.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "crush-it-to-8-bits",
-    "name": "Crush It to 8 Bits",
-    "summary": "Quantise to fewer bits and decimate the sample rate. Two independent controls: bit depth is the vertical resolution, sample-rate reduction the horizontal.",
-    "tags": [
-      "audio",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.AudioInput",
-        "label": "Audio Input",
-        "count": 1
-      },
-      {
-        "type": "lib.audio.Bitcrush",
-        "label": "Bitcrush",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/crush-it-to-8-bits.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.AudioInput",
-          "title": "Audio Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "bc",
-          "type": "lib.audio.Bitcrush",
-          "title": "Bitcrush",
-          "x": 380,
-          "y": 367,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 405,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "bc",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "bc",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/cut-out-the-subject",
     "title": "Cut Out the Subject — NodeTool AI Workflow Template",
     "description": "Strip an image down to its subject on transparency, ready to composite over any background. The usual first step for a product cut-out or a cast of characters that has to sit on brand colour.",
@@ -7289,8 +6747,8 @@ export const templateEntries: TemplateEntry[] = [
         "count": 1
       },
       {
-        "type": "nodetool.image.SaveImageFile",
-        "label": "Save Image File",
+        "type": "nodetool.image.SaveImage",
+        "label": "Save Image",
         "count": 1
       }
     ],
@@ -7357,8 +6815,8 @@ export const templateEntries: TemplateEntry[] = [
         },
         {
           "id": "save",
-          "type": "nodetool.image.SaveImageFile",
-          "title": "Save Image File",
+          "type": "nodetool.image.SaveImage",
+          "title": "Save Image",
           "x": 1600,
           "y": 388,
           "width": 300
@@ -7540,95 +6998,6 @@ export const templateEntries: TemplateEntry[] = [
           "source": "2ed27bde-9299-4088-a169-156b1ea5552f",
           "sourceHandle": "dataframe",
           "target": "data_output",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/denoise-footage",
-    "title": "Denoise Footage — NodeTool AI Workflow Template",
-    "description": "Reduce sensor grain in footage shot at high ISO. Higher strength smooths more and softens fine detail with it. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "denoise-footage",
-    "name": "Denoise Footage",
-    "summary": "Reduce sensor grain in footage shot at high ISO. Higher strength smooths more and softens fine detail with it. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "tags": [
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.Denoise",
-        "label": "Denoise",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/denoise-footage.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.video.Denoise",
-          "title": "Denoise",
-          "x": 380,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 354,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
           "targetHandle": "value",
           "color": "any"
         }
@@ -8058,183 +7427,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/does-this-text-mention-the-deadline",
-    "title": "Does This Text Mention the Deadline — NodeTool AI Workflow Template",
-    "description": "A containment check returning a boolean — the branch condition for a workflow that routes on what a document says.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "does-this-text-mention-the-deadline",
-    "name": "Does This Text Mention the Deadline",
-    "summary": "A containment check returning a boolean — the branch condition for a workflow that routes on what a document says.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.String",
-        "label": "String",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/does-this-text-mention-the-deadline.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "s",
-          "type": "nodetool.constant.String",
-          "title": "String",
-          "x": 0,
-          "y": 536,
-          "width": 280,
-          "subtitle": "Submissions close on the 14th; late entries are not reviewed."
-        },
-        {
-          "id": "c",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 514,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "s",
-          "sourceHandle": "output",
-          "target": "c",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "c",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/draft-answers-for-an-faq",
-    "title": "Draft Answers for an FAQ — NodeTool AI Workflow Template",
-    "description": "Questions in, answers out, each short enough to survive being pasted into a help centre without editing.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "draft-answers-for-an-faq",
-    "name": "Draft Answers for an FAQ",
-    "summary": "Questions in, answers out, each short enough to survive being pasted into a help centre without editing.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/draft-answers-for-an-faq.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 365,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 378,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/draw-a-badge-in-svg",
     "title": "Draw a Badge in SVG — NodeTool AI Workflow Template",
     "description": "Draw a gold release seal from SVG paths, circles and rotated letters instead of generating an image. Every shape stays editable, with no regeneration and no resampling.",
@@ -8317,222 +7509,6 @@ export const templateEntries: TemplateEntry[] = [
           "sourceHandle": "output",
           "target": "out",
           "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/drop-duplicates",
-    "title": "Drop Duplicates — NodeTool AI Workflow Template",
-    "description": "Pass each distinct value through once and swallow repeats. Set `key` to dedupe objects on one field instead of on the whole value. Runs entirely in-process: no model, no key, no cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "drop-duplicates",
-    "name": "Drop Duplicates",
-    "summary": "Pass each distinct value through once and swallow repeats. Set `key` to dedupe objects on one field instead of on the whole value. Runs entirely in-process: no model, no key, no cost.",
-    "tags": [
-      "data",
-      "utility",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Distinct",
-        "label": "Distinct",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.List",
-        "label": "List",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/drop-duplicates.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "src",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.control.Distinct",
-          "title": "Distinct",
-          "x": 760,
-          "y": 501,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 485,
-          "width": 240
-        },
-        {
-          "id": "fanout1",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 377,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "src",
-          "sourceHandle": "output",
-          "target": "fanout1",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "fanout1",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "input_item",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/drop-the-first-few",
-    "title": "Drop the First Few — NodeTool AI Workflow Template",
-    "description": "Skip a fixed number of items off the front of a stream — the header rows of a feed, or a warm-up you do not want to pay to process.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "drop-the-first-few",
-    "name": "Drop the First Few",
-    "summary": "Skip a fixed number of items off the front of a stream — the header rows of a feed, or a warm-up you do not want to pay to process.",
-    "tags": [
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Drop",
-        "label": "Drop",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.List",
-        "label": "List",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/drop-the-first-few.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "l",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "d",
-          "type": "nodetool.control.Drop",
-          "title": "Drop",
-          "x": 760,
-          "y": 488,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 472,
-          "width": 280
-        },
-        {
-          "id": "fanout1",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 364,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "l",
-          "sourceHandle": "output",
-          "target": "fanout1",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "d",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "fanout1",
-          "sourceHandle": "output",
-          "target": "d",
-          "targetHandle": "input_item",
           "color": "any"
         }
       ]
@@ -9470,13 +8446,13 @@ export const templateEntries: TemplateEntry[] = [
   {
     "route": "/templates/effects-gallery",
     "title": "Effects Gallery — NodeTool AI Workflow Template",
-    "description": "Apply one of 12 visual effects presets — levitation, glass shatter, liquid chrome melt, slow-motion embers, frost freeze, balloon inflate, or floral explosion — to any product or subject photo. Estimated cost is about $0.30 to $0.85 per clip on fal at provider list price, or $0 locally with Wan 2.2.",
+    "description": "Apply one of 17 visual effects presets — levitation, glass shatter, liquid chrome melt, slow-motion embers, frost freeze, balloon inflate, or floral explosion — to any product or subject photo. Estimated cost is about $0.30 to $0.85 per clip on fal at provider list price, or $0 locally with Wan 2.2.",
     "priority": 0.3,
     "changeFrequency": "monthly",
     "indexable": false,
     "slug": "effects-gallery",
     "name": "Effects Gallery",
-    "summary": "Apply one of 12 visual effects presets — levitation, glass shatter, liquid chrome melt, slow-motion embers, frost freeze, balloon inflate, or floral explosion — to any product or subject photo. Estimated cost is about $0.30 to $0.85 per clip on fal at provider list price, or $0 locally with Wan 2.2.",
+    "summary": "Apply one of 17 visual effects presets — levitation, glass shatter, liquid chrome melt, slow-motion embers, frost freeze, balloon inflate, or floral explosion — to any product or subject photo. Estimated cost is about $0.30 to $0.85 per clip on fal at provider list price, or $0 locally with Wan 2.2.",
     "tags": [
       "video",
       "image",
@@ -9616,246 +8592,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/emboss-a-still",
-    "title": "Emboss a Still — NodeTool AI Workflow Template",
-    "description": "Turn the image into a relief. Emboss reads gradients rather than colour, so a flat region goes grey and only the edges survive.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "emboss-a-still",
-    "name": "Emboss a Still",
-    "summary": "Turn the image into a relief. Emboss reads gradients rather than colour, so a flat region goes grey and only the edges survive.",
-    "tags": [
-      "image",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "lib.image.filter.Emboss",
-        "label": "Emboss",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/emboss-a-still.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 371,
-          "width": 280
-        },
-        {
-          "id": "f",
-          "type": "lib.image.filter.Emboss",
-          "title": "Emboss",
-          "x": 380,
-          "y": 366,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 379,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "f",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "f",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/every-combination",
-    "title": "Every Combination — NodeTool AI Workflow Template",
-    "description": "Cross product of two streams — every left item against every right one. The sweep you build before a batch of paid renders, so you can see the count before you pay for it.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "every-combination",
-    "name": "Every Combination",
-    "summary": "Cross product of two streams — every left item against every right one. The sweep you build before a batch of paid renders, so you can see the count before you pay for it.",
-    "tags": [
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 2
-      },
-      {
-        "type": "nodetool.constant.List",
-        "label": "List",
-        "count": 2
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 2
-      },
-      {
-        "type": "nodetool.control.Cross",
-        "label": "Cross",
-        "count": 1
-      }
-    ],
-    "nodeCount": 7,
-    "thumbnail": "/templates/every-combination.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "a",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 387,
-          "width": 280
-        },
-        {
-          "id": "b",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 790,
-          "width": 280
-        },
-        {
-          "id": "x",
-          "type": "nodetool.control.Cross",
-          "title": "Cross",
-          "x": 760,
-          "y": 684,
-          "width": 280
-        },
-        {
-          "id": "ol",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 582,
-          "width": 280
-        },
-        {
-          "id": "orr",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 782,
-          "width": 280
-        },
-        {
-          "id": "fanout1",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 366,
-          "width": 280
-        },
-        {
-          "id": "fanout2",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 782,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "a",
-          "sourceHandle": "output",
-          "target": "fanout1",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "b",
-          "sourceHandle": "output",
-          "target": "fanout2",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "x",
-          "sourceHandle": "left",
-          "target": "ol",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "x",
-          "sourceHandle": "right",
-          "target": "orr",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "fanout1",
-          "sourceHandle": "output",
-          "target": "x",
-          "targetHandle": "left",
-          "color": "any"
-        },
-        {
-          "source": "fanout2",
-          "sourceHandle": "output",
-          "target": "x",
-          "targetHandle": "right",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/every-hour-on-the-hour",
     "title": "Every Hour, On the Hour — NodeTool AI Workflow Template",
     "description": "A clock, and the two numbers a schedule actually needs: which tick this is, and when it fired. Set `interval_seconds` and the trigger emits on its own — no input, no caller. Everything downstream of it becomes a cron job. Leave `max_events` at 0 to run forever, or set it to stop after N.",
@@ -9961,94 +8697,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/executive-summary-of-a-long-document",
-    "title": "Executive Summary of a Long Document — NodeTool AI Workflow Template",
-    "description": "One page for someone who will not read twelve. Leading with the decision required is what makes it a briefing rather than a précis.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "executive-summary-of-a-long-document",
-    "name": "Executive Summary of a Long Document",
-    "summary": "One page for someone who will not read twelve. Leading with the decision required is what makes it a briefing rather than a précis.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/executive-summary-of-a-long-document.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 385,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 366,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 398,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/explainer-clip-from-a-paragraph",
     "title": "Explainer Clip from a Paragraph — NodeTool AI Workflow Template",
     "description": "A paragraph of explanation becomes narration and a matching visual. The agent writes the shot description, so the picture follows the words rather than being prompted separately and drifting from them.",
@@ -10114,7 +8762,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 514,
-          "width": 300
+          "width": 300,
+          "subtitle": "A heat pump moves heat instead of making it. In winter it pulls warmth out of the cold outdoor air and pumps it indoors, which is why it ca…"
         },
         {
           "id": "ag",
@@ -10204,791 +8853,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/extract-the-claims-worth-checking",
-    "title": "Extract the Claims Worth Checking — NodeTool AI Workflow Template",
-    "description": "Separates the factual claims from the opinions, and rates how checkable each one is — the triage step before any verification work.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "extract-the-claims-worth-checking",
-    "name": "Extract the Claims Worth Checking",
-    "summary": "Separates the factual claims from the opinions, and rates how checkable each one is — the triage step before any verification work.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/extract-the-claims-worth-checking.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 365,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 378,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/fade-audio-in-and-out",
-    "title": "Fade Audio In and Out — NodeTool AI Workflow Template",
-    "description": "Ease a track in from silence so it does not start on a hard edit. Pulls the audio out of a video first, so it works on footage as well as on a bare track. Built-in media engine - no API cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "fade-audio-in-and-out",
-    "name": "Fade Audio In and Out",
-    "summary": "Ease a track in from silence so it does not start on a hard edit. Pulls the audio out of a video first, so it works on footage as well as on a bare track. Built-in media engine - no API cost.",
-    "tags": [
-      "audio",
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.ExtractAudio",
-        "label": "Extract Audio",
-        "count": 1
-      },
-      {
-        "type": "nodetool.audio.FadeIn",
-        "label": "Fade In",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/fade-audio-in-and-out.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 366,
-          "width": 280
-        },
-        {
-          "id": "ex",
-          "type": "nodetool.video.ExtractAudio",
-          "title": "Extract Audio",
-          "x": 380,
-          "y": 390,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.audio.FadeIn",
-          "title": "Fade In",
-          "x": 760,
-          "y": 390,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 374,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ex",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "ex",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/fade-audio-out",
-    "title": "Fade Audio Out — NodeTool AI Workflow Template",
-    "description": "Taper a track to silence over the last few seconds so a cut does not end on an abrupt chop. Set the duration longer than you think - a fade that reads as deliberate is usually slower than it feels while editing.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "fade-audio-out",
-    "name": "Fade Audio Out",
-    "summary": "Taper a track to silence over the last few seconds so a cut does not end on an abrupt chop. Set the duration longer than you think - a fade that reads as deliberate is usually slower than it feels while editing.",
-    "tags": [
-      "audio",
-      "utility",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.ExtractAudio",
-        "label": "Extract Audio",
-        "count": 1
-      },
-      {
-        "type": "nodetool.audio.FadeOut",
-        "label": "Fade Out",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/fade-audio-out.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "ex",
-          "type": "nodetool.video.ExtractAudio",
-          "title": "Extract Audio",
-          "x": 380,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "fo",
-          "type": "nodetool.audio.FadeOut",
-          "title": "Fade Out",
-          "x": 760,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 354,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ex",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "ex",
-          "sourceHandle": "output",
-          "target": "fo",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "fo",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/fill-a-template",
-    "title": "Fill a Template — NodeTool AI Workflow Template",
-    "description": "Substitute values into a text template. This is the seam between a workflow's inputs and a model prompt - keep the wording in one Template node rather than scattering it across several prompt fields.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "fill-a-template",
-    "name": "Fill a Template",
-    "summary": "Substitute values into a text template. This is the seam between a workflow's inputs and a model prompt - keep the wording in one Template node rather than scattering it across several prompt fields.",
-    "tags": [
-      "data",
-      "utility",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.text.Template",
-        "label": "Template",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/fill-a-template.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 346,
-          "width": 280,
-          "subtitle": "the winter release"
-        },
-        {
-          "id": "tpl",
-          "type": "nodetool.text.Template",
-          "title": "Template",
-          "x": 380,
-          "y": 364,
-          "width": 320
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 358,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "tpl",
-          "targetHandle": "subject",
-          "color": "any"
-        },
-        {
-          "source": "tpl",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/find-every-number-in-a-sentence",
-    "title": "Find Every Number in a Sentence — NodeTool AI Workflow Template",
-    "description": "A Code node with a global regular expression returns each match rather than the first, which is what you want when pulling figures out of a report.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "find-every-number-in-a-sentence",
-    "name": "Find Every Number in a Sentence",
-    "summary": "A Code node with a global regular expression returns each match rather than the first, which is what you want when pulling figures out of a report.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.String",
-        "label": "String",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/find-every-number-in-a-sentence.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "s",
-          "type": "nodetool.constant.String",
-          "title": "String",
-          "x": 0,
-          "y": 520,
-          "width": 280,
-          "subtitle": "Revenue rose from 12 to 47 across 3 regions."
-        },
-        {
-          "id": "fa",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 366,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 498,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "s",
-          "sourceHandle": "output",
-          "target": "fa",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "fa",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/find-and-replace",
-    "title": "Find and Replace — NodeTool AI Workflow Template",
-    "description": "Swap one substring for another across a block of text. The find and replace terms are inputs rather than baked into the node, so the same graph can be reused from the API without editing it.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "find-and-replace",
-    "name": "Find and Replace",
-    "summary": "Swap one substring for another across a block of text. The find and replace terms are inputs rather than baked into the node, so the same graph can be reused from the API without editing it.",
-    "tags": [
-      "data",
-      "utility",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 3
-      },
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 5,
-    "thumbnail": "/templates/find-and-replace.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 346,
-          "width": 280,
-          "subtitle": "The quick brown fox jumps over the lazy dog"
-        },
-        {
-          "id": "old",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 571,
-          "width": 280,
-          "subtitle": "lazy"
-        },
-        {
-          "id": "new",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 796,
-          "width": 280,
-          "subtitle": "energetic"
-        },
-        {
-          "id": "rp",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 439,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 584,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "rp",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "old",
-          "sourceHandle": "output",
-          "target": "rp",
-          "targetHandle": "search",
-          "color": "any"
-        },
-        {
-          "source": "new",
-          "sourceHandle": "output",
-          "target": "rp",
-          "targetHandle": "replacement",
-          "color": "any"
-        },
-        {
-          "source": "rp",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/find-the-edges",
-    "title": "Find the Edges — NodeTool AI Workflow Template",
-    "description": "Canny edge detection with the two thresholds it actually turns on: the low one decides what counts as a weak edge, the high one what counts as certain.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "find-the-edges",
-    "name": "Find the Edges",
-    "summary": "Canny edge detection with the two thresholds it actually turns on: the low one decides what counts as a weak edge, the high one what counts as certain.",
-    "tags": [
-      "image",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "lib.image.filter.Canny",
-        "label": "Canny",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/find-the-edges.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 409,
-          "width": 280
-        },
-        {
-          "id": "f",
-          "type": "lib.image.filter.Canny",
-          "title": "Canny",
-          "x": 380,
-          "y": 366,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 417,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "f",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "f",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/fit-an-image",
-    "title": "Fit an Image — NodeTool AI Workflow Template",
-    "description": "Scale an image to fit a box while keeping its aspect ratio. What you want for thumbnails, where a hard resize would distort. Local pixel work - no model, no key, no cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "fit-an-image",
-    "name": "Fit an Image",
-    "summary": "Scale an image to fit a box while keeping its aspect ratio. What you want for thumbnails, where a hard resize would distort. Local pixel work - no model, no key, no cost.",
-    "tags": [
-      "image",
-      "utility",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.image.Fit",
-        "label": "Fit",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/fit-an-image.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 385,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.image.Fit",
-          "title": "Fit",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 393,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/five-headlines-for-a-landing-page",
     "title": "Five Headlines for a Landing Page — NodeTool AI Workflow Template",
     "description": "Headline variants for a test. Asking for a stated angle per line makes the set genuinely different rather than five rewordings of the first idea.",
@@ -11039,7 +8903,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 365,
-          "width": 300
+          "width": 300,
+          "subtitle": "A meal-kit service that delivers 20-minute vegetarian dinners for two, in recyclable packaging, with no subscription lock-in."
         },
         {
           "id": "ag",
@@ -11245,94 +9110,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/gate-out-the-room-noise",
-    "title": "Gate Out the Room Noise — NodeTool AI Workflow Template",
-    "description": "Silence anything below the threshold, so the hiss between phrases disappears while the phrases themselves are untouched.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "gate-out-the-room-noise",
-    "name": "Gate Out the Room Noise",
-    "summary": "Silence anything below the threshold, so the hiss between phrases disappears while the phrases themselves are untouched.",
-    "tags": [
-      "audio",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.AudioInput",
-        "label": "Audio Input",
-        "count": 1
-      },
-      {
-        "type": "lib.audio.NoiseGate",
-        "label": "Noise Gate",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/gate-out-the-room-noise.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.AudioInput",
-          "title": "Audio Input",
-          "x": 0,
-          "y": 366,
-          "width": 280
-        },
-        {
-          "id": "ng",
-          "type": "lib.audio.NoiseGate",
-          "title": "Noise Gate",
-          "x": 380,
-          "y": 387,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 425,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ng",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "ng",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/generate-a-native-audio-ugc-testimonial",
     "title": "Generate a Native-Audio UGC Testimonial — NodeTool AI Workflow Template",
     "description": "Turn creator and product references plus one short script into a continuous 15-second testimonial with native voice and lip-sync.",
@@ -11509,75 +9286,6 @@ export const templateEntries: TemplateEntry[] = [
           "source": "generate",
           "sourceHandle": "output",
           "target": "video-out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/generate-a-silent-bed",
-    "title": "Generate a Silent Bed — NodeTool AI Workflow Template",
-    "description": "Make a silent audio track of a fixed length. Used as spacing between concatenated takes, or as a placeholder while the real voiceover is still being written.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "generate-a-silent-bed",
-    "name": "Generate a Silent Bed",
-    "summary": "Make a silent audio track of a fixed length. Used as spacing between concatenated takes, or as a placeholder while the real voiceover is still being written.",
-    "tags": [
-      "audio",
-      "utility",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.audio.CreateSilence",
-        "label": "Create Silence",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 2,
-    "thumbnail": "/templates/generate-a-silent-bed.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "sil",
-          "type": "nodetool.audio.CreateSilence",
-          "title": "Create Silence",
-          "x": 0,
-          "y": 375,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 380,
-          "y": 346,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "sil",
-          "sourceHandle": "output",
-          "target": "out",
           "targetHandle": "value",
           "color": "any"
         }
@@ -12646,760 +10354,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/inspect-a-clip-s-audio",
-    "title": "Inspect a Clip's Audio — NodeTool AI Workflow Template",
-    "description": "Read the sample rate of a clip's audio track, with channel count and duration one connection away. Worth running before a lip-sync or transcription step, both of which are picky about what they are fed.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "inspect-a-clip-s-audio",
-    "name": "Inspect a Clip's Audio",
-    "summary": "Read the sample rate of a clip's audio track, with channel count and duration one connection away. Worth running before a lip-sync or transcription step, both of which are picky about what they are fed.",
-    "tags": [
-      "audio",
-      "data",
-      "utility",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.ExtractAudio",
-        "label": "Extract Audio",
-        "count": 1
-      },
-      {
-        "type": "nodetool.audio.GetAudioInfo",
-        "label": "Get Audio Info",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/inspect-a-clip-s-audio.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "ex",
-          "type": "nodetool.video.ExtractAudio",
-          "title": "Extract Audio",
-          "x": 380,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "info",
-          "type": "nodetool.audio.GetAudioInfo",
-          "title": "Get Audio Info",
-          "x": 760,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 354,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ex",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "ex",
-          "sourceHandle": "output",
-          "target": "info",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "info",
-          "sourceHandle": "sample_rate",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/inspect-a-clip",
-    "title": "Inspect a Clip — NodeTool AI Workflow Template",
-    "description": "Read a clip's duration straight from its header, with dimensions, frame rate and codec one connection away. Cheap pre-flight before an expensive generation step - check what you actually have before paying to transform it.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "inspect-a-clip",
-    "name": "Inspect a Clip",
-    "summary": "Read a clip's duration straight from its header, with dimensions, frame rate and codec one connection away. Cheap pre-flight before an expensive generation step - check what you actually have before paying to transform it.",
-    "tags": [
-      "video",
-      "data",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.GetVideoInfo",
-        "label": "Get Video Info",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/inspect-a-clip.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 366,
-          "width": 280
-        },
-        {
-          "id": "info",
-          "type": "nodetool.video.GetVideoInfo",
-          "title": "Get Video Info",
-          "x": 380,
-          "y": 390,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 374,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "info",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "info",
-          "sourceHandle": "duration",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/invert-a-still",
-    "title": "Invert a Still — NodeTool AI Workflow Template",
-    "description": "A straight negative — every channel flipped. The cheapest way to see whether a filter chain is operating on the pixels you think it is.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "invert-a-still",
-    "name": "Invert a Still",
-    "summary": "A straight negative — every channel flipped. The cheapest way to see whether a filter chain is operating on the pixels you think it is.",
-    "tags": [
-      "image",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "lib.image.filter.Invert",
-        "label": "Invert",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/invert-a-still.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 371,
-          "width": 280
-        },
-        {
-          "id": "f",
-          "type": "lib.image.filter.Invert",
-          "title": "Invert",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 379,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "f",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "f",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/keep-only-the-long-lines",
-    "title": "Keep Only the Long Lines — NodeTool AI Workflow Template",
-    "description": "Fan a list into a stream, drop the items that fail a predicate, then gather what survived back into a list. Two nodes carry the lesson: Collection is the fan-out — a list fed straight into a stream operator arrives as one item — and Collect is the reverse, without which an output on a stream shows only the last value that passed.",
-    "priority": 0.3,
-    "changeFrequency": "monthly",
-    "indexable": false,
-    "slug": "keep-only-the-long-lines",
-    "name": "Keep Only the Long Lines",
-    "summary": "Fan a list into a stream, drop the items that fail a predicate, then gather what survived back into a list. Two nodes carry the lesson: Collection is the fan-out — a list fed straight into a stream operator arrives as one item — and Collect is the reverse, without which an output on a stream shows only the last value that passed.",
-    "tags": [
-      "data",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 2
-      },
-      {
-        "type": "nodetool.control.Collect",
-        "label": "Collect",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Count",
-        "label": "Count",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.FilterCode",
-        "label": "Filter Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.List",
-        "label": "List",
-        "count": 1
-      }
-    ],
-    "nodeCount": 7,
-    "thumbnail": null,
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "src",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 366,
-          "width": 280
-        },
-        {
-          "id": "fan",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 371,
-          "width": 280
-        },
-        {
-          "id": "keep",
-          "type": "nodetool.control.FilterCode",
-          "title": "Filter Code",
-          "x": 760,
-          "y": 495,
-          "width": 280
-        },
-        {
-          "id": "gather",
-          "type": "nodetool.control.Collect",
-          "title": "Collect",
-          "x": 1140,
-          "y": 411,
-          "width": 280
-        },
-        {
-          "id": "n",
-          "type": "nodetool.control.Count",
-          "title": "Count",
-          "x": 1140,
-          "y": 579,
-          "width": 280
-        },
-        {
-          "id": "o1",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1520,
-          "y": 379,
-          "width": 280
-        },
-        {
-          "id": "o2",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1520,
-          "y": 579,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "src",
-          "sourceHandle": "output",
-          "target": "fan",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "fan",
-          "sourceHandle": "output",
-          "target": "keep",
-          "targetHandle": "input_item",
-          "color": "any"
-        },
-        {
-          "source": "keep",
-          "sourceHandle": "output",
-          "target": "gather",
-          "targetHandle": "input_item",
-          "color": "any"
-        },
-        {
-          "source": "keep",
-          "sourceHandle": "output",
-          "target": "n",
-          "targetHandle": "input_item",
-          "color": "any"
-        },
-        {
-          "source": "gather",
-          "sourceHandle": "output",
-          "target": "o1",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "n",
-          "sourceHandle": "output",
-          "target": "o2",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/keep-only-the-matches",
-    "title": "Keep Only the Matches — NodeTool AI Workflow Template",
-    "description": "Equality filter over a stream. `invert` turns it into a reject list without a second node.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "keep-only-the-matches",
-    "name": "Keep Only the Matches",
-    "summary": "Equality filter over a stream. `invert` turns it into a reject list without a second node.",
-    "tags": [
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.FilterEqual",
-        "label": "Filter Equal",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.List",
-        "label": "List",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/keep-only-the-matches.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "l",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "f",
-          "type": "nodetool.control.FilterEqual",
-          "title": "Filter Equal",
-          "x": 760,
-          "y": 442,
-          "width": 280,
-          "subtitle": "ok"
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 440,
-          "width": 280
-        },
-        {
-          "id": "fanout1",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 332,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "l",
-          "sourceHandle": "output",
-          "target": "fanout1",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "f",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "fanout1",
-          "sourceHandle": "output",
-          "target": "f",
-          "targetHandle": "input_item",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/key-out-a-green-screen",
-    "title": "Key Out a Green Screen — NodeTool AI Workflow Template",
-    "description": "Chroma key with the two dials that matter: similarity decides how much of the colour range goes transparent, blend softens the edge.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "key-out-a-green-screen",
-    "name": "Key Out a Green Screen",
-    "summary": "Chroma key with the two dials that matter: similarity decides how much of the colour range goes transparent, blend softens the edge.",
-    "tags": [
-      "video",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.ChromaKey",
-        "label": "Chroma Key",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/key-out-a-green-screen.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "ck",
-          "type": "nodetool.video.ChromaKey",
-          "title": "Chroma Key",
-          "x": 380,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 354,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ck",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "ck",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/last-one-wins",
-    "title": "Last One Wins — NodeTool AI Workflow Template",
-    "description": "Collapse a stream to its final item. The natural end of a loop that refines a value rather than accumulating one.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "last-one-wins",
-    "name": "Last One Wins",
-    "summary": "Collapse a stream to its final item. The natural end of a loop that refines a value rather than accumulating one.",
-    "tags": [
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Last",
-        "label": "Last",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.List",
-        "label": "List",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/last-one-wins.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "l",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 354,
-          "width": 280
-        },
-        {
-          "id": "z",
-          "type": "nodetool.control.Last",
-          "title": "Last",
-          "x": 760,
-          "y": 470,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 454,
-          "width": 280
-        },
-        {
-          "id": "fanout1",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "l",
-          "sourceHandle": "output",
-          "target": "fanout1",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "z",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "fanout1",
-          "sourceHandle": "output",
-          "target": "z",
-          "targetHandle": "input_item",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/lens-and-look",
     "title": "Lens and Look — NodeTool AI Workflow Template",
     "description": "Dial focal length (14mm to 135mm, macro, or anamorphic), aperture depth of field, film stock grain, and camera motion before generating a keyframe still and its animated shot. Estimated cost is about $0.05 for the keyframe plus $0.35 to $0.85 for the clip on fal, or $0 locally with Flux and Wan 2.2.",
@@ -13814,94 +10768,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/localise-a-product-listing",
-    "title": "Localise a Product Listing — NodeTool AI Workflow Template",
-    "description": "Currency, units and address format are where listings actually break in a new market — more often than the prose does.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "localise-a-product-listing",
-    "name": "Localise a Product Listing",
-    "summary": "Currency, units and address format are where listings actually break in a new market — more often than the prose does.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/localise-a-product-listing.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 385,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 366,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 398,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/localise-a-script-and-revoice-it",
     "title": "Localise a Script and Revoice It — NodeTool AI Workflow Template",
     "description": "Translate a script into Spanish, generate speech, and even out the volume. Short fades soften the start and end without changing the timing.",
@@ -14182,7 +11048,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 782,
-          "width": 220
+          "width": 220,
+          "subtitle": "How to keep houseplants alive while you are away for two weeks: group them together out of direct sun, water them deeply the day you leave,…"
         },
         {
           "id": "narrator",
@@ -16040,7 +12907,7 @@ export const templateEntries: TemplateEntry[] = [
           "y": 0,
           "width": 560,
           "isComment": true,
-          "subtitle": "🎬 Movie Posters From a title, genre, and visual style, design a batch of theatrical poster concepts. An art-direction agent writes the key-art brief — positioning, palette, typography — and that brief drives every post…"
+          "subtitle": "Movie Posters From a title, genre, and visual style, design a batch of theatrical poster concepts. An art-direction agent writes the key-art brief — positioning, palette, typography — and that brief drives every poster…"
         },
         {
           "id": "strategy_prompt_formatter",
@@ -16614,8 +13481,8 @@ export const templateEntries: TemplateEntry[] = [
         "count": 1
       },
       {
-        "type": "nodetool.image.SaveImageFile",
-        "label": "Save Image File",
+        "type": "nodetool.image.SaveImage",
+        "label": "Save Image",
         "count": 1
       },
       {
@@ -16772,8 +13639,8 @@ export const templateEntries: TemplateEntry[] = [
         },
         {
           "id": "frame-png",
-          "type": "nodetool.image.SaveImageFile",
-          "title": "Save Image File",
+          "type": "nodetool.image.SaveImage",
+          "title": "Save Image",
           "x": 3524,
           "y": 1132,
           "width": 280
@@ -17329,7 +14196,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 583,
-          "width": 300
+          "width": 300,
+          "subtitle": "Every morning, before the city wakes, the bakery on Elm Street lights its ovens. By six, the first loaves are cooling in the window, and th…"
         },
         {
           "id": "tts",
@@ -17343,7 +14211,7 @@ export const templateEntries: TemplateEntry[] = [
           "id": "mus",
           "type": "nodetool.audio.TextToMusic",
           "title": "Text To Music",
-          "x": 1180,
+          "x": 1580,
           "y": 596,
           "width": 300,
           "subtitle": "calm ambient bed, no percussion, unobtrusive"
@@ -17352,7 +14220,7 @@ export const templateEntries: TemplateEntry[] = [
           "id": "ov",
           "type": "nodetool.audio.OverlayAudio",
           "title": "Overlay Audio",
-          "x": 3100,
+          "x": 3480,
           "y": 472,
           "width": 300
         },
@@ -17360,7 +14228,7 @@ export const templateEntries: TemplateEntry[] = [
           "id": "out",
           "type": "nodetool.output.Output",
           "title": "Output",
-          "x": 3500,
+          "x": 3880,
           "y": 479,
           "width": 300
         },
@@ -17392,7 +14260,7 @@ export const templateEntries: TemplateEntry[] = [
           "id": "music-trim",
           "type": "nodetool.audio.Trim",
           "title": "Trim",
-          "x": 1580,
+          "x": 1960,
           "y": 743,
           "width": 280
         },
@@ -17400,7 +14268,7 @@ export const templateEntries: TemplateEntry[] = [
           "id": "music-level",
           "type": "lib.audio.Gain",
           "title": "Gain",
-          "x": 1960,
+          "x": 2340,
           "y": 634,
           "width": 280
         },
@@ -17408,7 +14276,7 @@ export const templateEntries: TemplateEntry[] = [
           "id": "music-start",
           "type": "nodetool.audio.FadeIn",
           "title": "Fade In",
-          "x": 2340,
+          "x": 2720,
           "y": 633,
           "width": 280
         },
@@ -17416,7 +14284,7 @@ export const templateEntries: TemplateEntry[] = [
           "id": "music-end",
           "type": "nodetool.audio.FadeOut",
           "title": "Fade Out",
-          "x": 2720,
+          "x": 3100,
           "y": 580,
           "width": 280
         }
@@ -17474,6 +14342,13 @@ export const templateEntries: TemplateEntry[] = [
         {
           "source": "voice-length",
           "sourceHandle": "duration",
+          "target": "mus",
+          "targetHandle": "duration",
+          "color": "any"
+        },
+        {
+          "source": "voice-length",
+          "sourceHandle": "duration",
           "target": "music-trim",
           "targetHandle": "end",
           "color": "any"
@@ -17504,293 +14379,6 @@ export const templateEntries: TemplateEntry[] = [
           "sourceHandle": "output",
           "target": "ov",
           "targetHandle": "b",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/normalize-a-clip-s-audio",
-    "title": "Normalize a Clip's Audio — NodeTool AI Workflow Template",
-    "description": "Even out loudness on a track that was recorded too quiet or too hot. Pulls the audio out of a video first, so it works on footage as well as on a bare track. Built-in media engine - no API cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "normalize-a-clip-s-audio",
-    "name": "Normalize a Clip's Audio",
-    "summary": "Even out loudness on a track that was recorded too quiet or too hot. Pulls the audio out of a video first, so it works on footage as well as on a bare track. Built-in media engine - no API cost.",
-    "tags": [
-      "audio",
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.ExtractAudio",
-        "label": "Extract Audio",
-        "count": 1
-      },
-      {
-        "type": "nodetool.audio.Normalize",
-        "label": "Normalize",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/normalize-a-clip-s-audio.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "ex",
-          "type": "nodetool.video.ExtractAudio",
-          "title": "Extract Audio",
-          "x": 380,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.audio.Normalize",
-          "title": "Normalize",
-          "x": 760,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 354,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ex",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "ex",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/one-tagline-six-markets",
-    "title": "One Tagline, Six Markets — NodeTool AI Workflow Template",
-    "description": "A tagline in six languages with a back-translation for each, so someone who reads none of them can still see what was actually said.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "one-tagline-six-markets",
-    "name": "One Tagline, Six Markets",
-    "summary": "A tagline in six languages with a back-translation for each, so someone who reads none of them can still see what was actually said.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/one-tagline-six-markets.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 385,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 366,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 398,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/pad-a-canvas",
-    "title": "Pad a Canvas — NodeTool AI Workflow Template",
-    "description": "Place an image on a larger canvas without scaling it - the way to letterbox a landscape shot into a square post without cropping the subject. Local pixel work - no model, no key, no cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "pad-a-canvas",
-    "name": "Pad a Canvas",
-    "summary": "Place an image on a larger canvas without scaling it - the way to letterbox a landscape shot into a square post without cropping the subject. Local pixel work - no model, no key, no cost.",
-    "tags": [
-      "image",
-      "utility",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.image.CanvasResize",
-        "label": "Canvas Resize",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/pad-a-canvas.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 372,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.image.CanvasResize",
-          "title": "Canvas Resize",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 380,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
           "color": "any"
         }
       ]
@@ -18387,286 +14975,6 @@ export const templateEntries: TemplateEntry[] = [
           "source": "2",
           "sourceHandle": "output",
           "target": "output-enhanced-photos",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/picture-in-picture",
-    "title": "Picture in Picture — NodeTool AI Workflow Template",
-    "description": "Inset one clip over another - a webcam corner over a screen recording, or a reaction shot over the footage being reacted to. The inset's audio is muted by default so the main track stays clean.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "picture-in-picture",
-    "name": "Picture in Picture",
-    "summary": "Inset one clip over another - a webcam corner over a screen recording, or a reaction shot over the footage being reacted to. The inset's audio is muted by default so the main track stays clean.",
-    "tags": [
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 2
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.video.Overlay",
-        "label": "Overlay",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/picture-in-picture.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "main",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "pip",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 562,
-          "width": 280
-        },
-        {
-          "id": "ov",
-          "type": "nodetool.video.Overlay",
-          "title": "Overlay",
-          "x": 380,
-          "y": 464,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 462,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "main",
-          "sourceHandle": "output",
-          "target": "ov",
-          "targetHandle": "main_video",
-          "color": "any"
-        },
-        {
-          "source": "pip",
-          "sourceHandle": "output",
-          "target": "ov",
-          "targetHandle": "overlay_video",
-          "color": "any"
-        },
-        {
-          "source": "ov",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/pitch-a-voice-up",
-    "title": "Pitch a Voice Up — NodeTool AI Workflow Template",
-    "description": "Shift pitch in semitones while duration stays put — the counterpart to time stretch.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "pitch-a-voice-up",
-    "name": "Pitch a Voice Up",
-    "summary": "Shift pitch in semitones while duration stays put — the counterpart to time stretch.",
-    "tags": [
-      "audio",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.AudioInput",
-        "label": "Audio Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "lib.audio.PitchShift",
-        "label": "Pitch Shift",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/pitch-a-voice-up.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.AudioInput",
-          "title": "Audio Input",
-          "x": 0,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "ps",
-          "type": "lib.audio.PitchShift",
-          "title": "Pitch Shift",
-          "x": 380,
-          "y": 348,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 386,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ps",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "ps",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/pixelate-a-still",
-    "title": "Pixelate a Still — NodeTool AI Workflow Template",
-    "description": "Cell size is the whole control. Useful for redaction, and the one filter where a bigger number is more privacy rather than more effect.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "pixelate-a-still",
-    "name": "Pixelate a Still",
-    "summary": "Cell size is the whole control. Useful for redaction, and the one filter where a bigger number is more privacy rather than more effect.",
-    "tags": [
-      "image",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "lib.image.filter.Pixelate",
-        "label": "Pixelate",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/pixelate-a-still.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 375,
-          "width": 280
-        },
-        {
-          "id": "f",
-          "type": "lib.image.filter.Pixelate",
-          "title": "Pixelate",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 383,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "f",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "f",
-          "sourceHandle": "output",
-          "target": "out",
           "targetHandle": "value",
           "color": "any"
         }
@@ -19824,94 +16132,6 @@ export const templateEntries: TemplateEntry[] = [
         },
         {
           "source": "img",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/posterize-to-four-bits",
-    "title": "Posterize to Four Bits — NodeTool AI Workflow Template",
-    "description": "Reduce the bits per channel and the image collapses into flat bands — a screenprint look, and a quick way to see banding before it bites you.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "posterize-to-four-bits",
-    "name": "Posterize to Four Bits",
-    "summary": "Reduce the bits per channel and the image collapses into flat bands — a screenprint look, and a quick way to see banding before it bites you.",
-    "tags": [
-      "image",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "lib.image.filter.Posterize",
-        "label": "Posterize",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/posterize-to-four-bits.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 375,
-          "width": 280
-        },
-        {
-          "id": "f",
-          "type": "lib.image.filter.Posterize",
-          "title": "Posterize",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 383,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "f",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "f",
           "sourceHandle": "output",
           "target": "out",
           "targetHandle": "value",
@@ -21694,96 +17914,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/pull-a-field-out-of-json-text",
-    "title": "Pull a Field out of JSON Text — NodeTool AI Workflow Template",
-    "description": "Read a value from JSON text using a dotted path. This example extracts the name Ada.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "pull-a-field-out-of-json-text",
-    "name": "Pull a Field out of JSON Text",
-    "summary": "Read a value from JSON text using a dotted path. This example extracts the name Ada.",
-    "tags": [
-      "text",
-      "data",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.String",
-        "label": "String",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/pull-a-field-out-of-json-text.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "s",
-          "type": "nodetool.constant.String",
-          "title": "String",
-          "x": 0,
-          "y": 500,
-          "width": 280,
-          "subtitle": "{\"user\":{\"name\":\"Ada\",\"role\":\"engineer\"},\"active\":true}"
-        },
-        {
-          "id": "ej",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 478,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "s",
-          "sourceHandle": "output",
-          "target": "ej",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "ej",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/pull-a-still-from-a-clip",
     "title": "Pull a Still from a Clip — NodeTool AI Workflow Template",
     "description": "Grab a single frame at a given timestamp - the quick way to get a thumbnail or a reference still out of footage you already have. Runs on your machine with the built-in media engine.",
@@ -22451,40 +18581,49 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/re-delimit-a-list",
-    "title": "Re-delimit a List — NodeTool AI Workflow Template",
-    "description": "Split text on one delimiter and rejoin it on another - turning a comma list into a pipe list, or CSV-ish text into newline records. Pure string work: no model, no key, no cost.",
+    "route": "/templates/read-a-product-catalog",
+    "title": "Read a Product Catalog — NodeTool AI Workflow Template",
+    "description": "Check a product catalog before you render it. Reads a CSV, finds the image and name columns, and fills the video prompt template for every row, so a wrong column or a missing image shows before any video is paid for.",
     "priority": 0.6,
     "changeFrequency": "monthly",
     "indexable": true,
-    "slug": "re-delimit-a-list",
-    "name": "Re-delimit a List",
-    "summary": "Split text on one delimiter and rejoin it on another - turning a comma list into a pipe list, or CSV-ish text into newline records. Pure string work: no model, no key, no cost.",
+    "slug": "read-a-product-catalog",
+    "name": "Read a Product Catalog",
+    "summary": "Check a product catalog before you render it. Reads a CSV, finds the image and name columns, and fills the video prompt template for every row, so a wrong column or a missing image shows before any video is paid for.",
     "tags": [
       "data",
-      "utility",
       "example"
     ],
     "category": "Text & Data",
     "nodeTypes": [
       {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 2
-      },
-      {
         "type": "nodetool.output.Output",
         "label": "Output",
-        "count": 1
+        "count": 3
       },
       {
         "type": "nodetool.input.StringInput",
         "label": "String Input",
+        "count": 3
+      },
+      {
+        "type": "nodetool.input.BooleanInput",
+        "label": "Boolean Input",
+        "count": 1
+      },
+      {
+        "type": "nodetool.code.Code",
+        "label": "Code",
+        "count": 1
+      },
+      {
+        "type": "nodetool.input.DocumentInput",
+        "label": "Document Input",
         "count": 1
       }
     ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/re-delimit-a-list.jpg",
+    "nodeCount": 9,
+    "thumbnail": "/templates/read-a-product-catalog.jpg",
     "graph": {
       "nodes": [
         {
@@ -22493,388 +18632,137 @@ export const templateEntries: TemplateEntry[] = [
           "title": "Comment",
           "x": 0,
           "y": 0,
-          "width": 560,
+          "width": 640,
           "isComment": true
         },
         {
-          "id": "in",
+          "id": "catalog",
+          "type": "nodetool.input.DocumentInput",
+          "title": "Document Input",
+          "x": 0,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "prompt_template",
           "type": "nodetool.input.StringInput",
           "title": "String Input",
           "x": 0,
-          "y": 486,
-          "width": 280,
-          "subtitle": "alpha, beta, gamma, delta"
+          "y": 560,
+          "width": 300,
+          "subtitle": "{{title}} in {{color}}, {{description}}. The camera makes one slow, steady quarter orbit around the product, which stays still at the centr…"
         },
         {
-          "id": "sp",
+          "id": "image_column",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 760,
+          "width": 300
+        },
+        {
+          "id": "name_column",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 900,
+          "width": 300
+        },
+        {
+          "id": "reference_roles",
+          "type": "nodetool.input.BooleanInput",
+          "title": "Boolean Input",
+          "x": 0,
+          "y": 1040,
+          "width": 300
+        },
+        {
+          "id": "read",
           "type": "nodetool.code.Code",
           "title": "Code",
-          "x": 380,
-          "y": 366,
-          "width": 280
+          "x": 400,
+          "y": 560,
+          "width": 300
         },
         {
-          "id": "jn",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 760,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
+          "id": "products",
           "type": "nodetool.output.Output",
           "title": "Output",
-          "x": 1140,
-          "y": 499,
-          "width": 240
+          "x": 800,
+          "y": 520,
+          "width": 300
+        },
+        {
+          "id": "summary",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 800,
+          "y": 700,
+          "width": 300
+        },
+        {
+          "id": "fields",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 800,
+          "y": 880,
+          "width": 300
         }
       ],
       "edges": [
         {
-          "source": "in",
+          "source": "catalog",
           "sourceHandle": "output",
-          "target": "sp",
-          "targetHandle": "text",
+          "target": "read",
+          "targetHandle": "catalog",
           "color": "any"
         },
         {
-          "source": "sp",
+          "source": "prompt_template",
           "sourceHandle": "output",
-          "target": "jn",
-          "targetHandle": "strings",
+          "target": "read",
+          "targetHandle": "prompt_template",
           "color": "any"
         },
         {
-          "source": "jn",
+          "source": "image_column",
           "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/read-a-clip-s-frame-rate",
-    "title": "Read a Clip's Frame Rate — NodeTool AI Workflow Template",
-    "description": "Fps reads the rate off the header without decoding the video. Cheap enough to run before deciding whether a clip needs conforming.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "read-a-clip-s-frame-rate",
-    "name": "Read a Clip's Frame Rate",
-    "summary": "Fps reads the rate off the header without decoding the video. Cheap enough to run before deciding whether a clip needs conforming.",
-    "tags": [
-      "video",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.Fps",
-        "label": "Fps",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/read-a-clip-s-frame-rate.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "f",
-          "type": "nodetool.video.Fps",
-          "title": "Fps",
-          "x": 380,
-          "y": 351,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 335,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "f",
-          "targetHandle": "video",
+          "target": "read",
+          "targetHandle": "image_column",
           "color": "any"
         },
         {
-          "source": "f",
+          "source": "name_column",
           "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/redact-email-addresses",
-    "title": "Redact Email Addresses — NodeTool AI Workflow Template",
-    "description": "A regex replace standing in for the everyday cleanup step — strip personal data out of text before it reaches a model or a log.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "redact-email-addresses",
-    "name": "Redact Email Addresses",
-    "summary": "A regex replace standing in for the everyday cleanup step — strip personal data out of text before it reaches a model or a log.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.String",
-        "label": "String",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/redact-email-addresses.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "s",
-          "type": "nodetool.constant.String",
-          "title": "String",
-          "x": 0,
-          "y": 524,
-          "width": 280,
-          "subtitle": "Contact ada@example.com or grace@navy.mil before Friday."
-        },
-        {
-          "id": "rr",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 502,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "s",
-          "sourceHandle": "output",
-          "target": "rr",
-          "targetHandle": "text",
+          "target": "read",
+          "targetHandle": "name_column",
           "color": "any"
         },
         {
-          "source": "rr",
+          "source": "reference_roles",
           "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/redact-and-tidy-a-log-line",
-    "title": "Redact and Tidy a Log Line — NodeTool AI Workflow Template",
-    "description": "Two regex passes and a whitespace collapse, in the order that matters: redact before you normalise, or the pattern you are matching may already have been reshaped.",
-    "priority": 0.3,
-    "changeFrequency": "monthly",
-    "indexable": false,
-    "slug": "redact-and-tidy-a-log-line",
-    "name": "Redact and Tidy a Log Line",
-    "summary": "Two regex passes and a whitespace collapse, in the order that matters: redact before you normalise, or the pattern you are matching may already have been reshaped.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 4
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 2
-      },
-      {
-        "type": "nodetool.constant.String",
-        "label": "String",
-        "count": 1
-      }
-    ],
-    "nodeCount": 7,
-    "thumbnail": null,
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "raw",
-          "type": "nodetool.constant.String",
-          "title": "String",
-          "x": 0,
-          "y": 834,
-          "width": 280,
-          "subtitle": "2026-08-02 WARN user=ada.lovelace@example.com ip=10.0.0.7 retry=3"
-        },
-        {
-          "id": "mail",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 655,
-          "width": 280
-        },
-        {
-          "id": "ip",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 760,
-          "y": 639,
-          "width": 280
-        },
-        {
-          "id": "tidy",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 1140,
-          "y": 607,
-          "width": 280
-        },
-        {
-          "id": "nums",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 1520,
-          "y": 385,
-          "width": 280
-        },
-        {
-          "id": "o1",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1520,
-          "y": 922,
-          "width": 280
-        },
-        {
-          "id": "o2",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1900,
-          "y": 583,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "raw",
-          "sourceHandle": "output",
-          "target": "mail",
-          "targetHandle": "text",
+          "target": "read",
+          "targetHandle": "reference_roles",
           "color": "any"
         },
         {
-          "source": "mail",
-          "sourceHandle": "output",
-          "target": "ip",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "ip",
-          "sourceHandle": "output",
-          "target": "tidy",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "tidy",
-          "sourceHandle": "output",
-          "target": "nums",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "tidy",
-          "sourceHandle": "output",
-          "target": "o1",
+          "source": "read",
+          "sourceHandle": "products",
+          "target": "products",
           "targetHandle": "value",
           "color": "any"
         },
         {
-          "source": "nums",
-          "sourceHandle": "output",
-          "target": "o2",
+          "source": "read",
+          "sourceHandle": "summary",
+          "target": "summary",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "read",
+          "sourceHandle": "fields",
+          "target": "fields",
           "targetHandle": "value",
           "color": "any"
         }
@@ -24373,205 +20261,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/reverse-audio",
-    "title": "Reverse Audio — NodeTool AI Workflow Template",
-    "description": "Play a track backwards - the basis of reverse-cymbal risers and pre-echo effects. Pulls the audio out of a video first, so it works on footage as well as on a bare track. Built-in media engine - no API cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "reverse-audio",
-    "name": "Reverse Audio",
-    "summary": "Play a track backwards - the basis of reverse-cymbal risers and pre-echo effects. Pulls the audio out of a video first, so it works on footage as well as on a bare track. Built-in media engine - no API cost.",
-    "tags": [
-      "audio",
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.ExtractAudio",
-        "label": "Extract Audio",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.audio.Reverse",
-        "label": "Reverse",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/reverse-audio.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "ex",
-          "type": "nodetool.video.ExtractAudio",
-          "title": "Extract Audio",
-          "x": 380,
-          "y": 351,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.audio.Reverse",
-          "title": "Reverse",
-          "x": 760,
-          "y": 351,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 335,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ex",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "ex",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/reverse-a-clip",
-    "title": "Reverse a Clip — NodeTool AI Workflow Template",
-    "description": "Play a clip backwards. Useful for loop-and-return transitions where the return leg is the same footage reversed. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "reverse-a-clip",
-    "name": "Reverse a Clip",
-    "summary": "Play a clip backwards. Useful for loop-and-return transitions where the return leg is the same footage reversed. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "tags": [
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.video.Reverse",
-        "label": "Reverse",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/reverse-a-clip.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.video.Reverse",
-          "title": "Reverse",
-          "x": 380,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 354,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/revise-an-accepted-campaign-hero",
     "title": "Revise an Accepted Campaign Hero — NodeTool AI Workflow Template",
     "description": "Apply one bounded revision to the accepted campaign hero while recording the exact change, preservation instructions, allowed response, and parent contract.",
@@ -24817,183 +20506,6 @@ export const templateEntries: TemplateEntry[] = [
           "source": "revision-finalize",
           "sourceHandle": "phase",
           "target": "out-phase",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/rewrite-this-so-a-customer-understands-it",
-    "title": "Rewrite This So a Customer Understands It — NodeTool AI Workflow Template",
-    "description": "Jargon in, plain and simple language out, at a stated reading level. The most common editing job there is, and the one most worth a repeatable workflow.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "rewrite-this-so-a-customer-understands-it",
-    "name": "Rewrite This So a Customer Understands It",
-    "summary": "Jargon in, plain and simple language out, at a stated reading level. The most common editing job there is, and the one most worth a repeatable workflow.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/rewrite-this-so-a-customer-understands-it.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 365,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 378,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/rotate-footage",
-    "title": "Rotate Footage — NodeTool AI Workflow Template",
-    "description": "Rotate a clip by a fixed angle - the fix for phone footage that arrives on its side. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "rotate-footage",
-    "name": "Rotate Footage",
-    "summary": "Rotate a clip by a fixed angle - the fix for phone footage that arrives on its side. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "tags": [
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.video.Rotate",
-        "label": "Rotate",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/rotate-footage.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.video.Rotate",
-          "title": "Rotate",
-          "x": 380,
-          "y": 351,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 335,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
           "targetHandle": "value",
           "color": "any"
         }
@@ -25338,94 +20850,6 @@ export const templateEntries: TemplateEntry[] = [
           "target": "preview_heroes",
           "targetHandle": "value",
           "color": "image"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/seo-title-and-meta-description",
-    "title": "SEO Title and Meta Description — NodeTool AI Workflow Template",
-    "description": "The two fields every CMS demands, written to their real limits — 60 and 155 characters — so nothing is truncated in the results page.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "seo-title-and-meta-description",
-    "name": "SEO Title and Meta Description",
-    "summary": "The two fields every CMS demands, written to their real limits — 60 and 155 characters — so nothing is truncated in the results page.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Marketing & Content",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/seo-title-and-meta-description.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 365,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 378,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
         }
       ]
     }
@@ -26199,7 +21623,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 601,
-          "width": 300
+          "width": 300,
+          "subtitle": "Hopeful and unhurried, like the first warm morning of spring"
         },
         {
           "id": "ag",
@@ -26580,7 +22005,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 380,
-          "width": 300
+          "width": 300,
+          "subtitle": "The tide comes in twice a day, and twice a day the harbour forgets its shape."
         },
         {
           "id": "scene",
@@ -26588,7 +22014,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 618,
-          "width": 300
+          "width": 300,
+          "subtitle": "Slow aerial shot over a small stone harbour at sunrise, the tide rising around moored fishing boats"
         },
         {
           "id": "tts",
@@ -27162,95 +22589,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/sharpen-footage",
-    "title": "Sharpen Footage — NodeTool AI Workflow Template",
-    "description": "Add apparent detail back after a denoise or a downscale. Luma carries most of the perceived sharpness; chroma is kept low to avoid colour fringing. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "sharpen-footage",
-    "name": "Sharpen Footage",
-    "summary": "Add apparent detail back after a denoise or a downscale. Luma carries most of the perceived sharpness; chroma is kept low to avoid colour fringing. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "tags": [
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.video.Sharpness",
-        "label": "Sharpness",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/sharpen-footage.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.video.Sharpness",
-          "title": "Sharpness",
-          "x": 380,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 354,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/shot-list-from-a-synopsis",
     "title": "Shot List from a Synopsis — NodeTool AI Workflow Template",
     "description": "A synopsis becomes numbered shots with framing and duration — the document a generation pipeline can iterate over, where prose is not.",
@@ -27302,7 +22640,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 365,
-          "width": 300
+          "width": 300,
+          "subtitle": "A retired lighthouse keeper finds a message in a bottle addressed to her, written in her own handwriting and dated next week. Over one stor…"
         },
         {
           "id": "ag",
@@ -27440,361 +22779,6 @@ export const templateEntries: TemplateEntry[] = [
         },
         {
           "source": "vid",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/slice-text",
-    "title": "Slice Text — NodeTool AI Workflow Template",
-    "description": "Take a fixed range out of a string by index. The blunt way to truncate a caption to a length limit.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "slice-text",
-    "name": "Slice Text",
-    "summary": "Take a fixed range out of a string by index. The blunt way to truncate a caption to a length limit.",
-    "tags": [
-      "data",
-      "utility",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/slice-text.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 478,
-          "width": 280,
-          "subtitle": "0123456789abcdefghij"
-        },
-        {
-          "id": "sl",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 490,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "sl",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "sl",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/slow-a-clip-without-dropping-pitch",
-    "title": "Slow a Clip Without Dropping Pitch — NodeTool AI Workflow Template",
-    "description": "Time stretch changes duration and leaves pitch alone — which is the whole point. Changing playback speed instead would take the pitch down with it.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "slow-a-clip-without-dropping-pitch",
-    "name": "Slow a Clip Without Dropping Pitch",
-    "summary": "Time stretch changes duration and leaves pitch alone — which is the whole point. Changing playback speed instead would take the pitch down with it.",
-    "tags": [
-      "audio",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.AudioInput",
-        "label": "Audio Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "lib.audio.TimeStretch",
-        "label": "Time Stretch",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/slow-a-clip-without-dropping-pitch.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.AudioInput",
-          "title": "Audio Input",
-          "x": 0,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "ts",
-          "type": "lib.audio.TimeStretch",
-          "title": "Time Stretch",
-          "x": 380,
-          "y": 348,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 386,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ts",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "ts",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/soften-a-plate",
-    "title": "Soften a Plate — NodeTool AI Workflow Template",
-    "description": "Blur a clip so it can sit behind titles or a picture-in-picture inset without competing for attention. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "soften-a-plate",
-    "name": "Soften a Plate",
-    "summary": "Blur a clip so it can sit behind titles or a picture-in-picture inset without competing for attention. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "tags": [
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.Blur",
-        "label": "Blur",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/soften-a-plate.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.video.Blur",
-          "title": "Blur",
-          "x": 380,
-          "y": 351,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 335,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/solarize-a-still",
-    "title": "Solarize a Still — NodeTool AI Workflow Template",
-    "description": "Invert only the tones above a threshold — the darkroom accident that became a look.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "solarize-a-still",
-    "name": "Solarize a Still",
-    "summary": "Invert only the tones above a threshold — the darkroom accident that became a look.",
-    "tags": [
-      "image",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "lib.image.filter.Solarize",
-        "label": "Solarize",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/solarize-a-still.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 356,
-          "width": 280
-        },
-        {
-          "id": "f",
-          "type": "lib.image.filter.Solarize",
-          "title": "Solarize",
-          "x": 380,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 364,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "f",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "f",
           "sourceHandle": "output",
           "target": "out",
           "targetHandle": "value",
@@ -28002,273 +22986,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/split-a-channel",
-    "title": "Split a Channel — NodeTool AI Workflow Template",
-    "description": "Pull one colour channel out as its own image. A quick way to inspect where an artefact lives, or to build a mask from one channel. Local pixel work - no model, no key, no cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "split-a-channel",
-    "name": "Split a Channel",
-    "summary": "Pull one colour channel out as its own image. A quick way to inspect where an artefact lives, or to build a mask from one channel. Local pixel work - no model, no key, no cost.",
-    "tags": [
-      "image",
-      "utility",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.image.Channels",
-        "label": "Channels",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/split-a-channel.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 374,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.image.Channels",
-          "title": "Channels",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 382,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/split-a-log-into-records",
-    "title": "Split a Log into Records — NodeTool AI Workflow Template",
-    "description": "Regex split turns one blob into a list. The pattern is the record boundary, which is often more reliable than a fixed delimiter.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "split-a-log-into-records",
-    "name": "Split a Log into Records",
-    "summary": "Regex split turns one blob into a list. The pattern is the record boundary, which is often more reliable than a fixed delimiter.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.String",
-        "label": "String",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/split-a-log-into-records.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "s",
-          "type": "nodetool.constant.String",
-          "title": "String",
-          "x": 0,
-          "y": 512,
-          "width": 280,
-          "subtitle": "2026-01-01 boot 2026-01-02 sync 2026-01-03 purge"
-        },
-        {
-          "id": "rs",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 490,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "s",
-          "sourceHandle": "output",
-          "target": "rs",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "rs",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/stabilize-handheld",
-    "title": "Stabilize Handheld — NodeTool AI Workflow Template",
-    "description": "Smooth out handheld camera shake. Stabilising moves the frame, so `crop_black` trims the empty edges it exposes. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "stabilize-handheld",
-    "name": "Stabilize Handheld",
-    "summary": "Smooth out handheld camera shake. Stabilising moves the frame, so `crop_black` trims the empty edges it exposes. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
-    "tags": [
-      "video",
-      "utility",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.video.Stabilize",
-        "label": "Stabilize",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/stabilize-handheld.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.video.Stabilize",
-          "title": "Stabilize",
-          "x": 380,
-          "y": 370,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 354,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/still-on-replicate",
     "title": "Still on Replicate — NodeTool AI Workflow Template",
     "description": "Generate an image with a Replicate model rather than a fal one. Pick a Replicate model on Render. Same graph shape as the fal and Kie variants - swapping provider is a model-field change, not a rewrite, which is the point worth demonstrating.",
@@ -28350,94 +23067,6 @@ export const templateEntries: TemplateEntry[] = [
         {
           "source": "img",
           "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/subject-lines-worth-testing",
-    "title": "Subject Lines Worth Testing — NodeTool AI Workflow Template",
-    "description": "Eight subject lines split between curiosity and clarity — the two strategies that behave differently enough to be worth an A/B, unlike eight variations on one.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "subject-lines-worth-testing",
-    "name": "Subject Lines Worth Testing",
-    "summary": "Eight subject lines split between curiosity and clarity — the two strategies that behave differently enough to be worth an A/B, unlike eight variations on one.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/subject-lines-worth-testing.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 327,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 358,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
           "target": "out",
           "targetHandle": "value",
           "color": "any"
@@ -28813,221 +23442,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/swirl-and-echo",
-    "title": "Swirl and Echo — NodeTool AI Workflow Template",
-    "description": "A phaser sweeping under a feedback delay. Both are mix-based, so the dry signal survives underneath rather than being replaced.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "swirl-and-echo",
-    "name": "Swirl and Echo",
-    "summary": "A phaser sweeping under a feedback delay. Both are mix-based, so the dry signal survives underneath rather than being replaced.",
-    "tags": [
-      "audio",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.AudioInput",
-        "label": "Audio Input",
-        "count": 1
-      },
-      {
-        "type": "lib.audio.Delay",
-        "label": "Delay",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "lib.audio.Phaser",
-        "label": "Phaser",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/swirl-and-echo.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.AudioInput",
-          "title": "Audio Input",
-          "x": 0,
-          "y": 367,
-          "width": 280
-        },
-        {
-          "id": "ph",
-          "type": "lib.audio.Phaser",
-          "title": "Phaser",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "dl",
-          "type": "lib.audio.Delay",
-          "title": "Delay",
-          "x": 760,
-          "y": 388,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 426,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ph",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "ph",
-          "sourceHandle": "output",
-          "target": "dl",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "dl",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/take-while-the-numbers-are-small",
-    "title": "Take While the Numbers Are Small — NodeTool AI Workflow Template",
-    "description": "TakeWhile stops at the first item that fails the predicate, unlike a filter, which would keep testing the rest. That difference is the reason to reach for it: it caps work rather than selecting from it. The expression binds each item as `item`.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "take-while-the-numbers-are-small",
-    "name": "Take While the Numbers Are Small",
-    "summary": "TakeWhile stops at the first item that fails the predicate, unlike a filter, which would keep testing the rest. That difference is the reason to reach for it: it caps work rather than selecting from it. The expression binds each item as `item`.",
-    "tags": [
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.List",
-        "label": "List",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.TakeWhile",
-        "label": "Take While",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/take-while-the-numbers-are-small.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "l",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "t",
-          "type": "nodetool.control.TakeWhile",
-          "title": "Take While",
-          "x": 760,
-          "y": 488,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 472,
-          "width": 280
-        },
-        {
-          "id": "fanout1",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 364,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "l",
-          "sourceHandle": "output",
-          "target": "fanout1",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "t",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "fanout1",
-          "sourceHandle": "output",
-          "target": "t",
-          "targetHandle": "input_item",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/take-a-product-shot-to-print-resolution",
     "title": "Take a Product Shot to Print Resolution — NodeTool AI Workflow Template",
     "description": "Upscale the approved product photo, then sharpen fine detail with an adjustable, light finishing pass. Set sharpness to 0 to disable it.",
@@ -29059,8 +23473,8 @@ export const templateEntries: TemplateEntry[] = [
         "count": 1
       },
       {
-        "type": "nodetool.image.SaveImageFile",
-        "label": "Save Image File",
+        "type": "nodetool.image.SaveImage",
+        "label": "Save Image",
         "count": 1
       },
       {
@@ -29129,8 +23543,8 @@ export const templateEntries: TemplateEntry[] = [
         },
         {
           "id": "save",
-          "type": "nodetool.image.SaveImageFile",
-          "title": "Save Image File",
+          "type": "nodetool.image.SaveImage",
+          "title": "Save Image",
           "x": 1200,
           "y": 427,
           "width": 300
@@ -29259,115 +23673,6 @@ export const templateEntries: TemplateEntry[] = [
           "sourceHandle": "output",
           "target": "out",
           "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/take-the-first-few",
-    "title": "Take the First Few — NodeTool AI Workflow Template",
-    "description": "Stop a stream after n items. The cheap way to cap an expensive downstream step while iterating on a workflow - take 3 while you tune, remove it when you ship. Runs entirely in-process: no model, no key, no cost.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "take-the-first-few",
-    "name": "Take the First Few",
-    "summary": "Stop a stream after n items. The cheap way to cap an expensive downstream step while iterating on a workflow - take 3 while you tune, remove it when you ship. Runs entirely in-process: no model, no key, no cost.",
-    "tags": [
-      "data",
-      "utility",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.control.Collection",
-        "label": "Collection",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.List",
-        "label": "List",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.control.Take",
-        "label": "Take",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/take-the-first-few.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "src",
-          "type": "nodetool.constant.List",
-          "title": "List",
-          "x": 0,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "op",
-          "type": "nodetool.control.Take",
-          "title": "Take",
-          "x": 760,
-          "y": 482,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 466,
-          "width": 240
-        },
-        {
-          "id": "fanout1",
-          "type": "nodetool.control.Collection",
-          "title": "Collection",
-          "x": 380,
-          "y": 358,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "src",
-          "sourceHandle": "output",
-          "target": "fanout1",
-          "targetHandle": "items",
-          "color": "any"
-        },
-        {
-          "source": "op",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        },
-        {
-          "source": "fanout1",
-          "sourceHandle": "output",
-          "target": "op",
-          "targetHandle": "input_item",
           "color": "any"
         }
       ]
@@ -29602,222 +23907,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/telephone-voice",
-    "title": "Telephone Voice — NodeTool AI Workflow Template",
-    "description": "Band-limit to a narrow midrange and drive it. Cutting both ends is what sells the effect — the distortion alone just sounds loud.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "telephone-voice",
-    "name": "Telephone Voice",
-    "summary": "Band-limit to a narrow midrange and drive it. Cutting both ends is what sells the effect — the distortion alone just sounds loud.",
-    "tags": [
-      "audio",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.AudioInput",
-        "label": "Audio Input",
-        "count": 1
-      },
-      {
-        "type": "lib.audio.Distortion",
-        "label": "Distortion",
-        "count": 1
-      },
-      {
-        "type": "lib.audio.HighPassFilter",
-        "label": "High Pass Filter",
-        "count": 1
-      },
-      {
-        "type": "lib.audio.LowPassFilter",
-        "label": "Low Pass Filter",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      }
-    ],
-    "nodeCount": 5,
-    "thumbnail": "/templates/telephone-voice.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.AudioInput",
-          "title": "Audio Input",
-          "x": 0,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "hp",
-          "type": "lib.audio.HighPassFilter",
-          "title": "High Pass Filter",
-          "x": 380,
-          "y": 367,
-          "width": 280
-        },
-        {
-          "id": "lp",
-          "type": "lib.audio.LowPassFilter",
-          "title": "Low Pass Filter",
-          "x": 760,
-          "y": 367,
-          "width": 280
-        },
-        {
-          "id": "dist",
-          "type": "lib.audio.Distortion",
-          "title": "Distortion",
-          "x": 1140,
-          "y": 367,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1520,
-          "y": 405,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "hp",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "hp",
-          "sourceHandle": "output",
-          "target": "lp",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "lp",
-          "sourceHandle": "output",
-          "target": "dist",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "dist",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/themes-across-customer-feedback",
-    "title": "Themes Across Customer Feedback — NodeTool AI Workflow Template",
-    "description": "Raw feedback becomes named themes with counts and a representative verbatim each. The verbatim is what makes the theme arguable rather than asserted.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "themes-across-customer-feedback",
-    "name": "Themes Across Customer Feedback",
-    "summary": "Raw feedback becomes named themes with counts and a representative verbatim each. The verbatim is what makes the theme arguable rather than asserted.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/themes-across-customer-feedback.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 365,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 378,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/three-ratios",
     "title": "Three Ratios — NodeTool AI Workflow Template",
     "description": "One approved cut, three deliverables. RetargetTimeline derives a new sequence per aspect ratio and never writes the source, so the trims and placements a person signed off carry over unchanged — only the frame moves. `cropped` names the clips the 9:16 crop cuts into, which is where a shot may need a board of its own.",
@@ -30010,125 +24099,6 @@ export const templateEntries: TemplateEntry[] = [
           "source": "vertical",
           "sourceHandle": "cropped",
           "target": "out_cropped",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/tidy-up-messy-text",
-    "title": "Tidy Up Messy Text — NodeTool AI Workflow Template",
-    "description": "Three cleanups in a row — collapse runs of whitespace, strip punctuation, then lowercase. The order matters, which is the point of showing it as a chain rather than one node.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "tidy-up-messy-text",
-    "name": "Tidy Up Messy Text",
-    "summary": "Three cleanups in a row — collapse runs of whitespace, strip punctuation, then lowercase. The order matters, which is the point of showing it as a chain rather than one node.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 3
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.String",
-        "label": "String",
-        "count": 1
-      }
-    ],
-    "nodeCount": 5,
-    "thumbnail": "/templates/tidy-up-messy-text.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "s",
-          "type": "nodetool.constant.String",
-          "title": "String",
-          "x": 0,
-          "y": 544,
-          "width": 280,
-          "subtitle": "The QUICK, brown --- fox!!"
-        },
-        {
-          "id": "cw",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 366,
-          "width": 280
-        },
-        {
-          "id": "rp",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 760,
-          "y": 402,
-          "width": 280
-        },
-        {
-          "id": "lc",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 1140,
-          "y": 402,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1520,
-          "y": 522,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "s",
-          "sourceHandle": "output",
-          "target": "cw",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "cw",
-          "sourceHandle": "output",
-          "target": "rp",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "rp",
-          "sourceHandle": "output",
-          "target": "lc",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "lc",
-          "sourceHandle": "output",
-          "target": "out",
           "targetHandle": "value",
           "color": "any"
         }
@@ -30861,7 +24831,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 346,
-          "width": 300
+          "width": 300,
+          "subtitle": "A night-shift janitor discovers that the office tower he cleans rearranges its floors every night at 3 a.m."
         },
         {
           "id": "ag",
@@ -31310,94 +25281,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/translate-marketing-copy-to-german",
-    "title": "Translate Marketing Copy to German — NodeTool AI Workflow Template",
-    "description": "Marketing copy translated for effect rather than word-for-word, with the formal/informal choice stated. That decision is the one that most often gets a translation rejected.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "translate-marketing-copy-to-german",
-    "name": "Translate Marketing Copy to German",
-    "summary": "Marketing copy translated for effect rather than word-for-word, with the formal/informal choice stated. That decision is the one that most often gets a translation rejected.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Marketing & Content",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/translate-marketing-copy-to-german.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 385,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 366,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 398,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/translate-a-script-for-dubbing",
     "title": "Translate a Script for Dubbing — NodeTool AI Workflow Template",
     "description": "A spoken script translated into the language you name, kept close to the original length so the new voice track fits the same footage.",
@@ -31543,204 +25426,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/trim-audio-to-a-range",
-    "title": "Trim Audio to a Range — NodeTool AI Workflow Template",
-    "description": "Cut an audio track to a start and end point. Pair it with Inspect a Clip's Audio when you need the duration before deciding where to cut.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "trim-audio-to-a-range",
-    "name": "Trim Audio to a Range",
-    "summary": "Cut an audio track to a start and end point. Pair it with Inspect a Clip's Audio when you need the duration before deciding where to cut.",
-    "tags": [
-      "audio",
-      "utility",
-      "example"
-    ],
-    "category": "Audio & Music",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.ExtractAudio",
-        "label": "Extract Audio",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.audio.Trim",
-        "label": "Trim",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 4,
-    "thumbnail": "/templates/trim-audio-to-a-range.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "ex",
-          "type": "nodetool.video.ExtractAudio",
-          "title": "Extract Audio",
-          "x": 380,
-          "y": 351,
-          "width": 280
-        },
-        {
-          "id": "tr",
-          "type": "nodetool.audio.Trim",
-          "title": "Trim",
-          "x": 760,
-          "y": 351,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 1140,
-          "y": 335,
-          "width": 240
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ex",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "ex",
-          "sourceHandle": "output",
-          "target": "tr",
-          "targetHandle": "audio",
-          "color": "any"
-        },
-        {
-          "source": "tr",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/trim-a-blurb-to-length",
-    "title": "Trim a Blurb to Length — NodeTool AI Workflow Template",
-    "description": "Cap text at a character budget with an ellipsis. The everyday fix for a card or preview that must not overflow.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "trim-a-blurb-to-length",
-    "name": "Trim a Blurb to Length",
-    "summary": "Cap text at a character budget with an ellipsis. The everyday fix for a card or preview that must not overflow.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.code.Code",
-        "label": "Code",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.constant.String",
-        "label": "String",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/trim-a-blurb-to-length.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "s",
-          "type": "nodetool.constant.String",
-          "title": "String",
-          "x": 0,
-          "y": 512,
-          "width": 280,
-          "subtitle": "A visual editor for building AI workflows that run locally on your own hardware or against cloud APIs, whichever suits the job."
-        },
-        {
-          "id": "tr",
-          "type": "nodetool.code.Code",
-          "title": "Code",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 490,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "s",
-          "sourceHandle": "output",
-          "target": "tr",
-          "targetHandle": "text",
-          "color": "any"
-        },
-        {
-          "source": "tr",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/trim-a-clip",
     "title": "Trim a Clip — NodeTool AI Workflow Template",
     "description": "Cut a clip down to an in and out point. `accurate` re-encodes so the cut lands on the exact frame instead of the nearest keyframe. Runs on your machine with the built-in media engine - no API key and no per-run cost.",
@@ -31830,271 +25515,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/turn-research-notes-into-a-comparison-table",
-    "title": "Turn Research Notes into a Comparison Table — NodeTool AI Workflow Template",
-    "description": "Messy notes become a markdown table with one row per option. Unknown cells are marked as unknown rather than filled in, which is the entire value of the exercise.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "turn-research-notes-into-a-comparison-table",
-    "name": "Turn Research Notes into a Comparison Table",
-    "summary": "Messy notes become a markdown table with one row per option. Unknown cells are marked as unknown rather than filled in, which is the entire value of the exercise.",
-    "tags": [
-      "text",
-      "data",
-      "example"
-    ],
-    "category": "Agents & Research",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/turn-research-notes-into-a-comparison-table.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 327,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 358,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/turn-specs-into-product-copy",
-    "title": "Turn Specs into Product Copy — NodeTool AI Workflow Template",
-    "description": "Paste a spec sheet, get copy. The system prompt forbids inventing anything not in the input, which is the difference between usable product text and a liability.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "turn-specs-into-product-copy",
-    "name": "Turn Specs into Product Copy",
-    "summary": "Paste a spec sheet, get copy. The system prompt forbids inventing anything not in the input, which is the difference between usable product text and a liability.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/turn-specs-into-product-copy.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 365,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 378,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/turn-a-changelog-into-release-notes",
-    "title": "Turn a Changelog into Release Notes — NodeTool AI Workflow Template",
-    "description": "Commit messages are written for engineers; release notes are read by customers. Grouping by what changed for the user is the whole translation.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "turn-a-changelog-into-release-notes",
-    "name": "Turn a Changelog into Release Notes",
-    "summary": "Commit messages are written for engineers; release notes are read by customers. Grouping by what changed for the user is the whole translation.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/turn-a-changelog-into-release-notes.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 365,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 378,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/turn-a-logo-into-print-ready-vector",
     "title": "Turn a Logo into Print-Ready Vector — NodeTool AI Workflow Template",
     "description": "A raster logo cannot be set on a billboard or embroidered. Tracing to SVG paths gives a mark that scales to any size a supplier asks for.",
@@ -32175,94 +25595,6 @@ export const templateEntries: TemplateEntry[] = [
         {
           "source": "v",
           "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/turn-a-support-thread-into-a-bug-report",
-    "title": "Turn a Support Thread into a Bug Report — NodeTool AI Workflow Template",
-    "description": "A frustrated email chain or chat thread becomes something an engineer can act on: steps, expected, actual, environment — with the missing pieces named as missing.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "turn-a-support-thread-into-a-bug-report",
-    "name": "Turn a Support Thread into a Bug Report",
-    "summary": "A frustrated email chain or chat thread becomes something an engineer can act on: steps, expected, actual, environment — with the missing pieces named as missing.",
-    "tags": [
-      "text",
-      "example"
-    ],
-    "category": "Text & Data",
-    "nodeTypes": [
-      {
-        "type": "nodetool.agents.Agent",
-        "label": "Agent",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.StringInput",
-        "label": "String Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/turn-a-support-thread-into-a-bug-report.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.StringInput",
-          "title": "String Input",
-          "x": 0,
-          "y": 365,
-          "width": 300
-        },
-        {
-          "id": "ag",
-          "type": "nodetool.agents.Agent",
-          "title": "Agent",
-          "x": 400,
-          "y": 346,
-          "width": 300
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 800,
-          "y": 378,
-          "width": 300
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "ag",
-          "targetHandle": "prompt",
-          "color": "any"
-        },
-        {
-          "source": "ag",
-          "sourceHandle": "text",
           "target": "out",
           "targetHandle": "value",
           "color": "any"
@@ -32744,94 +26076,6 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
-    "route": "/templates/vignette-a-portrait",
-    "title": "Vignette a Portrait — NodeTool AI Workflow Template",
-    "description": "Darken the corners to pull the eye inward. Radius sets where the falloff starts, softness how abruptly it arrives.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "vignette-a-portrait",
-    "name": "Vignette a Portrait",
-    "summary": "Darken the corners to pull the eye inward. Radius sets where the falloff starts, softness how abruptly it arrives.",
-    "tags": [
-      "image",
-      "example"
-    ],
-    "category": "Image & Design",
-    "nodeTypes": [
-      {
-        "type": "nodetool.input.ImageInput",
-        "label": "Image Input",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "lib.image.filter.Vignette",
-        "label": "Vignette",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/vignette-a-portrait.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.ImageInput",
-          "title": "Image Input",
-          "x": 0,
-          "y": 403,
-          "width": 280
-        },
-        {
-          "id": "f",
-          "type": "lib.image.filter.Vignette",
-          "title": "Vignette",
-          "x": 380,
-          "y": 346,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 411,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "f",
-          "targetHandle": "image",
-          "color": "any"
-        },
-        {
-          "source": "f",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
     "route": "/templates/voice-a-script-in-two-voices",
     "title": "Voice a Script in Two Voices — NodeTool AI Workflow Template",
     "description": "A two-hander needs two voices. Synthesising each part separately and joining them is what lets you re-record one line without re-rendering the whole exchange.",
@@ -32887,7 +26131,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 360,
-          "width": 300
+          "width": 300,
+          "subtitle": "Did you remember to book the train tickets?"
         },
         {
           "id": "b",
@@ -32895,7 +26140,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 612,
-          "width": 300
+          "width": 300,
+          "subtitle": "I did. Two window seats, leaving at nine."
         },
         {
           "id": "ta",
@@ -32961,94 +26207,6 @@ export const templateEntries: TemplateEntry[] = [
         },
         {
           "source": "cat",
-          "sourceHandle": "output",
-          "target": "out",
-          "targetHandle": "value",
-          "color": "any"
-        }
-      ]
-    }
-  },
-  {
-    "route": "/templates/warm-up-a-cold-clip",
-    "title": "Warm Up a Cold Clip — NodeTool AI Workflow Template",
-    "description": "Per-channel colour balance — lift red, drop blue. A grade you can apply without a GPU, since it runs on the CPU media engine rather than a shader.",
-    "priority": 0.6,
-    "changeFrequency": "monthly",
-    "indexable": true,
-    "slug": "warm-up-a-cold-clip",
-    "name": "Warm Up a Cold Clip",
-    "summary": "Per-channel colour balance — lift red, drop blue. A grade you can apply without a GPU, since it runs on the CPU media engine rather than a shader.",
-    "tags": [
-      "video",
-      "example"
-    ],
-    "category": "Video",
-    "nodeTypes": [
-      {
-        "type": "nodetool.video.ColorBalance",
-        "label": "Color Balance",
-        "count": 1
-      },
-      {
-        "type": "nodetool.output.Output",
-        "label": "Output",
-        "count": 1
-      },
-      {
-        "type": "nodetool.input.VideoInput",
-        "label": "Video Input",
-        "count": 1
-      }
-    ],
-    "nodeCount": 3,
-    "thumbnail": "/templates/warm-up-a-cold-clip.jpg",
-    "graph": {
-      "nodes": [
-        {
-          "id": "intro-comment",
-          "type": "nodetool.workflows.base_node.Comment",
-          "title": "Comment",
-          "x": 0,
-          "y": 0,
-          "width": 560,
-          "isComment": true
-        },
-        {
-          "id": "in",
-          "type": "nodetool.input.VideoInput",
-          "title": "Video Input",
-          "x": 0,
-          "y": 327,
-          "width": 280
-        },
-        {
-          "id": "cb",
-          "type": "nodetool.video.ColorBalance",
-          "title": "Color Balance",
-          "x": 380,
-          "y": 351,
-          "width": 280
-        },
-        {
-          "id": "out",
-          "type": "nodetool.output.Output",
-          "title": "Output",
-          "x": 760,
-          "y": 335,
-          "width": 280
-        }
-      ],
-      "edges": [
-        {
-          "source": "in",
-          "sourceHandle": "output",
-          "target": "cb",
-          "targetHandle": "video",
-          "color": "any"
-        },
-        {
-          "source": "cb",
           "sourceHandle": "output",
           "target": "out",
           "targetHandle": "value",
@@ -33560,7 +26718,8 @@ export const templateEntries: TemplateEntry[] = [
           "title": "String Input",
           "x": 0,
           "y": 463,
-          "width": 300
+          "width": 300,
+          "subtitle": "a cosy reading nook in a treehouse on a rainy afternoon"
         },
         {
           "id": "ag",

@@ -28,7 +28,11 @@ export interface ProjectStarter {
  * agent is handed and what the user would type themselves.
  */
 export const starterLabel = (name: string): string => {
-  const words = name.replace(/[-_]+/g, " ").trim();
+  // "3d" and "2d" are abbreviations, so "blockout-3d" reads "Blockout 3D".
+  const words = name
+    .replace(/[-_]+/g, " ")
+    .trim()
+    .replace(/\b([23])d\b/g, "$1D");
   return words.length === 0 ? name : words[0].toUpperCase() + words.slice(1);
 };
 
@@ -263,6 +267,25 @@ export const composeFirstTurn = ({
     parts.push(`Use these entities: ${tokens.join(", ")}.`);
   }
   return parts.filter((part) => part.length > 0).join("\n\n");
+};
+
+/**
+ * A Create prompt that carries the entities picked on Home. Each one the
+ * prompt does not already mention goes on its own last line as its
+ * `entity://<id>` token, which the server expands into the entity's name,
+ * descriptor and reference picture when the take is generated.
+ */
+export const promptWithEntities = (
+  prompt: string,
+  entityIds: readonly string[]
+): string => {
+  const tokens = entityIds
+    .map((id) => `entity://${id}`)
+    .filter((token) => !prompt.includes(token));
+  if (tokens.length === 0) {
+    return prompt;
+  }
+  return [prompt.trim(), tokens.join(" ")].filter((part) => part.length > 0).join("\n\n");
 };
 
 export interface SpendEstimate {

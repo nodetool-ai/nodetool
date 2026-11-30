@@ -30,12 +30,15 @@
 - [For marketing teams](https://nodetool.ai/marketing.md): hand a brief to an agent; campaign assets at volume.
 - [Game development](https://nodetool.ai/gamedev.md): the open-source 2D and 3D game engine agents build in: tools, editor, export, and limits.
 - [AI image editor](https://nodetool.ai/ai-image-editor.md): layered image editing where one generated layer is regenerated without touching the rest.
+- [Indian languages](https://nodetool.ai/indian-languages.md): voiceover in 10 Indian languages and transcription in 22 with Sarvam, SRT captions, dubbing, and 9:16 cuts.
 - [AI video editor](https://nodetool.ai/ai-video-editor.md): storyboard, shots, voiced script, and an editable multi-track timeline, built by an agent.
+- [3D blockout](https://nodetool.ai/3d-blockout): stage a shot as a grey 3D set, film it with a free camera on the timeline, and send it to a video model as the camera reference.
 - [MCP server](https://nodetool.ai/mcp.md): the MCP server for Claude Code, Codex, OpenCode, and Cursor: install, tools, transports, and keys.
 - [Download](https://nodetool.ai/download): installers for macOS, Windows, and Linux.
 - [AI model directory](https://nodetool.ai/models): every supported image, video, audio, and language model, by provider.
 - [Node-based AI](https://nodetool.ai/node-based-ai): build AI workflows with nodes instead of prompts.
 - [Node-based workflows](https://nodetool.ai/node-based-workflows): node-based workflows you can check, run, and rerun.
+- [Live demo](https://nodetool.ai/demo): the timeline editor and node editor running in the browser, with no download or sign-in.
 - [Documentation](https://docs.nodetool.ai/llms.txt): install guides, key concepts, node reference, API reference, CLI.
 
 ## Editors and capabilities
@@ -45,6 +48,7 @@
 - [Game Editor guide](https://docs.nodetool.ai/game-editor): scene tree, inspector, scripts, play mode, publishing, and export.
 - [Native Game Engine reference](https://docs.nodetool.ai/game-engine/): game documents, scripts, physics, assets, agent authoring, and current coverage.
 - [AI storyboard generator](https://nodetool.ai/storyboards): turn a brief into scenes and shots, render each shot, and assemble a timeline. Example films with every shot shown.
+- [Preset previews](https://nodetool.ai/presets): camera move, look and effect presets, each with a short preview render and the model that made it.
 - [Storyboard Editor guide](https://docs.nodetool.ai/storyboard-editor): scenes and shots, still and clip renders, takes, and assembling a timeline.
 - [Video Editor guide](https://docs.nodetool.ai/video-editor): multi-track timeline editing and export.
 - [Video ad templates](https://nodetool.ai/ad-library): editable vertical video ad templates, each with beats, timing, and formats, and each shipped as a mini app.
@@ -76,7 +80,7 @@
 - [Ideogram Alternative for Editable Image Workflows](https://nodetool.ai/alternatives/ideogram)
 - [Recraft Alternative for Repeatable AI Design Workflows](https://nodetool.ai/alternatives/recraft)
 - [Dreamina Alternative for Editable AI Media Projects](https://nodetool.ai/alternatives/dreamina)
-- [ComfyUI Alternatives: NodeTool, Figma Weave, Flora, Krea](https://nodetool.ai/alternatives/comfyui)
+- [8 ComfyUI Alternatives: Open Source, Mac, Linux & Online](https://nodetool.ai/alternatives/comfyui)
 - [Weavy Alternative — Now Figma Weave](https://nodetool.ai/alternatives/weavy)
 - [Figma Weave Alternative: Open-Source, Self-Hosted](https://nodetool.ai/alternatives/figma-weave)
 - [Runway alternative — open source, your own keys](https://nodetool.ai/alternatives/runway)
@@ -105,8 +109,8 @@
 - [AI Social Media Content Generator](https://nodetool.ai/solutions/social-content): Fill a content calendar in one run. NodeTool plans posts, writes copy, and renders matching visuals for every slot — batched on one canvas with your own keys.
 - [AI YouTube Thumbnail Generator](https://nodetool.ai/solutions/youtube-thumbnails): Generate YouTube thumbnail images and hook lines from a video topic. NodeTool writes the hooks, renders one color-graded image per hook, and runs on your own keys.
 - [AI Photo Enhancement and Restoration](https://nodetool.ai/solutions/photo-restoration): Batch-enhance photos with AI. NodeTool runs auto-contrast, color, sharpening, and an AI grading pass on every image. For old photos, swap in a restoration model.
-- [Local-First AI Workflows](https://nodetool.ai/solutions/local-first): Run AI workflows entirely on your own hardware. NodeTool Studio executes open-weight models locally — no account, no data leaving your machine, no per-token bill.
-- [AI Workflows for Researchers](https://nodetool.ai/solutions/researchers): Automate literature review and research synthesis. NodeTool fetches papers, summarizes findings, and builds structured outputs — a visual, reproducible pipeline you own.
+- [Local-First AI Workflows](https://nodetool.ai/solutions/local-first): Run an AI workflow on your own computer with the network off. NodeTool Studio sends the prompt to a local Ollama model, keeps the project on disk, and needs no account.
+- [AI Research Workflows for Researchers](https://nodetool.ai/solutions/researchers): Turn a research question into a cited briefing. NodeTool's Research Agent workflow searches the web, opens the sources, and writes a Markdown brief you can rerun on the next topic.
 - [Privacy-First AI Workflow Builder](https://nodetool.ai/solutions/privacy-first): Keep your data on your own machine. NodeTool Studio runs image, video, audio, and text workflows on local models with no account and nothing sent to a third-party server unless you choose to.
 - [Self-Hosted AI Workflows](https://nodetool.ai/solutions/self-hosted): Run NodeTool on your own server with Docker. Full control over data, uptime, and cost — no vendor lock-in and no per-seat SaaS bill.
 

@@ -1,48 +1,40 @@
 ---
 layout: page
 title: "Models & Providers"
-description: "Every AI model NodeTool runs — GPT-5.6, Claude Opus 5, Gemini, Grok, DeepSeek, Llama; FLUX, Nano Banana, Seedream, Ideogram; Sora 2, Veo 3.1, Kling, Wan, Seedance; ElevenLabs, Suno, Whisper — across 30+ providers, local or cloud, bring-your-own-key."
+description: "Model catalog by task type (text, image, video, audio, 3D, embeddings) with the provider that serves each, local or cloud."
 ---
 
-> **Overview / start here.** For the full catalog of model families see [Supported Models](models.md); for connecting and configuring each provider see [Providers](providers.md); for the desktop download panel see [Models Manager](models-manager.md).
+This page lists which models exist for each task. Keys and setup for each provider are in [Providers](providers.md). Models that run on your computer are in [Local Models](models.md), and the download panel is in [Models Manager](models-manager.md).
 
-Run models locally, through cloud APIs with your own keys, or both in the same graph.
+> **Runs:** on your computer or in the cloud, chosen per node. **Needs:** a provider key for cloud models (see [Providers](providers.md)), nothing for local models. **Hardware:** local models need disk space and ideally a GPU or an Apple Silicon Mac. Check each model's download size in the Models Manager.
+{: .callout-note}
 
 ## Local vs. cloud
 
-### Local
+| | Local | Cloud (bring your own key) |
+|---|---|---|
+| Data | Stays on your disk | Sent to the provider |
+| Cost | Free after download | Billed by the provider at its own price, with no NodeTool markup |
+| Network | Works offline | Needs internet |
+| Models | What you downloaded | Latest provider releases |
 
-- Data stays on your disk
-- Free after download
-- Works offline
-- 4–20 GB per model; needs a capable GPU or Apple Silicon
+## If it fails
 
-### Cloud (BYOK)
+Missing key, rejected key, rate limit, and insufficient balance errors are described under [Providers: If it fails](providers.md#if-it-fails). Add keys in **Settings → Models & Providers**.
 
-- No download
-- Runs on the provider's hardware
-- Latest model releases
-- Billed by the provider, at the provider's price — no NodeTool markup
-- Requires internet; data goes to the provider
-
-### Mixed
-
-Pick the best provider per node:
-- ASR (Whisper) — local for sensitive audio
-- Image generation — Flux locally for control, FAL/KIE cloud for speed
-- Document processing — local for confidential files
+- **Local model not downloaded:** download it in the [Models Manager](models-manager.md) before running. See [Local Models](models.md) for what runs on your machine.
 
 ---
 
 ## Cloud models
 
-NodeTool reaches thousands of cloud models across 30+ providers, all through the same generic nodes. The catalog below is grouped by what you're generating — text, images, video, speech and music, 3D, embeddings. Every model runs on your own API key (BYOK): you're billed by the provider at the provider's price, with no NodeTool markup. Add a key in **Settings → Models & Providers** and the models show up in the node's model dropdown.
-
-Most chat providers fetch their model list live from the provider's API, so the list reflects new releases. A few use fixed lists, such as kie.ai's chat gateway and Meta AI's offline fallback. Image, video, audio, and 3D models come from manifests or static lists that each provider ships (`packages/runtime/src/providers/` and the `packages/*-nodes/` packages), so they track what NodeTool exposes. The model names below are examples and drift as providers release.
+Add a key in **Settings → Models & Providers** and that provider's models appear in the node's model dropdown. Chat model lists usually come straight from the provider, so new releases show up without an update. Image, video, audio, and 3D model lists ship with NodeTool and grow with each release. Model names below are examples. The secret each provider needs is in [Providers](providers.md).
 
 ### Text & chat models (LLMs)
 
-The generic `nodetool.agents.Agent` and chat nodes route to whichever provider owns the model you pick. Swap `claude-opus-5` for `gpt-5.6` or `gemini-3.1-pro-preview` without changing the rest of the graph.
+Most people need one row from the first table. The other tables are for running models on your own computer, reaching many companies' models through one key, or using a subscription you already pay for.
+
+**Direct providers.** The company that makes the models also serves them.
 
 | Provider | Model families |
 |---|---|
@@ -51,32 +43,71 @@ The generic `nodetool.agents.Agent` and chat nodes route to whichever provider o
 | <img src="assets/icons/gemini.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> Google Gemini | Gemini 3.5 Flash, Gemini 3.1 Pro, Gemini 3.1 Flash-Lite, Gemini 2.5 Pro |
 | <img src="assets/icons/xai.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> xAI | Grok 4, Grok 3, Grok Code |
 | DeepSeek | DeepSeek-V3, DeepSeek-R1 (reasoning) |
-| Groq | Llama, Qwen, GPT-OSS, Kimi K2 on LPU inference |
 | Mistral | Mistral Large, Mistral Medium, Mistral Small, Mixtral, Codestral, Magistral |
-| Cerebras | Llama, Qwen, GPT-OSS on wafer-scale inference |
 | Alibaba Cloud | Qwen3-Max, Qwen-Plus, Qwen-Flash, Qwen-Turbo, Qwen3-VL |
-| GMI Cloud | Llama, DeepSeek, Qwen (open-weight) |
 | Moonshot | Kimi K2, Kimi latest |
-| Meta AI | Muse Spark |
 | <img src="assets/icons/minimax.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> MiniMax | MiniMax M2.7, M2.5, M2.1, M2 (plus high-speed variants) |
-| OpenRouter | 300+ models proxied through one key (Claude, GPT, Gemini, Llama, Qwen, DeepSeek, …) |
-| Requesty | Claude, GPT, Gemini, DeepSeek, Grok and more through one OpenAI-compatible router |
-| API Route | Hosted Claude, GPT, Gemini and DeepSeek chat models through an OpenAI-compatible API |
-| Opper | Claude, GPT, Gemini, DeepSeek, Kimi and more through one EU-hosted OpenAI-compatible gateway |
-| Together AI | Llama, Qwen, DeepSeek, Mixtral, GLM, Kimi, and more open models |
-| Evolink | GPT, Claude, Gemini, DeepSeek through one gateway key |
-| kie.ai | GPT, Claude, Grok, Kimi, DeepSeek, and Gemini models through its chat gateway |
-| Codex (OpenAI OAuth) | GPT chat models via your ChatGPT/Codex login |
-| Claude Agent SDK | Claude via your local `claude` CLI subscription |
-| Ollama · vLLM · LM Studio · llama.cpp · llama.cpp local | Any local open-weight model served by your own engine (Llama, Qwen, Gemma, DeepSeek, Mistral, Phi, GPT-OSS) |
-| HuggingFace | The most-liked warm inference models on the Hub, through Inference Providers |
-| FAL | Chat through fal's OpenAI-compatible route (OpenRouter's catalog) |
+| Meta AI | Muse Spark |
 
-Reasoning, tool calling, and vision input are exposed where the provider supports them. For local text generation without an API key, see [Supported Models](models.md#local-inference-engines) (Ollama, llama.cpp, MLX, Transformers.js).
+**Local engines.** Models run on your computer, with no key and no per-use cost.
+
+| Engine | Models |
+|---|---|
+| Ollama · vLLM · LM Studio · llama.cpp · llama.cpp local | Any downloadable model the engine runs, such as Llama, Qwen, Gemma, DeepSeek, Mistral, Phi, and GPT-OSS |
+
+**Multi-model routers.** One key reaches models from many companies.
+
+| Provider | Models |
+|---|---|
+| OpenRouter | 300+ models, including Claude, GPT, Gemini, Llama, Qwen, and DeepSeek |
+| Requesty | Claude, GPT, Gemini, DeepSeek, Grok, and more |
+| API Route | Claude, GPT, Gemini, and DeepSeek |
+| Opper | Claude, GPT, Gemini, DeepSeek, Kimi, and more, hosted in the EU |
+| Cheaper Inference | Claude, GPT, Gemini, DeepSeek, and more |
+| Runcrate | DeepSeek, Qwen, GLM, Kimi, GPT-OSS, and other downloadable models |
+| Standard Compute | Downloadable and commercial models, plus a `StandardCompute` model that picks one for you |
+| UberLLM | Claude, GPT, Gemini, DeepSeek, Qwen, and more, plus image models such as FLUX, Seedream, and Qwen Image |
+| Evolink | GPT, Claude, Gemini, and DeepSeek |
+| kie.ai | GPT, Claude, Grok, Kimi, DeepSeek, and Gemini |
+| FAL | The OpenRouter catalog, on your FAL key |
+
+**Open-model hosts.** These companies serve models that anyone can download, on
+their own servers.
+
+| Provider | Models |
+|---|---|
+| Groq | Llama, Qwen, GPT-OSS, Kimi K2 |
+| Cerebras | Llama, Qwen, GPT-OSS |
+| Together AI | Llama, Qwen, DeepSeek, Mixtral, GLM, Kimi, and more |
+| GMI Cloud | Llama, DeepSeek, Qwen |
+| HuggingFace | Popular models on the Hub that a hosting partner is serving right now |
+
+**Your existing subscription.** Sign in instead of pasting a key, and use goes
+against the plan you already pay for.
+
+| Provider | Models |
+|---|---|
+| Codex | GPT chat models, with your ChatGPT sign-in |
+| Claude | Claude models, through Claude Code installed on your computer and your Claude plan |
+
+Reasoning, tool calling, and vision input are available where the provider supports them. For local text generation, see [Local Models](models.md#local-inference-engines).
+
+### Models for agents
+
+An agent calls NodeTool's tools on every step, so its model must support tool calling. The language model picker labels each model with what NodeTool knows about it:
+
+| Label | Meaning |
+|---|---|
+| No tools | The provider says the model can't call tools, so agents can't use it. |
+| Free tier | An OpenRouter `:free` route. OpenRouter [limits free models](https://openrouter.ai/docs/api-reference/limits) to 20 requests a minute, and to 50 a day on an account that has bought fewer than 10 credits. An agent run makes a request per step, so a long run often stalls or fails. The paid route of the same model is not under these limits. |
+| Agent default | A model NodeTool uses by default for agent work: Claude Sonnet 5, GPT-5.4 mini and GPT-5 mini. |
+| No label | NodeTool has no information either way. The model may work. |
+
+The labels say whether a model can run an agent. They do not say which model is best for text, image, or video work.
 
 ### Image generation models
 
-Generate and edit images through `nodetool.image.TextToImage` and `nodetool.image.ImageToImage`.
+Generate and edit images with the **Text To Image** and **Image To Image** nodes, or ask the agent.
 
 **Flagship models**
 
@@ -108,7 +139,7 @@ Access aggregators ([FAL](https://fal.ai/), [Replicate](https://replicate.com/),
 
 ### Video generation models
 
-Generate video through `nodetool.video.TextToVideo` and `nodetool.video.ImageToVideo`.
+Generate video with the **Text To Video** and **Image To Video** nodes, or ask the agent.
 
 **Flagship models**
 
@@ -144,7 +175,7 @@ Generate video through `nodetool.video.TextToVideo` and `nodetool.video.ImageToV
 
 ### Speech, audio & music models
 
-Generate speech through `nodetool.audio.TextToSpeech`, transcribe with `nodetool.text.AutomaticSpeechRecognition`, and create music through provider music nodes.
+Generate speech with the **Text To Speech** node, transcribe with the **Automatic Speech Recognition** node, and create music with each provider's music nodes.
 
 **Text-to-speech (TTS)**
 
@@ -170,7 +201,7 @@ Generate speech through `nodetool.audio.TextToSpeech`, transcribe with `nodetool
 
 | Provider | Music & sound models |
 |---|---|
-| Suno (via kie.ai) | Suno — song generation, extend, cover, remix |
+| Suno (via kie.ai) | Suno: song generation, extend, cover, remix |
 | <img src="assets/icons/elevenlabs.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> ElevenLabs | V3 Dialogue, Sound Effects |
 | <img src="assets/icons/minimax.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> MiniMax | Music 01, Music 1.5, Music 2.6 |
 | <img src="assets/icons/gemini.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> Google | Lyria 3.5, Lyria 3 Clip |
@@ -178,18 +209,18 @@ Generate speech through `nodetool.audio.TextToSpeech`, transcribe with `nodetool
 
 ### 3D generation models
 
-Generate 3D assets through `nodetool.model3d.TextTo3D` and `nodetool.model3d.ImageTo3D`.
+Generate 3D models with the **Text To 3D** and **Image To 3D** nodes.
 
 | Model | Provider | Capabilities | Key features |
 |-------|----------|-------------|--------------|
 | **Meshy AI** | Meshy (`MESHY_API_KEY`) | T2M/I2M | Textured mesh generation |
 | **Rodin AI** | Rodin (`RODIN_API_KEY`) | T2M/I2M | High-fidelity 3D creation |
 
-AtlasCloud also lists 3D models. Open 3D families such as Hunyuan3D and Trellis run through provider-specific FAL and Replicate nodes, not the generic nodes. See [Providers](providers.md) for details.
+AtlasCloud also lists 3D models. Open 3D families such as Hunyuan3D and Trellis run through provider-specific FAL and Replicate nodes, not the generic nodes. See [Providers](providers.md#media-specialists) for the providers.
 
 ### Embedding models
 
-Power RAG and semantic search through embedding nodes.
+Embedding models turn text into numbers so that [collections](collections.md) can find passages by meaning instead of exact words.
 
 | Provider | Embedding models |
 |---|---|
@@ -200,67 +231,27 @@ Power RAG and semantic search through embedding nodes.
 | Voyage AI | voyage-3.5 and the Voyage line |
 | Jina AI | jina-embeddings-v3 |
 | Together AI | m2-bert, BGE, and other open embedding models |
-| Ollama · llama.cpp local · Transformers.js | Embedding models that run on your machine with no key (Transformers.js downloads ONNX models on first use) |
+| Ollama · llama.cpp local · Transformers.js | Embedding models that run on your machine with no key (Transformers.js downloads its models on first use) |
 | vLLM · OpenRouter · Replicate · HuggingFace | Any embedding model the server or provider lists |
 
 ### Using these models
 
-Access these models through NodeTool's **generic nodes**:
-
-1. **For Video**: Use `nodetool.video.TextToVideo` or `nodetool.video.ImageToVideo`
-2. **For Images**: Use `nodetool.image.TextToImage`
-3. **For 3D**: Use `nodetool.model3d.TextTo3D` or `nodetool.model3d.ImageTo3D`
-4. **For Music**: Use the kie.ai Suno nodes (Generate Music, Extend Music, Upload And Cover Audio, Add Vocals, and others)
-5. **Select Provider**: Click the model dropdown in the node properties
-6. **Configure API**: Add provider API keys in `Settings → Models & Providers`
-
-**Access via kie.ai (recommended for broad model support):**
-Many of these models are available through [kie.ai](https://kie.ai/), an AI provider aggregator that often offers competitive or lower pricing compared to upstream providers.
-- Configure using `KIE_API_KEY` in `Settings → Models & Providers`
-
-**Access via fal.ai:**
-- Configure using `FAL_API_KEY` in `Settings → Models & Providers`
-
-
-> **Cost Considerations**: Cloud models typically charge per generation. Check each provider's pricing before extensive use. Local models are free after download but require capable hardware.
-
+Music uses the kie.ai Suno nodes (Generate Music, Extend Music, Upload And Cover Audio, Add Vocals, and others). kie.ai and fal.ai carry many of the models above under one key each. Cloud models charge per generation.
 
 ---
 
 ## Getting Started
 
-### Option 1: Start with Local Models (Recommended)
+**Local:** open the logo menu, choose **Model Manager**, and on an empty install use **Get Started**. It detects your hardware and lists models that fit. Download a chat model and an image model (progress shows under **Downloads** in the logo menu), then run templates that use them offline.
 
-1. Open the logo menu and choose **Model Manager**
-2. On an empty install it opens on **Get Started**, which detects your hardware and lists current models that fit it. Pick a chat model and an image model.
-3. Download them. Progress shows under **Downloads** in the logo menu.
-4. Run templates that use those models. They work offline.
-
-### Option 2: Start with Cloud Providers
-
-1. Get an API key from a provider:
-   - <img src="assets/icons/openai.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> [OpenAI](https://platform.openai.com) – GPT, Whisper, Sora
-   - <img src="assets/icons/anthropic.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> [Anthropic](https://www.anthropic.com) – Claude models
-   - <img src="assets/icons/gemini.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> [Google](https://ai.google.dev) – Gemini models
-2. In NodeTool, go to **Settings → Models & Providers**
-3. Paste your API key
-4. Select the provider when using AI nodes
+**Cloud:** get a key from [OpenAI](https://platform.openai.com), [Anthropic](https://www.anthropic.com), or [Google](https://ai.google.dev), paste it in **Settings → Models & Providers**, and select that provider in the AI node.
 
 ---
 ## Detailed Guides
 
-### General
-- **[Models Manager](models-manager.md)** – Download and manage AI models
-- **[Getting Started](getting-started.md)** – First workflow
-
-### Local AI
-- **[Supported Models](models.md)** – List of local models (llama.cpp, MLX, Whisper, Flux)
-
-### Cloud AI
-- **[Providers Guide](providers.md)** – Set up OpenAI, Anthropic, Google
-- **[HuggingFace Integration](huggingface.md)** – Access 500,000+ models
-
-### Advanced
-- **[ComfyUI](comfyui.md)** – Run an exported ComfyUI workflow as a node, locally, on a GPU worker, or on Comfy Cloud
-- **[Self-Hosted Deployment](self-hosted-deployment.md)** – Secure deployments
-- **[Deployment Guide](deployment.md)** – Cloud infrastructure
+- **[Providers](providers.md)**: which key each provider needs and what it offers
+- **[Local Models](models.md)**: engines that run on your machine
+- **[HuggingFace Integration](huggingface.md)**: models from the Hugging Face Hub
+- **[ComfyUI](comfyui.md)**: run an exported ComfyUI workflow as a node, locally, on a GPU worker, or on Comfy Cloud
+- **[Self-Hosted Deployment](self-hosted-deployment.md)**: secure deployments
+- **[Deployment Guide](deployment.md)**: cloud infrastructure

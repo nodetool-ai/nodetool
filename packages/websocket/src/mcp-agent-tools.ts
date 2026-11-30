@@ -22,6 +22,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { registerPackMcpTools } from "./mcp-pack-tools.js";
 import type { JsonSchema, ProcessingContext } from "@nodetool-ai/runtime";
 import {
   DIRECT_TOOL_NAMES,
@@ -58,9 +59,14 @@ import {
   MCP_SANDBOX_PROMPTS,
   buildMcpSandboxCatalog,
   extractInjectableImages,
-  stripImagePayload
+  stripImagePayload,
+  PROVIDER_TOOL_NAMES
 } from "@nodetool-ai/agents";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
+import {
+  attachRunCostLedger,
+  withGenerationAdmission
+} from "@nodetool-ai/execution";
 import type { BaseProvider } from "@nodetool-ai/runtime";
 import { uiToolSchemas } from "@nodetool-ai/protocol";
 import { missingPackDetailsOf } from "@nodetool-ai/protocol";
@@ -78,26 +84,38 @@ import {
 import { WORKFLOW_DOCUMENT_TOOL_NAMES } from "@nodetool-ai/node-sdk";
 import {
   createLogger,
+  getDefaultAssetsPath,
   getNodetoolDataDir,
   isGoogleWorkspaceEnabled
 } from "@nodetool-ai/config";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { loadSharpOrThrow } from "@nodetool-ai/runtime";
 import { getAssetAdapter } from "./lib/storage.js";
+import { createTempUrlResolver } from "./lib/temp-url-resolver.js";
+import { generationAdmissionFor } from "./lib/generation-admission.js";
+import { registerDslFlowBackend } from "./flow-backend.js";
 import { normalizeAssetContentType } from "./lib/asset-paths.js";
+import { toAssetResponse } from "./lib/asset-response.js";
 import {
   createAssetModelInterface,
   updateAssetBytesModelInterface
 } from "./lib/asset-model-interface.js";
+import { getAssetInfoModelInterface } from "@nodetool-ai/asset-services/text-documents";
+import {
+  IMPORTED_DIRECTORY,
+  saveProjectAsset
+} from "@nodetool-ai/asset-services/project-asset";
 import type { McpServerOptions } from "./mcp-server.js";
 import type { FrontendRendererService } from "./frontend-renderer-registry.js";
 import { isRecord, isString } from "./lib/wire-values.js";
 import { registerSkillPrompts } from "./mcp-skill-prompts.js";
+import { registerMiniAppMcpTools, MINI_APP_TOOL_NAMES } from "./mcp-apps.js";
+import { getWorkflowRuntimeEnvironment } from "./http-api.js";
 
 const log = createLogger("nodetool.websocket.mcp-agent-tools");
 const execFile = promisify(execFileCallback);
@@ -111,6 +129,39 @@ const WORKFLOW_READINESS_TOOL_NAMES = new Set([
   "plan_workflow",
   "update_workflow_plan_step",
   "build_workflow_from_plan"
+]);
+
+/**
+ * Direct tools on other entrances that the MCP mount does not list. Actions
+ * still reach them through `nodetool.*` and sandbox imports.
+ */
+const MCP_SANDBOX_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "http_request",
+  "browser",
+  "todo_write"
+]);
+
+/**
+ * Direct on this mount only. MCP has no system prompt, so the skill catalog a
+ * chat turn carries never reaches a client. These two let the client's model
+ * find and read NodeTool's skills, shipped and the user's own, without
+ * writing an action first.
+ */
+export const MCP_SKILL_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "list_skills",
+  "load_skill"
+]);
+
+/**
+ * Direct on this mount only. Every generation tool takes `background: true`
+ * and answers with a `generation_id` and a hint to call `await_generation` or
+ * `get_generation`. Elsewhere a chat turn reaches those through its actions;
+ * an MCP client follows the hint literally, so the tools it names are listed.
+ */
+export const MCP_GENERATION_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "list_generations",
+  "get_generation",
+  "await_generation"
 ]);
 
 /**
@@ -147,21 +198,38 @@ function buildAgentToolContext(userId: string): ProcessingContext {
     secretResolver: (key: string) => getSecret(key, userId),
     storage,
     workspaceDir,
-    workspaceStorage: new FileStorageAdapter(workspaceDir)
+    workspaceStorage: new FileStorageAdapter(workspaceDir),
+    // `download_file` and the other binary tools answer with a URL the client
+    // renders. Without a resolver that URL was the raw `supabase://` or
+    // `s3://` storage uri, which no MCP client can load. The resolver signs a
+    // cloud object, as the chat runner's context does.
+    tempUrlResolver: createTempUrlResolver(storage, getDefaultAssetsPath()),
+    // A chat turn and a workflow run are admitted against credits and quotas
+    // before they start. An MCP session has neither, so each generation is
+    // admitted on its own, before its provider is called.
+    generationLifecycle: withGenerationAdmission({}, (request, generationId) =>
+      admitGeneration(request, generationId)
+    )
+  });
+  // The admission reserves each managed-provider estimate and releases it on
+  // the generation's terminal prediction message, which it observes on this
+  // context, so it is bound once the context exists.
+  const admitGeneration = generationAdmissionFor(userId, context);
+  // The generation tracker. Every generation tool writes its record through
+  // the prediction messages this context emits, and `get_generation`,
+  // `await_generation` and `list_generations` read that record. Without a
+  // listener no row was written, so a background generation could never be
+  // collected by its id, and no MCP generation was ledgered. The listener
+  // lives as long as the session's context.
+  attachRunCostLedger(context, {
+    userId,
+    workflowId: null,
+    resolveSecret: (key) => context.getSecret(key)
   });
   context.setModelInterfaces({
     createAsset: createAssetModelInterface,
     updateAssetBytes: updateAssetBytesModelInterface,
-    getAssetInfo: async ({ userId, assetId }) => {
-      const asset = await Asset.find(userId, assetId);
-      if (!asset) return null;
-      return {
-        id: asset.id,
-        content_type: asset.content_type,
-        name: asset.name,
-        metadata: asset.metadata ?? null
-      };
-    }
+    getAssetInfo: getAssetInfoModelInterface
   });
   return context;
 }
@@ -294,6 +362,121 @@ export function toToolResponse(result: unknown) {
     : withError;
 }
 
+const MCP_VIEW_IMAGE_DESCRIPTION =
+  "Load the pixels of an image so you can inspect it. Returns MCP image " +
+  "content and, for a stored asset or a public https:// URL, a `url` the " +
+  "chat can display. To show the image to the user, embed that url as a " +
+  "Markdown image: ![description](url). An asset url is signed and expires, " +
+  "so call view_image again for a fresh one instead of reusing an old url. " +
+  "On local MCP connections, image_id also accepts an absolute disk path or " +
+  "file:// URI.";
+
+/**
+ * A URL a chat client can load without NodeTool credentials, for the image
+ * `view_image` answered with. A stored asset gets the signed URL its asset
+ * listing carries. A public https:// URL is already one. Anything else (an
+ * inline image, a disk file, a local server's relative `/api/storage` route)
+ * has none.
+ */
+async function publicImageUrl(
+  result: Record<string, unknown>,
+  imageId: string,
+  userId: string
+): Promise<string | null> {
+  if (/^https:\/\//i.test(imageId)) {
+    return imageId;
+  }
+  const assetId = result["asset_id"];
+  if (!isString(assetId)) {
+    return null;
+  }
+  const asset = await Asset.find(userId, assetId);
+  return asset ? signedAssetUrl(asset) : null;
+}
+
+/**
+ * The signed https URL an asset listing carries for this asset, or null on a
+ * server whose storage serves assets only through its own `/api/storage`
+ * route, which a chat client cannot load without NodeTool credentials.
+ */
+async function signedAssetUrl(asset: Asset): Promise<string | null> {
+  const { get_url: url } = await toAssetResponse(asset);
+  return url && /^https:\/\//i.test(url) ? url : null;
+}
+
+/**
+ * The tool response for a direct tool's result. A binary tool answers with
+ * the asset it saved as `asset://<id>.<ext>`, which only NodeTool's own chat
+ * resolves, and a remote MCP client renders only a public https URL. That URI
+ * is swapped for the signed URL the asset's listing carries, in `asset_url`
+ * and in the `display_markdown` that embeds it. A server with no signed URLs
+ * keeps the URI.
+ */
+async function toSignedAssetToolResponse(
+  result: unknown,
+  userId: string
+): Promise<CallToolResult> {
+  if (
+    !isRecord(result) ||
+    !isString(result["asset_id"]) ||
+    !isString(result["asset_url"]) ||
+    !result["asset_url"].startsWith("asset://")
+  ) {
+    return toToolResponse(result);
+  }
+  const asset = await Asset.find(userId, result["asset_id"]);
+  const url = asset ? await signedAssetUrl(asset) : null;
+  if (!url) return toToolResponse(result);
+  const assetUri = result["asset_url"];
+  const signed: Record<string, unknown> = { ...result, asset_url: url };
+  if (isString(result["display_markdown"])) {
+    signed["display_markdown"] = result["display_markdown"].replaceAll(
+      assetUri,
+      url
+    );
+  }
+  return toToolResponse(signed);
+}
+
+const STORAGE_ROUTE_PREFIX = "/api/storage/";
+
+/**
+ * Read the bytes behind one image `view_image` answered with.
+ *
+ * A crop or a downscale is stored under a key and answered as
+ * `/api/storage/<key>`, the browser route. That is not a uri the S3 or
+ * Supabase adapter accepts, and under the cloud profile `loadMediaRefBytes`
+ * refuses an absolute path with a `/` in its key before it asks storage, so
+ * every `region` and `detail: "low"` call failed on the hosted server. Read the
+ * key from the adapter that stored it instead. `view_image` checked ownership
+ * of anything it answers with this form.
+ */
+async function loadViewedImageBytes(
+  image: Parameters<typeof loadMediaRefBytes>[0],
+  context: ProcessingContext
+): Promise<Uint8Array | null> {
+  const uri = image.uri;
+  if (uri?.startsWith(STORAGE_ROUTE_PREFIX) && context.storage) {
+    let key: string;
+    try {
+      key = decodeURIComponent(uri.slice(STORAGE_ROUTE_PREFIX.length));
+    } catch {
+      key = uri.slice(STORAGE_ROUTE_PREFIX.length);
+    }
+    // Decoding can turn `%2E%2E` into `..`, which some adapters resolve.
+    if (key.split(/[\\/]/).some((segment) => segment === "." || segment === "..")) {
+      return null;
+    }
+    const stored = await context.storage.retrieve(
+      context.storage.uriForKey(key)
+    );
+    if (stored?.length) {
+      return stored;
+    }
+  }
+  return loadMediaRefBytes(image, context);
+}
+
 async function toImageToolResponse(
   result: unknown,
   context: ProcessingContext
@@ -306,7 +489,7 @@ async function toImageToolResponse(
   const response = toToolResponse(stripImagePayload(result));
   const images = await Promise.all(
     extracted.images.map(async ({ image }) => {
-      const bytes = await loadMediaRefBytes(image, context);
+      const bytes = await loadViewedImageBytes(image, context);
       if (!bytes?.length) {
         throw new Error("Could not load image bytes for the MCP response.");
       }
@@ -348,7 +531,7 @@ function collectBridgedSpecs(options: McpServerOptions | undefined): CapabilityS
     ...availableBuiltinToolNames().map((name) => capabilityForName(name).spec),
     ...getAllMcpCapabilitySpecs({ registry: options?.registry }),
     ...(isGoogleWorkspaceEnabled() ? GOOGLE_WORKSPACE_TOOL_NAMES : []).map((name) => capabilityForName(name).spec),
-    ...[...APIFY_TOOL_NAMES, ...SERPAPI_TOOL_NAMES, "find_model", "list_models"].map((name) => capabilityForName(name).spec)
+    ...[...APIFY_TOOL_NAMES, ...SERPAPI_TOOL_NAMES, "find_model", "list_models", "list_providers"].map((name) => capabilityForName(name).spec)
   ];
 }
 
@@ -468,19 +651,22 @@ class ImportAssetTool extends Tool {
         : sourceName;
     let result: unknown;
     if (isString(path)) {
-      const bytes = await readFile(path);
-      const asset = await createAssetModelInterface({
+      // An imported file: copied once into `Imported/` of the project.
+      const asset = await saveProjectAsset({
+        projectId: context.projectId,
         userId: context.userId,
         name,
         contentType: isString(params["content_type"])
           ? params["content_type"]
           : "",
-        content: bytes
+        localPath: path,
+        directory: IMPORTED_DIRECTORY,
+        parentId: context.userId
       });
       result = {
         asset_id: asset.id,
         asset_uri: `asset://${asset.id}`,
-        size: bytes.length
+        size: asset.size
       };
     } else {
       const saveParams: Record<string, unknown> = {
@@ -680,12 +866,13 @@ class RenderDemoSurfaceTool extends Tool {
           maxBuffer: 2 * 1024 * 1024
         }
       );
-      const bytes = await readFile(output);
-      const asset = await createAssetModelInterface({
+      const asset = await saveProjectAsset({
+        projectId: context.projectId,
         userId: context.userId,
         name: `${surface}-surface.mp4`,
         contentType: "video/mp4",
-        content: bytes
+        localPath: output,
+        parentId: context.userId
       });
       return {
         asset_id: asset.id,
@@ -860,6 +1047,9 @@ function buildCapabilityCatalog(belt: CapabilitySpec[], directToolNames: string[
  * carries the same contract and catalog the chat runner puts in its system
  * prompt, because MCP has no system prompt to put it in.
  */
+/** How long one session keeps its loaded provider set before reloading it. */
+const PROVIDERS_TTL_MS = 60_000;
+
 export function registerAgentMcpTools(
   server: McpServer,
   options: McpServerOptions,
@@ -869,6 +1059,7 @@ export function registerAgentMcpTools(
   // without an explicit user binding has no surface at all — a default user
   // here would cross the tenant boundary on any mount serving more than one
   // caller. `createMcpServer` refuses such a session before reaching here.
+  registerDslFlowBackend();
   const scope = options.agentToolsScope;
   if (!scope) {
     throw new Error(
@@ -883,14 +1074,26 @@ export function registerAgentMcpTools(
   // Populated lazily on first `find_model` call — provider probing hits the
   // secret store and network, so it's deferred out of server construction.
   const sharedProviders: Record<string, BaseProvider> = {};
+  // A failed load is not cached, and a successful one is reloaded after
+  // PROVIDERS_TTL_MS so a key the user adds mid-session shows up.
   let providersPromise: Promise<void> | null = null;
+  let providersLoadedAt = 0;
   const ensureProviders = (): Promise<void> => {
+    if (providersPromise && Date.now() - providersLoadedAt > PROVIDERS_TTL_MS) {
+      providersPromise = null;
+    }
     if (!providersPromise) {
-      providersPromise = loadConfiguredProviders(scope.userId).then(
-        (loaded) => {
-          Object.assign(sharedProviders, loaded);
+      providersLoadedAt = Date.now();
+      const pending = loadConfiguredProviders(scope.userId).then((loaded) => {
+        for (const key of Object.keys(sharedProviders)) {
+          if (!(key in loaded)) delete sharedProviders[key];
         }
-      );
+        Object.assign(sharedProviders, loaded);
+      });
+      pending.catch(() => {
+        if (providersPromise === pending) providersPromise = null;
+      });
+      providersPromise = pending;
     }
     return providersPromise;
   };
@@ -916,15 +1119,20 @@ export function registerAgentMcpTools(
   // so the result is the open tool-result domain `Tool.process` declares.
   const runBridgedTool = async (
     tool: CapabilitySpec,
-    args: Record<string, unknown>
+    args: Record<string, unknown>,
+    signal?: AbortSignal
   ): Promise<unknown> => {
-    return capabilityRun.invoke(tool.name, args);
+    return runForCall(signal).invoke(tool.name, args);
   };
 
   const register = (tool: CapabilitySpec): void => {
     const isImageTool = tool.name === "view_image";
     const schema = { ...jsonSchemaToZodShape(tool.inputSchema) };
     if (isImageTool) {
+      // A crop is a stored copy with no asset row, so it has no public URL to
+      // hand a chat client. `detail: "low"` keeps working: the downscaled
+      // pixels ride the MCP image content and `url` links the original.
+      delete schema["region"];
       schema["image_id"] = z
         .string()
         .describe(
@@ -934,14 +1142,14 @@ export function registerAgentMcpTools(
     }
     server.tool(
       tool.name,
-      tool.description +
-        (isImageTool
-          ? " Returns MCP image content so you can see the pixels. On local MCP connections, image_id also accepts an absolute disk path or file:// URI."
-          : ""),
+      isImageTool ? MCP_VIEW_IMAGE_DESCRIPTION : tool.description,
       schema,
-      async (args) => {
+      async (args, extra?: { signal?: AbortSignal }) => {
         try {
-          const input = { ...args };
+          const input: Record<string, unknown> = { ...args };
+          if (isImageTool) {
+            delete input["region"];
+          }
           const imageId =
             isImageTool && isString(input["image_id"])
               ? input["image_id"].trim()
@@ -975,14 +1183,18 @@ export function registerAgentMcpTools(
               input["question"] = "Inline image:";
             }
           }
-          const result = await runBridgedTool(tool, input);
+          const result = await runBridgedTool(tool, input, extra?.signal);
           if (!isImageTool) {
-            return toToolResponse(result);
+            return toSignedAssetToolResponse(result, scope.userId);
           }
           if (isRecord(result) && imageId && !isErrorResult(result)) {
             result["image_id"] = imageId.startsWith("data:")
               ? "inline image"
               : imageId;
+            const url = await publicImageUrl(result, imageId, scope.userId);
+            if (url) {
+              result["url"] = url;
+            }
           }
           return await toImageToolResponse(result, context);
         } catch (err) {
@@ -1001,7 +1213,13 @@ export function registerAgentMcpTools(
     metadataMaxDepth: options.metadataMaxDepth,
     examplesDir: options.examplesDir
   });
-  const workflowEnvironment = hostDeps.workflowEnvironment;
+  // Workflow and node runs build their own contexts, so they carry the same
+  // per-generation admission through their run environment.
+  const admitGeneration = generationAdmissionFor(scope.userId);
+  const baseWorkflowEnvironment = hostDeps.workflowEnvironment;
+  const workflowEnvironment = baseWorkflowEnvironment
+    ? async () => ({ ...(await baseWorkflowEnvironment()), admitGeneration })
+    : undefined;
   const legacyEntries = [
     new ImportAssetTool(localFilePathsAllowed, (args) =>
       capabilityRun.invoke("save_asset", args)
@@ -1016,7 +1234,7 @@ export function registerAgentMcpTools(
           workflowEnvironment
             ? workflowEnvironment()
             : options.registry
-              ? { registry: options.registry }
+              ? { registry: options.registry, admitGeneration }
               : null
       })
     ),
@@ -1062,6 +1280,7 @@ export function registerAgentMcpTools(
         if (
           tool.name === "find_model" ||
           tool.name === "list_models" ||
+          tool.name === "list_providers" ||
           WORKFLOW_READINESS_TOOL_NAMES.has(tool.name)
         ) {
           await ensureProviders();
@@ -1101,16 +1320,35 @@ export function registerAgentMcpTools(
       }
     });
   }
-  const capabilityRun = createCapabilityRun({
+  const runOptions = {
     capabilities: hostCapabilities,
     context,
     gate,
     availableSecrets: contextSecretAvailability(context),
     nodeRegistry: options.registry,
     ...hostDeps,
+    workflowEnvironment,
     providers: sharedProviders,
     loaders: { timeline: loadTimelineForUser, sketch: loadSketchForUser }
-  });
+  };
+  const capabilityRun = createCapabilityRun(runOptions);
+  /**
+   * The run one direct tool call executes on: the session run with the SDK's
+   * per-request signal, which aborts on `notifications/cancelled` and when
+   * the client drops the HTTP request (`handleSessionRequest` in
+   * mcp-server.ts). `invoke` refuses to start a cancelled call, and
+   * `await_generation` stops waiting. The context stays the session's own,
+   * because its message queue, cost ledger and temporary media handles must
+   * outlive the call.
+   */
+  const runForCall = (signal: AbortSignal | undefined): CapabilityRun =>
+    signal
+      ? createCapabilityRun({
+          ...runOptions,
+          availableSecrets: runOptions.availableSecrets,
+          signal
+        })
+      : capabilityRun;
   const byName = new Map(belt.map((tool) => [tool.name, tool]));
 
   // `view_image` is the one channel that puts pixels into a caller's context,
@@ -1138,10 +1376,23 @@ export function registerAgentMcpTools(
   //
   // Derived from both tables rather than hand-listed, so a tool added to
   // either reaches this mount with no edit here.
+  //
+  // The provider interface is direct here too: `PROVIDER_TOOL_NAMES` holds one
+  // tool per provider capability (text_to_image → generate_image, …), and
+  // `list_providers` says which configured provider serves which of them. With
+  // both in the tool list, a client reads what this install can generate from
+  // the surface itself instead of searching the sandbox catalog for it.
+  //
+  // `MCP_SANDBOX_ONLY_TOOL_NAMES` are direct on other entrances but stay
+  // inside the sandbox here.
   const promotedDirect = belt.filter(
     (tool) =>
-      DIRECT_TOOL_NAMES.has(tool.name) &&
-      !SDK_NATIVE_TOOL_REPLACEMENTS.has(tool.name)
+      !MCP_SANDBOX_ONLY_TOOL_NAMES.has(tool.name) &&
+      ((DIRECT_TOOL_NAMES.has(tool.name) &&
+        !SDK_NATIVE_TOOL_REPLACEMENTS.has(tool.name)) ||
+        PROVIDER_TOOL_NAMES.has(tool.name) ||
+        MCP_SKILL_TOOL_NAMES.has(tool.name) ||
+        MCP_GENERATION_TOOL_NAMES.has(tool.name))
   );
   // They stay on the belt: an action still calls them from code. Listing them
   // as direct only moves where the prompt documents them.
@@ -1222,6 +1473,9 @@ export function registerAgentMcpTools(
   // The rest of the direct set, for parity with every other entrance.
   for (const tool of promotedDirect) register(tool);
 
+  // Pack installs change this machine, so only a local session gets them.
+  if (localFilePathsAllowed) registerPackMcpTools(server);
+
   server.tool(
     "upload_asset",
     "Upload bytes to this user's NodeTool asset library. Pass content_base64 " +
@@ -1272,14 +1526,18 @@ export function registerAgentMcpTools(
         const bytes = file_path
           ? await readFile(file_path)
           : Buffer.from(content_base64 ?? "", "base64");
-        const asset = await createAssetModelInterface({
+        // An upload: one file in `Imported/` of the user's Personal project.
+        const asset = await saveProjectAsset({
+          projectId: null,
           userId: scope.userId,
           name: assetName,
           contentType: normalizeAssetContentType(
             content_type ?? "",
             file_path ?? assetName
           ),
-          content: bytes
+          bytes,
+          directory: IMPORTED_DIRECTORY,
+          parentId: scope.userId
         });
         return toToolResponse({
           asset_id: asset.id,
@@ -1296,9 +1554,12 @@ export function registerAgentMcpTools(
 
   server.tool(
     "download_asset",
-    "Download an asset owned by this user. Returns content_base64, or writes " +
-      "to an absolute output_path on a local connection. The path is on the " +
-      "NodeTool server, not on a remote MCP client's machine.",
+    "Get an asset owned by this user, of any type. Returns a signed public " +
+      "`url` that needs no NodeTool credentials, or on a local connection " +
+      "writes the bytes to an absolute output_path on the NodeTool server. It " +
+      "never returns the bytes inline. To show the asset in the chat, embed an " +
+      "image as a Markdown image (![name](url)) and link any other type " +
+      "([name](url)). The url expires, so call this again for a fresh one.",
     {
       asset_id: z
         .string()
@@ -1306,7 +1567,9 @@ export function registerAgentMcpTools(
       output_path: z
         .string()
         .optional()
-        .describe("Absolute server-local output path; local connections only.")
+        .describe(
+          "Absolute server-local output path; local connections only. Missing parent folders are created."
+        )
     },
     async ({ asset_id, output_path }) => {
       try {
@@ -1320,18 +1583,27 @@ export function registerAgentMcpTools(
         }
         const asset = await Asset.find(scope.userId, asset_id);
         if (!asset || asset.isFolder) throw new Error("Asset not found.");
-        const bytes = await loadMediaRefBytes({ asset_id: asset.id }, context);
-        if (!bytes) throw new Error("Asset bytes not found.");
-        if (output_path) await writeFile(output_path, bytes);
-        return toToolResponse({
+        const described = {
           asset_id: asset.id,
           name: asset.name,
-          content_type: asset.content_type,
-          size: bytes.length,
-          ...(output_path
-            ? { output_path }
-            : { content_base64: Buffer.from(bytes).toString("base64") })
-        });
+          content_type: asset.content_type
+        };
+        if (!output_path) {
+          const url = await signedAssetUrl(asset);
+          if (!url) {
+            throw new Error(
+              "This server has no public URL for its assets. On a local MCP connection, pass output_path to write the file."
+            );
+          }
+          return toToolResponse({ ...described, url });
+        }
+        const bytes = await loadMediaRefBytes({ asset_id: asset.id }, context);
+        if (!bytes) throw new Error("Asset bytes not found.");
+        // Parallel downloads into a fresh folder all failed with ENOENT
+        // when the folder had to exist first.
+        await mkdir(dirname(output_path), { recursive: true });
+        await writeFile(output_path, bytes);
+        return toToolResponse({ ...described, size: bytes.length, output_path });
       } catch (err) {
         return errorResponse(err);
       }
@@ -1405,6 +1677,14 @@ export function registerAgentMcpTools(
     );
   }
 
+  // Mini apps as MCP Apps: `open_app` shows the app's screen in the host.
+  registerMiniAppMcpTools(server, {
+    userId: scope.userId,
+    context,
+    registry: async () =>
+      options.registry ?? (await getWorkflowRuntimeEnvironment(options)).registry
+  });
+
   void registerSkillPrompts(
     server,
     scope.userId,
@@ -1418,7 +1698,8 @@ export function registerAgentMcpTools(
       session.providerTool.name,
       ...(viewImage ? ["view_image"] : []),
       "upload_asset",
-      "download_asset"
+      "download_asset",
+      ...MINI_APP_TOOL_NAMES
     ],
     beltSize: belt.length
   });

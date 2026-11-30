@@ -1,5 +1,5 @@
 /**
- * `nodetool.web`, `nodetool.memory` and `nodetool.email` —
+ * `nodetool.web` and `nodetool.memory` —
  * real QuickJS sandbox, fake chat tool router. No network, no model.
  */
 import { describe, it, expect } from "vitest";
@@ -28,14 +28,11 @@ const WEB_TOOLS = [
 
 const MEMORY_TOOLS = [
   "memory_save",
+  "memory_get",
   "memory_list",
   "memory_update",
   "memory_delete"
 ].map(toolDef);
-
-const EMAIL_TOOLS = ["search_email", "archive_email", "add_label_to_email"].map(
-  toolDef
-);
 
 /** Echoes the tool name and args back so the wrapper's mapping is observable. */
 function createEchoRouter() {
@@ -188,6 +185,8 @@ describe("nodetool.memory", () => {
        await nodetool.memory.list({ limit: 20 });
        await nodetool.memory.update("m1", { content: "Updated." });
        await nodetool.memory.remove("m1");
+       await nodetool.memory.get("Palette");
+       await nodetool.memory.get("0192a7f3c4e5");
        return true;`
     );
     expect(obs.ok).toBe(true);
@@ -211,31 +210,13 @@ describe("nodetool.memory", () => {
       name: "memory_delete",
       args: { memory_id: "m1" }
     });
-  });
-});
-
-describe("nodetool.email", () => {
-  it("maps search/archive/label, accepting one id or many for archive", async () => {
-    const { executeTool, calls } = createEchoRouter();
-    const session = makeSession(EMAIL_TOOLS, executeTool);
-    const obs = await runAction(
-      session,
-      `await nodetool.email.search({ subject: "invoice", max_results: 5 });
-       await nodetool.email.archive("m1");
-       await nodetool.email.archive(["m2", "m3"]);
-       await nodetool.email.label("m1", "Receipts");
-       return true;`
-    );
-    expect(obs.ok).toBe(true);
-    expect(calls[0]).toMatchObject({
-      name: "search_email",
-      args: { subject: "invoice", max_results: 5 }
+    expect(calls[4]).toMatchObject({
+      name: "memory_get",
+      args: { title: "Palette" }
     });
-    expect(calls[1].args["message_ids"]).toEqual(["m1"]);
-    expect(calls[2].args["message_ids"]).toEqual(["m2", "m3"]);
-    expect(calls[3]).toMatchObject({
-      name: "add_label_to_email",
-      args: { message_id: "m1", label: "Receipts" }
+    expect(calls[5]).toMatchObject({
+      name: "memory_get",
+      args: { memory_id: "0192a7f3c4e5" }
     });
   });
 });
@@ -245,14 +226,9 @@ describe("the prompt section", () => {
     const withWeb = buildNodetoolApiPromptSection(["web_search"]);
     expect(withWeb).toContain("`nodetool.web`");
     expect(withWeb).not.toContain("`nodetool.memory`");
-    expect(withWeb).not.toContain("`nodetool.email`");
 
-    const withRest = buildNodetoolApiPromptSection([
-      "memory_save",
-      "search_email"
-    ]);
+    const withRest = buildNodetoolApiPromptSection(["memory_save"]);
     expect(withRest).toContain("`nodetool.memory`");
-    expect(withRest).toContain("`nodetool.email`");
     expect(withRest).not.toContain("`nodetool.web`");
   });
 });

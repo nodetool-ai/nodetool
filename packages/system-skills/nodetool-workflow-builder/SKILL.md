@@ -57,6 +57,9 @@ registry as the source of identifiers.
 5. Execute only when the request includes a run. A run of generation nodes
    spends provider money, so confirm scope with the user first. Report the
    workflow id, inputs, validation result, and actual run outcome.
+   Check the outputs against the request. Count the items in a list output.
+   Open one image, video frame or audio result with `view_image` or a
+   transcription before you call the result correct.
 
 If a node is unavailable, broaden the search and inspect supported alternatives.
 Proceed with an equivalent composition when it preserves the requested behavior.
@@ -100,7 +103,7 @@ These need no editor.
 | `search_nodes`, `get_node_info`, `list_nodes` | Node discovery. `search_nodes` hides provider nodes (`openai.*`, `kie.*`, …) unless `include_provider_nodes: true`, which is for a provider the user named |
 | `find_model` | A `{provider, model}` ref for a generic AI node's `model` property |
 | `create_workflow {name, graph}` | Save a new graph. Nodes are `{id, type, properties}`. Edges are `{source, sourceHandle, target, targetHandle}` |
-| `validate_workflow {workflow_id \| graph}` | Static check: unknown types, missing properties, unselected models, bad edges |
+| `validate_workflow {workflow_id \| graph \| code}` | Static check: unknown types, missing properties, unselected models, bad edges. `code` takes a `@nodetool-ai/sandbox-dsl` program ending in `return workflow(...)`, and each issue names the line of the node at fault |
 | `run_workflow`, `start_background_job`, `debug_workflow` | Execute, execute without waiting, or execute with a full debug report |
 | `run_node {node_type, inputs}` | Run one node to probe what it does (chat only) |
 
@@ -110,6 +113,37 @@ For a brief rather than a graph, the planner builds one: `plan_workflow
 `build_workflow_from_plan {workflow_id}` places and validates the nodes. On the
 canvas the same flow is `ui_workflow_plan`, `ui_workflow_update_plan_step` and
 `ui_workflow_build_from_plan`.
+
+## From a chat action
+
+In chat with no editor open, author the graph in an `execute_code` action
+instead of the graph tools.
+
+- **DSL.** `@nodetool-ai/sandbox-dsl` is importable only when the session has
+  `create_workflow`, `validate_workflow` and `run_workflow` and the sandbox
+  catalog serves the pack. Without both, the import fails, so write the graph
+  as plain objects: nodes `{id, type, properties}` and edges `{source,
+  sourceHandle, target, targetHandle}`. With it, import `workflow` from the
+  package root and one function per node type from
+  `@nodetool-ai/sandbox-dsl/<namespace>`, such as `nodetool.text`. Wire
+  handles, then `workflow(...outputs)` returns `{nodes, edges}`. The DSL builds
+  a graph and runs nothing.
+- **`nodetool.workflows.*`.** `validate(graph)` is free and throws on a missing
+  property, a dangling edge or an unselected model. `create(name, graph,
+  {description})` saves it. `debug(id, params)` runs it and returns status,
+  outputs and errors. `run(id, params)` and `start(id, params)` execute, and
+  `start` returns a job receipt. `update(id, {graph, name, description, tags})`
+  also exists. `list()` returns `{workflows}`, an envelope. `open(id)` shows the
+  workflow in the editor when one is available.
+- **Edit and delete by tool name.** The object model has no `delete` method.
+  Import `update_workflow` and `delete_workflow` from
+  `@nodetool-ai/sandbox-nodetool/workflows`. `update_workflow({workflow_id,
+  graph, name, description, tags})` changes a saved workflow in place, and
+  `delete_workflow({workflow_id})` removes one. Import by tool name, never by
+  method name. `nodetool.searchTools("workflow")` prints the exact import line.
+
+Validate, then run once with `debug` before reporting the workflow done, and
+read the saved graph back.
 
 ## Node catalog
 
@@ -134,20 +168,21 @@ end at `nodetool.text.Template` without a dedicated sink. For example,
 | `nodetool.code` | `Code`: a JavaScript body. See `nodetool-js-scripting` |
 | `nodetool.control` | `If`, `Switch`, `ForEach`, `Collect`, `Loop`, `Chunk`, `Take`, `Zip`, `RepeatCount`, `RepeatValue`, `TryCatch` |
 | `nodetool.data` | `ForEachRow`, `LoadCSVAssets` |
-| `nodetool.document` | `LoadDocumentFile`, `SaveDocumentFile`, `ListDocuments` |
+| `nodetool.document` | `LoadDocumentFile`, `SaveDocument`, `ListDocuments` |
 | `nodetool.image` | `TextToImage`, `ImageToImage`, `LoadImageFile`, `SaveImage`, `Resize`, `Crop`, `RotateAndFlip`, `Compositor`, `Upscale`, `RemoveBackground` |
 | `nodetool.audio` | `TextToSpeech`, `TextToMusic`, `LoadAudioFile`, `SaveAudio`, `AudioMixer`, `Concat`, `Trim`, `Normalize` |
 | `nodetool.video` | `TextToVideo`, `ImageToVideo`, `ReferenceToVideo`, `LoadVideoFile`, `SaveVideo`, `Concat`, `Trim`, `ExtractFrame`, `ExtractAudio`, `AddAudio`, `GetVideoInfo` |
 | `vector` | `Collection`, `IndexTextChunk`, `QueryText`, `HybridSearch`. See `nodetool-rag-indexing` |
-| `lib.*` | `lib.pdf` (text, tables, page images), `lib.image.*` (filters, color, draw), `lib.audio.*` (effects), `lib.svg`, `lib.charts.ChartRenderer`, `lib.browser.Screenshot`, `lib.sqlite.GetDatabasePath` |
+| `lib.*` | `lib.image.*` (filters, color, draw), `lib.audio.*` (effects), `lib.svg`, `lib.charts.ChartRenderer`, `lib.browser.Screenshot`, `lib.sqlite.GetDatabasePath` |
 
 `lib.http`, `lib.os`, `lib.datetime`, `lib.json`, `lib.math`, `lib.uuid`,
-`nodetool.boolean`, `nodetool.dictionary`, `nodetool.list`, `nodetool.numbers`,
-the old `nodetool.text` helpers such as `Slugify` and `Chunk`, and all `skills.*`
-nodes have been removed. Use the Code node (`nodetool.code.Code`) and its
-snippet library instead. Its body is plain JavaScript with `fetch`,
-`workspace.*` and the other globals `nodetool-js-scripting` lists. Libraries
-such as `@nodetool-ai/sandbox-dates` are imported sandbox packages, not globals.
+`lib.pdf`, `nodetool.boolean`, `nodetool.dictionary`, `nodetool.list`,
+`nodetool.numbers`, the old `nodetool.text` helpers such as `Slugify` and
+`Chunk`, and all `skills.*` nodes have been removed. Use the Code node
+(`nodetool.code.Code`) and its snippet library instead. Its body is plain
+JavaScript with `fetch`, `workspace.*` and the other globals
+`nodetool-js-scripting` lists. Libraries such as `@nodetool-ai/sandbox-dates`
+and `@nodetool-ai/sandbox-pdf` are imported sandbox packages, not globals.
 
 ### Generation nodes
 
@@ -205,16 +240,42 @@ node that fits a handle.
 - Everything is a stream. A single value is a one-item stream.
 - `nodetool.control.Collect` gathers a stream into a list.
   `nodetool.control.ForEach` emits each item of a list.
+- An `Output` node keeps only the last item of a stream in the run result. To
+  return every item of a `ForEach`, put a `Collect` before the `Output`.
 - `nodetool.control.Loop` repeats part of the graph: wire `initial` into the
   body, the body's result back into `next`, and a bool into `condition` (loop
   again while true). `max_iterations` bounds it and `done` carries the final
   value. It is the only way to close a cycle. The DSL cannot express the back
   edge, so build loops with the graph tools or workflow JSON.
 - `nodetool.agents.Decision` lets a model make the call: `prompt` is a yes/no
-  question, `value` is what it judges (images are shown to the model),
-  `decision` is the bool and `if_true`/`if_false` route `value` like `If`. Wire
-  `decision` into `Loop.condition` to loop until a model is satisfied, and phrase
-  the question so yes means "loop again".
+  question, `value` is what it judges (images are shown to the model, and a
+  video as four evenly spaced frames), `decision` is the bool and
+  `if_true`/`if_false` route `value` like `If`. Wire `decision` into
+  `Loop.condition` to loop until a model is satisfied, and phrase the question
+  so yes means "loop again".
+
+### Approval and brand review
+
+When the user wants generated media checked before it counts as done (brand
+guidelines, a brief, compliance rules), put one `nodetool.agents.Decision`
+between the generator and the outputs. Do not build a review out of `Agent`,
+`Classifier` and `If`.
+
+- Wire the image, video or list of images into `value`. Add the guidelines as
+  a dynamic input such as `brand_guidelines`, fed by a multi-line
+  `StringInput`.
+- Ask a question that fails closed: "Does this follow every rule in the brand
+  guidelines? Answer no if any rule is broken or you cannot tell."
+- Route `if_true` to the approved `Output`, `if_false` to a rejected `Output`,
+  and `reason` to a review-note `Output`.
+- For one verdict per image, put the `Decision` after a `ListGenerator` and a
+  `TextToImage`, and `Collect` each branch. A list wired straight into `value`
+  gets one verdict for the whole set.
+- Load a starting graph with `get_example_workflow` from `nodetool-base`:
+  "Brand Review for an Ad Image", "Brand Review for a Batch of Ad Images" or
+  "Brand Review for an Ad Video".
+- No node pauses a run for a person to approve. Say so if the user asks for
+  human sign-off.
 
 ## Debugging and validation
 
@@ -265,7 +326,7 @@ npm run workflow -- ./workflow.json --input text='hello' --show-messages
 
 Write workflows as TypeScript with `@nodetool-ai/dsl`. Namespaces mirror node
 namespaces: `nodetool.text` is `text`, `nodetool.control` is `control`,
-`lib.pdf` is `libPdf`, `vector` is `vector`.
+`lib.svg` is `libSvg`, `vector` is `vector`.
 
 ```typescript
 import { workflow, input, text, agents, output } from "@nodetool-ai/dsl";

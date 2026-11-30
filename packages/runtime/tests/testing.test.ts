@@ -11,19 +11,16 @@ describe("createFakeContext", () => {
     const first = createFakeContext();
     const second = createFakeContext();
     try {
-      const asset = await first.context.createAsset({
-        name: "reference.png",
+      const image = await first.context.createAsset({
+        name: "lead.png",
         contentType: "image/png",
         content: new Uint8Array([1])
       });
-      if (!asset || typeof asset !== "object" || !("id" in asset) || typeof asset.id !== "string") {
-        throw new Error("Fake asset missing its id");
-      }
       const args = {
         kind: "character" as const,
         name: "Lead",
         descriptor: "A red coat",
-        imageAssetId: asset.id,
+        imageAssetId: image.id,
         source: { key: "lead" }
       };
       const created = await first.context.upsertEntity(args);
@@ -53,13 +50,11 @@ describe("createFakeContext", () => {
       ).toEqual([]);
       expect(await first.context.getStoryboard(board.id)).toEqual(board);
       const saved = await first.context.updateStoryboard(board.id, {
-        document: { shots: [{ id: "shot" }] },
-        timelineId: "timeline"
+        document: { shots: [{ id: "shot" }] }
       });
       expect(saved).toMatchObject({
         id: board.id,
-        document: { shots: [{ id: "shot" }] },
-        timelineId: "timeline"
+        document: { shots: [{ id: "shot" }] }
       });
       expect(await first.context.getStoryboard(board.id)).toEqual(saved);
       expect(await second.context.getStoryboard(board.id)).toBeNull();

@@ -27,6 +27,15 @@ import {
   VstOpenEditorRequest,
   VstRenderRequest,
   SystemNotificationRequest,
+  CloudRequestInput,
+  CloudResponse,
+  CloudDocumentRef,
+  CloudSocketOpenResult,
+  CloudTransferInput,
+  CloudWindowOpenResult,
+  CloudLocalResult,
+  CloudWindowOrigin,
+  TransferResult,
 } from "./types.d";
 import { isString } from "./typePredicates";
 
@@ -35,6 +44,26 @@ import { isString } from "./typePredicates";
 // ============================================================================
 
 type ClipboardType = "clipboard" | "selection";
+
+/**
+ * Whether this window is the cloud window, and for which server and account
+ * (D27). The main process answers once, before page code runs, so the page
+ * cannot make itself a cloud window.
+ */
+function readCloudWindowOrigin(): CloudWindowOrigin | null {
+  let answer: { server?: unknown; account?: unknown } | null = null;
+  try {
+    answer = ipcRenderer.sendSync(IpcChannels.CLOUD_WINDOW_ORIGIN);
+  } catch {
+    return null;
+  }
+  if (answer && isString(answer.server) && isString(answer.account) && answer.server && answer.account) {
+    return Object.freeze({ server: answer.server, account: answer.account });
+  }
+  return null;
+}
+
+const cloudWindowOrigin = readCloudWindowOrigin();
 
 // ============================================================================
 // Event Handler Factory
@@ -237,6 +266,10 @@ const api = {
   /** Mirror the renderer's snap-to-grid setting onto the View menu checkbox. */
   setMenuSnapToGrid: (enabled: boolean) =>
     ipcRenderer.send(IpcChannels.MENU_SET_SNAP_TO_GRID, enabled),
+
+  /** Enable File > Publish to Cloud and Synchronize for the main window's project. */
+  setMenuCloudTransfer: (enabled: boolean) =>
+    ipcRenderer.send(IpcChannels.MENU_SET_CLOUD_TRANSFER, enabled),
 
   // ============================================================================
   // server: Server lifecycle, logs, and status
@@ -665,6 +698,64 @@ const api = {
       ipcRenderer.invoke(IpcChannels.VST_CLOSE_EDITOR, instance),
     /** State changes from an open plug-in window, and the helper exiting. */
     onEvent: createEventSubscription(IpcChannels.VST_EVENT),
+  },
+
+  // ============================================================================
+  // cloudAccount: the cloud sign-in the native apps share
+  // ============================================================================
+  cloudAccount: {
+    /** The account state. It holds no token. */
+    state: () => ipcRenderer.invoke(IpcChannels.CLOUD_ACCOUNT_STATE),
+    /** Opens the server's sign-in page in the system browser. */
+    signIn: () => ipcRenderer.invoke(IpcChannels.CLOUD_ACCOUNT_SIGN_IN),
+    cancelSignIn: () => ipcRenderer.invoke(IpcChannels.CLOUD_ACCOUNT_CANCEL_SIGN_IN),
+    /** Signs out of the node editor, the timeline and this app. */
+    signOut: () => ipcRenderer.invoke(IpcChannels.CLOUD_ACCOUNT_SIGN_OUT),
+    /** Every change of the state, including one made by another app. */
+    onChange: createEventSubscription(IpcChannels.CLOUD_ACCOUNT_EVENT),
+  },
+
+  // ============================================================================
+  // cloud: requests to the signed-in cloud server, without the credential
+  // ============================================================================
+  cloud: {
+    /**
+     * A request to a route of the signed-in server. The account helper adds
+     * the token. A 3xx comes back as it is.
+     */
+    request: (request: CloudRequestInput): Promise<CloudResponse> =>
+      ipcRenderer.invoke(IpcChannels.CLOUD_REQUEST, request),
+    /** A call of the local server's transfer router for Publish to Cloud and Synchronize. */
+    transfer: (request: CloudTransferInput): Promise<TransferResult> =>
+      ipcRenderer.invoke(IpcChannels.CLOUD_TRANSFER, request),
+    /**
+     * The workflow socket of a cloud document: always `/ws` on the signed-in
+     * server, opened by the main process with the account's token.
+     */
+    socket: {
+      open: (): Promise<CloudSocketOpenResult> => ipcRenderer.invoke(IpcChannels.CLOUD_SOCKET_OPEN),
+      send: (id: number, data: Uint8Array | string): Promise<boolean> =>
+        ipcRenderer.invoke(IpcChannels.CLOUD_SOCKET_SEND, { id, data }),
+      close: (id: number): Promise<void> => ipcRenderer.invoke(IpcChannels.CLOUD_SOCKET_CLOSE, { id }),
+      /** Frames, the open and the close of every socket this window opened. */
+      onEvent: createEventSubscription(IpcChannels.CLOUD_SOCKET_EVENT),
+    },
+    /** Opens a document of the signed-in server in the cloud window (D27). */
+    openDocument: (document: CloudDocumentRef): Promise<CloudWindowOpenResult> =>
+      ipcRenderer.invoke(IpcChannels.CLOUD_WINDOW_OPEN, { type: document?.type, id: document?.id }),
+    /** In the cloud window, its server and account. Null in every other window. */
+    window: cloudWindowOrigin,
+    /** The cloud window's page is ready: the documents asked for so far. */
+    windowReady: (): Promise<CloudDocumentRef[]> => ipcRenderer.invoke(IpcChannels.CLOUD_WINDOW_READY),
+    /** Documents opened in the cloud window after it was ready. */
+    onWindowDocument: createEventSubscription(IpcChannels.CLOUD_WINDOW_DOCUMENT),
+    /** The cloud window closes because its account signed out or changed: write the drafts, then call windowFlushed. */
+    onWindowClosing: createEventSubscription(IpcChannels.CLOUD_WINDOW_CLOSING),
+    /** The closing cloud window wrote its drafts. */
+    windowFlushed: (): Promise<void> => ipcRenderer.invoke(IpcChannels.CLOUD_WINDOW_FLUSHED),
+    /** In the cloud window, a `cloudLocal.*` call on this computer's server. */
+    local: (procedure: string, input: Record<string, unknown>): Promise<CloudLocalResult> =>
+      ipcRenderer.invoke(IpcChannels.CLOUD_LOCAL_CALL, { procedure, input }),
   },
 
   // ============================================================================

@@ -103,11 +103,23 @@ leftClip.fadeOutMs`, `delete rightClip.fadeInMs`/`transitionIn`. A full spread
   extends the abutting predecessor under it by the transition length, so a
   hard cut becomes a dissolve rather than a fade from transparent. It never
   exceeds the shorter of the two clips.
+- **`paramCurves` hold keys for parameters with no channel** (`src/paramCurves.ts`):
+  a clip's volume, crop edges, corner radius, perspective, depth and
+  `effect:<effectId>:<param>`, in the curve shape of a custom animation. The
+  native editor reads them, this package only keeps them correct: a split
+  slices them, a merge joins them, and removing an effect removes its curves.
+  Any name parses and validates. A name outside `ANIMATED_PROPERTIES` must stay
+  out of a custom animation, because `normalizeCustomCurves` refuses the whole
+  list for it. See [web follow-ups](../../native/timeline/docs/web-followups.md).
 - **Hand-set keyframes are one custom animation** (`src/keyframes.ts`):
   `preset: "custom"`, role `emphasis`, `params.keyframed`, duration equal to
   the clip's, one curve per property. The sampler plays it like any custom
-  animation. Times are `t` over the clip, so a trim stretches its keyframes;
-  a caller that needs absolute times converts through `keyframeTimesMs`.
+  animation. Times are `t` over the clip. A trim keeps every key at its
+  instant (`retimeKeyframeAnimations`): a key it cuts off stays stored with
+  `t` outside 0..1, the sampler eases toward it at the clip's edge,
+  `keyframeTimesMs` leaves it out, and trimming back out shows it again, as
+  in Premiere. `paramCurves` follow the same rule. A caller that needs
+  absolute times converts through `keyframeTimesMs`.
   A keyframe value folds onto the clip's authored value the way the sampler
   folds it, so a UI that shows the composed number converts with
   `composeKeyframeValue` and `keyframeValueForComposed`, never by hand.

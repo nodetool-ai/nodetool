@@ -16,8 +16,10 @@ export type RuntimePackageId =
   | "rust"
   | "manimgx"
   | "sd-cpp"
+  | "wan2gp"
+  | "blender"
+  | "chrome"
   | "transformers-js"
-  | "tensorflow-js"
   | "node-llama-cpp"
   | "whisper-cpp"
   | "playwright"
@@ -25,13 +27,14 @@ export type RuntimePackageId =
   | "office-documents"
   | "tesseract-ocr"
   | "fabric"
-  | "email-imap"
   | "tokenizer"
   | "imaging"
   | "typescript"
   | "tracing"
   | "rapier"
-  | "esbuild";
+  | "esbuild"
+  | "media-codecs"
+  | "webgpu";
 
 /** Display names for the runtime packages, as the Package Manager lists them. */
 export const RUNTIME_PACKAGE_NAMES: Readonly<Record<RuntimePackageId, string>> = {
@@ -41,22 +44,25 @@ export const RUNTIME_PACKAGE_NAMES: Readonly<Record<RuntimePackageId, string>> =
   rust: "Rust",
   manimgx: "ManimGX",
   "sd-cpp": "stable-diffusion.cpp",
+  wan2gp: "Wan2GP",
+  blender: "Blender",
+  chrome: "Chrome (headless renders)",
   "transformers-js": "Transformers.js",
-  "tensorflow-js": "TensorFlow.js Models",
   "node-llama-cpp": "llama.cpp (in-process)",
   "whisper-cpp": "whisper.cpp",
   playwright: "Playwright",
   "pdf-js": "PDF Libraries",
-  "office-documents": "Office Documents",
+  "office-documents": "Word Documents",
   "tesseract-ocr": "Tesseract OCR",
   fabric: "Fabric.js",
-  "email-imap": "Email (IMAP)",
   tokenizer: "Token Counting (js-tiktoken)",
   imaging: "Image & Canvas Libraries",
   typescript: "TypeScript",
   tracing: "Execution Tracing",
   rapier: "3D Game Physics",
-  esbuild: "Sandbox Compiler"
+  esbuild: "Sandbox Compiler",
+  "media-codecs": "Audio & Video Codecs",
+  webgpu: "WebGPU (Dawn)"
 };
 
 const MISSING_RUNTIME_PACKAGE = Symbol.for("nodetool.missingRuntimePackage");
@@ -102,15 +108,19 @@ export function missingRuntimePackageDetails(
   let managed: string | null = host === "desktop" ? `Install ${name} in Settings › Packages.` : null;
   let bringYourOwn: string | null = null;
   let restart: string | null = options.restart ?? null;
+  // `nodetool runtime add <id>` on the hosts that run the CLI's own installer.
+  const runtimeAdd = host === "cli" ? `nodetool runtime add ${runtimePackage}`
+    : host === "source" ? `npm run dev:nodetool -- runtime add ${runtimePackage}`
+    : null;
   if (isRuntimeNpmPackageId(runtimePackage)) {
     const specs = RUNTIME_NPM_PACKAGES[runtimePackage].npmPackages.join(" ");
     const modules = env["NODETOOL_OPTIONAL_NODE_MODULES"];
     const root = modules?.replace(/[\\/]node_modules[\\/]?$/, "");
-    if (host === "cli") { managed = `nodetool runtime add ${runtimePackage}`; }
-    if (host === "source") { managed = `npm run dev:nodetool -- runtime add ${runtimePackage}`; }
+    if (host === "cli") { managed = `nodetool packs add ${runtimePackage} --yes`; }
+    if (host === "source") { managed = `npm run dev:nodetool -- packs add ${runtimePackage} --yes`; }
     if (host === "npx") {
       const version = env["NODETOOL_CLI_VERSION"];
-      managed = `npx -p @nodetool-ai/cli${version ? `@${version}` : ""} nodetool runtime add ${runtimePackage}`;
+      managed = `npx -p @nodetool-ai/cli${version ? `@${version}` : ""} nodetool packs add ${runtimePackage} --yes`;
     }
     if (host === "docker") {
       // The registry build argument is migration step 3. Until then only mounting works.
@@ -125,18 +135,29 @@ export function missingRuntimePackageDetails(
       bringYourOwn = null;
       restart = "Restart the container.";
     } else if (host !== "desktop") {
-      managed = "curl -fsSL https://raw.githubusercontent.com/nodetool-ai/nodetool/main/install.sh | bash";
+      managed = runtimeAdd ?? "curl -fsSL https://raw.githubusercontent.com/nodetool-ai/nodetool/main/install.sh | bash";
       if (env["NODETOOL_SERVER_PROCESS"] === "1") { restart = "Restart nodetool serve."; }
     }
   } else if (runtimePackage === "sd-cpp") {
-    if (host === "cli") { managed = "nodetool runtime add sd-cpp"; }
-    if (host === "source") { managed = "npm run dev:nodetool -- runtime add sd-cpp"; }
+    managed = runtimeAdd ?? managed;
     bringYourOwn = "Or set SD_CPP_SERVER_PATH to an sd-server binary from https://github.com/leejet/stable-diffusion.cpp/releases.";
+  } else if (runtimePackage === "wan2gp") {
+    managed = runtimeAdd ?? managed;
+    bringYourOwn = "Or set WAN2GP_MCP_URL to the MCP endpoint of a Wan2GP server you run (python wgp.py --mcp --mcp-async --mcp-transport streamable-http).";
+  } else if (runtimePackage === "blender") {
+    managed = runtimeAdd ?? managed;
+    bringYourOwn = "Or install Blender 5.2 or newer from https://www.blender.org/download/ and set BLENDER_PATH to its executable.";
+  } else if (runtimePackage === "chrome") {
+    managed = runtimeAdd ?? managed;
+    bringYourOwn = "Or install Google Chrome, or set CHROME_PATH to a Chrome or Chromium executable.";
   } else if (runtimePackage === "manimgx") {
+    managed = runtimeAdd ?? managed;
     bringYourOwn = "Or put manimgx on PATH (uv tool install manimgx).";
   } else if (runtimePackage === "rust") {
+    managed = runtimeAdd ?? managed;
     bringYourOwn = "Or put cargo and rustc on PATH (install Rust from https://rustup.rs).";
   } else {
+    if (runtimePackage === "yt-dlp") { managed = runtimeAdd ?? managed; }
     const binary = runtimePackage === "nodejs" ? "node" : runtimePackage;
     bringYourOwn = `Or put ${binary} on PATH (brew install ${binary}, apt install ${binary}).`;
   }
@@ -237,6 +258,7 @@ export function runtimePackageForBinary(binary: string): RuntimePackageId | null
     case "yt-dlp": return "yt-dlp";
     case "manimgx": return "manimgx";
     case "sd-server": return "sd-cpp";
+    case "blender": return "blender";
     default: return null;
   }
 }

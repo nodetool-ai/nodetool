@@ -5,9 +5,11 @@ import {
   render,
   screen,
   fireEvent,
-  waitFor
+  waitFor,
+  within
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import ChatView from "../../../../components/chat/containers/ChatView";
@@ -24,6 +26,7 @@ import {
 } from "../../../../stores/ApiTypes";
 import { TaskUpdateEvent } from "@nodetool-ai/protocol";
 import type { ChatCommand } from "../../../../components/chat/types/chat.types";
+import { trpcClient } from "../../../../trpc/client";
 
 // Mock react-router-dom hooks
 const mockNavigate = jest.fn();
@@ -87,11 +90,6 @@ jest.mock("../../../../components/chat/thread/ChatThreadView", () => ({
   }
 }));
 
-jest.mock("../../../../components/node/TaskUpdateDisplay", () => ({
-  __esModule: true,
-  default: () => <div data-testid="task-update-display" />
-}));
-
 // The commands ChatView handed to the composer on its last render.
 let latestCommands: ChatCommand[] = [];
 const commandNamed = (name: string): ChatCommand => {
@@ -103,17 +101,25 @@ const commandNamed = (name: string): ChatCommand => {
 };
 
 // Mock ChatInputSection component
+// The error banner offers a model switch from the live provider listing,
+// which needs a QueryClient this harness does not mount.
+jest.mock("../../../../hooks/useAlternativeLanguageModel", () => ({
+  useAlternativeLanguageModel: () => undefined
+}));
+
 jest.mock("../../../../components/chat/containers/ChatInputSection", () => ({
   __esModule: true,
   default: function MockChatInputSection({
     status,
     onSendMessage,
     threadId,
-    commands
+    commands,
+    aboveComposer
   }: {
     status?: string;
     threadId?: string | null;
     commands?: ChatCommand[];
+    aboveComposer?: React.ReactNode;
     onSendMessage: (
       content: MessageContent[],
       prompt: string
@@ -122,6 +128,7 @@ jest.mock("../../../../components/chat/containers/ChatInputSection", () => ({
     latestCommands = commands ?? [];
     return (
       <div data-testid="chat-input-section">
+        {aboveComposer}
         <div>Status: {status}</div>
         <div>Composer thread: {String(threadId)}</div>
         <button
@@ -141,24 +148,18 @@ jest.mock("../../../../components/chat/containers/ChatInputSection", () => ({
 }));
 
 const renderWithProviders = (component: React.ReactElement) => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } }
+  });
+  // A wrapper survives rerender, which passes only the theme and keyboard.
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
   return render(
     <ThemeProvider theme={mockTheme}>
       <KeyboardProvider>{component}</KeyboardProvider>
-    </ThemeProvider>
-  );
-};
-
-/**
- * `railsFit` reads `breakpoints.up("md")` (a min-width query) and `isMobile`
- * reads `breakpoints.down("sm")` (a max-width one), so one mocked hook has to
- * answer both.
- */
-const setViewport = (viewport: "desktop" | "narrow") => {
-  (useMediaQuery as jest.MockedFunction<typeof useMediaQuery>).mockImplementation(
-    (query) =>
-      String(query).includes("min-width")
-        ? viewport === "desktop"
-        : viewport === "narrow"
+    </ThemeProvider>,
+    { wrapper }
   );
 };
 
@@ -291,6 +292,28 @@ describe("ChatView", () => {
 
       expect(screen.getByTestId("chat-thread-view")).toBeInTheDocument();
       expect(screen.getByText("Messages: 1")).toBeInTheDocument();
+    });
+
+    it("lets a conversation scroll across the whole panel", () => {
+      const messages: Message[] = [
+        {
+          id: "1",
+          type: "message",
+          role: "user",
+          content: [{ type: "text", text: "Hello" }]
+        }
+      ];
+      const { rerender } = renderWithProviders(
+        <ChatView {...baseProps} messages={[]} />
+      );
+      const container = () =>
+        screen.getByTestId("chat-input-section").ownerDocument.querySelector(
+          ".chat-thread-container"
+        );
+      expect(container()).not.toHaveClass("has-thread");
+
+      rerender(<ChatView {...baseProps} messages={messages} />);
+      expect(container()).toHaveClass("has-thread");
     });
 
     it("renders messages with different roles correctly", () => {
@@ -492,6 +515,73 @@ describe("ChatView", () => {
     });
   });
 
+  describe("Auto-send", () => {
+    it("sends the prompt once when connected with a model", async () => {
+      const claim = jest.fn(() => true);
+      const autoSend = { prompt: "Finish the game", claim };
+      const { rerender } = renderWithProviders(
+        <ChatView {...baseProps} autoSend={autoSend} />
+      );
+
+      await waitFor(() => {
+        expect(mockSendMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            content: [{ type: "text", text: "Finish the game" }],
+            model: "gpt-4"
+          })
+        );
+      });
+      rerender(
+        <ThemeProvider theme={mockTheme}>
+          <KeyboardProvider>
+            <ChatView {...baseProps} status="streaming" autoSend={autoSend} />
+          </KeyboardProvider>
+        </ThemeProvider>
+      );
+      rerender(
+        <ThemeProvider theme={mockTheme}>
+          <KeyboardProvider>
+            <ChatView {...baseProps} autoSend={autoSend} />
+          </KeyboardProvider>
+        </ThemeProvider>
+      );
+      expect(claim).toHaveBeenCalledTimes(1);
+      expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not send what another view already claimed", async () => {
+      const claim = jest.fn(() => false);
+      renderWithProviders(
+        <ChatView {...baseProps} autoSend={{ prompt: "Finish", claim }} />
+      );
+
+      await waitFor(() => expect(claim).toHaveBeenCalled());
+      expect(mockSendMessage).not.toHaveBeenCalled();
+    });
+
+    it("waits while there is no model or connection", () => {
+      const claim = jest.fn(() => true);
+      const autoSend = { prompt: "Finish", claim };
+      const { rerender } = renderWithProviders(
+        <ChatView
+          {...baseProps}
+          model={{ ...mockModel, provider: "empty", id: "" }}
+          autoSend={autoSend}
+        />
+      );
+      rerender(
+        <ThemeProvider theme={mockTheme}>
+          <KeyboardProvider>
+            <ChatView {...baseProps} status="connecting" autoSend={autoSend} />
+          </KeyboardProvider>
+        </ThemeProvider>
+      );
+
+      expect(claim).not.toHaveBeenCalled();
+      expect(mockSendMessage).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Progress and Planning Updates", () => {
     it("passes progress information to ChatThreadView", () => {
       const messages: Message[] = [
@@ -532,11 +622,19 @@ describe("ChatView", () => {
       expect(screen.getByTestId("chat-thread-view")).toBeInTheDocument();
     });
 
-    it("shows an active task in the desktop right sidebar", () => {
-      mockedUseMediaQuery.mockReturnValue(true);
+    it("docks the running agent task's steps above the composer", async () => {
       const taskUpdate: TaskUpdate = {
         type: "task_update",
-        task: { id: "task-1", title: "Test task", status: "running" },
+        task: {
+          id: "task-1",
+          title: "Test task",
+          status: "running",
+          steps: [
+            { id: "s1", instructions: "Gather sources", completed: true },
+            { id: "s2", instructions: "Write the summary" }
+          ]
+        },
+        step: { id: "s2", instructions: "Write the summary" },
         event: TaskUpdateEvent.StepStarted
       };
 
@@ -556,75 +654,36 @@ describe("ChatView", () => {
         />
       );
 
-      expect(screen.getByLabelText("Active agent task")).toBeInTheDocument();
-      expect(screen.getByTestId("task-update-display")).toBeInTheDocument();
+      const dock = within(screen.getByTestId("chat-input-section")).getByRole(
+        "region",
+        { name: "Tasks" }
+      );
+      const bar = within(dock).getByRole("button");
+      expect(bar).toHaveTextContent("Write the summary");
+      expect(bar).toHaveTextContent("1/2");
+
+      await userEvent.click(bar);
+      expect(within(dock).getByText("Test task")).toBeInTheDocument();
+      expect(within(dock).getByText("Gather sources")).toBeInTheDocument();
     });
 
-    it("hides and shows the desktop right sidebar from the header", async () => {
-      mockedUseMediaQuery.mockReturnValue(true);
+    it("leaves the finished agent task out of the dock", () => {
       const taskUpdate: TaskUpdate = {
         type: "task_update",
-        task: { id: "task-1", title: "Test task", status: "running" },
-        event: TaskUpdateEvent.StepStarted
+        task: {
+          id: "task-1",
+          title: "Test task",
+          steps: [{ id: "s1", instructions: "Gather sources" }]
+        },
+        event: TaskUpdateEvent.TaskCompleted
       };
 
       renderWithProviders(
-        <ChatView
-          {...baseProps}
-          status="streaming"
-          messages={[
-            {
-              id: "1",
-              type: "message",
-              role: "user",
-              content: [{ type: "text", text: "Test" }]
-            }
-          ]}
-          currentTaskUpdate={taskUpdate}
-        />
-      );
-
-      await userEvent.click(
-        screen.getByRole("button", { name: "Hide side panel" })
-      );
-      expect(
-        screen.queryByLabelText("Active agent task")
-      ).not.toBeInTheDocument();
-
-      await userEvent.click(
-        screen.getByRole("button", { name: "Show side panel" })
-      );
-      expect(screen.getByLabelText("Active agent task")).toBeInTheDocument();
-    });
-
-    it("hides the active task sidebar on narrow screens", () => {
-      const taskUpdate: TaskUpdate = {
-        type: "task_update",
-        task: { id: "task-1", title: "Test task", status: "running" },
-        event: TaskUpdateEvent.StepStarted
-      };
-
-      renderWithProviders(
-        <ChatView
-          {...baseProps}
-          status="streaming"
-          messages={[
-            {
-              id: "1",
-              type: "message",
-              role: "user",
-              content: [{ type: "text", text: "Test" }]
-            }
-          ]}
-          currentTaskUpdate={taskUpdate}
-        />
+        <ChatView {...baseProps} status="connected" currentTaskUpdate={taskUpdate} />
       );
 
       expect(
-        screen.queryByLabelText("Active agent task")
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByTestId("task-update-display")
+        screen.queryByRole("region", { name: "Tasks" })
       ).not.toBeInTheDocument();
     });
 
@@ -882,18 +941,10 @@ describe("ChatView", () => {
 
     it("ignores the shortcut in a background workspace tab", () => {
       const onNewChat = jest.fn();
-      render(
-        <ThemeProvider theme={mockTheme}>
-          <KeyboardProvider>
-            <div inert>
-              <ChatView
-                {...baseProps}
-                onNewChat={onNewChat}
-                showNewChatButton
-              />
-            </div>
-          </KeyboardProvider>
-        </ThemeProvider>
+      renderWithProviders(
+        <div inert>
+          <ChatView {...baseProps} onNewChat={onNewChat} showNewChatButton />
+        </div>
       );
 
       act(() => {
@@ -908,7 +959,7 @@ describe("ChatView", () => {
     });
   });
 
-  describe("Mobile Rails", () => {
+  describe("Task Dock", () => {
     const todoThread = "thread-todos";
 
     const seedTodos = () => {
@@ -925,62 +976,109 @@ describe("ChatView", () => {
       });
     };
 
-    it("offers the rails as tabs and swaps in the todo rail", async () => {
-      setViewport("narrow");
-      seedTodos();
+    it.each([
+      ["desktop", true],
+      ["narrow", false]
+    ])(
+      "shows the todos on the composer beside the conversation (%s)",
+      async (_viewport, wide) => {
+        mockedUseMediaQuery.mockReturnValue(!wide);
+        seedTodos();
 
-      renderWithProviders(
-        <ChatView
-          {...baseProps}
-          threadId={todoThread}
-          messages={[
-            {
-              id: "1",
-              type: "message",
-              role: "user",
-              content: [{ type: "text", text: "Go" }]
-            }
-          ]}
-        />
-      );
+        renderWithProviders(
+          <ChatView
+            {...baseProps}
+            threadId={todoThread}
+            messages={[
+              {
+                id: "1",
+                type: "message",
+                role: "user",
+                content: [{ type: "text", text: "Go" }]
+              }
+            ]}
+          />
+        );
 
-      expect(screen.getByRole("button", { name: "Chat" })).toBeInTheDocument();
-      expect(screen.queryByText("Render the frames")).not.toBeInTheDocument();
+        const dock = within(
+          screen.getByTestId("chat-input-section")
+        ).getByRole("region", { name: "Tasks" });
+        expect(within(dock).getByRole("button")).toHaveTextContent(
+          "Render the frames"
+        );
+        expect(screen.queryByText("Cut the edit")).not.toBeInTheDocument();
+        // The list unfolds in place: the conversation stays on screen.
+        await userEvent.click(within(dock).getByRole("button"));
+        expect(within(dock).getByText("Cut the edit")).toBeInTheDocument();
+        expect(screen.getByTestId("chat-thread-view")).toBeInTheDocument();
+      }
+    );
 
-      await userEvent.click(screen.getByRole("button", { name: "Tasks" }));
-
-      expect(screen.getByText("Render the frames")).toBeInTheDocument();
-      expect(screen.getByText("Cut the edit")).toBeInTheDocument();
-      expect(screen.queryByTestId("chat-thread-view")).not.toBeInTheDocument();
-      // The composer stays put whichever rail is showing.
-      expect(screen.getByTestId("chat-input-section")).toBeInTheDocument();
-    });
-
-    it("leaves the desktop layout without the tabs", () => {
-      setViewport("desktop");
-      seedTodos();
-
-      renderWithProviders(
-        <ChatView
-          {...baseProps}
-          threadId={todoThread}
-          messages={[
-            {
-              id: "1",
-              type: "message",
-              role: "user",
-              content: [{ type: "text", text: "Go" }]
-            }
-          ]}
-        />
-      );
+    it("renders no dock for a thread without todos", () => {
+      renderWithProviders(<ChatView {...baseProps} />);
 
       expect(
-        screen.queryByRole("button", { name: "Tasks" })
+        screen.queryByRole("region", { name: "Tasks" })
       ).not.toBeInTheDocument();
-      expect(screen.getByTestId("chat-thread-view")).toBeInTheDocument();
-      // The rail is still there, on the right, as it always was.
-      expect(screen.getByText("Render the frames")).toBeInTheDocument();
+    });
+  });
+
+  describe("Thread Versions", () => {
+    it("does not query versions for a new thread with no stored messages", () => {
+      const spy = jest
+        .spyOn(trpcClient.messages.versions, "query")
+        .mockResolvedValue({ forks: [] });
+      try {
+        renderWithProviders(
+          <ChatView {...baseProps} threadId="new-local-thread" messages={[]} />
+        );
+        expect(spy).not.toHaveBeenCalled();
+
+        renderWithProviders(
+          <ChatView
+            {...baseProps}
+            threadId="new-local-thread"
+            messages={[
+              {
+                id: "local-stream-1",
+                type: "message",
+                role: "assistant",
+                content: [{ type: "text", text: "Draft" }]
+              }
+            ]}
+          />
+        );
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("queries versions once the thread has a stored message", async () => {
+      const spy = jest
+        .spyOn(trpcClient.messages.versions, "query")
+        .mockResolvedValue({ forks: [] });
+      try {
+        renderWithProviders(
+          <ChatView
+            {...baseProps}
+            threadId="saved-thread"
+            messages={[
+              {
+                id: "m1",
+                type: "message",
+                role: "user",
+                content: [{ type: "text", text: "Hello" }]
+              }
+            ]}
+          />
+        );
+        await waitFor(() =>
+          expect(spy).toHaveBeenCalledWith({ thread_id: "saved-thread" })
+        );
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 });

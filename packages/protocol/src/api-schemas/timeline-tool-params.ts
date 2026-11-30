@@ -26,6 +26,11 @@ import { isRecord, isString } from "../predicates.js";
 import { withKeyRemedies } from "../zod-schema.js";
 import {
   captionStyle,
+  secondaryCurvePoints,
+  clipDeflickerAnalysis,
+  effectMask,
+  type EffectMaskSchema,
+  clipStabilizeAnalysis,
   clipModel3DAnimation,
   clipModel3DCamera,
   clipModel3DStyle,
@@ -639,18 +644,44 @@ export function resolveShapeArg(
 const model3dCameraParams = withFieldNotes(clipModel3DCamera, {
   mode:
     '"orbit" (default) frames the model\'s bounding sphere with the terms ' +
-    'below; "scene" uses a camera the glTF declares and ignores them.',
+    'below; "scene" uses a camera the glTF declares and ignores them; ' +
+    '"free" places the camera by position, target, rollDeg and fovDeg, with ' +
+    "no fit to the model, and ignores azimuthDeg, elevationDeg, zoom and " +
+    "targetOffset.",
   azimuthDeg: "Rotation around the model, degrees. 0 is front.",
   elevationDeg: "Height of the camera, degrees. 0 is level, 90 is overhead.",
-  fovDeg: "Vertical field of view, degrees. Lower is a longer lens.",
+  fovDeg:
+    "Vertical field of view, degrees. Lower is a longer lens. On a 24 mm " +
+    "tall sensor a 50 mm lens is about 27 and a 24 mm lens about 53.",
   zoom: "Distance multiplier on the auto-framed fit: above 1 moves closer.",
   targetOffset:
     "[x, y, z] offset of the look-at point from the bounding-sphere centre, " +
     "in the model's own units. Use it to frame a detail off-centre.",
   sceneCameraName:
     'mode "scene" only: the glTF camera to shoot through. The first one when ' +
-    "absent."
-}).strict();
+    "absent.",
+  position:
+    'mode "free" only: [x, y, z] of the camera eye in the model\'s own ' +
+    "units, Y up. [0, 1.6, 5] when absent.",
+  target:
+    'mode "free" only: [x, y, z] of the point the camera looks at. ' +
+    "[0, 1, 0] when absent.",
+  rollDeg:
+    'mode "free" only: roll around the view axis, degrees. Positive turns ' +
+    "the horizon clockwise in the picture."
+})
+  .extend({
+    focalLengthMm: z
+      .number()
+      .positive()
+      .optional()
+      .describe(
+        "The lens as a focal length in mm on a 24 mm tall sensor, in place " +
+          "of fovDeg: 24 is wide, 35 a moderate wide, 50 normal, 85 a " +
+          "portrait lens. Stored as fovDeg. Send one of the two, not both."
+      )
+  })
+  .strict();
 
 /** Which glTF animation a 3D clip plays, and how. */
 const model3dAnimationParams = withFieldNotes(clipModel3DAnimation, {
@@ -718,7 +749,52 @@ export const SET_MODEL3D_STYLE_DESCRIPTION =
   "and keeps the elevation, lens and framing it was framed at. `background` " +
   "replaces whole: {transparent: true} or {transparent: false, color}. Use " +
   "animate_clip with the `orbit` preset for a camera move over time rather " +
-  "than a fixed pose.";
+  "than a fixed pose. A blockout camera is {camera: {mode: \"free\", " +
+  "position, target, focalLengthMm, rollDeg}}, in the model's own units " +
+  "with Y up. `keyAtMs` keys that free camera instead of re-posing the " +
+  "clip: the position, target, rollDeg and lens in the patch (or, for the " +
+  "ones it leaves out, the camera as it stands at that time) become " +
+  "keyframes at `keyAtMs` milliseconds from the clip's start, and the " +
+  "camera eases between keys. Key 0 first, then the later poses. For a " +
+  "named move such as a push in or an orbit use " +
+  "apply_model3d_camera_move.";
+
+/**
+ * The camera moves `apply_model3d_camera_move` takes. The engine's list is
+ * `MODEL3D_CAMERA_MOVES` in `@nodetool-ai/timeline`, which this package cannot
+ * import. `packages/timeline/tests/ops.model3dCamera.test.ts` holds the two
+ * equal.
+ */
+export const MODEL3D_CAMERA_MOVE_IDS = [
+  "pan",
+  "tilt",
+  "orbit",
+  "pushIn",
+  "truck",
+  "crane",
+  "pedestal",
+  "zoom",
+  "dollyZoom",
+  "dutch"
+] as const;
+
+export const APPLY_MODEL3D_CAMERA_MOVE_DESCRIPTION =
+  "Key a camera move onto a 3D clip whose camera is in free mode. The move " +
+  "starts from the camera as it stands at `startMs` and runs for " +
+  "`durationMs`, both in milliseconds from the clip's start, so moves chain: " +
+  "a push in over 0 to 2000 and an orbit from 2000 on. Keyframes the move's " +
+  "channels already had inside that span are replaced. `amount` is in the " +
+  "move's own unit. Degrees: pan (default 30, positive turns right), tilt " +
+  "(15, up), orbit (45, the eye circles to the camera's right around the " +
+  "target), dutch (15, the horizon turns clockwise). A fraction of the " +
+  "eye-to-target distance at the start: pushIn (0.3, negative pulls out), " +
+  "truck (0.25, right), crane (0.25, the eye rises and keeps its target), " +
+  "pedestal (0.25, eye and target rise together), dollyZoom (0.4, the eye " +
+  "moves in while the lens widens). A multiplier on the focal length: zoom " +
+  "(1.5, above 1 zooms in). A negative amount reverses a move. The result " +
+  "carries the camera at the start and the end of the move. Put the clip in " +
+  "free mode first with set_model3d_style {patch: {camera: {mode: " +
+  '"free", position, target}}}.';
 
 export const BAKE_MODEL3D_CLIP_DESCRIPTION =
   "Render a 3D clip through Blender and store the result on it, so the clip " +
@@ -731,6 +807,23 @@ export const BAKE_MODEL3D_CLIP_DESCRIPTION =
   "draws again until it is baked afresh; validate_timeline reports that as " +
   "`bake_stale`. A clip with a transparent background is refused: an alpha " +
   "bake needs a WebM VP9 encode this build does not have.";
+
+export const RENDER_MODEL3D_REFERENCE_DESCRIPTION =
+  "Render a 3D clip's span as a grey reference video and store it on the " +
+  "clip as model3dStyle.reference. A video model follows this video when a " +
+  "storyboard shot linked to the clip is generated. The clip is not changed " +
+  "on the timeline and never plays the reference. `pass` picks what each " +
+  'frame draws: "clay" (default) is one grey matte material under a fixed ' +
+  'light, "depth" is distance from the camera with near white and far ' +
+  'black, "normal" is view-space surface normals as RGB. Every pass is ' +
+  "drawn on an opaque neutral background and ignores the clip's lighting " +
+  "and background. The render covers the clip as it stands, with its trim, " +
+  "speed, animation choice and camera keys applied, at the sequence's fps. " +
+  "The longest side is at most 1280 px. A later change to the model, the " +
+  "camera, the span or the sequence settings makes the reference stale. " +
+  "A call on a clip whose stored reference is current renders nothing and " +
+  "returns it, unless `force` is true. The result carries `reference` {assetId, dependencyHash, " +
+  "pass} and `cameraMove`, a one-sentence description of the camera move.";
 
 /**
  * A caption's look. Every field is optional and an absent one keeps the
@@ -1192,8 +1285,15 @@ const rgbTriple = z.tuple([z.number(), z.number(), z.number()]);
 const EFFECT_PARAMETER_FIELDS: Record<
   typeof KNOWN_CLIP_EFFECT_TYPE_LIST[number], readonly string[]
 > = {
-  color: ["brightness", "contrast", "saturation", "hue", "temperature", "tint", "shadows", "highlights"],
-  blur: ["radius"],
+  denoise: ["lumaStrength", "chromaStrength", "temporalStrength", "radius"],
+  stabilize: ["strength", "windowMs", "maxZoom", "analysis"],
+  deflicker: ["strength", "windowMs", "maxCorrection", "analysis"],
+  deband: ["strength", "range", "threshold", "dither"],
+  secondaryColor: ["masks", "hueCenter", "hueWidth", "hueSoftness", "rangeSoftness", "saturationMin", "saturationMax", "lightnessMin", "lightnessMax", "hueShift", "saturation", "lightness", "hueCurve", "saturationCurve"],
+  exposure: ["masks", "exposure", "rolloff", "whites", "blacks"],
+  hueSatCurves: ["masks", "hueVsSat", "hueVsHue", "hueVsLuma", "lumaVsSat", "satVsSat"],
+  color: ["masks", "brightness", "contrast", "saturation", "hue", "temperature", "tint", "shadows", "highlights"],
+  blur: ["masks", "radius"],
   pixelate: ["cellSize"],
   posterize: ["levels"],
   directionalBlur: ["radius", "angle"],
@@ -1203,13 +1303,13 @@ const EFFECT_PARAMETER_FIELDS: Record<
   lut: ["cube", "intensity"],
   glow: ["radius", "intensity", "color"],
   dropShadow: ["offsetX", "offsetY", "blur", "radius", "color", "opacity"],
-  vignette: ["amount", "softness"],
-  sharpen: ["amount", "radius"],
+  vignette: ["masks", "amount", "softness", "radius", "centerX", "centerY", "roundness"],
+  sharpen: ["masks", "amount", "radius"],
   chromaKey: ["color", "tolerance", "softness", "spill"],
   grain: ["amount", "size", "colorAmount", "roughness", "softness", "seed", "animate"],
-  curves: ["master", "r", "g", "b"],
+  curves: ["masks", "master", "r", "g", "b"],
   levels: ["inBlack", "inWhite", "gamma", "outBlack", "outWhite"],
-  liftGammaGain: ["lift", "gammaRgb", "gain"]
+  liftGammaGain: ["masks", "lift", "gammaRgb", "gain"]
 };
 
 /**
@@ -1222,6 +1322,43 @@ const EFFECT_PARAMETER_FIELDS: Record<
  * one it cannot get wrong.
  */
 export const effectParams = z.object({
+  masks: z.array(effectMask.extend({ id: z.string().optional() })).optional().describe(
+    "Grade effects (color, exposure, liftGammaGain, curves, hueSatCurves, secondaryColor, vignette, sharpen, blur): masks that limit where the effect lands. " +
+    "Each mask is a closed path of clip-normalized vertices {x,y,inX?,inY?,outX?,outY?} (tangents relative to the vertex; an ellipse is 4 smooth vertices), " +
+    "shape 'ellipse'|'polygon'|'bezier', feather and expansion as fractions of the clip's shorter side, opacity 0..1, inverted, mode add|subtract|intersect."),
+  lumaStrength: z.number().min(0).max(1).optional().describe("denoise: luminance noise reduction, 0..1, default 0."),
+  chromaStrength: z.number().min(0).max(1).optional().describe("denoise: chroma noise reduction, 0..1, default 0."),
+  temporalStrength: z.number().min(0).max(1).optional().describe("denoise: motion-compensated neighboring-frame strength, 0..1, default 0. Video only."),
+  strength: z.number().min(0).max(1).optional().describe("deband/deflicker/stabilize: effect strength, 0..1. Deband defaults to 0, the analysis effects to 1."),
+  windowMs: z.number().min(0).max(2000).optional().describe("deflicker/stabilize: symmetric analysis window in milliseconds, default 500."),
+  maxCorrection: z.number().min(0).max(3).optional().describe("deflicker: maximum correction in exposure stops, default 1."),
+  maxZoom: z.number().min(1).max(1.5).optional().describe("stabilize: maximum fixed zoom, default 1.1. Limits correction to avoid exposed borders."),
+  analysis: z.union([clipDeflickerAnalysis, clipStabilizeAnalysis]).optional().describe("Saved deflicker or stabilization source analysis. Neutral until matching analysis is available."),
+  range: z.number().int().min(1).max(64).optional().describe("deband: neighborhood range in source pixels, default 16."),
+  threshold: z.number().min(0).max(0.1).optional().describe("deband: maximum encoded RGB difference for smoothing, default 0.02."),
+  dither: z.number().min(0).max(1).optional().describe("deband: fixed monochrome dither, up to one output byte level peak to peak, default 0.5."),
+  hueCenter: z.number().min(0).max(360).optional().describe("secondaryColor: hueCenter, 0..360, default 0."),
+  hueWidth: z.number().min(0).max(180).optional().describe("secondaryColor: hueWidth, 0..180, default 180."),
+  hueSoftness: z.number().min(0).max(180).optional().describe("secondaryColor: hueSoftness, 0..180, default 15."),
+  rangeSoftness: z.number().min(0).max(1).optional().describe("secondaryColor: rangeSoftness, 0..1, default 0.1."),
+  saturationMin: z.number().min(0).max(1).optional().describe("secondaryColor: saturationMin, 0..1, default 0."),
+  saturationMax: z.number().min(0).max(1).optional().describe("secondaryColor: saturationMax, 0..1, default 1."),
+  lightnessMin: z.number().min(0).max(1).optional().describe("secondaryColor: lightnessMin, 0..1, default 0."),
+  lightnessMax: z.number().min(0).max(1).optional().describe("secondaryColor: lightnessMax, 0..1, default 1."),
+  hueShift: z.number().min(-180).max(180).optional().describe("secondaryColor: hueShift, -180..180, default 0."),
+  lightness: z.number().min(-1).max(1).optional().describe("secondaryColor: lightness, -1..1, default 0."),
+  hueCurve: secondaryCurvePoints.optional().describe("secondaryColor: periodic hue-input curve, neutral output 0.5."),
+  saturationCurve: secondaryCurvePoints.optional().describe("secondaryColor: periodic hue-input curve, neutral output 0.5."),
+
+  exposure: z.number().min(-5).max(5).optional().describe("exposure: linear-light stops, -5..5."),
+  rolloff: z.number().min(0).max(1).optional().describe("exposure: highlight shoulder strength, 0..1."),
+  whites: z.number().min(-2).max(2).optional().describe("exposure: highlight-weighted stops, -2..2."),
+  blacks: z.number().min(-1).max(1).optional().describe("exposure: shadow-weighted lift (positive) or crush (negative), -1..1, default 0."),
+  hueVsSat: secondaryCurvePoints.optional().describe("hueSatCurves: periodic hue-input saturation multiplier curve, neutral output 0.5 (0x..2x)."),
+  hueVsHue: secondaryCurvePoints.optional().describe("hueSatCurves: periodic hue-input hue shift curve, neutral output 0.5 (-180..180 degrees)."),
+  hueVsLuma: secondaryCurvePoints.optional().describe("hueSatCurves: periodic hue-input lightness offset curve, neutral output 0.5 (-0.5..0.5, weighted by saturation)."),
+  lumaVsSat: secondaryCurvePoints.optional().describe("hueSatCurves: lightness-input saturation multiplier curve, neutral output 0.5 (0x..2x)."),
+  satVsSat: secondaryCurvePoints.optional().describe("hueSatCurves: saturation-input saturation multiplier curve, neutral output 0.5 (0x..2x)."),
   type: z.enum(KNOWN_CLIP_EFFECT_TYPE_LIST),
   brightness: z.number().optional().describe("color: -1..1, 0 is unchanged."),
   contrast: z.number().optional().describe("color: 0..4, 1 is unchanged."),
@@ -1234,7 +1371,10 @@ export const effectParams = z.object({
   radius: z
     .number()
     .optional()
-    .describe("blur, glow and sharpen: radius in the clip's own pixels."),
+    .describe("blur, glow and sharpen: radius in source pixels. vignette: normalized outer radius, 0.1..1.5."),
+  centerX: z.number().min(0).max(1).optional().describe("vignette: horizontal center, 0..1, default 0.5."),
+  centerY: z.number().min(0).max(1).optional().describe("vignette: vertical center, 0..1, default 0.5."),
+  roundness: z.number().min(-1).max(1).optional().describe("vignette: 0 is a frame-shaped oval, 1 a circle, -1 a rounded rectangle."),
   cellSize: z.number().optional().describe("pixelate: square cell width in source pixels."),
   levels: z.number().optional().describe("posterize: number of channel levels."),
   angle: z.number().optional().describe("directionalBlur and visual effects: angle in degrees."),
@@ -1314,6 +1454,12 @@ export const effectParams = z.object({
   // issue, which would never name the type's actual allowed fields.
   .passthrough()
   .superRefine((input, context) => {
+    if (input.type === "denoise" && input.radius !== undefined && (!Number.isInteger(input.radius) || input.radius < 1 || input.radius > 4)) {
+      context.addIssue({code: "custom", path: ["radius"], message: "Noise reduction radius must be an integer from 1 to 4."});
+    }
+    if (input.analysis && ((input.type === "stabilize") !== ("kind" in input.analysis))) {
+      context.addIssue({code: "custom", path: ["analysis"], message: "Analysis must match the effect type."});
+    }
     if (input.type === "grain" && input.softness !== undefined &&
         (input.softness < 0 || input.softness > 1)) {
       context.addIssue({
@@ -1321,6 +1467,9 @@ export const effectParams = z.object({
         path: ["softness"],
         message: "grain softness must be between 0 and 1."
       });
+    }
+    if (input.type === "secondaryColor" && input.saturation !== undefined && (input.saturation < 0 || input.saturation > 4)) {
+      context.addIssue({code: "custom", path: ["saturation"], message: "Secondary saturation must be between 0 and 4."});
     }
     const allowed = EFFECT_PARAMETER_FIELDS[input.type];
     for (const [field, value] of Object.entries(input)) {
@@ -1345,9 +1494,60 @@ export function buildEffect(
   input: EffectParams,
   index: number
 ): KnownClipEffect {
+  const effect = buildEffectFields(input, index);
+  if (input.masks && input.masks.length > 0 && MASKABLE_TYPES.has(effect.type)) {
+    (effect as { masks?: EffectMaskSchema[] }).masks = input.masks.map((mask, maskIndex) => ({ ...mask, id: mask.id ?? `mask-${maskIndex + 1}` }));
+  }
+  return effect;
+}
+
+const MASKABLE_TYPES = new Set(["color", "exposure", "liftGammaGain", "curves", "hueSatCurves", "secondaryColor", "vignette", "sharpen", "blur"]);
+
+function buildEffectFields(
+  input: EffectParams,
+  index: number
+): KnownClipEffect {
   effectParams.parse(input);
   const base = { id: `fx-${index + 1}`, enabled: true };
   switch (input.type) {
+    case "denoise":
+      return {...base, type: "denoise", lumaStrength: input.lumaStrength ?? 0, chromaStrength: input.chromaStrength ?? 0, temporalStrength: input.temporalStrength ?? 0, radius: input.radius ?? 2};
+    case "stabilize": {
+      const effect: Extract<KnownClipEffect, { type: "stabilize" }> = {...base, type: "stabilize", strength: input.strength ?? 1, windowMs: input.windowMs ?? 500, maxZoom: input.maxZoom ?? 1.1};
+      if (input.analysis && "kind" in input.analysis) {
+        effect.analysis = input.analysis;
+      }
+      return effect;
+    }
+    case "deflicker": {
+      const effect: Extract<KnownClipEffect, { type: "deflicker" }> = {...base, type: "deflicker", strength: input.strength ?? 1, windowMs: input.windowMs ?? 500, maxCorrection: input.maxCorrection ?? 1};
+      if (input.analysis && !("kind" in input.analysis)) {
+        effect.analysis = input.analysis;
+      }
+      return effect;
+    }
+    case "deband":
+      return {...base, type: "deband", strength: input.strength ?? 0, range: input.range ?? 16, threshold: input.threshold ?? 0.02, dither: input.dither ?? 0.5};
+    case "secondaryColor":
+      return { ...base, type: "secondaryColor",
+        hueCenter: input.hueCenter ?? 0,
+        hueWidth: input.hueWidth ?? 180,
+        hueSoftness: input.hueSoftness ?? 15,
+        rangeSoftness: input.rangeSoftness ?? 0.1,
+        saturationMin: input.saturationMin ?? 0,
+        saturationMax: input.saturationMax ?? 1,
+        lightnessMin: input.lightnessMin ?? 0,
+        lightnessMax: input.lightnessMax ?? 1,
+        hueShift: input.hueShift ?? 0,
+        saturation: input.saturation ?? 1,
+        lightness: input.lightness ?? 0,
+        hueCurve: input.hueCurve,
+        saturationCurve: input.saturationCurve,
+      };
+    case "exposure":
+      return { ...base, type: "exposure", exposure: input.exposure ?? 0, rolloff: input.rolloff ?? 0, whites: input.whites ?? 0, blacks: input.blacks ?? 0 };
+    case "hueSatCurves":
+      return { ...base, type: "hueSatCurves", hueVsSat: input.hueVsSat, hueVsHue: input.hueVsHue, hueVsLuma: input.hueVsLuma, lumaVsSat: input.lumaVsSat, satVsSat: input.satVsSat };
     case "color":
       return {
         ...base,
@@ -1409,7 +1609,11 @@ export function buildEffect(
         ...base,
         type: "vignette",
         amount: input.amount ?? 0.5,
-        softness: input.softness ?? 0.5
+        softness: input.softness ?? 0.5,
+        radius: input.radius,
+        centerX: input.centerX,
+        centerY: input.centerY,
+        roundness: input.roundness
       };
     case "sharpen":
       return {
@@ -1817,6 +2021,11 @@ export const SHARED_TIMELINE_TOOL_NAMES = [
   "ui_timeline_add_track",
   "ui_timeline_move_track",
   "ui_timeline_delete_track",
+  // A track's own settings, and the edits that keep a cut gap-free.
+  "ui_timeline_set_track",
+  "ui_timeline_ripple_delete",
+  "ui_timeline_close_gap",
+  "ui_timeline_cut_transcript",
   "ui_timeline_add_media_clip",
   "ui_timeline_add_text_clip",
   "ui_timeline_add_shape_clip",
@@ -1825,7 +2034,9 @@ export const SHARED_TIMELINE_TOOL_NAMES = [
   // timeline adds on top.
   "ui_timeline_add_model3d_clip",
   "ui_timeline_set_model3d_style",
+  "ui_timeline_apply_model3d_camera_move",
   "ui_timeline_bake_model3d_clip",
+  "ui_timeline_render_model3d_reference",
   "ui_timeline_add_group",
   "ui_timeline_generate_clip",
   "ui_timeline_generatively_edit_clip",

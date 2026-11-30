@@ -2,8 +2,15 @@ import type { FastifyPluginAsync } from "fastify";
 import { bridge } from "../lib/bridge.js";
 import type { HttpApiOptions } from "../http-api.js";
 import {
+  getUserId,
   handleNodeMetadata
 } from "../http-api.js";
+import {
+  handleComfyImportGraph,
+  handleComfyNodes,
+  handleComfyResolveWorkflow,
+  handleComfyServerStatus
+} from "../lib/comfy-api.js";
 import { importPack, MissingPackError } from "@nodetool-ai/node-catalog";
 type IntegrationModule = typeof import("@nodetool-ai/integration-nodes");
 import { ApiErrorCode, apiError } from "../error-codes.js";
@@ -77,47 +84,33 @@ const nodesRoutes: FastifyPluginAsync<RouteOptions> = async (app, opts) => {
    * outputs, and exposable params the editor shows. Stateless, like the KIE
    * route above.
    */
-  app.post(
-    "/api/comfy/resolve-workflow",
-    {
-      schema: {
-        body: {
-          type: "object",
-          properties: {
-            workflow: {},
-            png_base64: { type: "string", minLength: 1 }
-          },
-          oneOf: [{ required: ["workflow"] }, { required: ["png_base64"] }]
-        }
-      }
-    },
-    async (req, reply) => {
-      const body = req.body as { workflow?: unknown; png_base64?: string };
-      try {
-        const { resolveComfyWorkflow } = await importPack<IntegrationModule>("integration");
-        reply.send(
-          resolveComfyWorkflow(
-            isString(body.png_base64)
-              ? { png_base64: body.png_base64 }
-              : { workflow: body.workflow }
-          )
-        );
-      } catch (error) {
-        if (error instanceof MissingPackError) {
-          reply.status(503).send({ ...error.details, ...apiError(ApiErrorCode.SERVICE_UNAVAILABLE, error.message) });
-          return;
-        }
-        reply
-          .status(400)
-          .send(
-            apiError(
-              ApiErrorCode.INVALID_INPUT,
-              error instanceof Error ? error.message : String(error)
-            )
-          );
-      }
-    }
-  );
+  app.post("/api/comfy/resolve-workflow", async (req, reply) => {
+    await bridge(req, reply, (request) => handleComfyResolveWorkflow(request));
+  });
+
+  /**
+   * Comfy workflows (`run_mode: "comfy"`): the selected server's node catalog as
+   * NodeTool node metadata. Per user, unlike `/api/nodes/metadata`.
+   */
+  app.get("/api/comfy/nodes", async (req, reply) => {
+    await bridge(req, reply, (request) =>
+      handleComfyNodes(request, getUserId(request, apiOptions.userIdHeader ?? "x-user-id"))
+    );
+  });
+
+  /** The saved ComfyUI server's version, GPU and model files. */
+  app.get("/api/comfy/server-status", async (req, reply) => {
+    await bridge(req, reply, (request) =>
+      handleComfyServerStatus(request, getUserId(request, apiOptions.userIdHeader ?? "x-user-id"))
+    );
+  });
+
+  /** Import a ComfyUI API-format workflow as a Comfy workflow graph. */
+  app.post("/api/comfy/import-graph", async (req, reply) => {
+    await bridge(req, reply, (request) =>
+      handleComfyImportGraph(request, getUserId(request, apiOptions.userIdHeader ?? "x-user-id"))
+    );
+  });
 };
 
 /** A decoded JSON value from the request body. */

@@ -14,10 +14,12 @@ import {
   and,
   desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
-  notInArray
+  notInArray,
+  or
 } from "drizzle-orm";
 import {
   DBModel,
@@ -25,7 +27,9 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { executeRaw, getPortableDb } from "./db.js";
+import { createLogger } from "@nodetool-ai/config";
+import { executeRaw, getPortableDb, type DbTransaction } from "./db.js";
+import { rowsOf, type RetainedRows, type TransactionStep } from "./deleted-document.js";
 import { projects } from "./schema/projects.js";
 import { jobs } from "./schema/jobs.js";
 import {
@@ -36,7 +40,8 @@ import { workflowVersions } from "./schema/workflow-versions.js";
 import { triggerRegistrations } from "./schema/trigger-registrations.js";
 import {
   documentCollaborators,
-  documentShares
+  documentShares,
+  shareRoleLimits
 } from "./schema/document-sharing.js";
 import { timelineSequenceVersions } from "./schema/timeline-sequence-versions.js";
 import { imageDocumentVersions } from "./schema/image-document-versions.js";
@@ -50,12 +55,31 @@ import {
 } from "./schema/application-budgets.js";
 import type { SharedDocumentType } from "./document-sharing.js";
 import { Thread } from "./thread.js";
+import { changingAccess } from "./access-epoch.js";
 
 /** The bucket documents land in when no project is active. */
 export const LOOSE_PROJECT_ID = "default";
 
 export const PERSONAL_PROJECT_KIND = "personal";
 export const PERSONAL_PROJECT_NAME = "Personal";
+
+const log = createLogger("nodetool.models.project");
+
+/** Gives a newly created Personal project its folder. */
+type PersonalFolderProvider = (project: Project) => Promise<void>;
+
+let personalFolderProvider: PersonalFolderProvider | null = null;
+
+/**
+ * Install what gives a new Personal project its folder (PRD D1). Project
+ * folders live in `@nodetool-ai/execution`, which depends on this package, so
+ * it installs `ensureProjectFolder` here rather than this package importing it.
+ */
+export function setPersonalFolderProvider(
+  provider: PersonalFolderProvider | null
+): void {
+  personalFolderProvider = provider;
+}
 
 /**
  * The rows the Personal migration may claim: never assigned, or assigned to the
@@ -119,6 +143,14 @@ async function removeProjectDependents(
     await db
       .delete(workflowShares)
       .where(inArray(workflowShares.workflow_id, ids));
+    await db
+      .delete(shareRoleLimits)
+      .where(
+        and(
+          eq(shareRoleLimits.document_type, "workflow"),
+          inArray(shareRoleLimits.document_id, ids)
+        )
+      );
   });
 
   const documents: Array<{
@@ -199,6 +231,14 @@ async function removeProjectDependents(
             inArray(documentShares.document_id, ids)
           )
         );
+      await db
+        .delete(shareRoleLimits)
+        .where(
+          and(
+            eq(shareRoleLimits.document_type, type),
+            inArray(shareRoleLimits.document_id, ids)
+          )
+        );
     });
   }
 }
@@ -232,6 +272,8 @@ export class Project extends DBModel {
   declare archived_at: string | null;
   declare deleted_at: string | null;
   declare thread_id: string | null;
+  /** The workspace row that is this project's folder, or null before it has one. */
+  declare workspace_id: string | null;
   declare created_at: string;
   declare updated_at: string;
 
@@ -242,6 +284,7 @@ export class Project extends DBModel {
     this.name ??= "Untitled project";
     this.kind ??= "";
     this.thread_id ??= null;
+    this.workspace_id ??= null;
     this.archived_at ??= null;
     this.deleted_at ??= null;
     this.created_at ??= now;
@@ -291,7 +334,21 @@ export class Project extends DBModel {
       name: PERSONAL_PROJECT_NAME,
       kind: PERSONAL_PROJECT_KIND
     });
-    if (created) return created;
+    if (created) {
+      // Personal is created lazily, by whatever first needs it. Its folder is
+      // made here, with the row, so no run in it finds the project without one.
+      // A folder that cannot be made is logged: the startup migration retries
+      // it, and a run reports the missing folder rather than writing elsewhere.
+      try {
+        await personalFolderProvider?.(created);
+      } catch (error) {
+        log.warn("Could not give the Personal project a folder", {
+          projectId: created.id,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+      return created;
+    }
 
     const resolved = await db
       .select()
@@ -357,12 +414,33 @@ export class Project extends DBModel {
       "nodetool_workspaces",
       "nodetool_predictions"
     ];
+    const claimedIds: string[] = [];
     for (const table of tables) {
       const result = await executeRaw(
         `UPDATE ${table} SET project_id = '${target}' ` +
           `WHERE user_id = '${owner}' AND ${LOOSE_ROW_SQL} RETURNING id`
       );
       migrated += result.rows.length;
+      for (const row of result.rows) {
+        const id = (row as { id?: unknown }).id;
+        if (typeof id === "string") claimedIds.push(id);
+      }
+    }
+    // The library index files each item under its row's project. These
+    // statements bypass the models, so the index is not told, and a moved
+    // row keeps its source version, so a reconcile would not see it either.
+    // Move the claimed rows' items with them, or every search scoped to
+    // Personal, such as the References list, misses them.
+    for (let i = 0; i < claimedIds.length; i += ID_CHUNK) {
+      const list = claimedIds
+        .slice(i, i + ID_CHUNK)
+        .map((id) => `'${id.replace(/'/g, "''")}'`)
+        .join(", ");
+      await executeRaw(
+        `UPDATE nodetool_search_items SET project_id = '${target}' ` +
+          `WHERE user_id = '${owner}' AND ${LOOSE_ROW_SQL} ` +
+          `AND resource_id IN (${list}) RETURNING id`
+      );
     }
     // Dangling non-default ids are intentionally left in place. They need a
     // repair decision, and moving them would hide a broken legacy reference.
@@ -383,33 +461,55 @@ export class Project extends DBModel {
   }
 
   static async findOwned(userId: string, id: string): Promise<Project | null> {
-    const row = await Project.findById(id);
-    return row && row.user_id === userId ? row : null;
+    const row = await Project.getForUser<Project>(userId, id);
+    return row?.deleted_at ? null : row;
   }
 
   static async findOwnedIncludingDeleted(
     userId: string,
     id: string
   ): Promise<Project | null> {
-    const project = await Project.get<Project>(id);
-    return project?.user_id === userId ? project : null;
+    return Project.getForUser<Project>(userId, id);
   }
 
   static async tombstoneOwned(
     userId: string,
     id: string
   ): Promise<Project | null> {
-    const row = await Project.findOwnedIncludingDeleted(userId, id);
-    if (!row || row.kind === PERSONAL_PROJECT_KIND) return null;
-    if (row.deleted_at) return row;
-    const now = new Date().toISOString();
-    const db = getPortableDb();
-    const [updated] = await db
-      .update(projects)
-      .set({ deleted_at: now, archived_at: null, updated_at: now })
-      .where(and(eq(projects.id, row.id), eq(projects.user_id, userId)))
-      .returning();
-    return updated ? new Project(updated) : null;
+    return changingAccess([{ kind: "project", id }], async () => {
+      const row = await Project.findOwnedIncludingDeleted(userId, id);
+      if (!row || row.kind === PERSONAL_PROJECT_KIND) return null;
+      if (row.deleted_at) return row;
+      const now = new Date().toISOString();
+      const db = getPortableDb();
+      const [updated] = await db
+        .update(projects)
+        .set({ deleted_at: now, archived_at: null, updated_at: now })
+        .where(and(eq(projects.id, row.id), eq(projects.user_id, userId)))
+        .returning();
+      return updated ? new Project(updated) : null;
+    });
+  }
+
+  /**
+   * The statement that clears the tombstone of the owner's deleted project,
+   * for a restore inside its restore period. It runs in the restore's
+   * transaction and throws when the row is gone or not the owner's, which
+   * rolls the restore back.
+   */
+  static *untombstoneSteps(
+    tx: DbTransaction,
+    userId: string,
+    id: string
+  ): Generator<TransactionStep, void, RetainedRows> {
+    const updated = yield rowsOf(
+      tx
+        .update(projects)
+        .set({ deleted_at: null, updated_at: new Date().toISOString() })
+        .where(and(eq(projects.id, id), eq(projects.user_id, userId)))
+        .returning({ id: projects.id })
+    );
+    if (updated.length === 0) throw new Error("The project row is gone");
   }
 
   /** Resolve a caller-supplied project without permitting cross-user writes. */
@@ -444,6 +544,94 @@ export class Project extends DBModel {
       .limit(1);
     const row = rows[0];
     return row ? new Project(row as Record<string, unknown>) : null;
+  }
+
+  /**
+   * Record `workspaceId` as the project's folder unless another caller already
+   * recorded one.
+   *
+   * The write applies only while the column still holds `expected` (null, or
+   * a row id that no longer exists), so two callers racing (a create and the
+   * startup migration) settle on one folder. Answers the folder the project
+   * ends up with, or null when the project is gone.
+   */
+  static async claimWorkspace(
+    userId: string,
+    id: string,
+    workspaceId: string,
+    expected: string | null = null
+  ): Promise<string | null> {
+    const db = getPortableDb();
+    const rows = await db
+      .update(projects)
+      // `updated_at` is left alone: naming the folder is bookkeeping.
+      .set({ workspace_id: workspaceId })
+      .where(
+        and(
+          eq(projects.id, id),
+          eq(projects.user_id, userId),
+          expected === null
+            ? isNull(projects.workspace_id)
+            : eq(projects.workspace_id, expected)
+        )
+      )
+      .returning();
+    if (rows.length > 0) return workspaceId;
+    const current = await Project.get<Project>(id);
+    return current?.user_id === userId ? current.workspace_id : null;
+  }
+
+  /**
+   * Live projects of every user, or of `userId` when given, that have no
+   * folder yet, in creation order, starting after the `after` cursor.
+   */
+  static async listWithoutFolder(
+    limit: number,
+    after?: { created_at: string; id: string },
+    userId?: string
+  ): Promise<Project[]> {
+    const db = getPortableDb();
+    const rows = await db
+      .select()
+      .from(projects)
+      .where(
+        and(
+          isNull(projects.workspace_id),
+          isNull(projects.deleted_at),
+          userId === undefined ? undefined : eq(projects.user_id, userId),
+          after
+            ? or(
+                gt(projects.created_at, after.created_at),
+                and(
+                  eq(projects.created_at, after.created_at),
+                  gt(projects.id, after.id)
+                )
+              )
+            : undefined
+        )
+      )
+      .orderBy(projects.created_at, projects.id)
+      .limit(limit);
+    return rows.map((row) => new Project(row));
+  }
+
+  /**
+   * Every live project of the user that has a folder, archived ones included.
+   * Opening a folder as a project compares it with each of their folders.
+   */
+  static async listWithFolder(userId: string): Promise<Project[]> {
+    const db = getPortableDb();
+    const rows = await db
+      .select()
+      .from(projects)
+      .where(
+        and(
+          eq(projects.user_id, userId),
+          isNull(projects.deleted_at),
+          isNotNull(projects.workspace_id)
+        )
+      );
+    return rows.map((row) => new Project(row));
   }
 
   static async listByUser(
@@ -493,6 +681,7 @@ export class Project extends DBModel {
         archived_at: project.archived_at,
         deleted_at: project.deleted_at,
         thread_id: project.thread_id,
+        workspace_id: project.workspace_id,
         created_at: project.created_at,
         updated_at: project.updated_at
       })
@@ -509,60 +698,79 @@ export class Project extends DBModel {
 
   /** Delete all project-owned rows and leave a tombstone for late run writes. */
   static async deleteOwned(userId: string, id: string): Promise<boolean> {
-    // `get` resolves a short resource id. Every write below must use the full
-    // id, or it matches no row and the delete silently does nothing.
-    const row = await Project.findOwnedIncludingDeleted(userId, id);
-    if (!row) return false;
-    if (row.kind === PERSONAL_PROJECT_KIND) return false;
-    const projectId = row.id;
-    const db = getPortableDb();
-    const now = new Date().toISOString();
-    await Project.tombstoneOwned(userId, projectId);
+    return changingAccess([{ kind: "project", id }], async () => {
+      // `get` resolves a short resource id. Every write below must use the full
+      // id, or it matches no row and the delete silently does nothing.
+      const row = await Project.findOwnedIncludingDeleted(userId, id);
+      if (!row) return false;
+      if (row.kind === PERSONAL_PROJECT_KIND) return false;
+      const projectId = row.id;
+      const db = getPortableDb();
+      const now = new Date().toISOString();
+      await Project.tombstoneOwned(userId, projectId);
 
-    // Mark active jobs before removing them. Their runner observes
-    // cancellation, and the tombstone blocks delayed output writes.
-    await db
-      .update(jobs)
-      .set({ status: "cancelled", finished_at: now, updated_at: now })
-      .where(
-        and(
-          eq(jobs.user_id, userId),
-          eq(jobs.project_id, projectId),
-          notInArray(jobs.status, ["completed", "failed", "cancelled"])
-        )
-      );
+      // Mark active jobs before removing them. Their runner observes
+      // cancellation, and the tombstone blocks delayed output writes.
+      await db
+        .update(jobs)
+        .set({ status: "cancelled", finished_at: now, updated_at: now })
+        .where(
+          and(
+            eq(jobs.user_id, userId),
+            eq(jobs.project_id, projectId),
+            notInArray(jobs.status, ["completed", "failed", "cancelled"])
+          )
+        );
 
-    const owner = userId.replace(/'/g, "''");
-    const project = projectId.replace(/'/g, "''");
-    await executeRaw(
-      `DELETE FROM nodetool_messages WHERE thread_id IN (SELECT id FROM nodetool_threads WHERE user_id = '${owner}' AND project_id = '${project}') RETURNING id`
-    );
-    await executeRaw(
-      `DELETE FROM nodetool_memories WHERE user_id = '${owner}' AND thread_id IN (SELECT id FROM nodetool_threads WHERE user_id = '${owner}' AND project_id = '${project}') RETURNING id`
-    );
-    await removeProjectDependents(owner, project);
-    // This mirrors the complete ownership inventory. Global credentials,
-    // templates, and copies in other projects carry no matching project id.
-    for (const table of [
-      "storyboards",
-      "scripts",
-      "timeline_sequences",
-      "image_documents",
-      "applications",
-      "js_scripts",
-      "games",
-      "nodetool_assets",
-      "nodetool_workflows",
-      "nodetool_threads",
-      "nodetool_jobs",
-      "nodetool_workspaces",
-      "nodetool_predictions"
-    ]) {
+      const owner = userId.replace(/'/g, "''");
+      const project = projectId.replace(/'/g, "''");
       await executeRaw(
-        `DELETE FROM ${table} WHERE user_id = '${owner}' AND project_id = '${project}' RETURNING id`
+        `DELETE FROM nodetool_messages WHERE thread_id IN (SELECT id FROM nodetool_threads WHERE user_id = '${owner}' AND project_id = '${project}') RETURNING id`
       );
-    }
-    return true;
+      await executeRaw(
+        `DELETE FROM nodetool_memories WHERE user_id = '${owner}' AND thread_id IN (SELECT id FROM nodetool_threads WHERE user_id = '${owner}' AND project_id = '${project}') RETURNING id`
+      );
+      await removeProjectDependents(owner, project);
+      // This mirrors the complete ownership inventory. Global credentials,
+      // templates, and copies in other projects carry no matching project id.
+      for (const table of [
+        "storyboards",
+        "scripts",
+        "timeline_sequences",
+        "image_documents",
+        "applications",
+        "js_scripts",
+        "games",
+        "nodetool_assets",
+        "nodetool_workflows",
+        "nodetool_threads",
+        "nodetool_jobs",
+        "nodetool_workspaces",
+        "nodetool_predictions",
+        // The blob cleanup deletes the objects no row names any more.
+        "project_blobs",
+        "project_workspace_hashes",
+        "transfer_placements",
+        "recovery_copies",
+        "transferred_conversations",
+        "revision_set_files",
+        "revision_set_workspace_files",
+        "revision_set_entries",
+        "revision_sets",
+        // A local project's link to a cloud project goes with it.
+        "cloud_receives",
+        "cloud_sends",
+        "cloud_link_files",
+        "cloud_link_workspace_files",
+        "cloud_link_documents",
+        "cloud_links"
+      ]) {
+        await executeRaw(
+          `DELETE FROM ${table} WHERE user_id = '${owner}' AND project_id = '${project}' RETURNING id`
+        );
+      }
+      return true;
+    });
   }
 
   static async archiveOwned(

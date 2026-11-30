@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, test } from "vitest";
 import { NodeRegistry } from "@nodetool-ai/node-sdk";
-import { LoadCSVAssetsNode, LoadTextAssetsNode, SaveTextFileNode, SaveDocumentFileNode, SaveImageFileImageNode } from "@nodetool-ai/base-nodes";
+import { LoadCSVAssetsNode, LoadTextAssetsNode, SaveTextNode, SaveDocumentNode, SaveImageNode } from "@nodetool-ai/base-nodes";
 import { ProcessingContext } from "@nodetool-ai/runtime";
 // Load the native runtime before test deadlines start; cold package imports
 // can consume the execution budget when CI runs package suites concurrently.
@@ -50,13 +50,14 @@ test("native readers stay in storage even for plain paths and symlinks", async (
   const { root, storage } = await fixture();
   await writeFile(join(root, ".env"), "fixture secret");
   await storage.store("document.txt", Buffer.from("uploaded"), "text/plain");
-  await symlink(join(root, ".env"), join(storage.rootDir, "escape"));
+  const escapePath = process.platform === "win32" ? "escape/.env" : "escape";
+  await symlink(process.platform === "win32" ? root : join(root, ".env"), join(storage.rootDir, "escape"), process.platform === "win32" ? "junction" : "file");
   const boundary = createNodeInputBoundary([storage.rootDir]);
   const metadata = { properties: [{ name: "path" }] };
   const guarded = guardExecutor({ process: async (inputs: { path: string }) => inputs }, metadata, boundary);
   expect(await guarded.process({ path: ".env" })).toEqual({ path: join(storage.rootDir, ".env") });
   expect(await guarded.process({ path: "document.txt" })).toEqual({ path: join(storage.rootDir, "document.txt") });
-  for (const path of [join(root, ".env"), "../.env", "escape", pathToFileURL(join(root, ".env")).href]) {
+  for (const path of [join(root, ".env"), "../.env", escapePath, pathToFileURL(join(root, ".env")).href]) {
     await expect(guarded.process({ path })).rejects.toThrow("storage");
   }
   const reader = guardExecutor({ process: async (inputs: { path: string }) => readFile(inputs.path, "utf8") }, metadata, boundary);
@@ -183,7 +184,7 @@ test("real exported workflow cannot read project credentials through string path
 test("real filesystem writers preserve nested destinations and blank filename fallbacks", async () => {
   const { root, storage } = await fixture();
   const registry = new NodeRegistry();
-  for (const cls of [SaveTextFileNode, SaveDocumentFileNode, SaveImageFileImageNode]) registry.register(cls);
+  for (const cls of [SaveTextNode, SaveDocumentNode, SaveImageNode]) registry.register(cls);
   const context = new ProcessingContext({ userId: "1", jobId: "writer-test", workflowId: null, workspaceDir: storage.rootDir });
   const assets = join(root, "assets");
   await mkdir(assets);
@@ -195,24 +196,26 @@ test("real filesystem writers preserve nested destinations and blank filename fa
     return executor.process(inputs, context);
   };
   const folder = join(storage.rootDir, "sub");
-  await execute(SaveTextFileNode.nodeType, { text: "text", folder, name: "note.txt", save_to_workspace: false });
+  await execute(SaveTextNode.nodeType, { text: "text", folder, filename: "note.txt", save_to_workspace: false });
   expect(await readFile(join(folder, "note.txt"), "utf8")).toBe("text");
-  await execute(SaveDocumentFileNode.nodeType, { document: { type: "document", text: "document" }, folder, filename: "", save_to_workspace: false });
+  await execute(SaveDocumentNode.nodeType, { document: { type: "document", text: "document" }, folder, filename: "", save_to_workspace: false });
   expect(await readFile(join(folder, "document.txt"), "utf8")).toBe("document");
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1cAAAAASUVORK5CYII=";
-  await execute(SaveImageFileImageNode.nodeType, { image: { type: "image", data: png }, folder, filename: "photo.png", save_to_workspace: false });
+  await execute(SaveImageNode.nodeType, { image: { type: "image", data: png }, folder, filename: "photo.png", save_to_workspace: false });
   expect((await readFile(join(folder, "photo.png"))).length).toBeGreaterThan(0);
-  const defaultImage = await execute(SaveImageFileImageNode.nodeType, { image: { type: "image", data: png }, folder, filename: "", save_to_workspace: false });
+  const defaultImage = await execute(SaveImageNode.nodeType, { image: { type: "image", data: png }, folder, filename: "", save_to_workspace: false });
   expect(dirname(defaultImage.path)).toBe(folder);
   expect(basename(defaultImage.path)).toMatch(/^image_/);
-  await symlink(join(root, "outside.png"), join(folder, "escape.png"));
-  await expect(execute(SaveImageFileImageNode.nodeType, { image: { type: "image", data: png }, folder, filename: "escape", save_to_workspace: false })).rejects.toThrow("storage");
+  const escapeFolder = process.platform === "win32" ? join(folder, "escape") : folder;
+  const escapeName = process.platform === "win32" ? "outside" : "escape";
+  await symlink(process.platform === "win32" ? root : join(root, "outside.png"), process.platform === "win32" ? escapeFolder : join(folder, "escape.png"), process.platform === "win32" ? "junction" : "file");
+  await expect(execute(SaveImageNode.nodeType, { image: { type: "image", data: png }, folder: escapeFolder, filename: escapeName, save_to_workspace: false })).rejects.toThrow("storage");
   for (const name of ["../../.env", ["../../.env"], join(root, "credential.txt")]) {
-    await expect(execute(SaveTextFileNode.nodeType, { text: "overwrite", folder, name, save_to_workspace: false })).rejects.toThrow("storage");
+    await expect(execute(SaveTextNode.nodeType, { text: "overwrite", folder, filename: name, save_to_workspace: false })).rejects.toThrow("storage");
   }
-  await expect(execute(SaveDocumentFileNode.nodeType, { document: { type: "document", text: "overwrite" }, folder, filename: "../../.env", save_to_workspace: false })).rejects.toThrow("storage");
-  await expect(execute(SaveDocumentFileNode.nodeType, { document: { type: "document", text: "overwrite" }, path: join(root, ".env"), save_to_workspace: false })).rejects.toThrow("storage");
-  await expect(execute(SaveDocumentFileNode.nodeType, { document: { type: "document", text: "overwrite" }, path: join(assets, "page.html"), save_to_workspace: false })).rejects.toThrow("storage");
+  await expect(execute(SaveDocumentNode.nodeType, { document: { type: "document", text: "overwrite" }, folder, filename: "../../.env", save_to_workspace: false })).rejects.toThrow("storage");
+  await expect(execute(SaveDocumentNode.nodeType, { document: { type: "document", text: "overwrite" }, path: join(root, ".env"), save_to_workspace: false })).rejects.toThrow("storage");
+  await expect(execute(SaveDocumentNode.nodeType, { document: { type: "document", text: "overwrite" }, path: join(assets, "page.html"), save_to_workspace: false })).rejects.toThrow("storage");
   expect(await boundary({ path: join(assets, "sample.txt") }, { properties: [{ name: "path" }] })).toEqual({ path: join(assets, "sample.txt") });
-  await expect(execute(SaveImageFileImageNode.nodeType, { image: { type: "image", data: png }, folder, filename: "../../.env", save_to_workspace: false })).rejects.toThrow("storage");
+  await expect(execute(SaveImageNode.nodeType, { image: { type: "image", data: png }, folder, filename: "../../.env", save_to_workspace: false })).rejects.toThrow("storage");
 }, 30_000);

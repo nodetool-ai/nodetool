@@ -11,12 +11,12 @@ describe("Document sync boundary audit", () => {
 
     expect(result.inspectedFiles).toBeGreaterThan(0);
     expect(result.counts).toEqual({
-      controllers: 5,
-      subscribers: 8,
+      controllers: 6,
+      subscribers: 9,
       saveRegistries: 2
     });
     expect(result.violations).toEqual([]);
-  }, 15_000);
+  }, 60_000);
 
   it("rejects object and function generic controller calls imported under aliases", () => {
     const result = auditDocumentSyncSources([

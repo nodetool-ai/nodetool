@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/cli-mcp",
-  "version": "0.8.4",
+  "version": "0.8.19",
   "description": "Independent NodeTool mcp command module",
   "type": "module",
   "engines": {
@@ -31,6 +31,7 @@
     "@nodetool-ai/cli-common": "*",
     "@nodetool-ai/cli-execution": "*",
     "@nodetool-ai/cli-local": "*",
+    "@nodetool-ai/config": "*",
     "@nodetool-ai/node-sdk": "*",
     "@nodetool-ai/pack-manager": "*",
     "@nodetool-ai/websocket": "*",

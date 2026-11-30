@@ -130,13 +130,15 @@ class AutosaveController : public QObject {
     Q_PROPERTY(QString recoveryError READ recoveryError NOTIFY stateChanged)
     Q_PROPERTY(QString earlierCopy READ earlierCopy NOTIFY stateChanged)
     Q_PROPERTY(QString earlierCopyError READ earlierCopyError NOTIFY stateChanged)
+    Q_PROPERTY(bool restoringEarlier READ restoringEarlier NOTIFY stateChanged)
 
 public:
     using DocumentFn = std::function<QJsonObject()>;
 
-    AutosaveController(SaveTarget target, QUndoStack* undo, DocumentFn document, QString baseUpdatedAt,
-                       QObject* parent = nullptr);
+    AutosaveController(AssetCacheRoot cache, SaveTarget target, QUndoStack* undo, DocumentFn document,
+                       QString baseUpdatedAt, QObject* parent = nullptr);
     ~AutosaveController() override;
+    const AssetCacheRoot& assetCache() const { return m_cache; }
 
     // Test seam: scheduled or running fetch workers, across controllers.
     static int liveFetchWorkers();
@@ -150,6 +152,9 @@ public:
     void setExternalSyncUrl(const QUrl& url) { m_syncUrl = url; }
     Q_INVOKABLE void externalChanged(QString event, QString updatedAt, QJsonArray ops, bool hasOps);
     Q_INVOKABLE void refreshExternal();
+    // Tells the socket the project the document is in now (set_open_project).
+    // Cheap when the project did not change.
+    Q_INVOKABLE void syncOpenProject();
     bool dirty() const;
     bool saving() const { return m_saving; }
     bool conflict() const { return m_conflict; }
@@ -160,6 +165,7 @@ public:
     QString baseUpdatedAt() const { return m_base; }
     QString earlierCopy() const { return m_earlierCopies.value(0); }
     QString earlierCopyError() const { return m_earlierCopyError; }
+    bool restoringEarlier() const { return m_restoringEarlier; }
     Q_INVOKABLE bool restoreEarlierCopy(QObject* timeline);
     Q_INVOKABLE bool discardEarlierCopy();
 
@@ -190,6 +196,11 @@ signals:
     void saved(const QString& updatedAt);
     void conflictDetected();
     void strippedWarning(const QStringList& paths);
+    // A save response filed the timeline under another project.
+    void projectChanged(const QString& projectId);
+    // Pushed by the server for the open project's folder (sync::ResourceChangeClient).
+    void workspaceFilesChanged(const QString& workspaceId);
+    void documentFileChanged(const QJsonObject& resource);
 
 private:
     void restartStoppedChain();
@@ -215,6 +226,7 @@ private:
     QString copyPath(const QString& suffix) const;  // in the backup folder; empty without one
     void removeCopy(const QString& suffix) const;
 
+    const AssetCacheRoot m_cache;
     SaveTarget m_target;
     QUndoStack* m_undo;
     DocumentFn m_document;
@@ -224,6 +236,8 @@ private:
     QTimer m_retry;
     bool m_retryRecovery = false;
     QPointer<QThread> m_fetchWorker;
+    QPointer<QThread> m_restoreWorker;
+    bool m_restoringEarlier = false;
     QTimer m_externalRetry;
     std::unique_ptr<sync::ResourceChangeClient> m_changes;
     QUrl m_syncUrl;
@@ -231,6 +245,7 @@ private:
     struct ExternalConflict {
         sync::MergeConflict unit;
         std::vector<nt::Clip> media;
+        std::vector<AssetCache::Lease> mediaLeases;
     };
     QList<ExternalConflict> m_externalConflicts;
     QString m_externalState = QStringLiteral("idle");
@@ -249,6 +264,7 @@ private:
     bool m_flushing = false;
     std::optional<QDeadlineTimer> m_quitDeadline;
     std::optional<nt::Timeline> m_fetched;
+    std::vector<AssetCache::Lease> m_fetchedLeases;
     QElapsedTimer m_fetchElapsed;
     int m_retryBaseMs = 1000;
     int m_retryAttempt = 0;

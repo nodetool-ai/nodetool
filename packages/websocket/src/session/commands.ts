@@ -41,6 +41,9 @@ import type { RunJobRequest } from "./job-execution.js";
 
 const log = createLogger("nodetool.websocket.runner");
 const referenceMediaDataSchema = generateMediaDataSchema.pick({
+  audio_asset_id: true,
+  person_consent: true,
+  preset_ids: true,
   timeline_context: true,
   capability: true,
   reference_asset_ids: true,
@@ -117,6 +120,11 @@ export interface CommandRouterHost {
   setMode(mode: WebSocketMode): void;
   /** `clear_models` — the host's answer, unchanged by the move. */
   clearModels(): Promise<Record<string, unknown>>;
+  /**
+   * `set_open_project` — the project this connection has open, or null for
+   * none. The host watches the folder of an open project.
+   */
+  setOpenProject(projectId: string | null): Promise<void>;
   /** Abort every RPC still waiting on a provider (the host's `rpcAborts`). */
   cancelRpcCalls(): void;
   /** Cancel the tool and approval waiters scoped to a thread or job id. */
@@ -515,6 +523,15 @@ export class CommandRouter {
       return { message: `Mode set to ${mode}` };
     },
 
+    set_open_project: async ({ data }) => {
+      const projectId = data.project_id;
+      if (projectId !== null && !isNonEmptyString(projectId)) {
+        return { error: "project_id must be a project id or null" };
+      }
+      await this.deps.host.setOpenProject(projectId);
+      return { message: "Open project set", project_id: projectId };
+    },
+
     set_permission_mode: async ({ data }) => {
       const threadId = data.thread_id;
       const mode = data.permission_mode;
@@ -826,11 +843,13 @@ export class CommandRouter {
               };
             })
           : [];
+      const system = isString(data.system) ? data.system.trim() : "";
       if (messages.length === 0) {
-        const system = isString(data.system) ? data.system.trim() : "";
         const prompt = isString(data.prompt) ? data.prompt : "";
         if (system) messages.push({ role: "system", content: system });
         if (prompt.trim()) messages.push({ role: "user", content: prompt });
+      } else if (system && messages[0]?.role !== "system") {
+        messages.unshift({ role: "system", content: system });
       }
       const schema = isRecord(data.schema)
         ? (data.schema as Record<string, unknown>)
@@ -840,9 +859,13 @@ export class CommandRouter {
           provider,
           model,
           messages,
-          maxTokens: isNumber(data.max_tokens)
-            ? (data.max_tokens as number)
-            : undefined,
+          // The command schema admits only a positive integer. The spend
+          // estimate multiplies by this value, so it is narrowed here too.
+          maxTokens:
+            Number.isSafeInteger(data.max_tokens) &&
+            (data.max_tokens as number) > 0
+              ? (data.max_tokens as number)
+              : undefined,
           schema,
           schemaName: isString(data.schema_name)
             ? (data.schema_name as string)
@@ -864,6 +887,7 @@ export class CommandRouter {
         | "upscale"
         | "outpaint"
         | "video"
+        | "audio_to_video"
         | "video_edit"
         | "video_extend"
         | "audio"
@@ -878,7 +902,9 @@ export class CommandRouter {
                 ? "outpaint"
                 : rawMode === "video"
               ? "video"
-              : rawMode === "video_edit"
+              : rawMode === "audio_to_video"
+                ? "audio_to_video"
+                : rawMode === "video_edit"
                 ? "video_edit"
                 : rawMode === "video_extend"
                   ? "video_extend"
@@ -941,6 +967,7 @@ export class CommandRouter {
         ? (data.audio_format as string)
         : undefined;
       const projectId = isString(data.project_id) ? data.project_id : undefined;
+      const threadId = isNonEmptyString(data.thread_id) ? data.thread_id : undefined;
       const rawSourceContext = isRecord(data.source_context)
         ? data.source_context
         : undefined;
@@ -986,6 +1013,8 @@ export class CommandRouter {
           model,
           prompt,
           sourceAssetId,
+          audioAssetId: references.audio_asset_id,
+          personConsent: references.person_consent,
           maskAssetId,
           width,
           height,
@@ -1007,6 +1036,7 @@ export class CommandRouter {
           language,
           instructions,
           audioFormat,
+          presetIds: references.preset_ids,
           capability: references.capability,
           referenceAssetIds: references.reference_asset_ids,
           entityIds: references.entity_ids,
@@ -1014,6 +1044,7 @@ export class CommandRouter {
           referenceVideos: references.reference_videos,
           useReferenceVideoAudio: references.use_reference_video_audio,
           projectId,
+          threadId,
           sourceContext,
           timelineContext: references.timeline_context ? {
             sequenceId: references.timeline_context.sequence_id,

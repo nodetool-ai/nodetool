@@ -1,0 +1,100 @@
+name: Select native compiler cache
+description: >
+  Use sccache on the shared Cloudflare R2 bucket when the job has R2
+  credentials, and ccache with the Actions cache otherwise. Writes
+  NT_COMPILER_LAUNCHER (sccache or ccache) to the job environment. With
+  GCC or Clang, sccache also restores its preprocessor cache from the
+  Actions cache; the caller saves it with the `preprocessor-key` output.
+inputs:
+  r2:
+    description: "'true' when the caller has R2 credentials for its compile steps"
+    required: true
+  key-prefix:
+    description: Object key prefix inside the bucket, one per platform and build flavour
+    required: true
+outputs:
+  preprocessor-key:
+    description: >-
+      The Actions cache key to save `$SCCACHE_DIR/preprocessor` under after
+      the build, empty when no preprocessor cache is in use or the restore
+      found this exact key
+    value: ${{ steps.preprocessor.outputs.cache-hit != 'true' && steps.select.outputs.preprocessor-key || '' }}
+runs:
+  using: composite
+  # The github-env ignore below: native-timeline.yml calls this action on
+  # pull_request, push and schedule only, never on an untrusted trigger such
+  # as pull_request_target, and the values written are a tool path, the
+  # bucket settings and the key prefix, not input from a pull request. The
+  # credentials stay in the environment of the caller's compile steps
+  # (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY), where sccache reads them.
+  steps:
+    - name: Select compiler cache
+      id: select
+      shell: bash
+      env:
+        R2: ${{ inputs.r2 }}
+        KEY_PREFIX: ${{ inputs.key-prefix }}
+      run: | # zizmor: ignore[github-env]
+        set -euo pipefail
+        if [[ "$R2" != true ]]; then
+          # Fork pull requests and repositories without the R2 secrets.
+          echo "No R2 credentials: ccache with the Actions cache"
+          echo "NT_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          exit 0
+        fi
+        version=v0.17.0
+        case "$RUNNER_OS" in
+          Linux) asset=sccache-$version-x86_64-unknown-linux-musl.tar.gz
+                 sum=67c4a96dd237c1f518f6b36083f270f9976d516f1e57fce891755ea782e50006 ;;
+          macOS) asset=sccache-$version-aarch64-apple-darwin.tar.gz
+                 sum=0c560bfba31aef5bdfb4fb3d2677f6e61d71c5c00952f2a83344f47aa31f00f1 ;;
+          Windows) asset=sccache-$version-x86_64-pc-windows-msvc.zip
+                   sum=e94cfc5b58cbe439302f586c1d1bd7980c2cd371d47bdf385ade657411e6f3ac ;;
+          *) echo "::error::no sccache build for $RUNNER_OS"; exit 1 ;;
+        esac
+        curl -fsSL --retry 5 -o "$RUNNER_TEMP/$asset" \
+          "https://github.com/mozilla/sccache/releases/download/$version/$asset"
+        (cd "$RUNNER_TEMP" && echo "$sum  $asset" | sha256sum -c -)
+        if [[ "$asset" == *.zip ]]; then
+          7z x -y -o"$RUNNER_TEMP" "$RUNNER_TEMP/$asset" > /dev/null
+        else
+          tar xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP"
+        fi
+        dir=${asset%.tar.gz}
+        echo "$RUNNER_TEMP/${dir%.zip}" >> "$GITHUB_PATH"
+        {
+          echo "NT_COMPILER_LAUNCHER=sccache"
+          echo "SCCACHE_BUCKET=nodetool-ci-compiler-cache"
+          echo "SCCACHE_ENDPOINT=https://04992e86424bb7251902eb727c402dbc.r2.cloudflarestorage.com"
+          echo "SCCACHE_REGION=auto"
+          echo "SCCACHE_S3_KEY_PREFIX=$KEY_PREFIX"
+          # The server outlives the build so the macOS package step reuses it.
+          echo "SCCACHE_IDLE_TIMEOUT=0"
+        } >> "$GITHUB_ENV"
+        echo "sccache on R2, prefix $KEY_PREFIX"
+        # A hit on R2 alone still runs the preprocessor on every file, which
+        # was most of a cached build: about 0.4 s per file on Linux against
+        # 0.05 s for the download. sccache skips the preprocessor (its
+        # preprocessor cache mode, like ccache's direct mode) only with a
+        # local disk cache, so a disk level sits in front of R2. Its
+        # preprocessor/ directory maps each source file and the contents of
+        # every header it included to the R2 object, and travels between
+        # runs in the Actions cache. MSVC has no preprocessor cache mode.
+        if [[ "$RUNNER_OS" != Windows ]]; then
+          {
+            echo "SCCACHE_MULTILEVEL_CHAIN=disk,s3"
+            echo "SCCACHE_DIR=$RUNNER_TEMP/sccache"
+            echo "SCCACHE_CACHE_SIZE=4G"
+          } >> "$GITHUB_ENV"
+          echo "preprocessor-key=native-sccache-preprocessor-$KEY_PREFIX-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "preprocessor-restore-key=native-sccache-preprocessor-$KEY_PREFIX-" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Restore sccache preprocessor cache
+      id: preprocessor
+      if: steps.select.outputs.preprocessor-key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/sccache/preprocessor
+        key: ${{ steps.select.outputs.preprocessor-key }}
+        restore-keys: ${{ steps.select.outputs.preprocessor-restore-key }}

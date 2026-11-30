@@ -80,12 +80,16 @@ import {
   type ModelKind
 } from "../../stores/lastModelStore";
 import { useTimelinePlaybackStoreApi } from "../../stores/timeline/TimelinePlaybackStore";
-import { useTimelineStoreApi } from "../../stores/timeline/TimelineStore";
+import {
+  timelineTemporalOf,
+  useTimelineStoreApi
+} from "../../stores/timeline/TimelineStore";
 import { useTimelineUIStoreApi } from "../../stores/timeline/TimelineUIStore";
 import { trpcClient } from "../../trpc/client";
 import { getAssetUrl } from "../../utils/assetHelpers";
 import { persistAdaptedTimeline } from "./useCreateFormatAdaptation";
 import { useModel3DBake } from "./useModel3DBake";
+import { useBlockoutReference } from "./useBlockoutReference";
 import { useTimelineDirectGenJob } from "./useTimelineDirectGenJob";
 
 const KIND_TO_MODEL_KIND = {
@@ -239,6 +243,9 @@ function toMarkerNode(marker: TimelineMarker): TimelineMarkerNode {
   if (marker.note !== undefined) {
     node.note = marker.note;
   }
+  if (marker.durationMs !== undefined) {
+    node.durationMs = marker.durationMs;
+  }
   return node;
 }
 
@@ -273,6 +280,7 @@ export const useTimelineAgentBridge = (
   const playback = useTimelinePlaybackStoreApi();
   const { start: startDirectGen, startEdit } = useTimelineDirectGenJob();
   const { bakeClip } = useModel3DBake();
+  const { renderReferenceAsset } = useBlockoutReference();
 
   const handler = useMemo<TimelineAgentHandler>(() => {
     const stateOf = (): TimelineOpState => {
@@ -313,6 +321,13 @@ export const useTimelineAgentBridge = (
         const assets = new Map<string, TimelineOpAsset | null>();
         const ids = new Map<string, string[]>();
         let positions = new Map<string, number>();
+        /** Reference renders of this edit, by the picture they show. */
+        const references = new Map<
+          string,
+          ReturnType<typeof renderReferenceAsset>
+        >();
+        /** The revision each set had when this edit last read it. */
+        const assetRevisions = new Map<string, string | null>();
         const context: TimelineOpContext = {
           newId: (kind) => {
             const index = positions.get(kind) ?? 0;
@@ -350,6 +365,36 @@ export const useTimelineAgentBridge = (
               : null;
             assets.set(ref, resolved);
             return resolved;
+          },
+          // The browser renders a Blockout reference itself, through the
+          // three.js session the preview uses. The op runs again when the
+          // document changed under it, and a render takes long enough for
+          // that to happen: a run that asks for the picture an earlier run
+          // of this edit rendered gets that video, not a second one.
+          renderModel3DReference: (request) => {
+            const key = JSON.stringify([
+              request.clip.id,
+              request.pass,
+              request.dependencyHash,
+              assetRevisions.get(request.clip.currentAssetId ?? "") ?? null
+            ]);
+            let rendered = references.get(key);
+            if (!rendered) {
+              rendered = renderReferenceAsset(
+                request.clip,
+                request.sequence,
+                request.pass
+              );
+              references.set(key, rendered);
+            }
+            return rendered;
+          },
+          // Read fresh, not from the cache: the set is saved in place.
+          model3dAssetRevision: async (assetId) => {
+            const asset = await useAssetStore.getState().get(assetId);
+            const revision = asset.updated_at ?? null;
+            assetRevisions.set(assetId, revision);
+            return revision;
           },
           ...opContextOverrides
         };
@@ -623,6 +668,28 @@ export const useTimelineAgentBridge = (
 
     const handlerImpl: TimelineAgentHandler = {
       applyOp: editOp,
+      async undo({ steps, redo }) {
+        // Wait for queued agent edits, so an undo never lands between them.
+        await pending.catch(() => undefined);
+        const before = timelineTemporalOf(doc);
+        const available = redo
+          ? before.futureStates.length
+          : before.pastStates.length;
+        const applied = Math.min(steps, available);
+        if (applied > 0) {
+          if (redo) {
+            before.redo(applied);
+          } else {
+            before.undo(applied);
+          }
+        }
+        const after = timelineTemporalOf(doc);
+        return {
+          applied,
+          undoAvailable: after.pastStates.length,
+          redoAvailable: after.futureStates.length
+        };
+      },
       getSnapshot(): TimelineSnapshot {
         const state = doc.getState();
         const tracks = state.tracks;
@@ -1307,6 +1374,7 @@ export const useTimelineAgentBridge = (
     startDirectGen,
     startEdit,
     bakeClip,
+    renderReferenceAsset,
     sequenceId,
     opContextOverrides
   ]);

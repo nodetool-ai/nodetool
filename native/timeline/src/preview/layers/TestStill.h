@@ -1,5 +1,6 @@
 #pragma once
-#include "model/TimelineModel.h"
+#include "model/TimelineSource.h"
+#include "model/TimelineTypes.h"
 #include "preview/PreviewCompositor.h"
 #include "preview/layers/LayerRegistry.h"
 #include "preview/hw/HwWindow.h"
@@ -39,13 +40,16 @@ class Still {
     std::unique_ptr<QRhiRenderPassDescriptor> m_pass;
     PreviewCompositor* m_compositor = nullptr;
 public:
+    // native-rules #2: naked delete
+    // native-rules #3: object has a Qt parent (contentItem) and is also deleted by hand
     ~Still() { delete m_compositor; }
-    bool initialize(TimelineModel& model) {
+    bool initialize(TimelineSource& source) {
         hw::prepareWindow(&m_window);
-        const QSize size(model.canvasWidth(), model.canvasHeight());
+        const auto snapshot = source.snapshot();
+        const QSize size(snapshot->width, snapshot->height);
         m_window.resize(size);
         m_compositor = new PreviewCompositor(m_window.contentItem());
-        m_compositor->setTimeline(&model);
+        m_compositor->setTimeline(&source);
         m_compositor->setSize(size);
         m_compositor->setCollectFrameStats(true);
         if (!m_control.initialize()) { return false; }
@@ -62,11 +66,21 @@ public:
         m_window.setRenderTarget(QQuickRenderTarget::fromRhiRenderTarget(m_target.get()));
         return true;
     }
+#ifdef NT_SCENE_PRECISION_TEST
+    PreviewCompositor* compositor() const { return m_compositor; }
+    void frame() {
+        m_compositor->update();
+        QCoreApplication::processEvents();
+        m_control.polishItems(); m_control.beginFrame(); m_control.sync(); m_control.render(); m_control.endFrame();
+        m_control.rhi()->finish();
+    }
+#endif
     void setClock(PlaybackClock* clock) { m_compositor->setClock(clock); }
-    QImage capture(int timeoutMs = 0) {
+    double captureTimeMs() const { return m_compositor->captureTimeMs(); }
+    QImage capture(int timeoutMs = 0, bool immediate = false) {
         QElapsedTimer timeout;
         timeout.start();
-        m_compositor->requestCapture();
+        m_compositor->requestCapture(immediate);
         for (int i = 0; i < 12 || timeout.elapsed() < timeoutMs; ++i) {
             m_compositor->update();
             QCoreApplication::processEvents();

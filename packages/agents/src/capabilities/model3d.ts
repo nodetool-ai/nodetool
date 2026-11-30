@@ -215,6 +215,7 @@ const listModel3ds: CapabilityExport = {
     const query = isString(params["query"]) ? params["query"].trim() : "";
 
     const { Asset } = await import("@nodetool-ai/models");
+    const { searchAssets } = await import("@nodetool-ai/search-services");
     // Two passes, because an uploaded `.glb` often arrives typed
     // `application/octet-stream` — the reason `normalizeAssetContentType`
     // exists. Filtering on `model/` alone would hide exactly those, and the
@@ -223,12 +224,9 @@ const listModel3ds: CapabilityExport = {
     const page = limit * 4;
     const fetched = await Promise.all(
       ["model", "application/octet-stream"].map(async (contentType) => {
-        const [assets] = query
-          ? await Asset.searchAssetsGlobal(userId, query, {
-              contentType,
-              limit: page
-            })
-          : await Asset.paginate(userId, { contentType, limit: page });
+        const assets = query
+          ? (await searchAssets(userId, query, { contentType, limit: page })).assets
+          : (await Asset.paginate(userId, { contentType, limit: page }))[0];
         return assets;
       })
     );
@@ -275,7 +273,7 @@ const createModel3d: CapabilityExport = {
     }
 
     if (params["ops"] !== undefined) {
-      const applied = await applyOps(file, params["ops"]);
+      const applied = await applyOps(run, file, params["ops"]);
       if (isError(applied)) return applied;
     }
 
@@ -342,6 +340,7 @@ const getModel3d: CapabilityExport = {
 
 /** Parse and apply an operation list against a parsed document. */
 async function applyOps(
+  run: CapabilityRun,
   file: Model3DFile,
   raw: unknown
 ): Promise<{ results: unknown[] } | ToolError> {
@@ -357,6 +356,22 @@ async function applyOps(
 
   const { applyOperation, parseOperation } = await import("@nodetool-ai/model3d");
 
+  // `add_model` names a library model. Load each one first, through the same
+  // ownership check `model_id` gets, so the operation layer stays synchronous.
+  const models = new Map<string, Model3DFile>();
+  for (const [index, entry] of raw.entries()) {
+    if (!isRecord(entry) || entry["op"] !== "add_model" || !isString(entry["model"])) {
+      continue;
+    }
+    const ref = entry["model"].trim();
+    if (ref === "" || models.has(ref)) continue;
+    const source = await loadModel(run, ref);
+    if (isError(source)) {
+      return { error: `ops[${index}] (add_model) failed: ${source.error}` };
+    }
+    models.set(ref, source.file);
+  }
+
   const results: unknown[] = [];
   for (const [index, entry] of raw.entries()) {
     const label = isRecord(entry) && isString(entry["op"]) ? entry["op"] : "?";
@@ -365,7 +380,7 @@ async function applyOps(
       // needs, and what applying it does — so a missing `visible`, an unknown
       // primitive kind, a malformed color and a missing target all report by
       // name instead of writing something nobody asked for.
-      results.push(applyOperation(file, parseOperation(entry)));
+      results.push(applyOperation(file, parseOperation(entry), { models }));
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       return { error: `ops[${index}] (${label}) failed: ${reason}` };
@@ -380,7 +395,7 @@ const editModel3d: CapabilityExport = {
     const model = await loadModel(run, params["model_id"]);
     if (isError(model)) return model;
 
-    const applied = await applyOps(model.file, params["ops"]);
+    const applied = await applyOps(run, model.file, params["ops"]);
     if (isError(applied)) return applied;
 
     const saved = await saveModel(run.context, model);

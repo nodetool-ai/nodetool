@@ -497,6 +497,25 @@ describe("nodetool object model", () => {
     });
   });
 
+  it("deletes a whole sketch through delete_sketch", async () => {
+    const calls: ChatCodeActToolCall[] = [];
+    const session = makeSession(
+      ["list_sketches", "delete_sketch_version", "delete_sketch"].map(toolDef),
+      async (call) => {
+        calls.push(call);
+        return JSON.stringify({ image_document_id: "img1", deleted: true });
+      }
+    );
+    const obs = await runAction(
+      session,
+      `return await nodetool.sketches.delete("img1");`
+    );
+    expect(obs.ok).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].name).toBe("delete_sketch");
+    expect(calls[0].args).toEqual({ image_document_id: "img1" });
+  });
+
   it("routes timelines.compositions to the composition capabilities", async () => {
     const { executeTool, calls } = createFakeRouter();
     const session = makeSession(TIMELINE_TOOLS, executeTool);
@@ -662,7 +681,6 @@ describe("nodetool object model", () => {
     expect(section).toContain("nodetool.models");
     expect(section).toContain("nodetool.media");
     expect(section).toContain("nodetool.models.pick(\"text_to_image\")");
-    expect(section).toContain("nodetool.batch(");
     expect(section).not.toContain("nodetool.timelines");
     expect(section).not.toContain("nodetool.providers");
     // Graph authoring is a package, so the section names it only when the
@@ -686,8 +704,15 @@ describe("nodetool object model", () => {
   it("names each namespace's shipped skill when the belt can load skills", () => {
     const every = Object.values(NODETOOL_API_NAMESPACE_TOOLS).flat();
     const section = buildNodetoolApiPromptSection([...every, "load_skill"]);
+    // A line names its skill only when it is not `api-<namespace>`.
     const named = [...section.matchAll(/Skill: `([a-z0-9-]+)`/g)].map((m) => m[1]);
-    expect(named.length).toBeGreaterThan(15);
+    expect(named.length).toBeGreaterThan(5);
+    expect(section).toContain("`api-<namespace>` unless the line names another");
+    const defaults = [...section.matchAll(/^- `nodetool\.(\w+)`:(?!.*Skill: )/gm)].map(
+      (m) => `api-${m[1]}`
+    );
+    expect(defaults.length).toBeGreaterThan(10);
+    named.push(...defaults);
     // A pointer at a skill that does not ship is a load that fails mid-task.
     expect(named.filter((name) => findSystemSkill(name) === null)).toEqual([]);
     // Without load_skill on the belt the pointers would name a dead end.

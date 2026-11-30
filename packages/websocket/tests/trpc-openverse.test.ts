@@ -26,8 +26,10 @@ vi.mock("@nodetool-ai/runtime", async (orig) => {
   return { ...actual, safeFetch: mocks.safeFetch };
 });
 
-vi.mock("@nodetool-ai/asset-services/asset-model-interface", () => ({
-  createAssetModelInterface: mocks.createAsset
+// An import is saved as one file in `Imported/` of the project folder.
+vi.mock("@nodetool-ai/asset-services/project-asset", async (orig) => ({
+  ...(await orig<typeof import("@nodetool-ai/asset-services/project-asset")>()),
+  saveProjectAsset: mocks.createAsset
 }));
 
 vi.mock("../src/lib/asset-response.js", () => ({
@@ -50,6 +52,7 @@ vi.mock("../src/lib/asset-response.js", () => ({
   }))
 }));
 
+import { initTestDb, ModelObserver, Project } from "@nodetool-ai/models";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
@@ -118,6 +121,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  ModelObserver.clear();
   vi.unstubAllGlobals();
 });
 
@@ -245,6 +249,35 @@ describe("openverse.search", () => {
 });
 
 describe("openverse.import", () => {
+  it.each(["0123456789abcdef0123456789abcdef", "0123456789ab"])(
+    "imports into the resolved owned project for %s", async (projectId) => {
+      initTestDb();
+      await Project.create<Project>({ id: "0123456789abcdef0123456789abcdef", user_id: "user-1", name: "Owned" });
+      api(json(IMAGE));
+      mocks.safeFetch.mockResolvedValue(new Response(new Uint8Array([1]), { headers: { "content-type": "image/jpeg" } }));
+      const { Asset } = await vi.importActual<typeof import("@nodetool-ai/models")>("@nodetool-ai/models");
+      mocks.createAsset.mockImplementation(async (args) => {
+        const asset = new Asset({ user_id: args.userId, project_id: args.projectId, name: args.name, content_type: args.contentType, parent_id: args.parentId });
+        await asset.save();
+        return { id: asset.id, ...args };
+      });
+      const result = await caller().openverse.import({ media_type: "images", ids: [IMAGE_ID], project_id: projectId });
+      expect(result.failed).toEqual([]);
+      expect(mocks.createAsset).toHaveBeenCalledWith(expect.objectContaining({ projectId: "0123456789abcdef0123456789abcdef", directory: "Imported" }));
+      expect(await Asset.listByProject("user-1", "0123456789abcdef0123456789abcdef")).toHaveLength(1);
+    }
+  );
+
+  it("rejects missing and foreign projects before fetching", async () => {
+    initTestDb();
+    await Project.create<Project>({ id: "abcdefabcdefabcdefabcdefabcdefab", user_id: "user-2", name: "Foreign" });
+    const fetchMock = api();
+    for (const projectId of ["missing", "abcdefabcdef"]) {
+      await expect(caller().openverse.import({ media_type: "images", ids: [IMAGE_ID], project_id: projectId })).rejects.toThrow("Project not found");
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("looks the item up by id, downloads it safely and stores its license", async () => {
     const fetchMock = api(json(IMAGE));
     mocks.safeFetch.mockResolvedValue(
@@ -278,6 +311,7 @@ describe("openverse.import", () => {
       contentType: "image/jpeg",
       parentId: "folder-1",
       projectId: "default",
+      directory: "Imported",
       metadata: {
         openverse: expect.objectContaining({
           id: IMAGE_ID,
@@ -288,7 +322,7 @@ describe("openverse.import", () => {
         })
       }
     });
-    expect(Array.from(args.content as Uint8Array)).toEqual([1, 2, 3]);
+    expect(Array.from(args.bytes as Uint8Array)).toEqual([1, 2, 3]);
     expect(result.failed).toEqual([]);
     expect(result.assets).toHaveLength(1);
   });

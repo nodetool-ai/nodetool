@@ -18,8 +18,10 @@
 
 #include "edit/ClipOps.h"
 
+#include <QHash>
 #include <QStringList>
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -36,6 +38,12 @@ struct EditDoc {
     std::vector<TrackInfo> tracks;
     // Clips that own a media track (`mediaTracks[].clipId`).
     IdSet clipsWithMediaTracks;
+    // Clip id to its index in `clips`, built on first use. A caller can set
+    // one it already has. A stale entry (edited `clips`) falls back to a scan.
+    // native-rules #1: shared_ptr without a comment on why unique ownership is impossible
+    mutable std::shared_ptr<const QHash<QString, int>> idIndex;
+
+    int indexOf(const QString& id) const;
 };
 
 // TimelineStore.ts helpers.
@@ -45,6 +53,8 @@ IdSet lockedUserTargetIds(const EditDoc& doc);
 IdSet moveUnitIds(const ClipList& clips, const QStringList& rootIds, bool followLinks);
 double clampEndTrimDeltaToSource(const QJsonObject& clip, double deltaMs, std::optional<double> maxSourceDurationMs);
 ClipList removeClipsLinkAware(const ClipList& clips, const IdSet& ids);
+IdSet splitTargetIds(const ClipList& clips, double atMs, const QStringList& targetIds,
+                     const IdSet& clipsWithMediaTracks = {});
 ClipList splitClipsLinkAware(const ClipList& clips, double atMs, const QStringList& targetIds,
                              const IdSet& clipsWithMediaTracks = {});
 // defaults.ts clipFitsTrack
@@ -89,7 +99,8 @@ std::optional<std::vector<ClipPatch>> planSlip(const EditDoc& doc, const QJsonOb
                                                std::optional<double> sourceDurationMs, bool linked);
 ClipList applyPatches(const ClipList& clips, const std::vector<ClipPatch>& patches);
 
-// TracksRegion.tsx frameStepMs: the frame grid point `frames` frames away.
+// TracksRegion.tsx frameStepMs: the frame grid point `frames` frames away, as
+// the whole ms at or just before that frame's time.
 double frameStepMs(double ms, double frames, double fps);
 
 }  // namespace nt::edit

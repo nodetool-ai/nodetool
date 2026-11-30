@@ -1,11 +1,15 @@
+import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { AUDIO_SAMPLE_RATE } from "@nodetool-ai/protocol";
+import { getTransport, type AudioTransport } from "../lib/transport.js";
 /**
  * Modular synthesis nodes (`nodetool.audio.synth.*`) — a subtractive synth
  * voice operating on streamed signal chunks: oscillator, LFO, ADSR, gate
- * source, VCA, VCF, CV utilities, and a mixer.
+ * source, manual trigger, VCA, VCF, CV utilities, and a mixer. The Sampler,
+ * a polyphonic sample player on the same streams, is in ./sampler.ts.
  *
  * Timing is sample-domain: time = sample count; the wall clock only paces
  * emission. Free-running generators (Oscillator, LFO, Gate) are realtime
- * modules: they emit forever, paced by `RealtimePacer`, until the run is
+ * modules: they follow the run transport and finish at the render duration or when
  * cancelled (pacing delays emission but never changes signal content).
  * Driven nodes derive all timing from their input chunks (one output chunk
  * per input chunk, same frame count), so a patch driven by one Gate source
@@ -22,85 +26,56 @@
  */
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type {
+  LiveDspDescriptor,
   NodeClass,
   StreamingInputs,
   StreamingOutputs
 } from "@nodetool-ai/node-sdk";
 import type { Chunk } from "@nodetool-ai/protocol";
 import { tagAsHybrid } from "@nodetool-ai/nodes-utils";
-import { deinterleave, interleave } from "../lib/audio-wav.js";
+import {
+  loadKernels,
+  STATE_LEN,
+  type LfoParams,
+  type OscillatorParams,
+  type Waveform
+} from "@nodetool-ai/kernels";
 import {
   alignedSignalStreams,
   CHUNK_PROP_DEFAULT,
   makeDoneSignalChunk,
   makeSignalChunk,
   readSignalChunk,
-  RealtimePacer,
   SampleFifo,
-  SYNTH_CHUNK_FRAMES,
-  SYNTH_SAMPLE_RATE,
   type SignalEncoding
 } from "../lib/cv.js";
-import {
-  biquadCoeffs,
-  createBiquadState,
-  processBiquad,
-  DEFAULT_Q,
-  type BiquadState
-} from "../lib/biquad.js";
-import {
-  adsrCoeff,
-  adsrStep,
-  createAdsrState,
-  GATE_THRESHOLD,
-  oscSample,
-  type Waveform
-} from "../lib/synth-dsp.js";
+import { DEFAULT_Q } from "../lib/biquad.js";
+import { SamplerNode } from "./sampler.js";
 
 // ── Shared generator scaffolding ───────────────────────────────────
 
-/**
- * Run a free-running generator loop: calls `fill` to produce each chunk's
- * samples, paces emission with the wall clock, and runs until cancellation
- * (`signal`) — free-running synth sources have no other end; they play
- * until the patch is stopped. Pacing is what keeps the infinite stream
- * legal: inbox buffering is unbounded by default, and an unpaced infinite
- * producer would exhaust memory.
- */
+/** Emit transport-sized blocks, ending at the render frame or cancellation. */
 async function runGenerator(
   outputs: StreamingOutputs,
   opts: {
     slot: string;
-    sampleRate: number;
+    transport: AudioTransport;
     encoding: SignalEncoding;
     signal: AbortSignal;
-    fill: (buf: Float32Array, startFrame: number) => void;
+    fill: (count: number, startFrame: number) => Float32Array;
   }
 ): Promise<void> {
-  const { slot, sampleRate, encoding, signal } = opts;
-  const pacer = new RealtimePacer(signal);
-  const chunkMs = (SYNTH_CHUNK_FRAMES / sampleRate) * 1000;
+  const { slot, transport, encoding, signal } = opts;
+  const sampleRate = transport.sampleRate;
   let emitted = 0;
-  while (await pacer.waitNext(chunkMs)) {
-    const buf = new Float32Array(SYNTH_CHUNK_FRAMES);
-    opts.fill(buf, emitted);
-    await outputs.emit(
-      slot,
-      makeSignalChunk(buf, sampleRate, 1, false, encoding)
-    );
-    emitted += SYNTH_CHUNK_FRAMES;
+  while (!signal.aborted && (transport.endFrame === null || emitted < transport.endFrame)) {
+    await transport.until(emitted, signal);
+    if (signal.aborted) break;
+    const count = Math.min(transport.blockFrames, transport.endFrame === null ? transport.blockFrames : transport.endFrame - emitted);
+    await outputs.emit(slot, makeSignalChunk(opts.fill(count, emitted), sampleRate, 1, false, encoding));
+    emitted += count;
   }
   await outputs.emit(slot, makeDoneSignalChunk(sampleRate, 1, encoding));
-}
-
-/** Channel 0 of an interleaved chunk — CV inputs are conceptually mono. */
-function chunkMono(samples: Float32Array, channels: number): Float32Array {
-  const ch = Math.max(1, channels);
-  if (ch === 1) return samples;
-  const frames = Math.floor(samples.length / ch);
-  const out = new Float32Array(frames);
-  for (let i = 0; i < frames; i++) out[i] = samples[i * ch];
-  return out;
 }
 
 // ── Oscillator (VCO) ───────────────────────────────────────────────
@@ -108,8 +83,27 @@ function chunkMono(samples: Float32Array, channels: number): Float32Array {
 export class OscillatorNode extends BaseNode {
   static readonly nodeType = "nodetool.audio.synth.Oscillator";
   static readonly title = "Oscillator";
+  static readonly liveDescriptor: LiveDspDescriptor = {
+    kind: "dsp",
+    kernel: "oscillator",
+    stateVersion: 1,
+    inputs: [],
+    output: "chunk",
+    params: [
+      {
+        property: "frequency",
+        default: 220,
+        smoothing: { kind: "ramp" }
+      },
+      {
+        property: "amplitude",
+        default: 0.8,
+        smoothing: { kind: "ramp" }
+      }
+    ]
+  };
   static readonly description =
-    "Voltage-controlled oscillator generating sine, saw, square, triangle or noise audio.\n    audio, synthesis, oscillator, vco, modular\n\n    Pitch CV is volts/octave: freq = frequency * 2^cv (cv in octaves). With pitch_cv or fm patched, output follows that stream's chunk cadence (sample-aligned); otherwise it free-runs wall-clock paced until the run is stopped. Naive waveforms — saw/square alias at high frequencies.\n\n    Use cases:\n    - Sound source for a modular synth voice\n    - FM/vibrato via the fm input driven by an LFO\n    - Melodic sequences via a pitch CV stream";
+    "Voltage-controlled oscillator generating sine, saw, square, triangle or noise audio.\n    audio, synthesis, oscillator, vco, modular\n\n    Pitch CV is volts/octave: freq = frequency * 2^cv (cv in octaves). With pitch_cv or fm patched, output follows that stream's chunk cadence (sample-aligned); otherwise it follows the run transport until the render ends or the run is stopped. Naive waveforms — saw/square alias at high frequencies.\n\n    Use cases:\n    - Sound source for a modular synth voice\n    - FM/vibrato via the fm input driven by an LFO\n    - Melodic sequences via a pitch CV stream";
   static readonly metadataOutputTypes = { chunk: "chunk" };
   static readonly inlineFields: string[] = [];
   static readonly inputFields: string[] = ["pitch_cv", "fm"];
@@ -182,15 +176,6 @@ export class OscillatorNode extends BaseNode {
   })
   declare fm_amount: number;
 
-  @prop({
-    type: "int",
-    default: SYNTH_SAMPLE_RATE,
-    title: "Sample Rate",
-    description: "Free-run sample rate in Hz.",
-    min: 8000,
-    max: 96000
-  })
-  declare sample_rate: number;
 
   // Required by BaseNode but unused for streaming
   async process(): Promise<Record<string, unknown>> {
@@ -198,32 +183,23 @@ export class OscillatorNode extends BaseNode {
   }
 
   /** Current property values — read per chunk so live updates apply. */
-  private params() {
+  private params(): OscillatorParams {
     return {
       waveform: this.waveform,
-      baseFreq: this.frequency,
+      frequency: this.frequency,
       amplitude: this.amplitude,
       pulseWidth: this.pulse_width,
       fmAmount: this.fm_amount
     };
   }
 
-  async run(inputs: StreamingInputs, outputs: StreamingOutputs): Promise<void> {
-    // Double-precision phase accumulator carried across chunks — no drift.
-    // Properties are re-read at every chunk boundary (params()), so live
-    // updates pushed via applyProperties land on the next chunk.
-    let phase = 0;
-    type OscParams = ReturnType<OscillatorNode["params"]>;
-    const sampleAt = (
-      p: OscParams,
-      freq: number,
-      sampleRate: number
-    ): number => {
-      const f = Math.min(Math.max(freq, 0), sampleRate / 2 - 1e-6);
-      const out = p.amplitude * oscSample(p.waveform, phase, p.pulseWidth);
-      phase = (phase + f / sampleRate) % 1;
-      return out;
-    };
+  async run(inputs: StreamingInputs, outputs: StreamingOutputs, context?: ProcessingContext): Promise<void> {
+    // The kernel carries the double-precision phase (no drift) and the noise
+    // seed across chunks in `state`. Properties are re-read at every chunk
+    // boundary (params()), so live updates pushed via applyProperties land
+    // on the next chunk.
+    const kernels = await loadKernels();
+    const state = kernels.createOscillatorState(Math.floor(Math.random() * 2 ** 32));
 
     const hasPitch = inputs.hasStream("pitch_cv");
     const hasFm = inputs.hasStream("fm");
@@ -233,22 +209,22 @@ export class OscillatorNode extends BaseNode {
       // handle (if any) is frame-aligned via zip-with-hold.
       const primary = hasPitch ? "pitch_cv" : "fm";
       const secondary = hasPitch ? "fm" : "pitch_cv";
-      let sampleRate = SYNTH_SAMPLE_RATE;
+      let sampleRate = AUDIO_SAMPLE_RATE;
       for await (const frame of alignedSignalStreams(inputs, {
         primary,
         cvHandles: [secondary]
       })) {
-        const p = this.params();
         sampleRate = frame.primary.sampleRate;
-        const drive = chunkMono(frame.primary.samples, frame.primary.channels);
+        const drive = kernels.extractChannel(frame.primary.samples, frame.primary.channels);
         const other = frame.cv[secondary];
-        const buf = new Float32Array(drive.length);
-        for (let i = 0; i < drive.length; i++) {
-          const pitch = hasPitch ? drive[i] : (other?.[i] ?? 0);
-          const fm = hasPitch ? (other?.[i] ?? 0) : drive[i];
-          const freq = p.baseFreq * Math.pow(2, pitch) * (1 + p.fmAmount * fm);
-          buf[i] = sampleAt(p, freq, sampleRate);
-        }
+        const buf = kernels.oscillator(
+          state,
+          this.params(),
+          sampleRate,
+          drive.length,
+          hasPitch ? drive : other,
+          hasPitch ? other : drive
+        );
         await outputs.emit(
           "chunk",
           makeSignalChunk(buf, sampleRate, 1, false, "pcm16le")
@@ -261,18 +237,14 @@ export class OscillatorNode extends BaseNode {
       return;
     }
 
-    const sampleRate = this.sample_rate;
+    const transport = getTransport(context);
+    const sampleRate = transport.sampleRate;
     await runGenerator(outputs, {
       slot: "chunk",
-      sampleRate,
+      transport,
       encoding: "pcm16le",
       signal: inputs.signal,
-      fill: (buf) => {
-        const p = this.params();
-        for (let i = 0; i < buf.length; i++) {
-          buf[i] = sampleAt(p, p.baseFreq, sampleRate);
-        }
-      }
+      fill: (count) => kernels.oscillator(state, this.params(), sampleRate, count)
     });
   }
 }
@@ -283,7 +255,7 @@ export class LfoNode extends BaseNode {
   static readonly nodeType = "nodetool.audio.synth.LFO";
   static readonly title = "LFO";
   static readonly description =
-    "Low-frequency oscillator emitting a control-voltage stream.\n    cv, synthesis, lfo, modulation, modular\n\n    Output is offset + depth * wave(phase). With a clock patched, emits one chunk per clock chunk (sample-aligned) and resets phase on each clock rising edge; otherwise free-runs wall-clock paced until the run is stopped.\n\n    Use cases:\n    - Vibrato/tremolo via Oscillator fm or VCA cv\n    - Filter sweeps via VCF cutoff_cv\n    - Slow parameter drift in generative patches";
+    "Low-frequency oscillator emitting a control-voltage stream.\n    cv, synthesis, lfo, modulation, modular\n\n    Output is offset + depth * wave(phase). With a clock patched, emits one chunk per clock chunk (sample-aligned) and resets phase on each clock rising edge; otherwise free-runs paced by the run transport, or ending at the render duration.\n\n    Use cases:\n    - Vibrato/tremolo via Oscillator fm or VCA cv\n    - Filter sweeps via VCF cutoff_cv\n    - Slow parameter drift in generative patches";
   static readonly metadataOutputTypes = { cv: "cv" };
   static readonly inlineFields: string[] = [];
   static readonly inputFields: string[] = ["clock"];
@@ -337,15 +309,6 @@ export class LfoNode extends BaseNode {
   })
   declare offset: number;
 
-  @prop({
-    type: "int",
-    default: SYNTH_SAMPLE_RATE,
-    title: "Sample Rate",
-    description: "Free-run sample rate in Hz.",
-    min: 8000,
-    max: 96000
-  })
-  declare sample_rate: number;
 
   // Required by BaseNode but unused for streaming
   async process(): Promise<Record<string, unknown>> {
@@ -353,7 +316,7 @@ export class LfoNode extends BaseNode {
   }
 
   /** Current property values — read per chunk so live updates apply. */
-  private params() {
+  private params(): LfoParams {
     return {
       waveform: this.waveform,
       rateHz: this.rate_hz,
@@ -362,28 +325,22 @@ export class LfoNode extends BaseNode {
     };
   }
 
-  async run(inputs: StreamingInputs, outputs: StreamingOutputs): Promise<void> {
-    let phase = 0;
+  async run(inputs: StreamingInputs, outputs: StreamingOutputs, context?: ProcessingContext): Promise<void> {
+    const kernels = await loadKernels();
+    // {phase, clock was high}, carried across chunks by the kernel.
+    const state = new Float64Array(STATE_LEN.lfo);
 
     if (inputs.hasStream("clock")) {
-      let sampleRate = SYNTH_SAMPLE_RATE;
-      let clockWasHigh = false;
+      let sampleRate = AUDIO_SAMPLE_RATE;
       for await (const item of inputs.stream("clock")) {
         const chunk = readSignalChunk(item);
         if (!chunk) continue;
         if (chunk.done) break;
         if (chunk.samples.length === 0) continue;
-        const p = this.params();
         sampleRate = chunk.sampleRate;
-        const clock = chunkMono(chunk.samples, chunk.channels);
-        const buf = new Float32Array(clock.length);
-        for (let i = 0; i < clock.length; i++) {
-          const high = clock[i] >= GATE_THRESHOLD;
-          if (high && !clockWasHigh) phase = 0; // sample-accurate reset
-          clockWasHigh = high;
-          buf[i] = p.offset + p.depth * oscSample(p.waveform, phase);
-          phase = (phase + p.rateHz / sampleRate) % 1;
-        }
+        // A clock rising edge resets the phase at that sample.
+        const clock = kernels.extractChannel(chunk.samples, chunk.channels);
+        const buf = kernels.lfo(state, this.params(), sampleRate, clock.length, clock);
         await outputs.emit(
           "cv",
           makeSignalChunk(buf, sampleRate, 1, false, "f32le")
@@ -393,19 +350,14 @@ export class LfoNode extends BaseNode {
       return;
     }
 
-    const sampleRate = this.sample_rate;
+    const transport = getTransport(context);
+    const sampleRate = transport.sampleRate;
     await runGenerator(outputs, {
       slot: "cv",
-      sampleRate,
+      transport,
       encoding: "f32le",
       signal: inputs.signal,
-      fill: (buf) => {
-        const p = this.params();
-        for (let i = 0; i < buf.length; i++) {
-          buf[i] = p.offset + p.depth * oscSample(p.waveform, phase);
-          phase = (phase + p.rateHz / sampleRate) % 1;
-        }
-      }
+      fill: (count) => kernels.lfo(state, this.params(), sampleRate, count)
     });
   }
 }
@@ -475,9 +427,11 @@ export class AdsrNode extends BaseNode {
     return {};
   }
 
-  async run(inputs: StreamingInputs, outputs: StreamingOutputs): Promise<void> {
-    const state = createAdsrState();
-    let sampleRate = SYNTH_SAMPLE_RATE;
+  async run(inputs: StreamingInputs, outputs: StreamingOutputs, _context?: ProcessingContext): Promise<void> {
+    const kernels = await loadKernels();
+    // {stage, envelope, gate was high}, carried across chunks by the kernel.
+    const state = new Float64Array(STATE_LEN.adsr);
+    let sampleRate = AUDIO_SAMPLE_RATE;
 
     for await (const item of inputs.stream("gate")) {
       const chunk = readSignalChunk(item);
@@ -485,19 +439,20 @@ export class AdsrNode extends BaseNode {
       if (chunk.done) break;
       if (chunk.samples.length === 0) continue;
       sampleRate = chunk.sampleRate;
-      // Coefficients recomputed per chunk from the current property values
-      // (three exp() calls per ~21 ms chunk) so live updates apply.
-      const params = {
-        attackCoeff: adsrCoeff(this.attack, sampleRate),
-        decayCoeff: adsrCoeff(this.decay, sampleRate),
-        releaseCoeff: adsrCoeff(this.release, sampleRate),
-        sustain: this.sustain
-      };
-      const gate = chunkMono(chunk.samples, chunk.channels);
-      const buf = new Float32Array(gate.length);
-      for (let i = 0; i < gate.length; i++) {
-        buf[i] = adsrStep(state, gate[i] >= GATE_THRESHOLD, params);
-      }
+      // Times are read per chunk from the current property values, so live
+      // updates apply.
+      const gate = kernels.extractChannel(chunk.samples, chunk.channels);
+      const buf = kernels.adsr(
+        state,
+        {
+          attack: this.attack,
+          decay: this.decay,
+          sustain: this.sustain,
+          release: this.release
+        },
+        sampleRate,
+        gate
+      );
       await outputs.emit(
         "cv",
         makeSignalChunk(buf, sampleRate, 1, false, "f32le")
@@ -513,7 +468,7 @@ export class GateNode extends BaseNode {
   static readonly nodeType = "nodetool.audio.synth.Gate";
   static readonly title = "Gate";
   static readonly description =
-    "Generates a repeating on/off gate CV pattern — the patch's master clock.\n    cv, synthesis, gate, trigger, clock, modular\n\n    Emits `amplitude` for on_duration seconds, 0 for off_duration, cycling wall-clock paced until the run is stopped. Drive an ADSR with it; every node downstream is sample-aligned to it by construction and paced with it.\n\n    Use cases:\n    - Trigger envelopes rhythmically\n    - Master clock for clocked LFOs and sample & hold\n    - Heartbeat of a live patch";
+    "Generates a repeating on/off gate CV pattern — the patch's master clock.\n    cv, synthesis, gate, trigger, clock, modular\n\n    Emits `amplitude` for on_duration seconds, 0 for off_duration, cycling until the render ends or the run is stopped. Drive an ADSR with it; every node downstream is sample-aligned to it by construction and paced with it.\n\n    Use cases:\n    - Trigger envelopes rhythmically\n    - Master clock for clocked LFOs and sample & hold\n    - Heartbeat of a live patch";
   static readonly metadataOutputTypes = { cv: "cv" };
   static readonly inlineFields: string[] = [];
   static readonly inputFields: string[] = [];
@@ -549,50 +504,118 @@ export class GateNode extends BaseNode {
   })
   declare amplitude: number;
 
-  @prop({
-    type: "int",
-    default: SYNTH_SAMPLE_RATE,
-    title: "Sample Rate",
-    description: "Output sample rate in Hz.",
-    min: 8000,
-    max: 96000
-  })
-  declare sample_rate: number;
 
   // Required by BaseNode but unused for streaming
   async process(): Promise<Record<string, unknown>> {
     return {};
   }
 
-  async run(inputs: StreamingInputs, outputs: StreamingOutputs): Promise<void> {
-    const sampleRate = this.sample_rate;
+  async run(inputs: StreamingInputs, outputs: StreamingOutputs, context?: ProcessingContext): Promise<void> {
+    const kernels = await loadKernels();
+    const transport = getTransport(context);
+    const sampleRate = transport.sampleRate;
 
     await runGenerator(outputs, {
       slot: "cv",
-      sampleRate,
+      transport,
       encoding: "f32le",
       signal: inputs.signal,
-      fill: (buf, startFrame) => {
-        // Timing re-read per chunk so live updates apply; the phase derives
-        // from the absolute frame counter, so a period change just re-grids
-        // the pattern instead of glitching it.
-        const onFrames = Math.max(
-          1,
-          Math.round(this.on_duration * sampleRate)
-        );
-        const periodFrames =
-          onFrames +
-          Math.max(
-            1,
-            Math.round(this.off_duration * sampleRate)
-          );
-        const amplitude = this.amplitude;
-        for (let i = 0; i < buf.length; i++) {
-          buf[i] =
-            (startFrame + i) % periodFrames < onFrames ? amplitude : 0;
-        }
-      }
+      // Timing re-read per chunk so live updates apply; the phase derives
+      // from the absolute frame counter, so a period change just re-grids
+      // the pattern instead of glitching it.
+      fill: (count, startFrame) =>
+        kernels.gate(
+          startFrame,
+          this.on_duration,
+          this.off_duration,
+          this.amplitude,
+          sampleRate,
+          count
+        )
     });
+  }
+}
+
+// ── Trigger ────────────────────────────────────────────────────────
+
+export class TriggerNode extends BaseNode {
+  static readonly nodeType = "nodetool.audio.synth.Trigger";
+  static readonly title = "Trigger";
+  static readonly description =
+    "Fires one gate pulse for each change of its switch, with a pitch value: plays notes by hand while the patch runs.\n    cv, synthesis, trigger, gate, note, manual, keyboard, modular\n\n    Each change of trigger starts a gate pulse of length seconds at the next block. A change during a pulse starts the pulse again after one low sample, so the gate rises for every change. The pitch output carries note in octaves (note / 12, volts/octave). The gate stays low until the first change, so a render without a live change is silent.\n\n    Use cases:\n    - Play a Sampler voice with one click\n    - Start an ADSR envelope by hand\n    - Try a note at a chosen pitch";
+  static readonly metadataOutputTypes = { gate: "cv", pitch: "cv" };
+  static readonly inlineFields: string[] = ["trigger", "note"];
+  static readonly inputFields: string[] = [];
+  static readonly isStreamingInput = true;
+
+  @prop({
+    type: "bool",
+    default: false,
+    title: "Trigger",
+    description: "Each change fires one gate pulse while the patch runs."
+  })
+  declare trigger: boolean;
+
+  @prop({
+    type: "float",
+    default: 0,
+    title: "Note",
+    description:
+      "Pitch of the note in semitones. The pitch output carries note / 12.",
+    min: -48,
+    max: 48
+  })
+  declare note: number;
+
+  @prop({
+    type: "float",
+    default: 0.1,
+    title: "Length",
+    description: "Gate-high time of one pulse in seconds.",
+    min: 0.001,
+    max: 60
+  })
+  declare length: number;
+
+  // Required by BaseNode but unused for streaming
+  async process(): Promise<Record<string, unknown>> {
+    return {};
+  }
+
+  async run(inputs: StreamingInputs, outputs: StreamingOutputs, context?: ProcessingContext): Promise<void> {
+    const transport = getTransport(context);
+    const sampleRate = transport.sampleRate;
+    const signal = inputs.signal;
+    let emitted = 0;
+    // The switch position of the last block, the frames of the pulse still
+    // to play, and whether the last frame of the last block was high.
+    let seen = this.trigger;
+    let remaining = 0;
+    let high = false;
+    while (!signal.aborted && (transport.endFrame === null || emitted < transport.endFrame)) {
+      await transport.until(emitted, signal);
+      if (signal.aborted) break;
+      const count = Math.min(transport.blockFrames, transport.endFrame === null ? transport.blockFrames : transport.endFrame - emitted);
+      // The properties are read here, so a live change applies at this block.
+      let from = 0;
+      if (this.trigger !== seen) {
+        seen = this.trigger;
+        remaining = Math.max(1, Math.round(this.length * sampleRate));
+        // One low frame, so a pulse that still plays rises again.
+        if (high) from = 1;
+      }
+      const to = Math.min(count, from + remaining);
+      const gate = new Float32Array(count);
+      if (to > from) gate.fill(1, from, to);
+      remaining -= Math.max(0, to - from);
+      high = to > from && to === count;
+      const pitch = new Float32Array(count).fill(this.note / 12);
+      await outputs.emit("pitch", makeSignalChunk(pitch, sampleRate, 1, false, "f32le"));
+      await outputs.emit("gate", makeSignalChunk(gate, sampleRate, 1, false, "f32le"));
+      emitted += count;
+    }
+    await outputs.emit("pitch", makeDoneSignalChunk(sampleRate, 1, "f32le"));
+    await outputs.emit("gate", makeDoneSignalChunk(sampleRate, 1, "f32le"));
   }
 }
 
@@ -601,6 +624,20 @@ export class GateNode extends BaseNode {
 export class VcaNode extends BaseNode {
   static readonly nodeType = "nodetool.audio.synth.VCA";
   static readonly title = "VCA";
+  static readonly liveDescriptor: LiveDspDescriptor = {
+    kind: "dsp",
+    kernel: "gain",
+    stateVersion: 1,
+    inputs: ["audio"],
+    output: "chunk",
+    params: [
+      {
+        property: "gain",
+        default: 1,
+        smoothing: { kind: "ramp" }
+      }
+    ]
+  };
   static readonly description =
     "Voltage-controlled amplifier: multiplies an audio stream by a CV stream.\n    audio, cv, synthesis, vca, amplifier, modular\n\n    Output = audio * gain * max(0, cv) per sample (negative CV is clamped — a VCA doesn't invert). The audio input drives chunk cadence; the CV is frame-aligned with hold-last when it lags or ends. With nothing patched into cv, acts as a plain gain.\n\n    Use cases:\n    - Shape a note with an ADSR envelope\n    - Tremolo via an LFO\n    - Sidechain-style ducking from any CV source";
   static readonly metadataOutputTypes = { chunk: "chunk" };
@@ -639,25 +676,19 @@ export class VcaNode extends BaseNode {
     return {};
   }
 
-  async run(inputs: StreamingInputs, outputs: StreamingOutputs): Promise<void> {
-    let sampleRate = SYNTH_SAMPLE_RATE;
+  async run(inputs: StreamingInputs, outputs: StreamingOutputs, _context?: ProcessingContext): Promise<void> {
+    const kernels = await loadKernels();
+    let sampleRate = AUDIO_SAMPLE_RATE;
     let channels = 1;
 
     for await (const frame of alignedSignalStreams(inputs, {
       primary: "audio",
       cvHandles: ["cv"]
     })) {
-      const gain = this.gain; // per chunk — live updates apply
       sampleRate = frame.primary.sampleRate;
       channels = frame.primary.channels;
-      const input = frame.primary.samples;
-      const cv = frame.cv["cv"];
-      const buf = new Float32Array(input.length);
-      for (let i = 0; i < input.length; i++) {
-        const level =
-          cv !== undefined ? Math.max(0, cv[Math.floor(i / channels)]) : 1;
-        buf[i] = input[i] * gain * level;
-      }
+      // Gain per chunk — live updates apply. Negative CV is clamped to 0.
+      const buf = kernels.vca(frame.primary.samples, frame.cv["cv"], channels, this.gain);
       await outputs.emit(
         "chunk",
         makeSignalChunk(buf, sampleRate, channels, false, "pcm16le")
@@ -671,9 +702,6 @@ export class VcaNode extends BaseNode {
 }
 
 // ── VCF ────────────────────────────────────────────────────────────
-
-/** Control-rate block size for cutoff recomputation (frames). */
-const VCF_CONTROL_BLOCK = 64;
 
 export class VcfNode extends BaseNode {
   static readonly nodeType = "nodetool.audio.synth.VCF";
@@ -746,59 +774,37 @@ export class VcfNode extends BaseNode {
     return {};
   }
 
-  async run(inputs: StreamingInputs, outputs: StreamingOutputs): Promise<void> {
-    let sampleRate = SYNTH_SAMPLE_RATE;
+  async run(inputs: StreamingInputs, outputs: StreamingOutputs, _context?: ProcessingContext): Promise<void> {
+    const kernels = await loadKernels();
+    let sampleRate = AUDIO_SAMPLE_RATE;
     let channels = 1;
-    let states: BiquadState[] = [];
+    let state: Float64Array | undefined;
 
     for await (const frame of alignedSignalStreams(inputs, {
       primary: "audio",
       cvHandles: ["cutoff_cv"]
     })) {
-      // Per chunk — live updates apply (coefficients are recomputed per
-      // 64-frame control block below anyway).
-      const mode = this.mode;
-      const cutoffHz = this.cutoff_hz;
-      const q = this.q;
-      const cvAmount = this.cv_amount;
       sampleRate = frame.primary.sampleRate;
-      if (states.length !== frame.primary.channels) {
+      if (!state || channels !== frame.primary.channels) {
         channels = frame.primary.channels;
-        states = Array.from({ length: channels }, createBiquadState);
+        state = kernels.createBiquadState(channels);
       }
-      const cv = frame.cv["cutoff_cv"];
-      const planes = deinterleave(frame.primary.samples, channels);
-      const outPlanes = planes.map(() => new Float32Array(planes[0].length));
-
-      // Control-rate cutoff: recompute coefficients per 64-frame block from
-      // the CV value at block start (biquadCoeffs clamps to Nyquist).
-      const frames = planes[0].length;
-      for (let block = 0; block < frames; block += VCF_CONTROL_BLOCK) {
-        const end = Math.min(block + VCF_CONTROL_BLOCK, frames);
-        const fc =
-          cv !== undefined
-            ? cutoffHz * Math.pow(2, cv[block] * cvAmount)
-            : cutoffHz;
-        const coeffs = biquadCoeffs(mode, sampleRate, fc, q, 0);
-        for (let ch = 0; ch < channels; ch++) {
-          const filtered = processBiquad(
-            coeffs,
-            states[ch],
-            planes[ch].subarray(block, end)
-          );
-          outPlanes[ch].set(filtered, block);
-        }
-      }
-
+      // Properties per chunk — live updates apply. The kernel recomputes the
+      // cutoff every 64 frames from the CV value at the block start.
+      const buf = kernels.vcf(
+        state,
+        this.mode,
+        sampleRate,
+        this.cutoff_hz,
+        this.q,
+        this.cv_amount,
+        frame.cv["cutoff_cv"],
+        frame.primary.samples,
+        channels
+      );
       await outputs.emit(
         "chunk",
-        makeSignalChunk(
-          interleave(outPlanes),
-          sampleRate,
-          channels,
-          false,
-          "pcm16le"
-        )
+        makeSignalChunk(buf, sampleRate, channels, false, "pcm16le")
       );
     }
     await outputs.emit(
@@ -853,8 +859,9 @@ export class AttenuverterNode extends BaseNode {
     return {};
   }
 
-  async run(inputs: StreamingInputs, outputs: StreamingOutputs): Promise<void> {
-    let sampleRate = SYNTH_SAMPLE_RATE;
+  async run(inputs: StreamingInputs, outputs: StreamingOutputs, _context?: ProcessingContext): Promise<void> {
+    const kernels = await loadKernels();
+    let sampleRate = AUDIO_SAMPLE_RATE;
     let channels = 1;
 
     for await (const item of inputs.stream("signal")) {
@@ -862,12 +869,10 @@ export class AttenuverterNode extends BaseNode {
       if (!chunk) continue;
       if (chunk.done) break;
       if (chunk.samples.length === 0) continue;
-      const scale = this.scale; // per chunk — live updates apply
-      const offset = this.offset;
       sampleRate = chunk.sampleRate;
       channels = chunk.channels;
-      const buf = chunk.samples;
-      for (let i = 0; i < buf.length; i++) buf[i] = buf[i] * scale + offset;
+      // Scale and offset per chunk — live updates apply.
+      const buf = kernels.scaleOffset(chunk.samples, this.scale, this.offset);
       await outputs.emit(
         "cv",
         makeSignalChunk(buf, sampleRate, channels, false, "f32le")
@@ -913,25 +918,19 @@ export class SampleHoldNode extends BaseNode {
     return {};
   }
 
-  async run(inputs: StreamingInputs, outputs: StreamingOutputs): Promise<void> {
-    let sampleRate = SYNTH_SAMPLE_RATE;
-    let held = 0;
-    let triggerWasHigh = false;
+  async run(inputs: StreamingInputs, outputs: StreamingOutputs, _context?: ProcessingContext): Promise<void> {
+    const kernels = await loadKernels();
+    // {held value, trigger was high}, carried across chunks by the kernel.
+    const state = new Float64Array(STATE_LEN.sampleHold);
+    let sampleRate = AUDIO_SAMPLE_RATE;
 
     for await (const frame of alignedSignalStreams(inputs, {
       primary: "signal",
       cvHandles: ["trigger"]
     })) {
       sampleRate = frame.primary.sampleRate;
-      const signal = chunkMono(frame.primary.samples, frame.primary.channels);
-      const trigger = frame.cv["trigger"];
-      const buf = new Float32Array(signal.length);
-      for (let i = 0; i < signal.length; i++) {
-        const high = trigger !== undefined && trigger[i] >= GATE_THRESHOLD;
-        if (high && !triggerWasHigh) held = signal[i];
-        triggerWasHigh = high;
-        buf[i] = held;
-      }
+      const signal = kernels.extractChannel(frame.primary.samples, frame.primary.channels);
+      const buf = kernels.sampleHold(state, signal, frame.cv["trigger"]);
       await outputs.emit(
         "cv",
         makeSignalChunk(buf, sampleRate, 1, false, "f32le")
@@ -1032,7 +1031,8 @@ export class MixerNode extends BaseNode {
     return {};
   }
 
-  async run(inputs: StreamingInputs, outputs: StreamingOutputs): Promise<void> {
+  async run(inputs: StreamingInputs, outputs: StreamingOutputs, _context?: ProcessingContext): Promise<void> {
+    const kernels = await loadKernels();
     // Read per emitted block — live updates apply.
     const levels = () => ({
       in1: this.level1,
@@ -1045,7 +1045,7 @@ export class MixerNode extends BaseNode {
       connected.map((h) => [h, new SampleFifo()])
     );
     const done = new Map<string, boolean>(connected.map((h) => [h, false]));
-    let sampleRate = SYNTH_SAMPLE_RATE;
+    let sampleRate = AUDIO_SAMPLE_RATE;
     let channels = 1;
     let formatSeen = false;
 
@@ -1056,9 +1056,7 @@ export class MixerNode extends BaseNode {
       for (const h of connected) {
         // Ended/short inputs contribute zeros — silence is correct for
         // finished audio, unlike CV's hold-last.
-        const part = fifos.get(h)!.pull(n, "zero");
-        const level = lv[h];
-        for (let i = 0; i < n; i++) buf[i] += level * part[i];
+        kernels.mixAdd(buf, fifos.get(h)!.pull(n, "zero"), lv[h]);
       }
       await outputs.emit(
         "chunk",
@@ -1102,9 +1100,11 @@ export const SYNTHESIS_NODES: readonly NodeClass[] = tagAsHybrid([
   LfoNode,
   AdsrNode,
   GateNode,
+  TriggerNode,
   VcaNode,
   VcfNode,
   AttenuverterNode,
   SampleHoldNode,
-  MixerNode
+  MixerNode,
+  SamplerNode
 ]);

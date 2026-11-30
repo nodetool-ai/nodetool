@@ -7,7 +7,17 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL } from "@nodetool-ai/models-core";
+import {
+  JOB_TRACE_MARKER_DDL,
+  ASSET_FAVORITE_DDL,
+  ASSET_WORKSPACE_PATH_DDL,
+  ASSET_CONTENT_HASH_DDL,
+  WORKFLOW_FILE_PATH_DDL,
+  WORKFLOW_FILE_HASH_DDL,
+  WORKFLOW_FILE_ERROR_DDL,
+  WORKFLOW_LAST_WRITER_DDL,
+  WORKFLOW_SCHEMA_VERSION_DDL
+} from "@nodetool-ai/models-core";
 import { RUN_TRACES_DDL, applyRunTraceRls } from "./run-traces.js";
 
 import {
@@ -233,6 +243,125 @@ const DOCUMENT_SHARING_DDL: readonly string[] = [
     ON nodetool_document_shares (document_type, document_id)`
 ];
 
+/** Option columns of grants and links. See schema/document-sharing.ts. */
+const SHARING_OPTION_COLUMNS: ReadonlyArray<{
+  table: string;
+  column: string;
+  ddl: string;
+}> = [
+  ...[
+    "nodetool_document_collaborators",
+    "nodetool_workflow_collaborators",
+    "nodetool_document_shares",
+    "nodetool_workflow_shares"
+  ].flatMap((table) =>
+    ["allow_history", "allow_download", "allow_duplicate"].map((column) => ({
+      table,
+      column,
+      ddl: `ALTER TABLE ${table} ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`
+    }))
+  ),
+  ...["nodetool_document_collaborators", "nodetool_workflow_collaborators"].map(
+    (table) => ({
+      table,
+      column: "share_id",
+      ddl: `ALTER TABLE ${table} ADD COLUMN share_id TEXT`
+    })
+  ),
+  ...["nodetool_document_shares", "nodetool_workflow_shares"].flatMap(
+    (table) =>
+      ["disabled_at", "owner_notice"].map((column) => ({
+        table,
+        column,
+        ddl: `ALTER TABLE ${table} ADD COLUMN ${column} TEXT`
+      }))
+  )
+];
+
+/**
+ * Grant indexes once a person can hold an invitation and a grant per link,
+ * and the one-active-link-per-role index (P4). The link index needs the
+ * duplicate active links disabled first; see the migration.
+ */
+const SHARING_GRANT_INDEX_DDL: readonly string[] = [
+  "DROP INDEX IF EXISTS idx_dcol_document_user",
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_dcol_document_user_invitation
+    ON nodetool_document_collaborators (document_type, document_id, user_id)
+    WHERE share_id IS NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_dcol_document_user_share
+    ON nodetool_document_collaborators (document_type, document_id, user_id, share_id)
+    WHERE share_id IS NOT NULL`,
+  "DROP INDEX IF EXISTS idx_wcol_workflow_user",
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_wcol_workflow_user_invitation
+    ON nodetool_workflow_collaborators (workflow_id, user_id)
+    WHERE share_id IS NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_wcol_workflow_user_share
+    ON nodetool_workflow_collaborators (workflow_id, user_id, share_id)
+    WHERE share_id IS NOT NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_dshare_active_role
+    ON nodetool_document_shares (document_type, document_id, role)
+    WHERE disabled_at IS NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_wshare_active_role
+    ON nodetool_workflow_shares (workflow_id, role)
+    WHERE disabled_at IS NULL`
+];
+
+/**
+ * The role limits an owner's demotion or removal leaves on a person. Applied
+ * by its migration, and by `initTestDb` through {@link POST_BASELINE_TABLE_DDL}.
+ * See schema/document-sharing.ts.
+ */
+const SHARE_ROLE_LIMITS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS nodetool_share_role_limits (
+    id TEXT PRIMARY KEY NOT NULL,
+    document_type TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    role TEXT,
+    set_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_srlimit_document_user
+    ON nodetool_share_role_limits (document_type, document_id, user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_srlimit_user_id
+    ON nodetool_share_role_limits (user_id)`
+];
+
+/** DDL for the reference set tables. See schema/document-refs.ts. */
+const DOCUMENT_REFS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS nodetool_document_refs (
+    id TEXT PRIMARY KEY NOT NULL,
+    document_type TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    version_id TEXT NOT NULL DEFAULT '',
+    file TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_drefs_entry
+    ON nodetool_document_refs (document_type, document_id, version_id, scope, file)`,
+  `CREATE INDEX IF NOT EXISTS idx_drefs_file
+    ON nodetool_document_refs (file)`,
+  `CREATE TABLE IF NOT EXISTS nodetool_document_ref_sets (
+    id TEXT PRIMARY KEY NOT NULL,
+    document_type TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    version_id TEXT NOT NULL DEFAULT '',
+    content_hash TEXT NOT NULL,
+    written_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_dref_sets_entry
+    ON nodetool_document_ref_sets (document_type, document_id, version_id)`,
+  `CREATE TABLE IF NOT EXISTS nodetool_document_admitted_files (
+    id TEXT PRIMARY KEY NOT NULL,
+    document_type TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    file TEXT NOT NULL,
+    admitted_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_dadmitted_entry
+    ON nodetool_document_admitted_files (document_type, document_id, file)`
+];
+
 /**
  * Idempotent DDL for tables created by migrations newer than the frozen
  * SQLite baseline, in migration order. Only `initTestDb` reads it: the
@@ -283,7 +412,808 @@ export const RESOURCE_CHANGE_OUTBOX_DDL: readonly string[] = [
   'CREATE INDEX IF NOT EXISTS "idx_resource_change_outbox_created_at" ON "resource_change_outbox" ("created_at")'
 ];
 
-export const POST_BASELINE_TABLE_DDL: readonly string[] = [...RESOURCE_CHANGE_OUTBOX_DDL,...ERROR_TRACES_DDL,...BUG_REPORTS_DDL,...APP_INSTANCES_DDL,...APP_RUN_SQLITE_DDL,...RUN_TRACES_DDL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ...ANALYTICS_DDL, ...DOCUMENT_SHARING_DDL];
+/**
+ * DDL for `nodetool_user_accounts`, valid on both dialects. Applied by its
+ * migration, and by `initTestDb` through {@link POST_BASELINE_TABLE_DDL}.
+ */
+const USER_ACCOUNTS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS nodetool_user_accounts (
+    user_id TEXT PRIMARY KEY NOT NULL,
+    email TEXT,
+    display_name TEXT,
+    auth_source TEXT NOT NULL,
+    idp_groups TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'member',
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_sign_in_at TEXT,
+    last_seen_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_user_accounts_email
+    ON nodetool_user_accounts (email)`
+];
+
+const USER_QUOTAS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS nodetool_user_quotas (
+    user_id TEXT PRIMARY KEY NOT NULL,
+    period TEXT NOT NULL DEFAULT 'month',
+    token_limit INTEGER,
+    media_usd_limit REAL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT
+  )`
+];
+
+const THREAD_KIND_DDL =
+  "ALTER TABLE nodetool_threads ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'";
+
+const MESSAGE_BRANCH_DDL: readonly string[] = [
+  "ALTER TABLE nodetool_messages ADD COLUMN branch_id TEXT",
+  "ALTER TABLE nodetool_messages ADD COLUMN branch_after TEXT"
+];
+
+/**
+ * A project's folder is one workspace row, and the row records whether
+ * NodeTool made the folder or the user brought it.
+ */
+const PROJECT_FOLDER_DDL: readonly string[] = [
+  "ALTER TABLE projects ADD COLUMN workspace_id TEXT",
+  "ALTER TABLE nodetool_workspaces ADD COLUMN origin TEXT NOT NULL DEFAULT 'created'"
+];
+
+/**
+ * A project timeline is a JSON file in its project's folder. The row records
+ * the file's path relative to that folder, the SHA-256 of the file content
+ * last synced with the row, and what the last reconcile found wrong with the
+ * file. The same three columns `nodetool_workflows` has.
+ */
+const TIMELINE_FILE_PATH_DDL =
+  "ALTER TABLE timeline_sequences ADD COLUMN file_path TEXT";
+const TIMELINE_FILE_HASH_DDL =
+  "ALTER TABLE timeline_sequences ADD COLUMN file_hash TEXT";
+const TIMELINE_FILE_ERROR_DDL =
+  "ALTER TABLE timeline_sequences ADD COLUMN file_error TEXT";
+const TIMELINE_LAST_WRITER_DDL =
+  "ALTER TABLE timeline_sequences ADD COLUMN last_writer_instance TEXT";
+const TIMELINE_SCHEMA_VERSION_DDL =
+  "ALTER TABLE timeline_sequences ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1";
+
+/**
+ * The same three file columns for the other document kinds that are JSON
+ * files in their project's folder: storyboards, scripts, mini apps and JS
+ * scripts.
+ */
+function documentFileDdl(table: string): readonly string[] {
+  return ["file_path", "file_hash", "file_error"].map(
+    (column) => `ALTER TABLE ${table} ADD COLUMN ${column} TEXT`
+  );
+}
+
+/**
+ * A migration that adds the file columns to `table`. Rows from before keep a
+ * null path until their project is next reconciled, which writes their files.
+ */
+function documentFileMigration(version: string, table: string): MigrationDef {
+  return {
+    version,
+    name: `add_${table}_file_columns`,
+    createsTables: [],
+    modifiesTables: [table],
+    async up(db) {
+      if (!(await db.tableExists(table))) return;
+      for (const [index, column] of ["file_path", "file_hash", "file_error"].entries()) {
+        if (!(await db.columnExists(table, column))) {
+          await db.execute(documentFileDdl(table)[index]!);
+        }
+      }
+    },
+    async down() {
+      // The columns stay: dropping them would lose where each file is.
+    }
+  };
+}
+
+const MESSAGE_TURN_CONTEXT_DDL =
+  "ALTER TABLE nodetool_messages ADD COLUMN turn_context TEXT";
+
+const USER_PERMISSIONS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS nodetool_user_permissions (
+    user_id TEXT PRIMARY KEY NOT NULL,
+    flags TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT
+  )`
+];
+
+/**
+ * Native device sessions on the OAuth grant table, and the authorize-flow
+ * state that moved from process memory into the database so a consent and its
+ * token exchange may reach different server processes. Applied by the
+ * `add_native_oauth_sessions` migration, and by `initTestDb` through
+ * {@link POST_BASELINE_TABLE_DDL}.
+ */
+const NATIVE_OAUTH_SESSION_DDL: readonly string[] = [
+  "ALTER TABLE mcp_oauth_grants ADD COLUMN kind TEXT NOT NULL DEFAULT 'mcp'",
+  "ALTER TABLE mcp_oauth_grants ADD COLUMN app_name TEXT",
+  "ALTER TABLE mcp_oauth_grants ADD COLUMN device_name TEXT",
+  "ALTER TABLE mcp_oauth_grants ADD COLUMN last_used_at TEXT",
+  "ALTER TABLE mcp_oauth_grants ADD COLUMN revocation_handle_hash TEXT",
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_mcp_oauth_grant_revocation_handle
+    ON mcp_oauth_grants (revocation_handle_hash)`,
+  `CREATE TABLE IF NOT EXISTS oauth_pending_entries (
+    id TEXT PRIMARY KEY NOT NULL,
+    entry_type TEXT NOT NULL,
+    user_id TEXT,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    consumed_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_oauth_pending_created
+    ON oauth_pending_entries (created_at)`
+];
+
+/**
+ * Deleted documents kept for their restore period (WP2.2). Applied by the
+ * `add_deleted_documents` migration, and by `initTestDb` through
+ * {@link POST_BASELINE_TABLE_DDL}.
+ */
+const DELETED_DOCUMENTS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS nodetool_deleted_documents (
+    id TEXT PRIMARY KEY NOT NULL,
+    kind TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT,
+    name TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    purge_at TEXT NOT NULL,
+    purging_since TEXT
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_deleted_documents_document
+    ON nodetool_deleted_documents (kind, document_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_deleted_documents_user
+    ON nodetool_deleted_documents (user_id, deleted_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_deleted_documents_purge
+    ON nodetool_deleted_documents (purge_at)`
+];
+
+/**
+ * Content-addressed files of cloud projects
+ * (docs/plans/native-cloud-sync/technical-design.md, "Blob store"). Applied by
+ * the `add_project_blobs` migration, and by `initTestDb` through
+ * {@link POST_BASELINE_TABLE_DDL}. `size` is a SQLite INTEGER, which holds 64
+ * bits; the migration writes BIGINT on PostgreSQL.
+ */
+const PROJECT_BLOBS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS project_blobs (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    transfer_id TEXT NOT NULL,
+    committed_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_project_blobs_row
+    ON project_blobs (project_id, hash, transfer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_project_blobs_owner_hash
+    ON project_blobs (user_id, hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_project_blobs_hash
+    ON project_blobs (hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_project_blobs_staged
+    ON project_blobs (committed_at, created_at)`
+];
+
+/**
+ * Counters that order access changes against the writes they authorize
+ * (docs/plans/native-cloud-sync/technical-design.md, "Order of access
+ * changes against writes"). Applied by the `add_access_epochs` migration.
+ */
+const ACCESS_EPOCHS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS access_epochs (
+    id TEXT PRIMARY KEY NOT NULL,
+    kind TEXT NOT NULL,
+    object_id TEXT NOT NULL,
+    epoch INTEGER NOT NULL DEFAULT 0
+  )`
+];
+
+/**
+ * Transfers into cloud projects and their commit attempts
+ * (docs/plans/native-cloud-sync/technical-design.md, "Sending: capture,
+ * stage, commit attempt"). Applied by the `add_cloud_transfers` migration.
+ */
+const CLOUD_TRANSFERS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS cloud_transfers (
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    first_publication INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    committed_attempt_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cloud_transfers_user
+    ON cloud_transfers (user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS cloud_transfer_attempts (
+    id TEXT PRIMARY KEY NOT NULL,
+    transfer_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    result TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_transfer_attempts_attempt
+    ON cloud_transfer_attempts (transfer_id, attempt_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_cloud_transfer_attempts_user
+    ON cloud_transfer_attempts (user_id)`
+];
+
+/**
+ * The files a transfer's manifests declare, which a stage checks against.
+ * Applied by the `add_cloud_transfer_manifest_files` migration, and by
+ * `initTestDb` through {@link POST_BASELINE_TABLE_DDL}.
+ */
+const CLOUD_TRANSFER_MANIFEST_FILES_DDL =
+  "ALTER TABLE cloud_transfers ADD COLUMN manifest_files TEXT";
+
+/**
+ * Files a committed transfer still has to place, and the content it replaced
+ * (docs/plans/native-cloud-sync/technical-design.md, "Blob store" and
+ * "Operations of a transfer"). Applied by the `add_transfer_files` migration,
+ * and by `initTestDb` through {@link POST_BASELINE_TABLE_DDL}. `size` is a
+ * SQLite INTEGER, which holds 64 bits; the migration writes BIGINT on
+ * PostgreSQL.
+ */
+const TRANSFER_FILES_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS transfer_placements (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    transfer_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    hash TEXT,
+    asset_id TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_transfer_placements_project
+    ON transfer_placements (project_id, path)`,
+  `CREATE INDEX IF NOT EXISTS idx_transfer_placements_created
+    ON transfer_placements (created_at)`,
+  `CREATE TABLE IF NOT EXISTS recovery_copies (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    document_kind TEXT,
+    document_id TEXT,
+    workspace_path TEXT,
+    asset_id TEXT,
+    blob_hash TEXT,
+    size INTEGER,
+    operation TEXT NOT NULL,
+    transfer_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    purge_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_recovery_copies_project
+    ON recovery_copies (project_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_recovery_copies_purge
+    ON recovery_copies (purge_at)`
+];
+
+/**
+ * The activity record of documents (rename and move rows from phase 2) and
+ * the conversations transfers added to cloud projects.
+ */
+const TRANSFER_ACTIVITY_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS document_activity (
+    id TEXT PRIMARY KEY NOT NULL,
+    document_kind TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_document_activity_document
+    ON document_activity (document_kind, document_id, seq)`,
+  `CREATE INDEX IF NOT EXISTS idx_document_activity_user
+    ON document_activity (user_id)`,
+  `CREATE TABLE IF NOT EXISTS transferred_conversations (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    source_thread_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    transfer_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_transferred_conversations_source
+    ON transferred_conversations (project_id, user_id, source_thread_id)`
+];
+
+/**
+ * Revision sets of a receive (technical design, "Receiving: revision set,
+ * stage, check, apply", WP2.5). `size` is BIGINT on PostgreSQL. Applied by
+ * the `add_revision_sets` migration, and by `initTestDb` through
+ * {@link POST_BASELINE_TABLE_DDL}.
+ */
+const CLOUD_LINKS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS cloud_links (
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    server_key TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    cloud_project_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_links_project
+    ON cloud_links (user_id, project_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_cloud_links_account
+    ON cloud_links (user_id, server_key, account_id)`,
+  `CREATE TABLE IF NOT EXISTS cloud_link_documents (
+    id TEXT PRIMARY KEY NOT NULL,
+    link_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    local_id TEXT NOT NULL,
+    cloud_id TEXT NOT NULL,
+    base_content_hash TEXT NOT NULL,
+    base_cloud_revision TEXT,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_link_documents_local
+    ON cloud_link_documents (link_id, kind, local_id)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_link_documents_cloud
+    ON cloud_link_documents (link_id, kind, cloud_id)`,
+  `CREATE TABLE IF NOT EXISTS cloud_link_files (
+    id TEXT PRIMARY KEY NOT NULL,
+    link_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    cloud_asset_id TEXT NOT NULL,
+    base_hash TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_link_files_asset
+    ON cloud_link_files (link_id, asset_id)`,
+  `CREATE TABLE IF NOT EXISTS cloud_receives (
+    id TEXT PRIMARY KEY NOT NULL,
+    link_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    plan TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cloud_receives_user
+    ON cloud_receives (user_id, project_id)`
+];
+
+const CLOUD_SENDS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS cloud_sends (
+    id TEXT PRIMARY KEY NOT NULL,
+    link_id TEXT,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    server_key TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    cloud_project_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    attempt_id TEXT,
+    plan TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cloud_sends_user
+    ON cloud_sends (user_id, project_id)`
+];
+
+/**
+ * The erased list and the Incomplete list of cloud projects
+ * (docs/plans/native-cloud-sync/technical-design.md, "Deletion, restore and
+ * storage", WP2.9). Applied by the `add_project_file_lists` migration. Sizes
+ * are SQLite INTEGERs; the migration writes BIGINT on PostgreSQL.
+ */
+/**
+ * The bases of a linked project's workspace files
+ * (docs/plans/native-cloud-sync/technical-design.md, "Capture from the
+ * project folder", WP2.11). Applied by the `add_cloud_link_workspace_files`
+ * migration, which writes BIGINT on PostgreSQL.
+ */
+const CLOUD_LINK_WORKSPACE_FILES_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS cloud_link_workspace_files (
+    id TEXT PRIMARY KEY NOT NULL,
+    link_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    base_hash TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mtime_ms INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_link_workspace_files_path
+    ON cloud_link_workspace_files (link_id, path)`
+];
+
+/**
+ * The server's hashes of a cloud folder's workspace files and the workspace
+ * files of a revision set (docs/plans/native-cloud-sync/technical-design.md,
+ * "Receiving workspace files", RW3 and RW4). Applied by the
+ * `add_receive_workspace_files` migration, which writes BIGINT on PostgreSQL.
+ */
+const RECEIVE_WORKSPACE_FILES_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS project_workspace_hashes (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mtime_ms INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_project_workspace_hashes_path
+    ON project_workspace_hashes (project_id, path)`,
+  `CREATE INDEX IF NOT EXISTS idx_project_workspace_hashes_user
+    ON project_workspace_hashes (user_id)`,
+  `CREATE TABLE IF NOT EXISTS revision_set_workspace_files (
+    id TEXT PRIMARY KEY NOT NULL,
+    set_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    size INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_revision_set_workspace_files_set
+    ON revision_set_workspace_files (set_id, hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_revision_set_workspace_files_hash
+    ON revision_set_workspace_files (hash)`
+];
+
+const PROJECT_FILE_LISTS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS project_erased_files (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    asset_ids TEXT NOT NULL,
+    erased_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_project_erased_files_entry
+    ON project_erased_files (project_id, hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_project_erased_files_user
+    ON project_erased_files (user_id)`,
+  `CREATE TABLE IF NOT EXISTS project_missing_files (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    hash TEXT,
+    size INTEGER,
+    reason TEXT NOT NULL,
+    transfer_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_project_missing_files_entry
+    ON project_missing_files (project_id, asset_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_project_missing_files_user
+    ON project_missing_files (user_id)`
+];
+
+const REVISION_SETS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS revision_sets (
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_revision_sets_user
+    ON revision_sets (user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_revision_sets_expires
+    ON revision_sets (expires_at)`,
+  `CREATE TABLE IF NOT EXISTS revision_set_entries (
+    id TEXT PRIMARY KEY NOT NULL,
+    set_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    document_kind TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    revision_id TEXT NOT NULL,
+    fields TEXT NOT NULL,
+    content_hash TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_revision_set_entries_set
+    ON revision_set_entries (set_id, document_kind, document_id)`,
+  `CREATE TABLE IF NOT EXISTS revision_set_files (
+    id TEXT PRIMARY KEY NOT NULL,
+    set_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    document_kind TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    size INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_revision_set_files_set
+    ON revision_set_files (set_id, hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_revision_set_files_hash
+    ON revision_set_files (hash)`
+];
+
+/**
+ * The local store of the native apps for cloud documents: unsent drafts and
+ * the last known open state (docs/plans/native-cloud-sync/technical-design.md,
+ * "Local data scoping and durable drafts"). Applied by the
+ * `add_cloud_local_store` migration, and by `initTestDb` through
+ * {@link POST_BASELINE_TABLE_DDL}.
+ */
+const CLOUD_LOCAL_STORE_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS cloud_drafts (
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL,
+    server_key TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    base_updated_at TEXT NOT NULL,
+    base_content_hash TEXT NOT NULL,
+    draft TEXT NOT NULL,
+    state TEXT NOT NULL,
+    refusal_reason TEXT,
+    draft_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_drafts_document
+    ON cloud_drafts (user_id, server_key, account_id, kind, document_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_cloud_drafts_account
+    ON cloud_drafts (user_id, server_key, account_id)`,
+  `CREATE TABLE IF NOT EXISTS cloud_open_state (
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL,
+    server_key TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    options TEXT NOT NULL,
+    base_updated_at TEXT,
+    base_content_hash TEXT,
+    last_contact_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_open_state_document
+    ON cloud_open_state (user_id, server_key, account_id, kind, document_id)`
+];
+
+/**
+ * DDL for `text_document_versions` (document editor PRD R11), valid on both
+ * dialects. Applied by its migration, and by `initTestDb` through
+ * {@link POST_BASELINE_TABLE_DDL}.
+ */
+const TEXT_DOCUMENT_VERSIONS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS text_document_versions (
+    id TEXT PRIMARY KEY NOT NULL,
+    asset_id TEXT NOT NULL REFERENCES nodetool_assets (id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL,
+    name TEXT,
+    version INTEGER NOT NULL DEFAULT 1,
+    save_type TEXT NOT NULL DEFAULT 'manual',
+    cause_id TEXT,
+    content TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_tdv_asset ON text_document_versions (asset_id)",
+  "CREATE INDEX IF NOT EXISTS idx_tdv_user ON text_document_versions (user_id)",
+  "CREATE INDEX IF NOT EXISTS idx_tdv_asset_cause ON text_document_versions (asset_id, cause_id)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_tdv_asset_version ON text_document_versions (asset_id, version)"
+];
+
+/** The cross-process leases of the library indexers (docs/plans/library-search.md, D27). */
+const SEARCH_LEASES_DDL = `CREATE TABLE IF NOT EXISTS nodetool_search_leases (
+  name TEXT NOT NULL PRIMARY KEY,
+  owner TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+)`;
+
+/**
+ * DDL for the library index tables (docs/plans/library-search.md, D2), valid
+ * on both dialects. The lexical index differs per dialect and follows in
+ * {@link SEARCH_INDEX_SQLITE_FTS_DDL} and {@link SEARCH_INDEX_PG_FTS_DDL}.
+ */
+const SEARCH_INDEX_TABLES_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS nodetool_search_items (
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL DEFAULT 'default',
+    resource_type TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    content_type TEXT,
+    provider TEXT,
+    model TEXT,
+    workflow_id TEXT,
+    favorite INTEGER NOT NULL DEFAULT 0,
+    folder_path TEXT,
+    tags TEXT,
+    metadata TEXT,
+    source_version TEXT NOT NULL DEFAULT '',
+    extractor_version INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    priority INTEGER NOT NULL DEFAULT 0,
+    lease_owner TEXT,
+    lease_expires_at TEXT,
+    lease_version INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    indexed_at TEXT
+  )`,
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_search_items_resource ON nodetool_search_items (user_id, resource_type, resource_id)",
+  "CREATE INDEX IF NOT EXISTS idx_search_items_user_project ON nodetool_search_items (user_id, project_id)",
+  "CREATE INDEX IF NOT EXISTS idx_search_items_queue ON nodetool_search_items (state, next_attempt_at)",
+  `CREATE TABLE IF NOT EXISTS nodetool_search_chunks (
+    id TEXT PRIMARY KEY NOT NULL,
+    item_id TEXT NOT NULL REFERENCES nodetool_search_items (id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL DEFAULT 0,
+    field TEXT NOT NULL,
+    text TEXT NOT NULL,
+    locator TEXT,
+    embedding_space TEXT
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_search_chunks_item ON nodetool_search_chunks (item_id, ordinal)"
+];
+
+/**
+ * SQLite's lexical index: an external-content FTS5 table over the chunk text,
+ * kept in step by triggers. The prefix indexes serve type-ahead.
+ */
+const SEARCH_INDEX_SQLITE_FTS_DDL: readonly string[] = [
+  `CREATE VIRTUAL TABLE IF NOT EXISTS nodetool_search_chunks_fts USING fts5(
+    text,
+    content='nodetool_search_chunks',
+    content_rowid='rowid',
+    tokenize='unicode61 remove_diacritics 2',
+    prefix='2 3'
+  )`,
+  `CREATE TRIGGER IF NOT EXISTS nodetool_search_chunks_ai AFTER INSERT ON nodetool_search_chunks BEGIN
+    INSERT INTO nodetool_search_chunks_fts (rowid, text) VALUES (new.rowid, new.text);
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS nodetool_search_chunks_ad AFTER DELETE ON nodetool_search_chunks BEGIN
+    INSERT INTO nodetool_search_chunks_fts (nodetool_search_chunks_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS nodetool_search_chunks_au AFTER UPDATE ON nodetool_search_chunks BEGIN
+    INSERT INTO nodetool_search_chunks_fts (nodetool_search_chunks_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+    INSERT INTO nodetool_search_chunks_fts (rowid, text) VALUES (new.rowid, new.text);
+  END`
+];
+
+/**
+ * The precomposed Latin letters with an accent (U+00C0 to U+024F) and the
+ * letter each one folds to, character for character. The PostgreSQL index
+ * folds text with `translate()` because `unaccent()` is neither always
+ * installed nor immutable, and a generated column needs an immutable
+ * expression. `foldText` in search-services folds queries the same way, and
+ * SQLite's FTS5 `remove_diacritics 2` matches it.
+ */
+const SEARCH_ACCENTED_LETTERS = "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžƠơƯưǍǎǏǐǑǒǓǔǕǖǗǘǙǚǛǜǞǟǠǡǢǣǦǧǨǩǪǫǬǭǮǯǰǴǵǸǹǺǻǼǽǾǿȀȁȂȃȄȅȆȇȈȉȊȋȌȍȎȏȐȑȒȓȔȕȖȗȘșȚțȞȟȦȧȨȩȪȫȬȭȮȯȰȱȲȳ";
+const SEARCH_FOLDED_LETTERS = "AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyyAaAaAaCcCcCcCcDdEeEeEeEeEeGgGgGgGgHhIiIiIiIiIJjKkLlLlLlNnNnNnOoOoOoRrRrRrSsSsSsSsTtTtUuUuUuUuUuUuWwYyYZzZzZzOoUuAaIiOoUuUuUuUuUuAaAaÆæGgKkOoOoƷʒjGgNnAaÆæØøAaAaEeEeIiIiOoOoRrRrUuUuSsTtHhAaEeOoOoOoOoYy";
+
+/**
+ * PostgreSQL's lexical index: a generated `tsvector` column with a GIN index.
+ * The `simple` configuration lower-cases without stemming. Punctuation is
+ * replaced with spaces first, because the default parser reads a name such
+ * as `sunset-beach.png` as one host token. Accents are folded before that, so
+ * an accented letter is not read as punctuation. These steps match the SQLite
+ * tokenizer, which splits on everything but letters and digits.
+ */
+const SEARCH_INDEX_PG_FTS_DDL: readonly string[] = [
+  `ALTER TABLE nodetool_search_chunks ADD COLUMN IF NOT EXISTS text_tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', regexp_replace(translate(text, '${SEARCH_ACCENTED_LETTERS}', '${SEARCH_FOLDED_LETTERS}'), '[^[:alnum:]]+', ' ', 'g'))) STORED`,
+  "CREATE INDEX IF NOT EXISTS idx_search_chunks_tsv ON nodetool_search_chunks USING GIN (text_tsv)",
+  // The index holds the text of every user's files. Only the server reads it,
+  // so row-level security with no policy denies every client role
+  // (PostgREST's anon and authenticated) while the table owner keeps access.
+  "ALTER TABLE nodetool_search_items ENABLE ROW LEVEL SECURITY",
+  "ALTER TABLE nodetool_search_chunks ENABLE ROW LEVEL SECURITY"
+];
+
+/** Enrichment state on library items (D15): what the caption or transcript was made from. */
+const SEARCH_ENRICHMENT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["enriched_version", "TEXT"],
+  ["enrich_attempts", "INTEGER NOT NULL DEFAULT 0"],
+  ["enrich_error", "TEXT"]
+];
+
+/** Image vector state on library items: what each image's vector was made from. */
+const SEARCH_IMAGE_EMBEDDING_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["image_embedded_version", "TEXT"],
+  ["image_embed_attempts", "INTEGER NOT NULL DEFAULT 0"],
+  ["image_embed_error", "TEXT"]
+];
+
+export const POST_BASELINE_TABLE_DDL: readonly string[] = [...RESOURCE_CHANGE_OUTBOX_DDL,...ERROR_TRACES_DDL,...BUG_REPORTS_DDL,...APP_INSTANCES_DDL,...APP_RUN_SQLITE_DDL,...RUN_TRACES_DDL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ...ANALYTICS_DDL, ...DOCUMENT_SHARING_DDL,
+  "ALTER TABLE nodetool_predictions ADD COLUMN preset_ids TEXT",
+  "ALTER TABLE nodetool_predictions ADD COLUMN preset_warnings TEXT",
+  ...USER_ACCOUNTS_DDL,
+  ...USER_QUOTAS_DDL,
+  "ALTER TABLE nodetool_predictions ADD COLUMN key_source TEXT",
+  ...USER_PERMISSIONS_DDL,
+  THREAD_KIND_DDL,
+  ...MESSAGE_BRANCH_DDL,
+  ...PROJECT_FOLDER_DDL,
+  ASSET_WORKSPACE_PATH_DDL,
+  ASSET_CONTENT_HASH_DDL,
+  WORKFLOW_FILE_PATH_DDL,
+  WORKFLOW_FILE_HASH_DDL,
+  WORKFLOW_FILE_ERROR_DDL,
+  TIMELINE_FILE_PATH_DDL,
+  TIMELINE_FILE_HASH_DDL,
+  TIMELINE_FILE_ERROR_DDL,
+  ...NATIVE_OAUTH_SESSION_DDL,
+  ...CLOUD_LOCAL_STORE_DDL,
+  ...SHARING_OPTION_COLUMNS.map((entry) => entry.ddl),
+  ...SHARING_GRANT_INDEX_DDL,
+  ...DOCUMENT_REFS_DDL,
+  WORKFLOW_LAST_WRITER_DDL,
+  WORKFLOW_SCHEMA_VERSION_DDL,
+  TIMELINE_LAST_WRITER_DDL,
+  TIMELINE_SCHEMA_VERSION_DDL,
+  ...documentFileDdl("storyboards"),
+  ...documentFileDdl("scripts"),
+  ...documentFileDdl("applications"),
+  ...documentFileDdl("js_scripts"),
+  ...documentFileDdl("image_documents"),
+  ...DELETED_DOCUMENTS_DDL,
+  ...PROJECT_BLOBS_DDL,
+  ...ACCESS_EPOCHS_DDL,
+  ...CLOUD_TRANSFERS_DDL,
+  CLOUD_TRANSFER_MANIFEST_FILES_DDL,
+  ...TRANSFER_FILES_DDL,
+  ...TRANSFER_ACTIVITY_DDL,
+  ...REVISION_SETS_DDL,
+  ...CLOUD_LINKS_DDL,
+  ...CLOUD_SENDS_DDL,
+  MESSAGE_TURN_CONTEXT_DDL,
+  ...PROJECT_FILE_LISTS_DDL,
+  ...CLOUD_LINK_WORKSPACE_FILES_DDL,
+  ...RECEIVE_WORKSPACE_FILES_DDL,
+  ...TEXT_DOCUMENT_VERSIONS_DDL,
+  ...SEARCH_INDEX_TABLES_DDL,
+  ...SEARCH_INDEX_SQLITE_FTS_DDL,
+  SEARCH_LEASES_DDL,
+  ...SEARCH_ENRICHMENT_COLUMNS.map(
+    ([name, type]) => `ALTER TABLE nodetool_search_items ADD COLUMN ${name} ${type}`
+  ),
+  ...SEARCH_IMAGE_EMBEDDING_COLUMNS.map(
+    ([name, type]) => `ALTER TABLE nodetool_search_items ADD COLUMN ${name} ${type}`
+  ),
+  ...SHARE_ROLE_LIMITS_DDL
+];
 
 export const migrations: MigrationDef[] = [
   // ── 001: Create workflows ──────────────────────────────────────────
@@ -4269,8 +5199,861 @@ export const migrations: MigrationDef[] = [
       await db.execute("DROP INDEX IF EXISTS idx_dshare_document");
       await db.execute("DROP TABLE IF EXISTS nodetool_document_shares");
     }
+  },
+  {
+    version: "20261031_000000",
+    name: "generation_presets",
+    createsTables: [],
+    modifiesTables: ["nodetool_predictions"],
+    async up(db) {
+      for (const column of ["preset_ids", "preset_warnings"]) {
+        if (!(await db.columnExists("nodetool_predictions", column))) {
+          await db.execute(`ALTER TABLE nodetool_predictions ADD COLUMN ${column} TEXT`);
+        }
+      }
+    },
+    async down() {
+      // Preserve generation provenance on rollback.
+    }
+  },
+
+  // ── Create nodetool_user_accounts ───────────────────────────────────
+  // The user directory for self-hosted servers: one row per person who has
+  // signed in, with the role and status an admin manages.
+  {
+    version: "20261107_000000",
+    name: "create_user_accounts",
+    createsTables: ["nodetool_user_accounts"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of USER_ACCOUNTS_DDL) await db.execute(statement);
+    },
+    async down(db) {
+      await db.execute("DROP INDEX IF EXISTS idx_user_accounts_email");
+      await db.execute("DROP TABLE IF EXISTS nodetool_user_accounts");
+    }
+  },
+
+  // Spend limits for self-hosted servers, and which key paid for each
+  // prediction, so spend on a user's own keys stays out of their quota.
+  {
+    version: "20261108_000000",
+    name: "create_user_quotas",
+    createsTables: ["nodetool_user_quotas"],
+    modifiesTables: ["nodetool_predictions"],
+    async up(db) {
+      for (const statement of USER_QUOTAS_DDL) await db.execute(statement);
+      if (!(await db.columnExists("nodetool_predictions", "key_source"))) {
+        await db.execute("ALTER TABLE nodetool_predictions ADD COLUMN key_source TEXT");
+      }
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS nodetool_user_quotas");
+      // Keep key_source: dropping it would lose which key paid.
+    }
+  },
+
+  // Permission flags for self-hosted servers.
+  {
+    version: "20261109_000000",
+    name: "create_user_permissions",
+    createsTables: ["nodetool_user_permissions"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of USER_PERMISSIONS_DDL) await db.execute(statement);
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS nodetool_user_permissions");
+    }
+  },
+
+  // A thread is either a conversation or a Create session, whose takes are
+  // generations tagged with its id rather than chat messages.
+  {
+    version: "20261110_000000",
+    name: "add_thread_kind",
+    createsTables: [],
+    modifiesTables: ["nodetool_threads"],
+    async up(db) {
+      if (!(await db.columnExists("nodetool_threads", "kind"))) {
+        await db.execute(THREAD_KIND_DDL);
+      }
+    },
+    async down() {
+      // Keep kind: dropping it would turn Create sessions into empty chats.
+    }
+  },
+
+  // Edit and Retry keep the replaced tail of a conversation as an earlier
+  // version instead of deleting it, so the person can switch back to it.
+  {
+    version: "20261115_000000",
+    name: "add_message_branches",
+    createsTables: [],
+    modifiesTables: ["nodetool_messages"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_messages"))) return;
+      const columns = ["branch_id", "branch_after"];
+      for (const [index, column] of columns.entries()) {
+        if (!(await db.columnExists("nodetool_messages", column))) {
+          await db.execute(MESSAGE_BRANCH_DDL[index]);
+        }
+      }
+    },
+    async down() {
+      // no-op: dropping columns is unsafe across dialects and versions
+    }
+  },
+
+  // Every project has one folder: `projects.workspace_id` names its workspace
+  // row, and `nodetool_workspaces.origin` says who made the folder.
+  {
+    version: "20261116_000000",
+    name: "add_project_folder",
+    createsTables: [],
+    modifiesTables: ["projects", "nodetool_workspaces"],
+    async up(db) {
+      const columns: Array<[string, string]> = [
+        ["projects", "workspace_id"],
+        ["nodetool_workspaces", "origin"]
+      ];
+      for (const [index, [table, column]] of columns.entries()) {
+        if (!(await db.tableExists(table))) continue;
+        if (!(await db.columnExists(table, column))) {
+          await db.execute(PROJECT_FOLDER_DDL[index]);
+        }
+      }
+    },
+    async down() {
+      // Keep both columns: dropping them would lose which folder is a project's.
+    }
+  },
+
+  // An asset is a file in its project's folder. `workspace_path` is that
+  // file's path relative to the folder. Rows from before keep null and read
+  // their bytes from `external_path` or the legacy storage key.
+  {
+    version: "20261117_000000",
+    name: "add_asset_workspace_path",
+    createsTables: [],
+    modifiesTables: ["nodetool_assets"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_assets"))) return;
+      if (!(await db.columnExists("nodetool_assets", "workspace_path"))) {
+        await db.execute(ASSET_WORKSPACE_PATH_DDL);
+      }
+    },
+    async down() {
+      // The column stays: dropping it would lose where each asset's file is.
+    }
+  },
+
+  // The SHA-256 of an asset's whole file in its project folder. A background
+  // job fills it in, so every row starts with null.
+  {
+    version: "20261118_000000",
+    name: "add_asset_content_hash",
+    createsTables: [],
+    modifiesTables: ["nodetool_assets"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_assets"))) return;
+      if (!(await db.columnExists("nodetool_assets", "content_hash"))) {
+        await db.execute(ASSET_CONTENT_HASH_DDL);
+      }
+    },
+    async down() {
+      // The column stays: a dropped hash costs a full read of every file.
+    }
+  },
+
+  // A project workflow is a JSON file in its project's folder. `file_path`
+  // is that file's path relative to the folder. Rows from before keep null
+  // until the project is next reconciled, which writes their files.
+  {
+    version: "20261119_000000",
+    name: "add_workflow_file_path",
+    createsTables: [],
+    modifiesTables: ["nodetool_workflows"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_workflows"))) return;
+      if (!(await db.columnExists("nodetool_workflows", "file_path"))) {
+        await db.execute(WORKFLOW_FILE_PATH_DDL);
+      }
+    },
+    async down() {
+      // The column stays: dropping it would lose where each workflow's file is.
+    }
+  },
+
+  // The SHA-256 of the workflow file content last synced with the row. The
+  // reconciler compares it with the file to tell an outside edit apart.
+  {
+    version: "20261120_000000",
+    name: "add_workflow_file_hash",
+    createsTables: [],
+    modifiesTables: ["nodetool_workflows"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_workflows"))) return;
+      if (!(await db.columnExists("nodetool_workflows", "file_hash"))) {
+        await db.execute(WORKFLOW_FILE_HASH_DDL);
+      }
+    },
+    async down() {
+      // The column stays: without it every file reads as an outside edit.
+    }
+  },
+
+  // What the last reconcile found wrong with a workflow's file: the file is
+  // missing, or an edit to it was refused. Null while row and file agree.
+  {
+    version: "20261121_000000",
+    name: "add_workflow_file_error",
+    createsTables: [],
+    modifiesTables: ["nodetool_workflows"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_workflows"))) return;
+      if (!(await db.columnExists("nodetool_workflows", "file_error"))) {
+        await db.execute(WORKFLOW_FILE_ERROR_DDL);
+      }
+    },
+    async down() {
+      // The column stays: the next reconcile would record the same state.
+    }
+  },
+
+  // A project timeline is a JSON file in its project's folder. `file_path`
+  // is that file's path relative to the folder. Rows from before keep null
+  // until the project is next reconciled, which writes their files.
+  {
+    version: "20261122_000000",
+    name: "add_timeline_file_path",
+    createsTables: [],
+    modifiesTables: ["timeline_sequences"],
+    async up(db) {
+      if (!(await db.tableExists("timeline_sequences"))) return;
+      if (!(await db.columnExists("timeline_sequences", "file_path"))) {
+        await db.execute(TIMELINE_FILE_PATH_DDL);
+      }
+    },
+    async down() {
+      // The column stays: dropping it would lose where each timeline's file is.
+    }
+  },
+
+  // The SHA-256 of the timeline file content last synced with the row. The
+  // reconciler compares it with the file to tell an outside edit apart.
+  {
+    version: "20261123_000000",
+    name: "add_timeline_file_hash",
+    createsTables: [],
+    modifiesTables: ["timeline_sequences"],
+    async up(db) {
+      if (!(await db.tableExists("timeline_sequences"))) return;
+      if (!(await db.columnExists("timeline_sequences", "file_hash"))) {
+        await db.execute(TIMELINE_FILE_HASH_DDL);
+      }
+    },
+    async down() {
+      // The column stays: without it every file reads as an outside edit.
+    }
+  },
+
+  // What the last reconcile found wrong with a timeline's file: the file is
+  // missing, or an edit to it was refused. Null while row and file agree.
+  {
+    version: "20261124_000000",
+    name: "add_timeline_file_error",
+    createsTables: [],
+    modifiesTables: ["timeline_sequences"],
+    async up(db) {
+      if (!(await db.tableExists("timeline_sequences"))) return;
+      if (!(await db.columnExists("timeline_sequences", "file_error"))) {
+        await db.execute(TIMELINE_FILE_ERROR_DDL);
+      }
+    },
+    async down() {
+      // The column stays: the next reconcile would record the same state.
+    }
+  },
+
+  // Native device sessions: the grant columns that tell a native sign-in
+  // apart from an MCP connection, the revocation handle, and the shared
+  // authorize-flow table (docs/plans/native-cloud-sync/technical-design.md,
+  // "Sign-in protocol").
+  {
+    version: "20261125_000000",
+    name: "add_native_oauth_sessions",
+    createsTables: ["oauth_pending_entries"],
+    modifiesTables: ["mcp_oauth_grants"],
+    async up(db) {
+      if (await db.tableExists("mcp_oauth_grants")) {
+        const columns: Array<[string, string]> = [
+          ["kind", NATIVE_OAUTH_SESSION_DDL[0]!],
+          ["app_name", NATIVE_OAUTH_SESSION_DDL[1]!],
+          ["device_name", NATIVE_OAUTH_SESSION_DDL[2]!],
+          ["last_used_at", NATIVE_OAUTH_SESSION_DDL[3]!],
+          ["revocation_handle_hash", NATIVE_OAUTH_SESSION_DDL[4]!]
+        ];
+        for (const [column, statement] of columns) {
+          if (!(await db.columnExists("mcp_oauth_grants", column))) {
+            await db.execute(statement);
+          }
+        }
+        await db.execute(NATIVE_OAUTH_SESSION_DDL[5]!);
+      }
+      await db.execute(NATIVE_OAUTH_SESSION_DDL[6]!);
+      await db.execute(NATIVE_OAUTH_SESSION_DDL[7]!);
+    },
+    async down(db) {
+      await db.execute("DROP INDEX IF EXISTS idx_oauth_pending_created");
+      await db.execute("DROP TABLE IF EXISTS oauth_pending_entries");
+      // The grant columns stay: dropping them would forget which grants are
+      // device sessions and leave their handles unable to end them.
+    }
+  },
+  // The native apps' local store for cloud documents: durable drafts and the
+  // last known open state of each document.
+  {
+    version: "20261126_000000",
+    name: "add_cloud_local_store",
+    createsTables: ["cloud_drafts", "cloud_open_state"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of CLOUD_LOCAL_STORE_DDL) {
+        await db.execute(statement);
+      }
+    },
+    // The draft table holds the only copy of edits the cloud server has not
+    // accepted. A rollback leaves both tables in place: an older server
+    // never reads them, and moving forward again finds them intact.
+    async down() {}
+  },
+  // Link and invitation options, disabled links, a grant per link, one
+  // active link per role, and the reference sets
+  // (docs/plans/native-cloud-sync/technical-design.md, WP1.4 and WP1.5).
+  // Existing links and grants get every option off (D2). Existing view links
+  // on timelines carry a notice to their owner, because their viewers read
+  // history before and do not now (R7).
+  {
+    version: "20261127_000000",
+    name: "add_sharing_options_and_document_refs",
+    createsTables: [
+      "nodetool_document_refs",
+      "nodetool_document_ref_sets",
+      "nodetool_document_admitted_files"
+    ],
+    modifiesTables: [
+      "nodetool_document_collaborators",
+      "nodetool_workflow_collaborators",
+      "nodetool_document_shares",
+      "nodetool_workflow_shares"
+    ],
+    async up(db) {
+      for (const entry of SHARING_OPTION_COLUMNS) {
+        if (!(await db.tableExists(entry.table))) continue;
+        if (!(await db.columnExists(entry.table, entry.column))) {
+          await db.execute(entry.ddl);
+        }
+      }
+      const now = new Date().toISOString();
+      for (const [table, key] of [
+        ["nodetool_document_shares", "document_type, document_id"],
+        ["nodetool_workflow_shares", "workflow_id"]
+      ] as const) {
+        if (!(await db.tableExists(table))) continue;
+        await db.execute(
+          `UPDATE ${table} SET disabled_at = revoked_at
+             WHERE revoked_at IS NOT NULL AND disabled_at IS NULL`
+        );
+        // Keep the newest active link of each role, disable the others.
+        const same = key
+          .split(", ")
+          .map((column) => `newer.${column} = ${table}.${column}`)
+          .join(" AND ");
+        await db.execute(
+          `UPDATE ${table} SET disabled_at = ?, revoked_at = COALESCE(revoked_at, ?)
+             WHERE disabled_at IS NULL AND EXISTS (
+               SELECT 1 FROM ${table} newer
+                WHERE ${same} AND newer.role = ${table}.role
+                  AND newer.disabled_at IS NULL
+                  AND (newer.created_at > ${table}.created_at
+                    OR (newer.created_at = ${table}.created_at
+                      AND newer.id > ${table}.id)))`,
+          [now, now]
+        );
+      }
+      if (await db.tableExists("nodetool_document_shares")) {
+        await db.execute(
+          `UPDATE nodetool_document_shares SET owner_notice = 'history_off'
+             WHERE document_type = 'timeline' AND role = 'viewer'
+               AND disabled_at IS NULL AND owner_notice IS NULL`
+        );
+      }
+      for (const statement of SHARING_GRANT_INDEX_DDL) {
+        await db.execute(statement);
+      }
+      for (const statement of DOCUMENT_REFS_DDL) {
+        await db.execute(statement);
+      }
+    },
+    async down() {
+      // The columns and tables stay: dropping them would reopen disabled
+      // links and give every grant on a document one row again.
+    }
+  },
+  // The editing instance that wrote a document's stored revision, and the
+  // document schema version it was written in. A save from another instance
+  // keeps the stored revision as a version first. A save in a lower schema
+  // version is refused.
+  {
+    version: "20261128_000000",
+    name: "add_workflow_last_writer_instance",
+    createsTables: [],
+    modifiesTables: ["nodetool_workflows"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_workflows"))) return;
+      if (!(await db.columnExists("nodetool_workflows", "last_writer_instance"))) {
+        await db.execute(WORKFLOW_LAST_WRITER_DDL);
+      }
+    },
+    async down() {
+      // The column stays: dropping it would lose which writer to keep.
+    }
+  },
+  {
+    version: "20261128_000001",
+    name: "add_workflow_schema_version",
+    createsTables: [],
+    modifiesTables: ["nodetool_workflows"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_workflows"))) return;
+      if (!(await db.columnExists("nodetool_workflows", "schema_version"))) {
+        await db.execute(WORKFLOW_SCHEMA_VERSION_DDL);
+      }
+    },
+    async down() {
+      // The column stays: dropping it would lose which writer to keep.
+    }
+  },
+  {
+    version: "20261128_000002",
+    name: "add_timeline_last_writer_instance",
+    createsTables: [],
+    modifiesTables: ["timeline_sequences"],
+    async up(db) {
+      if (!(await db.tableExists("timeline_sequences"))) return;
+      if (!(await db.columnExists("timeline_sequences", "last_writer_instance"))) {
+        await db.execute(TIMELINE_LAST_WRITER_DDL);
+      }
+    },
+    async down() {
+      // The column stays: dropping it would lose which writer to keep.
+    }
+  },
+  {
+    version: "20261128_000003",
+    name: "add_timeline_schema_version",
+    createsTables: [],
+    modifiesTables: ["timeline_sequences"],
+    async up(db) {
+      if (!(await db.tableExists("timeline_sequences"))) return;
+      if (!(await db.columnExists("timeline_sequences", "schema_version"))) {
+        await db.execute(TIMELINE_SCHEMA_VERSION_DDL);
+      }
+    },
+    async down() {
+      // The column stays: dropping it would lose which writer to keep.
+    }
+  },
+
+  // A storyboard is a JSON file in its project's folder.
+  documentFileMigration("20261129_000000", "storyboards"),
+
+  // A script is a JSON file in its project's folder.
+  documentFileMigration("20261129_000001", "scripts"),
+
+  // A application is a JSON file in its project's folder.
+  documentFileMigration("20261129_000002", "applications"),
+
+  // A JS script is a JSON file in its project's folder.
+  documentFileMigration("20261129_000003", "js_scripts"),
+  // A sketch is one OpenRaster file in its project's folder.
+  documentFileMigration("20261129_000004", "image_documents"),
+
+  // Deleted documents kept for 30 days, so their owner can restore them
+  // (docs/plans/native-cloud-sync/technical-design.md, WP2.2).
+  {
+    version: "20261130_000000",
+    name: "add_deleted_documents",
+    createsTables: ["nodetool_deleted_documents"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of DELETED_DOCUMENTS_DDL) {
+        await db.execute(statement);
+      }
+    },
+    // The table holds the only copy of each deleted document. A rollback
+    // leaves it: an older server never reads it.
+    async down() {}
+  },
+
+  // Content-addressed files of cloud projects
+  // (docs/plans/native-cloud-sync/technical-design.md, WP2.1).
+  {
+    version: "20261130_000001",
+    name: "add_project_blobs",
+    createsTables: ["project_blobs"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of PROJECT_BLOBS_DDL) {
+        await db.execute(
+          db.dbType === "sqlite" ? statement : statement.replace("size INTEGER", "size BIGINT")
+        );
+      }
+    },
+    // The rows name the only copies of committed files. A rollback leaves
+    // them: an older server never reads them.
+    async down() {}
+  },
+  {
+    version: "20261130_000002",
+    name: "add_access_epochs",
+    createsTables: ["access_epochs"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of ACCESS_EPOCHS_DDL) await db.execute(statement);
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS access_epochs");
+    }
+  },
+  {
+    version: "20261130_000003",
+    name: "add_cloud_transfers",
+    createsTables: ["cloud_transfers", "cloud_transfer_attempts"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of CLOUD_TRANSFERS_DDL) await db.execute(statement);
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS cloud_transfer_attempts");
+      await db.execute("DROP TABLE IF EXISTS cloud_transfers");
+    }
+  },
+  {
+    version: "20261130_000004",
+    name: "add_transfer_files",
+    createsTables: ["transfer_placements", "recovery_copies"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of TRANSFER_FILES_DDL) {
+        await db.execute(
+          db.dbType === "sqlite" ? statement : statement.replace("size INTEGER", "size BIGINT")
+        );
+      }
+    },
+    // A recovery copy names the only copy of replaced bytes. A rollback
+    // leaves the rows: an older server never reads them.
+    async down() {}
+  },
+  {
+    version: "20261130_000005",
+    name: "add_document_activity",
+    createsTables: ["document_activity", "transferred_conversations"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of TRANSFER_ACTIVITY_DDL) await db.execute(statement);
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS transferred_conversations");
+      await db.execute("DROP TABLE IF EXISTS document_activity");
+    }
+  },
+  {
+    version: "20261130_000006",
+    name: "add_revision_sets",
+    createsTables: ["revision_sets", "revision_set_entries", "revision_set_files"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of REVISION_SETS_DDL) {
+        await db.execute(
+          db.dbType === "sqlite" ? statement : statement.replace("size INTEGER", "size BIGINT")
+        );
+      }
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS revision_set_files");
+      await db.execute("DROP TABLE IF EXISTS revision_set_entries");
+      await db.execute("DROP TABLE IF EXISTS revision_sets");
+    }
+  },
+  {
+    version: "20261130_000007",
+    name: "add_cloud_links",
+    createsTables: ["cloud_links", "cloud_link_documents", "cloud_link_files", "cloud_receives"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of CLOUD_LINKS_DDL) await db.execute(statement);
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS cloud_receives");
+      await db.execute("DROP TABLE IF EXISTS cloud_link_files");
+      await db.execute("DROP TABLE IF EXISTS cloud_link_documents");
+      await db.execute("DROP TABLE IF EXISTS cloud_links");
+    }
+  },
+  {
+    version: "20261130_000008",
+    name: "add_cloud_sends",
+    createsTables: ["cloud_sends"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of CLOUD_SENDS_DDL) await db.execute(statement);
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS cloud_sends");
+    }
+  },
+
+  // The turn-scoped blocks a chat turn sends after a user message, kept on
+  // that message so later turns replay them unchanged.
+  {
+    version: "20261130_000009",
+    name: "add_message_turn_context",
+    createsTables: [],
+    modifiesTables: ["nodetool_messages"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_messages"))) return;
+      if (!(await db.columnExists("nodetool_messages", "turn_context"))) {
+        await db.execute(MESSAGE_TURN_CONTEXT_DDL);
+      }
+    },
+    async down() {
+      // The column stays: without it a thread's next turn resends every block.
+    }
+  },
+  {
+    version: "20261130_000010",
+    name: "add_project_file_lists",
+    createsTables: ["project_erased_files", "project_missing_files"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of PROJECT_FILE_LISTS_DDL) {
+        await db.execute(db.dbType === "sqlite" ? statement : statement.replace(/size INTEGER/g, "size BIGINT"));
+      }
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS project_missing_files");
+      await db.execute("DROP TABLE IF EXISTS project_erased_files");
+    }
+  },
+  {
+    version: "20261130_000011",
+    name: "add_cloud_link_workspace_files",
+    createsTables: ["cloud_link_workspace_files"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of CLOUD_LINK_WORKSPACE_FILES_DDL) {
+        await db.execute(
+          db.dbType === "sqlite" ? statement : statement.replace(/(size|mtime_ms) INTEGER/g, "$1 BIGINT")
+        );
+      }
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS cloud_link_workspace_files");
+    }
+  },
+  {
+    version: "20261130_000012",
+    name: "add_receive_workspace_files",
+    createsTables: ["project_workspace_hashes", "revision_set_workspace_files"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of RECEIVE_WORKSPACE_FILES_DDL) {
+        await db.execute(
+          db.dbType === "sqlite" ? statement : statement.replace(/(size|mtime_ms) INTEGER/g, "$1 BIGINT")
+        );
+      }
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS revision_set_workspace_files");
+      await db.execute("DROP TABLE IF EXISTS project_workspace_hashes");
+    }
+  },
+  // Publishing an app writes `save_type: "publish"` into the bound workflow's
+  // history. The 20260104 migration added `save_type` with a CHECK listing only
+  // the save types of that time, so every database it ran on rejected the
+  // publish. The SQLite baseline never had the constraint, so fresh SQLite
+  // databases already accept the row.
+  {
+    version: "20261201_000001",
+    name: "allow_publish_workflow_save_type",
+    createsTables: [],
+    modifiesTables: ["nodetool_workflow_versions"],
+    async up(db) {
+      if (db.dbType === "postgres") {
+        await db.execute(
+          "ALTER TABLE nodetool_workflow_versions DROP CONSTRAINT IF EXISTS nodetool_workflow_versions_save_type_check"
+        );
+        return;
+      }
+      await dropSqliteSaveTypeCheck(db);
+    },
+    async down() {
+      // The constraint stays dropped: restoring it would reject published rows.
+    }
+  },
+  // ── Create text_document_versions ───────────────────────────────────
+  // Whole-Markdown history of a document (a text asset), document editor
+  // PRD R11. The cascade drops a deleted asset's history with it.
+  {
+    version: "20261202_000001",
+    name: "create_text_document_versions",
+    createsTables: ["text_document_versions"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of TEXT_DOCUMENT_VERSIONS_DDL) await db.execute(statement);
+    },
+    async down(db) {
+      await db.execute("DROP INDEX IF EXISTS idx_tdv_asset_version");
+      await db.execute("DROP INDEX IF EXISTS idx_tdv_asset_cause");
+      await db.execute("DROP INDEX IF EXISTS idx_tdv_user");
+      await db.execute("DROP INDEX IF EXISTS idx_tdv_asset");
+      await db.execute("DROP TABLE IF EXISTS text_document_versions");
+    }
+  },
+  // ── Create the library index ────────────────────────────────────────
+  // docs/plans/library-search.md, D2: item and chunk tables plus the lexical
+  // index, an FTS5 table on SQLite and a tsvector column on PostgreSQL.
+  {
+    version: "20261203_000001",
+    name: "create_library_search_index",
+    createsTables: ["nodetool_search_items", "nodetool_search_chunks", "nodetool_search_leases"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of SEARCH_INDEX_TABLES_DDL) await db.execute(statement);
+      await db.execute(SEARCH_LEASES_DDL);
+      if (db.dbType === "postgres") {
+        await db.execute("ALTER TABLE nodetool_search_leases ENABLE ROW LEVEL SECURITY");
+      }
+      const lexical =
+        db.dbType === "postgres" ? SEARCH_INDEX_PG_FTS_DDL : SEARCH_INDEX_SQLITE_FTS_DDL;
+      for (const statement of lexical) await db.execute(statement);
+    },
+    async down(db) {
+      if (db.dbType === "sqlite") {
+        await db.execute("DROP TRIGGER IF EXISTS nodetool_search_chunks_au");
+        await db.execute("DROP TRIGGER IF EXISTS nodetool_search_chunks_ad");
+        await db.execute("DROP TRIGGER IF EXISTS nodetool_search_chunks_ai");
+        await db.execute("DROP TABLE IF EXISTS nodetool_search_chunks_fts");
+      }
+      await db.execute("DROP TABLE IF EXISTS nodetool_search_leases");
+      await db.execute("DROP TABLE IF EXISTS nodetool_search_chunks");
+      await db.execute("DROP TABLE IF EXISTS nodetool_search_items");
+    }
+  },
+  // ── Library index enrichment state ──────────────────────────────────
+  // docs/plans/library-search.md, D15: captions and transcripts are written
+  // by a separate pass, so each item records what it was enriched from.
+  {
+    version: "20261204_000001",
+    name: "add_library_search_enrichment",
+    createsTables: [],
+    modifiesTables: ["nodetool_search_items"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_search_items"))) return;
+      for (const [name, type] of SEARCH_ENRICHMENT_COLUMNS) {
+        if (!(await db.columnExists("nodetool_search_items", name))) {
+          await db.execute(`ALTER TABLE nodetool_search_items ADD COLUMN ${name} ${type}`);
+        }
+      }
+    },
+    async down() {
+      // The columns stay: dropping them would only make every item enrich again.
+    }
+  },
+  // ── Library index image vectors ─────────────────────────────────────
+  // Images are embedded by a multimodal model in their own pass, so each
+  // item records what its image vector was made from.
+  {
+    version: "20261205_000001",
+    name: "add_library_search_image_embeddings",
+    createsTables: [],
+    modifiesTables: ["nodetool_search_items"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_search_items"))) return;
+      for (const [name, type] of SEARCH_IMAGE_EMBEDDING_COLUMNS) {
+        if (!(await db.columnExists("nodetool_search_items", name))) {
+          await db.execute(`ALTER TABLE nodetool_search_items ADD COLUMN ${name} ${type}`);
+        }
+      }
+    },
+    async down() {
+      // The columns stay: dropping them would only make every image embed again.
+    }
+  },
+  // ── Share role limits ───────────────────────────────────────────────
+  // An owner's demotion or removal holds when the person redeems a link
+  // they kept.
+  {
+    version: "20261206_000001",
+    name: "add_share_role_limits",
+    createsTables: ["nodetool_share_role_limits"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of SHARE_ROLE_LIMITS_DDL) await db.execute(statement);
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS nodetool_share_role_limits");
+    }
+  },
+  // ── Declared files of a transfer ────────────────────────────────────
+  // A stage accepts only the files the transfer's manifest declares.
+  {
+    version: "20261206_000002",
+    name: "add_cloud_transfer_manifest_files",
+    createsTables: [],
+    modifiesTables: ["cloud_transfers"],
+    async up(db) {
+      if (!(await db.tableExists("cloud_transfers"))) return;
+      if (!(await db.columnExists("cloud_transfers", "manifest_files"))) {
+        await db.execute(CLOUD_TRANSFER_MANIFEST_FILES_DDL);
+      }
+    },
+    async down() {
+      // The column stays: open transfers would lose their declared files.
+    }
   }
 ];
+
+/**
+ * SQLite cannot drop a column constraint, so rebuild the table from its own
+ * stored definition minus the CHECK, then restore its indexes.
+ */
+async function dropSqliteSaveTypeCheck(db: MigrationDBAdapter): Promise<void> {
+  const table = "nodetool_workflow_versions";
+  const current = await db.fetchone(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+    [table]
+  );
+  const definition = String(current?.sql ?? "");
+  const check = /\s*CHECK\s*\(\s*save_type\s+IN\s*\([^)]*\)\s*\)/i;
+  if (!check.test(definition)) return;
+
+  const indexes = await db.fetchall(
+    "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+    [table]
+  );
+  const columns = (await db.getColumns(table)).map((name) => `"${name}"`).join(", ");
+  const rebuilt = definition
+    .replace(check, "")
+    .replace(/^CREATE TABLE\s+("?)nodetool_workflow_versions\1/i, `CREATE TABLE ${table}__new`);
+  await db.execute(rebuilt);
+  await db.execute(`INSERT INTO ${table}__new (${columns}) SELECT ${columns} FROM ${table}`);
+  await db.execute(`DROP TABLE ${table}`);
+  await db.execute(`ALTER TABLE ${table}__new RENAME TO ${table}`);
+  for (const index of indexes) await db.execute(String(index.sql));
+}
 
 /**
  * Replace each JSON string literal in `column` with the text it encodes, when

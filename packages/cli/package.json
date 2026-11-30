@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/cli",
-  "version": "0.8.4",
+  "version": "0.8.19",
   "description": "Lean NodeTool command line client and execution server",
   "type": "module",
   "engines": {
@@ -19,6 +19,7 @@
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
+    "@nodetool-ai/config": "*",
     "commander": "^12.1.0",
     "@nodetool-ai/server-minimal": "*",
     "@nodetool-ai/nodes-core": "*",
@@ -32,7 +33,9 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vitest": "^5.0.1"
+    "vitest": "^5.0.1",
+    "@nodetool-ai/models": "*",
+    "@nodetool-ai/runtime": "*"
   },
   "exports": {
     ".": {

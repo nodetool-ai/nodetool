@@ -53,7 +53,6 @@ describe("isCloudNodeType", () => {
       "lib.image.warp.Offset",
       "lib.audio.Reverb",
       "lib.svg.Document",
-      "lib.pdf.ExtractText",
       "openai.image.CreateImage",
       "gemini.video.TextToVideo",
       "mistral.text.ChatComplete",
@@ -69,6 +68,7 @@ describe("isCloudNodeType", () => {
     for (const nodeType of [
       "lib.sqlite.GetDatabasePath",
       "lib.charts.ChartRenderer",
+      "lib.pdf.ExtractText",
       "nodetool.data.Filter",
       "nodetool.document.LoadDocumentFile",
       "nodetool.workspace.ReadTextFile",
@@ -128,14 +128,24 @@ describe("code is node-level trimmed; text is whole-listed minus file I/O", () =
     }
   });
 
-  it("drops the text file-I/O nodes from the managed cloud", () => {
+  it("drops the text file loaders from the managed cloud", () => {
     for (const nodeType of [
       "nodetool.text.LoadTextFolder",
-      "nodetool.text.LoadTextAssets",
-      "nodetool.text.SaveText",
-      "nodetool.text.SaveTextFile"
+      "nodetool.text.LoadTextAssets"
     ]) {
       expect(isCloudNodeType(nodeType)).toBe(false);
+    }
+  });
+
+  it("keeps one save node per type in the managed cloud (PRD R28)", () => {
+    for (const nodeType of [
+      "nodetool.image.SaveImage",
+      "nodetool.audio.SaveAudio",
+      "nodetool.video.SaveVideo",
+      "nodetool.model3d.SaveModel3D",
+      "nodetool.text.SaveText"
+    ]) {
+      expect(isCloudNodeType(nodeType)).toBe(true);
     }
   });
 
@@ -149,13 +159,26 @@ describe("code is node-level trimmed; text is whole-listed minus file I/O", () =
     );
   });
 
+  it("drops the asset-folder loaders that read a host directory", () => {
+    // LoadImageAssets, LoadAudioAssets and LoadVideoAssets resolve the folder
+    // ref's uri to a host path and read it with fs, like their *Folder
+    // siblings. They do not go through the asset store.
+    for (const nodeType of [
+      "nodetool.image.LoadImageAssets",
+      "nodetool.audio.LoadAudioAssets",
+      "nodetool.video.LoadVideoAssets",
+      "nodetool.text.LoadTextAssets"
+    ]) {
+      expect(isCloudNodeType(nodeType)).toBe(false);
+    }
+  });
+
   it("keeps the asset-store counterparts of the dropped file nodes", () => {
     // Assets, not host paths, are how the cloud moves files around. Dropping
     // the disk nodes must not take these with them.
     for (const nodeType of [
       "nodetool.input.AssetFolderInput",
       "nodetool.input.DocumentInput",
-      "nodetool.image.LoadImageAssets",
       "nodetool.image.SaveImage",
       "nodetool.audio.SaveAudio",
       "nodetool.video.SaveVideo"
@@ -200,7 +223,11 @@ describe("cloud provider + pack allowlists", () => {
       "openrouter",
       "requesty",
       "opper",
+      "cheaperinference",
       "api_route",
+      "runcrate",
+      "standardcompute",
+      "uberllm",
       "fal_ai",
       "kie",
       "replicate",

@@ -5,7 +5,14 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { BaseProvider } from "@nodetool-ai/runtime";
+import {
+  BaseProvider,
+  ComfyCloudProvider,
+  ComfyRouterClient,
+  clearProviderCredit,
+  creditAccountFor,
+  markProviderCreditExhausted
+} from "@nodetool-ai/runtime";
 import type {
   AudioToAudioModel,
   ImageModel,
@@ -27,8 +34,11 @@ import {
   MODEL_CAPABILITIES,
   findModel,
   listModels,
-  listProviderModels
+  listProviderModels,
+  listProviders
 } from "../src/capabilities/models.js";
+import { PROVIDER_CAPABILITY_TOOLS } from "../src/capabilities/models.specs.js";
+import { capabilitySpec } from "../src/capabilities/metadata.js";
 import type { CapabilityExport } from "../src/capabilities/types.js";
 import { toolForCapabilityName } from "../src/capabilities/lazy-tool.js";
 import { Tool } from "../src/tools/base-tool.js";
@@ -141,7 +151,8 @@ describe("models capability module", () => {
     expect(mod.exports.map((e) => e.spec.name)).toEqual([
       "find_model",
       "list_models",
-      "list_provider_models"
+      "list_provider_models",
+      "list_providers"
     ]);
   });
 
@@ -156,7 +167,8 @@ describe("wire identity: a Tool built from the spec", () => {
   const pairs: [CapabilityExport, Tool][] = [
     [findModel, toolForCapabilityName("find_model")],
     [listModels, toolForCapabilityName("list_models")],
-    [listProviderModels, toolForCapabilityName("list_provider_models")]
+    [listProviderModels, toolForCapabilityName("list_provider_models")],
+    [listProviders, toolForCapabilityName("list_providers")]
   ];
 
   it.each(
@@ -332,6 +344,78 @@ describe("find_model through the adapter", () => {
     })) as { total: number; note: string };
     expect(result.total).toBe(0);
     expect(result.note).toMatch(/none declares text_to_video/);
+  });
+
+  it("finds Comfy first-last-frame templates by name and says which take an end frame", async () => {
+    // The Router listing is offline here, so the whole catalog is offered and
+    // no request leaves the test.
+    class OfflineComfy extends ComfyCloudProvider {
+      constructor() {
+        super({ COMFY_API_KEY: "test-key" });
+      }
+      protected override createRouter(): ComfyRouterClient {
+        return new ComfyRouterClient({
+          apiKey: "test-key",
+          baseUrl: "https://router.test",
+          fetch: (async () => {
+            throw new Error("offline");
+          }) as typeof fetch
+        });
+      }
+    }
+    const tool = asTool(findModel, {
+      comfy_cloud: new OfflineComfy(),
+      fal_ai: new FakeVideoProvider("fal_ai" as ProviderId, [
+        {
+          id: "fal-ai/wan-flf2v",
+          name: "Wan FLF2V",
+          provider: "fal_ai",
+          supportedTasks: ["image_to_video"]
+        } as VideoModel
+      ])
+    });
+
+    const found = (await tool.process(ctx, {
+      capability: "image_to_video",
+      provider_hint: "comfy_cloud",
+      query: "flf2v",
+      limit: 20
+    })) as {
+      results: { provider: string; model_id: string; end_frame?: string }[];
+    };
+    const comfy = found.results.filter((r) => r.provider === "comfy_cloud");
+    expect(comfy.map((r) => r.model_id)).toContain(
+      "comfyui-gpu/video_wan2_2_14B_flf2v"
+    );
+    expect(
+      comfy.find((r) => r.model_id === "comfyui-gpu/video_wan2_2_14B_flf2v")
+        ?.end_frame
+    ).toBe("required");
+    for (const result of found.results) {
+      expect(["required", "optional", "none", "unknown"]).toContain(
+        result.end_frame
+      );
+    }
+
+    const startOnly = (await tool.process(ctx, {
+      capability: "image_to_video",
+      provider_hint: "comfy_cloud",
+      query: "wan 2.1 image to video"
+    })) as { results: { model_id: string; end_frame?: string }[] };
+    expect(
+      startOnly.results.find(
+        (r) => r.model_id === "comfyui-gpu/image_to_video_wan"
+      )?.end_frame
+    ).toBe("none");
+
+    const t2v = (await tool.process(ctx, {
+      capability: "text_to_video",
+      provider_hint: "comfy_cloud"
+    })) as { results: Record<string, unknown>[] };
+    expect(t2v.results.length).toBeGreaterThan(0);
+    for (const result of t2v.results) {
+      expect(result).not.toHaveProperty("end_frame");
+    }
   });
 
   it("keeps a model that declares no tasks at all", async () => {
@@ -536,6 +620,31 @@ describe("find_model through the adapter", () => {
     expect(result.note).toMatch(/huggingface .*@huggingface\/inference/);
   });
 
+  it("skips a provider whose account is out of credit, and says why", async () => {
+    const empty = new FakeImageProvider("kie" as ProviderId, [
+      { id: "flux-kontext", name: "Flux Kontext", provider: "kie" } as ImageModel
+    ]);
+    const account = creditAccountFor("kie", "find-model-empty-key");
+    empty.bindCreditAccount(account);
+    markProviderCreditExhausted(account.key, "kie");
+    const tool = asTool(findModel, {
+      fal_ai: new FakeImageProvider("fal_ai" as ProviderId, [
+        { id: "fal-ai/flux/schnell", name: "Flux Schnell", provider: "fal_ai" } as ImageModel
+      ]),
+      kie: empty
+    });
+    try {
+      const result = (await tool.process(ctx, {
+        capability: "text_to_image",
+        query: "flux"
+      })) as { note: string; results: { provider: string }[] };
+      expect(result.results.map((r) => r.provider)).toEqual(["fal_ai"]);
+      expect(result.note).toMatch(/kie .*lack of credit/);
+    } finally {
+      clearProviderCredit(account.key);
+    }
+  });
+
   it("says so when the run carries no providers", async () => {
     const result = (await asTool(findModel).process(ctx, {
       capability: "text_to_image"
@@ -555,6 +664,74 @@ describe("find_model through the adapter", () => {
       capability: "text_to_image"
     })) as { total: number };
     expect(result.total).toBe(1);
+  });
+});
+
+describe("find_model: a provider_hint it cannot honour", () => {
+  const fal = () =>
+    new FakeImageProvider("fal_ai" as ProviderId, [
+      { id: "flux-1", name: "Flux 1", provider: "fal_ai" } as ImageModel
+    ]);
+
+  it("says the hinted provider is not configured instead of answering silently", async () => {
+    const tool = asTool(findModel, { fal_ai: fal() });
+    const result = (await tool.process(ctx, {
+      capability: "text_to_image",
+      provider_hint: "codex"
+    })) as {
+      results: { provider: string }[];
+      provider_hint_matched?: boolean;
+      note?: string;
+    };
+    expect(result.results[0].provider).toBe("fal_ai");
+    expect(result.provider_hint_matched).toBe(false);
+    expect(result.note).toMatch(
+      /^provider_hint 'codex' is not configured here \(configured: fal_ai\)/
+    );
+  });
+
+  it("says when the hinted provider does not offer the capability", async () => {
+    const anthropic = new FakeLanguageProvider("anthropic" as ProviderId, [
+      { id: "claude", name: "Claude", provider: "anthropic" } as LanguageModel
+    ]);
+    const tool = asTool(findModel, { fal_ai: fal(), anthropic });
+    const result = (await tool.process(ctx, {
+      capability: "text_to_image",
+      provider_hint: "anthropic"
+    })) as { provider_hint_matched?: boolean; note?: string };
+    expect(result.provider_hint_matched).toBe(false);
+    expect(result.note).toMatch(/'anthropic' does not offer text_to_image/);
+  });
+
+  it("reads `provider` as the hint", async () => {
+    const openai = new FakeImageProvider("openai" as ProviderId, [
+      { id: "gpt-image-1", name: "GPT Image 1", provider: "openai" } as ImageModel
+    ]);
+    const tool = asTool(findModel, { openai, fal_ai: fal() });
+    const result = (await tool.process(ctx, {
+      capability: "text_to_image",
+      provider: "fal_ai"
+    })) as { results: { provider: string }[]; provider_hint_matched?: boolean };
+    expect(result.results[0].provider).toBe("fal_ai");
+    expect(result.provider_hint_matched).toBe(true);
+  });
+
+  it("omits provider_hint_matched when no hint was given", async () => {
+    const tool = asTool(findModel, { fal_ai: fal() });
+    const result = (await tool.process(ctx, {
+      capability: "text_to_image"
+    })) as Record<string, unknown>;
+    expect(result).not.toHaveProperty("provider_hint_matched");
+  });
+
+  it("rejects an argument it does not read", async () => {
+    const tool = asTool(findModel, { fal_ai: fal() });
+    const result = (await tool.process(ctx, {
+      capability: "text_to_image",
+      vendor: "codex"
+    })) as { error?: string; total: number };
+    expect(result.total).toBe(0);
+    expect(result.error).toMatch(/find_model has no argument 'vendor'/);
   });
 });
 
@@ -628,5 +805,123 @@ describe("list_provider_models through the adapter", () => {
     expect(
       await asTool(listProviderModels).process(ctx, { provider: "nope" })
     ).toEqual({ success: false, error: "Unknown provider: nope" });
+  });
+});
+
+describe("list_providers through the adapter", () => {
+  it("names each provider's capabilities and the tool that runs each", async () => {
+    const result = (await asTool(listProviders, {
+      openai: new FakeLanguageProvider("openai" as ProviderId, []),
+      fal_ai: new FakeImageProvider("fal_ai" as ProviderId, []),
+      ollama: new FakeLanguageProvider("ollama" as ProviderId, [])
+    }).process(ctx, {})) as {
+      total: number;
+      providers: {
+        id: string;
+        local: boolean;
+        available: boolean;
+        capabilities: string[];
+        tools: Record<string, string>;
+      }[];
+    };
+    expect(result.total).toBe(3);
+    expect(result.providers.map((p) => p.id)).toEqual([
+      "fal_ai",
+      "ollama",
+      "openai"
+    ]);
+    const fal = result.providers[0];
+    expect(fal.capabilities).toEqual(
+      expect.arrayContaining(["generate_message", "text_to_image", "image_to_image"])
+    );
+    expect(fal.tools).toEqual({
+      generate_message: "generate_text",
+      text_to_image: "generate_image",
+      image_to_image: "edit_image"
+    });
+    expect(fal.available).toBe(true);
+    expect(result.providers[1].local).toBe(true);
+    expect(result.providers[2].local).toBe(false);
+  });
+
+  it("filters by capability", async () => {
+    const result = (await asTool(listProviders, {
+      openai: new FakeLanguageProvider("openai" as ProviderId, []),
+      fal_ai: new FakeImageProvider("fal_ai" as ProviderId, [])
+    }).process(ctx, { capability: "text_to_image" })) as {
+      providers: { id: string }[];
+    };
+    expect(result.providers.map((p) => p.id)).toEqual(["fal_ai"]);
+  });
+
+  it("keeps a provider that cannot run here, with the reason", async () => {
+    class BrokenLanguageProvider extends FakeLanguageProvider {
+      override async unavailableReason(): Promise<string | null> {
+        return "missing SDK";
+      }
+    }
+    const result = (await asTool(listProviders, {
+      huggingface: new BrokenLanguageProvider("huggingface" as ProviderId, [])
+    }).process(ctx, {})) as {
+      providers: { available: boolean; unavailable_reason?: string }[];
+    };
+    expect(result.providers[0]).toMatchObject({
+      available: false,
+      unavailable_reason: "missing SDK"
+    });
+  });
+
+  it("reports remaining credit and marks an empty account unavailable", async () => {
+    const funded = new FakeImageProvider("meshy" as ProviderId, []);
+    funded.bindCreditAccount(
+      creditAccountFor("meshy", "list-providers-key", {
+        fetchImpl: (async () =>
+          new Response(JSON.stringify({ balance: 120 }), { status: 200 })) as typeof fetch
+      })
+    );
+    const empty = new FakeLanguageProvider("openai" as ProviderId, []);
+    const emptyAccount = creditAccountFor("openai", "list-providers-empty");
+    empty.bindCreditAccount(emptyAccount);
+    markProviderCreditExhausted(emptyAccount.key, "openai");
+    try {
+      const result = (await asTool(listProviders, {
+        meshy: funded,
+        openai: empty,
+        ollama: new FakeLanguageProvider("ollama" as ProviderId, [])
+      }).process(ctx, {})) as {
+        providers: {
+          id: string;
+          available: boolean;
+          credit?: { state: string; remaining?: number; unit?: string };
+        }[];
+      };
+      const byId = Object.fromEntries(result.providers.map((p) => [p.id, p]));
+      expect(byId.meshy).toMatchObject({
+        available: true,
+        credit: { state: "available", remaining: 120, unit: "credits" }
+      });
+      expect(byId.openai).toMatchObject({
+        available: false,
+        credit: { state: "exhausted" }
+      });
+      expect(byId.ollama.credit).toBeUndefined();
+    } finally {
+      clearProviderCredit();
+    }
+  });
+
+  it("says when nothing is configured", async () => {
+    const result = (await asTool(listProviders).process(ctx, {})) as {
+      total: number;
+      note: string;
+    };
+    expect(result.total).toBe(0);
+    expect(result.note).toMatch(/No providers are configured/);
+  });
+
+  it("maps every capability to a registered tool", () => {
+    for (const tool of Object.values(PROVIDER_CAPABILITY_TOOLS)) {
+      expect(capabilitySpec(tool)?.name).toBe(tool);
+    }
   });
 });

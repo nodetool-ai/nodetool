@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/workflow-services",
-  "version": "0.8.4",
+  "version": "0.8.19",
   "description": "Portable workflow bundles and package asset export",
   "type": "module",
   "engines": {
@@ -32,8 +32,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vitest": "^5.0.1"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "license": "MIT",
   "repository": {

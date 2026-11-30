@@ -17,22 +17,67 @@ void ClipInspectorController::setTimeline(TimelineModel* model) {
         connect(model, &TimelineModel::beforeCommand, this, [this] {
             if (m_gesturing) { cancelGesture(); m_ignoreCommit = true; }
         });
-        connect(model, &TimelineModel::clipsChanged, this, &ClipInspectorController::changed);
-        connect(model, &TimelineModel::timelineChanged, this, &ClipInspectorController::changed);
+        // Clip contents arrive on clipsChanged, a track lock on timelineChanged alone.
+        connect(model, &TimelineModel::clipsChanged, this, [this] {
+            if (m_active && m_timeline->clipTouched(m_clipId)) { refresh(); }
+        });
+        connect(model, &TimelineModel::timelineChanged, this, [this] {
+            if (m_active && computeLocked(m_clip) != m_locked) { refresh(); }
+        });
         connect(model, &TimelineModel::documentReplaced, this, [this] {
             m_ignoreCommit = m_gesturing;
             m_gesturing = false;
             m_before = {};
             m_preview = {};
-            emit playheadChanged();
+            updatePlayhead(true);
         });
         connect(model, &QObject::destroyed, this, [this] {
             m_gesturing = false;
+            m_clip = {};
+            m_locked = true;
+            m_clipMapValid = false;
             emit changed();
+            updatePlayhead(false);
         });
     }
+    refresh(true);
+    updatePlayhead(true);
+}
+void ClipInspectorController::setActive(bool active) {
+    if (active == m_active) {
+        return;
+    }
+    m_active = active;
+    emit activeChanged();
+    if (active) {
+        refresh();
+    }
+}
+void ClipInspectorController::refresh(bool force) {
+    const auto next = selected();
+    const bool lockedNow = computeLocked(next);
+    if (!force && next == m_clip && lockedNow == m_locked) {
+        return;
+    }
+    m_clip = next;
+    m_locked = lockedNow;
+    m_clipMapValid = false;
     emit changed();
-    emit playheadChanged();
+    updatePlayhead(false);
+}
+void ClipInspectorController::updatePlayhead(bool forcePlayheadSignal) {
+    const double next = playheadMs();
+    const bool onClip = next >= 0;
+    const bool changedMs = next != m_lastPlayheadMs;
+    const bool changedOnClip = onClip != m_playheadOnClip;
+    m_lastPlayheadMs = next;
+    m_playheadOnClip = onClip;
+    if (forcePlayheadSignal || changedMs) {
+        emit playheadChanged();
+    }
+    if (changedOnClip) {
+        emit playheadOnClipChanged();
+    }
 }
 void ClipInspectorController::setClock(PlaybackClock* clock) {
     if (m_clock == clock) {
@@ -43,10 +88,10 @@ void ClipInspectorController::setClock(PlaybackClock* clock) {
     }
     m_clock = clock;
     if (clock) {
-        connect(clock, &PlaybackClock::timeChanged, this, &ClipInspectorController::playheadChanged);
-        connect(clock, &QObject::destroyed, this, &ClipInspectorController::playheadChanged);
+        connect(clock, &PlaybackClock::timeChanged, this, [this] { updatePlayhead(false); });
+        connect(clock, &QObject::destroyed, this, [this] { updatePlayhead(true); });
     }
-    emit playheadChanged();
+    updatePlayhead(true);
 }
 void ClipInspectorController::setClipId(const QString& id) {
     if (id == m_clipId) {
@@ -54,29 +99,31 @@ void ClipInspectorController::setClipId(const QString& id) {
     }
     cancelGesture();
     m_clipId = id;
-    emit changed();
-    emit playheadChanged();
+    refresh(true);
+    updatePlayhead(true);
 }
 QJsonObject ClipInspectorController::selected() const {
-    if (m_timeline) {
-        for (const auto& value : m_timeline->clipsJson()) {
-            if (value.toObject()["id"] == m_clipId) {
-                return value.toObject();
-            }
-        }
+    if (!m_timeline || m_clipId.isEmpty()) {
+        return {};
     }
-    return {};
+    const auto* clip = m_timeline->findClip(m_clipId);
+    return clip ? clip->raw : QJsonObject{};
 }
-QVariantMap ClipInspectorController::clip() const { return selected().toVariantMap(); }
-bool ClipInspectorController::locked() const {
-    const auto c = selected();
-    if (c.isEmpty() || c["locked"].toBool()) {
+QVariantMap ClipInspectorController::clip() const {
+    if (!m_clipMapValid) {
+        m_clipMap = m_clip.toVariantMap();
+        m_clipMapValid = true;
+    }
+    return m_clipMap;
+}
+bool ClipInspectorController::computeLocked(const QJsonObject& c) const {
+    if (c.isEmpty() || c["locked"].toBool() || !m_timeline) {
         return true;
     }
-    for (const auto& value : m_timeline->timeline().raw["tracks"].toArray()) {
-        const auto t = value.toObject();
-        if (t["id"] == c["trackId"] && t["locked"].toBool()) {
-            return true;
+    const auto trackId = c["trackId"].toString().toStdString();
+    for (const auto& track : m_timeline->timeline().tracks) {
+        if (track.id == trackId) {
+            return track.raw["locked"].toBool();
         }
     }
     return false;
@@ -89,34 +136,56 @@ double ClipInspectorController::playheadMs() const {
     const double relative = m_clock->currentTimeMs() - c["startMs"].toDouble();
     return relative < 0 || relative > c["durationMs"].toDouble() ? -1 : relative;
 }
-QVariantList ClipInspectorController::rows() const { return nt::keyframes::rowSpecs().toVariantList(); }
+// QML reads this property again for each entry it touches, so the list is built once.
+QVariantList ClipInspectorController::rows() const {
+    static const QVariantList specs = nt::keyframes::rowSpecs().toVariantList();
+    return specs;
+}
+namespace {
+// The clip-relative time a row reads: the playhead held to the clip, as the web's does.
+double heldMs(const QJsonObject& clip, double relative) {
+    return std::clamp(relative, 0.0, std::max(0.0, clip["durationMs"].toDouble()));
+}
+QVariantMap liveState(const QJsonObject& c, const QString& row, double relative) {
+    const double ms = heldMs(c, relative);
+    const bool inside = relative >= 0 && relative <= c["durationMs"].toDouble();
+    QVariantList values;
+    for (int i = 0; i < nt::keyframes::inputCount(row); ++i) {
+        values.append(nt::keyframes::inputValue(c, row, i, ms));
+    }
+    const auto ps = QJsonArray::fromStringList(nt::keyframes::properties(row));
+    const auto helper = [](const QString& name, const QJsonArray& args) { return nt::keyframes::helper(name, args); };
+    return {{"values", values},
+            {"here", inside && helper("rowHasKeyframeAt", {c, row, ms}).toBool()},
+            {"hasPrev", !helper("adjacentKeyframeMs", {c, ps, ms, -1}).isNull()},
+            {"hasNext", !helper("adjacentKeyframeMs", {c, ps, ms, 1}).isNull()}};
+}
+}
 QVariantMap ClipInspectorController::rowState(const QString& row) const {
     const auto c = selected();
-    const double ms = playheadMs();
-    const auto ts = nt::keyframes::times(c, nt::keyframes::properties(row));
-    QVariantList values;
-    for (const auto& value : nt::keyframes::rowSpecs()) {
-        const auto spec = value.toObject();
-        if (spec["id"] == row) {
-            for (int i = 0; i < spec["inputs"].toArray().size(); ++i) {
-                values.append(nt::keyframes::inputValue(c, row, i, std::max(0.0, ms)));
-            }
-        }
-    }
-    const auto helper = [&](const QString& name, const QJsonArray& args) { return nt::keyframes::helper(name, args); };
-    return {{"keyframed", helper("isRowKeyframed", {c, row}).toBool()},
-            {"times", ts.toVariantList()},
-            {"values", values},
-            {"here", ms >= 0 && helper("rowHasKeyframeAt", {c, row, ms}).toBool()},
-            {"hasPrev", !helper("adjacentKeyframeMs",
-                                {c, QJsonArray::fromStringList(nt::keyframes::properties(row)), std::max(0.0, ms), -1})
-                             .isNull()},
-            {"hasNext", !helper("adjacentKeyframeMs",
-                                {c, QJsonArray::fromStringList(nt::keyframes::properties(row)), std::max(0.0, ms), 1})
-                             .isNull()}};
+    auto state = liveState(c, row, m_clock && !c.isEmpty() ? m_clock->currentTimeMs() - c["startMs"].toDouble() : -1);
+    state.insert("keyframed", nt::keyframes::helper("isRowKeyframed", {c, row}).toBool());
+    state.insert("times", nt::keyframes::times(c, nt::keyframes::properties(row)).toVariantList());
+    return state;
+}
+QVariantMap ClipInspectorController::rowDocument(const QString& row) const {
+    const auto c = nt::keyframes::withBypassRestored(selected());
+    return {{"keyframed", nt::keyframes::helper("isRowKeyframed", {c, row}).toBool()},
+            {"blocked", nt::keyframes::rowDrivenElsewhere(c, row)},
+            {"times", nt::keyframes::times(c, nt::keyframes::properties(row)).toVariantList()}};
+}
+QVariantMap ClipInspectorController::rowLive(const QString& row) const {
+    const auto c = nt::keyframes::withBypassRestored(selected());
+    return liveState(c, row, m_clock && !c.isEmpty() ? m_clock->currentTimeMs() - c["startMs"].toDouble() : -1);
+}
+QVariantMap ClipInspectorController::rowGraph(const QString& row, double fromMs, double toMs, int samples) const {
+    return nt::keyframes::rowGraphSamples(nt::keyframes::withBypassRestored(selected()), row, fromMs, toMs, samples).toVariantMap();
+}
+QVariantMap ClipInspectorController::rowGraphKeys(const QString& row) const {
+    return nt::keyframes::rowGraphKeys(nt::keyframes::withBypassRestored(selected()), row).toVariantMap();
 }
 double ClipInspectorController::fieldValue(const QString& field) const {
-    const auto t = nt::keyframes::transform(selected());
+    const auto t = nt::keyframes::transform(nt::keyframes::withBypassRestored(selected()));
     if (field == "anchorX" || field == "anchorY") {
         return t["anchor"].toObject()[field == "anchorX" ? "x" : "y"].toDouble(0.5);
     }
@@ -137,6 +206,7 @@ bool ClipInspectorController::write(const QVariantMap& value) {
     }
     cancelGesture();
     const auto p = payload(value);
+    if (const auto row = p["row"].toString(); !row.isEmpty()) { emit rowEdited(row); }
     return m_timeline->applyEdit("keyframes." + p["action"].toString(), p);
 }
 void ClipInspectorController::beginGesture() {
@@ -214,6 +284,15 @@ void ClipInspectorController::step(const QString& row, int direction) {
     if (!result.isNull()) {
         seek(result.toDouble());
     }
+}
+QString ClipInspectorController::bezierEasing(double x1, double y1, double x2, double y2) const {
+    return nt::keyframes::bezierEasing(x1, y1, x2, y2);
+}
+bool ClipInspectorController::groupEnabled(const QString& group) const {
+    return !selected()["bypassedFixedEffects"].toObject().contains(group);
+}
+QVariantMap ClipInspectorController::effectParamSpec(const QString& type, const QString& key) const {
+    return nt::keyframes::effectParamSpec(type, key).toVariantMap();
 }
 bool ClipInspectorController::validEasing(const QString& easing) const {
     return easing.isEmpty() || nt::scene::isKnownEasing(easing.toStdString());

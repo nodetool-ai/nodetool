@@ -1,3 +1,5 @@
+#include "edit/speed/SpeedOperations.h"
+#include "edit/clipboard/ClipboardOps.h"
 #include "app/EditRegistry.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
@@ -212,6 +214,86 @@ class TestFClipboard : public QObject {
             QCOMPARE(checkbox->property("text").toString(), it.value());
         }
     }
+    // Volume keys go with Volume, which an audio clip takes, and not with the animations.
+    void pasteMovesVolumeKeysWithVolume() {
+        const auto curve = [](const QString &property, double value) {
+            return QJsonObject{{"property", property}, {"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"value", value}}}}};
+        };
+        const auto keys = [](const auto &clip) {
+            QStringList names;
+            for (const auto &value : clip.value("paramCurves").toArray()) {
+                names.append(value.toObject().value("property").toString());
+            }
+            return names;
+        };
+        const QJsonObject source{{"id", "s"}, {"mediaType", "audio"}, {"durationMs", 1000}, {"volumeDb", -6},
+            {"paramCurves", QJsonArray{curve("volumeDb", -6)}}};
+        QJsonObject target{{"id", "t"}, {"mediaType", "audio"}, {"durationMs", 500}};
+        auto patch = nt::edit::clipboard::attributePatch(source, target, {"volume"});
+        QCOMPARE(patch.value("volumeDb").toDouble(), -6.0);
+        QCOMPARE(keys(patch), QStringList{"volumeDb"});
+        // Another group leaves them alone.
+        QVERIFY(nt::edit::clipboard::attributePatch(source, target, {"audioEffects"}).value("paramCurves").toArray().isEmpty());
+        // Pasting a level with no keys clears the target's keys.
+        auto keyed = target;
+        keyed.insert("paramCurves", source.value("paramCurves"));
+        const QJsonObject plain{{"id", "p"}, {"mediaType", "audio"}, {"durationMs", 1000}, {"volumeDb", -3}};
+        patch = nt::edit::clipboard::attributePatch(plain, keyed, {"volume"});
+        QVERIFY(patch.contains("paramCurves"));
+        QVERIFY(patch.value("paramCurves").isUndefined());
+        // Animations from a video clip leave the target's volume keys in place, and bring depth.
+        const QJsonObject mover{{"id", "m"}, {"mediaType", "video"}, {"durationMs", 1000},
+            {"paramCurves", QJsonArray{curve("depthPx", 4)}}};
+        auto video = keyed;
+        video.insert("mediaType", "video");
+        QCOMPARE(keys(nt::edit::clipboard::attributePatch(mover, video, {"animations"})), (QStringList{"volumeDb", "depthPx"}));
+    }
+    // A duplicate keeps the effect ids, so the keys still name its effects.
+    void duplicateKeepsEffectKeys() {
+        const QJsonObject source{{"id", "s"}, {"trackId", "v"}, {"mediaType", "video"}, {"durationMs", 1000},
+            {"effects", QJsonArray{QJsonObject{{"id", "a"}, {"type", "blur"}, {"enabled", true}}}},
+            {"paramCurves", QJsonArray{QJsonObject{{"property", "effect:a:radius"},
+                {"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"value", 1}}}}}}}};
+        const auto copies = nt::edit::clipboard::cloneClips({source});
+        QCOMPARE(copies.size(), std::size_t(1));
+        QCOMPARE(copies[0].value("effects").toArray()[0].toObject().value("id").toString(), QString("a"));
+        QCOMPARE(copies[0].value("paramCurves").toArray().size(), 1);
+        QCOMPARE(copies[0].value("paramCurves").toArray()[0].toObject().value("property").toString(), QString("effect:a:radius"));
+    }
+    // Effect keys go with the effects, by the id the pasted effect keeps.
+    void pasteMovesEffectKeysWithEffects() {
+        const auto curve = [](const QString &property) {
+            return QJsonObject{{"property", property}, {"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"value", 1}}}}};
+        };
+        const auto names = [](const auto &clip) {
+            QStringList list;
+            for (const auto &value : clip.value("paramCurves").toArray()) {
+                list.append(value.toObject().value("property").toString());
+            }
+            return list;
+        };
+        const QJsonObject source{{"id", "s"}, {"mediaType", "video"}, {"durationMs", 1000},
+            {"effects", QJsonArray{QJsonObject{{"id", "a"}, {"type", "blur"}, {"enabled", true}}}},
+            {"paramCurves", QJsonArray{curve("effect:a:radius"), curve("depthPx")}}};
+        const QJsonObject target{{"id", "t"}, {"mediaType", "video"}, {"durationMs", 500},
+            {"effects", QJsonArray{QJsonObject{{"id", "b"}, {"type", "blur"}, {"enabled", true}}}},
+            {"paramCurves", QJsonArray{curve("effect:b:radius"), curve("volumeDb")}}};
+        // The effects replace the target's, so its effect keys go and the volume keys stay.
+        auto patch = nt::edit::clipboard::attributePatch(source, target, {"effects"});
+        QCOMPARE(names(patch), (QStringList{"volumeDb", "effect:a:radius"}));
+        QCOMPARE(patch.value("effects").toArray()[0].toObject().value("id").toString(), QString("a"));
+        // Animations alone leave the effect keys where their effects are.
+        patch = nt::edit::clipboard::attributePatch(source, target, {"animations"});
+        QCOMPARE(names(patch), (QStringList{"effect:b:radius", "volumeDb", "depthPx"}));
+        // Both bring all of the source's picture keys.
+        patch = nt::edit::clipboard::attributePatch(source, target, {"effects", "animations"});
+        QCOMPARE(names(patch), (QStringList{"volumeDb", "effect:a:radius", "depthPx"}));
+        // An audio clip takes neither, so nothing changes.
+        QJsonObject sound = target;
+        sound.insert("mediaType", "audio");
+        QVERIFY(!nt::edit::clipboard::attributePatch(source, sound, {"effects"}).contains("effects"));
+        QCOMPARE(names(nt::edit::clipboard::attributePatch(source, sound, {"effects"})), names(sound));
+    }
     void dialogSmallWindow() {
         QQmlEngine engine;
         QString error;
@@ -242,6 +324,32 @@ class TestFClipboard : public QObject {
         QVERIFY(opacity->property("checked").toBool());
         QCOMPARE(opacity->property("accessibleName").toString(), QString("Opacity and blend mode"));
     }
+    void duplicateDropsInTheDropMode_data() {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<double>("nextStartMs");
+        QTest::addColumn<double>("nextDurationMs");
+        QTest::newRow("overwrite") << QString("overwrite") << 2000.0 << 500.0;
+        QTest::newRow("insert") << QString("insert") << 2500.0 << 1000.0;
+        QTest::newRow("default") << QString() << 2000.0 << 500.0;
+    }
+    void duplicateDropsInTheDropMode() {
+        QFETCH(QString, mode);
+        QFETCH(double, nextStartMs);
+        QFETCH(double, nextDurationMs);
+        auto parsed = nt::parseTimelineJson(
+            R"({"name":"D","width":640,"height":360,"fps":30,"durationMs":10000,"tracks":[{"id":"v","type":"video","index":0}],"clips":[{"id":"a","name":"A","mediaType":"image","trackId":"v","startMs":0,"durationMs":1000},{"id":"b","name":"B","mediaType":"image","trackId":"v","startMs":1500,"durationMs":1000}]})");
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        QJsonObject payload{{"selectedIds", QJsonArray{"a"}}};
+        if (!mode.isEmpty()) { payload.insert("mode", mode); }
+        QVERIFY(model.applyEdit("duplicateSelected", payload));
+        // The copy lands at 1000-2000, over the head of b: it never stacks on b.
+        const auto* next = model.findClip("b");
+        QVERIFY(next);
+        QCOMPARE(next->startMs, nextStartMs);
+        QCOMPARE(next->durationMs, nextDurationMs);
+    }
     void undo_data() {
         QTest::addColumn<QString>("action");
         for (const auto &action :
@@ -250,6 +358,22 @@ class TestFClipboard : public QObject {
                          "moveSelectedClips", "trimClipStart", "trimClipEnd", "deleteSelected"}) {
             QTest::newRow(qPrintable(action)) << action;
         }
+    }
+    void pasteAttributesRetimesSpeed() {
+        // B20: Speed from a 2x source retimes the target, as the web does. The
+        // app registers the speed edit from an executable-only registrar.
+        nt::app::overrideEdit("setClipSpeed", nt::speed::setClipSpeed);
+        auto parsed = nt::parseTimelineJson(
+            R"({"name":"F","width":640,"height":360,"fps":30,"durationMs":10000,"tracks":[{"id":"v","type":"video","index":0}],"clips":[{"id":"t","name":"Target","mediaType":"video","trackId":"v","startMs":0,"durationMs":2000}]})");
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        QVERIFY(model.applyEdit("pasteAttributes", {{"selectedIds", QJsonArray{"t"}}, {"groups", QJsonArray{"speed"}},
+            {"source", QJsonObject{{"id", "s"}, {"mediaType", "video"}, {"speedMultiplier", 2.0}}}}));
+        QCOMPARE(model.undoStack()->count(), 1);
+        const auto clip = model.timeline().clips.front().raw;
+        QCOMPARE(clip.value("durationMs").toDouble(), 1000.0);
+        QCOMPARE(clip.value("speedMultiplier").toDouble(), 2.0);
     }
     void undo() {
         QFETCH(QString, action);

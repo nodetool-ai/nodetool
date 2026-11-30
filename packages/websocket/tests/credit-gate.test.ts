@@ -101,4 +101,42 @@ describe("credit gate", () => {
       expect(decision.refusal).toBe("insufficient_credits");
     }
   });
+
+  it("ignores non-finite reservations so NaN cannot poison subsequent spend checks", async () => {
+    reserveSpend(USER, "bad-nan", Number.NaN);
+    expect(reservedSpendUsd(USER)).toBe(0);
+
+    const overBudget = await admitSpend(USER, 100);
+    expect(overBudget.allowed).toBe(false);
+    releaseSpend(USER, "bad-nan");
+  });
+
+  it("refuses an infinite estimate instead of failing open", async () => {
+    // A funded user and no whitelist: only the estimate can refuse this call.
+    const funded = await admitSpend(USER, 0.05);
+    expect(funded.allowed).toBe(true);
+    const decision = await admitSpend(USER, Number.POSITIVE_INFINITY);
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) {
+      expect(decision.refusal).toBe("insufficient_credits");
+    }
+  });
+
+  it("refuses an infinite estimate on a model that is not whitelisted", async () => {
+    process.env.NODETOOL_CREDIT_MODELS = "nodetool/allowed";
+    const decision = await admitSpend(USER, Number.POSITIVE_INFINITY, [
+      "nodetool/other"
+    ]);
+    expect(decision.allowed).toBe(false);
+  });
+
+  it("sanitizes a NaN estimate in admitSpend so existing reservations still enforce the balance", async () => {
+    reserveSpend(USER, "real-job", 4);
+    try {
+      const decision = await admitSpend(USER, Number.NaN);
+      expect(decision.allowed).toBe(false);
+    } finally {
+      releaseSpend(USER, "real-job");
+    }
+  });
 });

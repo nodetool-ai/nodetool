@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import NodeTool.Timeline
+import NodeTool.TimelinePlayer
 import NodeTool.UiPrimitives as Ui
 import NodeTool.ModelPicker
 import "../Tracks" as Tracks
@@ -45,6 +46,12 @@ Item {
     function openReview() {
         generation.open()
         dialog.open()
+    }
+    // Generate with one Library image attached as a reference (Export Frame's route).
+    function openWithReference(assetId) {
+        root.mediaMode = "Video"
+        if (!root.referenceIds.includes(assetId)) root.referenceIds = [...root.referenceIds, assetId]
+        openReview()
     }
     Component.onCompleted: registerHost()
     Component.onDestruction: if (registeredGestures) AiHostRegistry.unregisterHost(registeredGestures, root)

@@ -1,4 +1,5 @@
-#include "Reframe.h"
+#include "../../../tests/TestAssetCacheRoot.h"
+#include "ReframeEditing.h"
 #include "ReframeController.h"
 #include "preview/SceneEval.h"
 #include "app/PanelRegistry.h"
@@ -137,14 +138,12 @@ class TestReframe : public QObject {
     void sectionRegistration() {
         InspectorSectionRegistry registry;
         const auto sections = registry.sections();
-        int cropOrder = -1, reframeOrder = -1;
+        int reframeOrder = -1;
         for (const auto& value : sections) {
             const auto section = value.toMap();
-            if (section["id"] == "crop") { cropOrder = section["order"].toInt(); }
             if (section["id"] == "reframe") { reframeOrder = section["order"].toInt(); }
         }
-        QCOMPARE(cropOrder, 45);
-        QCOMPARE(reframeOrder, 84);
+        QCOMPARE(reframeOrder, 87);
         PanelRegistry panels;
         for (const auto& value : panels.forSlot("right")) {
             QVERIFY(!value.toMap()["id"].toString().startsWith("inspectorCrop"));
@@ -170,7 +169,9 @@ class TestReframe : public QObject {
         model.setTimeline(*parsed.timeline);
         PlaybackClock clock;
         clock.seek(300);
+        TestAssetCacheRoot assetCache;
         QQmlEngine engine;
+        assetCache.install(engine);
         QQmlComponent component(&engine);
         component.loadFromModule("NodeTool.Timeline", "TimelineEditor");
         std::unique_ptr<QObject> object(component.createWithInitialProperties(
@@ -187,6 +188,17 @@ class TestReframe : public QObject {
         auto* frame = findItem(root, "previewFrame");
         QVERIFY(frame);
         QCOMPARE(overlay->size(), frame->size());
+        // A zoomed frame is far larger than the screen, and the handle's Canvas must not follow it.
+        auto* monitorState = object->findChild<QObject*>("monitorViewState");
+        QVERIFY(monitorState);
+        QVERIFY(QMetaObject::invokeMethod(monitorState, "setZoomPercent", Q_ARG(double, 1600)));
+        auto* handleCanvas = findItem(overlay, "reframeHandleCanvas");
+        QVERIFY(handleCanvas);
+        QTRY_COMPARE(overlay->size(), frame->size());
+        QVERIFY(frame->width() > root->width());
+        QVERIFY2(handleCanvas->width() <= root->width() && handleCanvas->height() <= root->height(), "The Canvas allocated the zoomed frame");
+        QVERIFY(QMetaObject::invokeMethod(monitorState, "setFit"));
+        QTRY_COMPARE(overlay->size(), frame->size());
         const auto geometry = QJsonObject::fromVariantMap(qmlMap(overlay->property("geometry")));
         const auto crop = nt::reframe::resolveReframeCrop(clip["reframe"].toObject(), 400,
             {{"width", 1024}, {"height", 576}}, {{"width", 640}, {"height", 360}}).toObject();
@@ -216,7 +228,9 @@ class TestReframe : public QObject {
         QVERIFY(parsed.timeline);
         model.setTimeline(std::move(*parsed.timeline));
         PlaybackClock clock;
+        TestAssetCacheRoot assetCache;
         QQmlEngine engine;
+        assetCache.install(engine);
         QQmlComponent component(&engine);
         component.loadFromModule("NodeTool.Timeline", "TimelineEditor");
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
@@ -229,25 +243,25 @@ class TestReframe : public QObject {
         root->setHeight(800);
         QCoreApplication::processEvents();
         auto* section = findItem(root, "inspectorReframe");
-        auto* crop = findItem(root, "inspectorCrop");
         QVERIFY(section);
-        QVERIFY(crop);
-        const auto inInspector = [](QQuickItem* item) {
-            while (item && item->objectName() != "timelineInspector") { item = item->parentItem(); }
+        const auto within = [](QQuickItem* item, const char* panel) {
+            while (item && item->objectName() != panel) { item = item->parentItem(); }
             return item != nullptr;
         };
-        QVERIFY(inInspector(section));
-        QVERIFY(inInspector(crop));
+        QVERIFY(within(section, "aiPanel"));
         auto* gestures = object->findChild<ClipGestureController*>();
         QVERIFY(gestures);
         gestures->setSelection({"c"});
         QCoreApplication::processEvents();
         QCOMPARE(section->property("clipId").toString(), QString("c"));
         QVERIFY(section->implicitHeight() > 0);
-        QVERIFY(crop->implicitHeight() > 0);
+        // Effect Controls hosts Crop, as a group for a clip that can be cropped.
+        auto* effectControls = findItem(root, "effectControlsPanel"); QVERIFY(effectControls);
+        QTRY_VERIFY(findItem(effectControls, "effectControlsGroup_crop"));
+        QVERIFY(!within(findItem(effectControls, "effectControlsGroup_crop"), "timelineInspector"));
         gestures->setSelection({});
         QCOMPARE(section->implicitHeight(), 0.);
-        QCOMPARE(crop->implicitHeight(), 0.);
+        QTRY_VERIFY(!findItem(effectControls, "effectControlsGroup_crop"));
     }
     void qmlInteractions() {
         auto doc = document();
@@ -445,7 +459,7 @@ class TestReframe : public QObject {
     }
     void qmlSections() {
         QQmlEngine engine;
-        for (const auto& name : {"ReframeSection", "ReframeCrop", "ReframeFocusOverlay"}) {
+        for (const auto& name : {"ReframeSection", "ReframeFocusOverlay"}) {
             QQmlComponent component(&engine);
             component.loadFromModule("NodeTool.Timeline", name);
             QVERIFY2(component.isReady(), qPrintable(component.errorString()));
@@ -474,6 +488,39 @@ class TestReframe : public QObject {
         QCOMPARE(model.undoStack()->count(), 1);
         model.undoStack()->undo();
         QCOMPARE(model.clipsJson(), doc["clips"].toArray());
+    }
+    void dragUsesTransientPreviewUntilCommit() {
+        TimelineModel model;
+        auto parsed = nt::parseTimelineJson(QJsonDocument(document()).toJson());
+        QVERIFY(parsed.timeline);
+        model.setTimeline(std::move(*parsed.timeline));
+        ReframeController controller;
+        controller.setModel(&model);
+        QVERIFY(!controller.hasReframe({}));
+        QVERIFY(!controller.hasReframe({"c"}));
+        QVERIFY(!controller.hasReframe({"c", "other"}));
+        QSignalSpy clipsChanged(&model, &TimelineModel::clipsChanged);
+        QSignalSpy timelineChanged(&model, &TimelineModel::timelineChanged);
+        QSignalSpy previewChanged(&model, &TimelineModel::previewChanged);
+        QSignalSpy docChanged(&controller, &ReframeController::documentChanged);
+
+        controller.beginGesture("addClipReframeKeyframe", {{"clipId", "c"}, {"sourceMs", 400}});
+        controller.preview({{"x", 0.6}, {"y", 0.5}});
+        QVERIFY(controller.hasReframe({"c"}));
+        controller.preview({{"x", 0.7}, {"y", 0.4}});
+        QCOMPARE(clipsChanged.count(), 0);
+        QCOMPARE(timelineChanged.count(), 0);
+        QCOMPARE(previewChanged.count(), 2);
+        QCOMPARE(docChanged.count(), 2);
+        QCOMPARE(model.undoStack()->count(), 0);
+
+        controller.finishGesture();
+        QCOMPARE(clipsChanged.count(), 1);
+        QCOMPARE(timelineChanged.count(), 1);
+        QCOMPARE(model.undoStack()->count(), 1);
+        QVERIFY(controller.hasReframe({"c"}));
+        QVERIFY(model.applyEdit("clearClipReframe", {{"clipId", "c"}}));
+        QVERIFY(!controller.hasReframe({"c"}));
     }
 };
 int main(int argc, char** argv) {

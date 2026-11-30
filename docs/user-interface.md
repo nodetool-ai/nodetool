@@ -4,28 +4,24 @@ title: "NodeTool User Interface"
 description: "Tour of the NodeTool interface."
 ---
 
-A tour of the interface. Same views on desktop and in the browser.
-
-> New here? Start with [Getting Started](getting-started.md), then come back.
-
----
+New here? Start with [Getting Started](getting-started.md).
 
 ## Where everything lives
 
 | View | What it is | Docs |
 |---|---|---|
-| **Workspace** `/workspace` | Where the app opens: your tabs, or the new-project surface when you have none | [Getting Started](getting-started.md) |
-| **Projects** — rail button | Documents grouped by the job they belong to, with their own agent | [Projects](projects.md) |
+| **Workspace** | Where the app opens: your tabs, or the new-project surface when you have none | [Getting Started](getting-started.md) |
+| **Projects** — rail button | One folder per job, holding its documents and media, with its own agent | [Projects](projects.md) |
 | **Workflow Editor** — workspace tab | The node canvas, with panels on every edge | [Workflow Editor](workflow-editor.md) · [Panels](editor-panels.md) |
-| **Chain Editor** `/chain/:workflowId?` | Linear card pipeline instead of a graph | [Chain Editor](chain-editor.md) |
+| **Chain Editor** — Graph / Chain switch | Linear card pipeline instead of a graph | [Chain Editor](chain-editor.md) |
 | **Chat** — Chats panel | Threads open as workspace tabs; the agent edits what you have open | [Chat](global-chat.md) |
 | **Mini-Apps** — Documents panel | A form over one or more workflows | [Mini Apps](mini-apps.md) |
-| **Assets** `/assets` | Every file your workflows touch | [Assets](asset-management.md) · [Sketch Editor](sketch-editor.md) |
-| **Video Editor** `/timeline/:sequenceId` | Multi-track timeline; clips can be live workflow outputs | [Video Editor](video-editor.md) |
-| **Collections** `/collections` | Indexed documents for RAG | [Collections](collections.md) · [Indexing](indexing.md) |
+| **Assets** — More panel | Every file your workflows touch | [Assets](asset-management.md) · [Sketch Editor](sketch-editor.md) |
+| **Video Editor** — workspace tab | Multi-track timeline; clips can be live workflow outputs | [Video Editor](video-editor.md) |
+| **Collections** — More panel | Searchable document collections | [Collections](collections.md) |
 | **Examples** — workspace tab | Ready-to-run workflows, apps, storyboards, timelines, and games | [Templates Gallery](templates-gallery.md) |
-| **Models** `/models` and **Model Manager** tab | Find, install, and manage local and cloud models | [Models Manager](models-manager.md) |
-| **Settings** — workspace tab | API keys, folders, secrets, remote | [Configuration](configuration.md) · [Providers](models-and-providers.md) |
+| **Model Manager** — More panel | Find, install, and manage local and cloud models | [Models Manager](models-manager.md) |
+| **Settings** — workspace tab | API keys, folders, secrets, remote | [Settings](configuration.md) · [Providers](models-and-providers.md) |
 
 The logo at the top of the left rail opens the app menu: **Settings**, **Help**,
 and **Downloads**. Settings opens as a workspace tab.
@@ -39,22 +35,22 @@ Nodes**, **Workflow Settings**, **Skills**, and **Workspace** files.
 The left rail's direct icons are **Documents**, **Chats**, **Library**, and
 **Nodes**.
 
-Two extras: [Mobile](mobile-app.md) gives you a touch-optimized Chat,
-Mini-Apps, and Graph Editor, and the [desktop app](electron-views.md) adds an
-install wizard, a system tray, and frameless mini-app windows.
-
----
+The [mobile app](mobile-app.md) has its own Chat, Mini-Apps, and Graph Editor. The [desktop app](electron-views.md) adds an install wizard, a system tray, and frameless mini-app windows.
 
 ## Projects
 
-A project is a name over the documents that belong to one job, such as a board,
-a script, a cut, or the key art. The **Project** selector at the left of the tab
-bar switches the active project, and new documents land in it.
+A project is a folder that holds the documents and media of one job, such as a
+board, a script, a cut, or the key art. In the desktop app it is a real folder on
+your disk, `~/NodeTool/<project name>` by default. On NodeTool Cloud it is a
+folder in cloud storage. The **Files** section of the left panel shows it. The
+**Project** selector at the left of the tab bar switches the active project, and
+new documents land in it as files.
 
 ![Projects list](assets/screenshots/project-list.png)
 
 See [Projects](projects.md) for the project list, starting a project, filing and
-copying documents, and archiving or deleting.
+copying documents, and archiving or deleting, and [Project folders](workspaces.md)
+for what each file in the folder is.
 
 ---
 
@@ -86,10 +82,7 @@ output slots, and help.
 
 ![Chat Interface](assets/screenshots/global-chat-interface.png)
 
-The agent, one panel over from whatever you have open. Describe a workflow and
-it builds one; ask for a change and it edits the open document — graph, sketch,
-timeline, storyboard, script, or mini app. It also runs workflows, takes image
-and audio and document attachments, and keeps each thread's history separate.
+The agent edits the document you have open and runs workflows. Chat takes image, audio, and document attachments. Each thread keeps its own history.
 
 On desktop, the tray icon opens a standalone chat window. Threads sync with the
 main app.
@@ -100,12 +93,11 @@ main app.
 
 ![Mini App — Run view](assets/screenshots/mini-app-run.png)
 
-A form or dashboard over your workflows, with the graph hidden — the version you
-hand to someone who has never heard of NodeTool.
+A form over your workflows with the graph hidden. See [Mini Apps](mini-apps.md).
 
 1. Build the workflows in the editor.
-2. Choose **+ New → New app** in the tab bar. To scaffold one from a graph, use
-   the from-workflow button in the left panel's **Apps** list.
+2. Choose **+ New → New app** in the tab bar. To start from an existing workflow, use
+   **Create app from workflow** in the left panel's **Apps** list.
 3. Lay out input widgets, a run button, and display widgets in the app's tab.
 4. Flip the tab to **Run**, then publish.
 
@@ -119,11 +111,8 @@ its own window.
 
 ![Asset Explorer](assets/screenshots/asset-explorer.png)
 
-Images (PNG, JPG, GIF, WebP), audio (MP3, WAV, M4A), video (MP4, MOV, WebM), and
-documents (PDF, TXT, Markdown).
-
-Drag files into the panel to upload, drag one onto the canvas to use it, click to
-preview. Audio previews render a WaveSurfer waveform you can scrub, in the
+Supported types: images (PNG, JPG, GIF, WebP), audio (MP3, WAV, M4A), video (MP4, MOV, WebM), and documents (PDF, TXT, Markdown). Drag files into the panel to upload, drag one onto the canvas to use it, click to
+preview. Audio previews render a interactive waveform you can scrub, in the
 explorer and in node results.
 
 ---
@@ -185,48 +174,6 @@ The six worth memorizing:
 | `F` | Fit view |
 | `Esc` | Stop workflow |
 
-Press `Ctrl/⌘+/` for the full list inside the app.
+Press `Ctrl/⌘+/` for the full list inside the app. Every shortcut, by editor, is in [Keyboard Shortcuts](keyboard-shortcuts.md).
 
-### Global
-
-| Shortcut | Action |
-|----------|--------|
-| `Ctrl/⌘+K` | Command Menu |
-| `Ctrl/⌘+,` | Settings |
-| `Ctrl/⌘+Shift+Z` | Redo |
-| `Ctrl/⌘+1…9` | Switch to tab 1 to 9 |
-| `Ctrl+PageUp` / `Ctrl+PageDown` | Previous or next tab |
-| `Ctrl/⌘+T` | New workflow (desktop app) |
-| `Ctrl/⌘+W` | Close tab (desktop app) |
-
-### Editor
-
-| Shortcut | Action |
-|----------|--------|
-| `Ctrl/⌘+F` | Find in workflow |
-| `Ctrl/⌘+D` | Duplicate |
-| `Ctrl/⌘+G` | Group |
-| `B` | Disable or enable selected nodes |
-| `A` | Align nodes |
-| `I` | Toggle Inspector |
-| `L` | Toggle Logs panel |
-| `Delete` / `Backspace` | Delete selection |
-
-See the [Workflow Editor](workflow-editor.md#keyboard-shortcuts) for the complete editor list.
-
-### Chat
-
-| Shortcut | Action |
-|----------|--------|
-| `Enter` | Send message |
-| `Shift+Enter` | New line |
-| `Esc` | Stop generation |
-
----
-
-## Next Steps
-
-- **[Workflow Editor](workflow-editor.md)** – The canvas in depth
-- **[Editor Panels](editor-panels.md)** – Left, right, bottom, and floating panels
-- **[Tips & Tricks](tips-and-tricks.md)** – Shortcuts the docs bury
-- **[Cookbook](cookbook.md)** – Workflow patterns
+Related: [Tips & Tricks](tips-and-tricks.md), [Cookbook](cookbook.md).

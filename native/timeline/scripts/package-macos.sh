@@ -83,14 +83,15 @@ ffsrc=$(ls -d build-ffmpeg-lgpl/src/ffmpeg-* | head -1)
 cp licenses/LGPL-3.0.txt "$lic/Qt-LGPL-3.0.txt"
 cp licenses/GPL-3.0.txt "$lic/Qt-GPL-3.0.txt"  # the LGPL v3 adds its terms to the GPL v3
 cp "$ffsrc/COPYING.LGPLv2.1" "$lic/FFmpeg-LGPL-2.1.txt"
-awk '/^This software is available as a choice/{f=1} f' third_party/miniaudio.h > "$lic/miniaudio.txt"
+awk '/^This software is available as a choice/{f=1} f' ../audio-io/third_party/miniaudio.h > "$lic/miniaudio.txt"
 cp ../ui_primitives/resources/licenses/LICENSE-Inter.txt "$lic/Inter-OFL-1.1.txt"
 cp ../ui_primitives/resources/licenses/LICENSE-JetBrainsMono.txt "$lic/JetBrainsMono-OFL-1.1.txt"
 cp ../ui_primitives/resources/licenses/LICENSE-MUI.txt "$lic/MUI-MIT.txt"
 cp ../ui_primitives/resources/licenses/LICENSE-Material-Icons.txt "$lic/Material-Icons-Apache-2.0.txt"
 cp ../ui_primitives/resources/licenses/MATERIAL-ICONS.md "$lic/Material-Icons-notice.md"
 cp ../ui_primitives/resources/icons/providers/README.md "$lic/Provider-Icons-notice.md"
-cp third_party/yoga/LICENSE "$lic/Yoga-MIT.txt"
+cp ../timeline-player/third_party/yoga/LICENSE "$lic/Yoga-MIT.txt"
+cp licenses/FilmCraft-MIT.txt "$lic/FilmCraft-MIT.txt"
 for f in "$lic"/*.txt; do [[ -s "$f" ]] || { echo "error: empty licence $f" >&2; exit 1; }; done
 # The corresponding source of the LGPL libraries. FFmpeg: the exact source
 # tarball and configure line, in the bundle. Qt comes from the selected SDK
@@ -125,7 +126,7 @@ PYTHON
 )
     qt_notice=(--qt-sdk "$qt_sdk")
 fi
-python3 scripts/macho-deps.py notices "$app" --brew-prefix "$(brew --prefix)" "${qt_notice[@]}" \
+python3 scripts/macho-deps.py notices "$app" --brew-prefix "$(brew --prefix)" ${qt_notice[@]+"${qt_notice[@]}"} \
     --local "{\"name\":\"FFmpeg\",\"match\":\"^lib(avcodec|avformat|avutil|avfilter|swscale|swresample)[.]\",\"version\":\"$ffmpeg_version\",\"licenses\":[\"FFmpeg-LGPL-2.1.txt\"],\"source\":{\"file\":\"$ffmpeg_tar\"}}" \
     --default-licence "qt=Qt-LGPL-3.0.txt,Qt-GPL-3.0.txt" > "$build/package-notices.txt"
 {
@@ -149,6 +150,7 @@ python3 scripts/macho-deps.py notices "$app" --brew-prefix "$(brew --prefix)" "$
     echo
     echo "miniaudio 0.11.22 (public domain or MIT No Attribution, licenses/miniaudio.txt), compiled in."
     echo "Yoga 3.2.1 (MIT), compiled in (licenses/Yoga-MIT.txt)."
+    echo "FilmCraft (MIT), algorithms ported to this editor (licenses/FilmCraft-MIT.txt)."
     echo "Inter and JetBrains Mono (SIL Open Font License 1.1), embedded."
     echo "MUI icons (MIT), Material Icons (Apache 2.0), and provider icons: see licenses/."
 } > "$src/SOURCES.txt"

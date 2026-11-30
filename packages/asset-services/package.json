@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/asset-services",
-  "version": "0.8.4",
+  "version": "0.8.19",
   "description": "Shared asset services for NodeTool hosts",
   "type": "module",
   "engines": {
@@ -18,14 +18,14 @@
     "@nodetool-ai/models": "*",
     "@nodetool-ai/protocol": "*",
     "@nodetool-ai/runtime": "*",
-    "@nodetool-ai/storage": "*",
-    "@hyzyla/pdfium": "^2.1.12"
+    "@nodetool-ai/storage": "*"
   },
   "devDependencies": {
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^5.0.1",
     "@types/node": "^22.0.0",
-    "sharp": "^0.35.3"
+    "sharp": "^0.35.3",
+    "@hyzyla/pdfium": "^2.1.12"
   },
   "exports": {
     ".": {
@@ -53,20 +53,70 @@
       "types": "./dist/asset-paths.d.ts",
       "import": "./dist/asset-paths.js"
     },
+    "./folder-lock-file": {
+      "nodetool-dev": "./src/folder-lock-file.ts",
+      "types": "./dist/folder-lock-file.d.ts",
+      "import": "./dist/folder-lock-file.js"
+    },
     "./storage": {
       "nodetool-dev": "./src/storage.ts",
       "types": "./dist/storage.d.ts",
       "import": "./dist/storage.js"
+    },
+    "./project-asset": {
+      "nodetool-dev": "./src/project-asset.ts",
+      "types": "./dist/project-asset.d.ts",
+      "import": "./dist/project-asset.js"
+    },
+    "./legacy-asset-move": {
+      "nodetool-dev": "./src/legacy-asset-move.ts",
+      "types": "./dist/legacy-asset-move.d.ts",
+      "import": "./dist/legacy-asset-move.js"
+    },
+    "./asset-references": {
+      "nodetool-dev": "./src/asset-references.ts",
+      "types": "./dist/asset-references.d.ts",
+      "import": "./dist/asset-references.js"
+    },
+    "./copy-asset-to-project": {
+      "nodetool-dev": "./src/copy-asset-to-project.ts",
+      "types": "./dist/copy-asset-to-project.d.ts",
+      "import": "./dist/copy-asset-to-project.js"
+    },
+    "./project-asset-file": {
+      "nodetool-dev": "./src/project-asset-file.ts",
+      "types": "./dist/project-asset-file.d.ts",
+      "import": "./dist/project-asset-file.js"
+    },
+    "./project-asset-directories": {
+      "nodetool-dev": "./src/project-asset-directories.ts",
+      "types": "./dist/project-asset-directories.d.ts",
+      "import": "./dist/project-asset-directories.js"
+    },
+    "./project-asset-storage": {
+      "nodetool-dev": "./src/project-asset-storage.ts",
+      "types": "./dist/project-asset-storage.d.ts",
+      "import": "./dist/project-asset-storage.js"
     },
     "./external-asset-lookup": {
       "nodetool-dev": "./src/external-asset-lookup.ts",
       "types": "./dist/external-asset-lookup.d.ts",
       "import": "./dist/external-asset-lookup.js"
     },
+    "./blob-store": {
+      "nodetool-dev": "./src/blob-store.ts",
+      "types": "./dist/blob-store.d.ts",
+      "import": "./dist/blob-store.js"
+    },
     "./scratch-keys": {
       "nodetool-dev": "./src/scratch-keys.ts",
       "types": "./dist/scratch-keys.d.ts",
       "import": "./dist/scratch-keys.js"
+    },
+    "./text-documents": {
+      "nodetool-dev": "./src/text-documents.ts",
+      "types": "./dist/text-documents.d.ts",
+      "import": "./dist/text-documents.js"
     }
   },
   "license": "MIT",
@@ -98,10 +148,14 @@
     "websocket"
   ],
   "peerDependencies": {
-    "sharp": "^0.35.3"
+    "sharp": "^0.35.3",
+    "@hyzyla/pdfium": "^2.1.12"
   },
   "peerDependenciesMeta": {
     "sharp": {
+      "optional": true
+    },
+    "@hyzyla/pdfium": {
       "optional": true
     }
   }

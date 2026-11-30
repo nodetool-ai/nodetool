@@ -56,12 +56,24 @@ export const MOBILE_DEPS = ["@nodetool-ai/protocol", "@nodetool-ai/app-runtime"]
  * skill's SKILL.md is product content that the agents suites read, not prose.
  */
 export const DOC_ONLY =
-  /^(?!packages\/system-skills\/)(?:(?:.*\/)?[^/]+\.mdx?$|docs\/|\.github\/|\.claude\/|\.vscode\/|LICENSE$|\.gitignore$)/;
+  /^(?!packages\/system-skills\/)(?:(?:.*\/)?[^/]+\.mdx?$|docs\/|\.github\/|\.claude\/|\.vscode\/|LICENSE$|\.gitignore$|glama\.json$)/;
 
 const VALIDATE_EXAMPLES = {
   label: "validate-examples",
   command: "node",
   args: ["scripts/validate-examples.mjs"]
+};
+
+/**
+ * The CMake projects under native/ whose ctest tests
+ * `scripts/test-affected-native.mjs` selects from each build's dependency
+ * model. One run covers every project, so a change that spans several still
+ * runs one step.
+ */
+export const NATIVE_CTEST = {
+  label: "native ctest: affected tests",
+  command: "node",
+  args: ["scripts/test-affected-native.mjs"]
 };
 
 function websocketTest(name) {
@@ -121,10 +133,18 @@ export const PATH_CHECKS = [
     steps: [NATIVE_GAME_CHECK]
   },
   {
-    path: /^native\/ui_primitives\//,
+    path: /^native\/(?:ui_primitives|files|media-player)\//,
     steps: [
       { label: "native UI: design contracts", command: "python3", args: ["native/ui_primitives/tools/check_design.py", "--strict"] },
       { label: "native UI: dependency boundaries", command: "python3", args: ["native/ui_primitives/tools/check_dependencies.py"] }
+    ]
+  },
+  { path: /^native\/(?:audio-io|files|gpu-preview|media-player|graph-runner|jobs|kernels|model-picker|node-editor|realtime|storyboard|timeline|timeline-player)\//, steps: [NATIVE_CTEST] },
+  {
+    path: /^native\/parity\//,
+    steps: [
+      { label: "native parity: census", command: "node", args: ["native/parity/census.mjs", "--check"] },
+      { label: "native parity: unit tests", command: "node", args: ["--test", "native/parity/tests/census.test.mjs", "native/parity/tests/run.test.mjs"] }
     ]
   },
   {
@@ -132,12 +152,29 @@ export const PATH_CHECKS = [
     steps: [{ label: "native chat: build and conformance", command: "node", args: ["native/chat/scripts/check.mjs"] }]
   },
   {
+    path: /^scripts\/(?:provider-model-gaps\.mjs|provider-gaps\/|__tests__\/provider-model-gaps\.test\.mjs)/,
+    steps: [{ label: "provider model gap and drift helpers", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/provider-model-gaps.test.mjs"] }]
+  },
+  {
+    path: /^scripts\/(?:code-health\.mjs|code-health\/|__tests__\/code-health\.test\.mjs)/,
+    steps: [{ label: "code-health dashboard", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/code-health.test.mjs"] }]
+  },
+  {
     path: /^scripts\/(?:ci-plan\.mjs|__tests__\/ci-plan\.test\.mjs)$/,
     steps: [{ label: "CI planning regressions", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/ci-plan.test.mjs"] }]
   },
   {
-    path: /^scripts\/(?:test-affected\.mjs|smoke-backend-bundle\.mjs|__tests__\/(?:test-affected|smoke-backend-bundle|desktop-release-recovery)\.test\.mjs)$/,
+    path: /^scripts\/(?:test-affected\.mjs|smoke-backend-bundle\.mjs|check-linux-isa-baseline\.mjs|__tests__\/(?:test-affected|smoke-backend-bundle|desktop-release-recovery|check-linux-isa-baseline)\.test\.mjs)$/,
     steps: [{ label: "script regressions", command: "npm", args: ["run", "test:scripts"] }]
+  },
+  {
+    path: /^scripts\/(?:(?:test-affected-native|native-ci-test-selection)\.mjs$|__tests__\/(?:(?:test-affected-native|native-ci-test-selection)\.test\.mjs$|fixtures\/test-affected-native\/))/,
+    steps: [{ label: "native test selection", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/test-affected-native.test.mjs", "scripts/__tests__/native-ci-test-selection.test.mjs"] }]
+  },
+  {
+    // native/.clang-tidy feeds only this lint, which the native CI jobs run.
+    path: /^(?:native\/\.clang-tidy$|scripts\/(?:native-lint\.mjs|__tests__\/native-lint\.test\.mjs)$)/,
+    steps: [{ label: "native lint helpers", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/native-lint.test.mjs"] }]
   },
   {
     path: /^scripts\/(?:bump-version\.mjs|__tests__\/bump-version\.test\.mjs)$/,
@@ -192,11 +229,32 @@ export const PATH_CHECKS = [
     ]
   },
   { path: /^marketing\//, steps: [] },
+  // Engineering skills and their helper scripts. No suite reads them, and
+  // `npm run check:agents-docs` (part of `npm run lint`) checks the tree.
+  { path: /^\.agents\//, steps: [] },
+  // The backlog lint configs. Only `npm run lint` and the anti-slop
+  // scripts read them.
+  { path: /^\.oxlintrc\.anti-slop(?:-enforced)?\.json$/, steps: [] },
+  // Python training scripts run by hand on a rented GPU. No suite runs them.
+  { path: /^scripts\/finetune\//, steps: [] },
+  {
+    path: /^scripts\/(?:crap-score\.mjs|__tests__\/crap-score\.test\.mjs)$/,
+    steps: [{ label: "CRAP scoring", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/crap-score.test.mjs"] }]
+  },
+  // Any other script suite. It tests a script, not a workspace. `fallback`:
+  // used only when no entry above names the file.
+  { path: /^scripts\/__tests__\//, fallback: true, steps: [{ label: "script regressions", command: "npm", args: ["run", "test:scripts"] }] },
   {
     // The JUCE helper builds with CMake. The VST host workflow runs the same
     // build on macOS and Windows.
     path: /^native\/vst-host\//,
     steps: [{ label: "vst-host: build and vst_host_test", command: "node", args: ["electron/scripts/build-vst-host.mjs", "--test"] }]
+  },
+  {
+    // The account library and the desktop app's helper build with CMake. The
+    // account helper workflow runs the same build on macOS and Windows.
+    path: /^native\/(?:account|account-helper)\//,
+    steps: [{ label: "account helper: build and tests", command: "node", args: ["electron/scripts/build-account-helper.mjs", "--test"] }]
   },
   {
     // The rankings sync, its matcher and the naming helper the GenSpend sync
@@ -305,7 +363,9 @@ export function buildPlan(files, packages, computeAffected) {
   }
   for (const file of result.unmatched) {
     if (DOC_ONLY.test(file)) continue;
-    const checks = PATH_CHECKS.filter((c) => c.path.test(file));
+    const matching = PATH_CHECKS.filter((c) => c.path.test(file));
+    const specific = matching.filter((c) => !c.fallback);
+    const checks = specific.length > 0 ? specific : matching;
     if (checks.length === 0) globalFiles.push(file);
     for (const step of checks.flatMap((c) => c.steps)) pathSteps.set(step.label, step);
   }
@@ -446,14 +506,18 @@ export function buildGateArgv(files) {
   return ["run", "dev:nodetool", "--", "harness", "gate", "--dry-run", ...files];
 }
 
-function run(command, args) {
-  const bin =
-    process.platform === "win32" && (command === "npm" || command === "npx")
-      ? `${command}.cmd`
-      : command;
+export function run(command, args, cwd = repoRoot) {
+  let bin = command;
+  let commandArgs = args;
+  if (process.platform === "win32" && (command === "npm" || command === "npx")) {
+    const npmCli = process.env.npm_execpath || join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+    const cli = command === "npm" ? npmCli : join(dirname(npmCli), "npx-cli.js");
+    bin = process.execPath;
+    commandArgs = [cli, ...args];
+  }
   console.log(`\n$ ${command} ${args.join(" ")}`);
-  const result = spawnSync(bin, args, {
-    cwd: repoRoot,
+  const result = spawnSync(bin, commandArgs, {
+    cwd,
     stdio: "inherit",
     env: { ...process.env, NODETOOL_NATIVE_GAME_WORKER: process.env.NODETOOL_NATIVE_GAME_WORKER ?? join(repoRoot, "native/game/build", process.platform === "win32" ? "game-worker.exe" : "game-worker") }
   });

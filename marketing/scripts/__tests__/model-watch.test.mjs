@@ -26,6 +26,13 @@ test("matchesSlug is token-aware, not naive substring", () => {
   assert.ok(matchesSlug("google/veo-3", "veo-3"));
 });
 
+test("matchesSlug treats . _ and / like - in ids and display names", () => {
+  assert.ok(matchesSlug("stability-ai/stable-diffusion-3.5-large", "stable-diffusion-3-5"));
+  assert.ok(matchesSlug("Minimax_Image_01", "minimax-image-01"));
+  assert.ok(matchesSlug("minimax/image-01", "minimax-image-01"));
+  assert.ok(!matchesSlug("stability-ai/stable-diffusion-3.5-large", "stable-diffusion-3-4"));
+});
+
 test("classifyProvider: covered, ignored, and new are split correctly", () => {
   const knownSlugs = ["flux", "imagen"];
   const watchlist = loadWatchlist({
@@ -64,4 +71,17 @@ test("watchlist suppression is case-insensitive", () => {
 test("deriveSeedSlug takes the last path segment", () => {
   assert.equal(deriveSeedSlug("fal-ai/flux/schnell"), "schnell");
   assert.equal(deriveSeedSlug("black-forest-labs/FLUX.1-dev"), "flux-1-dev");
+});
+
+test("aliases are loaded lowercase and cover ids the page slug misses", () => {
+  const watchlist = loadWatchlist({ aliases: ["Gemini-25-Flash-Image"] });
+  assert.deepEqual(watchlist.aliases, ["gemini-25-flash-image"]);
+  const r = classifyProvider(
+    "fal_ai",
+    [{ id: "fal-ai/gemini-25-flash-image/edit", name: "Gemini 2.5 Flash Image" }],
+    ["nano-banana", ...watchlist.aliases],
+    watchlist
+  );
+  assert.equal(r.covered, 1);
+  assert.equal(r.newCount, 0);
 });

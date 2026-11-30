@@ -1,13 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import yaml from "js-yaml";
 import { belongsToShard } from "../../packages/mutator/dist/shards.js";
-import { aggregate, createPlan, executePartition, createPartitions, mutantWorkers, TARGETS } from "../mutation-ci.mjs";
+import { aggregate, createJobs, createPlan, executeJob, executePartition, createPartitions, mutantWorkers, resolveBase, TARGETS } from "../mutation-ci.mjs";
 
-const helper = new URL("../mutation-ci.mjs", import.meta.url).pathname;
+const helper = fileURLToPath(new URL("../mutation-ci.mjs", import.meta.url));
 let resultDirectory;
 let root;
 let plan;
@@ -30,7 +31,7 @@ beforeAll(() => {
   mkdirSync(join(root, "packages/agents/tests"));
   writeFileSync(join(root, "packages/agents/src/math.mjs"), "export const previous = true;\n");
   writeFileSync(join(root, "packages/agents/src/batch.mjs"), "export const previous = true;\n");
-  writeFileSync(join(root, "packages/agents/tests/run.mjs"), "import { positive, double, triple } from '../src/math.mjs';\nimport * as batch from '../src/batch.mjs';\nif (!positive(5) || positive(-5) || double(3) !== 6 || triple(3) !== 9 || !Object.values(batch).every((fn) => fn())) process.exit(1);\n");
+  writeFileSync(join(root, "packages/agents/tests/run.mjs"), "import { existsSync } from 'node:fs';\nimport { positive, double, triple } from '../src/math.mjs';\nimport * as batch from '../src/batch.mjs';\nif (existsSync(new URL('../../../.metrics/fail-baseline', import.meta.url))) process.exit(1);\nif (!positive(5) || positive(-5) || double(3) !== 6 || triple(3) !== 9 || !Object.values(batch).every((fn) => fn())) process.exit(1);\n");
   writeFileSync(join(root, "packages/agents/src/kept logic.mjs"), "export function retained(n) { return n + 10; }\n");
   git("init", "-q");
   git("add", ".");
@@ -42,7 +43,8 @@ beforeAll(() => {
   git("add", ".");
   git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "add functions");
   plan = createPlan(root, base);
-  expect(plan.version).toBe(2);
+  expect(plan.version).toBe(3);
+  expect(plan.jobs).toEqual(plan.partitions.map(({ id }) => ({ id, partitions: [id] })));
   expect(plan.partitions.length).toBeGreaterThan(3);
   expect(plan.selectedIds).toHaveLength(21);
   const batch = plan.partitions.filter((partition) => partition.file.endsWith("batch.mjs"));
@@ -53,10 +55,10 @@ beforeAll(() => {
   put(path, plan);
   resultDirectory = join(root, ".metrics/results");
   outputs = plan.partitions.map(({ id }) => join(resultDirectory, `mutation-result-partition-${id}`));
-  for (const [offset, output] of outputs.entries()) {
-    execFileSync(process.execPath, [helper, "run", path, String(plan.partitions[offset].id), output], { cwd: root, encoding: "utf8" });
+  for (const job of plan.jobs) {
+    execFileSync(process.execPath, [helper, "run-job", path, String(job.id), resultDirectory], { cwd: root, encoding: "utf8" });
   }
-});
+}, 180_000);
 
 function changeReceipt(index, mutate, check) {
   const path = join(outputs[index], "receipt.json");
@@ -71,7 +73,7 @@ function changeReceipt(index, mutate, check) {
   }
 }
 
-describe("mutation CI exact union", () => {
+describe("mutation CI exact union", { timeout: 60_000 }, () => {
   it("combines actual independent shard outcomes and honest partial scores", () => {
     const result = aggregate(root, plan, outputs);
     expect(result.score).toContain("86.36%** | **19 / 22**");
@@ -96,12 +98,13 @@ describe("mutation CI exact union", () => {
     expect(receipts.flatMap((receipt) => receipt.completed).filter((item) => item.outcome === "survived")).toHaveLength(2);
   });
 
-  it("rejects missing, repeated, cancelled, and baseline-failed shards", () => {
+  it("rejects missing, repeated, cancelled, and failed shards", () => {
     expect(() => aggregate(root, plan, outputs.slice(1))).toThrow(/Missing/);
     expect(() => aggregate(root, plan, [...outputs.slice(0, -1), outputs[0]])).toThrow(/duplicate|indices/);
     for (const mutate of [
       (receipt) => { receipt.complete = false; },
-      (receipt) => { receipt.code = 2; },
+      (receipt) => { receipt.code = 1; },
+      (receipt) => { receipt.version = 2; },
       (receipt) => { receipt.plan.base = "0".repeat(40); },
       (receipt) => { receipt.partition.shard.count += 1; },
       (receipt) => { receipt.partition.shard.index = 0; },
@@ -113,9 +116,63 @@ describe("mutation CI exact union", () => {
     }
   });
 
-  it("rejects invalid partition requests before executing mutations", async () => {
+  it("skips a partition whose baseline failed and reports the rest", async () => {
+    const index = plan.partitions.findIndex((partition) => partition.assignedIds.length > 0);
+    const partition = plan.partitions[index];
+    const marker = join(root, ".metrics/fail-baseline");
+    const output = join(root, ".metrics/baseline-failed/partition");
+    writeFileSync(marker, "");
+    try {
+      await executePartition(root, plan, partition.id, output);
+    } finally {
+      rmSync(marker);
+    }
+    const receipt = json(join(output, "receipt.json"));
+    expect(receipt).toMatchObject({ version: 3, code: 2, complete: true, completed: [], assignedIds: partition.assignedIds });
+    expect(readFileSync(join(output, "completed.ndjson"), "utf8")).toBe("");
+    const withSkip = outputs.map((item, offset) => (offset === index ? output : item));
+    const full = aggregate(root, plan, outputs);
+    const result = aggregate(root, plan, withSkip);
+    expect(result.skipped).toEqual([{ partition: partition.id, file: partition.file, ids: partition.assignedIds }]);
+    expect(result.snapshots.length).toBeLessThan(full.snapshots.length);
+    expect(full.skipped).toEqual([]);
+    // A baseline failure that claims completed mutants is not a skip.
+    const path = join(output, "receipt.json");
+    const before = readFileSync(path, "utf8");
+    try {
+      put(path, { ...receipt, completed: [{ id: partition.assignedIds[0], outcome: "killed" }] });
+      writeFileSync(join(output, "completed.ndjson"), `${JSON.stringify({ id: partition.assignedIds[0], outcome: "killed" })}\n`);
+      expect(() => aggregate(root, plan, withSkip)).toThrow(/failed baseline/);
+    } finally {
+      writeFileSync(path, before);
+      writeFileSync(join(output, "completed.ndjson"), "");
+    }
+  });
+
+  it("lists skipped partitions in the public CLI report", async () => {
+    const results = join(root, ".metrics/baseline-failed-cli");
+    const index = plan.partitions.findIndex((partition) => partition.assignedIds.length > 0);
+    const partition = plan.partitions[index];
+    cpSync(resultDirectory, results, { recursive: true });
+    const target = join(results, `mutation-result-partition-${partition.id}`);
+    rmSync(target, { recursive: true });
+    const marker = join(root, ".metrics/fail-baseline");
+    writeFileSync(marker, "");
+    try {
+      await executePartition(root, plan, partition.id, target);
+    } finally {
+      rmSync(marker);
+    }
+    const report = execFileSync(process.execPath, [helper, "aggregate", join(root, ".metrics/plan.json"), results], { cwd: root, encoding: "utf8" });
+    expect(report).toContain("1 partitions were skipped because their baseline tests failed");
+    expect(report).toContain(`- ${partition.file} (partition ${partition.id}, ${partition.assignedIds.length} mutants)`);
+    expect(report).toContain("::warning::Some partitions were skipped");
+  });
+
+  it("rejects invalid partition and job requests before executing mutations", async () => {
     for (const id of [0, 99, 1.5, "1", NaN, Infinity, { index: 1, count: 8 }]) {
       await expect(executePartition(root, plan, id, join(root, ".metrics/invalid-partition"))).rejects.toThrow();
+      await expect(executeJob(root, plan, id, join(root, ".metrics/invalid-job"))).rejects.toThrow(/job ID/);
     }
   });
 
@@ -211,7 +268,7 @@ describe("mutation CI exact union", () => {
     }
   });
 
-  it("rejects source pins, commands, files, and partition tampering", async () => {
+  it("rejects source pins, commands, files, and partition tampering", { timeout: 120_000 }, async () => {
     for (const alter of [
       (value) => { value.head = "0".repeat(40); },
       (value) => { value.tree = "0".repeat(40); },
@@ -221,12 +278,16 @@ describe("mutation CI exact union", () => {
       (value) => { value.files.push(value.files[0]); },
       (value) => { value.partitions.pop(); },
       (value) => { value.partitions.push(value.partitions[0]); },
-      (value) => { value.partitions[0].file = "packages/agents/src/unknown.mjs"; }
+      (value) => { value.partitions[0].file = "packages/agents/src/unknown.mjs"; },
+      (value) => { value.jobs.pop(); },
+      (value) => { value.jobs[0].partitions = []; },
+      (value) => { value.jobs[1].partitions.push(value.jobs[0].partitions[0]); }
     ]) {
       const invalid = structuredClone(plan);
       alter(invalid);
       expect(() => aggregate(root, invalid, outputs)).toThrow(/Frozen/);
       await expect(executePartition(root, invalid, 1, join(root, ".metrics/rejected-plan"))).rejects.toThrow(/Frozen/);
+      await expect(executeJob(root, invalid, 1, join(root, ".metrics/rejected-job"))).rejects.toThrow(/Frozen/);
     }
   });
 
@@ -235,8 +296,10 @@ describe("mutation CI exact union", () => {
     expect(empty.files).toEqual([]);
     expect(empty.selectedIds).toEqual([]);
     expect(empty.partitions).toEqual([{ id: 1, file: null, shard: null, assignedIds: [] }]);
-    const output = join(root, ".metrics/empty-result");
-    await executePartition(root, empty, 1, output);
+    expect(empty.jobs).toEqual([{ id: 1, partitions: [1] }]);
+    const results = join(root, ".metrics/empty-results");
+    await executeJob(root, empty, 1, results);
+    const output = join(results, "mutation-result-partition-1");
     expect(json(join(output, "receipt.json"))).toMatchObject({ code: 0, complete: true, completed: [] });
     const result = aggregate(root, empty, [output]);
     expect(result.snapshots).toEqual([]);
@@ -255,8 +318,8 @@ describe("mutation CI exact union", () => {
         return [line.slice(0, separator), line.slice(separator + 1)];
       }));
       expect(values.head).toBe(plan.head);
-      expect(JSON.parse(values.matrix)).toEqual({ partition: json(file).partitions.map((item) => item.id) });
-      expect(JSON.parse(values.matrix).partition.length).toBeGreaterThan(0);
+      expect(JSON.parse(values.matrix)).toEqual({ job: json(file).jobs.map((item) => item.id) });
+      expect(JSON.parse(values.matrix).job.length).toBeGreaterThan(0);
     }
   });
 
@@ -289,6 +352,7 @@ describe("bounded source partitions", () => {
     const before = structuredClone(captured);
     const partitions = createPartitions(captured.files);
     expect(partitions).toHaveLength(78);
+    expect(createJobs(partitions)).toEqual(partitions.map(({ id }) => ({ id, partitions: [id] })));
     expect(captured.selectedIds).toHaveLength(926);
     expect(partitions.flatMap((item) => item.assignedIds).sort()).toEqual([...captured.selectedIds].sort());
     expect(new Set(partitions.flatMap((item) => item.assignedIds)).size).toBe(926);
@@ -321,47 +385,95 @@ describe("bounded source partitions", () => {
     expect(partitions.filter((item) => belongsToShard(foundButUnchanged, item.shard))).toHaveLength(1);
   });
 
-  it("preserves zero-selected files and rejects oversized or duplicate manifests", () => {
+  it("preserves zero-selected files and rejects duplicate manifests", () => {
     expect(createPartitions([{ file: "packages/agents/src/empty.ts", selectedIds: [] }]))
       .toEqual([{ id: 1, file: "packages/agents/src/empty.ts", shard: { index: 1, count: 1 }, assignedIds: [] }]);
     const files = Array.from({ length: 257 }, (_, index) => ({ file: `packages/agents/src/file${index}.ts`, selectedIds: [] }));
-    expect(() => createPartitions(files)).toThrow(/256-job/);
-    expect(() => createPartitions([{ file: "packages/runtime/src/large.ts", selectedIds: Array.from({ length: 20000 }, (_, index) => `site-${index}`) }]))
-      .toThrow(/256-job/);
+    expect(createPartitions(files)).toHaveLength(257);
     expect(() => createPartitions([files[0], files[0]])).toThrow(/duplicate/);
     expect(() => createPartitions([{ ...files[0], selectedIds: ["same", "same"] }])).toThrow(/duplicate/);
   });
+
+  // A failed day widens the next window, so the selection can outgrow one
+  // partition per matrix job. Such a plan failed on 2026-11-16 and every day after.
+  it("runs every partition of an over-limit selection in at most 256 matrix jobs", () => {
+    const ids = (prefix, count) => Array.from({ length: count }, (_, index) => `${prefix}-${index}`);
+    const files = [
+      ...Array.from({ length: 300 }, (_, index) => ({ file: `packages/agents/src/file${index}.ts`, selectedIds: ids(`agents${index}`, index % 3 === 0 ? 20 : 5) })),
+      ...Array.from({ length: 40 }, (_, index) => ({ file: `packages/runtime/src/empty${index}.ts`, selectedIds: [] })),
+      { file: "packages/runtime/src/large.ts", selectedIds: ids("runtime", 20000) }
+    ];
+    const partitions = createPartitions(files);
+    expect(partitions.length).toBeGreaterThan(256);
+    expect(partitions.flatMap((item) => item.assignedIds).sort()).toEqual(files.flatMap((file) => file.selectedIds).sort());
+    const jobs = createJobs(partitions);
+    expect(jobs).toHaveLength(256);
+    expect(jobs.map((job) => job.id)).toEqual(Array.from({ length: 256 }, (_, index) => index + 1));
+    expect(jobs.every((job) => job.partitions.length > 0)).toBe(true);
+    expect(jobs.flatMap((job) => job.partitions).sort((a, b) => a - b)).toEqual(partitions.map((item) => item.id));
+    expect(createJobs(structuredClone(partitions))).toEqual(jobs);
+    // Each job's share of the per-job site budget differs from the lightest
+    // job's by at most one partition.
+    const budget = (id) => {
+      const partition = partitions[id - 1];
+      return partition.assignedIds.length / (partition.file.startsWith("packages/agents/") ? 16 : 64);
+    };
+    const loads = jobs.map((job) => job.partitions.reduce((sum, id) => sum + budget(id), 0));
+    expect(Math.max(...loads) - Math.min(...loads)).toBeLessThanOrEqual(Math.max(...partitions.map((item) => budget(item.id))));
+    const counts = jobs.map((job) => job.partitions.length);
+    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(Math.ceil(partitions.length / 256) + 1);
+  });
 });
 
-it("pins every CI checkout and preserves complete target, budget, and aggregate contracts", () => {
+it("pins every CI checkout and preserves complete target, budget, and aggregate contracts", { timeout: 30_000 }, () => {
   const workflow = yaml.load(readFileSync(new URL("../../.github/workflows/mutation-changed.yml", import.meta.url), "utf8"));
-  expect(workflow.permissions).toEqual({ contents: "read" });
+  expect(workflow.permissions).toEqual({ contents: "read", packages: "read" });
   const jobs = workflow.jobs;
   expect(jobs["mutate-changed"].strategy).toEqual({ "fail-fast": false, "max-parallel": 32, matrix: "${{ fromJSON(needs.plan.outputs.matrix) }}" });
   expect(jobs.plan.outputs.matrix).toBe("${{ steps.plan.outputs.matrix }}");
-  expect(jobs["mutate-changed"].steps.find((step) => step.name === "Mutate every assigned changed-function site").run)
-    .toBe('node scripts/mutation-ci.mjs run .metrics/mutation-ci/plan.json "$PARTITION" ".metrics/mutation-ci/partition-$PARTITION"');
+  const mutateStep = jobs["mutate-changed"].steps.find((step) => step.name === "Mutate every assigned changed-function site");
+  expect(mutateStep.env).toEqual({ JOB: "${{ matrix.job }}" });
+  expect(mutateStep.run).toBe('node scripts/mutation-ci.mjs run-job .metrics/mutation-ci/plan.json "$JOB" .metrics/mutation-ci/results');
+  const uploads = jobs["mutate-changed"].steps.filter((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  expect(uploads.map((step) => step.with.name)).toEqual([
+    "mutation-evidence-job-${{ matrix.job }}-attempt-${{ github.run_attempt }}",
+    "mutation-result-job-${{ matrix.job }}"
+  ]);
+  expect(uploads.every((step) => step.with.path === ".metrics/mutation-ci/results" && step.if === "always()")).toBe(true);
   const aggregateCommand = jobs["mutation-complete"].steps.find((step) => step.name === "Verify the exact union and report survivors").run;
   expect(aggregateCommand.trim().split(/\s+/)).toEqual([
     "node", "scripts/mutation-ci.mjs", "aggregate", ".metrics/mutation-ci/plan.json",
     ".metrics/mutation-ci/results"
   ]);
-  for (const job of Object.values(jobs)) {
-    expect(job["timeout-minutes"]).toBe(job === jobs["mutate-changed"] ? 180 : 45);
+  // ci-image calls the reusable image workflow, which sets its own timeout.
+  expect(jobs["ci-image"].uses).toBe("./.github/workflows/ci-image.yml");
+  for (const [name, job] of Object.entries(jobs)) {
+    if (name === "ci-image") { continue; }
+    expect(job["timeout-minutes"]).toBe(job === jobs["mutate-changed"] ? 360 : 45);
     const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
     expect(checkout.with["fetch-depth"]).toBe(0);
     expect(checkout.with.filter).toBe("blob:none");
-    if (job !== jobs.plan) {
-      expect(checkout.with.ref).toBe("${{ needs.plan.outputs.head }}");
-    }
+    // The default ref is the run's own commit. An explicit ref from a job
+    // output reads to CodeQL as a checkout of untrusted code.
+    expect(checkout.with.ref).toBeUndefined();
     for (const artifact of job.steps.filter((step) => step.uses?.startsWith("actions/upload-artifact@"))) {
       expect(artifact.with["include-hidden-files"]).toBe(true);
       expect(artifact.with["if-no-files-found"]).toBe("error");
     }
   }
-  expect(jobs.plan.steps.find((step) => step.id === "plan").env.BASE).toBe("${{ github.event.pull_request.base.sha }}");
-  expect(jobs["mutation-complete"].if).toBe("always()");
-  expect(jobs["mutation-complete"].needs).toEqual(["plan", "mutate-changed"]);
+  expect(jobs.plan.steps.find((step) => step.id === "plan").env.BASE).toBe("${{ steps.base.outputs.base }}");
+  const baseStep = jobs.plan.steps.find((step) => step.id === "base");
+  expect(baseStep.run).toBe('node scripts/mutation-ci.mjs base $REQUIRED "$PREVIOUS"');
+  expect(baseStep.env.REQUIRED).toBe("${{ steps.previous.outputs.required }}");
+  expect(jobs.plan.permissions).toEqual({ contents: "read", actions: "read", packages: "read" });
+  // A successful dispatched run moves the base too, so a dispatch with a
+  // recent `base` clears a backlog left by failed days.
+  const previous = jobs.plan.steps.find((step) => step.id === "previous").run;
+  expect(previous).toContain("--status success");
+  expect(previous).not.toContain("--event");
+  expect(jobs["mutate-changed"].if).toBe("needs.plan.outputs.mutants != '0'");
+  expect(jobs["mutation-complete"].if).toBe("always() && needs.plan.outputs.mutants != '0'");
+  expect(jobs["mutation-complete"].needs).toEqual(["ci-image", "plan", "mutate-changed"]);
   const guard = jobs["mutation-complete"].steps[0];
   expect(guard.env).toEqual({ PLAN: "${{ needs.plan.result }}", MUTATIONS: "${{ needs.mutate-changed.result }}" });
   for (const plan of ["success", "failure", "cancelled", "skipped"]) {
@@ -371,9 +483,58 @@ it("pins every CI checkout and preserves complete target, budget, and aggregate 
     }
   }
   expect(TARGETS).toEqual(["agents", "auth", "config", "kernel", "mutator", "node-sdk", "runtime", "security", "storage"].map((name) => `packages/${name}/src`));
-  for (const path of ["scripts/mutation-ci.mjs", "scripts/mutation-score.mjs", "scripts/__tests__/mutation-ci.test.mjs", "packages/mutator/tests/**"]) {
-    expect(workflow.on.pull_request.paths).toContain(path);
-  }
+  expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+  expect(workflow.on.schedule).toEqual([{ cron: "0 2 * * *" }]);
+  expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
+});
+
+it("diffs against the previous successful head, or the last commit before the window", () => {
+  const repo = mkdtempSync(join(tmpdir(), "mutation-base-"));
+  const run = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+  const commit = (message, date) => {
+    writeFileSync(join(repo, "file.txt"), message);
+    run("add", ".");
+    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", message], {
+      env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }
+    });
+    return run("rev-parse", "HEAD");
+  };
+  run("init", "-q");
+  const old = commit("old", "2020-01-01T00:00:00Z");
+  const yesterday = commit("yesterday", "2020-01-02T00:00:00Z");
+  const today = commit("today", "2020-01-03T00:00:00Z");
+  const since = "2020-01-02T12:00:00Z";
+  expect(resolveBase(repo, old, since)).toBe(old);
+  expect(resolveBase(repo, "", since)).toBe(yesterday);
+  expect(resolveBase(repo, "0".repeat(40), since)).toBe(yesterday);
+  run("checkout", "-q", "-b", "side", old);
+  const unrelated = commit("side", "2020-01-04T00:00:00Z");
+  run("checkout", "-q", "-");
+  expect(run("rev-parse", "HEAD")).toBe(today);
+  expect(resolveBase(repo, unrelated, since)).toBe(yesterday);
+  expect(resolveBase(repo, "", "2019-01-01T00:00:00Z")).toBe(old);
+  // A base a person requested must resolve: no silent fall back to the window.
+  expect(resolveBase(repo, old, since, { required: true })).toBe(old);
+  expect(resolveBase(repo, "", since, { required: true })).toBe(yesterday);
+  expect(() => resolveBase(repo, "0".repeat(40), since, { required: true })).toThrow(/Requested base/);
+  expect(() => resolveBase(repo, "not-a-ref", since, { required: true })).toThrow(/Requested base/);
+  expect(() => resolveBase(repo, unrelated, since, { required: true })).toThrow(/Requested base/);
+  expect(() => resolveBase(repo, "--all", since, { required: true })).toThrow(/Requested base/);
+  const output = join(repo, "github-output");
+  writeFileSync(output, "");
+  execFileSync(process.execPath, [helper, "base", yesterday], { cwd: repo, env: { ...process.env, GITHUB_OUTPUT: output } });
+  expect(readFileSync(output, "utf8")).toBe(`base=${yesterday}\n`);
+  execFileSync(process.execPath, [helper, "base", "--required", old], { cwd: repo, env: { ...process.env, GITHUB_OUTPUT: output } });
+  expect(readFileSync(output, "utf8")).toBe(`base=${yesterday}\nbase=${old}\n`);
+  expect(() =>
+    execFileSync(process.execPath, [helper, "base", "--required", "not-a-ref"], { cwd: repo, stdio: "pipe", env: { ...process.env, GITHUB_OUTPUT: output } })
+  ).toThrow(/Requested base/);
+  expect(readFileSync(output, "utf8")).toBe(`base=${yesterday}\nbase=${old}\n`);
+
+  const workflow = yaml.load(readFileSync(new URL("../../.github/workflows/mutation-changed.yml", import.meta.url), "utf8"));
+  const steps = workflow.jobs.plan.steps;
+  expect(steps.find((step) => step.id === "previous").run).toContain('echo "required=--required"');
+  expect(steps.find((step) => step.id === "base").run).toContain('mutation-ci.mjs base $REQUIRED "$PREVIOUS"');
 });
 
 
@@ -381,39 +542,50 @@ it("prepares sandboxed Chromium before mutation baselines execute browser tests"
   const workflow = yaml.load(readFileSync(new URL("../../.github/workflows/mutation-changed.yml", import.meta.url), "utf8"));
   const steps = workflow.jobs["mutate-changed"].steps;
   const mutation = steps.findIndex(step => step.name === "Mutate every assigned changed-function site");
-  const install = steps.findIndex(step => step.run === "npx playwright install --with-deps chromium");
+  const install = steps.findIndex(step => step.run === "npx playwright install chromium");
   const sandbox = steps.findIndex(step => step.name === "Enable and verify the Chromium sandbox");
   expect(install).toBeGreaterThanOrEqual(0);
   expect(sandbox).toBeGreaterThan(install);
   expect(mutation).toBeGreaterThan(sandbox);
   expect(steps[install].if).toBeUndefined();
   expect(steps[sandbox].if).toBeUndefined();
-  expect(steps[sandbox].run).toContain("sudo apparmor_parser -r");
-  expect(steps[sandbox].run).toContain("chromiumSandbox: true");
-  expect(steps[sandbox].run).toContain("await browser.close()");
-  expect(steps[sandbox].run).not.toContain("--no-sandbox");
+  expect(steps[sandbox].uses).toBe("./.github/actions/chromium-sandbox");
+  // The sandbox needs a non-root, privileged container (docker/ci/README.md).
+  expect(workflow.jobs["mutate-changed"].container.options).toBe("--init --user 1001 --privileged");
+  const action = yaml.load(readFileSync(new URL("../../.github/actions/chromium-sandbox/action.yml", import.meta.url), "utf8"));
+  const sandboxRuns = action.runs.steps.map(step => step.run).join("\n");
+  expect(sandboxRuns).toContain("kernel.apparmor_restrict_unprivileged_userns=0");
+  expect(sandboxRuns).toContain("chromiumSandbox: true");
+  expect(sandboxRuns).toContain("await browser.close()");
+  expect(sandboxRuns).not.toContain("--no-sandbox");
 });
 
 
-it("downloads one partition into its canonical result directory without flattening it", () => {
+it("merges every job's partition directories into the canonical result directory", () => {
   const workflow = yaml.load(readFileSync(new URL("../../.github/workflows/mutation-changed.yml", import.meta.url), "utf8"));
   const steps = workflow.jobs["mutation-complete"].steps;
-  const single = steps.find((step) => step.name === "Download one partition result");
-  const multiple = steps.find((step) => step.name === "Download partition results");
-  expect(single).toBeDefined();
-  expect(single.if).toBe("${{ !fromJSON(needs.plan.outputs.matrix).partition[1] }}");
-  expect(single.with).toEqual({
-    name: "mutation-result-partition-${{ fromJSON(needs.plan.outputs.matrix).partition[0] }}",
-    path: ".metrics/mutation-ci/results/mutation-result-partition-${{ fromJSON(needs.plan.outputs.matrix).partition[0] }}"
-  });
-  expect(multiple).toBeDefined();
-  expect(multiple.if).toBe("${{ fromJSON(needs.plan.outputs.matrix).partition[1] }}");
-  expect(multiple.uses).toBe(single.uses);
-  expect(multiple.with).toEqual({
-    pattern: "mutation-result-partition-*", path: ".metrics/mutation-ci/results"
-  });
-  expect(steps.indexOf(single)).toBeLessThan(steps.findIndex((step) => step.name === "Verify the exact union and report survivors"));
-  expect(steps.indexOf(multiple)).toBeLessThan(steps.findIndex((step) => step.name === "Verify the exact union and report survivors"));
+  const downloads = steps.filter((step) => step.uses?.startsWith("actions/download-artifact@"));
+  expect(downloads.map((step) => step.with)).toEqual([
+    { name: "mutation-plan", path: ".metrics/mutation-ci" },
+    { pattern: "mutation-result-job-*", path: ".metrics/mutation-ci/results", "merge-multiple": true }
+  ]);
+  expect(downloads.every((step) => step.if === undefined)).toBe(true);
+  expect(steps.indexOf(downloads[1])).toBeLessThan(steps.findIndex((step) => step.name === "Verify the exact union and report survivors"));
+});
+
+// Container jobs run steps with `sh` unless told otherwise, and dash rejects
+// the bash arrays in the mutator step (run 45188483538).
+it("runs the weekly mutator steps with bash inside the CI container", () => {
+  const workflow = yaml.load(readFileSync(new URL("../../.github/workflows/mutation-testing.yaml", import.meta.url), "utf8"));
+  const job = workflow.jobs.mutate;
+  expect(job.container).toBeDefined();
+  expect(job.defaults).toEqual({ run: { shell: "bash" } });
+  const scripts = job.steps.filter((step) => step.run !== undefined);
+  expect(scripts.map((step) => step.name)).toEqual(["Check whether this leg was requested", "Run nodetool-mutator"]);
+  for (const step of scripts) {
+    expect(step.shell).toBeUndefined();
+    expect(spawnSync("bash", ["-n", "-c", step.run]).status).toBe(0);
+  }
 });
 
 it("runs as many agents mutants at once as the runner's memory holds", () => {

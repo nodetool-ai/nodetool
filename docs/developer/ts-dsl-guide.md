@@ -4,25 +4,18 @@ title: "TypeScript DSL: Build Workflows in Code"
 description: "Write NodeTool workflows in TypeScript with @nodetool-ai/dsl: typed node factories, IDE autocompletion, and the same JSON graph the visual editor opens."
 ---
 
-The TypeScript DSL (`@nodetool-ai/dsl`) provides type-safe factory functions for building NodeTool workflows in code. Define workflows programmatically with full IDE autocompletion, then serialize them to the same JSON format used by the visual editor.
+`@nodetool-ai/dsl` has typed factory functions that build a workflow graph in code and serialize it to the same JSON the visual editor opens.
 
-## Table of Contents
+```ts
+import { constant, text, workflow, run } from "@nodetool-ai/dsl";
 
-1. [Installation](#installation)
-2. [Core Concepts](#core-concepts)
-3. [Typed workflows and composition](#typed-workflows-and-composition)
-4. [Runtime branches, maps, and text](#runtime-branches-maps-and-text)
-5. [Basic Workflow](#basic-workflow)
-6. [Connecting Nodes](#connecting-nodes)
-7. [Multi-Output Nodes](#multi-output-nodes)
-8. [Building the Workflow Graph](#building-the-workflow-graph)
-9. [Namespaces](#namespaces)
-10. [Code Generation](#code-generation)
-11. [Calling nodes directly (flow API)](#calling-nodes-directly-flow-api)
-12. [Best Practices](#best-practices)
-13. [Canonical source and visual editing](#canonical-source-and-visual-editing)
+const x = constant.string({ value: "Hello" });
+const y = constant.string({ value: ", " });
+const joined = text.collect({ input_item: x.output(), separator: y.output() });
 
----
+const wf = workflow(joined);   // 3 nodes, 2 edges
+const result = await run(wf);  // runs locally through the kernel
+```
 
 ## Installation
 
@@ -34,24 +27,16 @@ npm install @nodetool-ai/dsl
 
 Or inside the NodeTool monorepo, all workspace packages are available after `npm install` at the repo root.
 
-Import namespaces directly:
-
-```ts
-import { constant, text, image } from "@nodetool-ai/dsl";
-import { workflow } from "@nodetool-ai/dsl";
-```
-
 The package root is the only public entry point. `package.json` also exports `./flow`, but that is the internal native-flow backend, not a supported API (see the [native flow design](../dsl-native-flow-design.md)). A subpath import of a generated namespace file does not resolve.
 Run `npm run codegen --workspace=packages/dsl` and read
 `packages/dsl/src/generated/index.ts` for the namespace names this build ships.
 
----
 
 ## Core Concepts
 
 ### OutputHandle
 
-When you create a node, you get back a `DslNode` object. Its `output()` method returns an `OutputHandle` — a symbolic reference to one of the node's output slots. You pass handles as inputs to other nodes to create connections.
+`output()` on a `DslNode` returns an `OutputHandle`, a symbolic reference to one of the node's output slots. Pass handles as inputs to other nodes to create connections.
 
 ```ts
 const a = constant.integer({ value: 5 });
@@ -81,7 +66,6 @@ node.inputs    // { value: 42 }
 node.output()  // OutputHandle for the node's default output slot
 ```
 
----
 
 ## Typed workflows and composition
 
@@ -169,46 +153,12 @@ Canonical export preserves lowered graph nodes, IDs, dynamic output
 metadata, input modes, correlations, and connections. It regenerates executable
 source rather than preserving the original helper calls or handwritten text.
 
----
-
-## Basic Workflow
-
-A workflow follows three steps: create nodes, connect them, build the graph.
-
-```ts
-import { constant, text } from "@nodetool-ai/dsl";
-import { workflow } from "@nodetool-ai/dsl";
-
-// 1. Create nodes
-const x = constant.string({ value: "Hello" });
-const y = constant.string({ value: ", " });
-
-// 2. Connect nodes by passing output handles
-const joined = text.collect({ input_item: x.output(), separator: y.output() });
-
-// 3. Build the workflow graph
-const wf = workflow(joined);
-
-console.log(wf.nodes);  // 3 nodes
-console.log(wf.edges);  // 2 edges (x→joined, y→joined)
-```
-
-The `workflow()` function traces all connections from the terminal nodes back to their sources, producing a serializable `Workflow` object with `nodes` and `edges`.
-
----
 
 ## Connecting Nodes
 
 ### Implicit single-output connections
 
-Before:
-
-```ts
-const greeting = constant.string({ value: "Hello" });
-const joined = text.concat({ a: greeting.output(), b: "!" });
-```
-
-After:
+A single-output node can be passed directly where `greeting.output()` would go. Both forms produce the same connection.
 
 ```ts
 const greeting = constant.string({ value: "Hello" }, { id: "greeting" });
@@ -216,7 +166,7 @@ const joined = text.concat({ a: greeting, b: "!" }, { id: "joined" });
 const graph = workflow(joined);
 ```
 
-Both forms produce the same connection. `resolveConnection(value)` recognizes
+`resolveConnection(value)` recognizes
 an explicit handle or a single-output node. It returns `undefined` for literals.
 The factory normalizes direct input values before graph traversal. Nodes with
 multiple outputs require an explicit selection even when the low-level factory
@@ -274,7 +224,6 @@ const branch2 = text.collect({ input_item: x.output(), separator: " " });
 const wf = workflow(branch1, branch2);
 ```
 
----
 
 ## Multi-Output Nodes
 
@@ -292,9 +241,6 @@ branch.output("if_false")  // → OutputHandle
 // Calling output() without a slot throws when there is no default output
 ```
 
-Each output slot is individually typed, so TypeScript catches type mismatches at compile time.
-
----
 
 ## Building the Workflow Graph
 
@@ -335,12 +281,41 @@ async function runGraph(...terminals: DslNode<never>[]): Promise<WorkflowResult>
 | `registry` | A `NodeRegistry` consulted first. Use it for custom pack nodes. |
 | `secretResolver` | `(key, userId) => string \| null`. Without it, secrets come from environment variables only and a node with `requiredSettings` warns that its secret is missing. |
 | `bridgeOptions` | Python worker bridge options (`wsUrl`, `workerToken`). Otherwise `NODETOOL_WORKER_URL` and `NODETOOL_WORKER_TOKEN` apply. Graphs with Python nodes connect the bridge automatically. |
+| `providerResolver` | `(providerId) => BaseProvider`. Serves every provider the run asks for, so no installed provider or credential is read. Pass a `ScriptedProvider` from `@nodetool-ai/runtime` to run AI nodes offline in a test. |
 
 ### Running from the CLI
 
 `nodetool run <file.ts>` imports a TypeScript or JavaScript file, finds every exported `Workflow` (or workflow definition), runs each with `run()` and no `params`, and prints the outputs per export name. It fails with `No Workflow exports found` when the file exports none. It accepts `--json` and `--install-missing`. A definition whose schema has required parameters fails that run, so give it a parameter-less wrapper export.
 
 `nodetool validate <file.ts>` checks the graph without running it. `nodetool debug <file.ts>` and `nodetool workflows run <file.ts>` also accept a `.ts` file. These three commands load the file differently from `nodetool run`: they need exactly one exported workflow and fail with `Multiple Workflow exports found` otherwise. When the file exports none, they fall back to JSON the file prints with `console.log`. `nodetool workflows export-dsl <id_or_file> [-o file]` writes a saved workflow as DSL source. See the [CLI reference](../cli.md).
+
+### A local TypeScript project
+
+`nodetool workflows init "<name>"` scaffolds a project for one workflow: the
+workflow file, a `tsconfig.json`, a `package.json` that depends on
+`@nodetool-ai/dsl`, and an `AGENTS.md` for coding agents. After
+`npm install`, the loop is:
+
+```bash
+npx tsc --noEmit                    # type errors before anything runs
+npx nodetool validate <file>.ts     # unknown node types, models, edges
+npx nodetool run <file>.ts          # run locally
+npx nodetool dsl push <file>.ts     # save to the library, update on the next push
+```
+
+`nodetool dsl push` refuses a file that does not validate and stores the graph
+in the shape the editor opens. See the [CLI reference](../cli.md#nodetool-dsl-push-file).
+
+### Recipes
+
+`packages/dsl/recipes/` holds one complete workflow per construct that is easy
+to get wrong: streaming outputs, map, choose, Code and Template dynamic
+handles, and model refs. The package ships the folder, so a project has it in
+`node_modules/@nodetool-ai/dsl/recipes/`. `packages/dsl/tests/recipes.test.ts`
+type-checks each recipe with the scaffold's compiler options and runs it.
+`recipes/sandbox/` has each recipe in the sandbox dialect (subpath imports
+from `@nodetool-ai/sandbox-dsl`, top-level `return`), and the same test runs
+those in QuickJS and executes the graphs they return.
 
 ### Using nodes from a custom pack
 
@@ -365,7 +340,6 @@ const result = await run(workflow(output.output({ name: "reversed", value: rever
 
 `createNode(nodeType, inputs, opts)` takes `id`, `outputNames`, `defaultOutput`, `outputTypes`, `multiOutput`, `streaming`, `streamingInput`, `dynamicOutputs`, `inputMode`, and `outputCorrelation`. The generated factories fill these from node metadata. For a node that streams, copy the flags from its class (`streaming: true` when it overrides `genProcess` or declares `iteration`, `forward`, or `chunk` correlation).
 
----
 
 ## Namespaces
 
@@ -385,11 +359,10 @@ The generated barrel lists the available namespaces. Run `npm run codegen --work
 
 Namespaces under `nodetool.` drop the prefix (`nodetool.text` becomes `text`). Other dotted namespaces become camelCase (`gemini.text` becomes `geminiText`, `lib.image.color` becomes `libImageColor`, `vector` stays `vector`). Factory names are the last segment of the node type in camelCase (`nodetool.text.FilterString` becomes `text.filterString`), with a trailing underscore for JavaScript reserved words (`control.if_`) and for repeated names. See the full list in `packages/dsl/src/generated/index.ts`.
 
----
 
 ## Code Generation
 
-The factory functions are auto-generated from node metadata. To regenerate after adding or modifying nodes:
+To regenerate the factory functions after adding or modifying nodes:
 
 ```bash
 npm run codegen --workspace=packages/dsl
@@ -423,7 +396,6 @@ Generated files are committed to git. The root scripts `npm run codegen:dsl` and
 | `slot_fill` | `SlotFill` |
 | `any` and any unmapped type (models, messages, 3D refs) | `unknown` |
 
----
 
 ## Calling nodes directly (flow API)
 
@@ -482,20 +454,6 @@ await flow.run(async () => {
 ### Relation to the sandbox guest
 
 `packages/dsl/src/flow/generated/` holds typed per-namespace callables, such as `text.concat(inputs)` and `text.concat.stream(inputs)`. Codegen writes them (`npm run codegen --workspace=packages/dsl`, or `--flow` for this tree only). They are not host functions. `guest-core.ts` is the runtime behind them and runs only inside the QuickJS guest, as part of the `@nodetool-ai/sandbox-flow` pack. It calls four host capabilities from the `flow` capability module: `invoke_node`, `open_node_stream`, `take_node_stream` and `close_node_stream`. The host runs each one through the API above, on the invoking run's `ProcessingContext`. Guest authors should read the `nodetool-js-scripting` skill (`packages/system-skills/nodetool-js-scripting/SKILL.md`) rather than this section.
-
----
-
-## Best Practices
-
-1. **Use namespace imports** — `import { text } from "@nodetool-ai/dsl"` gives you autocompletion for all text nodes.
-
-2. **Let TypeScript catch errors** — the DSL is fully typed. If you pass a `string` where a `number` is expected, the compiler tells you.
-
-3. **Don't reuse handles across builds** — after calling `workflow()`, the internal registry is cleared. Handles from previous builds are stale and will throw if used in a new `workflow()` call.
-
-4. **Build workflows linearly** — create source nodes first, then processing nodes. The immutable API prevents cycles by construction.
-
-5. **Choose the graph boundary**: host DSL graphs run through `run()` or the CLI adapter. Sandbox DSL graphs go directly to agent workflow tools.
 
 
 ## Canonical source and visual editing

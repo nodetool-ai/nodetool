@@ -1,6 +1,7 @@
 import { resliceSourceAnimations } from "./animation/sourceCurves.js";
+import { retimeKeyframeAnimations, retimeKeyframeCurves } from "./keyframes.js";
 import { sourceRate } from "./sourceRate.js";
-import { assertNotTimeRemapped } from "./timeRemap.js";
+import { assertNotTimeRemapped, isHoldRemap } from "./timeRemap.js";
 import type { TimelineClip } from "./types.js";
 
 const SOURCE_BOUND_TOLERANCE_MS = 0.000001;
@@ -30,12 +31,13 @@ export function retimeCaption(
 /**
  * Move one edge of a clip.
  *
- * Animations ride along untouched — a clip-based curve is normalized over the
- * window, so a trim stretches its keyframes with the clip. The exception is a
+ * Hand-set keyframes (`keyframes.ts`) and `paramCurves` keep every key at its
+ * instant: their `t` is renormalized over the new clip, and a key the trim cut
+ * off stays stored outside 0..1, so trimming back out restores it. A
  * source-anchored custom animation (`custom.timeBase: "source"`), whose
- * keyframes name times in the media: those curves are re-sliced onto the
- * retained source window so the motion the trim kept is the motion that was
- * there (`animation/sourceCurves.ts`).
+ * keyframes name times in the media, is re-sliced onto the retained source
+ * window so the motion the trim kept is the motion that was there
+ * (`animation/sourceCurves.ts`). Other animations ride along untouched.
  */
 const NO_SOURCE_CLOCK: ReadonlySet<TimelineClip["mediaType"]> = new Set([
   "image",
@@ -51,9 +53,13 @@ export function trimClip(
   deltaMs: number,
   maxDurationMs?: number
 ): TimelineClip {
-  // A remap is a curve over this clip's window; moving an edge renormalizes it
+  // A nonconstant remap is a curve over this window; moving an edge renormalizes it
   // and retimes every frame, including the ones the trim did not touch (D13).
   assertNotTimeRemapped(clip, "trimClip");
+
+  if (!Number.isFinite(deltaMs)) {
+    throw new Error("trimClip requires a finite deltaMs");
+  }
 
   const rate = sourceRate(clip);
   const inPointMs = clip.inPointMs ?? 0;
@@ -61,7 +67,9 @@ export function trimClip(
 
   // `deltaMs` is a timeline delta; the source in/out points it reveals or hides
   // move by `deltaMs * rate` source-ms.
-  const sourceDeltaMs = deltaMs * rate;
+  const hold = isHoldRemap(clip);
+  const sourceDeltaMs = hold ? 0 : deltaMs * rate;
+  if (hold) maxDurationMs = undefined;
   const nextStartMs = edge === "start" ? clip.startMs - deltaMs : clip.startMs;
   const nextDurationMs = clip.durationMs + deltaMs;
   const rawInPointMs =
@@ -85,7 +93,7 @@ export function trimClip(
     throw new Error("trimClip would result in a non-positive duration");
   }
 
-  if (nextInPointMs < 0) {
+  if (!hold && nextInPointMs < 0) {
     throw new Error("trimClip cannot extend before source start");
   }
 
@@ -104,22 +112,38 @@ export function trimClip(
   const next: TimelineClip = {
     ...clip,
     startMs: nextStartMs,
-    durationMs: nextDurationMs,
-    inPointMs: nextInPointMs,
-    outPointMs: nextOutPointMs
+    durationMs: nextDurationMs
   };
+  if (!hold) {
+    next.inPointMs = nextInPointMs;
+    next.outPointMs = nextOutPointMs;
+  }
   // A head trim moves the clip's start over still media, so each word keeps
   // its timeline instant: its clip-local time grows by what the head gained.
   // Words that fall outside the window stay stored and are not shown.
   if (clip.caption && edge === "start") {
     next.caption = retimeCaption(clip.caption, clip.startMs - nextStartMs);
   }
+  const headMs = edge === "start" ? deltaMs : 0;
   if (clip.animations) {
-    next.animations = resliceSourceAnimations(
-      clip.animations,
-      nextInPointMs,
-      nextOutPointMs,
-      nextDurationMs
+    next.animations = retimeKeyframeAnimations(
+      resliceSourceAnimations(
+        clip.animations,
+        nextInPointMs,
+        nextOutPointMs,
+        nextDurationMs
+      ),
+      clip.durationMs,
+      nextDurationMs,
+      headMs
+    );
+  }
+  if (clip.paramCurves) {
+    next.paramCurves = retimeKeyframeCurves(
+      clip.paramCurves,
+      clip.durationMs,
+      nextDurationMs,
+      headMs
     );
   }
   return next;

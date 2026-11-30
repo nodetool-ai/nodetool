@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
+import { MAX_HISTORY } from "../useEditHistory";
 import AudioSampleEditor from "../AudioSampleEditor";
 import { DocumentBar } from "../../ui_primitives";
 import type { AudioSample } from "../audioSample";
@@ -311,6 +312,42 @@ it("serves the agent tools: edits are undo steps and save writes the asset", asy
     });
     expect(mockSave).toHaveBeenCalledTimes(1);
 
+    // The agent takes back its own effect, but not past the user's Undo.
+    act(() => {
+      expect(handler.undo().durationSeconds).toBe(3);
+    });
+    expect(screen.getByTestId("sample")).toHaveTextContent("0.5,0.75,1");
+    expect(() => handler.undo()).toThrow("The user changed the audio after your last edit");
+
+    // No more agent undos than the editor's history keeps.
+    act(() => {
+      for (let i = 0; i <= MAX_HISTORY; i++) handler.edit("reverse");
+    });
+    act(() => {
+      for (let i = 0; i < MAX_HISTORY; i++) handler.undo();
+    });
+    expect(() => handler.undo()).toThrow("Nothing you applied to this audio is left to undo.");
+
+    // A user edit in the same batch as a rendering agent effect wins: the
+    // effect was computed from audio that is no longer there.
+    await act(async () => {
+      const pending = handler.applyEffect("invert", {});
+      fireEvent.click(screen.getByText("Reverse"));
+      await expect(pending).rejects.toThrow("The audio changed while the effect rendered");
+    });
+
+    // The step before the agent's edit fell out of the history: no undo.
+    act(() => {
+      handler.edit("reverse");
+    });
+    for (let i = 0; i < MAX_HISTORY; i++) {
+      fireEvent.click(screen.getByText("Reverse"));
+    }
+    for (let i = 0; i < MAX_HISTORY; i++) {
+      fireEvent.click(screen.getByText("Undo"));
+    }
+    expect(() => handler.undo()).toThrow("The user changed the audio after your last edit");
+
     result.unmount();
     expect(hasAudioAgentHandler("audio-agent")).toBe(false);
   } finally {
@@ -350,6 +387,95 @@ it("does not serve the agent tools unless asked", async () => {
     );
     await screen.findByTestId("sample");
     expect(hasAudioAgentHandler("audio-dialog")).toBe(false);
+  } finally {
+    window.AudioContext = originalContext;
+    global.fetch = originalFetch;
+  }
+});
+
+it("toggles playback with Space when active and ignores Space in text inputs or when inactive", async () => {
+  const originalContext = window.AudioContext;
+  const originalFetch = global.fetch;
+  const mockStart = jest.fn();
+  const mockStop = jest.fn();
+  const mockDisconnect = jest.fn();
+  window.AudioContext = jest.fn(() => ({
+    currentTime: 0,
+    destination: {},
+    resume: jest.fn().mockResolvedValue(undefined),
+    decodeAudioData: jest.fn().mockResolvedValue({
+      sampleRate: 1,
+      numberOfChannels: 1,
+      length: 4,
+      getChannelData: () => new Float32Array([0, 0.25, 0.5, 1])
+    }),
+    createBuffer: jest.fn((channels: number, length: number, sampleRate: number) => {
+      const data = Array.from({ length: channels }, () => new Float32Array(length));
+      return {
+        numberOfChannels: channels,
+        length,
+        sampleRate,
+        copyToChannel: (src: Float32Array, ch: number) => data[ch].set(src)
+      };
+    }),
+    createBufferSource: jest.fn(() => ({
+      buffer: null,
+      loop: false,
+      loopStart: 0,
+      loopEnd: 0,
+      onended: null,
+      connect: jest.fn(),
+      start: mockStart,
+      stop: mockStop,
+      disconnect: mockDisconnect
+    })),
+    suspend: mockSuspend,
+    close: mockClose
+  })) as unknown as typeof AudioContext;
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    arrayBuffer: async () => new ArrayBuffer(0)
+  });
+  const asset = {
+    id: "audio-space",
+    get_url: "https://example.test/space.wav"
+  } as Asset;
+  try {
+    const result = render(
+      <>
+        <AudioSampleEditor asset={asset} active />
+        <input aria-label="Chat input" />
+      </>,
+      {
+        wrapper: ({ children }) => (
+          <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+        )
+      }
+    );
+    await screen.findByTestId("sample");
+
+    // Typing Space in an input must not start playback.
+    const input = screen.getByLabelText("Chat input");
+    fireEvent.keyDown(input, { key: " ", code: "Space" });
+    expect(mockStart).not.toHaveBeenCalled();
+
+    // Pressing Space on the document starts playback, then stops it.
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockStop).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(mockStop).toHaveBeenCalledTimes(1);
+
+    // Inactive tab ignores Space.
+    result.rerender(
+      <>
+        <AudioSampleEditor asset={asset} active={false} />
+        <input aria-label="Chat input" />
+      </>
+    );
+    fireEvent.keyDown(window, { key: " ", code: "Space" });
+    expect(mockStart).toHaveBeenCalledTimes(1);
   } finally {
     window.AudioContext = originalContext;
     global.fetch = originalFetch;

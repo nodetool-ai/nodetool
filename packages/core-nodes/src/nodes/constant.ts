@@ -1,5 +1,7 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
+import type { LiveControlDescriptor } from "@nodetool-ai/node-sdk";
 import type {
+  ApplicationRef,
   ASRModel,
   AudioRef,
   DataframeRef,
@@ -8,6 +10,7 @@ import type {
   Entity,
   ImageModel,
   ImageRef,
+  JsScriptRef,
   LanguageModel,
   Model3DRef,
   ScriptRef,
@@ -16,10 +19,13 @@ import type {
   TimelineRef,
   TTSModel,
   VideoModel,
-  VideoRef
+  VideoRef,
+  WorkflowDocumentRef
 } from "@nodetool-ai/protocol";
 import { tagAsUniversal } from "@nodetool-ai/nodes-utils";
+import { readDocumentText, type DocumentTextContext } from "./document-text.js";
 import {
+  applicationRefDefault,
   audioRefDefault,
   dataframeRefDefault,
   documentRefDefault,
@@ -27,12 +33,14 @@ import {
   imageRefDefault,
   imageSizeDefault,
   jsonRefDefault,
+  jsScriptRefDefault,
   model3DRefDefault,
   scriptRefDefault,
   sketchRefDefault,
   storyboardRefDefault,
   timelineRefDefault,
-  videoRefDefault
+  videoRefDefault,
+  workflowRefDefault
 } from "./ref-defaults.js";
 
 interface ImageSizeValue {
@@ -66,6 +74,12 @@ export class ConstantBoolNode extends BaseNode {
   static readonly nodeType = "nodetool.constant.Bool";
   static readonly retrySafe = true;
   static readonly title = "Bool";
+  static readonly liveDescriptor: LiveControlDescriptor = {
+    kind: "control",
+    op: "constant",
+    output: "output",
+    value: { property: "value", default: false }
+  };
   static readonly description =
     "Represents a boolean constant in the workflow.\n    boolean, logic, flag\n\n    Use cases:\n    - Control flow decisions in conditional nodes\n    - Toggle features or behaviors in the workflow\n    - Set default boolean values for configuration";
   static readonly metadataOutputTypes = {
@@ -91,6 +105,12 @@ export class ConstantIntegerNode extends BaseNode {
   static readonly nodeType = "nodetool.constant.Integer";
   static readonly retrySafe = true;
   static readonly title = "Integer";
+  static readonly liveDescriptor: LiveControlDescriptor = {
+    kind: "control",
+    op: "constant",
+    output: "output",
+    value: { property: "value", default: 0 }
+  };
   static readonly description =
     "Represents an integer constant in the workflow.\n    number, integer, whole\n\n    Use cases:\n    - Set numerical parameters for calculations\n    - Define counts, indices, or sizes\n    - Provide fixed numerical inputs for processing";
   static readonly metadataOutputTypes = {
@@ -116,6 +136,12 @@ export class ConstantFloatNode extends BaseNode {
   static readonly nodeType = "nodetool.constant.Float";
   static readonly retrySafe = true;
   static readonly title = "Float";
+  static readonly liveDescriptor: LiveControlDescriptor = {
+    kind: "control",
+    op: "constant",
+    output: "output",
+    value: { property: "value", default: 0 }
+  };
   static readonly description =
     "Represents a floating-point number constant in the workflow.\n    number, decimal, float\n\n    Use cases:\n    - Set numerical parameters for calculations\n    - Define thresholds or limits\n    - Provide fixed numerical inputs for processing";
   static readonly metadataOutputTypes = {
@@ -307,9 +333,10 @@ export class ConstantDocumentNode extends BaseNode {
   static readonly retrySafe = true;
   static readonly title = "Document";
   static readonly description =
-    "Represents a document constant in the workflow.\n    document, pdf, word, docx";
+    "Reference to an editable Markdown document in the project.\n    document, markdown, text, notes, writing";
   static readonly metadataOutputTypes = {
-    output: "document"
+    output: "document",
+    text: "str"
   };
   static readonly inlineFields = ["value"];
   static readonly inputFields = [];
@@ -321,8 +348,13 @@ export class ConstantDocumentNode extends BaseNode {
   })
   declare value: DocumentRef | null;
 
-  async process(): Promise<Record<string, unknown>> {
-    return { output: this.value ?? {} };
+  async process(
+    context?: DocumentTextContext
+  ): Promise<Record<string, unknown>> {
+    return {
+      output: this.value ?? {},
+      text: await readDocumentText(this.value, context)
+    };
   }
 }
 
@@ -360,6 +392,7 @@ export class ConstantSketchNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: imageRefDefault,
     title: "Image",
     description: "Flattened composite (filled when you edit in the UI)."
@@ -368,6 +401,7 @@ export class ConstantSketchNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: imageRefDefault,
     title: "Mask",
     description: "Mask output when configured in the editor."
@@ -481,6 +515,93 @@ export class ConstantStoryboardNode extends BaseNode {
   declare value: StoryboardRef;
 
   async process(): Promise<ConstantStoryboardNodeOutputs> {
+    return { output: this.value ?? {} };
+  }
+}
+
+/** Output handles ConstantWorkflowNode.process() emits. */
+type ConstantWorkflowNodeOutputs = {
+  output: WorkflowDocumentRef;
+};
+
+export class ConstantWorkflowNode extends BaseNode {
+  static readonly nodeType = "nodetool.constant.Workflow";
+  static readonly retrySafe = true;
+  static readonly title = "Workflow";
+  static readonly description =
+    "References a saved workflow in the workflow.\n    workflow, graph, pipeline, subgraph, reference\n\n    Use cases:\n    - Pass a workflow between nodes that run or inspect it\n    - Bring a workflow file from the project into a graph\n    - Provide a fixed workflow input for downstream nodes";
+  static readonly metadataOutputTypes = {
+    output: "workflow"
+  };
+  static readonly inlineFields = ["value"];
+  static readonly inputFields = [];
+
+  @prop({
+    type: "workflow",
+    default: workflowRefDefault,
+    title: "Value"
+  })
+  declare value: WorkflowDocumentRef;
+
+  async process(): Promise<ConstantWorkflowNodeOutputs> {
+    return { output: this.value ?? {} };
+  }
+}
+
+/** Output handles ConstantApplicationNode.process() emits. */
+type ConstantApplicationNodeOutputs = {
+  output: ApplicationRef;
+};
+
+export class ConstantApplicationNode extends BaseNode {
+  static readonly nodeType = "nodetool.constant.Application";
+  static readonly retrySafe = true;
+  static readonly title = "Application";
+  static readonly description =
+    "References a mini app in the workflow.\n    application, app, mini app, screen, reference\n\n    Use cases:\n    - Pass a mini app between nodes\n    - Open and edit the referenced app in the app builder\n    - Bring an app file from the project into a graph";
+  static readonly metadataOutputTypes = {
+    output: "application"
+  };
+  static readonly inlineFields = ["value"];
+  static readonly inputFields = [];
+
+  @prop({
+    type: "application",
+    default: applicationRefDefault,
+    title: "Value"
+  })
+  declare value: ApplicationRef;
+
+  async process(): Promise<ConstantApplicationNodeOutputs> {
+    return { output: this.value ?? {} };
+  }
+}
+
+/** Output handles ConstantJsScriptNode.process() emits. */
+type ConstantJsScriptNodeOutputs = {
+  output: JsScriptRef;
+};
+
+export class ConstantJsScriptNode extends BaseNode {
+  static readonly nodeType = "nodetool.constant.JsScript";
+  static readonly retrySafe = true;
+  static readonly title = "JS Script";
+  static readonly description =
+    "References a JavaScript script document in the workflow.\n    javascript, js, script, code, reference\n\n    Use cases:\n    - Pass a JS script between nodes\n    - Open and edit the referenced script in the code editor\n    - Bring a JS script file from the project into a graph";
+  static readonly metadataOutputTypes = {
+    output: "jsscript"
+  };
+  static readonly inlineFields = ["value"];
+  static readonly inputFields = [];
+
+  @prop({
+    type: "jsscript",
+    default: jsScriptRefDefault,
+    title: "Value"
+  })
+  declare value: JsScriptRef;
+
+  async process(): Promise<ConstantJsScriptNodeOutputs> {
     return { output: this.value ?? {} };
   }
 }
@@ -1096,6 +1217,9 @@ export const CONSTANT_NODES = tagAsUniversal([
   ConstantTimelineNode,
   ConstantScriptNode,
   ConstantStoryboardNode,
+  ConstantWorkflowNode,
+  ConstantApplicationNode,
+  ConstantJsScriptNode,
   ConstantEntityNode,
   ConstantJSONNode,
   ConstantModel3DNode,

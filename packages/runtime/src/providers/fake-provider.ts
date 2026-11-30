@@ -216,6 +216,9 @@ function defaultToolArgs(
   }
 }
 
+/** The result tool `nodetool.agents.Decision` forces. */
+const DECISION_TOOL_NAME = "decision_result";
+
 export class FakeProvider extends BaseProvider {
   private readonly includeLanguageModels: boolean;
   textResponse: string;
@@ -322,7 +325,7 @@ export class FakeProvider extends BaseProvider {
   override async getAvailableVideoModels(): Promise<VideoModel[]> {
     return [{
       id: "fake-video", name: "Fake Video (no-cost test MP4)", provider: "fake",
-      supportedTasks: ["text_to_video", "image_to_video", "reference_to_video", "video_to_video"],
+      supportedTasks: ["audio_to_video", "text_to_video", "image_to_video", "reference_to_video", "video_to_video"],
       durations: [2]
     }];
   }
@@ -346,6 +349,11 @@ export class FakeProvider extends BaseProvider {
       return { role: "assistant", content: [], toolCalls: greetingFixtureCalls(args.tools ?? [], randomUUID()) };
     }
 
+    const decision = this.decisionCall(args.tools ?? []);
+    if (decision) {
+      return { role: "assistant", content: [], toolCalls: [decision] };
+    }
+
     const auto = this.autoToolCalls(args.tools ?? []);
     if (auto) {
       return { role: "assistant", content: [], toolCalls: auto };
@@ -358,6 +366,22 @@ export class FakeProvider extends BaseProvider {
     }
     const content: MessageTextContent[] = [{ type: "text", text: response }];
     return { role: "assistant", content };
+  }
+
+  /**
+   * The Decision node's result call, answered yes on every request. The
+   * Decision node fails without a boolean, and a Decision behind a stream runs
+   * once per item, after the one auto tool burst is spent. Preset tool calls
+   * and a custom response function still take precedence.
+   */
+  private decisionCall(tools: ProviderTool[]): ToolCall | null {
+    if (this.toolCalls.length > 0 || this.customResponseFn !== null) return null;
+    if (!tools.some((tool) => tool.name === DECISION_TOOL_NAME)) return null;
+    return {
+      id: randomUUID(),
+      name: DECISION_TOOL_NAME,
+      args: { decision: true, reason: "fake decision" }
+    };
   }
 
   async *generateMessages(args: {

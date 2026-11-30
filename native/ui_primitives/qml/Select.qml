@@ -67,7 +67,14 @@ Basic.ComboBox {
         Qt.callLater(synchronize)
     }
     onValueChanged: synchronize()
-    onOptionsChanged: synchronize()
+    onOptionsChanged: {
+        synchronize()
+        // ComboBox can reset its index after replacing the options model.
+        Qt.callLater(synchronize)
+    }
+    // ComboBox resets currentIndex when the model changes, after onOptionsChanged runs.
+    onModelChanged: synchronize()
+    onCountChanged: synchronize()
     onReadOnlyChanged: if (readOnly) { popup.close(); synchronize() }
     Component.onCompleted: synchronize()
     onActivated: index => commitIndex(index)
@@ -82,15 +89,26 @@ Basic.ComboBox {
         id: item
         required property int index
         required property var modelData
-        width: root.popup.width
+        text: modelData.label
+        width: root.popup.availableWidth
+        leftPadding: Metrics.md; rightPadding: Metrics.md
         enabled: !root.readOnly && root.enabled && modelData.enabled !== false
         highlighted: list.currentIndex === index
         onClicked: { root.commitIndex(index); root.popup.close() }
         contentItem: Ui.Text { text: item.modelData.label; role: Typography.SansLabel; tone: item.enabled ? Ui.Text.Primary : Ui.Text.Disabled; elide: Text.ElideRight }
         background: Rectangle { color: item.highlighted ? Theme.actionSelected : item.hovered ? Theme.actionHover : "transparent"; radius: Metrics.radiusControl }
     }
+    // A narrow control, such as a speed menu, keeps a popup wide enough for its labels.
+    TextMetrics { id: optionMetrics; font: label.font }
+    function widestOption() {
+        let widest = 0
+        for (const option of root.options) { optionMetrics.text = option.label; widest = Math.max(widest, optionMetrics.advanceWidth) }
+        return Math.ceil(widest)
+    }
     popup: Basic.Popup {
-        y: root.height; width: root.width; padding: Metrics.xs
+        property real optionWidth: 0
+        y: root.height; width: Math.max(root.width, optionWidth + Metrics.md * 2 + leftPadding + rightPadding); padding: Metrics.xs
+        onAboutToShow: optionWidth = root.widestOption()
         onClosed: root.forceActiveFocus(Qt.PopupFocusReason)
         onOpened: { if (root.readOnly) { close(); return }; list.currentIndex = root.currentIndex; list.forceActiveFocus() }
         contentItem: ListView {

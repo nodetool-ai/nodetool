@@ -18,7 +18,8 @@ const LOCAL_PROVIDER_IDS: ReadonlySet<string> = new Set([
   "whisper_cpp",
   "whisper_cpp_server",
   "lmstudio",
-  "vllm"
+  "vllm",
+  "wangp"
 ]);
 
 export const isLocalProvider = (provider?: string): boolean => {
@@ -79,7 +80,8 @@ export const getProviderBaseName = (provider?: string): string => {
 
 const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   openai: "OpenAI",
-  chatgpt: "ChatGPT",
+  chatgpt: "ChatGPT (browser)",
+  codex: "ChatGPT (Codex)",
   claude_agent_sdk: "Claude",
   "claude-agent-sdk": "Claude",
   hunyuan3d: "Hunyuan3D",
@@ -104,7 +106,8 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   nodetool: "NodeTool",
   rodin: "Rodin AI",
   "rodin-ai": "Rodin AI",
-  mlx: "MLX"
+  mlx: "MLX",
+  wangp: "Wan2GP"
 };
 
 // Fallback formatter for arbitrary provider strings
@@ -169,6 +172,9 @@ export const formatGenericProviderName = (provider?: string): string => {
   if (providerLower === "moonshot" || providerLower === "kimi") {
     return "Moonshot AI";
   }
+  if (providerLower === "sarvam") {
+    return "Sarvam AI";
+  }
   if (providerLower === "minimax") {
     return "MiniMax";
   }
@@ -180,6 +186,9 @@ export const formatGenericProviderName = (provider?: string): string => {
   }
   if (providerLower === "alibaba") {
     return "Alibaba Cloud";
+  }
+  if (providerLower === "byteplus") {
+    return "BytePlus";
   }
   if (providerLower === "cohere") {
     return "Cohere";
@@ -258,7 +267,8 @@ const PROVIDER_URLS: Record<string, string> = {
   "hunyuan3d-v2": "https://github.com/Tencent/Hunyuan3D",
   "hunyuan3d-3.0": "https://github.com/Tencent/Hunyuan3D",
   "hunyuan3d-30": "https://github.com/Tencent/Hunyuan3D",
-  hunyuan3d_3_0: "https://github.com/Tencent/Hunyuan3D"
+  hunyuan3d_3_0: "https://github.com/Tencent/Hunyuan3D",
+  google_flow: "https://flow.google.com"
 };
 
 /** Returns an external URL for a given provider name when known; otherwise null. */
@@ -350,6 +360,9 @@ export const getProviderUrl = (provider?: string): string | null => {
   if (providerLower.includes("moonshot") || providerLower.includes("kimi")) {
     return "https://platform.moonshot.ai";
   }
+  if (providerLower === "sarvam") {
+    return "https://www.sarvam.ai";
+  }
   if (providerLower.includes("minimax")) {
     return "https://platform.minimax.io";
   }
@@ -361,6 +374,9 @@ export const getProviderUrl = (provider?: string): string | null => {
   }
   if (providerLower === "alibaba") {
     return "https://modelstudio.console.alibabacloud.com/";
+  }
+  if (providerLower === "byteplus") {
+    return "https://console.byteplus.com/ark";
   }
   if (providerLower === "cohere") {
     return "https://cohere.com";
@@ -435,6 +451,10 @@ export const getModelUrl = (
 
   if (p.includes("anthropic")) {
     return "https://docs.anthropic.com/claude/docs/models-overview";
+  }
+
+  if (p === "google_flow") {
+    return "https://flow.google.com";
   }
 
   if (p.includes("gemini") || p.includes("google")) {

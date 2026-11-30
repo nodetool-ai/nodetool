@@ -93,6 +93,9 @@
       "path": "../protocol"
     },
     {
+      "path": "../presets"
+    },
+    {
       "path": "../replicate-nodes"
     },
     {
@@ -156,6 +159,9 @@
       "path": "../document-services"
     },
     {
+      "path": "../search-services"
+    },
+    {
       "path": "../workflow-services"
     },
     {
@@ -166,6 +172,9 @@
     },
     {
       "path": "../error-trace-services"
+    },
+    {
+      "path": "../pack-core"
     }
   ]
 }

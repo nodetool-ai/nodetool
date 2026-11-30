@@ -17,12 +17,25 @@ import {
 import type { WorkerManager } from "@nodetool-ai/compute";
 import { getSecret as getStoredSecret, Workflow } from "@nodetool-ai/models";
 import type { HttpApiOptions } from "../http-api.js";
-import { resolveWorkflowWorkspace } from "../lib/workflow-workspace.js";
+import { resolveProjectWorkspace } from "../lib/workflow-workspace.js";
 import { packWebSocketMessage } from "../messagepack.js";
 import type { SdkLiveRunnerRegistry } from "../sdk/sdk-live-runner-registry.js";
-import { runTransformersJsModelDownload } from "../model-download-runtime.js";
+import {
+  WAN2GP_DOWNLOAD_PREFIX,
+  runTransformersJsModelDownload,
+  runWan2GPModelDownload,
+  type ModelDownloadProgress
+} from "../model-download-runtime.js";
 import type { FrontendRendererRegistry } from "../frontend-renderer-registry.js";
 import { runNeedsPythonBridge } from "../python-bridge-gate.js";
+import {
+  ACCOUNT_DISABLED_CLOSE_CODE,
+  trackUserSocket
+} from "../lib/user-directory.js";
+import {
+  SESSION_REVOKED_CLOSE_CODE,
+  trackNativeSessionSocket
+} from "../oauth/native-session.js";
 
 const log = createLogger("nodetool.websocket.ws");
 
@@ -59,12 +72,10 @@ async function resolveProvider(providerId: string, userId: string) {
 const isProduction = process.env["NODETOOL_ENV"] === "production";
 
 /**
- * Drive a Transformers.js download to completion, forwarding progress events
- * to the connected websocket in the same shape the HF download manager emits.
- *
- * The TJS runtime gives us per-file progress (file/loaded/total). We sum
- * loaded/total across files we've seen so the UI's aggregate bar tracks the
- * total bytes pulled from the Hub.
+ * Drive a download that runs outside the HF download manager to completion,
+ * forwarding progress to the connected websocket in the manager's shape:
+ * Transformers.js by default, or the runner passed in (Wan2GP's downloader).
+ * The runners sum per-file progress so the UI's aggregate bar tracks it.
  */
 interface WsSendable {
   send: (data: string) => void;
@@ -74,12 +85,18 @@ async function handleTjsDownload(
   socket: WsSendable,
   repoId: string,
   modelType: string,
-  aborts: Map<string, AbortController>
+  aborts: Map<string, AbortController>,
+  run: (
+    repoId: string,
+    modelType: string,
+    signal: AbortSignal,
+    onProgress: ModelDownloadProgress
+  ) => Promise<void> = runTransformersJsModelDownload
 ): Promise<void> {
   const abort = new AbortController();
   aborts.set(repoId, abort);
   try {
-    await runTransformersJsModelDownload(
+    await run(
       repoId,
       modelType,
       abort.signal,
@@ -200,7 +217,7 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       },
       resolveNodeType: graphNodeTypeResolver,
       resolveProvider,
-      workspaceResolver: resolveWorkflowWorkspace,
+      workspaceResolver: resolveProjectWorkspace,
       getNodeMetadata: (nodeType) => registry.getMetadata(nodeType),
       validateNode: registry.createNodeValidator(),
       nodeRegistry: registry,
@@ -225,6 +242,23 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
         sdkLiveRunnerRegistry?.unregister(runnerTargetId);
         return;
       }
+    }
+    const untrackSocket = req.userId
+      ? trackUserSocket(req.userId, () => {
+          socket.close(ACCOUNT_DISABLED_CLOSE_CODE, "account_disabled");
+        })
+      : () => {};
+    socket.on("close", untrackSocket);
+    // A socket opened with a native device session closes when that session
+    // ends, here at once or within one sweep when it ends elsewhere.
+    // It also closes when the token that opened it expires.
+    if (req.nativeSessionId && req.authToken && req.nativeTokenExpiresAt !== null) {
+      socket.on(
+        "close",
+        trackNativeSessionSocket(req.nativeSessionId, req.authToken, req.nativeTokenExpiresAt, () => {
+          socket.close(SESSION_REVOKED_CLOSE_CODE, "session_revoked");
+        })
+      );
     }
     log.info("WebSocket client connected");
     void runner
@@ -251,7 +285,7 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
       log.info("Download WebSocket client connected");
 
       import("@nodetool-ai/huggingface")
-        .then(({ getDownloadManager, resolveWorkerHfToken }) => {
+        .then(({ getDownloadManager, resolveHfHubAccess }) => {
           // TJS downloads are bookkept here so cancel can abort them.
           const tjsAborts = new Map<string, AbortController>();
           // In-flight worker-scoped downloads, keyed by the same composite id
@@ -289,19 +323,37 @@ const websocketPlugin: FastifyPluginAsync<WebSocketPluginOptions> = async (
                   return;
                 }
                 if (modelType && modelType.startsWith("tjs.")) {
-                  await handleTjsDownload(socket, repoId, modelType, tjsAborts);
+                  const { endpoint } = await resolveHfHubAccess(
+                    (key) => getStoredSecret(key, req.userId ?? "1"),
+                    "download"
+                  );
+                  await handleTjsDownload(
+                    socket,
+                    repoId,
+                    modelType,
+                    tjsAborts,
+                    (repo, type, signal, onProgress) =>
+                      runTransformersJsModelDownload(repo, type, signal, onProgress, endpoint)
+                  );
+                  return;
+                }
+                if (modelType && modelType.startsWith(WAN2GP_DOWNLOAD_PREFIX)) {
+                  await handleTjsDownload(socket, repoId, modelType, tjsAborts, runWan2GPModelDownload);
                   return;
                 }
                 const userId = req.userId ?? "1";
                 const manager = await getDownloadManager(userId);
-                // The token pasted in Settings lives in the secret store, not
-                // in this process's environment, so resolve it per user.
-                const token = await resolveWorkerHfToken((key) =>
-                  getStoredSecret(key, userId)
+                // The token and mirror saved in Settings live in the secret
+                // store, so resolve them per user. Server credentials go only
+                // to the operator endpoint.
+                const access = await resolveHfHubAccess(
+                  (key) => getStoredSecret(key, userId),
+                  "download"
                 );
                 await manager.startDownload(repoId, {
                   path: msg.path ?? null,
-                  token: token ?? null,
+                  token: access.token ?? false,
+                  endpoint: access.endpoint,
                   allowPatterns: msg.allow_patterns ?? null,
                   ignorePatterns: msg.ignore_patterns ?? null,
                   // No client-chosen cache_dir: the Model Manager, the

@@ -32,6 +32,15 @@ QJsonObject editClipAudio(QJsonObject raw, const QJsonObject& payload, bool grip
         if (clip.value("id").toString() != id || !sounding(clip.value("mediaType").toString())) {
             continue;
         }
+        // A locked clip or a clip on a locked track keeps its levels and fades.
+        if (clip.value("locked").toBool()) {
+            return raw;
+        }
+        for (const auto& track : raw.value("tracks").toArray()) {
+            if (track.toObject().value("id") == clip.value("trackId") && track.toObject().value("locked").toBool()) {
+                return raw;
+            }
+        }
         QJsonValue value;
         if (shape) {
             value = parseShape(input);
@@ -129,7 +138,7 @@ void ClipAudio::beginFade(const QString& clipId, const QString& edge) {
 }
 void ClipAudio::previewFade(double value) {
     if (!m_timeline || m_beforeClip.isEmpty() || m_generation != generation() || !std::isfinite(value)) { return; }
-    const auto raw = QJsonDocument::fromJson(m_timeline->documentJson()).object();
+    const auto raw = m_timeline->timeline().raw;
     m_fadeValue = value;
     m_previewed = true;
     m_timeline->replaceClips(editClipAudio(raw, {{"clipId", m_beforeClip.value("id")},

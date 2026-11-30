@@ -58,6 +58,24 @@ export function isPublicOAuthRequest(pathname: string): boolean {
 }
 
 /**
+ * The two browser hops of an SSO sign-in (`routes/oidc-auth.ts`). The user has
+ * no session yet on either. `/login` only redirects to the identity provider,
+ * and `/callback` authenticates itself through the signed state cookie and the
+ * provider's signed ID token. Without OIDC configured the routes are not
+ * registered, so the exemption reaches a 404.
+ */
+export function isPublicOidcAuthRequest(
+  pathname: string,
+  method: string
+): boolean {
+  return (
+    method === "GET" &&
+    (pathname === "/api/auth/oidc/login" ||
+      pathname === "/api/auth/oidc/callback")
+  );
+}
+
+/**
  * The MCP OAuth 2.1 authorization-server + resource-metadata surface
  * (`docs/mcp-oauth-design.md`, `routes/oauth-as.ts`). Every one of these
  * paths authenticates on its own terms — well-known documents carry no
@@ -87,7 +105,8 @@ export function isPublicMcpOauthAsRequest(pathname: string): boolean {
     pathname === "/oauth/authorize" ||
     pathname === "/oauth/token" ||
     pathname === "/oauth/register" ||
-    pathname === "/oauth/revoke"
+    pathname === "/oauth/revoke" ||
+    pathname === "/oauth/session/end"
   );
 }
 
@@ -181,7 +200,7 @@ export function isPublicAtlasCloudWebhookRequest(
 /**
  * Paths that skip session auth in the server's `onRequest` hook. Every entry
  * must carry no per-caller private state, or authenticate on its own (webhook
- * secret, OAuth PKCE state, KIE webhook signature, fal and AtlasCloud Ed25519
+ * secret, OAuth PKCE state, KIE callback token, fal and AtlasCloud Ed25519
  * signatures).
  * All of these are still
  * covered by the global `@fastify/rate-limit` plugin registered before auth.
@@ -195,10 +214,15 @@ export function isPublicAuthExemptRoute(
     pathname === "/ready" ||
     pathname === "/api/health" ||
     pathname === "/api/config" ||
+    // Sync capabilities name no user data. A client reads them before it
+    // signs in. Only this exact GET is exempt: the tRPC procedure that
+    // returns the same answer still passes the auth hook.
+    (pathname === "/api/sync/capabilities" && method === "GET") ||
     // Anonymous analytics carry no account by design: the route must never
     // resolve a user, so it never runs the auth hook.
     (pathname === "/api/analytics/v1/events" && method === "POST") ||
     isPublicOAuthRequest(pathname) ||
+    isPublicOidcAuthRequest(pathname, method) ||
     pathname === "/api/assets/packages" ||
     pathname.startsWith("/api/assets/packages/") ||
     pathname === "/api/nodes/metadata" ||

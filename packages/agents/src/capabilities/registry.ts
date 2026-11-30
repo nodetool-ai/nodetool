@@ -40,6 +40,7 @@ interface CapabilityModuleEntry {
 }
 
 const CAPABILITY_MODULES: Readonly<Record<string, CapabilityModuleEntry>> = {
+  presets: { loader: () => import("./presets.js").then((m) => m.module), specs: CAPABILITY_SPECS["presets"] },
   workflows: {
     loader: () => import("./workflows.js").then((m) => m.module),
     specs: CAPABILITY_SPECS["workflows"]
@@ -56,9 +57,17 @@ const CAPABILITY_MODULES: Readonly<Record<string, CapabilityModuleEntry>> = {
     loader: () => import("./collections.js").then((m) => m.module),
     specs: CAPABILITY_SPECS["collections"]
   },
+  workers: {
+    loader: () => import("./workers.js").then((m) => m.module),
+    specs: CAPABILITY_SPECS["workers"]
+  },
   costs: {
     loader: () => import("./costs.js").then((m) => m.module),
     specs: CAPABILITY_SPECS["costs"]
+  },
+  search: {
+    loader: () => import("./search.js").then((m) => m.module),
+    specs: CAPABILITY_SPECS["search"]
   },
   nodes: {
     loader: () => import("./nodes.js").then((m) => m.module),
@@ -96,10 +105,6 @@ const CAPABILITY_MODULES: Readonly<Record<string, CapabilityModuleEntry>> = {
     loader: () => import("./documents.js").then((m) => m.module),
     specs: CAPABILITY_SPECS["documents"]
   },
-  email: {
-    loader: () => import("./email.js").then((m) => m.module),
-    specs: CAPABILITY_SPECS["email"]
-  },
   memory: {
     loader: () => import("./memory.js").then((m) => m.module),
     specs: CAPABILITY_SPECS["memory"]
@@ -136,6 +141,14 @@ const CAPABILITY_MODULES: Readonly<Record<string, CapabilityModuleEntry>> = {
     loader: () => import("./projects.js").then((m) => m.module),
     specs: CAPABILITY_SPECS["projects"]
   },
+  trash: {
+    loader: () => import("./trash.js").then((m) => m.module),
+    specs: CAPABILITY_SPECS["trash"]
+  },
+  "text-documents": {
+    loader: () => import("./text-documents.js").then((m) => m.module),
+    specs: CAPABILITY_SPECS["text-documents"]
+  },
   "example-timelines": {
     loader: () => import("./example-timelines.js").then((m) => m.module),
     specs: CAPABILITY_SPECS["example-timelines"]
@@ -143,6 +156,14 @@ const CAPABILITY_MODULES: Readonly<Record<string, CapabilityModuleEntry>> = {
   timelines: {
     loader: () => import("./timelines.js").then((m) => m.module),
     specs: CAPABILITY_SPECS["timelines"]
+  },
+  fonts: {
+    loader: () => import("./fonts.js").then((m) => m.module),
+    specs: CAPABILITY_SPECS["fonts"]
+  },
+  "hf-downloads": {
+    loader: () => import("./hf-downloads.js").then((m) => m.module),
+    specs: CAPABILITY_SPECS["hf-downloads"]
   },
   sketches: {
     loader: () => import("./sketches.js").then((m) => m.module),

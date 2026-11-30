@@ -18,13 +18,14 @@ describes the deployment gates.
   nightly against live APIs with a spend cap.
 
 Everything outside the three rings — scheduled autofix agents, docs and
-marketing site builds, packaging side-channels (AUR, Flatpak, EAS), and
+marketing site builds, packaging side-channels (AUR, Homebrew, Flatpak, EAS), and
 one-off maintenance triggers — is **none/maintenance**: useful, but not
 part of the release gate and not held to the Ring 0 flake budget.
 
 The only required status check on pull requests is `Quality Gate (npm run
-check) / quality` from `test.yml`. It reports on every pull request and merge
-queue entry, and it counts a leg skipped by the diff plan as a pass. Do not mark
+check) / quality` from `test.yml`. It reports on every pull request, whatever
+its base branch, and on every merge queue entry, and it counts a leg skipped by
+the diff plan as a pass. Do not mark
 any other check required. The other pull-request workflows filter by path or
 skip `merge_group`, so a required check from one of them never reports on a
 diff outside its paths and blocks the merge.
@@ -47,10 +48,32 @@ that changes those suites or the flows they drive. The same workflow's **`reliab
 job runs on every push to `main` and remains the merge-to-main gate described
 below.
 
+The native workflows (`native-timeline.yml`, `native-ui-primitives.yml`,
+`vst-host.yml`) run on a pull request only when it changes files under
+`native/`, their own workflow, or their build scripts. The native timeline's
+oracle and golden tests also compare against `packages/timeline`,
+`packages/gpu`, and `packages/cli-timeline`. A change to those packages alone
+does not start a native run on its pull request. The nightly
+`native-timeline.yml` run tests `main` when a commit in the last day touched
+them, and skips its build jobs otherwise. Dispatch the workflow on a branch to
+test a reference change before it merges.
+
+Native timeline compiles go through sccache on the Cloudflare R2 bucket
+`nodetool-ci-compiler-cache` (`.github/actions/native-compiler-cache`). Pushes
+write with `NATIVE_CACHE_R2_WRITE_KEY_ID` and `NATIVE_CACHE_R2_WRITE_SECRET`.
+Pull requests, the nightly run and dispatches read with
+`NATIVE_CACHE_R2_READ_KEY_ID` and `NATIVE_CACHE_R2_READ_SECRET`, an R2 token
+with object read permission only, so a pull request cannot change objects
+that `main` builds use. On Linux and macOS a local disk level sits in front
+of R2 so that sccache can skip the preprocessor on a hit. Its `preprocessor/`
+directory, which records the headers each file included, is saved to the
+Actions cache by pushes and restored by every run. Without these secrets, as
+in fork pull requests, the jobs fall back to ccache with the Actions cache.
+
 | Workflow | Purpose | Ring | Required today? |
 |---|---|---|---|
-| `test.yml` | Quality gate (typecheck, lint, tests) via `quality-checks.yml`, scoped to the legs the diff reaches; skipped for prose-only and marketing-only diffs. A new push to a PR cancels that PR's running run. A push to `main` waits for the running `main` run instead of cancelling it, and diffs against the last `main` commit whose Test run passed. A nightly run and `merge_group` events are also wired | 0 | Required |
-| `quality-checks.yml` | Reusable gate: a lint static leg (lint plus dependency guards) plus the TypeScript 6 build when manifests change, one shared build, and `built` legs chosen per diff (typecheck+parity+examples+packaged-backend smoke, plus the electron and mobile suites when the diff reaches them, five `test-packages-*` shards of the backend suite (the game suites run serially in their own), three web Jest shards or one related-tests leg, harness gate). The shipped-workflow integration tests and the workflow-runner browser E2E share one runner here too, so their failures fail the required check. The `docker` leg builds the image, boots it, and loads the app in a browser when a diff changes the image's own files, and nightly. CI installs no Blender, so the Blender render suites skip | 0 | Required (infra called by `test.yml`) |
+| `test.yml` | Quality gate (typecheck, lint, tests) via `quality-checks.yml`, scoped to the legs the diff reaches; skipped for prose-only and marketing-only diffs. Runs for every pull request, including one stacked on another branch. A new push to a PR cancels that PR's running run. A push to `main` waits for the running `main` run instead of cancelling it, and diffs against the last `main` commit whose Test run passed. A nightly run and `merge_group` events are also wired | 0 | Required |
+| `quality-checks.yml` | Reusable gate: a lint static leg (lint plus dependency guards) plus the TypeScript 6 build when manifests change, one shared build, and `built` legs chosen per diff (typecheck+parity+examples+packaged-backend smoke, plus the electron and mobile suites when the diff reaches them, the `test-packages-*` shards of the backend suite (the game suites run serially in their own, the agents suite in three), three web Jest shards for the whole suite or for the related tests, harness gate). The shipped-workflow integration tests and the workflow-runner browser E2E share one runner here too, so their failures fail the required check. The `docker` leg builds the image, boots it, and loads the app in a browser when a diff changes the image's own files, and nightly. The macOS node catalog check runs when a diff reaches the catalog generator's inputs. CI installs no Blender, so the Blender render suites skip | 0 | Required (infra called by `test.yml`) |
 | `page-load-smoke.yml` | Playwright: every route loads against a seeded backend. Nightly, dispatch, labeled PRs | 0 | Advisory on PRs with the `browser-suites` label |
 | `e2e-runner.yml` | Browser-driven e2e_runner suite against the real backend stack. Nightly, dispatch, labeled PRs | 1 | Advisory on PRs with the `browser-suites` label |
 | `docker.yml` | Build and push the GHCR image (main, `preview/**`, tags) | 1 | Required |
@@ -69,6 +92,7 @@ below.
 | `copilot-setup-steps.yml` | Environment setup for the Copilot coding agent | none/maintenance | n/a (setup only) |
 | `crash-fuzzer.yaml` | Daily fuzz of `validate` / `jsscript validate` / `node run` over mutated documents; agent root-causes each crash or hang | none/maintenance | Advisory (`continue-on-error`) |
 | `dead-code-cleanup.yaml` | Scheduled agent removes unused exports/imports/code | none/maintenance | Advisory (`continue-on-error`) |
+| `code-health.yml` | Nightly and dispatch: every package suite with coverage in three shards, then `scripts/code-health.mjs report` measures cyclomatic complexity, coverage, CRAP and anti-slop findings per package. Writes the job summary and the dashboard artifact that `jekyll.yml` publishes at docs.nodetool.ai/code-health/ | none/maintenance | Advisory (report only) |
 | `codeql.yml` | CodeQL for TypeScript and the workflow files on pull requests, pushes to `main`, and weekly | none/maintenance | Advisory |
 | `dependency-audit.yml` | `scripts/check-npm-audit.mjs` on pull requests that change a manifest or lockfile (fails on an added high or critical advisory) and nightly (fails on any advisory `.github/npm-audit-allowlist.json` does not explain) | none/maintenance | Advisory; needs the npm registry, so it stays out of Ring 0 |
 | `dependency-cleanup.yaml` | Weekly agent removes unused dependencies and moves misplaced ones. Version updates are Dependabot's | none/maintenance | Advisory (`continue-on-error`) |
@@ -81,19 +105,20 @@ below.
 | `flaky-test-fixer.yaml` | Weekly agent root-causes flakes from CI re-run history and randomized repeat runs | none/maintenance | Advisory (`continue-on-error`) |
 | `flatpak-ci.yml` | Build the Flatpak desktop package once a day and on dispatch | none/maintenance | Required for its own job |
 | `genspend-pricing.yml` | Nightly GenSpend price sync; opens a PR when a price moved | none/maintenance | Advisory |
+| `homebrew-cask.yml` | Audit, install, launch and zap-test the `nodetool` Homebrew cask on Apple silicon and Intel runners for packaging PRs and each stable release. Publishes nothing, since BrewTestBot bumps the cask in homebrew-cask | none/maintenance | Required for its own job |
 | `internal-only-shipper.yaml` | Scheduled agent ships or deletes features gated to dev/internal builds | none/maintenance | Advisory (`continue-on-error`) |
 | `issue-triage.yml` | Labels new issues, flags duplicates, requests repro details | none/maintenance | n/a (read-only) |
-| `jekyll.yml` | Build and deploy the docs site to GitHub Pages on pushes to `main` that change `docs/` | none/maintenance | Required for docs deploy |
-| `logic-bugfixer.yaml` | Scheduled agent models one decidable function, enumerates its inputs, and fixes divergences with a reproduction | none/maintenance | Advisory (`continue-on-error`) |
-| `logic-simplifier.yaml` | Scheduled agent simplifies the logic in one branch-dense function | none/maintenance | Advisory (`continue-on-error`) |
+| `jekyll.yml` | Build and deploy the docs site to GitHub Pages on pushes to `main` that change `docs/`, and after each successful `code-health.yml` run on `main`. Every deploy adds the latest code-health dashboard under `/code-health/` | none/maintenance | Required for docs deploy |
+| `logic-bugfixer.yaml` | Scheduled agent models the decidable functions of one module, enumerates their inputs, and fixes divergences with a reproduction | none/maintenance | Advisory (`continue-on-error`) |
+| `logic-simplifier.yaml` | Scheduled agent simplifies the convoluted functions of one branch-dense module | none/maintenance | Advisory (`continue-on-error`) |
 | `marketing-ci.yml` | Typecheck/lint/build/Playwright smoke for the marketing site; deploys to Cloudflare Workers on push to main | none/maintenance | Required for `marketing/**` |
 | `model-watch.yml` | Weekly scan for new/changed provider models, files issues | none/maintenance | n/a |
-| `mutation-changed.yml` | `nodetool-mutator` on the functions a PR adds or rewrites in the mutation-tested packages; lists survivors | none/maintenance | Advisory |
+| `mutation-changed.yml` | Daily `nodetool-mutator` on the functions that commits merged to `main` since the last successful scheduled run add or rewrite in the mutation-tested packages; lists survivors | none/maintenance | Advisory |
 | `mutation-testing.yaml` | Weekly, differential `nodetool-mutator` report over the mutation-tested packages | none/maintenance | Advisory |
 | `opencode.yml` | Interactive assistant on `/oc` comments | none/maintenance | Advisory |
 | `performance-optimization.yaml` | Weekly agent fixes React perf issues (memo, selectors) | none/maintenance | Advisory (`continue-on-error`) |
 | `publish.yaml` | Publish npm packages on a `v*` tag or manual dispatch, or resume a published release | none/maintenance | Required for its own job |
-| `packed-core-cli.yml` | Install the core-only CLI tarballs and verify workflows, MCP, HTTP startup, codecs and dependency isolation | 2 | Required for its own job |
+| `packed-core-cli.yml` | Install the core-only CLI tarballs and verify workflows, MCP, HTTP startup, codecs and dependency isolation. On pull requests that change a manifest, the lockfile or the packing scripts, and on every push to `main` that changes `packages/**` | 2 | Required for its own job |
 | `quality-assurance.yaml` | Daily agent fixes failing typecheck/lint/tests on `main` | none/maintenance | Advisory (`continue-on-error`) |
 | `quality-guard.yml` | Reusable pre/post quality-gate wrapper. No workflow calls it | none/maintenance | Unused |
 | `screenshots.yml` | Capture and commit documentation screenshots | none/maintenance | Manual |
@@ -171,6 +196,61 @@ Prose still gets its own checks: `docs-lint.yml` on any `**/*.md` (link check
 and `check-agents-docs.mjs`), and
 `docs-ci.yml` (site build plus link check) on `docs/**`.
 
+## Stacked pull requests
+
+`test.yml` has no `branches` filter on `pull_request`, so a pull request whose
+base is another branch runs the same gate, with the same job names, as one
+into `main`. The plan diffs against the base branch, so the legs test the
+stacked change alone.
+
+- A push starts one `Test` run for each pull request the branch heads. A push
+  to a base branch starts no run for the pull requests stacked on it.
+- Retargeting starts no run, because the trigger uses the default activity
+  types and those leave out `edited`. When the parent merges and GitHub
+  retargets the pull request to `main`, the required check from the run
+  against the old base is still on the head commit. Branch protection reads
+  it by name and commit, so the check is not left pending. Merge
+  `origin/main` and push to test against `main` itself.
+- Do not add `edited` to the trigger. A title or description edit would then
+  start a run in the pull request's concurrency group and cancel the gate.
+
+`packed-core-cli.yml` used to run a second copy of the gate's suites for
+stacked pull requests, because they had no `Test` run. Its `verification`
+matrix now runs on manual dispatch only.
+
+## Superseded and stuck runs
+
+A new push to a pull request cancels the pull request's running `Test` run.
+GitHub evaluates the `if` of every running job again when a run is cancelled
+and keeps a job whose `if` is still true. The job in `test.yml` that calls
+`quality-checks.yml` therefore uses `if: ${{ !cancelled() }}`, never
+`always()`. With `always()` every leg of a superseded run ran to its end, and
+the new run waited in the concurrency group for the last of them: in 14 of 17
+superseded runs sampled, no job was cancelled and the next run started 6 to 25
+minutes late. `scripts/__tests__/ci-runner-demand.test.mjs` pins the
+expression. The aggregate `quality` job inside the gate keeps `always()`, so
+a failed leg still fails the required check.
+
+A leg whose runner stops reporting does not answer a cancel. It holds the
+run, and the concurrency group, until its `timeout-minutes` plus about ten
+minutes. The `test-packages-nodes` leg did this in 4 of 222 runs. Each leg
+therefore carries its own `timeout` in the leg list, about twice its 95th
+percentile, where every `built` leg used to share 45 minutes. `harness-gate`
+keeps 60 minutes, which the nightly `--all` run needs. Raise a leg's timeout
+when its suite grows, and measure before you do:
+
+```bash
+gh api "repos/nodetool-ai/nodetool/actions/runs/<run id>/jobs?per_page=100" \
+  --jq '.jobs[] | [.name, .conclusion, .started_at, .completed_at] | @tsv'
+```
+
+If a run still does not end after a cancel, force it:
+`gh api -X POST repos/nodetool-ai/nodetool/actions/runs/<run id>/force-cancel`.
+
+Each leg is its own check, so a broken push shows red before the run ends:
+`lint` reports about seven minutes after the push. To stop waiting at the
+first failure, watch with `gh pr checks <number> --watch --fail-fast`.
+
 ## Legs chosen per diff
 
 `test.yml`'s `changes` job runs [`scripts/ci-plan.mjs`](../../scripts/ci-plan.mjs)
@@ -187,6 +267,21 @@ The planner reuses `buildPlan` from `scripts/test-affected.mjs`, the mapping
 - A changed file outside every workspace that is not documentation, or a
   change to the gate itself (`test.yml`, `quality-checks.yml`,
   `.github/actions/`, the two planner scripts), runs every leg.
+- The backend suite runs in these `test-packages-*` shards: `websocket`,
+  `agents`, `nodes`, `game`, `cli` (the CLI packages and the reliability
+  harness), `engine` (runtime, models, execution, kernel, node-sdk, protocol)
+  and `core` (everything else, plus the two root-level suites). `cli` and
+  `engine` were part of `core`, which took about twice as long as any other
+  leg. `scripts/__tests__/test-packages-shards.test.mjs` checks that the
+  shards' filters put every package in exactly one of them.
+- The agents suite runs as three vitest `--shard` legs, one test file at a
+  time. Its sequencer (`packages/agents/tests/_helpers/weighted-shards.ts`)
+  assigns the files by the durations in `tests/shard-seconds.json`, because
+  vitest's split by file count put the three longest files in one shard.
+  A file without an entry is still assigned to a shard.
+- The `nodes` shard runs four packages at a time, one for each core of the
+  runner. Without a limit Turbo ran up to ten at once, each with a vitest
+  worker per core, and tests failed against wall-clock timeouts.
 - Each `test-packages-*` shard runs when the diff affects a package in its
   slice, and applies Turbo's `--affected` inside it when the plan's
   `turbo_affected` is true. Turbo attributes a file outside every workspace
@@ -198,13 +293,38 @@ The planner reuses `buildPlan` from `scripts/test-affected.mjs`, the mapping
   The shard then runs its whole slice, and turbo's task hashes decide what
   reruns. Each owner lists its directory in its `test` inputs in `turbo.json`.
 - Web runs three `--shard`ed Jest legs when a package it depends on changed,
-  one `--findRelatedTests` leg when only files under `web/src` changed (test
-  setup and `__mocks__` excepted), and nothing otherwise. Electron and mobile
-  share one leg that runs the step `buildPlan` chose for each.
+  three `--findRelatedTests` legs with the same `--shard` split when only
+  files under `web/src` changed (test setup and `__mocks__` excepted), and
+  nothing otherwise. One related-tests leg ran about 940 suites for a change
+  to a widely imported file and took longer than the full suite's shards.
+  Electron and mobile share one leg that runs the step `buildPlan` chose for
+  each.
 - Integration tests run when the diff reaches `base-nodes`, the
   workflow-runner browser suite when it reaches `workflow-runner`, and the
   TypeScript 6 build when a manifest, tsconfig, lockfile or `.nvmrc` changes.
 - The `docker` leg runs when the image's own files change, never on push.
+- The macOS node catalog check runs when the diff reaches an input of the
+  catalog generator (`reachesNodeCatalog` in `scripts/ci-plan.mjs`): a pack
+  the generator imports or a package it depends on, `node-sdk`, the catalog
+  package, a pack's or the CLI's `package.json`, or the generator's own
+  files. The Linux check runs in the `typecheck` leg of every run. A diff
+  that reaches none of these inputs cannot change the generated bytes, and
+  the leg waited up to 15 minutes for one of the few macOS runners.
+- The `typecheck` leg runs when the diff reaches a workspace or a file
+  outside `TYPECHECK_FREE` in `scripts/ci-plan.mjs`: native code, the
+  marketing site, `.agents/`, `scripts/finetune/`, the script suites and the
+  backlog lint configs. None of its steps reads those files.
+- The `harness-gate` leg runs when `nodetool harness gate` would do
+  something with the diff (`harnessGateNeeded`): run a cheap selfcheck that
+  is not suite-only, fail on a code file no surface claims, or compare a
+  changed capability table. Otherwise the gate printed an empty plan and
+  passed after about five minutes of install and dist download. The planner
+  loads the registry from source with Node's type stripping, so the
+  `changes` job still needs no install. `skip-tests` turns the leg on, since
+  it then passes `--include-suites`.
+- The `build` job runs only when a `built` leg runs. A diff of native code,
+  workflow files or lint configs runs `lint` and, when a selfcheck covers it,
+  the harness gate.
 
 The base commit is the PR base, the merge group base, or the commit before a
 push. Pushes to `main` therefore test only their own diff, and they are never
@@ -284,7 +404,7 @@ layered on top, a package whose inputs and dependency builds are unchanged
 replays its last pass. `--affected` prunes first, so this mostly pays in the
 nightly full run. The archive is kept apart from
 `.turbo/cache` itself because that directory also holds the ~650 MB of restored
-build outputs, and four shards saving it per commit would evict the
+build outputs, and every shard saving it per commit would evict the
 node_modules and build caches from the repository's 10 GB.
 
 ## Scheduled agent workflows
@@ -300,6 +420,17 @@ shape. `.github/tests/agent-workflows.test.mjs` enforces it in the `lint` leg of
   Claude-authored PRs whose title matches `TITLE_PATTERN`, which covers PRs
   opened before the labels existed. A manual dispatch runs even when a PR is
   open.
+- **Impact ranking.** Every routine except quality-assurance runs
+  `.github/scripts/agent-impact.mjs` before the agent starts. It writes
+  `$RUNNER_TEMP/agent-impact.md`: the areas and files maintainers committed to
+  most in the last 90 days (no bot commits, tests or docs) and the open issues
+  filed by an owner, member or collaborator. Issues from other authors are left
+  out, and the file and the policy both tell the agent that issue text is
+  untrusted data, because the routines hold write tokens.
+  The agent reads [`.github/agent-routines.md`](../agent-routines.md), ranks its
+  scan's candidates by those signals, fixes every instance of the theme in the
+  module it picks, and opens the PR body with an Impact section. Prompts carry
+  no file or item caps. One theme per PR sets the size.
 - **Recently changed files.** Routines that pick one target per run
   (logic-simplifier, logic-bugfixer, duplicate-unifier, abstraction-improver,
   abstraction-police, performance-optimization, test-coverage,
@@ -322,6 +453,17 @@ shape. `.github/tests/agent-workflows.test.mjs` enforces it in the `lint` leg of
   Self-review heading.
 - **Outcomes.** `agent-pr-report.yml` reports merge rate and net lines per
   label each month. Use it to decide whether a routine still pays for itself.
+
+## The CI image
+
+The Linux Node and TypeScript jobs run in a prebuilt container,
+`ghcr.io/nodetool-ai/nodetool-ci`, so none of them runs `apt-get`. Each
+workflow's `ci-image` job calls `ci-image.yml`, which builds the image when
+`docker/ci/` changed and otherwise finds it published. The Linux legs of the
+native C++ workflows use a second image, `nodetool-ci-native`, built the same
+way from `docker/ci-native/`. See
+[docker/ci/README.md](../../docker/ci/README.md) for the tag scheme, the
+container options, and the jobs that still run on the bare runner.
 
 ## Manual Trigger
 
@@ -375,5 +517,9 @@ the ordinary staging checks before promoting the CLI last. Recovery does not
 rebuild, repack, or publish package versions.
 
 Registry reads use exact-version metadata and share a bounded readiness
-deadline. Integrity and provenance failures stop verification. The trusted
+deadline. When a version is still missing at the deadline (a transient 404,
+429 or 5xx, or a timeout), `promote-staging.mjs` waits five minutes and runs
+the whole verification again over the same staged artifacts, up to three
+passes, before it fails. Integrity, provenance and authorization failures stop
+verification at once. A run that still fails needs the manual recovery above. The trusted
 publisher still needs dist-tag permission for every package in the cohort.

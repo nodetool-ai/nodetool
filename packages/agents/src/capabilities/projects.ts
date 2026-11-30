@@ -1,6 +1,6 @@
 /**
- * The `projects` capability module — list, search, edit and delete the
- * caller's projects.
+ * The `projects` capability module — list, search, create, edit, move items
+ * into and delete the caller's projects.
  *
  * Reads and edits go through `Project` in `@nodetool-ai/models`, the same
  * model methods the tRPC `projects` router calls. Deletion is different: the
@@ -13,7 +13,7 @@
  */
 
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import type { Project } from "@nodetool-ai/models";
+import type { Project, ProjectSummary } from "@nodetool-ai/models";
 import type {
   CapabilityExport,
   CapabilityModule,
@@ -22,9 +22,14 @@ import type {
 import {
   listProjectsSpec,
   searchProjectsSpec,
+  getProjectSpec,
+  summarizeProjectsSpec,
+  createProjectSpec,
   updateProjectSpec,
+  moveToProjectSpec,
   deleteProjectSpec,
-  MAX_PROJECTS_PER_CALL
+  MAX_PROJECTS_PER_CALL,
+  MOVABLE_PROJECT_ITEM_TYPES
 } from "./projects.specs.js";
 import { isNonBlankString, isString } from "../utils/type-guards.js";
 
@@ -62,7 +67,7 @@ const notFound = (id: string): ToolError => ({
   error: `Project ${id} was not found.`
 });
 
-function summarizeProject(project: Project) {
+function projectFields(project: Project) {
   const response = project.toResponse();
   return {
     id: response.id,
@@ -90,7 +95,7 @@ const listProjects: CapabilityExport = {
       limit,
       params["archived"] === true
     );
-    return { projects: rows.map(summarizeProject) };
+    return { projects: rows.map(projectFields) };
   }
 };
 
@@ -118,7 +123,94 @@ const searchProjects: CapabilityExport = {
       const haystack = `${project.name} ${project.kind}`.toLowerCase();
       return words.every((word) => haystack.includes(word));
     });
-    return { projects: matches.slice(0, limit).map(summarizeProject) };
+    return { projects: matches.slice(0, limit).map(projectFields) };
+  }
+};
+
+/** Rounds a USD amount to cents, so a sum of float prices reads cleanly. */
+const usd = (amount: number): number => Math.round(amount * 100) / 100;
+
+/**
+ * A summary without the card art: thumbnails and previews are for the
+ * overview's montage, and a run reads a document it needs through its own
+ * capability.
+ */
+function describeContents(summary: ProjectSummary) {
+  return {
+    documents: summary.documents.map((document) => ({
+      type: document.type,
+      id: document.ref,
+      name: document.name,
+      updated_at: document.updatedAt,
+      file: document.file?.path ?? undefined,
+      status: document.status ?? undefined,
+      spend_usd: usd(document.spendUsd),
+      unpriced_count: document.unpricedCount
+    })),
+    documents_partial: summary.documentsPartial,
+    entities: summary.entities.map((entity) => ({
+      id: entity.id,
+      name: entity.name,
+      kind: entity.kind
+    })),
+    spend: {
+      total_usd: usd(summary.spend.totalUsd),
+      unpriced_count: summary.spend.unpricedCount,
+      partial: summary.spend.partial,
+      by_category: summary.spend.byCategory.map((row) => ({
+        category: row.category,
+        usd: usd(row.usd),
+        unpriced_count: row.unpricedCount
+      }))
+    }
+  };
+}
+
+const getProject: CapabilityExport = {
+  spec: getProjectSpec,
+  impl: async (run, params) => {
+    const userId = userOf(run);
+    if (isError(userId)) return userId;
+    const id = projectIdOf(params);
+    if (isError(id)) return id;
+    const { Project, summarizeProject } = await import("@nodetool-ai/models");
+    await Project.migrateToPersonal(userId);
+    const project = await Project.findOwned(userId, id);
+    if (!project) return notFound(id);
+    const summary = await summarizeProject(userId, project.id);
+    return { project: projectFields(project), ...describeContents(summary) };
+  }
+};
+
+const summarizeProjects: CapabilityExport = {
+  spec: summarizeProjectsSpec,
+  impl: async (run, params) => {
+    const userId = userOf(run);
+    if (isError(userId)) return userId;
+    const { Project, summarizeProject } = await import("@nodetool-ai/models");
+    await Project.migrateToPersonal(userId);
+    const limit = clamp(params["limit"], 20, MAX_PROJECTS_PER_CALL);
+    const rows = await Project.listByUser(userId, limit, false);
+    const projects = [];
+    // One project at a time: each summary reads every document table and
+    // the spend ledger, and a parallel fan-out would hold that many reads open.
+    for (const project of rows) {
+      const summary = await summarizeProject(userId, project.id);
+      const documentsByType: Record<string, number> = {};
+      for (const document of summary.documents) {
+        documentsByType[document.type] = (documentsByType[document.type] ?? 0) + 1;
+      }
+      projects.push({
+        ...projectFields(project),
+        documents_by_type: documentsByType,
+        documents_partial: summary.documentsPartial,
+        entity_count: summary.entities.length,
+        spend_usd: usd(summary.spend.totalUsd),
+        unpriced_count: summary.spend.unpricedCount,
+        spend_partial: summary.spend.partial
+      });
+    }
+    return { projects };
   }
 };
 
@@ -180,7 +272,142 @@ const updateProject: CapabilityExport = {
       updated = await Project.restoreOwned(userId, existing.id);
     }
     if (!updated) return notFound(id);
-    return { project: summarizeProject(updated) };
+    return { project: projectFields(updated) };
+  }
+};
+
+const createProject: CapabilityExport = {
+  spec: createProjectSpec,
+  impl: async (run, params) => {
+    const userId = userOf(run);
+    if (isError(userId)) return userId;
+    const name = params["name"];
+    if (!isString(name) || name.trim() === "" || name.length > 200) {
+      return { error: "name must be 1 to 200 characters." };
+    }
+    const kind = params["kind"] ?? "";
+    if (!isString(kind) || kind.length > 64) {
+      return { error: "kind must be a string of at most 64 characters." };
+    }
+    const { Project, PERSONAL_PROJECT_KIND } = await import(
+      "@nodetool-ai/models"
+    );
+    if (kind === PERSONAL_PROJECT_KIND) {
+      return {
+        error: `The "${PERSONAL_PROJECT_KIND}" kind is reserved for the Personal project.`
+      };
+    }
+    const project = await Project.insertNew({
+      user_id: userId,
+      name: name.trim(),
+      kind
+    });
+    if (!project) return { error: "The project could not be created." };
+    // The folder is part of the create, as in the projects router: a project
+    // whose folder cannot be made is removed again.
+    const { ensureProjectFolder } = await import(
+      "@nodetool-ai/execution/service"
+    );
+    try {
+      await ensureProjectFolder(project);
+    } catch (error) {
+      await project.delete();
+      return {
+        error: `The project folder could not be created: ${error instanceof Error ? error.message : String(error)}`
+      };
+    }
+    return { project: projectFields(project) };
+  }
+};
+
+type MovableType = (typeof MOVABLE_PROJECT_ITEM_TYPES)[number];
+
+const isMovableType = (value: unknown): value is MovableType =>
+  isString(value) &&
+  (MOVABLE_PROJECT_ITEM_TYPES as readonly string[]).includes(value);
+
+/**
+ * The full id of an item the caller owns, from a full id or a 12-char prefix.
+ * Null when the caller owns no such item.
+ */
+async function ownedItemId(
+  userId: string,
+  type: Exclude<MovableType, "asset" | "entity">,
+  id: string
+): Promise<string | null> {
+  const models = await import("@nodetool-ai/models");
+  const getters: Record<
+    typeof type,
+    () => Promise<{ id: string; user_id: string } | null>
+  > = {
+    storyboard: () => models.Storyboard.get(id),
+    script: () => models.Script.get(id),
+    timeline: () => models.TimelineSequence.get(id),
+    sketch: () => models.ImageDocument.get(id),
+    application: () => models.Application.get(id),
+    jsscript: () => models.JsScript.get(id)
+  };
+  const row = await getters[type]();
+  return row && row.user_id === userId ? row.id : null;
+}
+
+const moveToProject: CapabilityExport = {
+  spec: moveToProjectSpec,
+  impl: async (run, params) => {
+    const userId = userOf(run);
+    if (isError(userId)) return userId;
+    const named = projectIdOf(params);
+    if (isError(named)) return named;
+    const type = params["type"];
+    if (!isMovableType(type)) {
+      return {
+        error: `type must be one of ${MOVABLE_PROJECT_ITEM_TYPES.join(", ")}.`
+      };
+    }
+    const rawId = params["id"];
+    if (!isNonBlankString(rawId)) return { error: "id is required." };
+    const itemId = rawId.trim();
+
+    const models = await import("@nodetool-ai/models");
+    const target = await models.Project.findOwned(userId, named);
+    if (!target) return notFound(named);
+
+    try {
+      if (type === "asset") {
+        const asset = await models.Asset.find(userId, itemId);
+        if (!asset) return { error: `Asset ${itemId} was not found.` };
+        await models.saveAssetInProject(asset, target.id);
+        return { moved: true, type, id: asset.id, project_id: target.id };
+      }
+      let fullId = itemId;
+      if (type === "entity") {
+        const asset = await models.Asset.find(userId, itemId);
+        if (!asset) return { error: `Entity ${itemId} was not found.` };
+        fullId = asset.id;
+      } else {
+        const owned = await ownedItemId(userId, type, itemId);
+        if (!owned) return { error: `${type} ${itemId} was not found.` };
+        fullId = owned;
+      }
+      if (await models.hasProjectDocumentDependents(userId, type, fullId)) {
+        return {
+          error:
+            "Other documents reference this item, so it cannot move. Copy it into the destination project instead."
+        };
+      }
+      const moved = await models.moveDocumentToProject(
+        userId,
+        type,
+        fullId,
+        target.id
+      );
+      if (!moved) return { error: `${type} ${itemId} was not found.` };
+      return { moved: true, type, id: fullId, project_id: target.id };
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
   }
 };
 
@@ -212,12 +439,13 @@ const deleteProject: CapabilityExport = {
           "Project deletion is not available in this host. Delete the project from the projects page."
       };
     }
-    const outcome = await deleter(userId, id);
-    if (outcome === "personal") {
-      return { error: "The Personal project cannot be deleted." };
+    const report = await deleter(userId, id);
+    if (report.outcome !== "deleted") {
+      return report.outcome === "personal"
+        ? { error: "The Personal project cannot be deleted." }
+        : notFound(id);
     }
-    if (outcome === "not_found") return notFound(id);
-    return { project_id: id, deleted: true };
+    return { project_id: id, deleted: true, folder: report.folder };
   }
 };
 
@@ -225,7 +453,11 @@ const deleteProject: CapabilityExport = {
 export const PROJECT_CAPABILITIES: readonly CapabilityExport[] = [
   listProjects,
   searchProjects,
+  getProject,
+  summarizeProjects,
+  createProject,
   updateProject,
+  moveToProject,
   deleteProject
 ];
 
@@ -234,4 +466,13 @@ export const module: CapabilityModule = {
   exports: PROJECT_CAPABILITIES
 };
 
-export { listProjects, searchProjects, updateProject, deleteProject };
+export {
+  listProjects,
+  searchProjects,
+  getProject,
+  summarizeProjects,
+  createProject,
+  updateProject,
+  moveToProject,
+  deleteProject
+};

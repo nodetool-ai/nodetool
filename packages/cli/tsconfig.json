@@ -18,6 +18,9 @@
   ],
   "references": [
     {
+      "path": "../config"
+    },
+    {
       "path": "../server-minimal"
     },
     {
@@ -25,6 +28,12 @@
     },
     {
       "path": "../runtime-core"
+    },
+    {
+      "path": "../runtime"
+    },
+    {
+      "path": "../models"
     },
     {
       "path": "../database-sqlite"

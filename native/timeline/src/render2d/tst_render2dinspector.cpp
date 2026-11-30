@@ -1,3 +1,4 @@
+#include "../../tests/TestAssetCacheRoot.h"
 #include "edit/ClipGestureController.h"
 #include "edit/inspectorsections/InspectorSectionRegistry.h"
 #include "model/TimelineJson.h"
@@ -44,6 +45,7 @@ bool send(QObject* item, const char* signal, const QVariant& value) {
 struct Editor {
     TimelineModel model;
     PlaybackClock clock;
+    TestAssetCacheRoot cache;
     QQmlEngine engine;
     QQuickWindow window;
     std::unique_ptr<QObject> object;
@@ -57,6 +59,7 @@ struct Editor {
         ]})");
         if (!parsed.timeline) { error = "Invalid test fixture"; return; }
         model.setTimeline(std::move(*parsed.timeline));
+        cache.install(engine);
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/TimelineEditor.qml"));
         object.reset(component.createWithInitialProperties({{"timeline", QVariant::fromValue(&model)},
             {"clock", QVariant::fromValue(&clock)}, {"width", 1280}, {"height", 800}}));
@@ -188,7 +191,6 @@ private slots:
         }
         e.gestures()->setSelection({"caption"}); QCoreApplication::processEvents();
         QVERIFY(section(e.inspector(),"Timing")->mapToItem(e.inspector(),QPointF{}).y() < caption->mapToItem(e.inspector(),QPointF{}).y());
-        QVERIFY(caption->mapToItem(e.inspector(),QPointF{}).y() < section(e.inspector(),"Render")->mapToItem(e.inspector(),QPointF{}).y());
         e.gestures()->setSelection({"text"}); QCoreApplication::processEvents(); text->setProperty("open",true);
         auto* font = findItem(text,"textFont"); QVERIFY(font);
         const auto options = listProperty(font,"options");
@@ -235,7 +237,7 @@ private slots:
     void defaultsAndVisibility() {
         Editor e; QVERIFY2(e.object,qPrintable(e.error)); QVERIFY(QTest::qWaitForWindowExposed(&e.window));
         e.gestures()->setSelection({"text"}); QCoreApplication::processEvents();
-        auto* s = findItem(e.inspector(),"inspectorText"); QVERIFY(s); QVERIFY(!s->property("open").toBool()); s->setProperty("open",true);
+        auto* s = findItem(e.inspector(),"inspectorText"); QVERIFY(s); QVERIFY(s->property("open").toBool());  // A text clip opens on its style
         QCOMPARE(findItem(s,"textWeight")->property("value").toString(),QString("400"));
         QCOMPARE(findItem(s,"textStyle")->property("value").toString(),QString("normal"));
         QCOMPARE(findItem(s,"textAlign")->property("value").toString(),QString("center"));

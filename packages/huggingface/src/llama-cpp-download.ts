@@ -21,21 +21,13 @@
 
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
-import { getLlamaCppCacheDir as getConfigLlamaCppCacheDir } from "@nodetool-ai/config";
+import { getLlamaCppCacheDir, resolveHfEndpoint } from "@nodetool-ai/config";
 
 // ---------------------------------------------------------------------------
 // Cache directory helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Return the llama.cpp cache directory. Delegates to `getLlamaCppCacheDir`
- * in `@nodetool-ai/config`, which honours `LLAMA_CACHE` and `XDG_CACHE_HOME`
- * the way llama.cpp does.
- */
-export function getLlamaCppCacheDir(): string {
-  return getConfigLlamaCppCacheDir();
-}
 
 /**
  * Compute the flat cache filename for a model.
@@ -91,6 +83,8 @@ interface DownloadLlamaCppModelOptions {
   progressCallback?: (deltaBytes: number, totalBytes: number | null) => void;
   cancelSignal?: AbortSignal;
   tag?: string;
+  /** Hub host; default: {@link resolveHfEndpoint}. */
+  endpoint?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -112,7 +106,13 @@ export async function downloadLlamaCppModel(
   filename: string,
   opts: DownloadLlamaCppModelOptions = {}
 ): Promise<string> {
-  const { token = null, progressCallback, cancelSignal, tag = "latest" } = opts;
+  const {
+    token = null,
+    progressCallback,
+    cancelSignal,
+    tag = "latest",
+    endpoint
+  } = opts;
 
   const cacheDir = getLlamaCppCacheDir();
   await fsp.mkdir(cacheDir, { recursive: true });
@@ -130,8 +130,8 @@ export async function downloadLlamaCppModel(
     `manifest=${org}=${repo}=${tag}.json`
   );
 
-  // Build HuggingFace URL
-  const hfUrl = `https://huggingface.co/${repoId}/resolve/main/${filename.replace(/^\/+/, "")}`;
+  // Build the Hub URL on the configured host (the public Hub or a mirror).
+  const hfUrl = `${resolveHfEndpoint(endpoint)}/${repoId}/resolve/main/${filename.replace(/^\/+/, "")}`;
 
   const headers: Record<string, string> = {};
   if (token) {
@@ -223,8 +223,27 @@ export async function downloadLlamaCppModel(
     }
   }
 
-  // Rename temp file to final location
-  await fsp.rename(tempPath, outputPath);
+  // Windows can temporarily refuse replacement while another download or
+  // reader holds the destination. Keep the previous model intact on failure.
+  try {
+    for (let attempt = 0; ; attempt++) {
+      cancelSignal?.throwIfAborted();
+      try {
+        await fsp.rename(tempPath, outputPath);
+        break;
+      } catch (error) {
+        if (process.platform !== "win32" || attempt === 10 ||
+            !(error instanceof Error) || !("code" in error) ||
+            (error.code !== "EPERM" && error.code !== "EACCES")) {
+          throw error;
+        }
+        await delay(10 * (attempt + 1), undefined, { signal: cancelSignal });
+      }
+    }
+  } catch (error) {
+    await fsp.unlink(tempPath).catch(() => undefined);
+    throw error;
+  }
 
   // Write etag file (keep quotes for llama-server compatibility)
   if (etagRaw) {

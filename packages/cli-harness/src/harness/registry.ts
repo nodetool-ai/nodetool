@@ -169,15 +169,17 @@ const ATLASCLOUD_CALLBACK_SUITES =
 
 /**
  * The 3D-clip suites: the render session `model3d` layers draw through in the
- * browser, and the headless pre-pass that draws them for
- * `preview_timeline_frame`. One constant so the entry's `command` and its
- * `selfcheck` cannot drift.
+ * browser, the headless pre-pass that draws them for
+ * `preview_timeline_frame`, and the blockout path (a set built from
+ * primitives, a free camera, keyed camera moves, a clay frame). One constant
+ * so the entry's `command` and its `selfcheck` cannot drift.
  *
  * Vitest takes these positional arguments as file-path filters.
  */
 const TIMELINE_MODEL3D_SUITES =
   "npm run test --workspace=packages/video-nodes -- model3d-render && " +
-  "npm run test --workspace=packages/agents -- timeline-model3d-frames";
+  "npm run test --workspace=packages/timeline -- ops.model3dCamera && " +
+  "npm run test --workspace=packages/agents -- timeline-model3d-frames timeline-blockout-path";
 
 /**
  * A trimmed imported source receives a candidate edit, keeps its active take
@@ -203,6 +205,33 @@ const TIMELINE_NATIVE_MEDIA_EDITING_SUITES =
 const ASSET_EDITOR_TOOL_SUITES =
   "npm run test --workspace=packages/agents -- svg-tool-loop audio-tool-loop && " +
   "npm run test --workspace=web -- svgTools audioTools audioAgentOps audioEffects AudioSampleEditor SvgSurface AudioSurface";
+
+/**
+ * The mobile document harness: a scripted agent drives mobile's own
+ * `ui_storyboard_*` tools, agent bridge, document store, and `resources.*`
+ * backend over an in-memory server, and the saved board is checked against the
+ * protocol's storyboard schema. It lives in the agents suite because `mobile/`
+ * is not a root workspace.
+ */
+/**
+ * The library search harness (docs/plans/library-search.md, D29): the index,
+ * the indexer and its extractors, and the retrieval eval, on SQLite and on
+ * PGlite with the production PostgreSQL migrations. No model and no network.
+ */
+const LIBRARY_SEARCH_SUITES =
+  "npm run test --workspace=packages/search-services && " +
+  "npm run test --workspace=packages/agents -- capabilities-search && " +
+  "npm run test --workspace=packages/websocket -- search-enricher search-indexer trpc-search";
+
+const MOBILE_DOCUMENT_TOOL_SUITES =
+  "npm run test --workspace=packages/agents -- mobile-storyboard-tool-loop";
+
+/**
+ * Both ends of every Electron IPC channel: preload invokes against main
+ * handlers, sends against listeners, subscriptions against emitters, read from
+ * source so no `electron` mock can hide a missing end.
+ */
+const ELECTRON_IPC_SURFACE_SUITES = "npm run test --workspace=electron -- ipc.surface";
 
 /**
  * The audio-driven-motion suites: `bake_audio_animation`'s own arithmetic
@@ -243,7 +272,7 @@ const CAPABILITY_SUITES =
   "npm run test --workspace=packages/agents -- capabilities capability " +
   "mcp-tools memory-tools workflow-version-tools nodetool-api-workflows " +
   "sandbox-package-docs sandbox-package-listing browser-tools " +
-  "timelines-op-input timeline-video-flow game-asset-pipeline";
+  "media-read-bytes timelines-op-input timeline-video-flow game-asset-pipeline";
 
 /**
  * The pure derivations behind the graph-resource nodes plus the node suites
@@ -262,13 +291,71 @@ const GRAPH_RESOURCES_SUITES =
   "npm run test --workspace=packages/core-nodes -- entity-nodes && " +
   "npm run test --workspace=packages/video-nodes -- storyboard-nodes script-nodes";
 
+/**
+ * Jest suites for the web feature areas outside the graph canvas. Each
+ * positional argument is a Jest path pattern; together they select the related
+ * component, store, hook and server-state tests for one surface. One constant
+ * per surface so the entry's `command` and its `selfcheck` cannot drift.
+ */
+const WEB_CHAT_SUITES =
+  "npm run test --workspace=web -- src/components/chat/ src/__tests__/components/chat/ " +
+  "src/core/chat/ src/hooks/chat/ src/lib/chat/ stores/__tests__/GlobalChatStore " +
+  "stores/__tests__/CanvasChatDockStore stores/__tests__/ChatDraftStore serverState/__tests__/useThreadVersions";
+const WEB_LIBRARY_SUITES =
+  "npm run test --workspace=web -- src/components/assets/ src/components/asset_viewer/ " +
+  "src/components/collections/ src/components/workflows/ stores/__tests__/AssetStore " +
+  "stores/__tests__/AssetGridStore stores/__tests__/CollectionStore.test stores/__tests__/RecentAssetsStore " +
+  "stores/__tests__/WorkflowAssetStore stores/__tests__/WorkflowListViewStore " +
+  "stores/__tests__/FavoriteWorkflowsStore serverState/__tests__/useAsset";
+const WEB_MODELS_SUITES =
+  "npm run test --workspace=web -- src/components/hugging_face/ src/components/model_menu/ " +
+  "src/components/provider_onboarding/ stores/__tests__/Model stores/__tests__/HfCacheStatusStore " +
+  "stores/__tests__/ProviderOnboardingStore stores/__tests__/ProviderCallFailureStore " +
+  "stores/__tests__/UnavailableModelStore hooks/__tests__/useProviders hooks/__tests__/useModelsByProvider " +
+  "serverState/__tests__/checkHfCacheStatus";
+const WEB_SETTINGS_SUITES =
+  "npm run test --workspace=web -- src/components/settings/ src/components/menus/ src/components/costs/ " +
+  "src/components/workers/ src/components/packages/ src/components/sharing/ stores/__tests__/SecretsStore " +
+  "stores/__tests__/SettingsStore stores/__tests__/RemoteSettingStore stores/__tests__/PacksStore " +
+  "stores/__tests__/NodePacksStore stores/__tests__/OptionalNodePacksStore stores/__tests__/RuntimePackage " +
+  "stores/__tests__/WorkflowShareDialogStore hooks/__tests__/useSecrets hooks/__tests__/useApiKeyValidation";
+const WEB_PROJECT_FILES_SUITES =
+  "npm run test --workspace=web -- src/components/projects/ src/components/workspaces/ " +
+  "src/components/textEditor/ stores/__tests__/DocumentDraftStore stores/__tests__/SidebarDocumentActionsStore " +
+  "stores/__tests__/AssetStore.projectFolders serverState/__tests__/useAssetUploadProject";
+const WEB_DOCUMENTS_SUITES =
+  "npm run test --workspace=web -- src/components/documentEditor/ src/hooks/document/ " +
+  "workspace/__tests__/TextDocumentEditor stores/__tests__/DocumentProposalStore " +
+  "serverState/__tests__/useTextDocumentVersions serverState/__tests__/useTextDocumentTransfer";
+const WEB_CLOUD_WINDOW_SUITES =
+  "npm run test --workspace=web -- src/lib/cloud/ useCloudWindow stores/__tests__/CloudSyncStatusStore " +
+  "cloudWindow && npm run test --workspace=electron -- cloudWindow";
+const WEB_TIMELINE_BLOCKOUT_SUITES =
+  "npm run test --workspace=web -- model3dFreeCamera model3dSet useBlockoutReference blockoutRequest";
+
+/**
+ * The trigger scheduler, its cron rules and polling, the triggers router, the
+ * trigger nodes and `nodetool triggers`. One constant so the entry's `command` and its `selfcheck`
+ * cannot drift.
+ */
+const TRIGGER_SUITES =
+  "npm run test --workspace=packages/websocket -- trigger- triggers-router && " +
+  "npm run test --workspace=packages/nodes-utils -- cron-schedule && " +
+  "npm run test --workspace=packages/automation-nodes -- schedule-trigger trigger-entry trigger-fixes && " +
+  "npm run test --workspace=packages/cli-workflow -- triggers-command";
+
 const LEAN_SERVER_PACKAGES = [
   "cli", "pack-core", "pack-manager", "sandbox-runtime", "server-feature-packs",
   "database-postgres", "database-sqlite", "document-processing", "execution-core",
-  "feature-documents", "models-core", "nodes-core", "provider-anthropic",
+  "models-core", "nodes-core", "provider-anthropic",
   "runtime-core", "security-core", "server-core", "server-feature-sandbox",
   "server-features", "server-minimal"
 ];
+const NATIVE_UI_PYTHON = process.platform === "win32" ? "py -3" : "python3";
+const NATIVE_UI_DESIGN_CHECK =
+  `${NATIVE_UI_PYTHON} native/ui_primitives/tools/check_design.py --strict && ` +
+  `${NATIVE_UI_PYTHON} native/ui_primitives/tools/check_dependencies.py`;
+
 const LEAN_SERVER_CHECK =
   `npm run test ${LEAN_SERVER_PACKAGES.map(name => `--workspace=packages/${name}`).join(" ")} && ` +
   "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/minimal-dependency-guard.test.mjs && " +
@@ -281,6 +368,16 @@ const CLI_COMMAND_PACKAGES = [
 ];
 
 export const HARNESSES: HarnessEntry[] = [
+  { id: "preset-compilation", title: "Preset compilation across model families", command: "npm run test --workspace=packages/presets -- compile-all", kind: "execution", capabilities: ["gated:pr"], docs: "packages/presets/README.md", selfcheck: { command: "npm run test --workspace=packages/presets -- compile-all", cost: "cheap" } },
+  {
+    id: "preset-ejection",
+    title: "Preset workflow ejection",
+    command: "npm run test --workspace=packages/cli-execution -- preset-ejection",
+    kind: "execution",
+    capabilities: ["gated:pr"],
+    docs: "packages/presets/README.md",
+    selfcheck: { command: "npm run test --workspace=packages/cli-execution -- preset-ejection", cost: "cheap", suiteOnly: true }
+  },
   ...CLI_COMMAND_PACKAGES.map((name): HarnessEntry => ({
     id: `${name}-module`,
     title: `Command package ${name}`,
@@ -290,6 +387,15 @@ export const HARNESSES: HarnessEntry[] = [
     docs: "docs/harnesses.md § nodetool harness",
     selfcheck: { command: `npm run test --workspace=packages/${name} -- --passWithNoTests=false`, cost: "cheap", suiteOnly: true }
   })),
+  {
+    id: "runtime-install",
+    title: "Runtime installer shared by the desktop app and the CLI",
+    command: "npm run test --workspace=packages/runtime-install",
+    kind: "execution",
+    capabilities: [],
+    docs: "packages/runtime-install/README.md",
+    selfcheck: { command: "npm run test --workspace=packages/runtime-install", cost: "cheap", suiteOnly: true }
+  },
   {
     id: "cli-harness-commands",
     title: "Harness and evaluation command module",
@@ -428,6 +534,26 @@ export const HARNESSES: HarnessEntry[] = [
     }
   },
   {
+    id: "app-session-route-walk",
+    title: "Deployed app session token route walk on the live server",
+    command: "npm run test --workspace=packages/websocket -- app-session-route-walk",
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Deployed app session walk",
+    selfcheck: {
+      command: "npm run test --workspace=packages/websocket -- app-session-route-walk",
+      cost: "cheap"
+    }
+  },
+  {
+    id: "public-app-browser",
+    title: "Deployed app link opened and run by a logged-out browser",
+    command: "npm run test:public-app --workspace=web",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Deployed app session walk"
+  },
+  {
     id: "run-traces",
     title: "Durable app trace, content policy and ancestry check",
     command: "npm run test --workspace=packages/execution --workspace=packages/runtime --workspace=packages/models --workspace=packages/websocket -- run-trace external-trace-privacy http-tracing",
@@ -457,12 +583,12 @@ export const HARNESSES: HarnessEntry[] = [
   {
     id: "run-readers",
     title: "Run reader, debug history and CLI failure-path check",
-    command: "npm run test --workspace=packages/execution --workspace=packages/models --workspace=packages/websocket --workspace=packages/agents --workspace=packages/cli-workflow --workspace=packages/cli-apps -- runs-phase3 app-debug-versioned-targets app-debug-workflow-inputs-phase3 capabilities-runs runs-command runs-integration run-readers job-find runs-trpc sandbox-api-coverage",
+    command: "npm run test --workspace=packages/execution --workspace=packages/models --workspace=packages/websocket --workspace=packages/agents --workspace=packages/cli-workflow --workspace=packages/cli-apps -- runs-phase3 app-debug-versioned-targets app-debug-workflow-inputs-phase3 app-debug-command capabilities-runs runs-command runs-integration run-readers job-find runs-trpc sandbox-api-coverage",
     kind: "execution",
     capabilities: ["json"],
     docs: "docs/harnesses.md § Run readers phase 3",
     selfcheck: {
-      command: "npm run test --workspace=packages/execution --workspace=packages/models --workspace=packages/websocket --workspace=packages/agents --workspace=packages/cli-workflow --workspace=packages/cli-apps -- runs-phase3 app-debug-versioned-targets app-debug-workflow-inputs-phase3 capabilities-runs runs-command runs-integration run-readers job-find runs-trpc sandbox-api-coverage",
+      command: "npm run test --workspace=packages/execution --workspace=packages/models --workspace=packages/websocket --workspace=packages/agents --workspace=packages/cli-workflow --workspace=packages/cli-apps -- runs-phase3 app-debug-versioned-targets app-debug-workflow-inputs-phase3 app-debug-command capabilities-runs runs-command runs-integration run-readers job-find runs-trpc sandbox-api-coverage",
       cost: "cheap"
     }
   },
@@ -531,6 +657,165 @@ export const HARNESSES: HarnessEntry[] = [
     docs: "docs/harnesses.md § App instances and history phase 5"
   },
   {
+    id: "web-chat-ui",
+    title: "Chat panel, thread runtime and chat stores check",
+    command: WEB_CHAT_SUITES,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: WEB_CHAT_SUITES, cost: "cheap" }
+  },
+  {
+    id: "web-chat-browser",
+    title: "Chat history, streamed reply and phone layout journeys",
+    command: "npm run test:journeys --workspace=web -- chat.spec.ts mobile-chat.spec.ts",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Web feature suites"
+  },
+  {
+    id: "web-library-ui",
+    title: "Asset browser, collections and workflow library check",
+    command: WEB_LIBRARY_SUITES,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: WEB_LIBRARY_SUITES, cost: "cheap" }
+  },
+  {
+    id: "web-library-browser",
+    title: "Workflow library and asset browser journey",
+    command: "npm run test:journeys --workspace=web -- library.spec.ts",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Web feature suites"
+  },
+  {
+    id: "web-models-ui",
+    title: "Model menu, Hugging Face downloads and provider onboarding check",
+    command: WEB_MODELS_SUITES,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: WEB_MODELS_SUITES, cost: "cheap" }
+  },
+  {
+    id: "web-settings-ui",
+    title: "Settings, secrets, costs, workers and node packs check",
+    command: WEB_SETTINGS_SUITES,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: WEB_SETTINGS_SUITES, cost: "cheap" }
+  },
+  {
+    id: "web-project-files-ui",
+    title: "Projects, workspace file tree and text editor check",
+    command: WEB_PROJECT_FILES_SUITES,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: WEB_PROJECT_FILES_SUITES, cost: "cheap" }
+  },
+  {
+    id: "web-documents-ui",
+    title: "Document editor: Markdown codec, embeds, outline, versions and proposals check",
+    command: WEB_DOCUMENTS_SUITES,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: WEB_DOCUMENTS_SUITES, cost: "cheap" }
+  },
+  {
+    id: "web-cloud-window-ui",
+    title: "Desktop cloud window drafts, send pacing and workspace file receive check",
+    command: WEB_CLOUD_WINDOW_SUITES,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: WEB_CLOUD_WINDOW_SUITES, cost: "cheap" }
+  },
+  {
+    id: "web-timeline-blockout-ui",
+    title: "Timeline blockout inspector, free camera and reference request check",
+    command: WEB_TIMELINE_BLOCKOUT_SUITES,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: WEB_TIMELINE_BLOCKOUT_SUITES, cost: "cheap" }
+  },
+  {
+    id: "triggers",
+    title: "Workflow triggers: scheduler, cron rules, polling, router and trigger nodes",
+    command: TRIGGER_SUITES,
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: TRIGGER_SUITES, cost: "cheap" }
+  },
+  {
+    id: "mini-app-browser",
+    title: "Mini app run, App Builder save, phone fit and accessibility journeys",
+    command:
+      "npm run test:journeys --workspace=web -- mini-app.spec.ts recipe-builder.spec.ts mobile-example-app.spec.ts accessibility.spec.ts",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Web feature suites"
+  },
+  {
+    id: "native-game-browser",
+    title: "Native game editor review, docking, 3D editor and scene music journeys",
+    command:
+      "npm run test:journeys --workspace=web -- native-game-editor.spec.ts native-game3d-editor.spec.ts native-game-audio.spec.ts",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Web feature suites"
+  },
+  {
+    id: "effects-gallery-browser",
+    title: "Effects gallery: apply an effect and find it in the gallery and Generations",
+    command: "npm run test:journeys --workspace=web -- effects-gallery.spec.ts",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Web feature suites"
+  },
+  {
+    id: "web-shell-browser",
+    title: "First run on a phone, Help dialog, Create view and agent task list journeys",
+    command:
+      "npm run test:journeys --workspace=web -- first-run-phone.spec.ts help-dialog.spec.ts create-view.spec.ts agent-task-list.spec.ts",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Web feature suites"
+  },
+  {
+    id: "web-project-files-browser",
+    title: "Project files, generated files, text file and Home creation journeys",
+    command:
+      "npm run test:journeys --workspace=web -- project-files.spec.ts project-generate.spec.ts text-file.spec.ts home-creation.spec.ts",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Web feature suites"
+  },
+  {
+    id: "storyboard-browser",
+    title: "Storyboard design, phone layout and scene clip journeys",
+    command:
+      "npm run test:journeys --workspace=web -- storyboard-design.spec.ts storyboard-mobile.spec.ts storyboard-scene-clip.spec.ts",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Web feature suites"
+  },
+  {
+    id: "web-editor-browser",
+    title: "Graph editor, canvas selection, subgraph and phone editor journeys",
+    command:
+      "npm run test:journeys --workspace=web -- editor.spec.ts canvas-selection.spec.ts subgraph.spec.ts mobile-editor.spec.ts",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Web feature suites"
+  },
+  {
     id: "app-build",
     title: "Mini-app build harness (spec→plan→author→check→run→judge)",
     command: "nodetool app build <prompt|spec.json> -p <provider> -m <model>",
@@ -596,6 +881,36 @@ export const HARNESSES: HarnessEntry[] = [
     }
   },
   {
+    id: "timeline-preflight",
+    title: "Timeline export preflight (GPU adapter and encoder on this machine)",
+    command: "nodetool timeline preflight [--json]",
+    kind: "execution",
+    capabilities: ["json", "no-db"],
+    docs: "docs/cli.md § Headless Linux rendering",
+    selfcheck: {
+      // Renders the built-in text-and-shape timeline through the real
+      // compositor and encoder from the built CLI. Needs a WebGPU adapter,
+      // which the CI image provides with lavapipe.
+      command:
+        "npm run test --workspace=packages/cli-timeline -- timeline-preflight && " +
+        "npm run dev:nodetool -- timeline preflight --json",
+      cost: "cheap"
+    }
+  },
+  {
+    id: "timeline-preview",
+    title: "Timeline and storyboard web preview server (headless review)",
+    command: "nodetool timeline preview <id|file.json> [--host <host>] [--port <port>] [--json]",
+    kind: "execution",
+    capabilities: ["json", "no-db"],
+    docs: "docs/harnesses.md § nodetool timeline preview",
+    selfcheck: {
+      // Routes, caching, token and asset allowlist against a fake renderer.
+      command: "npm run test --workspace=packages/cli-timeline -- timeline-preview",
+      cost: "cheap"
+    }
+  },
+  {
     id: "timeline-score",
     title: "Timeline craft scorecard (agent output vs. shipped showcase examples)",
     command:
@@ -636,7 +951,8 @@ export const HARNESSES: HarnessEntry[] = [
   },
   {
     id: "timeline-model3d",
-    title: "3D clips on the timeline (render session, headless preview frames)",
+    title:
+      "3D clips on the timeline (render session, headless preview frames, blockout camera)",
     // No CLI command owns it: a 3D layer is drawn by the browser preview and,
     // on the server, by the headless pre-pass behind `preview_timeline_frame`.
     // The checked-in suites are the headless surface — the session's pure
@@ -667,8 +983,36 @@ export const HARNESSES: HarnessEntry[] = [
     kind: "static",
     capabilities: ["no-db"],
     agentTool: "ui_audio_edit",
-    docs: "packages/agents/AGENTS.md § Tool-loop eval suites",
+    docs: "packages/agents/docs/evals.md § Tool-loop eval suites",
     selfcheck: { command: ASSET_EDITOR_TOOL_SUITES, cost: "cheap" }
+  },
+  {
+    id: "library-search",
+    title: "Library search (index, indexer, extractors, retrieval eval, search tools)",
+    command: LIBRARY_SEARCH_SUITES,
+    kind: "execution",
+    capabilities: ["no-db"],
+    agentTool: "search",
+    docs: "packages/search-services/README.md",
+    selfcheck: { command: LIBRARY_SEARCH_SUITES, cost: "cheap" }
+  },
+  {
+    id: "mobile-document-tools",
+    title: "Mobile storyboard agent tools (ui_storyboard_* over the document store)",
+    command: MOBILE_DOCUMENT_TOOL_SUITES,
+    kind: "execution",
+    capabilities: ["interact", "no-db"],
+    docs: "mobile/ARCHITECTURE.md § Documents",
+    selfcheck: { command: MOBILE_DOCUMENT_TOOL_SUITES, cost: "cheap" }
+  },
+  {
+    id: "electron-ipc-surface",
+    title: "Electron IPC surface (preload channels against main handlers)",
+    command: ELECTRON_IPC_SURFACE_SUITES,
+    kind: "static",
+    capabilities: ["no-db"],
+    docs: "electron/src/AGENTS.md § Tests",
+    selfcheck: { command: ELECTRON_IPC_SURFACE_SUITES, cost: "cheap" }
   },
   {
     id: "timeline-audio-drive",
@@ -718,7 +1062,16 @@ export const HARNESSES: HarnessEntry[] = [
     kind: "static",
     capabilities: ["json", "no-db"],
     agentTool: "validate_sketch",
-    docs: "docs/harnesses.md § nodetool sketch validate / debug"
+    docs: "docs/harnesses.md § nodetool sketch validate / debug",
+    selfcheck: {
+      // The validator rules and report in execution, then the CLI wiring:
+      // command registration, the validation renderer, and target resolution
+      // for an id or a file.
+      command:
+        "npm run test --workspace=packages/execution -- sketch-debug && " +
+        "npm run test --workspace=packages/cli-sketch -- sketch-command sketch-target",
+      cost: "cheap"
+    }
   },
   {
     id: "sketch-debug",
@@ -726,7 +1079,13 @@ export const HARNESSES: HarnessEntry[] = [
     command: "nodetool sketch debug <id|file.json> --interact '[...]'",
     kind: "execution",
     capabilities: ["json", "interact", "no-db"],
-    docs: "docs/harnesses.md § nodetool sketch validate / debug"
+    docs: "docs/harnesses.md § nodetool sketch validate / debug",
+    selfcheck: {
+      // Interaction-script parsing and the validate/debug runners on
+      // in-memory and on-disk documents.
+      command: "npm run test --workspace=packages/cli-sketch -- sketch-harness",
+      cost: "cheap"
+    }
   },
   {
     id: "sketch-render",
@@ -735,7 +1094,17 @@ export const HARNESSES: HarnessEntry[] = [
     kind: "execution",
     capabilities: ["json", "no-db"],
     agentTool: "render_sketch",
-    docs: "docs/harnesses.md § nodetool sketch render"
+    docs: "docs/harnesses.md § nodetool sketch render",
+    selfcheck: {
+      // The paint core (types, dependency hashing, raster ops, compositing)
+      // the renderer draws with, the agent render capability, and the CLI
+      // command that writes PNG and PSD files.
+      command:
+        "npm run test --workspace=packages/image-editor && " +
+        "npm run test --workspace=packages/agents -- capabilities-sketch-render && " +
+        "npm run test --workspace=packages/cli-sketch -- sketch-render-command",
+      cost: "cheap"
+    }
   },
   {
     id: "sketch-versions",
@@ -745,7 +1114,15 @@ export const HARNESSES: HarnessEntry[] = [
     kind: "execution",
     capabilities: ["json"],
     agentTool: "restore_sketch_version",
-    docs: "docs/harnesses.md § nodetool sketch versions"
+    docs: "docs/harnesses.md § nodetool sketch versions",
+    selfcheck: {
+      // The agent version tools on an in-memory test database and the CLI
+      // subcommands on a mocked client: no server, no keys.
+      command:
+        "npm run test --workspace=packages/agents -- sketch-version-tools && " +
+        "npm run test --workspace=packages/cli-sketch -- sketch-versions-command",
+      cost: "cheap"
+    }
   },
   {
     id: "jsscript-validate",
@@ -906,6 +1283,18 @@ export const HARNESSES: HarnessEntry[] = [
     }
   },
   {
+    id: "lipsync-studio",
+    title: "Lipsync studio consent and speech-to-video flow",
+    command: "npm run test:journeys --workspace=web -- lipsync-studio.spec.ts",
+    kind: "meta",
+    capabilities: ["browser"],
+    docs: "docs/presets.md",
+    selfcheck: {
+      command: "npm run test --workspace=web -- --runInBand --runTestsByPath src/stores/__tests__/LipsyncStudioStore.test.ts src/components/lipsync/__tests__/LipsyncStudio.test.tsx",
+      cost: "cheap"
+    }
+  },
+  {
     id: "provider-contract",
     title:
       "Provider contract probes (raw response fixtures + one live request per provider)",
@@ -923,6 +1312,43 @@ export const HARNESSES: HarnessEntry[] = [
       command:
         "npm run test --workspace=packages/runtime -- provider-contract-probes",
       cost: "cheap"
+    }
+  },
+  {
+    id: "compute-provider-lifecycle",
+    title:
+      "GPU worker lifecycle (provision, poll, reap) against a fake RunPod and Vast.ai API",
+    command:
+      "npm run test --workspace=packages/compute -- provider-lifecycle-harness",
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "docs/harnesses.md § GPU worker and self-hosted rollout fixtures",
+    selfcheck: {
+      // The real WorkerManager, providers and HTTP transports against a
+      // stateful fake of both provider APIs installed as `fetch`. Asserts the
+      // exact provider calls; any unrouted call fails the case.
+      command:
+        "npm run test --workspace=packages/compute -- provider-lifecycle-harness",
+      cost: "cheap",
+      suiteOnly: true
+    }
+  },
+  {
+    id: "deploy-rollout",
+    title: "Self-hosted Docker rollout (plan, apply) over a fake SSH host",
+    command:
+      "npm run test --workspace=packages/deploy -- self-hosted-rollout-harness",
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "docs/harnesses.md § GPU worker and self-hosted rollout fixtures",
+    selfcheck: {
+      // DockerDeployer with the real SSHConnection, DockerRunGenerator and
+      // StateManager; only the ssh2 transport is faked. Asserts the exact
+      // command sequence a rollout sends over SSH.
+      command:
+        "npm run test --workspace=packages/deploy -- self-hosted-rollout-harness",
+      cost: "cheap",
+      suiteOnly: true
     }
   },
   {
@@ -1006,6 +1432,34 @@ export const HARNESSES: HarnessEntry[] = [
     selfcheck: { command: GAME_PERF_SUITES, cost: "cheap" }
   },
   {
+    id: "game-preview",
+    title: "Native game web preview server (play a game on a host with no display)",
+    command: "nodetool game preview <game_file> [--assets-dir <dir>] [--host <host>] [--port <port>] [--json]",
+    kind: "execution",
+    capabilities: ["json", "no-db"],
+    docs: "docs/harnesses.md § Native game pipeline",
+    selfcheck: {
+      // Rebuild on change, last good build on an invalid change, static
+      // serving, path containment and the token, against a fake build.
+      command: "npm run test --workspace=packages/cli-game -- game-preview",
+      cost: "cheap"
+    }
+  },
+  {
+    id: "generations-preview",
+    title: "Generations gallery server (review media outputs on a host with no display)",
+    command: "nodetool generations preview [--status <s>] [--since <iso>] [--host <host>] [--port <port>] [--json]",
+    kind: "execution",
+    capabilities: ["json"],
+    docs: "docs/harnesses.md § nodetool generations",
+    selfcheck: {
+      // Listing, the asset allowlist, byte ranges, error redaction and the
+      // token, against a fake generation list.
+      command: "npm run test --workspace=packages/cli-workflow -- generations-preview",
+      cost: "cheap"
+    }
+  },
+  {
     id: "capability-suites",
     title: "Agent capability suites (per-capability contract tests)",
     // No CLI command owns a capability: the surface is the wire name a guest
@@ -1018,7 +1472,7 @@ export const HARNESSES: HarnessEntry[] = [
     // leg, but no workflow names this filtered command specifically, so it
     // is not a `gated:*` harness by the substring-in-a-workflow rule.
     capabilities: ["no-db"],
-    docs: "packages/agents/AGENTS.md § Capability coverage",
+    docs: "packages/agents/docs/capabilities.md § Capability coverage",
     selfcheck: {
       // `capabilities:check` re-derives the table from the live registry, so
       // a capability added without a mapping fails here rather than in review.
@@ -1079,6 +1533,18 @@ export const HARNESSES: HarnessEntry[] = [
       // the transcript capture the review step reads. No model is called.
       command:
         "npm run test --workspace=packages/agents -- jtbd-friction jtbd-transcript",
+      cost: "cheap"
+    }
+  },
+  {
+    id: "comfy-templates",
+    title: "Official ComfyUI template graph and example drift",
+    command: "node scripts/comfy-templates/generate.mjs --check && node scripts/comfy-templates/ui-examples.mjs --check",
+    kind: "static",
+    capabilities: ["no-db", "gated:pr"],
+    docs: "docs/comfyui.md § Bundled workflow templates",
+    selfcheck: {
+      command: "node scripts/comfy-templates/generate.mjs --check && node scripts/comfy-templates/ui-examples.mjs --check && node scripts/comfy-templates/gpu-catalog.mjs --check",
       cost: "cheap"
     }
   },
@@ -1218,6 +1684,25 @@ export const HARNESSES: HarnessEntry[] = [
     }
   },
   {
+    id: "api-access-control",
+    title: "API access control (sharing, agent access, per-user tRPC routers)",
+    command:
+      "npm run test --workspace=packages/websocket -- trpc-document-sharing trpc-agent-access trpc-cloud-local trpc-bug-reports trpc-mcp-config trpc-project-folder-migration app-runs-phase1-api",
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "docs/harnesses.md § nodetool serve",
+    selfcheck: {
+      // The router files that assert who may call what: an owner succeeds, a
+      // collaborator, another user or no session is refused, and a share id
+      // or token reaches only its own document. Seconds, against the
+      // multi-minute full websocket suite of api-routes.
+      command:
+        "npm run test --workspace=packages/websocket -- trpc-document-sharing trpc-agent-access trpc-cloud-local trpc-bug-reports trpc-mcp-config trpc-project-folder-migration app-runs-phase1-api",
+      cost: "cheap",
+      suiteOnly: true
+    }
+  },
+  {
     id: "data-models",
     title: "Data models (Drizzle ORM persistence layer)",
     command: "npm run test --workspace=packages/models",
@@ -1239,6 +1724,19 @@ export const HARNESSES: HarnessEntry[] = [
     docs: "docs/analytics.md",
     selfcheck: {
       command: "npm run test --workspace=packages/analytics",
+      cost: "cheap",
+      suiteOnly: true
+    }
+  },
+  {
+    id: "project-folders",
+    title: "Project folder lifecycle (create, rename on disk, copy and hard link, offline and restore)",
+    command: "npm run test --workspace=packages/project-services -- project-folder-selfcheck",
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "docs/project-folders/prd.md § Testing decisions",
+    selfcheck: {
+      command: "npm run test --workspace=packages/project-services -- project-folder-selfcheck",
       cost: "cheap",
       suiteOnly: true
     }
@@ -1282,17 +1780,19 @@ export const HARNESSES: HarnessEntry[] = [
   },
   {
     id: "shared-services",
-    title: "Shared service libraries (vector store, model pricing)",
+    title: "Shared service libraries (vector store, model pricing, presets)",
     command:
       "npm run test --workspace=packages/vectorstore && " +
-      "npm run test --workspace=packages/model-pricing",
+      "npm run test --workspace=packages/model-pricing && " +
+      "npm run test --workspace=packages/presets",
     kind: "static",
     capabilities: ["no-db"],
     docs: "packages/AGENTS.md",
     selfcheck: {
       command:
         "npm run test --workspace=packages/vectorstore && " +
-        "npm run test --workspace=packages/model-pricing",
+        "npm run test --workspace=packages/model-pricing && " +
+        "npm run test --workspace=packages/presets",
       cost: "cheap"
     }
   },
@@ -1369,13 +1869,98 @@ export const HARNESSES: HarnessEntry[] = [
     selfcheck: { command: "node scripts/check-native-game-bench.mjs", cost: "cheap" }
   },
   {
-    id: "native-game-browser",
+    id: "native-game-cpp-browser",
     title: "Native browser installed export and closed static playback",
     command: "node scripts/check-native-game-browser.mjs",
     kind: "execution",
     capabilities: ["no-db"],
     docs: "native/game/README.md",
     selfcheck: { command: "node scripts/check-native-game-browser.mjs", cost: "expensive" }
+  },
+  {
+    id: "realtime-portable-spikes",
+    title: "Realtime buffered audio and recording analysis preparation",
+    command: "npm run test:affected:native -- --project realtime --all",
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "native/realtime/README.md"
+  },
+  {
+    id: "realtime-offline",
+    title: "Realtime offline PNG/WAV export and native core",
+    command: "node native/realtime/scripts/check.mjs",
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "native/realtime/offline.md",
+    selfcheck: {
+      command: "node native/realtime/scripts/check.mjs",
+      cost: "expensive"
+    }
+  },
+  {
+    id: "realtime-live-bench",
+    title: "Realtime live session load profiles against the section 13 audio budget",
+    command:
+      "nodetool-realtime live bench <plan.json> --profile idle|busy|stall|swap --seconds <s> --null-audio --budget native/realtime/budgets/live-null.json",
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "native/realtime/README.md"
+  },
+  {
+    id: "realtime-browser-comparison",
+    title: "Realtime C++/Wasm and TypeScript browser comparison",
+    command: "node native/realtime/spike/browser/verify.mjs <candidate-directory> <native-executable>",
+    kind: "execution",
+    capabilities: ["browser", "no-db"],
+    docs: "native/realtime/spike/browser/README.md"
+  },
+  {
+    id: "realtime-compiler",
+    title: "Pure realtime graph compiler and IR snapshots",
+    command: "npm run test --workspace=packages/realtime-compiler",
+    kind: "static",
+    capabilities: ["no-db"],
+    docs: "packages/realtime-compiler/README.md",
+    selfcheck: { command: "npm run test --workspace=packages/realtime-compiler", cost: "cheap" }
+  },
+  {
+    id: "realtime-audio-worklet-spike",
+    title: "Realtime native and AudioWorklet offline parity spike",
+    command:
+      "node --test native/realtime/spike/audio-worklet/timing.test.mjs && " +
+      "node native/realtime/spike/audio-worklet/build.mjs && " +
+      "node native/realtime/spike/audio-worklet/verify.mjs",
+    kind: "execution",
+    capabilities: ["json", "browser", "no-db"],
+    docs: "native/realtime/spike/audio-worklet/README.md"
+  },
+  {
+    id: "native-graph-runner",
+    title: "Native QuickJS graph runner",
+    command: "node scripts/check-native-graph-runner.mjs",
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Native graph runner"
+  },
+  {
+    id: "native-guest-contract",
+    title: "Native graph runner guest bundle against its module contract",
+    command: "node native/graph-runner/guest/build.mjs native/graph-runner/build/contract-check/guest.js",
+    kind: "static",
+    capabilities: ["no-db"],
+    docs: "docs/harnesses.md § Native graph runner guest contract",
+    selfcheck: {
+      command: "node native/graph-runner/guest/build.mjs native/graph-runner/build/contract-check/guest.js",
+      cost: "cheap"
+    }
+  },
+  {
+    id: "native-node-editor",
+    title: "Native workflow graph editor build and Qt tests",
+    command: "node native/node-editor/scripts/check.mjs",
+    kind: "execution",
+    capabilities: ["no-db", "interact"],
+    docs: "docs/harnesses.md § Native node editor"
   },
   {
     id: "native-chat",
@@ -1388,16 +1973,12 @@ export const HARNESSES: HarnessEntry[] = [
   {
     id: "native-ui-design",
     title: "Native UI presentation and dependency contracts",
-    command:
-      "python3 native/ui_primitives/tools/check_design.py --strict && " +
-      "python3 native/ui_primitives/tools/check_dependencies.py",
+    command: NATIVE_UI_DESIGN_CHECK,
     kind: "static",
     capabilities: ["no-db"],
     docs: "native/ui_primitives/README.md",
     selfcheck: {
-      command:
-        "python3 native/ui_primitives/tools/check_design.py --strict && " +
-        "python3 native/ui_primitives/tools/check_dependencies.py",
+      command: NATIVE_UI_DESIGN_CHECK,
       cost: "cheap"
     }
   },
@@ -1503,13 +2084,33 @@ export const HARNESSES: HarnessEntry[] = [
   }
 ];
 
+/**
+ * Why `nodetool models hf-cache` and cache deletion have no agent capability.
+ * Kept beside the CLI surface so an audit that finds the asymmetry finds the
+ * decision too.
+ */
+const CLI_MODELS_HF_GAP =
+  "Hugging Face cache listing (`models hf-cache`) and deletion are CLI-only on purpose. " +
+  "packages/websocket/src/trpc/sandbox-coverage.ts withholds models.huggingfaceList, huggingfaceCacheStatus, " +
+  "huggingfaceDelete, huggingfaceByType and pullOllamaModel from agents: a run that can delete a cached model can " +
+  "remove one other runs depend on. Downloads (`models download-hf`) have the download_hf_model capability, which " +
+  "asks the user with the repo and its size every time, refuses when the disk would keep less than 5 GB free, and " +
+  "refuses on a production server.";
+
 export const SURFACES: SurfaceEntry[] = [
   ...CLI_COMMAND_PACKAGES.map((name): SurfaceEntry => ({
     id: `${name}-module`,
     title: `Command package ${name}`,
     harnesses: [`${name}-module`],
-    paths: [`packages/${name}/`]
+    paths: [`packages/${name}/`],
+    ...(name === "cli-models" && { gap: CLI_MODELS_HF_GAP })
   })),
+  {
+    id: "runtime-install",
+    title: "Runtime installs: micromamba, conda, uv, Python packs, npm runtime libraries",
+    harnesses: ["runtime-install"],
+    paths: ["packages/runtime-install/"]
+  },
   {
     id: "cli-harness-commands",
     title: "Harness, affected-workspace, evaluation and reliability commands",
@@ -1580,10 +2181,31 @@ export const SURFACES: SurfaceEntry[] = [
     ]
   },
   {
+    id: "library-search",
+    title: "Library search (the index, the indexer process, search and search_read)",
+    harnesses: ["library-search", "eval", "jtbd"],
+    paths: [
+      "packages/search-services/",
+      "packages/protocol/src/search-metadata.ts",
+      "packages/models/src/schema/search-index.ts",
+      "packages/models/src/schema-pg/search-index.ts",
+      "packages/websocket/src/search-indexer.ts",
+      "packages/websocket/src/search-embedder.ts",
+      "packages/websocket/src/search-enricher.ts",
+      "packages/websocket/src/search-project-files.ts",
+      "packages/websocket/src/trpc/routers/search.ts",
+      "packages/agents/src/capabilities/search.ts",
+      "packages/agents/src/capabilities/search.specs.ts",
+      "packages/agents/src/capabilities/library-matches.ts",
+      "packages/agents/src/evals/surfaces/library.ts",
+      "packages/agents/src/evals/codeact-api-search.ts"
+    ]
+  },
+  {
     id: "generation-tracking",
     title:
       "Media generation tracking (the seam, the tracker, the generations capabilities)",
-    harnesses: ["capability-suites", "generation-recovery"],
+    harnesses: ["capability-suites", "generation-recovery", "generations-preview"],
     // `capability-suites` runs the tracker, seam and capability suites named
     // in the capability table, plus the seam audit that fails on a provider
     // media call outside `runGeneration` (packages/execution/tests/
@@ -1606,7 +2228,8 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/websocket/src/generation-recovery.ts",
       "packages/agents/src/capabilities/generations.ts",
       "packages/agents/src/capabilities/generations.specs.ts",
-      "packages/cli-workflow/src/commands/generations.ts"
+      "packages/cli-workflow/src/commands/generations.ts",
+      "packages/cli-workflow/src/commands/generations-preview.ts"
     ]
   },
   {
@@ -1692,9 +2315,10 @@ export const SURFACES: SurfaceEntry[] = [
   {
     id: "game-creation-flow",
     title: "Native game creation and editing",
-    harnesses: ["game-flow", "game-perf", "capability-suites", "validate"],
+    harnesses: ["game-flow", "game-perf", "game-preview", "capability-suites", "validate", "native-game-browser"],
     paths: [
       "packages/cli-game/src/commands/game.ts",
+      "packages/cli-game/src/commands/game-preview.ts",
       "packages/protocol/src/game.ts",
       "packages/protocol/src/game3d.ts",
       "packages/protocol/src/game-design.ts",
@@ -1834,7 +2458,7 @@ export const SURFACES: SurfaceEntry[] = [
   {
     id: "mini-apps",
     title: "Mini apps (documents, bindings, operations)",
-    harnesses: ["app-debug", "app-build", "eval"],
+    harnesses: ["app-debug", "app-build", "eval", "mini-app-browser"],
     paths: [
       "packages/app-runtime/",
       "packages/app-export/",
@@ -1859,6 +2483,8 @@ export const SURFACES: SurfaceEntry[] = [
       "timeline-validate",
       "timeline-debug",
       "timeline-render",
+      "timeline-preflight",
+      "timeline-preview",
       "timeline-score",
       "timeline-versions",
       "eval"
@@ -1870,6 +2496,9 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/cli-timeline/src/timeline-debug/",
       "packages/cli-timeline/src/commands/timeline-versions.ts",
       "packages/cli-timeline/src/commands/timeline-render.ts",
+      "packages/cli-timeline/src/commands/timeline-preflight.ts",
+      "packages/cli-timeline/src/commands/timeline-preview.ts",
+      "packages/cli-timeline/src/preview/",
       "packages/cli-timeline/src/commands/timeline-score.ts",
       "packages/video-nodes/src/nodes/timeline/compositeRender.ts",
       "packages/agents/src/capabilities/timelines.ts",
@@ -1898,6 +2527,9 @@ export const SURFACES: SurfaceEntry[] = [
     paths: [
       "packages/video-nodes/src/nodes/model3d/",
       "packages/agents/src/timeline-preview/",
+      "packages/timeline/src/model3d.ts",
+      "packages/timeline/src/model3dCameraMoves.ts",
+      "packages/timeline/src/model3dCameraKeys.ts",
       "web/src/components/timeline/preview/Model3DLayerSource.ts",
       "web/src/components/timeline/preview/bakeDecoding.ts",
       "web/src/components/timeline/Tracks/model3dClipFrames.ts"
@@ -2026,7 +2658,8 @@ export const SURFACES: SurfaceEntry[] = [
       "script-storyboard-link",
       "timeline-validate",
       "validate",
-      "eval"
+      "eval",
+      "storyboard-browser"
     ],
     paths: [
       "packages/protocol/src/script-link.ts",
@@ -2056,7 +2689,10 @@ export const SURFACES: SurfaceEntry[] = [
       "scripts/example-storyboards/",
       "web/src/components/storyboard/",
       "web/src/lib/tools/builtin/storyboard.ts",
-      "web/src/studio/"
+      "web/src/studio/",
+      "web/tests/journeys/storyboard-design.spec.ts",
+      "web/tests/journeys/storyboard-mobile.spec.ts",
+      "web/tests/journeys/storyboard-scene-clip.spec.ts"
     ]
   },
   {
@@ -2106,7 +2742,12 @@ export const SURFACES: SurfaceEntry[] = [
       "web/src/components/workspace/svgAgentBridge.ts",
       "web/src/components/workspace/AssetAgentPanel.tsx",
       "web/src/lib/tools/builtin/svg.ts"
-    ]
+    ],
+    gap:
+      "Only an open SvgSurface can edit an SVG asset: the ui_svg_* tools route to its live handler. " +
+      "The headless bridge in packages/agents/src/evals/surfaces/svg.ts holds a draft string for the tool-loop eval " +
+      "and is not reachable from the CLI, MCP or a chat with no editor open. A headless driver would load the asset, " +
+      "apply the same SVG_TOOL_CONTRACTS edits and save it back as a capability."
   },
   {
     id: "audio-editor",
@@ -2119,7 +2760,12 @@ export const SURFACES: SurfaceEntry[] = [
       "web/src/components/workspace/AudioSurface.tsx",
       "web/src/components/workspace/AssetAgentPanel.tsx",
       "web/src/lib/tools/builtin/audio.ts"
-    ]
+    ],
+    gap:
+      "Only an open AudioSurface can apply ui_audio_* edits (trim, fade, normalize, effects) to an audio asset. " +
+      "The headless bridge in packages/agents/src/evals/surfaces/audio.ts serves the tool-loop eval only. " +
+      "media_edit covers trim, fade and normalize as new workspace files, not as edits of the asset in place, and " +
+      "none of the editor's effects. A headless driver would decode the asset, run the shared effect catalog and save it back."
   },
   {
     id: "native-game",
@@ -2144,6 +2790,18 @@ export const SURFACES: SurfaceEntry[] = [
     title: "Blender headless render (op scripts, runner, blender nodes)",
     harnesses: ["blender"],
     paths: ["packages/blender-nodes/"]
+  },
+  {
+    id: "compute-workers",
+    title: "Rented GPU workers (profiles, RunPod/Vast/Verda providers, reaper)",
+    harnesses: ["compute-provider-lifecycle"],
+    paths: ["packages/compute/"]
+  },
+  {
+    id: "self-hosted-deploy",
+    title: "Self-hosted Docker deployments (`nodetool deploy`)",
+    harnesses: ["deploy-rollout"],
+    paths: ["packages/deploy/"]
   },
   {
     id: "manimgx",
@@ -2219,8 +2877,200 @@ export const SURFACES: SurfaceEntry[] = [
   {
     id: "web-editor",
     title: "Web editor (graph canvas, run rendering)",
-    harnesses: ["debug", "docker-smoke"],
+    harnesses: ["debug", "docker-smoke", "web-editor-browser"],
     paths: ["web/"]
+  },
+  // The web feature areas outside the canvas. Each overlaps `web-editor`
+  // (web/), so a diff here runs the area's Jest suites as well as the canvas
+  // checks. The browser journeys need a server and Playwright, so they are
+  // manual like `run-inspection-browser`.
+  {
+    id: "web-chat",
+    title: "Web chat (thread view, composer, chat stores)",
+    harnesses: ["web-chat-ui", "web-chat-browser"],
+    paths: [
+      "web/src/components/chat/",
+      "web/src/__tests__/components/chat/",
+      "web/src/core/chat/",
+      "web/src/hooks/chat/",
+      "web/src/lib/chat/",
+      "web/src/stores/GlobalChatStore.ts",
+      "web/src/stores/CanvasChatDockStore.ts",
+      "web/src/stores/ChatDraftStore.ts",
+      "web/src/serverState/useThreadVersions.ts",
+      "web/tests/journeys/chat.spec.ts",
+      "web/tests/journeys/mobile-chat.spec.ts"
+    ]
+  },
+  {
+    id: "web-library",
+    title: "Web library (asset browser, collections, workflow list)",
+    harnesses: ["web-library-ui", "web-library-browser"],
+    paths: [
+      "web/src/components/assets/",
+      "web/src/components/asset_viewer/",
+      "web/src/components/collections/",
+      "web/src/components/workflows/",
+      "web/src/stores/AssetStore.ts",
+      "web/src/stores/AssetGridStore.ts",
+      "web/src/stores/AssetRevisionStore.ts",
+      "web/src/stores/CollectionStore.ts",
+      "web/src/stores/RecentAssetsStore.ts",
+      "web/src/stores/WorkflowAssetStore.ts",
+      "web/src/stores/WorkflowListViewStore.ts",
+      "web/src/stores/FavoriteWorkflowsStore.ts",
+      "web/src/serverState/useAsset.ts",
+      "web/src/serverState/useAssetById.ts",
+      "web/src/serverState/useAssetDeletion.ts",
+      "web/src/serverState/useAssetFavorite.ts",
+      "web/src/serverState/useAssetSearch.ts",
+      "web/src/serverState/useAssetUpdate.ts",
+      "web/src/serverState/useAssetUpload.ts",
+      "web/src/serverState/useAssets.ts",
+      "web/tests/journeys/library.spec.ts"
+    ]
+  },
+  {
+    id: "web-models",
+    title: "Web model menu, Hugging Face downloads and provider onboarding",
+    harnesses: ["web-models-ui"],
+    paths: [
+      "web/src/components/hugging_face/",
+      "web/src/components/model_menu/",
+      "web/src/components/provider_onboarding/",
+      "web/src/stores/ModelCalloutStore.ts",
+      "web/src/stores/ModelDownloadStore.ts",
+      "web/src/stores/ModelFiltersStore.ts",
+      "web/src/stores/ModelManagerStore.ts",
+      "web/src/stores/ModelMenuStore.ts",
+      "web/src/stores/ModelPreferencesStore.ts",
+      "web/src/stores/HfCacheStatusStore.ts",
+      "web/src/stores/ProviderOnboardingStore.ts",
+      "web/src/stores/ProviderSignInStore.ts",
+      "web/src/stores/ProviderCallFailureStore.ts",
+      "web/src/stores/UnavailableModelStore.ts",
+      "web/src/hooks/useProviders.ts",
+      "web/src/hooks/useModelsByProvider.ts",
+      "web/src/serverState/useProviderCredits.ts"
+    ]
+  },
+  {
+    id: "web-settings",
+    title: "Web settings (secrets, API keys, costs, workers, node packs, sharing)",
+    harnesses: ["web-settings-ui"],
+    paths: [
+      "web/src/components/settings/",
+      "web/src/components/menus/",
+      "web/src/components/costs/",
+      "web/src/components/workers/",
+      "web/src/components/packages/",
+      "web/src/components/sharing/",
+      "web/src/stores/SecretsStore.ts",
+      "web/src/stores/SettingsStore.ts",
+      "web/src/stores/SettingsPageStore.ts",
+      "web/src/stores/RemoteSettingStore.ts",
+      "web/src/stores/PacksStore.ts",
+      "web/src/stores/NodePacksStore.ts",
+      "web/src/stores/OptionalNodePacksStore.ts",
+      "web/src/stores/RuntimePackagesStore.ts",
+      "web/src/stores/RuntimePackagePromptStore.ts",
+      "web/src/stores/WorkflowShareDialogStore.ts",
+      "web/src/hooks/useSecrets.ts",
+      "web/src/hooks/useApiKeyValidation.ts"
+    ]
+  },
+  {
+    id: "web-project-files",
+    title: "Web projects, workspace file tree and text editor",
+    harnesses: ["web-project-files-ui", "web-project-files-browser"],
+    paths: [
+      "web/src/components/projects/",
+      "web/src/components/workspaces/",
+      "web/src/components/textEditor/",
+      "web/src/stores/DocumentDraftStore.ts",
+      "web/src/stores/SidebarDocumentActionsStore.ts",
+      "web/src/serverState/useProjectDocumentFile.ts",
+      "web/tests/journeys/project-files.spec.ts",
+      "web/tests/journeys/project-generate.spec.ts",
+      "web/tests/journeys/text-file.spec.ts",
+      "web/tests/journeys/home-creation.spec.ts"
+    ]
+  },
+  {
+    id: "web-documents",
+    title: "Web document editor (Markdown, embeds, outline, versions, proposals)",
+    harnesses: ["web-documents-ui"],
+    paths: [
+      "web/src/components/documentEditor/",
+      "web/src/hooks/document/",
+      "web/src/components/workspace/TextDocumentEditor.tsx",
+      "web/src/stores/DocumentProposalStore.ts",
+      "web/src/stores/GoogleDocImportStore.ts",
+      "web/src/serverState/useTextDocumentVersions.ts",
+      "web/src/serverState/useTextDocumentTransfer.ts"
+    ]
+  },
+  {
+    id: "web-cloud-window",
+    title: "Desktop cloud window (local drafts, send pacing, workspace file receive)",
+    harnesses: ["web-cloud-window-ui"],
+    paths: [
+      "web/src/lib/cloud/",
+      "web/src/components/cloud/",
+      "web/src/hooks/useCloudWindowDrafts.ts",
+      "web/src/hooks/useCloudWindowApplicationDrafts.ts",
+      "web/src/hooks/useCloudWindowWorkflowDrafts.ts",
+      "web/src/hooks/jsScript/useCloudWindowJsScriptDrafts.ts",
+      "web/src/hooks/script/useCloudWindowScriptDrafts.ts",
+      "web/src/hooks/sketch/useCloudWindowSketchDrafts.ts",
+      "web/src/hooks/storyboard/useCloudWindowStoryboardDrafts.ts",
+      "web/src/hooks/timeline/useCloudWindowTimelineDrafts.ts",
+      "web/src/stores/CloudSyncStatusStore.ts",
+      "electron/src/cloudWindow.ts"
+    ]
+  },
+  {
+    id: "web-timeline-blockout",
+    title: "Timeline 3D blockout UI (inspector, free camera, reference renders)",
+    harnesses: ["web-timeline-blockout-ui", "timeline-model3d"],
+    paths: [
+      "web/src/components/timeline/Inspector/BlockoutReferenceSection.tsx",
+      "web/src/components/timeline/Inspector/Model3DCameraMoveMenu.tsx",
+      "web/src/components/timeline/Inspector/model3dFreeCamera.ts",
+      "web/src/components/timeline/model3dSet.ts",
+      "web/src/components/timeline/preview/model3dFreeCameraGesture.ts",
+      "web/src/components/timeline/render/renderBlockoutReference.ts",
+      "web/src/components/timeline/shot/ShotBlockoutSection.tsx",
+      "web/src/hooks/timeline/useBlockoutLink.ts",
+      "web/src/hooks/timeline/useBlockoutReference.ts",
+      "web/src/hooks/timeline/useShotBlockout.ts",
+      "web/src/stores/timeline/BlockoutReferenceStore.ts",
+      "web/src/lib/storyboard/blockoutRequest.ts"
+    ]
+  },
+  {
+    id: "web-shell",
+    title: "Web shell journeys (first run on a phone, Help, Create view, agent task list)",
+    harnesses: ["web-shell-browser"],
+    paths: [
+      "web/tests/journeys/first-run-phone.spec.ts",
+      "web/tests/journeys/help-dialog.spec.ts",
+      "web/tests/journeys/create-view.spec.ts",
+      "web/tests/journeys/agent-task-list.spec.ts"
+    ]
+  },
+  {
+    id: "triggers",
+    title: "Workflow triggers (scheduler, cron rules, polling, trigger nodes, CLI)",
+    harnesses: ["triggers"],
+    paths: [
+      "packages/websocket/src/triggers/",
+      "packages/websocket/src/trpc/routers/triggers.ts",
+      "packages/protocol/src/api-schemas/triggers.ts",
+      "packages/cli-workflow/src/commands/triggers.ts",
+      "packages/nodes-utils/src/cron-schedule.ts",
+      "packages/automation-nodes/src/nodes/triggers.ts"
+    ]
   },
   {
     id: "tutorial-rendering",
@@ -2233,6 +3083,7 @@ export const SURFACES: SurfaceEntry[] = [
       "demo/scripts/encode-hero.mjs",
       "demo/scripts/vibe-track.ts",
       "demo/scripts/build-pattern-cast-media.mjs",
+      "demo/scripts/record-comfy-challenge.mjs",
       "demo/webpack-stubs/"
     ]
   },
@@ -2316,6 +3167,19 @@ export const SURFACES: SurfaceEntry[] = [
     ]
   },
   {
+    id: "comfy-templates",
+    title: "Bundled ComfyUI API templates and editable examples",
+    harnesses: ["comfy-templates"],
+    paths: [
+      "scripts/comfy-templates/",
+      "packages/runtime/src/providers/comfy-template-",
+      "packages/runtime/src/providers/comfy-gpu-",
+      "packages/runtime/src/providers/comfy-ui-prompt.ts",
+      "packages/runtime/tests/fixtures/comfy-templates/",
+      "packages/base-nodes/nodetool/examples/nodetool-base/Comfy "
+    ]
+  },
+  {
     id: "provider-codegen",
     title:
       "Generated FAL, KIE, and Replicate provider metadata (node manifests, node source)",
@@ -2345,58 +3209,46 @@ export const SURFACES: SurfaceEntry[] = [
     paths: [
       "Dockerfile",
       "docker-compose.yml",
-      "fly.toml",
       "scripts/docker-smoke.mjs"
     ]
   },
   {
     id: "public-app-deployments",
     title: "Deployed mini apps (hidden URL, no login)",
-    harnesses: [],
+    harnesses: ["app-session-route-walk", "public-app-browser"],
     paths: [
       "packages/websocket/src/lib/app-deployment-service.ts",
       "packages/websocket/src/lib/app-session-scope.ts",
       "packages/websocket/src/routes/public-apps.ts",
       "packages/auth/src/providers/app-session-token-provider.ts",
       "packages/models/src/application-deployment.ts",
-      "web/src/components/applications/PublicAppPage.tsx"
+      "web/src/components/applications/PublicAppPage.tsx",
+      "web/tests/public-app/",
+      "web/playwright.public-app.config.ts"
     ],
-    gap:
-      "Covered by unit tests only, and the two halves they cannot reach are " +
-      "the ones that matter: what a real logged-out browser can load from " +
-      "the link, and what the auth hook actually refuses an `nda_` token " +
-      "outside `/ws`. A harness would boot the server with " +
-      "NODETOOL_ENV=production, deploy a published example app, then (a) " +
-      "walk every non-`/ws` path with the minted session and assert 401, and " +
-      "(b) drive the page with Playwright carrying no account session, the " +
-      "way the debug harness drives the graph canvas."
   },
   {
     id: "mobile",
     title: "Mobile app (documents via chat agent ui_* tools)",
-    harnesses: [],
-    paths: ["mobile/"],
-    gap:
-      "No headless harness yet. Mobile edits already flow through the chat " +
-      "agent's ui_* tools (mobile/ARCHITECTURE.md § Documents), so the harness " +
-      "shape exists: drive the same tool contract against a headless bridge " +
-      "the way the tool-loop evals do, and validate the document each session " +
-      "leaves behind."
+    harnesses: ["mobile-document-tools"],
+    // The harness covers the document tool path only. Screens, mini-app
+    // widgets, chat transport and the game player have Jest tests in
+    // mobile/ and no headless harness.
+    paths: ["mobile/"]
   },
   {
     id: "electron-shell",
     title: "Electron shell (windows, IPC, menus, auto-update)",
-    harnesses: [],
-    paths: ["electron/"],
-    gap:
-      "Covered by Jest unit tests only. A harness would boot the packaged " +
-      "shell headlessly (Playwright's Electron driver), assert the " +
-      "IPC surface, and reuse backend-smoke for the server half."
+    harnesses: ["electron-ipc-surface"],
+    // The harness checks the IPC contract from source. Nothing boots the
+    // packaged shell yet: that needs Playwright's Electron driver against a
+    // built app, with backend-smoke for the server half.
+    paths: ["electron/"]
   },
   {
     id: "api-server",
     title: "API server (Fastify HTTP + WebSocket routes)",
-    harnesses: ["api-routes"],
+    harnesses: ["api-routes", "api-access-control"],
     paths: [
       "packages/websocket/", "packages/asset-services/", "packages/document-services/",
       "packages/error-trace-services/", "packages/pack-host/", "packages/project-services/",
@@ -2414,6 +3266,18 @@ export const SURFACES: SurfaceEntry[] = [
     title: "Product analytics (shared schema and client core)",
     harnesses: ["analytics"],
     paths: ["packages/analytics/"]
+  },
+  {
+    id: "project-folders",
+    title: "Project folders (folder index, asset files, workflow and timeline files)",
+    harnesses: ["project-folders"],
+    paths: [
+      "packages/project-services/",
+      "packages/asset-services/src/project-",
+      "packages/runtime-core/src/workspace.ts",
+      "packages/runtime-core/src/storage-workspace.ts",
+      "packages/execution/src/service/project-folder.ts"
+    ]
   },
   {
     id: "storage-and-security",
@@ -2441,11 +3305,14 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/elevenlabs-nodes/",
       "packages/fal-nodes/",
       // Shared by the node packages, not a node package itself: the blend-mode
-      // catalog/WGSL functions (gpu) and HuggingFace cache/discovery
-      // (huggingface, paired with huggingface-nodes). CI groups both with the
-      // `*-nodes` filter in quality-checks.yml's test-packages-nodes leg.
+      // catalog/WGSL functions (gpu), HuggingFace cache/discovery
+      // (huggingface, paired with huggingface-nodes) and the C++ kernel
+      // library as WebAssembly (kernels, used by audio-nodes and image-nodes).
+      // CI groups gpu and huggingface with the `*-nodes` filter in
+      // quality-checks.yml's test-packages-nodes leg.
       "packages/gpu/",
       "packages/huggingface/",
+      "packages/kernels/",
       "packages/huggingface-nodes/",
       "packages/higgsfield-nodes/",
       "packages/image-nodes/",
@@ -2466,6 +3333,50 @@ export const SURFACES: SurfaceEntry[] = [
       // groups it with the node packages for the same reason.
       "packages/workflow-runner/"
     ]
+  },
+  {
+    id: "lipsync-studio",
+    title: "Lipsync studio",
+    harnesses: ["lipsync-studio"],
+    paths: ["web/src/components/lipsync/", "web/src/stores/LipsyncStudioStore.ts", "web/tests/journeys/lipsync-studio.spec.ts"],
+    gap:
+      "The studio is a browser flow: LipsyncStudioStore chains two generate_media calls (speech, then audio_to_video " +
+      "with person_consent) and its harness is a Playwright journey plus store tests. No CLI command or agent " +
+      "capability runs that chain. An agent has generate_speech, and lip_sync only for a timeline clip with an " +
+      "accepted voice-replacement candidate. A headless form would be one capability that takes text, voice, source " +
+      "image and consent and runs the same two requests."
+  },
+  {
+    id: "effects-gallery",
+    title: "Effects gallery (effect presets applied to one picture)",
+    // The journey drives the gallery against the hermetic server. effectsRun.ts
+    // still builds the generate_media request in the browser, so its choices
+    // have no headless check beyond the Jest suites.
+    harnesses: ["effects-gallery-browser"],
+    paths: [
+      "web/src/components/effects/",
+      "web/src/stores/EffectsGalleryStore.ts",
+      "web/tests/journeys/effects-gallery.spec.ts"
+    ]
+  },
+  {
+    id: "chain-editor",
+    title: "Chain editor (linear workflow editor)",
+    harnesses: [],
+    paths: ["web/src/components/chain_editor/", "web/src/components/workspace/WorkflowChainSurface.tsx"],
+    gap:
+      "UI-only editor. The chain-to-graph conversion (chainTypes.ts: autoMapInputs, buildConnections, chainToGraph) " +
+      "lives in the web bundle and only Jest suites cover it. The saved result is an ordinary workflow, so " +
+      "create_workflow, update_workflow and nodetool validate cover the output, not the chain model. A headless " +
+      "driver would move chainTypes into protocol and expose chain edits as workflow operations."
+  },
+  {
+    id: "presets",
+    title: "Generation presets",
+    harnesses: ["shared-services", "preset-ejection", "preset-compilation"],
+    // The Effects Gallery template is regenerated from the effect presets, and
+    // the presets suite fails when it drifts.
+    paths: ["packages/presets/", "packages/base-nodes/nodetool/examples/nodetool-base/Effects Gallery.json", "scripts/presets/sync-effects-template.mjs"]
   },
   {
     id: "shared-services",
@@ -2498,8 +3409,6 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/base-nodes/nodetool/examples/recipes/",
       "packages/protocol/src/api-schemas/recipes.ts",
       "packages/websocket/src/lib/example-recipes.ts",
-      "web/src/components/portal/DashboardRecipes.tsx",
-      "web/src/hooks/useRecipeActions.ts",
       "marketing/scripts/generate-recipes.mjs",
       "marketing/scripts/recipes.mjs",
       "marketing/src/app/recipes/",
@@ -2607,9 +3516,9 @@ export const SURFACES: SurfaceEntry[] = [
     ]
   },
   {
-    id: "native-game-browser",
+    id: "native-game-cpp-browser",
     title: "Native browser simulation, presentation, and installed export",
-    harnesses: ["native-game-browser"],
+    harnesses: ["native-game-cpp-browser"],
     paths: [
       "native/game/browser/", "native/game/src/browser/", "native/game/src/service/",
       "native/game/tests/native-wasm-parity.mjs",
@@ -2624,6 +3533,109 @@ export const SURFACES: SurfaceEntry[] = [
       "native/game/assets/",
       "scripts/check-native-game-browser.mjs"
     ]
+  },
+  {
+    id: "realtime-browser-comparison",
+    title: "Realtime browser executor comparison and wasm32 preparation",
+    harnesses: ["realtime-browser-comparison"],
+    paths: ["native/realtime/spike/browser/"],
+    gap: "Build the native offline executable and the pinned Emscripten/Emdawn candidate first. " +
+      "The documented verification and benchmark commands need an installed Chrome or Chromium browser. " +
+      "The native realtime workflow runs these checks; the default gate lists them as manual work."
+  },
+  {
+    id: "realtime-audio-worklet-spike",
+    title: "Realtime native and AudioWorklet offline parity spike",
+    harnesses: ["realtime-audio-worklet-spike"],
+    paths: ["native/realtime/spike/audio-worklet/"],
+    gap:
+      "The offline parity check needs clang with wasm-ld (or Zig) and an installed Chrome channel. " +
+      "Run its documented build and verification commands separately from the root gate. " +
+      "Live-device deadlines and the macOS M0 measurements remain separate qualification work."
+  },
+  {
+    id: "realtime-portable-spikes",
+    title: "Realtime buffered audio and recording analysis preparation",
+    harnesses: ["realtime-portable-spikes"],
+    paths: ["native/realtime/CMakeLists.txt", "native/realtime/.gitignore",
+      "native/realtime/spike/buffered-audio/", "native/realtime/spike/qt-wgpu-surface/",
+      "native/realtime/spike/sync/"],
+    gap: "Configure native/realtime/build and build the runtime media package before running CTest. " +
+      "The null audio backend and synthetic recording cannot qualify macOS scheduling, GPU contention or physical A/V sync."
+  },
+  {
+    id: "realtime-offline",
+    title: "Realtime offline plan execution and exports",
+    harnesses: ["realtime-offline"],
+    paths: ["native/realtime/src/", "native/realtime/include/", "native/realtime/schema/",
+      "native/realtime/tests/", "native/realtime/scripts/", "native/realtime/budgets/",
+      "native/realtime/cmake/", "native/realtime/CMakeLists.txt", "native/realtime/CMakePresets.json",
+      "native/graph-runner/src/main.cpp", "native/graph-runner/CMakeLists.txt",
+      "native/graph-runner/guest/host/gpu-catalog.mjs", ".github/workflows/native-realtime.yml"]
+  },
+  {
+    id: "realtime-compiler",
+    title: "Realtime graph-to-IR compiler",
+    harnesses: ["realtime-compiler"],
+    paths: ["packages/realtime-compiler/", "native/realtime/schema/"]
+  },
+  {
+    id: "native-graph-runner",
+    title: "Native graph execution and editor local-run dependency",
+    harnesses: ["native-graph-runner"],
+    paths: [
+      "native/graph-runner/",
+      // The kernel library the runner links for its kernels capability.
+      "native/kernels/",
+      "scripts/check-native-graph-runner.mjs",
+      "native/node-editor/CMakeLists.txt",
+      "native/node-editor/src/server/WorkflowSession.cpp",
+      "native/node-editor/src/server/WorkflowSession.h",
+      "native/node-editor/tests/server/LocalRunTests.cpp"
+    ],
+    gap:
+      "The check needs CMake, clang and libvips 8.18.7, libwebp 1.6.0 and Tesseract 5.5.3 built from " +
+      "pinned sources. The dedicated native-graph-runner workflow provides them, while the root gate " +
+      "lists the check as manual work."
+  },
+  {
+    id: "native-guest-contract",
+    title: "Native graph runner guest bundle and module contract",
+    harnesses: ["native-guest-contract"],
+    // The packages whose sources the default guest bundle contains, read from
+    // its esbuild metafile. A new import of a host package in any of them
+    // must be classified in guest/module-contract.mjs, and the native
+    // workflow does not run for most of them. packages/compute is bundled
+    // too and is claimed by the compute-workers surface.
+    paths: [
+      "native/graph-runner/guest/",
+      "packages/agents/src/", "packages/app-runtime/src/", "packages/asset-services/src/",
+      "packages/audio-nodes/src/", "packages/automation-nodes/src/", "packages/browser/src/",
+      "packages/code-nodes/src/", "packages/core-nodes/src/", "packages/data-nodes/src/",
+      "packages/database-sqlite/src/", "packages/document-nodes/src/",
+      "packages/document-processing/src/", "packages/execution/src/",
+      "packages/execution-core/src/", "packages/game-nodes/src/", "packages/game-runtime/src/",
+      "packages/gpu/src/", "packages/image-editor/src/", "packages/image-nodes/src/",
+      "packages/kernels/src/", "packages/llm-nodes/src/", "packages/model-pricing/src/",
+      "packages/model3d/src/", "packages/models/src/", "packages/models-core/src/",
+      "packages/node-catalog/src/", "packages/node-sdk/src/", "packages/nodes-utils/src/",
+      "packages/pack-core/src/", "packages/presets/src/", "packages/protocol/src/",
+      "packages/runtime/src/", "packages/runtime-core/src/", "packages/sandbox-runtime/src/",
+      "packages/security/src/", "packages/security-core/src/", "packages/storage/src/",
+      "packages/storyboard/src/", "packages/text-nodes/src/", "packages/timeline/src/",
+      "packages/vectorstore/src/", "packages/video-nodes/src/"
+    ]
+  },
+  {
+    id: "native-node-editor",
+    title: "Native workflow graph editor (Widgets and Qt Quick)",
+    harnesses: ["native-node-editor"],
+    // native/media is the asset gallery module that only the editor builds.
+    paths: ["native/node-editor/", "native/media/"],
+    gap:
+      "Run the native check with CMake, Ninja, a C++20 compiler and Qt 6.12 development libraries. " +
+      "Graph runner dependencies may require network access on first configure. The root gate lists this check as manual work. " +
+      "Platform input, accessibility and installed-app rendering require separate acceptance."
   },
   {
     id: "native-chat",
@@ -2642,7 +3654,12 @@ export const SURFACES: SurfaceEntry[] = [
     paths: [
       "native/ui_primitives/",
       "native/chat/qml/",
+      "native/node-editor/qml/",
+      "native/node-editor/src/ui/",
       "native/model-picker/qml/",
+      "native/media/",
+      "native/entities/",
+      "native/storyboard/",
       "native/timeline/qml/",
       "native/timeline/src/"
     ],
@@ -2699,15 +3716,11 @@ export const UNCLAIMED_PATHS: Record<string, string> = {
   "examples/nextjs-cloudflare/":
     "Deployment example app, same standing as examples/nextjs-vercel/: " +
     "typechecked in CI, built only on deploy, no headless harness.",
-  "packages/compute/":
-    "Provisions and reaps real RunPod/Vast.ai GPU workers; only its hermetic " +
-    "unit tests run headlessly today. A harness needs a recorded-fixture " +
-    "mode against a fake provider API, the way `blender` and " +
-    "`provider-contract` fake their externals.",
-  "packages/deploy/":
-    "The `nodetool deploy` toolkit (Docker/SSH/RunPod/GCP/Supabase " +
-    "self-hosting) needs a real target to prove a rollout; only its " +
-    "planning-logic unit tests run headlessly today.",
+  "native/parity/":
+    "The native vs web parity harness is a manual tool for choosing native " +
+    "editor work, kept out of the gate on purpose. Its runner needs a Qt " +
+    "build and Chromium. `npm run test:affected` runs its census check and " +
+    "unit tests for a diff here (PATH_CHECKS in scripts/test-affected.mjs).",
   "packages/sdk/":
     "Generated TypeScript client re-exporting the tRPC/WebSocket surface; " +
     "has no test script of its own (build + lint only) — exercised " +

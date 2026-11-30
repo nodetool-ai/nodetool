@@ -19,9 +19,9 @@ export interface RuntimeNpmPackage {
 
 export const RUNTIME_NPM_PACKAGES = {
   imaging: {
-    npmPackages: ["sharp@0.35.5", "@napi-rs/canvas@0.1.100"],
-    packageNames: ["sharp", "@napi-rs/canvas"],
-    description: "Image codecs and canvas rendering.",
+    npmPackages: ["sharp@0.35.5", "@napi-rs/canvas@0.1.100", "@hyzyla/pdfium@2.1.13"],
+    packageNames: ["sharp", "@napi-rs/canvas", "@hyzyla/pdfium"],
+    description: "Image codecs, canvas rendering and PDF page rendering.",
     bundledHosts: ["desktop", "docker"]
   },
   typescript: {
@@ -48,6 +48,21 @@ export const RUNTIME_NPM_PACKAGES = {
     description: "Physics simulation for 3D games.",
     bundledHosts: ["desktop", "docker"]
   },
+  "media-codecs": {
+    // @mediabunny/server depends on node-av; both are listed so the pins match.
+    // mediabunny is listed so npm places the version runtime and agents pin
+    // beside the server's peer, instead of the newest release.
+    npmPackages: ["node-av@6.1.1", "@mediabunny/server@1.54.0", "mediabunny@1.54.0"],
+    packageNames: ["node-av", "@mediabunny/server", "mediabunny"],
+    description: "FFmpeg-based audio and video decoding, encoding and filtering.",
+    bundledHosts: ["desktop", "docker"]
+  },
+  webgpu: {
+    npmPackages: ["webgpu@0.4.0"],
+    packageNames: ["webgpu"],
+    description: "GPU rendering on Node through Dawn.",
+    bundledHosts: ["desktop", "docker"]
+  },
   "transformers-js": {
     // 3.x, not 4.x: kokoro-js 1.2.1 requires @huggingface/transformers
     // ^3.5.1. With 4.x installed npm nested a second 3.x copy under
@@ -56,21 +71,6 @@ export const RUNTIME_NPM_PACKAGES = {
     npmPackages: ["@huggingface/transformers@3.8.1", "kokoro-js@1.2.1"],
     packageNames: ["@huggingface/transformers", "kokoro-js"],
     description: "Local Transformers.js models, including the ONNX Runtime."
-  },
-  "tensorflow-js": {
-    npmPackages: [
-      "@tensorflow/tfjs@4.22.0",
-      "@tensorflow-models/mobilenet@2.1.1",
-      "@tensorflow-models/coco-ssd@2.2.3",
-      "@tensorflow-models/qna@1.0.2"
-    ],
-    packageNames: [
-      "@tensorflow/tfjs",
-      "@tensorflow-models/mobilenet",
-      "@tensorflow-models/coco-ssd",
-      "@tensorflow-models/qna"
-    ],
-    description: "TensorFlow.js image classification, detection and Q&A nodes."
   },
   "node-llama-cpp": {
     npmPackages: ["node-llama-cpp@3.19.1"],
@@ -97,23 +97,9 @@ export const RUNTIME_NPM_PACKAGES = {
     description: "PDF reading, extraction and editing."
   },
   "office-documents": {
-    npmPackages: [
-      "exceljs@4.4.0",
-      "docx@9.7.1",
-      "mammoth@1.12.1",
-      "pptxgenjs@4.0.1",
-      "office-text-extractor@4.0.0",
-      "epub2@3.0.2"
-    ],
-    packageNames: [
-      "exceljs",
-      "docx",
-      "mammoth",
-      "pptxgenjs",
-      "office-text-extractor",
-      "epub2"
-    ],
-    description: "Excel, Word, PowerPoint and EPUB files."
+    npmPackages: ["mammoth@1.12.1"],
+    packageNames: ["mammoth"],
+    description: "Word document text for script imports and document conversion."
   },
   "tesseract-ocr": {
     npmPackages: ["tesseract.js@7.0.0"],
@@ -124,11 +110,6 @@ export const RUNTIME_NPM_PACKAGES = {
     npmPackages: ["fabric@7.4.0"],
     packageNames: ["fabric"],
     description: "Fabric.js scene rendering."
-  },
-  "email-imap": {
-    npmPackages: ["imapflow@1.7.1", "mailparser@3.9.15"],
-    packageNames: ["imapflow", "mailparser"],
-    description: "Gmail search, archive and labels over IMAP."
   },
   tokenizer: {
     npmPackages: ["js-tiktoken@1.0.21"],

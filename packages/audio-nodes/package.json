@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/audio-nodes",
-  "version": "0.8.4",
+  "version": "0.8.19",
   "description": "NodeTool audio nodes — audio I/O, DSP, effects",
   "type": "module",
   "engines": {
@@ -17,6 +17,7 @@
   "dependencies": {
     "@k13engineering/rubberband": "^0.0.8",
     "@nodetool-ai/config": "*",
+    "@nodetool-ai/kernels": "*",
     "@nodetool-ai/node-sdk": "*",
     "@nodetool-ai/nodes-utils": "*",
     "@nodetool-ai/protocol": "*",

@@ -58,6 +58,8 @@ import {
   FlexRow,
   InspectorSectionTitle,
   MobileBottomSheet,
+  ResizableDock,
+  SPACING,
   Tooltip,
   Z_INDEX
 } from "../ui_primitives";
@@ -100,6 +102,9 @@ import { useSketchWorkflowFreshnessCheck } from "../../hooks/sketch/useSketchWor
 import { ColorFieldPicker } from "./ColorFieldPicker";
 import { SKETCH_PRESET_SWATCHES, colorToHex6 } from "./types";
 import { useSketchStore } from "./state/useSketchStore";
+import { useSketchEditorMode } from "../../stores/sketch/SketchEditorMode";
+import { SimpleSketchSidebar } from "./simple/SimpleSketchSidebar";
+import { SimpleDocumentChips, SketchModeSwitch } from "./simple/SketchModeControls";
 
 const styles = (theme: Theme) =>
   css({
@@ -137,12 +142,12 @@ const ConnectedColorPanel = memo(function ConnectedColorPanel() {
   const currentHex = colorToHex6(foregroundColor);
 
   return (
-    <FlexColumn gap={1} sx={{ p: 1 }}>
+    <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.xs }}>
       <ColorFieldPicker
         color={foregroundColor}
         onColorChange={handleFgColorChange}
       />
-      <FlexRow gap={0.5} sx={{ flexWrap: "wrap" }}>
+      <FlexRow gap={SPACING.micro} sx={{ flexWrap: "wrap" }}>
         {SKETCH_PRESET_SWATCHES.map((c) => (
           <ColorSwatch
             key={c}
@@ -159,6 +164,9 @@ const ConnectedColorPanel = memo(function ConnectedColorPanel() {
 });
 
 /** Mounts before its first activation, so the canvas is ready under any layout. */
+/** Width of Simple mode's assistant column, in px. Matches the other editors. */
+const SIMPLE_ASSISTANT_WIDTH = 340;
+
 const EAGER_DOCK_PANELS: readonly SketchPanelId[] = ["canvas"];
 
 /** Scrolling body of a docked side panel. The dock tab names the panel. */
@@ -238,10 +246,16 @@ function SketchEditor({
   const panelsHidden = useSketchStore((s) => s.panelsHidden);
   const togglePanelsHidden = useSketchStore((s) => s.togglePanelsHidden);
   const assistantPanelOpen = useSketchStore((s) => s.assistantPanelOpen);
-
   // Measure the editor itself, including when embedded in a workspace pane.
   const containerRef = useRef<HTMLDivElement>(null);
   const isMobile = useSketchIsMobile(containerRef);
+
+  // Simple mode keeps the canvas, a short tool rail and a layer column.
+  // Expert mode is the full dock. The choice is remembered per user. The
+  // mobile layout is always Simple and offers no switch; the remembered
+  // choice comes back once the editor is wide again.
+  const { mode: storedEditorMode, setMode: setEditorMode } = useSketchEditorMode();
+  const simpleMode = isMobile || storedEditorMode === "simple";
   const mobilePanelsOpen = useSketchStore((s) => s.mobilePanelsOpen);
   const setMobilePanelsOpen = useSketchStore((s) => s.setMobilePanelsOpen);
   const setAssistantPanelOpen = useSketchStore((s) => s.setAssistantPanelOpen);
@@ -469,12 +483,30 @@ function SketchEditor({
   }, [assistantDockHidden, assistantPanelOpen, setAssistantPanelOpen]);
 
   const layoutMenu = useMemo(
-    () =>
-      isMobile ? undefined : (
-        <DockLayoutMenu store={dockStore} panels={dockRegistrations} />
-      ),
-    [dockStore, dockRegistrations, isMobile]
+    () => (
+      <>
+        {!isMobile && simpleMode && <SimpleDocumentChips />}
+        {!isMobile && (
+          <SketchModeSwitch mode={storedEditorMode} onChange={setEditorMode} />
+        )}
+        {!isMobile && !simpleMode && (
+          <DockLayoutMenu store={dockStore} panels={dockRegistrations} />
+        )}
+      </>
+    ),
+    [
+      dockStore,
+      dockRegistrations,
+      isMobile,
+      simpleMode,
+      storedEditorMode,
+      setEditorMode
+    ]
   );
+  const openExpertMode = () => setEditorMode("expert");
+  const handleSimpleAddLayer = () => {
+    session.layerActions.handleAddLayer();
+  };
 
   // The panel bodies. The desktop dock shows each as its own panel; the
   // mobile bottom sheet stacks them as collapsible sections.
@@ -660,7 +692,7 @@ function SketchEditor({
         }}
       >
         <ConnectedToolTopBar
-          compactLayout={isMobile}
+          compactLayout={isMobile || simpleMode}
           adjBrightness={session.canvasActions.adjBrightness}
           adjContrast={session.canvasActions.adjContrast}
           adjSaturation={session.canvasActions.adjSaturation}
@@ -699,8 +731,8 @@ function SketchEditor({
             onClick={togglePanelsHidden}
             sx={{
               position: "absolute",
-              top: (t) => t.spacing(1),
-              right: (t) => t.spacing(1),
+              top: (t) => t.spacing(SPACING.xs),
+              right: (t) => t.spacing(SPACING.xs),
               zIndex: Z_INDEX.raised + 2
             }}
           >
@@ -711,10 +743,15 @@ function SketchEditor({
     </FlexColumn>
   );
 
-  // The side panels sit in the dock on desktop. On a phone, and while Tab
-  // hides the chrome, only the canvas shows; the panels keep their places in
-  // the layout. The canvas never leaves the dock, so it never remounts.
-  const sidePanelsShown = !isMobile && !panelsHidden;
+  // The side panels sit in the dock on desktop. On a phone, in Simple mode,
+  // and while Tab hides the chrome, only the canvas shows; the panels keep
+  // their places in the layout. The canvas never leaves the dock, so it never
+  // remounts when the mode changes. Simple mode shows the assistant in a
+  // column at the right edge instead, like the other editors.
+  const chromeShown = !isMobile && !panelsHidden;
+  const sidePanelsShown = chromeShown && !simpleMode;
+  const simpleAssistantShown =
+    chromeShown && simpleMode && assistantPanelOpen;
   const dockViews: DockPanelView[] = [
     { id: "canvas", node: canvasPane },
     {
@@ -784,7 +821,7 @@ function SketchEditor({
         sx={{ flex: 1, minHeight: 0, width: "100%", overflow: "hidden" }}
       >
         {/* ConnectedToolbar subscribes to its own state — no prop drilling */}
-        <ConnectedToolbar />
+        <ConnectedToolbar simple={simpleMode} />
 
         <FlexColumn
           ref={dockRoot}
@@ -798,6 +835,32 @@ function SketchEditor({
             tabless={!sidePanelsShown}
           />
         </FlexColumn>
+
+        {simpleMode && !isMobile && (
+          <SimpleSketchSidebar
+            onToggleVisibility={session.layerActions.handleToggleVisibility}
+            onReorderLayers={session.layerActions.handleReorderLayers}
+            onAddLayer={handleSimpleAddLayer}
+            onOpenExpert={openExpertMode}
+          />
+        )}
+
+        {simpleAssistantShown && (
+          <ResizableDock
+            storageKey="sketch_simple_assistant"
+            defaultWidth={SIMPLE_ASSISTANT_WIDTH}
+            ariaLabel={t("i18n-next4.sketch.resizeAssistant")}
+          >
+            <FlexColumn
+              className="sketch-editor__assistant-panel"
+              gap={0}
+              fullWidth
+              sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+            >
+              <SketchAgentPanel />
+            </FlexColumn>
+          </ResizableDock>
+        )}
       </FlexRow>
 
       {/* ── Mobile chrome ─────────────────────────────────────────────
@@ -819,8 +882,8 @@ function SketchEditor({
               }}
               sx={{
                 position: "absolute",
-                bottom: (t) => t.spacing(2),
-                right: (t) => t.spacing(2),
+                bottom: (t) => t.spacing(SPACING.md),
+                right: (t) => t.spacing(SPACING.md),
                 zIndex: Z_INDEX.raised + 2
               }}
             >
@@ -840,7 +903,16 @@ function SketchEditor({
                 sx={{ minHeight: 0, overflow: "auto" }}
                 gap={0}
               >
-                {mobilePanelSections}
+                {simpleMode ? (
+                  <SimpleSketchSidebar
+                    sheet
+                    onToggleVisibility={session.layerActions.handleToggleVisibility}
+                    onReorderLayers={session.layerActions.handleReorderLayers}
+                    onAddLayer={handleSimpleAddLayer}
+                  />
+                ) : (
+                  mobilePanelSections
+                )}
               </FlexColumn>
             </MobileBottomSheet>
           )}
@@ -866,7 +938,7 @@ function SketchEditor({
       )}
 
       {/* Full-width status bar — standalone editor only (gates internally). */}
-      <ConnectedStatusBar />
+      {!simpleMode && <ConnectedStatusBar />}
 
       <ConnectedContextMenu
         open={session.canvasActions.contextMenu !== null}

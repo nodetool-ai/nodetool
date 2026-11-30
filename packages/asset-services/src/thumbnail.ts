@@ -24,8 +24,9 @@ import os from "node:os";
 import path from "node:path";
 
 import type { Sharp } from "sharp";
-import { loadSharpOrThrow } from "@nodetool-ai/runtime";
+import { loadMediaModule, loadSharpOrThrow } from "@nodetool-ai/runtime";
 import { createLogger } from "@nodetool-ai/config";
+import { missingRuntimePackageError } from "@nodetool-ai/protocol";
 import {
   assetKeyCandidates,
   assetObjectKey,
@@ -34,11 +35,7 @@ import {
 } from "@nodetool-ai/storage";
 import { getAssetAdapter } from "./storage.js";
 import { assetFileNameCandidates, localAssetPath } from "./asset-paths.js";
-import {
-  openFilterComplex,
-  openRgbaFrameReader,
-  type RgbaFrame
-} from "@nodetool-ai/runtime/media";
+import type { RgbaFrame } from "@nodetool-ai/runtime/media";
 import { withTaskSpan } from "@nodetool-ai/runtime/tracing";
 
 const log = createLogger("nodetool.thumbnail");
@@ -123,6 +120,7 @@ async function withSourcePath<T>(
 
 /** The first frame at or after `seekSeconds`, scaled down to the thumbnail width. */
 async function videoFrame(inputPath: string, seekSeconds: number): Promise<RgbaFrame | null> {
+  const { openRgbaFrameReader } = await loadMediaModule();
   const reader = await openRgbaFrameReader({
     filePath: inputPath,
     filter: `scale='min(${THUMB_MAX_DIM},iw)':-2,format=rgba`,
@@ -171,7 +169,13 @@ async function generatePdfThumb(source: ThumbnailSource): Promise<Buffer> {
     bytes = source.bytes;
   }
   const sharp = await loadSharpOrThrow();
-  const { PDFiumLibrary } = await import("@hyzyla/pdfium");
+  let pdfium: typeof import("@hyzyla/pdfium");
+  try {
+    pdfium = await import("@hyzyla/pdfium");
+  } catch (error) {
+    throw missingRuntimePackageError("@hyzyla/pdfium", "imaging", error);
+  }
+  const { PDFiumLibrary } = pdfium;
   const lib = await PDFiumLibrary.init();
   let doc: Awaited<ReturnType<typeof lib.loadDocument>> | null = null;
   try {
@@ -209,6 +213,7 @@ async function generatePdfThumb(source: ThumbnailSource): Promise<Buffer> {
 async function generateAudioThumb(source: ThumbnailSource): Promise<Buffer> {
   return withTaskSpan("cpu", "audio.thumbnail", {}, () =>
     withSourcePath(source, "nodetool-athumb-", async (inputPath) => {
+      const { openFilterComplex } = await loadMediaModule();
       const run = await openFilterComplex({
         inputs: [{ filePath: inputPath, kind: "audio", label: "0:a" }],
         graph: `[0:a]showwavespic=s=${THUMB_MAX_DIM}x${Math.round(THUMB_MAX_DIM / 2)}:colors=0x4a90e2,format=rgba[out]`,
@@ -348,6 +353,57 @@ export async function generateThumbnailForStoredAsset(
   await storeThumbnail(adapter, userId, assetId, contentType, generator, () =>
     storedThumbnailSource(adapter, userId, assetId, contentType)
   );
+}
+
+/**
+ * Generate and store the thumbnail of an asset whose bytes the caller holds
+ * or has on this host, such as a file just written to a project folder. The
+ * thumbnail is a derived object in the asset store, never a file in the
+ * folder. Failures are logged and swallowed.
+ */
+export async function storeAssetThumbnail(
+  userId: string,
+  assetId: string,
+  contentType: string,
+  source: ThumbnailSource
+): Promise<void> {
+  const generator = thumbGeneratorFor(contentType);
+  if (!generator) return;
+  await storeThumbnail(
+    getAssetAdapter(),
+    userId,
+    assetId,
+    contentType,
+    generator,
+    () => Promise.resolve(source)
+  );
+}
+
+/**
+ * Replace the thumbnail of an asset whose file changed in place. The stored
+ * thumbnail is keyed by the asset id alone, so the old one is removed first:
+ * when no new one can be made, or `source` is null, the asset has no
+ * thumbnail instead of a picture of its previous contents. Failures are
+ * logged and swallowed.
+ */
+export async function refreshAssetThumbnail(
+  userId: string,
+  assetId: string,
+  contentType: string,
+  source: ThumbnailSource | null
+): Promise<void> {
+  const adapter = getAssetAdapter();
+  try {
+    await adapter.delete(
+      adapter.uriForKey(assetObjectKey(userId, thumbnailKey(assetId)))
+    );
+  } catch (err) {
+    log.warn("removing a stale thumbnail failed", {
+      assetId,
+      error: String(err)
+    });
+  }
+  if (source) await storeAssetThumbnail(userId, assetId, contentType, source);
 }
 
 /**

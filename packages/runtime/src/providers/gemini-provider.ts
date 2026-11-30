@@ -1,4 +1,4 @@
-import type { Chunk } from "@nodetool-ai/protocol";
+import { PROVIDER_IDS, type Chunk, type ProviderId } from "@nodetool-ai/protocol";
 import { createLogger } from "@nodetool-ai/config";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { geminiContextExceeded } from "./context-exceeded.js";
@@ -15,7 +15,8 @@ import {
   isFiniteNumber,
   isNonEmptyString,
   isString,
-  supportsReasoningEffort
+  geminiModelCapabilities,
+  type GeminiThinkingLevel
 } from "@nodetool-ai/protocol";
 
 const log = createLogger("nodetool.runtime.providers.gemini");
@@ -191,31 +192,27 @@ function geminiAudioMime(mime: string | undefined): string {
 }
 
 /**
- * Gemini's native/custom tool combination contract is versioned by model
- * family. Keep this check deliberately based on the model id supplied for the
- * request: model discovery is optional and callers may use a newly released
- * Gemini 3 id before it appears in the catalog.
- */
-function isGemini3Model(model: string): boolean {
-  const modelId = model.split("/").pop()?.toLowerCase() ?? model.toLowerCase();
-  return /^gemini-3(?:[.-]|$)/.test(modelId);
-}
-
-/**
- * Gemini's `thinkingConfig` for a reasoning level. Gemini 3 takes a
- * `thinkingLevel`, and only "low" and "high" are accepted across the family,
- * so "medium" keeps the model's own dynamic default. Gemini 2.5 takes a token
- * budget.
+ * Gemini's `thinkingConfig` for a reasoning level, from the per-model
+ * capability table. A level model gets the requested `thinkingLevel` when it
+ * accepts it. "xhigh" and "max" fall back to the highest level the model
+ * takes, and "medium" on a model without it keeps the model's own default.
+ * Gemini 2.5 takes a token budget. Gemini 4 rejects `thinkingBudget`, so it
+ * never gets one.
  */
 function geminiThinkingConfig(
   model: string,
   effort: ProviderEffort | undefined
 ): Record<string, unknown> | undefined {
-  if (!effort || !supportsReasoningEffort("gemini", model)) return undefined;
-  if (isGemini3Model(model)) {
-    if (effort === "low") return { thinkingLevel: "low" };
-    if (effort === "medium") return undefined;
-    return { thinkingLevel: "high" };
+  if (!effort) return undefined;
+  const thinking = geminiModelCapabilities(model).thinking;
+  if (!thinking) return undefined;
+  if (thinking.kind === "level") {
+    const wanted: GeminiThinkingLevel = effort === "max" ? "xhigh" : effort;
+    if (thinking.levels.includes(wanted)) return { thinkingLevel: wanted };
+    if (wanted === "xhigh") {
+      return { thinkingLevel: thinking.levels[thinking.levels.length - 1] };
+    }
+    return undefined;
   }
   const budgets: Record<ProviderEffort, number> = {
     low: 1024,
@@ -227,7 +224,16 @@ function geminiThinkingConfig(
   return { thinkingBudget: budgets[effort] };
 }
 
-interface GeminiProviderOptions {
+/**
+ * Whether this request may send built-in tools next to function
+ * declarations. Decided from the model id supplied for the request, so a
+ * newly released Gemini 3 or 4 id works before it appears in the catalog.
+ */
+function combinesBuiltInAndFunctionTools(model: string): boolean {
+  return geminiModelCapabilities(model).combinesBuiltInAndFunctionTools;
+}
+
+export interface GeminiProviderOptions {
   fetchFn?: typeof fetch;
   /** Delay between Files API polls — overridden in tests to run them back to back. */
   sleepFn?: (ms: number) => Promise<void>;
@@ -311,6 +317,11 @@ interface GeminiModelEntry {
   supportedGenerationMethods?: string[];
 }
 
+function hasMethod(entry: GeminiModelEntry, ...methods: string[]): boolean {
+  const supported = entry.supportedGenerationMethods ?? [];
+  return methods.some((method) => supported.includes(method));
+}
+
 interface GeminiModelsPage {
   models?: GeminiModelEntry[];
   nextPageToken?: string;
@@ -336,6 +347,8 @@ interface GeminiVideoOperation {
       generatedSamples?: Array<{ video?: { uri?: string } }>;
     };
     generatedVideos?: Array<{ video?: { uri?: string } }>;
+    /** Vertex AI returns the video inline when no storage bucket is given. */
+    videos?: Array<{ bytesBase64Encoded?: string; gcsUri?: string }>;
   };
 }
 
@@ -847,17 +860,22 @@ export class GeminiProvider extends BaseProvider {
   }
 
   readonly apiKey: string;
-  private _fetch: typeof fetch;
+  protected readonly _fetch: typeof fetch;
   private _sleep: (ms: number) => Promise<void>;
 
+  /**
+   * `providerId` is set only by a subclass that reaches the same models through
+   * another endpoint and authenticates itself (see {@link GeminiVertexProvider}).
+   */
   constructor(
     secrets: { GEMINI_API_KEY?: string },
-    options: GeminiProviderOptions = {}
+    options: GeminiProviderOptions = {},
+    providerId: ProviderId = PROVIDER_IDS.GEMINI
   ) {
-    super("gemini");
+    super(providerId);
 
-    const apiKey = secrets.GEMINI_API_KEY;
-    if (!apiKey) {
+    const apiKey = secrets.GEMINI_API_KEY ?? "";
+    if (!apiKey && providerId === PROVIDER_IDS.GEMINI) {
       throw new Error("GEMINI_API_KEY is required");
     }
 
@@ -868,8 +886,93 @@ export class GeminiProvider extends BaseProvider {
       ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   }
 
-  getContainerEnv() {
+  getContainerEnv(): Record<string, string> {
     return { GEMINI_API_KEY: this.apiKey };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Endpoint. The Gemini Developer API (AI Studio) is the default; Vertex AI
+  // overrides these to use its own host, resource paths, and credentials.
+  // ---------------------------------------------------------------------------
+
+  /** URL of an API resource or collection, e.g. `models` or `interactions`. */
+  protected apiUrl(path: string): string {
+    return `${GEMINI_API_BASE}/${path}`;
+  }
+
+  /** URL of a method on a model, e.g. `generateContent`. */
+  protected modelUrl(
+    model: string,
+    method: string,
+    query: Record<string, string> = {}
+  ): string {
+    const search = new URLSearchParams(query).toString();
+    const url = this.apiUrl(`models/${model}:${method}`);
+    return search ? `${url}?${search}` : url;
+  }
+
+  /** Headers that authenticate one request. */
+  protected async authHeaders(): Promise<Record<string, string>> {
+    return { "x-goog-api-key": this.apiKey };
+  }
+
+  /** Whether a media URI is served by this API and needs its credentials. */
+  protected isApiHost(hostname: string): boolean {
+    return hostname === "generativelanguage.googleapis.com";
+  }
+
+  /** Fetch the current state of a long-running Veo operation. */
+  protected async fetchVideoOperation(
+    _modelId: string,
+    operationName: string,
+    signal?: AbortSignal
+  ): Promise<Response> {
+    return this._fetch(this.apiUrl(operationName), {
+      headers: await this.authHeaders(),
+      signal
+    });
+  }
+
+  /**
+   * POST a JSON body to a method on a model, authenticated for this endpoint.
+   * Nodes that build their own Gemini request bodies use it to reach either
+   * the Developer API or Vertex AI with the same code.
+   */
+  async postModel(
+    model: string,
+    method: string,
+    body: unknown,
+    signal?: AbortSignal
+  ): Promise<Response> {
+    return this._fetch(this.modelUrl(model, method), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(await this.authHeaders())
+      },
+      body: JSON.stringify(body),
+      signal
+    });
+  }
+
+  /** The current state of a long-running video operation started with {@link postModel}. */
+  getVideoOperation(
+    model: string,
+    operationName: string,
+    signal?: AbortSignal
+  ): Promise<Response> {
+    return this.fetchVideoOperation(model, operationName, signal);
+  }
+
+  /** Headers for downloading a media URI, when this API serves it. */
+  async mediaHeaders(uri: string): Promise<Record<string, string> | undefined> {
+    let hostname: string;
+    try {
+      hostname = new URL(uri).hostname;
+    } catch {
+      return undefined;
+    }
+    return this.isApiHost(hostname) ? this.authHeaders() : undefined;
   }
 
   async hasToolSupport(_model: string): Promise<boolean> {
@@ -889,27 +992,59 @@ export class GeminiProvider extends BaseProvider {
   // Model listing
   // ---------------------------------------------------------------------------
 
-  async getAvailableLanguageModels(): Promise<LanguageModel[]> {
+  /**
+   * Every model the Developer API lists for this key, or null when the
+   * listing fails. Media listings use it to show the models the API serves
+   * now instead of only the ones written into this file.
+   */
+  protected async listModelEntries(): Promise<GeminiModelEntry[] | null> {
     const items: GeminiModelEntry[] = [];
     let pageToken: string | undefined;
     try {
       do {
-        const query = new URLSearchParams({
-          key: this.apiKey,
-          pageSize: "1000"
-        });
+        const query = new URLSearchParams({ pageSize: "1000" });
         if (pageToken) query.set("pageToken", pageToken);
-        const response = await this._fetch(
-          `${GEMINI_API_BASE}/models?${query}`
-        );
-        if (!response.ok) return [];
+        const response = await this._fetch(this.apiUrl(`models?${query}`), {
+          headers: await this.authHeaders()
+        });
+        if (!response.ok) return null;
         const payload = decodeGeminiModelsPage(await response.json());
         items.push(...(payload.models ?? []));
         pageToken = payload.nextPageToken;
       } while (pageToken);
     } catch {
-      return [];
+      return null;
     }
+    return items;
+  }
+
+  /**
+   * The live listing's models that match `select`, in listing order. A model
+   * this file describes keeps its known metadata. Without a live listing the
+   * known models are returned unchanged.
+   */
+  private async liveModels<T extends { id: string; name: string; provider: string }>(
+    known: T[],
+    select: (entry: GeminiModelEntry, id: string) => boolean,
+    create: (id: string, name: string) => T
+  ): Promise<T[]> {
+    const entries = await this.listModelEntries();
+    if (!entries) return known;
+    const byId = new Map(known.map((model) => [model.id, model]));
+    const seen = new Set<string>();
+    const models: T[] = [];
+    for (const entry of entries) {
+      const id = entry.name?.split("/").pop();
+      if (!id || seen.has(id) || !select(entry, id)) continue;
+      seen.add(id);
+      models.push(byId.get(id) ?? create(id, entry.displayName ?? id));
+    }
+    return models.length > 0 ? models : known;
+  }
+
+  async getAvailableLanguageModels(): Promise<LanguageModel[]> {
+    const items = await this.listModelEntries();
+    if (!items) return [];
 
     const seen = new Set<string>();
     return items
@@ -1120,15 +1255,16 @@ export class GeminiProvider extends BaseProvider {
    * is ACTIVE — Gemini rejects a `fileData` part that references a file still
    * being processed. Returns the file's uri.
    */
-  private async uploadFileToGemini(
+  protected async uploadFileToGemini(
     bytes: Uint8Array,
     mimeType: string
   ): Promise<string> {
     const startResp = await this._fetch(
-      `${GEMINI_UPLOAD_BASE}?key=${this.apiKey}`,
+      GEMINI_UPLOAD_BASE,
       {
         method: "POST",
         headers: {
+          ...(await this.authHeaders()),
           "X-Goog-Upload-Protocol": "resumable",
           "X-Goog-Upload-Command": "start",
           "X-Goog-Upload-Header-Content-Length": String(bytes.length),
@@ -1185,8 +1321,8 @@ export class GeminiProvider extends BaseProvider {
         );
       }
       await this._sleep(GEMINI_FILE_POLL_INTERVAL_MS);
-      const pollResp = await this._fetch(`${GEMINI_API_BASE}/${fileName}`, {
-        headers: { "x-goog-api-key": this.apiKey }
+      const pollResp = await this._fetch(this.apiUrl(fileName), {
+        headers: await this.authHeaders()
       });
       if (!pollResp.ok) {
         const errText = await pollResp.text();
@@ -1405,7 +1541,7 @@ export class GeminiProvider extends BaseProvider {
     if (!hasWebSearch) return false;
 
     const hasCustomTools = this.hasCustomFunctionTools(tools);
-    return !hasCustomTools || isGemini3Model(model);
+    return !hasCustomTools || combinesBuiltInAndFunctionTools(model);
   }
 
   private hasCustomFunctionTools(tools: ProviderTool[]): boolean {
@@ -1420,7 +1556,7 @@ export class GeminiProvider extends BaseProvider {
     model: string,
     tools: ProviderTool[]
   ): void {
-    if (isGemini3Model(model)) return;
+    if (combinesBuiltInAndFunctionTools(model)) return;
 
     const hasCodeExecution = tools.some(
       (tool) => tool.type === "code_interpreter"
@@ -1428,7 +1564,7 @@ export class GeminiProvider extends BaseProvider {
     if (hasCodeExecution && this.hasCustomFunctionTools(tools)) {
       throw new Error(
         `Gemini code execution cannot be combined with other tools on ${model}; ` +
-          "only Gemini 3 models support this combination"
+          "only Gemini 3 and Gemini 4 models support this combination"
       );
     }
   }
@@ -1558,11 +1694,14 @@ export class GeminiProvider extends BaseProvider {
 
     log.debug("Gemini request", { model });
 
-    const url = `${GEMINI_API_BASE}/models/${model}:generateContent?key=${this.apiKey}`;
+    const url = this.modelUrl(model, "generateContent");
     this.recordRequestPayload(body);
     const response = await this._fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(await this.authHeaders())
+      },
       body: JSON.stringify(body),
       signal: args.signal
     });
@@ -1658,11 +1797,14 @@ export class GeminiProvider extends BaseProvider {
 
     log.debug("Gemini request", { model });
 
-    const url = `${GEMINI_API_BASE}/models/${model}:streamGenerateContent?alt=sse&key=${this.apiKey}`;
+    const url = this.modelUrl(model, "streamGenerateContent", { alt: "sse" });
     this.recordRequestPayload(body);
     const response = await this._fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(await this.authHeaders())
+      },
       body: JSON.stringify(body),
       signal: args.signal
     });
@@ -1793,6 +1935,40 @@ export class GeminiProvider extends BaseProvider {
   // ---------------------------------------------------------------------------
 
   async getAvailableImageModels(): Promise<ImageModel[]> {
+    return this.liveModels(
+      this.knownImageModels(),
+      (entry, id) =>
+        /image/i.test(id) &&
+        hasMethod(entry, "generateContent", "predict"),
+      (id, name) => ({
+        id,
+        name,
+        provider: "gemini",
+        supportedTasks: /^imagen/i.test(id)
+          ? ["text_to_image"]
+          : ["text_to_image", "image_to_image"]
+      })
+    );
+  }
+
+  async getAvailableTTSModels(): Promise<TTSModel[]> {
+    const known = this.knownTTSModels();
+    return this.liveModels(
+      known,
+      (entry, id) => /tts/i.test(id) && hasMethod(entry, "generateContent"),
+      (id, name) => ({ id, name, provider: "gemini", voices: known[0]?.voices })
+    );
+  }
+
+  async getAvailableEmbeddingModels(): Promise<EmbeddingModel[]> {
+    return this.liveModels(
+      this.knownEmbeddingModels(),
+      (entry) => hasMethod(entry, "embedContent"),
+      (id, name) => ({ id, name, provider: "gemini" })
+    );
+  }
+
+  private knownImageModels(): ImageModel[] {
     return [
       {
         id: "gemini-3.1-flash-image",
@@ -1865,7 +2041,7 @@ export class GeminiProvider extends BaseProvider {
     ];
   }
 
-  async getAvailableTTSModels(): Promise<TTSModel[]> {
+  private knownTTSModels(): TTSModel[] {
     const voices = [
       "Zephyr",
       "Puck",
@@ -1954,8 +2130,22 @@ export class GeminiProvider extends BaseProvider {
     ];
   }
 
+  /**
+   * The video models this file describes, less any Veo model the key's live
+   * listing leaves out. A Veo id offered from this file alone answered 404 to
+   * keys that cannot reach it. Omni Flash runs through the Interactions API,
+   * which the listing does not cover, so it stays. Without a listing the
+   * known models are returned unchanged.
+   */
   override async getAvailableVideoModels(): Promise<VideoModel[]> {
-    return [...GEMINI_VIDEO_MODELS];
+    const entries = await this.listModelEntries();
+    if (!entries) return [...GEMINI_VIDEO_MODELS];
+    const listed = new Set(
+      entries.map((entry) => entry.name?.split("/").pop()).filter(Boolean)
+    );
+    return GEMINI_VIDEO_MODELS.filter(
+      (model) => !model.id.startsWith("veo-") || listed.has(model.id)
+    );
   }
 
   override async getAvailableMusicModels(): Promise<MusicModel[]> {
@@ -1975,7 +2165,7 @@ export class GeminiProvider extends BaseProvider {
     ];
   }
 
-  async getAvailableEmbeddingModels(): Promise<EmbeddingModel[]> {
+  private knownEmbeddingModels(): EmbeddingModel[] {
     return [
       {
         id: "gemini-embedding-2",
@@ -2018,10 +2208,13 @@ export class GeminiProvider extends BaseProvider {
         body.outputDimensionality = dimensions;
       }
 
-      const url = `${GEMINI_API_BASE}/models/${model}:embedContent?key=${this.apiKey}`;
+      const url = this.modelUrl(model, "embedContent");
       const response = await this._fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+        "Content-Type": "application/json",
+        ...(await this.authHeaders())
+      },
         body: JSON.stringify(body)
       });
 
@@ -2079,10 +2272,13 @@ export class GeminiProvider extends BaseProvider {
         generationConfig
       };
 
-      const url = `${GEMINI_API_BASE}/models/${modelId}:generateContent?key=${this.apiKey}`;
+      const url = this.modelUrl(modelId, "generateContent");
       const response = await this._fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+        "Content-Type": "application/json",
+        ...(await this.authHeaders())
+      },
         body: JSON.stringify(body)
       });
 
@@ -2165,10 +2361,13 @@ export class GeminiProvider extends BaseProvider {
       generationConfig
     };
 
-    const url = `${GEMINI_API_BASE}/models/${modelId}:generateContent?key=${this.apiKey}`;
+    const url = this.modelUrl(modelId, "generateContent");
     const response = await this._fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(await this.authHeaders())
+      },
       body: JSON.stringify(body)
     });
 
@@ -2226,10 +2425,13 @@ export class GeminiProvider extends BaseProvider {
       }
     };
 
-    const url = `${GEMINI_API_BASE}/models/${model}:generateContent?key=${this.apiKey}`;
+    const url = this.modelUrl(model, "generateContent");
     const response = await this._fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(await this.authHeaders())
+      },
       body: JSON.stringify(body)
     });
 
@@ -2329,10 +2531,13 @@ export class GeminiProvider extends BaseProvider {
       }
     };
 
-    const url = `${GEMINI_API_BASE}/models/${model}:generateContent?key=${this.apiKey}`;
+    const url = this.modelUrl(model, "generateContent");
     const response = await this._fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(await this.authHeaders())
+      },
       body: JSON.stringify(body)
     });
 
@@ -2401,11 +2606,12 @@ export class GeminiProvider extends BaseProvider {
       : "no reason given by the provider";
     return new ContentFilterRefusal(
       `Veo filtered every generated video for this prompt: ${detail}`,
-      { provider: "gemini", model: modelId, reasons }
+      { provider: this.provider, model: modelId, reasons }
     );
   }
 
   private async waitForVideoOperation(
+    modelId: string,
     operation: GeminiVideoOperation,
     timeoutSeconds?: number | null,
     signal?: AbortSignal
@@ -2433,10 +2639,11 @@ export class GeminiProvider extends BaseProvider {
       if (!current.name) {
         throw new Error("No operation name for polling");
       }
-      const pollResp = await this._fetch(`${GEMINI_API_BASE}/${current.name}`, {
-        headers: { "x-goog-api-key": this.apiKey },
+      const pollResp = await this.fetchVideoOperation(
+        modelId,
+        current.name,
         signal
-      });
+      );
       if (!pollResp.ok) {
         const errText = await pollResp.text();
         throw new Error(`Poll failed ${pollResp.status}: ${errText}`);
@@ -2453,7 +2660,7 @@ export class GeminiProvider extends BaseProvider {
       // guidelines"), so the refusal has to be recognized here too.
       if (isContentFilterRefusal(current.error.message)) {
         throw new ContentFilterRefusal(current.error.message, {
-          provider: "gemini"
+          provider: this.provider
         });
       }
       throw new Error(
@@ -2468,10 +2675,9 @@ export class GeminiProvider extends BaseProvider {
     signal?: AbortSignal
   ): Promise<Uint8Array> {
     const hostname = new URL(uri).hostname;
-    const headers =
-      hostname === "generativelanguage.googleapis.com"
-        ? { "x-goog-api-key": this.apiKey }
-        : undefined;
+    const headers = this.isApiHost(hostname)
+      ? await this.authHeaders()
+      : undefined;
     const response = await safeFetch(uri, { headers, signal }, 5, this._fetch);
     if (!response.ok) {
       throw new Error(`Gemini media download failed: ${response.status}`);
@@ -2492,12 +2698,12 @@ export class GeminiProvider extends BaseProvider {
     const signal = combineSignals(options.signal, options.timeoutSeconds);
     this.recordRequestPayload(body);
     const response = await this._fetch(
-      `${GEMINI_API_BASE}/models/${modelId}:predictLongRunning`,
+      this.modelUrl(modelId, "predictLongRunning"),
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-goog-api-key": this.apiKey
+          ...(await this.authHeaders())
         },
         body: JSON.stringify(body),
         signal
@@ -2510,10 +2716,13 @@ export class GeminiProvider extends BaseProvider {
     }
 
     const operation = await this.waitForVideoOperation(
+      modelId,
       (await response.json()) as GeminiVideoOperation,
       options.timeoutSeconds,
       signal
     );
+    const inlineVideo = operation.response?.videos?.[0]?.bytesBase64Encoded;
+    if (inlineVideo) return new Uint8Array(Buffer.from(inlineVideo, "base64"));
     const videoUri = this.getVideoUri(operation);
     if (!videoUri) {
       const refusal = this.videoContentFilterRefusal(operation, modelId);
@@ -2531,11 +2740,11 @@ export class GeminiProvider extends BaseProvider {
     signal?: AbortSignal
   ): Promise<GeminiInteraction> {
     this.recordRequestPayload(body);
-    const response = await this._fetch(`${GEMINI_API_BASE}/interactions`, {
+    const response = await this._fetch(this.apiUrl("interactions"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-goog-api-key": this.apiKey
+        ...(await this.authHeaders())
       },
       body: JSON.stringify(body),
       signal
@@ -2544,7 +2753,7 @@ export class GeminiProvider extends BaseProvider {
       const errText = await response.text();
       if (isContentFilterRefusal(errText)) {
         throw new ContentFilterRefusal(errText, {
-          provider: "gemini",
+          provider: this.provider,
           model: modelId
         });
       }

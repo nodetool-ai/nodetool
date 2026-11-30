@@ -120,6 +120,33 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
       "API tokens the person minted. Deleted so no credential outlives the account. The hash is a credential verifier, not information about the person, so the export lists the token and withholds the hash."
   },
   {
+    table: "nodetool_user_accounts",
+    schemaExport: "userAccounts",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: true,
+    justification:
+      "The directory row a self-hosted server keeps for each person who signed in: email, display name, identity-provider groups, role, status and sign-in times. Deleted with the account. A later sign-in creates a fresh row."
+  },
+  {
+    table: "nodetool_user_quotas",
+    schemaExport: "userQuotas",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: true,
+    justification:
+      "The token and media limits an admin of a self-hosted server set for this person. Deleted with the account, so a later sign-in gets the server default."
+  },
+  {
+    table: "nodetool_user_permissions",
+    schemaExport: "userPermissions",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: true,
+    justification:
+      "The permission flags an admin of a self-hosted server set for this person. Deleted with the account, so a later sign-in gets the server default."
+  },
+  {
     table: "external_identities",
     schemaExport: "externalIdentities",
     disposition: "delete",
@@ -153,9 +180,19 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
     schemaExport: "mcpOauthGrants",
     disposition: "delete",
     reach: { kind: "direct", column: "user_id" },
+    withheldColumns: ["revocation_handle_hash"],
     exported: true,
     justification:
-      "One row per MCP client the person consented to. Deleted with the account; exported because the consent record is theirs and shows what each client was allowed to reach."
+      "One row per MCP client the person consented to, and one per signed-in device of the desktop apps. Deleted with the account; exported because the consent record is theirs and shows what each client or device was allowed to reach. The revocation handle's hash is withheld as credential material."
+  },
+  {
+    table: "oauth_pending_entries",
+    schemaExport: "oauthPendingEntries",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "An authorize request waiting on the consent page, or an authorization code waiting for its exchange; a code row names the user who approved it. Every row is deleted at most 10 minutes after it was written anyway. Deleted with the account so a code in flight cannot be redeemed after it. Not exported: it is a credential in flight."
   },
   {
     table: "mcp_oauth_tokens",
@@ -317,6 +354,15 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
       "Share links on this person's documents. The owner is `created_by`. `token` is a live bearer credential and is withheld from the export."
   },
   {
+    table: "nodetool_share_role_limits",
+    schemaExport: "shareRoleLimits",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: true,
+    justification:
+      "The most a share link may grant a person on a document or workflow, left by the owner lowering their role or removing them. Erasure removes the rows naming this person and the rows this person set as an owner (`set_by`), since those point at documents about to be deleted. The export holds only rows whose user_id is the subject."
+  },
+  {
     table: "nodetool_workflow_shares",
     schemaExport: "workflowShares",
     disposition: "delete",
@@ -325,6 +371,34 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
     exported: true,
     justification:
       "Public share links. No `user_id` column — the owner is `created_by`, which a user_id sweep misses, leaving live share tokens for deleted workflows. Erasure deletes both by `created_by` and by the workflow ids being deleted. `token` is a live bearer credential and is withheld from the export."
+  },
+
+  {
+    table: "nodetool_document_refs",
+    schemaExport: "documentRefs",
+    disposition: "not-personal",
+    reach: { kind: "none" },
+    exported: false,
+    justification:
+      "Reference sets: which asset ids a document's content refers to, by scope and version. Rows hold a document kind, a document id and an asset id, and no column names a person. They are deleted with their document."
+  },
+  {
+    table: "nodetool_document_ref_sets",
+    schemaExport: "documentRefSets",
+    disposition: "not-personal",
+    reach: { kind: "none" },
+    exported: false,
+    justification:
+      "One row per stored reference set: the document, the version and the hash of the content the set was computed from. No column names a person."
+  },
+  {
+    table: "nodetool_document_admitted_files",
+    schemaExport: "documentAdmittedFiles",
+    disposition: "not-personal",
+    reach: { kind: "none" },
+    exported: false,
+    justification:
+      "Asset ids the attach rule admitted into a document. The admitting person is deliberately not recorded, so the rows hold only a document and an asset id."
   },
 
   // ── Runs, jobs and their exhaust ───────────────────────────────────
@@ -538,6 +612,42 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
       "Revision history of those JavaScript documents. Same content, older revisions, deleted with the document rather than left behind by the cascade."
   },
   {
+    table: "text_document_versions",
+    schemaExport: "textDocumentVersions",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: true,
+    justification:
+      "Revision history of the person's Markdown documents. Authored content, deleted on request and exported in full."
+  },
+  {
+    table: "nodetool_search_items",
+    schemaExport: "searchItems",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "The library search index: one row per asset or document, copying its name, prompt, tags and other metadata. Deleted on request. Not exported, because it is derived from the asset and document rows the export already holds."
+  },
+  {
+    table: "nodetool_search_chunks",
+    schemaExport: "searchChunks",
+    disposition: "delete",
+    reach: { kind: "indirect", column: "item_id", parent: "nodetool_search_items" },
+    exported: false,
+    justification:
+      "Passages of text from the person's assets and documents, kept for search. Deleted with the person's index items. Not exported, because the text is a copy of content the export already holds."
+  },
+  {
+    table: "nodetool_search_leases",
+    schemaExport: "searchLeases",
+    disposition: "not-personal",
+    reach: { kind: "none" },
+    exported: false,
+    justification:
+      "Cross-process leases of the library indexers, such as the hosted embedding budget. Each row names a lease and the indexer process holding it, never an account."
+  },
+  {
     table: "image_documents",
     schemaExport: "imageDocuments",
     disposition: "delete",
@@ -641,6 +751,222 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
     exported: false,
     justification:
       "A reusable preset for provisioning a GPU worker: image, hardware spec, timeouts. Operator configuration shared by the whole install, with no column naming a person."
+  },
+  {
+    table: "access_epochs",
+    schemaExport: "accessEpochs",
+    disposition: "not-personal",
+    reach: { kind: "none" },
+    exported: false,
+    justification:
+      "A counter per document and project that orders access changes against writes. It names a document or project id and a number, never a person."
+  },
+  {
+    table: "cloud_transfers",
+    schemaExport: "cloudTransfers",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Which cloud project a person sent a transfer to, its state and its times. Operational state of the upload; the documents and files it carried are exported with their own tables. Deleted with the account."
+  },
+  {
+    table: "cloud_transfer_attempts",
+    schemaExport: "cloudTransferAttempts",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "The recorded result of each commit attempt of a transfer: a digest and the outcome with refusal codes and document ids. Operational state; deleted with the account."
+  },
+  {
+    table: "transfer_placements",
+    schemaExport: "transferPlacements",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Files a committed transfer has yet to copy into its project's folder: a path and a hash. Short-lived operational state; the files are exported with the folder. Deleted with the account."
+  },
+  {
+    table: "recovery_copies",
+    schemaExport: "recoveryCopies",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Which file a transfer replaced, with the hash of the replaced bytes, kept for 30 days. The bytes are in the blob store under that hash and go with the account's blob rows. Deleted with the account."
+  },
+  {
+    table: "transferred_conversations",
+    schemaExport: "transferredConversations",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Which cloud conversation a transfer made from a conversation on the sending device: two thread ids. The conversation itself is exported with the threads. Deleted with the account."
+  },
+  {
+    table: "document_activity",
+    schemaExport: "documentActivity",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "The person's accepted renames and moves of documents, with the names and project ids before and after. The documents carry their current names. Deleted with the account."
+  },
+  {
+    table: "revision_sets",
+    schemaExport: "revisionSets",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "A download the person started from a cloud project: the project id and when it expires, seven days after it began. Short-lived operational state. Deleted with the account."
+  },
+  {
+    table: "revision_set_entries",
+    schemaExport: "revisionSetEntries",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Which revision of each document a download fixed: a version id, a content hash and the document's name and settings, which the document itself holds. Short-lived operational state. Deleted with the account."
+  },
+  {
+    table: "revision_set_files",
+    schemaExport: "revisionSetFiles",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Which file hashes a download needs, by asset id. The files are exported with the assets that name them. Short-lived operational state. Deleted with the account."
+  },
+  {
+    table: "revision_set_workspace_files",
+    schemaExport: "revisionSetWorkspaceFiles",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Which workspace files of the owner's cloud folder a download needs, by path and hash. The files are in the exported folder. Short-lived operational state. Deleted with the account."
+  },
+  {
+    table: "project_workspace_hashes",
+    schemaExport: "projectWorkspaceHashes",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "The hash, size and modification time the server read from each workspace file of a cloud project's folder, so a later download does not read it again. The files are in the exported folder. Deleted with the account."
+  },
+  {
+    table: "project_blobs",
+    schemaExport: "projectBlobs",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Which file hashes and sizes each cloud project holds. The files themselves are exported with the assets that name them, so these rows add nothing to an export. Deleted with the account; the blob cleanup then deletes the objects no row names."
+  },
+  {
+    table: "project_erased_files",
+    schemaExport: "projectErasedFiles",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "The files an owner erased from a cloud project: a hash, a size, asset ids and when. Operational state of the project's storage; the documents that refer to the files are exported with their own tables. Deleted with the account."
+  },
+  {
+    table: "project_missing_files",
+    schemaExport: "projectMissingFiles",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "The files a committed transfer confirmed missing from a cloud project: an asset id, the hash and size the sender knew, and the reason. Operational state of the project's Incomplete mark. Deleted with the account."
+  },
+  {
+    table: "nodetool_deleted_documents",
+    schemaExport: "deletedDocuments",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: true,
+    justification:
+      "Documents this person deleted, kept with their versions and sharing rows until the restore period ends. The content is the person's own work. Deleted with the account; exported because it is the only copy until the purge."
+  },
+  {
+    table: "cloud_drafts",
+    schemaExport: "cloudDrafts",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: true,
+    justification:
+      "Edits of a cloud document that the native app has not yet sent to the cloud server. The content is the person's own work. Deleted with the account; exported because it may be the only copy of those edits."
+  },
+  {
+    table: "cloud_open_state",
+    schemaExport: "cloudOpenState",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: true,
+    justification:
+      "The role, options and last contact the native app recorded for each cloud document the person opened. Deleted with the account; exported because it lists which documents the person worked on."
+  },
+  {
+    table: "cloud_links",
+    schemaExport: "cloudLinks",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "Which local project the native app linked to which cloud project, on which server and account. Bookkeeping the app needs to synchronize, and the cloud project lists the same link from its side. Deleted with the account."
+  },
+  {
+    table: "cloud_link_documents",
+    schemaExport: "cloudLinkDocuments",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "The pair of local and cloud ids of each linked document and the content hash and revision of its last exchange. The documents themselves are exported. Deleted with the account."
+  },
+  {
+    table: "cloud_link_files",
+    schemaExport: "cloudLinkFiles",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "The hash of the bytes the last exchange gave each asset of a linked project. The files are exported with their assets. Deleted with the account."
+  },
+  {
+    table: "cloud_link_workspace_files",
+    schemaExport: "cloudLinkWorkspaceFiles",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "The hash, size and modification time of the bytes the last exchange gave each workspace file of a linked project. The files are in the exported folder. Deleted with the account."
+  },
+  {
+    table: "cloud_receives",
+    schemaExport: "cloudReceives",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "A download from a cloud project that has not finished: the captured document list and the person's choices on the review sheet. Short-lived operational state that ends with the download. Deleted with the account."
+  },
+  {
+    table: "cloud_sends",
+    schemaExport: "cloudSends",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    exported: false,
+    justification:
+      "An upload to a cloud project that has not finished: the captured documents and file list, which the local project still holds. Short-lived operational state that ends with the upload. Deleted with the account."
   },
   {
     table: "worker_instances",

@@ -4,6 +4,7 @@ import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import { usesStreamInputContract } from "@nodetool-ai/node-sdk";
 import {
   ProcessingContext,
+  type BaseProvider,
   type PythonBridgeOptions
 } from "@nodetool-ai/runtime";
 import {
@@ -600,6 +601,15 @@ export type RunOptions = {
    * here to target a specific remote worker programmatically.
    */
   bridgeOptions?: PythonBridgeOptions;
+  /**
+   * Serve every provider the run asks for from this resolver instead of the
+   * installed providers and their credentials. Pass a `ScriptedProvider`
+   * from `@nodetool-ai/runtime` to run a workflow with AI nodes offline, as
+   * the model-ref recipe's test does.
+   */
+  providerResolver?: (
+    providerId: string
+  ) => BaseProvider | Promise<BaseProvider>;
 };
 
 export type WorkflowResult = Record<string, unknown>;
@@ -644,6 +654,9 @@ export async function run(
     userId: opts?.userId ?? "1",
     secretResolver: opts?.secretResolver
   });
+  if (opts?.providerResolver) {
+    context.setProviderResolver(opts.providerResolver);
+  }
 
   const builtinRegistry = await buildBuiltinRegistry();
   const hasTsExecutor = createHasTsExecutor(opts?.registry, builtinRegistry);

@@ -173,10 +173,34 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     icon: "ViewCarousel"
   },
   {
-    value: "entity",
-    label: "Entity",
+    value: "application",
+    label: "Application",
     description:
-      "A character, location, style or prop from the entity library, injected into prompts to hold a look consistent across shots.",
+      "Reference to a mini app. Can be opened and edited in the app builder and passed between nodes.",
+    color: colour("reference"),
+    textColor: "var(--palette-action-active)",
+    name: "",
+    slug: "",
+    namespace: "",
+    icon: "Apps"
+  },
+  {
+    value: "jsscript",
+    label: "JS Script",
+    description:
+      "Reference to a JavaScript script document. Can be opened and edited in the code editor and passed between nodes.",
+    color: colour("reference"),
+    textColor: "var(--palette-action-active)",
+    name: "",
+    slug: "",
+    namespace: "",
+    icon: "Code"
+  },
+  {
+    value: "entity",
+    label: "Reference",
+    description:
+      "A character, location, style or prop from the reference library, injected into prompts to hold a look consistent across shots.",
     color: colour("texture"),
     textColor: "var(--palette-action-active)",
     name: "",
@@ -296,7 +320,7 @@ const NODETOOL_DATA_TYPES: DataType[] = [
     value: "document",
     label: "Document",
     description:
-      "Structured document with text content and metadata. Supports PDF, DOCX, and text files.",
+      "Editable Markdown document in the project. Connect its text output to text and AI nodes, or pass the document to Save Document.",
     color: colour("reference"),
     textColor: "var(--palette-action-active)",
     name: "",

@@ -13,6 +13,14 @@
  *   node packages/sandbox-packs/sandbox-dsl/scripts/build.mjs
  *   node packages/sandbox-packs/sandbox-dsl/scripts/build.mjs --check
  *
+ * Each module also gets a declaration file under `types/`, mirroring
+ * `sandbox/`: `types/generated/<namespace>.d.ts` from the same TypeScript
+ * source, through TypeScript's isolated declaration emit. The host type-checks
+ * a guest program against these before it runs (packages/agents
+ * `typecheckDslProgram`). `types/core.d.ts`, `types/types.d.ts` and
+ * `types/index.d.ts` are hand-written beside the hand-written `core.js` and
+ * `index.js`.
+ *
  * `--check` writes nothing and exits non-zero when the built output differs
  * from what is committed. The pack carries its own copy of the DSL, so it can
  * rot against `packages/dsl` exactly the way that directory rotted against the
@@ -27,11 +35,14 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 /** @type {import("esbuild")} */
 const esbuild = require("esbuild");
+/** @type {import("typescript")} */
+const ts = require("typescript");
 
 const here = dirname(fileURLToPath(import.meta.url));
 const packDir = join(here, "..");
 const generatedSource = join(packDir, "..", "..", "dsl", "src", "generated");
 const generatedOut = join(packDir, "sandbox", "generated");
+const typesOut = join(packDir, "types", "generated");
 
 const banner = "// Built from @nodetool-ai/dsl by scripts/build.mjs — do not edit\n";
 
@@ -57,6 +68,34 @@ function emit(path, contents) {
 if (!check) {
   rmSync(generatedOut, { recursive: true, force: true });
   mkdirSync(generatedOut, { recursive: true });
+  rmSync(typesOut, { recursive: true, force: true });
+  mkdirSync(typesOut, { recursive: true });
+}
+
+/**
+ * A module's declarations, from its TypeScript source. Isolated declaration
+ * emit needs no module resolution, so the output depends on this one file
+ * alone. A diagnostic means an export the emitter had to widen to `any`, which
+ * would pass every program; it fails the build instead.
+ */
+function declarationsFor(source, fileName) {
+  const result = ts.transpileDeclaration(source, {
+    fileName,
+    reportDiagnostics: true,
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  });
+  if (result.diagnostics && result.diagnostics.length > 0) {
+    const messages = result.diagnostics.map((diagnostic) => {
+      const where =
+        diagnostic.file && diagnostic.start !== undefined
+          ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start)
+          : undefined;
+      const position = where ? `:${where.line + 1}:${where.character + 1}` : "";
+      return `  ${fileName}${position} ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`;
+    });
+    throw new Error(`Declaration emit failed:\n${messages.join("\n")}`);
+  }
+  return result.outputText;
 }
 
 const sources = readdirSync(generatedSource)
@@ -67,7 +106,9 @@ const modules = [];
 let bytes = 0;
 for (const file of sources) {
   const stem = file.replace(/\.ts$/, "");
-  const built = await esbuild.transform(readFileSync(join(generatedSource, file), "utf8"), {
+  const source = readFileSync(join(generatedSource, file), "utf8");
+  emit(join(typesOut, `${stem}.d.ts`), banner + declarationsFor(source, file));
+  const built = await esbuild.transform(source, {
     loader: "ts",
     format: "esm",
     target: "es2022",
@@ -86,8 +127,10 @@ modules.sort((left, right) => (left.name < right.name ? -1 : 1));
 modules.unshift({ name: ".", kind: "js", file: "sandbox/index.js" });
 
 const authoringSource = join(packDir, "..", "..", "dsl", "src", "authoring.ts");
-const authoring = await esbuild.transform(readFileSync(authoringSource, "utf8"), { loader: "ts", format: "esm", target: "es2022" });
+const authoringText = readFileSync(authoringSource, "utf8");
+const authoring = await esbuild.transform(authoringText, { loader: "ts", format: "esm", target: "es2022" });
 emit(join(packDir, "sandbox", "authoring.js"), banner + authoring.code);
+emit(join(packDir, "types", "authoring.d.ts"), banner + declarationsFor(authoringText, "authoring.ts"));
 
 const manifestPath = join(packDir, "package.json");
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));

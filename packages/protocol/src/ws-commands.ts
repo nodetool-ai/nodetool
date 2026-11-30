@@ -40,6 +40,7 @@ export const UNIFIED_COMMAND_TYPES = [
   "get_status",
   "set_mode",
   "set_permission_mode",
+  "set_open_project",
   "clear_models",
   "stream_input",
   "end_input_stream",
@@ -197,6 +198,7 @@ export const generateMediaDataSchema = z
      * "upscale" = enlarge `source_asset_id` by `scale`;
      * "outpaint" = extend `source_asset_id` by `padding` or to `aspect_ratio`;
      * "video" = text-to-video; "audio" = text-to-speech.
+     * "audio_to_video" = animate source image with audio_asset_id.
      */
     mode: z
       .enum([
@@ -206,6 +208,7 @@ export const generateMediaDataSchema = z
         "upscale",
         "outpaint",
         "video",
+        "audio_to_video",
         "video_edit",
         "video_extend",
         "audio",
@@ -215,6 +218,7 @@ export const generateMediaDataSchema = z
     provider: z.string().optional(),
     model: z.string().optional(),
     prompt: z.string().optional(),
+    preset_ids: z.array(z.string().min(1)).max(3).optional(),
     capability: z.literal("reference_to_video").optional(),
     reference_asset_ids: z.array(z.string().trim().min(1)).optional(),
     entity_ids: z.array(z.string().trim().min(1)).optional(),
@@ -246,6 +250,10 @@ export const generateMediaDataSchema = z
      * are loaded server-side.
      */
     source_asset_id: z.string().optional(),
+    /** Owned speech asset driving audio_to_video. */
+    audio_asset_id: z.string().optional(),
+    /** Recorded in prediction params. Real-person references require consent. */
+    person_consent: z.object({ real_person: z.boolean(), confirmed: z.boolean() }).optional(),
     timeline_context: z.object({
       sequence_id: z.string().min(1),
       source_clip_id: z.string().min(1).optional(),
@@ -407,6 +415,7 @@ export const commandDataSchemas = {
   get_status: looseDataSchema,
   set_mode: looseDataSchema,
   set_permission_mode: looseDataSchema,
+  set_open_project: looseDataSchema,
   clear_models: looseDataSchema,
   stream_input: looseDataSchema,
   end_input_stream: looseDataSchema,
@@ -733,6 +742,18 @@ export const jobResumedMessageOutSchema = z
   })
   .passthrough();
 
+export const documentProposalMessageOutSchema = z
+  .object({
+    type: z.literal("document_proposal"),
+    proposal_id: z.string(),
+    asset_id: z.string(),
+    thread_id: z.string(),
+    turn_id: z.string(),
+    base_content: z.string(),
+    proposed_content: z.string()
+  })
+  .passthrough();
+
 /** Non-`ProcessingMessage` outbound frame schemas, keyed by `type`. */
 export const outboundControlMessageSchemas = {
   pong: pongMessageOutSchema,
@@ -746,5 +767,6 @@ export const outboundControlMessageSchemas = {
   renderer_tool_call: rendererToolCallMessageOutSchema,
   chat_resumed: chatResumedMessageOutSchema,
   chat_turn_active: chatTurnActiveMessageOutSchema,
-  job_resumed: jobResumedMessageOutSchema
+  job_resumed: jobResumedMessageOutSchema,
+  document_proposal: documentProposalMessageOutSchema
 } as const;

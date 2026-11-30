@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { DEFAULT_LOCALE, resolveLocale, type Locale } from "../i18n/locales";
+import { browserLocale, resolveLocale, type Locale } from "../i18n/locales";
 import { isMac } from "../utils/platform";
 import {
   DEFAULT_TEXT_SIZE,
@@ -87,7 +87,7 @@ export interface Settings {
    */
   audioBufferMs: number;
   /** Which editor's keyboard layout the timeline follows. */
-  timelineKeyboardPreset: "nodetool" | "premiere" | "fcp";
+  timelineKeyboardPreset: "premiere" | "fcp";
   /**
    * Where the timeline preview gets its video frames. `"element"` plays
    * `<video>` elements, `"webcodecs"` decodes with WebCodecs. A clip with a
@@ -127,7 +127,7 @@ interface SettingsStore {
 }
 
 export const defaultSettings: Settings = {
-  locale: DEFAULT_LOCALE,
+  locale: browserLocale(),
   snapToGrid: false,
   // Matches the canvas background grid gap, so a snapped node lands on a
   // visible grid crossing.
@@ -154,7 +154,7 @@ export const defaultSettings: Settings = {
   confirmLargeRun: true,
   largeRunThreshold: 5,
   audioBufferMs: 100,
-  timelineKeyboardPreset: "nodetool",
+  timelineKeyboardPreset: "premiere",
   timelinePreviewDecoder: "element",
   showNodesWithoutKey: false,
   autosave: { ...defaultAutosaveSettings }
@@ -347,6 +347,14 @@ export const useSettingsStore = create<SettingsStore>()(
         }
         if (!isThemeContrast(settings.themeContrast)) {
           settings.themeContrast = DEFAULT_THEME_CONTRAST;
+        }
+        // The NodeTool keyboard layout was removed. A stored value that is not
+        // a current preset falls back to Premiere.
+        if (
+          settings.timelineKeyboardPreset !== "premiere" &&
+          settings.timelineKeyboardPreset !== "fcp"
+        ) {
+          settings.timelineKeyboardPreset = defaultSettings.timelineKeyboardPreset;
         }
         return { ...currentState, settings };
       }

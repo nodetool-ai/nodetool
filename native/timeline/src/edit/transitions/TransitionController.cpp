@@ -11,14 +11,14 @@ void TransitionController::setModel(TimelineModel* model) {
     m_model = model;
     if (model) {
         connect(model, &TimelineModel::beforeCommand, this, &TransitionController::cancelGesture);
-        connect(model, &TimelineModel::clipsChanged, this, &TransitionController::documentChanged);
+        // The model emits timelineChanged after every clipsChanged, so one connection hears both.
         connect(model, &TimelineModel::timelineChanged, this, &TransitionController::documentChanged);
         connect(model, &TimelineModel::documentReplaced, this, [this] { m_before = {}; });
     }
     emit modelChanged(); emit documentChanged();
 }
 QVariantMap TransitionController::document() const {
-    return m_model ? QJsonDocument::fromJson(m_model->documentJson()).object().toVariantMap() : QVariantMap{};
+    return m_model ? m_model->timeline().raw.toVariantMap() : QVariantMap{};
 }
 QJsonObject TransitionController::withSourceCaps(QJsonObject payload) const {
     QJsonObject caps;
@@ -41,15 +41,16 @@ bool TransitionController::apply(const QString& action, const QJsonObject& paylo
 void TransitionController::beginGesture(const QString& action, const QJsonObject& payload) {
     if (!m_model) { return; }
     m_cancelled = false;
-    m_before = QJsonDocument::fromJson(m_model->documentJson()).object();
+    m_before = m_model->timeline().raw;
     m_lastPreview = m_model->clipsJson();
     m_generation = m_model->documentGeneration(); m_action = action; m_payload = withSourceCaps(payload); m_gesture = true;
 }
 void TransitionController::preview(const QJsonObject& payload) {
     if (!m_gesture || !m_model || m_before.isEmpty() || m_generation != m_model->documentGeneration()) { return; }
     if (m_lastPreview != m_model->clipsJson()) { m_gesture = false; m_cancelled = true; return; }
-    auto merged = m_payload;
-    // Keep the gesture attached to the clip selected on press.
+    // Keep the gesture attached to the clip selected on press, and read the source
+    // lengths again: a probe can finish after the press.
+    auto merged = withSourceCaps(m_payload);
     for (const auto& key : {QString("durationMs"), QString("patch")}) {
         if (payload.contains(key)) { merged.insert(key, payload.value(key)); }
     }

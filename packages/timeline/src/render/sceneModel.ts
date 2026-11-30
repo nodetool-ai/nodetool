@@ -28,7 +28,10 @@ import type {
 import { isClipGrainEffect } from "../types.js";
 import { applySmoothingToSample, isMediaTrackStale, sampleMediaTrackAt } from "../mediaTrack.js";
 import { renderableReframe, resolveReframeCrop } from "../reframe.js";
-import type { Model3DCameraChannels } from "../model3d.js";
+import {
+  IDENTITY_MODEL3D_CAMERA_CHANNELS,
+  type Model3DCameraChannels
+} from "../model3d.js";
 import type {
   AnimationSample,
   AnimationSampleMask,
@@ -46,6 +49,7 @@ import {
 } from "../animation/index.js";
 import { resolveAnimatedStyleTracks, resolveAnimatedTextContent, resolveAnimationLinks } from "../animation/index.js";
 import { clipSourceMsAt } from "../timeRemap.js";
+import { resolveAnalysisEffects } from "./clipAnalysis.js";
 import { effectiveAssetId } from "../clipAudio.js";
 import { resolveBeatAnimations } from "../animation/beat.js";
 import { textStyleSignature, type ResolvedCaption, type TextRenderStagger } from "./draw.js";
@@ -55,6 +59,7 @@ import { resolveClipLayoutsWithDiagnostics, type ClipLayoutResolution } from "./
 import { resolveCamera2D, sampleCamera2D } from "./spatial.js";
 import { expandTemporalClips, clipSteppedTime } from "./temporal.js";
 import { applyTrackAutomation } from "../automation.js";
+import { keyedClipAt } from "../paramCurves.js";
 import { resolveTransition, type ResolvedTransition } from "./transition.js";
 import { clipFadeGain, resolveClipFades } from "../audioFade.js";
 
@@ -289,8 +294,9 @@ export const CAPTION_CUE_MAX_WORDS = 10;
 /**
  * Split a clip's words into cues, the runs shown on screen together: a cue
  * ends at a pause of {@link CAPTION_CUE_GAP_MS} or after
- * {@link CAPTION_CUE_MAX_WORDS} words. Words outside the clip's window
- * (`0..durationMs`, clip-local) are left out.
+ * {@link CAPTION_CUE_MAX_WORDS} words, unless the next word's `cue` mark says
+ * otherwise. Words outside the clip's window (`0..durationMs`, clip-local) are
+ * left out.
  */
 export function captionCues(
   clip: Pick<TimelineClip, "caption" | "durationMs">
@@ -300,10 +306,13 @@ export function captionCues(
   for (const word of clip.caption?.words ?? []) {
     if (word.endMs <= 0 || word.startMs >= clip.durationMs) continue;
     const previous = current[current.length - 1];
+    const natural =
+      previous !== undefined &&
+      (word.startMs - previous.endMs >= CAPTION_CUE_GAP_MS ||
+        current.length >= CAPTION_CUE_MAX_WORDS);
     if (
       previous &&
-      (word.startMs - previous.endMs >= CAPTION_CUE_GAP_MS ||
-        current.length >= CAPTION_CUE_MAX_WORDS)
+      (word.cue === "start" || (word.cue !== "continue" && natural))
     ) {
       cues.push(current);
       current = [];
@@ -1252,6 +1261,13 @@ function computeActiveLayersWithHorizonBase(
           (!c.hidden || matteSourceIds.has(c.id)) &&
           isClipActive(c, options.layerTimeMs?.(c) ?? currentTimeMs)
       )
+      .map((c) => {
+        // Keyed crop, radius, perspective, depth and effect parameters, read
+        // at this frame. They change every frame, so the layer set does too.
+        const keyed = keyedClipAt(c, options.layerTimeMs?.(c) ?? currentTimeMs);
+        if (keyed !== c) considerBoundary(currentTimeMs + PARAM_CURVE_STEP_MS);
+        return keyed;
+      })
       .sort((a, b) => a.startMs - b.startMs);
 
     const drawClips = [...activeClips].sort((a, b) => {
@@ -1877,7 +1893,7 @@ export interface AnimatedLayerProps extends Model3DCameraChannels {
   shapeStyle?: TimelineClip["shapeStyle"];
   textStyle?: TimelineClip["textStyle"];
   clipMask?: ClipMask;
-  // The four camera channels come from {@link Model3DCameraChannels}. They are
+  // The camera channels come from {@link Model3DCameraChannels}. They are
   // at identity on every layer that is not `model3d`, which is what makes them
   // free to ignore there — `resolveModel3DCamera` is the only reader.
 }
@@ -2148,7 +2164,7 @@ export function resolveAnimatedLayerProps(
       : clamp01(links.opacity * (layer.opacityCoverage ?? 1)),
     mask: s.mask,
     effects: seedAnimatedGrain(
-      composeAnimatedEffects(styles?.effects ?? clip.effects, s),
+      resolveAnalysisEffects(clip, composeAnimatedEffects(styles?.effects ?? clip.effects, s), currentTimeMs),
       currentTimeMs,
       fps,
       sequenceTimeMs
@@ -2160,7 +2176,14 @@ export function resolveAnimatedLayerProps(
     cameraAzimuth: s.cameraAzimuth,
     cameraElevation: s.cameraElevation,
     cameraZoom: s.cameraZoom,
-    cameraFov: s.cameraFov
+    cameraFov: s.cameraFov,
+    cameraPosX: s.cameraPosX,
+    cameraPosY: s.cameraPosY,
+    cameraPosZ: s.cameraPosZ,
+    cameraTargetX: s.cameraTargetX,
+    cameraTargetY: s.cameraTargetY,
+    cameraTargetZ: s.cameraTargetZ,
+    cameraRoll: s.cameraRoll
   }, layer.camera2d, currentTimeMs);
 }
 
@@ -2211,15 +2234,12 @@ function staticProps(
   return {
     transform,
     opacity: layer.opacity,
-    effects: seedAnimatedGrain(layer.clip.effects, currentTimeMs, fps, sequenceTimeMs),
+    effects: seedAnimatedGrain(resolveAnalysisEffects(layer.clip, layer.clip.effects, currentTimeMs), currentTimeMs, fps, sequenceTimeMs),
     shapeStyle: layer.clip.shapeStyle,
     textStyle: layer.clip.textStyle,
     clipMask: layer.clip.mask,
     borderRadius: layer.clip.borderRadius,
-    cameraAzimuth: 0,
-    cameraElevation: 0,
-    cameraZoom: 1,
-    cameraFov: 0
+    ...IDENTITY_MODEL3D_CAMERA_CHANNELS
   };
 }
 
@@ -2356,6 +2376,7 @@ export function hasActiveAnimation(
   const byId = clips ? sceneIndex(clips).clipById : null;
   const animating = (clip: TimelineClip): boolean => {
     if (clip.animationLinks?.length) return true;
+    if (clip.paramCurves?.some((curve) => curve.property !== "volumeDb" && curve.keyframes.length > 1)) return true;
     if (clip.effects?.some((effect) => effect.enabled && (effect.type === "generator" || effect.type === "stylize" || isClipGrainEffect(effect)) && effect.animate)) return true;
     if (!clip.animations || clip.animations.length === 0) return false;
     const compiled = compiledFor(clip, canvas, cache, tempo);
@@ -2374,10 +2395,13 @@ export function hasActiveAnimation(
     if (layer.camera2d?.keyframes?.length) return true;
     if (isClipFading(layer.clip, currentTimeMs)) return true;
     if (chainAnimating(layer.clip)) return true;
-    if (layer.matte && chainAnimating(layer.matte.layer.clip)) return true;
+    if (layer.matte && (isClipFading(layer.matte.layer.clip, currentTimeMs) || chainAnimating(layer.matte.layer.clip))) return true;
   }
   return false;
 }
+
+/** How soon a layer set with keyed parameters is computed again: every frame. */
+const PARAM_CURVE_STEP_MS = 1;
 
 /** Longest parent chain the motion check follows before giving up. */
 const MAX_PARENT_HOPS = 64;

@@ -16,6 +16,7 @@
  * DB-only cancel path (tRPC `jobs.cancel`) keeps its `cancelled` status.
  */
 
+import { collapseComfyGraph } from "@nodetool-ai/protocol";
 import { createLogger, getDefaultAssetsPath } from "@nodetool-ai/config";
 import {
   ExecutionSession,
@@ -37,8 +38,9 @@ import {
 } from "@nodetool-ai/runtime";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
 import { createRunSupervisor } from "./run-supervisor.js";
+import { textDocumentModelInterfaces } from "@nodetool-ai/asset-services/text-documents";
 import { documentModelInterfaces } from "./lib/document-model-interfaces.js";
-import { resolveWorkflowWorkspace } from "./lib/workflow-workspace.js";
+import { resolveProjectWorkspace } from "./lib/workflow-workspace.js";
 import { getAssetAdapter } from "./lib/storage.js";
 
 const log = createLogger("nodetool.websocket.headless-job");
@@ -148,7 +150,8 @@ export async function startHeadlessJob(
     throw new Error(`Workflow not found: ${workflowId}`);
   }
 
-  const graph = normalizeGraph(workflow.getGraph());
+  // A Comfy workflow runs as one Comfy Cloud job, not node by node.
+  const graph = collapseComfyGraph(normalizeGraph(workflow.getGraph()));
   const registry = options.registry ?? (await getDefaultRegistry());
   const params = options.params ?? {};
 
@@ -180,7 +183,25 @@ export async function startHeadlessJob(
     });
   }
 
-  const workspace = await resolveWorkflowWorkspace(workflowId, userId);
+  // The job's project folder, read once for the whole run. An unreachable
+  // folder fails the job before anything runs, and no other folder stands in.
+  const folder = await resolveProjectWorkspace(job.project_id, userId);
+  if (!folder.ok) {
+    await persistTerminalStatus(job.id, {
+      status: "failed",
+      error: folder.reason,
+      outputs: {},
+      messages: []
+    } as RunResult);
+    log.info("Headless job refused", { jobId: job.id, error: folder.reason });
+    return {
+      jobId: job.id,
+      status: "failed",
+      error: folder.reason,
+      outputs: {}
+    };
+  }
+  const workspace = folder.workspace;
   const context = new ProcessingContext({
     jobId: job.id,
     workflowId,
@@ -197,7 +218,16 @@ export async function startHeadlessJob(
     // included, until a long triggered run finished.
     retainMessageQueue: false
   });
-  context.setModelInterfaces(documentModelInterfaces());
+  context.setModelInterfaces({
+    ...documentModelInterfaces(),
+    ...textDocumentModelInterfaces(),
+    convertDocumentToMarkdown: async (args) => {
+      const { convertDocumentBytesToMarkdown } = await import(
+        "@nodetool-ai/agents/text-document-transfer"
+      );
+      return convertDocumentBytesToMarkdown(args);
+    }
+  });
   // Nobody is watching a triggered run, so an agent loop inside it gates in
   // `auto` and every escalation is denied. Set here, not left for a fallback:
   // `gateFromContext` treats a context with no gate as a host bug.

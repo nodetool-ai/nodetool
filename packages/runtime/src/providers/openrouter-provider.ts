@@ -124,6 +124,9 @@ function reportedCost(body: Record<string, unknown>): number | undefined {
 }
 
 export class OpenRouterProvider extends OpenAICompatProvider {
+  /** Whether each listed model accepts `tools`, from the last `/models` read. */
+  private toolSupport = new Map<string, boolean>();
+
   protected override declaredCapabilities(): readonly ProviderCapability[] {
     return [
       "text_to_image",
@@ -166,12 +169,18 @@ export class OpenRouterProvider extends OpenAICompatProvider {
     return { OPENROUTER_API_KEY: this.apiKey };
   }
 
+  /**
+   * OpenRouter's `/models` rows list `supported_parameters`, and a model that
+   * can call tools includes `"tools"` there. The model picker lists models
+   * before it asks, so the answer comes from that listing. A model this
+   * instance has not listed falls back to the o1/o3 rule, without a fetch,
+   * so a chat turn never waits on the catalog.
+   */
   override async hasToolSupport(model: string): Promise<boolean> {
+    const listed = this.toolSupport.get(model);
+    if (listed !== undefined) return listed;
     const lower = model.toLowerCase();
-    if (lower.includes("o1") || lower.includes("o3")) {
-      return false;
-    }
-    return true;
+    return !(lower.includes("o1") || lower.includes("o3"));
   }
 
   /**
@@ -275,11 +284,13 @@ export class OpenRouterProvider extends OpenAICompatProvider {
       prompt
     };
 
-    if (size) request.size = size;
     if (params.quality) request.quality = params.quality;
-    // Gemini image models ignore `size`; OpenRouter reads the shape from here.
     if (params.aspectRatio) request.aspect_ratio = params.aspectRatio;
     if (params.resolution) request.resolution = params.resolution;
+    // OpenRouter rejects a `size` that disagrees with the aspect ratio or
+    // resolution preset (400 `size "1536x1024" conflicts with resolution
+    // "1K"`), so the explicit preset wins and the snapped size is dropped.
+    if (size && !params.aspectRatio && !params.resolution) request.size = size;
     if (inputs.length > 0) {
       request.input_references = inputs.map((bytes) => ({
         type: "image_url",
@@ -295,6 +306,7 @@ export class OpenRouterProvider extends OpenAICompatProvider {
 
     // SAFETY: a dictionary request against the OpenAI SDK's closed image
     // params; OpenRouter is driven through the same client.
+    this.recordRequestPayload(request);
     const response = (await this.getClient().images.generate(
       request as unknown as OpenAI.Images.ImageGenerateParams
     )) as OpenAI.Images.ImagesResponse;
@@ -417,7 +429,18 @@ export class OpenRouterProvider extends OpenAICompatProvider {
   }
 
   override async getAvailableLanguageModels(): Promise<LanguageModel[]> {
-    return this.listCompatModels();
+    const rows = await this.fetchCompatModelRows();
+    return rows.map((row) => {
+      const parameters = row.supported_parameters;
+      if (Array.isArray(parameters)) {
+        this.toolSupport.set(row.id, parameters.includes("tools"));
+      }
+      return {
+        id: row.id,
+        name: isString(row.name) && row.name.length > 0 ? row.name : row.id,
+        provider: this.provider
+      };
+    });
   }
 
   /** Speech models are `/models` rows whose output modality is `speech`. */

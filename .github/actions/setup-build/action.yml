@@ -1,15 +1,13 @@
 name: Setup and build backend
 description: >-
-  Set up Node (with npm cache), install system libraries, restore the cached
-  node_modules (running npm ci + native rebuild only on a miss), restore Turbo's
-  build cache, and (optionally) build the backend packages. The calling job must
-  check out the repository first, since this is a local composite action.
+  Set up Node, restore the cached node_modules (running npm ci + native
+  rebuild only on a miss), restore Turbo's build cache, and
+  (optionally) build the backend packages. It installs no system packages: jobs
+  that need more than the runner image ships (the Vulkan driver, the browser
+  libraries) run in the CI image (docker/ci/). The calling job must check out
+  the repository first, since this is a local composite action.
 
 inputs:
-  extra-apt:
-    description: Extra apt packages to install, space-separated (e.g. CPU Vulkan driver).
-    required: false
-    default: ""
   build-packages:
     description: Whether to run `npm run build:packages`.
     required: false
@@ -22,34 +20,67 @@ inputs:
       job restores. `off` skips both: use it for jobs that publish or deploy.
     required: false
     default: "read-write"
+  package-media:
+    description: >-
+      Whether to restore the example media that lives on media.nodetool.ai
+      (.github/actions/package-media). Tests and example checks read it.
+    required: false
+    default: "true"
+  free-disk:
+    description: >-
+      `wait` (default) deletes the runner's unused SDKs before the install.
+      `background` starts the deletion and goes on at once: use it for jobs
+      whose disk use peaks long after setup, such as the native builds.
+    required: false
+    default: "wait"
+  turbo:
+    description: >-
+      `auto` (default) restores Turbo's build cache (and saves it back when
+      this job also builds with a read-write cache). `off` skips both the
+      restore and the save: use it for jobs that do not run Turbo at all, so
+      they do not download a cache they never read.
+    required: false
+    default: "auto"
 
 runs:
   using: composite
   steps:
+    # Hosted runners have run out of disk here (No space left on device). In
+    # the CI image the job mounts the runner's unused SDKs under /reclaim (the
+    # job's `container.volumes`, see docker/ci/README.md) so they can be
+    # deleted from inside it. The runner mounts the tool cache itself.
+    - name: Free disk space (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        FREE_DISK: ${{ inputs.free-disk }}
+      run: |
+        df -hT / && df -i /
+        if [ -n "${NODETOOL_CI_IMAGE:-}" ]; then
+          if [ -d /reclaim ] && [ "$FREE_DISK" = background ]; then
+            # About 80 seconds of deletion that the job need not wait for.
+            nohup sudo find /reclaim -mindepth 2 -maxdepth 2 -exec rm -rf {} + > /dev/null 2>&1 &
+          elif [ -d /reclaim ]; then
+            sudo find /reclaim -mindepth 2 -maxdepth 2 -exec rm -rf {} +
+          fi
+          sudo rm -rf "$RUNNER_TOOL_CACHE/CodeQL"
+        else
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+        fi
+        df -hT / && df -i /
+
     - name: Set up Node.js
       uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
       with:
         node-version-file: ".nvmrc"
-        cache: ${{ inputs.cache == 'read-write' && 'npm' || '' }}
         package-manager-cache: false
-
-    - name: Install system libraries
-      shell: bash
-      # The runner image usually ships libsecret, so a leg with no extra
-      # packages skips the ~20 s `apt-get update`.
-      env:
-        EXTRA_APT: ${{ inputs.extra-apt }}
-      run: |
-        if [ -z "$EXTRA_APT" ] && dpkg -s libsecret-1-0 >/dev/null 2>&1; then
-          echo "libsecret-1-0 already installed."
-        else
-          sudo apt-get update && sudo apt-get install -y libsecret-1-0 $EXTRA_APT
-        fi
 
     # Cache the installed workspace node_modules keyed on the lockfile (and Node
     # version). On a hit we skip `npm ci` and the native rebuild entirely — the
-    # restored tree already has better-sqlite3 built for this runner. setup-node's
-    # npm caches registry responses as well as tarballs; this caches the linked tree.
+    # restored tree already has better-sqlite3 built for this runner. There is no
+    # npm download cache: it was about as large as the tree, every job restored
+    # it, and only `npm ci` on a miss read it. A miss downloads from the
+    # registry instead.
     - name: Cache node_modules
       id: node-modules-cache
       if: inputs.cache == 'read-write'
@@ -77,6 +108,11 @@ runs:
           demo/node_modules
           examples/*/node_modules
         key: ${{ runner.os }}-node-modules-${{ hashFiles('package-lock.json', '.nvmrc') }}
+
+    - name: Disk usage after dependency cache restore
+      if: always() && runner.os == 'Linux'
+      shell: bash
+      run: df -hT / && df -i /
 
     - name: Install all workspace dependencies
       if: steps.node-modules-cache.outputs.cache-hit != 'true' && steps.node-modules-restore.outputs.cache-hit != 'true'
@@ -111,22 +147,26 @@ runs:
     # because the key already exists, leaving `test-packages` to restore that
     # stale cache and rebuild from scratch anyway.
     - name: Restore Turbo build outputs
-      if: inputs.cache != 'off' && (inputs.build-packages != 'true' || inputs.cache == 'read-only')
+      if: inputs.turbo != 'off' && inputs.cache != 'off' && (inputs.build-packages != 'true' || inputs.cache == 'read-only')
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: .turbo/cache
-        key: ${{ runner.os }}-turbo-${{ github.sha }}
+        key: ${{ runner.os }}-turbo-v2-${{ github.sha }}
         restore-keys: |
-          ${{ runner.os }}-turbo-
+          ${{ runner.os }}-turbo-v2-
 
     - name: Cache Turbo build outputs
-      if: inputs.build-packages == 'true' && inputs.cache == 'read-write'
+      if: inputs.turbo != 'off' && inputs.build-packages == 'true' && inputs.cache == 'read-write'
       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: .turbo/cache
-        key: ${{ runner.os }}-turbo-${{ github.sha }}
+        key: ${{ runner.os }}-turbo-v2-${{ github.sha }}
         restore-keys: |
-          ${{ runner.os }}-turbo-
+          ${{ runner.os }}-turbo-v2-
+
+    - name: Restore package media
+      if: inputs.package-media == 'true'
+      uses: ./.github/actions/package-media
 
     - name: Build backend packages
       if: inputs.build-packages == 'true'
@@ -144,3 +184,8 @@ runs:
       run: |
         find .turbo/cache -maxdepth 1 -type f -mtime +7 -delete
         echo "$(find .turbo/cache -maxdepth 1 -type f | wc -l) entries, $(du -sh .turbo/cache | cut -f1)"
+
+    - name: Disk usage after setup failure
+      if: failure() && runner.os == 'Linux'
+      shell: bash
+      run: df -hT / && df -i /

@@ -18,23 +18,11 @@ import {
   FlexRow,
   LoadingSpinner,
   Text,
-  ToggleGroup,
-  ToggleOption,
   Tooltip,
   SPACING
 } from "../../ui_primitives";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
-import useMediaGenerationStore, {
-  CATEGORY_SUB_MODES,
-  mediaCategoryForMode,
-  resolveImageSize,
-  type MediaGenerationCategory,
-  type MediaMode
-} from "../../../stores/MediaGenerationStore";
-import { MEDIA_MODES } from "./mediaModes";
 import MediaControlChip from "./MediaControlChip";
-import ModeChips from "./ModeChips";
-import ModeSelectChip from "./ModeSelectChip";
 import ModelChip, { type ModelPickerHandle } from "./ModelChip";
 import ModeProviderSetupBanner from "./ModeProviderSetupBanner";
 import SelectModelBanner from "./SelectModelBanner";
@@ -47,10 +35,8 @@ import type {
 } from "../../../stores/ApiTypes";
 import {
   isModelSelected,
-  type Entity,
-  type ModelSelection
+  type Entity
 } from "@nodetool-ai/protocol";
-import type { MediaGenerationRequest } from "../types/media.types";
 import type { ChatCommand } from "../types/chat.types";
 import {
   assetToUri,
@@ -60,6 +46,8 @@ import { useTextareaAssetMention } from "./useTextareaAssetMention";
 import { useTextareaSkillMention } from "./useTextareaSkillMention";
 import { MentionedEntities } from "./MentionedEntities";
 import { VoiceInputControl } from "./voice/VoiceInputControl";
+import { VoiceRecordingBar } from "./voice/VoiceRecordingBar";
+import { useVoiceInput } from "./voice/useVoiceInput";
 import { FilePreview } from "./FilePreview";
 import {
   ComposerAttachDialog,
@@ -74,7 +62,6 @@ import { useMessageQueue } from "../../../hooks/useMessageQueue";
 import { createMediaComposerStyles } from "./MediaChatComposer.styles";
 import { useChatDraftStore } from "../../../stores/ChatDraftStore";
 import { StopGenerationButton } from "./StopGenerationButton";
-import MediaCostEstimate from "./MediaCostEstimate";
 import PermissionSelector from "./PermissionSelector";
 import ReasoningSelector from "./ReasoningSelector";
 import { useAutoFocusEnabled } from "../../../hooks/useAutoFocusEnabled";
@@ -89,6 +76,10 @@ const MOBILE_TEXTAREA_MAX_HEIGHT = 140;
  *  the chips stay on one line in a narrow column (the project agent) as well
  *  as on a phone. */
 const NARROW_CARD_WIDTH = 520;
+/** From here up to this width the chip row shrinks its chips instead of wrapping. */
+const SHRINK_CARD_WIDTH = 900;
+/** Below this width a wrapped row serves better than shrunken chips. */
+const WRAP_CARD_WIDTH = 720;
 
 const NO_COMMANDS: readonly ChatCommand[] = [];
 
@@ -104,13 +95,21 @@ const parseCommand = (
     : null;
 };
 
+/** Appends a dictated transcript to an existing prompt with a clean space separator. */
+const appendVoiceTranscript = (current: string, transcript: string): string => {
+  const trimmedCurrent = current.trimEnd();
+  if (trimmedCurrent.length === 0) {
+    return transcript;
+  }
+  return `${trimmedCurrent} ${transcript}`;
+};
+
 interface MediaChatComposerProps {
   isLoading: boolean;
   isStreaming: boolean;
   onSendMessage: (
     content: MessageContent[],
-    prompt: string,
-    mediaGeneration?: MediaGenerationRequest
+    prompt: string
   ) => void | boolean | Promise<void | boolean>;
   /** Thread commands the `/` menu offers next to `/model` and `/mode`. */
   commands?: readonly ChatCommand[];
@@ -123,11 +122,8 @@ interface MediaChatComposerProps {
   requireToolSupport?: boolean;
   /** Focus the prompt textarea on mount. Defaults to true (chat panel). */
   autoFocus?: boolean;
-  /** Override the auto-generated, mode-aware textarea placeholder. */
+  /** Override the auto-generated textarea placeholder. */
   placeholder?: string;
-  /** Pure chat panel: hide the mode picker and force "chat" mode. Used by the
-   *  app builder / video / 3d editor agent panels which are hardcoded to chat. */
-  hideModePicker?: boolean;
   /**
    * Hide the language-model chip. The Studio beginner shell pins the assistant
    * to a curated model, so there is nothing to pick.
@@ -137,26 +133,11 @@ interface MediaChatComposerProps {
    *  new-project quick starters, an "edit and resend" on a sent message — seeds
    *  it through ChatDraftStore; the seed lands in the textarea, unsent. */
   threadId?: string | null;
-  /** Scopes the composer to a single generation modality (image, video, audio). */
-  mediaCategory?: MediaGenerationCategory | null;
 }
 
 /**
- * Media-generation chat composer.
- *
- * Renders a slick rounded glass card with:
- *   - A large prompt textarea
- *   - A footer chip row whose content adapts to the selected mode:
- *       • chat  → language model + permission mode
- *       • image → model, resolution (1K/2K/4K), aspect ratio, # variations
- *       • video → model, duration, resolution (720p/1080p/1440p/4K), aspect ratio
- *     Each mode's cluster lives in {@link ModeChips} and owns the menus it
- *     opens, so switching mode unmounts them.
- *   - A primary "Generate" button (or plain Send for chat mode)
- *
- * The selected mode + params are attached to the outgoing chat_message via the
- * `media_generation` field so the server can route to provider.textToImage /
- * provider.textToVideo instead of a regular LLM round.
+ * Chat composer: a prompt textarea over a chip row with attachments, the
+ * permission mode, the reasoning level and the language model, plus Send.
  */
 const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
   isLoading,
@@ -171,10 +152,8 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
   requireToolSupport,
   autoFocus = true,
   placeholder: placeholderOverride,
-  hideModePicker = false,
   hideModelPicker = false,
-  threadId,
-  mediaCategory
+  threadId
 }) => {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -184,6 +163,8 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
   const composeCardRef = useRef<HTMLDivElement>(null);
   const autoFocusEnabled = useAutoFocusEnabled();
   const [prompt, setPrompt] = useState("");
+  const promptRef = useRef(prompt);
+  promptRef.current = prompt;
   const [cardWidth, setCardWidth] = useState(0);
   const isBusy = isLoading || isStreaming;
 
@@ -203,40 +184,10 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
 
   /** Icon-first chips on one non-wrapping line. */
   const isCompact = isMobile || (cardWidth > 0 && cardWidth < NARROW_CARD_WIDTH);
+  const shrinksChips =
+    !isMobile && cardWidth >= WRAP_CARD_WIDTH && cardWidth < SHRINK_CARD_WIDTH;
 
-  // Mode + media params from persistent store. The params are read here for
-  // the outgoing `media_generation` payload; the chips that edit them read
-  // their own slice.
-  const storeMode = useMediaGenerationStore((s) =>
-    mediaCategory && threadId && s.threadModes[threadId] !== undefined
-      ? s.threadModes[threadId]
-      : s.mode
-  );
-  const setGlobalMode = useMediaGenerationStore((s) => s.setMode);
-  const setThreadMode = useMediaGenerationStore((s) => s.setThreadMode);
-  const setMode = useCallback(
-    (nextMode: MediaMode) => {
-      setGlobalMode(nextMode);
-      if (threadId) {
-        setThreadMode(threadId, nextMode);
-      }
-    },
-    [setGlobalMode, setThreadMode, threadId]
-  );
-  const imageParams = useMediaGenerationStore((s) => s.image);
-  const imageEditParams = useMediaGenerationStore((s) => s.imageEdit);
-  const videoParams = useMediaGenerationStore((s) => s.video);
-  const imageToVideoParams = useMediaGenerationStore((s) => s.imageToVideo);
-  const referenceToVideoParams = useMediaGenerationStore(
-    (s) => s.referenceToVideo
-  );
-  const musicParams = useMediaGenerationStore((s) => s.music);
-  const audioParams = useMediaGenerationStore((s) => s.audio);
-  const retakeParams = useMediaGenerationStore((s) => s.retake);
-  const extendParams = useMediaGenerationStore((s) => s.extend);
-
-  // Language-model selection from chat store (used in chat mode & forwarded
-  // as provider/model for media calls when a media model is not picked).
+  // Language-model selection from the chat store.
   const languageModel = useGlobalChatStore((s) =>
     s.getSelectedModel(threadId ?? s.currentThreadId)
   );
@@ -247,37 +198,12 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
     s.getPermissionMode(threadId ?? s.currentThreadId)
   );
 
-  // Pure-chat panels force chat mode and ignore the global media mode.
-  // Category-scoped tabs fall back to their default sub-mode if the thread
-  // mode drifts outside the category.
-  const mode: MediaMode = useMemo(() => {
-    if (hideModePicker) {
-      return "chat";
-    }
-    if (mediaCategory) {
-      if (mediaCategoryForMode(storeMode) === mediaCategory) {
-        return storeMode;
-      }
-      return CATEGORY_SUB_MODES[mediaCategory][0];
-    }
-    return storeMode;
-  }, [hideModePicker, mediaCategory, storeMode]);
+  // With no language-model provider configured, surface a setup banner and
+  // route the send into the provider-onboarding dialog instead of letting the
+  // request fail server-side.
+  const providerSetup = useModeProviderSetup("chat");
 
-  const categorySubModes = useMemo(() => {
-    if (!mediaCategory) {
-      return null;
-    }
-    const allowed = CATEGORY_SUB_MODES[mediaCategory];
-    return MEDIA_MODES.filter((item) => allowed.includes(item.id));
-  }, [mediaCategory]);
-
-  // When the selected mode's capability has no configured provider, surface a
-  // setup banner and route the send into the provider-onboarding dialog
-  // instead of letting the request fail server-side.
-  const providerSetup = useModeProviderSetup(mode);
-
-  // The mounted model chip for this mode — chat's, or the one `ModeChips`
-  // renders. Exactly one exists at a time, and a refused send opens it.
+  // The language model chip. A refused send opens it.
   const modelPickerRef = useRef<ModelPickerHandle>(null);
   const openModelPicker = useCallback(() => {
     modelPickerRef.current?.open();
@@ -371,20 +297,17 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
   const setPermissionMode = useGlobalChatStore(
     (state) => state.setPermissionMode
   );
-  // The model chip and the permission chip are hidden together in chat mode,
-  // and a command must not reach a control the surface does not show.
-  const hasChatControls = mode !== "chat" || !hideModelPicker;
+  // The model chip and the permission chip are hidden together, and a command
+  // must not reach a control the surface does not show.
   const slashCommands = useMemo((): ChatCommand[] => {
     const own: ChatCommand[] = [];
-    if (hasChatControls) {
+    if (!hideModelPicker) {
       own.push({
         name: "model",
         description: t("i18n-next54.composer.commands.model"),
         run: openModelPicker,
         whileBusy: true
       });
-    }
-    if (mode === "chat" && !hideModelPicker) {
       own.push({
         name: "mode",
         description: t("i18n-next54.composer.commands.mode"),
@@ -405,8 +328,6 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
     }
     return [...own, ...commands];
   }, [
-    hasChatControls,
-    mode,
     hideModelPicker,
     commands,
     openModelPicker,
@@ -516,136 +437,11 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
     addDroppedFiles(files);
   }, [addDroppedFiles, pendingAttachments, takeAttachments, threadId]);
 
-  // Build media_generation payload from current state
-  const buildMediaGeneration = useCallback((): MediaGenerationRequest => {
-    if (mode === "chat") {
-      return { mode: "chat" };
-    }
-    if (mode === "image") {
-      const { width, height } = resolveImageSize(
-        imageParams.resolution,
-        imageParams.aspectRatio
-      );
-      return {
-        mode: "image",
-        provider: imageParams.model?.provider ?? null,
-        model: imageParams.model?.id ?? null,
-        width,
-        height,
-        aspect_ratio: imageParams.aspectRatio,
-        resolution: imageParams.resolution,
-        variations: imageParams.variations
-      };
-    }
-    if (mode === "image_edit") {
-      const { width, height } = resolveImageSize(
-        imageEditParams.resolution,
-        imageEditParams.aspectRatio
-      );
-      return {
-        mode: "image_edit",
-        provider: imageEditParams.model?.provider ?? null,
-        model: imageEditParams.model?.id ?? null,
-        width,
-        height,
-        aspect_ratio: imageEditParams.aspectRatio,
-        resolution: imageEditParams.resolution,
-        variations: imageEditParams.variations,
-        strength: imageEditParams.strength,
-        num_inference_steps: imageEditParams.numInferenceSteps
-      };
-    }
-    if (mode === "video") {
-      return {
-        mode: "video",
-        provider: videoParams.model?.provider ?? null,
-        model: videoParams.model?.id ?? null,
-        aspect_ratio: videoParams.aspectRatio,
-        resolution: videoParams.resolution,
-        duration: videoParams.duration
-      };
-    }
-    if (mode === "image_to_video") {
-      return {
-        mode: "image_to_video",
-        provider: imageToVideoParams.model?.provider ?? null,
-        model: imageToVideoParams.model?.id ?? null,
-        aspect_ratio: imageToVideoParams.aspectRatio,
-        resolution: imageToVideoParams.resolution,
-        duration: imageToVideoParams.duration,
-        num_inference_steps: imageToVideoParams.numInferenceSteps
-      };
-    }
-    if (mode === "reference_to_video") {
-      return {
-        mode: "reference_to_video",
-        provider: referenceToVideoParams.model?.provider ?? null,
-        model: referenceToVideoParams.model?.id ?? null,
-        aspect_ratio: referenceToVideoParams.aspectRatio,
-        resolution: referenceToVideoParams.resolution,
-        duration: referenceToVideoParams.duration,
-        // Only sent when on: a model that cannot take it rejects the request,
-        // so an off toggle must not state anything.
-        use_reference_video_audio: referenceToVideoParams.useReferenceVideoAudio
-          ? true
-          : null
-      };
-    }
-    if (mode === "retake") {
-      return {
-        mode: "retake",
-        provider: retakeParams.model?.provider ?? null,
-        model: retakeParams.model?.id ?? null
-      };
-    }
-    if (mode === "extend") {
-      return {
-        mode: "extend",
-        provider: extendParams.model?.provider ?? null,
-        model: extendParams.model?.id ?? null,
-        extend_direction: extendParams.direction,
-        duration: extendParams.duration
-      };
-    }
-    if (mode === "music") {
-      return {
-        mode,
-        provider: musicParams.model?.provider ?? null,
-        model: musicParams.model?.id ?? null,
-        duration: musicParams.duration
-      };
-    }
-    if (mode === "audio") {
-      return {
-        mode: "audio",
-        provider: audioParams.model?.provider ?? null,
-        model: audioParams.model?.id ?? null,
-        voice: audioParams.voice,
-        speed: audioParams.speed,
-        audio_format: audioParams.format
-      };
-    }
-    return { mode };
-  }, [
-    mode,
-    imageParams,
-    imageEditParams,
-    videoParams,
-    imageToVideoParams,
-    referenceToVideoParams,
-    retakeParams,
-    extendParams,
-    audioParams,
-    musicParams
-  ]);
-
   const { queuedMessage, sendMessage, cancelQueued, sendQueuedNow } =
     useMessageQueue({
       isLoading,
       isStreaming,
-      onSendMessage: (content, promptText) => {
-        return onSendMessage(content, promptText, buildMediaGeneration());
-      },
+      onSendMessage: (content, promptText) => onSendMessage(content, promptText),
       onStop,
       textareaRef
     });
@@ -654,48 +450,7 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
     if (placeholderOverride) {
       return placeholderOverride;
     }
-    if (mode === "image") {
-      return isMobile
-        ? t("i18n-next54.composer.placeholder.imageShort")
-        : t("i18n-next54.composer.placeholder.image");
-    }
-    if (mode === "image_edit") {
-      return isMobile
-        ? t("i18n-next54.composer.placeholder.editsShort")
-        : t("i18n-next54.composer.placeholder.edits");
-    }
-    if (mode === "video") {
-      return isMobile
-        ? t("i18n-next54.composer.placeholder.videoShort")
-        : t("i18n-next54.composer.placeholder.video");
-    }
-    if (mode === "image_to_video") {
-      return isMobile
-        ? t("i18n-next54.composer.placeholder.animationShort")
-        : t("i18n-next54.composer.placeholder.animation");
-    }
-    if (mode === "reference_to_video") {
-      return isMobile
-        ? t("i18n-next54.composer.placeholder.shotShort")
-        : t("i18n-next54.composer.placeholder.shot");
-    }
-    if (mode === "audio") {
-      return t("i18n-next54.composer.placeholder.spokenText");
-    }
-    if (mode === "music") return t("i18n-next54.composer.placeholder.music");
-    if (mode === "audio_to_video") {
-      return t("i18n-next54.composer.placeholder.audioVideo");
-    }
-    if (mode === "retake") {
-      return t("i18n-next54.composer.placeholder.retake");
-    }
-    if (mode === "extend") {
-      return t("i18n-next54.composer.placeholder.extend");
-    }
-    if (mode === "motion_control") {
-      return t("i18n-next54.composer.placeholder.motion");
-    }
-    if (mode === "chat" && permissionMode === "plan") {
+    if (permissionMode === "plan") {
       return isMobile
         ? t("i18n-next54.composer.placeholder.planShort")
         : t("i18n-next54.composer.placeholder.plan");
@@ -703,74 +458,13 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
     return isMobile
       ? t("i18n-next54.composer.placeholder.messageShort")
       : t("i18n-next54.composer.placeholder.message");
-  }, [mode, isMobile, placeholderOverride, permissionMode, t]);
-
-  const isMediaMode =
-    mode === "image" ||
-    mode === "image_edit" ||
-    mode === "video" ||
-    mode === "image_to_video" ||
-    mode === "reference_to_video" ||
-    mode === "retake" ||
-    mode === "extend" ||
-    mode === "audio" ||
-    mode === "music";
+  }, [isMobile, placeholderOverride, permissionMode, t]);
 
   const chatModel = selectedModel ?? languageModel;
 
-  const modelGate = useMemo((): {
-    model: ModelSelection | null | undefined;
-    label: string;
-  } | null => {
-    if (mode === "chat") {
-      return { model: chatModel, label: "language" };
-    }
-    if (mode === "image") {
-      return { model: imageParams.model, label: "image" };
-    }
-    if (mode === "image_edit") {
-      return { model: imageEditParams.model, label: "image edit" };
-    }
-    if (mode === "video") {
-      return { model: videoParams.model, label: "video" };
-    }
-    if (mode === "image_to_video") {
-      return { model: imageToVideoParams.model, label: "image to video" };
-    }
-    if (mode === "reference_to_video") {
-      return {
-        model: referenceToVideoParams.model,
-        label: "reference to video"
-      };
-    }
-    if (mode === "retake") {
-      return { model: retakeParams.model, label: "retake" };
-    }
-    if (mode === "extend") {
-      return { model: extendParams.model, label: "video extension" };
-    }
-    if (mode === "audio") {
-      return { model: audioParams.model, label: "speech" };
-    }
-    if (mode === "music") return { model: musicParams.model, label: "music" };
-    return null;
-  }, [
-    mode,
-    chatModel,
-    imageParams.model,
-    imageEditParams.model,
-    videoParams.model,
-    imageToVideoParams.model,
-    referenceToVideoParams.model,
-    retakeParams.model,
-    extendParams.model,
-    audioParams.model,
-    musicParams.model
-  ]);
-
   // A send with no model picked can only fail on the server, so the composer
   // refuses it and opens the picker instead.
-  const needsModel = !!modelGate && !isModelSelected(modelGate.model);
+  const needsModel = !isModelSelected(chatModel);
 
   // A file still uploading is not in `droppedFiles` yet, so sending now would
   // leave it out of this message and attach it to the next one.
@@ -806,13 +500,13 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
         }
         return;
       }
-      // No configured provider can serve this mode — sending would only fail on
+      // No configured provider can serve chat — sending would only fail on
       // the server. Keep the prompt and guide the user through provider setup.
       if (providerSetup.needsSetup) {
         providerSetup.openSetup();
         return;
       }
-      // Nothing is picked for this mode. The server rejects such a turn, so keep
+      // No language model is picked. The server rejects such a turn, so keep
       // the prompt and open the picker instead of sending.
       if (needsModel) {
         openModelPicker();
@@ -848,26 +542,59 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
     ]
   );
 
-  const handleSend = useCallback(() => {
-    submitPrompt(prompt);
-  }, [prompt, submitPrompt]);
+  const handleVoiceTranscript = useCallback((transcript: string) => {
+    // Draft-first dictation: append cleanly to the composer textarea and focus
+    // it for review/editing instead of auto-sending.
+    setPrompt((current) => appendVoiceTranscript(current, transcript));
+    seedCaretPending.current = true;
+  }, []);
 
-  const handleVoiceTranscript = useCallback(
+  const handleVoiceSubmit = useCallback(
     (transcript: string) => {
-      const typed = prompt.trim();
-      const text = typed.length > 0 ? `${typed} ${transcript}` : transcript;
-      // A chat turn sends straight away. A media mode bills for the run it
-      // would start, so a dictated prompt lands in the box for review instead.
-      // So does one dictated while a file is still uploading.
-      if (isMediaMode || isUploading) {
+      const currentPrompt = promptRef.current;
+      const text = appendVoiceTranscript(currentPrompt, transcript);
+      if (isUploading) {
         setPrompt(text);
-        textareaRef.current?.focus();
+        seedCaretPending.current = true;
         return;
       }
-      submitPrompt(text, prompt);
+      setPrompt(text);
+      void submitPrompt(text, text);
     },
-    [prompt, submitPrompt, isMediaMode, isUploading]
+    [isUploading, submitPrompt]
   );
+
+  const voice = useVoiceInput({
+    onTranscript: handleVoiceTranscript,
+    onSubmitTranscript: handleVoiceSubmit
+  });
+  const isVoiceActive = voice.phase !== "idle";
+
+  const prevVoicePhaseRef = useRef(voice.phase);
+  useEffect(() => {
+    const prev = prevVoicePhaseRef.current;
+    prevVoicePhaseRef.current = voice.phase;
+    if (autoFocusEnabled && voice.phase !== "idle" && voice.phase !== prev) {
+      textareaRef.current?.focus();
+    }
+  }, [autoFocusEnabled, voice.phase]);
+
+  const handleVoiceCancel = useCallback(() => {
+    voice.cancelRecording();
+    if (autoFocusEnabled) {
+      textareaRef.current?.focus();
+    }
+  }, [autoFocusEnabled, voice]);
+
+  const handleSend = useCallback(() => {
+    if (disabled) {
+      return;
+    }
+    if (voice.requestSend()) {
+      return;
+    }
+    submitPrompt(prompt);
+  }, [disabled, prompt, submitPrompt, voice]);
 
   const handlePaste = useCallback(
     (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -962,43 +689,6 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        {categorySubModes && categorySubModes.length > 1 && (
-          <FlexRow
-            align="center"
-            sx={{
-              px: SPACING.xs,
-              pb: SPACING.xs,
-              borderBottom: 1,
-              borderColor: "divider",
-              overflowX: "auto"
-            }}
-          >
-            <ToggleGroup
-              segmented
-              exclusive
-              size="small"
-              value={mode}
-              onChange={(_e, next: MediaMode | null) => {
-                if (next) {
-                  setMode(next);
-                }
-              }}
-              aria-label={t("i18n-next22.chat.composer.mediaMode.generationMode")}
-            >
-              {categorySubModes.map((item) => (
-                <ToggleOption key={item.id} value={item.id}>
-                  <FlexRow align="center" gap={SPACING.micro}>
-                    {item.icon}
-                    <span>
-                      {t(`i18n-next22.chat.composer.mediaMode.modes.${item.labelKey}`)}
-                    </span>
-                  </FlexRow>
-                </ToggleOption>
-              ))}
-            </ToggleGroup>
-          </FlexRow>
-        )}
-
         {droppedFiles.length > 0 && (
           <div className="media-file-preview-row">
             {droppedFiles.map((file) => (
@@ -1043,6 +733,16 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
         />
         {skillMenu}
 
+        {isVoiceActive && (
+          <VoiceRecordingBar
+            levelsRef={voice.levelsRef}
+            durationMs={voice.durationMs}
+            isTranscribing={voice.phase === "transcribing"}
+            pendingSend={voice.pendingSend}
+            onCancel={handleVoiceCancel}
+          />
+        )}
+
         {providerSetup.needsSetup && providerSetup.reason && (
           <ModeProviderSetupBanner
             reason={providerSetup.reason}
@@ -1050,14 +750,12 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
           />
         )}
 
-        {!providerSetup.needsSetup && needsModel && modelGate && (
+        {!providerSetup.needsSetup && needsModel && (
           <SelectModelBanner
               reason={t("i18n-next54.composer.pickModel", {
-                kind: modelGate.label,
-                // The button labels are capitalized; mid-sentence they are not.
-                action: t(
-                  isMediaMode ? "i18n-next54.composer.generate" : "i18n-next54.composer.send"
-                ).toLocaleLowerCase()
+                kind: "language",
+                // The button label is capitalized; mid-sentence it is not.
+                action: t("i18n-next54.composer.send").toLocaleLowerCase()
               })}
             onSelect={openModelPicker}
           />
@@ -1110,9 +808,9 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
         )}
 
         <div
-          className={`media-chip-row${isCompact ? " narrow" : ""}`}
+          className={`media-chip-row${isCompact ? " narrow" : ""}${shrinksChips ? " shrink" : ""}`}
         >
-          {/* Chip cluster: mode/model chips. */}
+          {/* Chip cluster: attach and permission chips. */}
           <div className="media-chip-main">
             <MediaControlChip
               icon={
@@ -1128,16 +826,24 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
               showChevron={false}
             />
 
-            {!hideModePicker && !mediaCategory && (
-              <ModeSelectChip
-                mode={mode}
-                onChange={setMode}
-                compact={isCompact}
-              />
+            {!hideModelPicker && (
+              <PermissionSelector threadId={threadId} compact={isCompact} />
             )}
+          </div>
 
-            {mode === "chat" && !hideModelPicker && (
+          {/* Send, or Stop while a run is in flight. Send stays visible while
+              the prompt is empty so the composer always shows where the
+              message goes. */}
+          <div className="media-primary-action">
+            {/* As in Claude, the chat model sits beside Send, the button
+                that uses it. */}
+            {!hideModelPicker && (
               <>
+                <ReasoningSelector
+                  provider={chatModel?.provider}
+                  model={chatModel?.id}
+                  compact={isCompact}
+                />
                 <ModelChip
                   openRef={modelPickerRef}
                   icon={null}
@@ -1151,43 +857,15 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
                     onPick: (model) => onModelChange?.(model)
                   }}
                 />
-                <ReasoningSelector
-                  provider={chatModel?.provider}
-                  model={chatModel?.id}
-                  compact={isCompact}
-                />
-                <PermissionSelector threadId={threadId} compact={isCompact} />
               </>
             )}
-
-            <ModeChips mode={mode} openModelPickerRef={modelPickerRef} />
-          </div>
-
-          {/* Send in chat mode, Generate in media modes, or Stop while a run
-              is in flight. Send stays visible while the prompt is empty so
-              the composer always shows where the message goes. */}
-          <div className="media-primary-action">
-            {/* What the next Generate would cost, next to the button that
-                spends it. Silent in chat mode and whenever no price can be
-                reached. */}
-            {isMediaMode && !isBusy && <MediaCostEstimate mode={mode} />}
             <VoiceInputControl
-              onTranscript={handleVoiceTranscript}
-              overlayHost={composeCardRef}
+              voice={voice}
+              shortcutHost={composeCardRef}
               disabled={disabled}
             />
             {isBusy ? (
               onStop && <StopGenerationButton onClick={onStop} />
-            ) : isMediaMode ? (
-              <button
-                type="button"
-                className="media-generate-btn"
-                onClick={handleSend}
-                disabled={isDisabled || !canGenerate}
-                aria-label={t("i18n-next54.composer.generate")}
-              >
-                {t("i18n-next54.composer.generate")}
-              </button>
             ) : (
               <Tooltip title={t("i18n-next54.composer.send")}>
                 <span>
@@ -1195,7 +873,7 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
                     type="button"
                     className="media-send-btn"
                     onClick={handleSend}
-                    disabled={isDisabled || !canGenerate}
+                    disabled={isDisabled || (!canGenerate && !isVoiceActive)}
                     aria-label={t("i18n-next54.composer.send")}
                   >
                     <ArrowUpwardIcon fontSize="small" />

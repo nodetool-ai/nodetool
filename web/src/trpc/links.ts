@@ -6,17 +6,35 @@ import {
   type TRPCLink
 } from "@trpc/client";
 import { TRPC_MAX_BATCH_SIZE } from "@nodetool-ai/protocol";
+import {
+  SYNC_PROTOCOL_HEADER,
+  SYNC_PROTOCOL_VERSION
+} from "@nodetool-ai/protocol/api-schemas/sync.js";
 import type { AppRouter } from "@nodetool-ai/websocket/trpc";
 import { isAuthRequired } from "../lib/runtimeConfig";
-import { supabase } from "../lib/supabaseClient";
+import { authHeader } from "../lib/auth";
 import { BASE_URL } from "../stores/BASE_URL";
 
-async function authHeaders(): Promise<Record<string, string>> {
-  if (!isAuthRequired()) return {};
-  const {
-    data: { session }
-  } = await supabase.auth.getSession();
-  return session ? { Authorization: `Bearer ${session.access_token}` } : {};
+/**
+ * The auth header, and the sync protocol version: a request without it is
+ * read as a legacy client, whose saves are in the legacy schema.
+ */
+async function requestHeaders(): Promise<Record<string, string>> {
+  const protocol = { [SYNC_PROTOCOL_HEADER]: String(SYNC_PROTOCOL_VERSION) };
+  if (!isAuthRequired()) return protocol;
+  return { ...(await authHeader()), ...protocol };
+}
+
+/** Where the links send, and how. The cloud client passes its own. */
+export interface TrpcTransport {
+  url: string;
+  headers: () => Promise<Record<string, string>> | Record<string, string>;
+  fetch?: typeof fetch;
+}
+
+/** The sync protocol header alone, for a server that gets its credential elsewhere. */
+export function syncProtocolHeaders(): Record<string, string> {
+  return { [SYNC_PROTOCOL_HEADER]: String(SYNC_PROTOCOL_VERSION) };
 }
 
 /**
@@ -27,8 +45,13 @@ async function authHeaders(): Promise<Record<string, string>> {
  * must not wait on its neighbours passes `context: { skipBatch: true }` and
  * goes out as its own request.
  */
-export function createTrpcLinks(): TRPCLink<AppRouter>[] {
-  const url = `${BASE_URL}/trpc`;
+export function createTrpcLinks(
+  transport: TrpcTransport = {
+    url: `${BASE_URL}/trpc`,
+    headers: requestHeaders
+  }
+): TRPCLink<AppRouter>[] {
+  const { url, headers, fetch } = transport;
   return [
     loggerLink({
       enabled: (options) =>
@@ -40,13 +63,15 @@ export function createTrpcLinks(): TRPCLink<AppRouter>[] {
       true: httpLink({
         url,
         methodOverride: "POST",
-        headers: authHeaders
+        headers,
+        fetch
       }),
       false: httpBatchLink({
         url,
         maxItems: TRPC_MAX_BATCH_SIZE,
         methodOverride: "POST",
-        headers: authHeaders
+        headers,
+        fetch
       })
     })
   ];

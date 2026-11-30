@@ -46,6 +46,34 @@ describe("generation activity router", () => {
     });
   });
 
+  it("lists one thread's takes with their prompt and assets", async () => {
+    const take = await generation({
+      thread_id: "session", request_id: "req-1", asset_ids: ["asset-1"],
+      parameters: { prompt: "a lighthouse", width: 1024 }
+    });
+    await generation({ thread_id: "other-session" });
+    await generation();
+    const result = await caller().list({ thread_id: "session" });
+    expect(result.generations.map((row) => row.generation_id)).toEqual([take.id]);
+    expect(result.generations[0]).toMatchObject({
+      thread_id: "session", request_id: "req-1", prompt: "a lighthouse", asset_ids: ["asset-1"]
+    });
+    const untagged = await caller().list({ project_id: "project" });
+    expect(untagged.generations.find((row) => row.thread_id === null)).toMatchObject({
+      prompt: null, asset_ids: []
+    });
+  });
+
+  it("names the workflow run that made a generation", async () => {
+    await generation({ workflow_id: "wf-1", job_id: "job-1", node_id: "node-1" });
+    await generation({ created_at: "2026-01-01T00:00:00Z" });
+    const result = await caller().list({ project_id: "project" });
+    expect(result.generations.map(({ workflow_id, job_id }) => ({ workflow_id, job_id }))).toEqual([
+      { workflow_id: "wf-1", job_id: "job-1" },
+      { workflow_id: null, job_id: null }
+    ]);
+  });
+
   it("preserves recovery, cancellation intent, cost provenance, and billing units", async () => {
     await generation({
       lifecycle_owner: "durable", status: "completed", provider_status: "succeeded",

@@ -5,9 +5,10 @@ description: "What the NodeTool desktop app is, which platforms it supports, whe
 permalink: /desktop-app
 ---
 
-The desktop app is NodeTool packaged for Windows, macOS, and Linux. It opens the same editor as the web version in its own window and runs the NodeTool server on your machine, so your workflows, assets, and database stay local.
+The desktop app is an Electron build of the web editor for Windows, macOS, and Linux. It starts the NodeTool server on your machine, so workflows, assets, and the database stay local.
 
-This page is the hub for desktop-specific questions. Installing and connecting a provider is covered in [Installation](installation.md). The windows, tray, and menus are cataloged in [Desktop App Views](electron-views.md).
+> **Runs:** locally on Windows (x64), macOS (Apple Silicon and Intel), and Linux (AppImage). **Needs:** one model source, local or a cloud API key (see [Installation](installation.md)). Python is optional and installs on demand.
+{: .callout-note}
 
 ---
 
@@ -19,15 +20,15 @@ Download the installer from [nodetool.ai](https://nodetool.ai). The release buil
 |----|---------|---------------|
 | macOS | `.dmg` (and a `.zip`) | Apple Silicon (arm64) and Intel (x64) |
 | Windows | NSIS installer (`.exe`) | x64 |
-| Linux | AppImage, plus a Flatpak build | See [Installation](installation.md#linux) |
+| Linux | AppImage (unsigned Flatpak builds come from CI only) | See [Installation](installation.md#linux) |
 
-Step-by-step install instructions for each OS are in [Installation](installation.md#macos).
+Install steps per OS: [Installation](installation.md#macos).
 
 ---
 
 ## First launch
 
-NodeTool shows a boot splash while the local server starts. The first start can take longer than later ones, and the splash shows the current step. If the server does not start, the splash offers **Retry start**, **Open logs**, and **Reinstall environment**.
+A boot splash shows the current step while the local server starts, and the first start takes longer. If the server does not start, the splash offers **Retry start**, **Open logs**, and **Reinstall environment**.
 
 On macOS and Linux, NodeTool shows a one-time dialog explaining that it will use the system keychain to protect your stored API keys. Windows does not show it.
 
@@ -53,7 +54,9 @@ Locations come from the app's code. Replace `~` with your home folder.
 
 | What | macOS and Linux | Windows |
 |------|-----------------|---------|
-| Database, assets, and vector store | `~/.local/share/nodetool/` (or `$XDG_DATA_HOME/nodetool/`) | `%APPDATA%\nodetool\` |
+| Project folders: workflows, timelines, documents, generated media, uploads | `~/NodeTool/<project name>/`, or where you chose. See [Project folders](workspaces.md) | `%USERPROFILE%\NodeTool\<project name>\` |
+| Personal project folder | `~/.local/share/nodetool/workspaces/` | `%APPDATA%\nodetool\workspaces\` |
+| Database, thumbnails, and vector store | `~/.local/share/nodetool/` (or `$XDG_DATA_HOME/nodetool/`) | `%APPDATA%\nodetool\` |
 | App settings (`settings.yaml`) | `~/.config/nodetool/` | `%APPDATA%\nodetool\` |
 | Log file | `~/.local/share/nodetool/logs/nodetool.log` | `%LOCALAPPDATA%\nodetool\logs\nodetool.log` |
 | Vaults | `~/.local/share/nodetool/vaults/<id>/` | `%LOCALAPPDATA%\nodetool\vaults\<id>\` |
@@ -83,15 +86,15 @@ A vault is a separate data store with its own database, assets, and RAG collecti
 
 ## Package Manager
 
-Open **Tools → Package Manager** to install system runtimes (such as Python and the model runners) and to enable, disable, install, or update node packs. See [Desktop App Views](electron-views.md#package-manager) for the screen and [Node Packs](node-packs.md) for where packs come from.
+**Tools → Package Manager** installs system runtimes (Python and the model runners) and manages node packs. See [Desktop App Views](electron-views.md#package-manager) and [Node Packs](node-packs.md).
 
-![Package Manager on the Node Packs tab](assets/screenshots/packages-manager.png)
+![Package Manager on the Built-in nodes tab](assets/screenshots/packages-manager.png)
 
 ---
 
 ## Tray and menus
 
-NodeTool keeps a tray icon while it runs. From it you can start or stop the service, show the window, open chat, mini apps, the Log Viewer, and Settings, and quit. The full item lists for the tray and the menu bar are in [Desktop App Views](electron-views.md#system-tray).
+Item lists for the tray and the menu bar are in [Desktop App Views](electron-views.md#system-tray).
 
 ---
 
@@ -103,7 +106,7 @@ Use **Tools → Log Viewer** to read the server log in the app, or **Open Log Fi
 
 ## Uninstalling
 
-Uninstalling removes the application files only. Your data, settings, logs, and Python environment stay on disk, and the Windows uninstaller keeps them on purpose. Steps for each OS are in [Uninstalling](installation.md#uninstalling). To remove everything, also delete the folders in [Where your data lives](#where-your-data-lives).
+Uninstalling removes the application files only. Your project folders, data, settings, logs, and Python environment stay on disk, and the Windows uninstaller keeps them on purpose. See [Uninstalling](installation.md#uninstalling). To remove everything, also delete the folders in [Where your data lives](#where-your-data-lives).
 
 ---
 
@@ -112,4 +115,4 @@ Uninstalling removes the application files only. Your data, settings, logs, and 
 - [Installation](installation.md)
 - [Desktop App Views](electron-views.md)
 - [Self-Hosted Deployment](self-hosted-deployment.md) for running the server without the desktop app
-- [Configuration](configuration.md)
+- [Settings](configuration.md)

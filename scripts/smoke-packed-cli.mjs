@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { NODE_PACKS, RUNTIME_LIBRARIES } from "./node-catalog/tiers.mjs";
@@ -32,7 +32,7 @@ const CLI_NAME = "@nodetool-ai/cli";
 export const CORE_INSTALL_BUDGET_KIB = 150 * 1024;
 export const REQUIRED_COMMANDS = ["info", "run", "validate", "workflows", "jobs", "assets", "secrets", "text", "serve", "packs", "models", "providers", "help"];
 export const FEATURE_REQUIRED_COMMANDS = {
-  "cli-workflow": ["run", "validate", "debug", "node", "workflows", "jobs", "assets", "secrets", "settings", "runs", "generate", "generations", "projects", "collections", "costs", "errors"],
+  "cli-workflow": ["run", "validate", "debug", "node", "workflows", "jobs", "assets", "secrets", "settings", "runs", "generate", "generations", "projects", "collections", "search", "costs", "errors"],
   "cli-harness": ["harness", "affected", "eval", "jtbd", "reliability"],
   "cli-chat": ["chat", "agent", "tools"], "cli-models": ["models"],
   "cli-admin": ["deploy", "worker", "db", "auth", "package", "runtime", "packs", "extension", "storage", "telemetry", "telegram"],
@@ -120,9 +120,22 @@ export function probeMissingFal(bin, appDir, cliOptions) {
   console.log("ok  missing FAL validates properties and fails execution with the pack name");
 }
 
-function assertDesiredSelection(env, root, selected) {
+function packsHome(env) {
+  return join(process.platform === "win32" ? join(env.HOME, "AppData", "Roaming") : env.XDG_DATA_HOME, "nodetool", "packs");
+}
+
+/** The active generation of the one pack project under `<data dir>/nodetool/packs`. */
+export function activePackProject(env) {
+  const projects = readdirSync(packsHome(env)).filter(name => existsSync(join(packsHome(env), name, "current.json")));
+  if (projects.length !== 1) { throw new Error(`Expected one pack project, found ${projects.length}`); }
+  const root = join(packsHome(env), projects[0]);
+  return join(root, JSON.parse(readFileSync(join(root, "current.json"), "utf8")).generation);
+}
+
+/** Packs install into `<data dir>/packs`, and the desired set is keyed by that directory. */
+function assertDesiredSelection(env, selected) {
   const data = process.platform === "win32" ? join(env.HOME, "AppData", "Roaming") : env.XDG_DATA_HOME;
-  const state = JSON.parse(readFileSync(join(data, "nodetool", "cli-packs.json"), "utf8"))[realpathSync(root)];
+  const state = JSON.parse(readFileSync(join(data, "nodetool", "cli-packs.json"), "utf8"))[resolve(data, "nodetool", "packs")];
   if (!state || state.dirty || selected.some(id => !state.packs.includes(id))) { throw new Error("Installed selection was not persisted as clean desired state"); }
 }
 
@@ -278,7 +291,7 @@ export function existingTarballs(packages, directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith(".tgz")) { continue; }
     const file = resolve(directory, entry.name);
-    const manifest = JSON.parse(run("tar", ["-xOf", file, "package/package.json"], {}));
+    const manifest = JSON.parse(run("tar", ["-xOf", basename(file), "package/package.json"], { cwd: dirname(file) }));
     if (!expected.has(manifest.name)) { continue; }
     if (manifest.version !== expected.get(manifest.name)) {
       throw new Error(`${manifest.name} tarball version ${manifest.version} differs from workspace ${expected.get(manifest.name)}`);
@@ -315,9 +328,19 @@ export async function probeMcp(bin, env, cwd, workflow, timeoutMs = 120_000, lau
     let stdout = "";
     let stderr = "";
     let listedTools = 0;
-    const timer = setTimeout(() => {
+    let finishing = false;
+    const finish = (error, count) => {
+      if (finishing) {
+        return;
+      }
+      finishing = true;
+      clearTimeout(timer);
+      // Wait for handles to close before callers remove the temporary database.
+      child.once("close", () => error ? reject(error) : resolvePromise(count));
       child.kill("SIGKILL");
-      reject(new Error(`mcp serve did not answer within ${timeoutMs}ms\n${stderr}`));
+    };
+    const timer = setTimeout(() => {
+      finish(new Error(`mcp serve did not answer within ${timeoutMs}ms\n${stderr}`));
     }, timeoutMs);
     child.once("error", (error) => {
       clearTimeout(timer);
@@ -325,9 +348,11 @@ export async function probeMcp(bin, env, cwd, workflow, timeoutMs = 120_000, lau
     });
     const send = (msg) => child.stdin.write(`${JSON.stringify(msg)}\n`);
     child.stderr.on("data", (d) => (stderr += d));
-    child.on("exit", (code) => {
+    child.on("close", (code) => {
       clearTimeout(timer);
-      reject(new Error(`mcp serve exited ${code} before listing tools\n${stderr}`));
+      if (!finishing) {
+        reject(new Error(`mcp serve exited ${code} before listing tools\n${stderr}`));
+      }
     });
     child.stdout.on("data", (d) => {
       stdout += d;
@@ -343,36 +368,26 @@ export async function probeMcp(bin, env, cwd, workflow, timeoutMs = 120_000, lau
         } else if (msg.id === 2) {
           listedTools = msg.result?.tools?.length ?? 0;
           if (msg.error) {
-            clearTimeout(timer);
-            child.kill();
-            reject(new Error(`tools/list failed: ${JSON.stringify(msg.error)}`));
+            finish(new Error(`tools/list failed: ${JSON.stringify(msg.error)}`));
           } else if (workflow) {
             if (!msg.result.tools.some(tool => tool.name === "execute_code")) {
-              clearTimeout(timer);
-              child.kill();
-              reject(new Error("MCP did not expose execute_code"));
+              finish(new Error("MCP did not expose execute_code"));
               return;
             }
             send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: {
               name: "execute_code", arguments: { title: "Run a core-only smoke workflow", code: mcpWorkflowCode(workflow) }
             } });
           } else {
-            clearTimeout(timer);
-            child.removeAllListeners("exit");
-            child.kill();
-            resolvePromise(msg.result.tools.length);
+            finish(null, msg.result.tools.length);
           }
         } else if (msg.id === 3) {
-          clearTimeout(timer);
-          child.removeAllListeners("exit");
-          child.kill();
           const text = (msg.result?.content ?? []).filter(item => item.type === "text").map(item => item.text).join("\n");
           if (msg.error || msg.result?.isError || !text.includes("packed MCP smoke")) {
-            reject(new Error(`MCP execute_code did not run the core workflow: ${JSON.stringify(msg)}`));
+            finish(new Error(`MCP execute_code did not run the core workflow: ${JSON.stringify(msg)}`));
           } else {
             const outcome = JSON.parse(text);
-            if (outcome.ok !== true) { reject(new Error(`MCP code action failed: ${text}`)); }
-            else { resolvePromise(listedTools); }
+            if (outcome.ok !== true) { finish(new Error(`MCP code action failed: ${text}`)); }
+            else { finish(null, listedTools); }
           }
         }
       }
@@ -532,7 +547,11 @@ project and global consumers, each with an empty HOME.
         probeInstalled: () => runFalFixture(realpathSync(bin), appDir, env, run)
       });
       const workflowArgs = ["feature", "cli-workflow"];
-      run(process.execPath, ["--input-type=module", "-e", 'await import("@nodetool-ai/dsl");'], { cwd: appDir, env, timeout: 120_000 });
+      // The workflow feature's DSL dependency lives in the pack project, never in the app.
+      // It loads only through the CLI's resolution hook, which the TypeScript workflow run below exercises.
+      if (!existsSync(join(activePackProject(env), "node_modules", "@nodetool-ai", "dsl", "package.json"))) {
+        throw new Error("The workflow feature did not install @nodetool-ai/dsl into the pack project");
+      }
       const coreWorkflow = JSON.parse(readFileSync(join(ROOT, NO_MODEL_WORKFLOW), "utf8")).graph;
       const tools = await probeMcp(bin, env, appDir, coreWorkflow);
       if (tools === 0) throw new Error("nodetool mcp serve listed no tools");
@@ -570,14 +589,15 @@ project and global consumers, each with an empty HOME.
 
     const codecFixture = join(appDir, "codec-identity.mp4");
     copyFileSync(join(ROOT, "scripts", "fixtures", "codec-identity.mp4"), codecFixture);
-    console.log(run(process.execPath, ["--input-type=module", "-e", codecProbeSource(codecFixture)], { env, cwd: appDir, timeout: 120_000 }).trim());
+    console.log(run(process.execPath, ["--input-type=module", "-e", codecProbeSource(codecFixture)], { env, cwd: activePackProject(env), timeout: 120_000 }).trim());
 
     await probeServe(bin, env, appDir, 120_000, ["server"]);
     console.log("ok  nodetool serve answers /health");
 
     run(bin, ["packs", "add", ...selectedPacks, "--yes"], { ...cliOptions, timeout: 900_000 });
     assertInstalledSelection(run(bin, ["packs", "list", "--json"], cliOptions), selectedPacks);
-    assertDesiredSelection(env, appDir, selectedPacks);
+    assertDesiredSelection(env, selectedPacks);
+    assertCoreOnlyInstall(appDir);
     run(bin, ["packs", "doctor", "--installed", "--json"], cliOptions);
     runFalFixture(realpathSync(bin), appDir, env, run);
     console.log(`ok  actual packs add installed ${selectedPacks.join(", ")} and FAL workflow completed`);
@@ -602,7 +622,8 @@ project and global consumers, each with an empty HOME.
     if (!values["core-only"]) {
       run(process.execPath, [globalEntry, "packs", "add", ...selectedPacks, "--yes"], globalOptions);
       assertInstalledSelection(run(process.execPath, [globalEntry, "packs", "list", "--json"], globalOptions), selectedPacks);
-      assertDesiredSelection(globalEnv, globalRoot, selectedPacks);
+      assertDesiredSelection(globalEnv, selectedPacks);
+      assertCoreOnlyInstall(globalRoot);
       run(process.execPath, [globalEntry, "packs", "doctor", "--installed", "--json"], globalOptions);
       runFalFixture(globalEntry, globalCwd, globalEnv, run);
       console.log("ok  global packed CLI explicitly installs independent command and node packs and executes the FAL workflow");

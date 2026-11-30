@@ -3,6 +3,7 @@
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
 #include "preview/PreviewCompositor.h"
+#include "preview/effects/Masks.h"
 #include "preview/hw/HwWindow.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -14,6 +15,25 @@
 #include <stdexcept>
 
 namespace nt::exporting {
+nt::Timeline pictureTimeline(const nt::Timeline& timeline) {
+    auto picture = timeline;
+    for (auto& clip : picture.clips) {
+        auto matte = clip.raw.value("generatedMatte").toObject();
+        if (!matte.isEmpty() && !matte.value("mediaPath").toString().isEmpty()) {
+            const QString resolved = nt::effects::resolvedGeneratedMattePath(clip);
+            if (!resolved.isEmpty()) {
+                matte.insert("mediaPath", resolved);
+                clip.raw.insert("generatedMatte", matte);
+            }
+        }
+        if ((clip.mediaType == MediaType::Video || clip.mediaType == MediaType::Image) &&
+            !clip.originalMediaPath.empty()) {
+            clip.mediaPath = clip.originalMediaPath;
+        }
+    }
+    return picture;
+}
+
 struct OffscreenFrames::Impl {
     PlaybackClock clock;
     QQuickRenderControl control;
@@ -24,12 +44,13 @@ struct OffscreenFrames::Impl {
     std::unique_ptr<QRhiRenderPassDescriptor> pass;
     std::unique_ptr<QRhiTextureRenderTarget> target;
     PreviewCompositor* compositor = nullptr;
-    void initialize(TimelineModel& model) {
+    void initialize(TimelineModel& model, nt::WorkingFormat format) {
         const QSize size(model.canvasWidth(), model.canvasHeight());
         nt::hw::prepareWindow(&window);
         window.resize(size);
         clock.setDurationMs(std::max(model.contentEndMs(), model.durationMs()) + 1000.0 / model.fps());
         compositor = new PreviewCompositor(window.contentItem());
+        compositor->setWorkingFormat(format);
         compositor->setTimeline(&model);
         compositor->setClock(&clock);
         compositor->setSize(size);
@@ -37,6 +58,8 @@ struct OffscreenFrames::Impl {
             throw std::runtime_error("QQuickRenderControl could not create a QRhi for export");
         }
         auto* rhi = control.rhi();
+        qInfo().noquote() << "native-render-backend" << rhi->backendName()
+                          << "adapter" << rhi->driverInfo().deviceName;
         texture.reset(rhi->newTexture(QRhiTexture::RGBA8, size, 1, QRhiTexture::RenderTarget));
         depth.reset(rhi->newRenderBuffer(QRhiRenderBuffer::DepthStencil, size));
         if (!texture->create() || !depth->create()) {
@@ -55,17 +78,27 @@ struct OffscreenFrames::Impl {
     ~Impl() {
         // Destroy the item before the target, window and render control, in
         // that order. The render control owns the QRhi and must die last.
+        // native-rules #3: compositor has a QQuickItem parent and is also deleted by hand here
+        // native-rules #2: naked delete of an item that Qt also owns through its parent
         delete compositor;
         window.setRenderTarget({});
     }
 };
-OffscreenFrames::OffscreenFrames(TimelineModel& model) : m_impl(std::make_unique<Impl>()) {
-    m_impl->initialize(model);
+OffscreenFrames::OffscreenFrames(TimelineModel& model, nt::WorkingFormat format) : m_impl(std::make_unique<Impl>()) {
+    m_impl->initialize(model, format);
 }
 OffscreenFrames::~OffscreenFrames() = default;
 QImage OffscreenFrames::capture(qint64 index, double fps, const std::function<bool()>& cancelled) {
+    return captureAt(static_cast<double>(index) * 1000.0 / fps, cancelled);
+}
+QImage OffscreenFrames::captureAt(double timeMs, const std::function<bool()>& cancelled) {
+    const auto working = captureWorkingAt(timeMs, cancelled);
+    return working.convertToFormat(working.format() == QImage::Format_RGBA16FPx4_Premultiplied
+        ? QImage::Format_RGBA32FPx4 : QImage::Format_RGBA8888);
+}
+QImage OffscreenFrames::captureWorkingAt(double timeMs, const std::function<bool()>& cancelled) {
     auto& s = *m_impl;
-    s.clock.seek(static_cast<double>(index) * 1000.0 / fps);
+    s.clock.seek(timeMs);
     s.compositor->requestCapture();
     QElapsedTimer timeout;
     timeout.start();
@@ -90,6 +123,6 @@ QImage OffscreenFrames::capture(qint64 index, double fps, const std::function<bo
             throw std::runtime_error("No exact compositor frame within 60 seconds");
         }
     }
-    return s.compositor->takeCapture().convertToFormat(QImage::Format_RGBA8888);
+    return s.compositor->takeCapture();
 }
 }

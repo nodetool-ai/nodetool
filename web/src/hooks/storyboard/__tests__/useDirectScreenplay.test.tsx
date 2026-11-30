@@ -11,7 +11,7 @@ import { productionRequirement } from "@nodetool-ai/protocol";
 
 const rpcRequest = jest.fn();
 jest.mock("../../../lib/websocket/rpcRequest", () => ({
-  rpcRequest: (...args: unknown[]) => rpcRequest(...(args as [])),
+  rpcRequest: (...args: unknown[]) => rpcRequest(...args),
   randomRequestId: () => "req-test"
 }));
 
@@ -36,15 +36,16 @@ const seedBoard = (): void => {
   store.setDirectorModel(BOARD, {
     type: "language_model",
     provider: "anthropic",
-    id: "claude-sonnet-5"
-  } as never);
+    id: "claude-sonnet-5",
+    name: "Claude Sonnet 5"
+  });
   store.setSetup(BOARD, { genre: "Science Fiction", stage: "genre" });
 };
 
 beforeEach(() => {
   rpcRequest.mockReset();
   mockEntities.length = 0;
-  useStoryboardStore.setState({ boards: {} } as never);
+  useStoryboardStore.setState({ boards: {} });
   seedBoard();
 });
 
@@ -71,10 +72,8 @@ describe("useDirectScreenplay", () => {
     });
 
     expect(rpcRequest).toHaveBeenCalledTimes(1);
-    const [command, data] = rpcRequest.mock.calls[0] as [
-      string,
-      Record<string, unknown>
-    ];
+    const [command, data]: [string, Record<string, unknown>] =
+      rpcRequest.mock.calls[0];
     expect(command).toBe("generate_text");
     expect(data.provider).toBe("anthropic");
     expect(data.model).toBe("claude-sonnet-5");
@@ -84,6 +83,9 @@ describe("useDirectScreenplay", () => {
     expect(String(data.prompt)).toContain("grainy 16mm, cold blues");
     // The schema pins the shot count on both ends, so the model cannot
     // return four shots for a three-shot board.
+    // SAFETY: the request's `schema` is the Director's screenplay schema, an
+    // object whose `properties.shots` carries the shot-count bounds asserted
+    // below; a missing field fails the expectations, not the cast.
     const schema = data.schema as {
       properties: { shots: { minItems: number; maxItems: number } };
     };
@@ -101,10 +103,8 @@ describe("useDirectScreenplay", () => {
       await result.current.direct(BOARD, 2);
     });
 
-    const [, request] = rpcRequest.mock.calls[0] as [
-      string,
-      Record<string, unknown>
-    ];
+    const [, request]: [string, Record<string, unknown>] =
+      rpcRequest.mock.calls[0];
     expect(String(request.prompt)).toContain("Genre:\nScience Fiction");
     expect(useStoryboardStore.getState().getBoard(BOARD)?.screenplay?.genre).toBe(
       "Science Fiction"
@@ -120,10 +120,8 @@ describe("useDirectScreenplay", () => {
       await result.current.direct(BOARD, 2);
     });
 
-    const [, request] = rpcRequest.mock.calls[0] as [
-      string,
-      Record<string, unknown>
-    ];
+    const [, request]: [string, Record<string, unknown>] =
+      rpcRequest.mock.calls[0];
     expect(String(request.prompt)).not.toContain("Genre:");
   });
 
@@ -316,7 +314,7 @@ describe("useDirectScreenplay", () => {
     });
 
     const prompt = String(
-      (rpcRequest.mock.calls[0] as [string, Record<string, unknown>])[1].prompt
+      rpcRequest.mock.calls[0][1].prompt
     );
     expect(prompt).toContain("Marta (character): red-haired keeper in an oilskin");
   });

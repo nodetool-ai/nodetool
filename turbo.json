@@ -58,6 +58,18 @@
       ],
       "outputs": ["dist/**", "!dist/native-game.mjs", "!dist/native-game.wasm", "tsconfig.tsbuildinfo"]
     },
+    "@nodetool-ai/realtime-compiler#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "src/**",
+        "!src/generated/**",
+        "scripts/**",
+        "tsconfig*.json",
+        "package.json",
+        "$TURBO_ROOT$/native/realtime/schema/plan-v1.schema.json"
+      ],
+      "outputs": ["dist/**", "src/generated/**", "tsconfig.tsbuildinfo"]
+    },
     // The web app (workspace name `nodetool`) is built by Vite, which reads
     // config, HTML and static files outside `src/`, plus build-time env:
     // GIT_COMMIT_HASH / BUILD_NUMBER in vite.config.ts and VITE_* inlined

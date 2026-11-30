@@ -12,16 +12,25 @@ export * from "./ws-commands.js";
 export * from "./bridge-frames.js";
 export * from "./graph.js";
 export * from "./graph-links.js";
+export * from "./comfy-graph.js";
 export * from "./loop.js";
 export * from "./api-types.js";
 export * from "./custom-providers.js";
 export * from "./asset-file-name.js";
+export * from "./project-directories.js";
 export * from "./mime-types.js";
+export * from "./document-embeds.js";
+export * from "./chat-attachment.js";
 export * from "./package-assets.js";
 export * from "./resource-uri.js";
+export * from "./closure.js";
+export * from "./identity-encoding.js";
 export * from "./model-selection.js";
 export * from "./reasoning-effort.js";
+export * from "./gemini-models.js";
 export * from "./example-needs.js";
+export * from "./provider-failure.js";
+export * from "./agent-model-fit.js";
 export {
   TypeMetadata,
   areTypeNamesCompatible
@@ -41,6 +50,8 @@ export * from "./render-record.js";
 export * from "./storyboard-render-spec.js";
 export * from "./style-presets.js";
 export * from "./screenplay-authoring.js";
+export * from "./storyboard-markdown.js";
+export * from "./markdown-blocks.js";
 export * from "./script-authoring.js";
 export * from "./script-link.js";
 export * from "./script-fill.js";
@@ -73,6 +84,7 @@ export * from "./game-migration.js";
 export * from "./game-slot-prompt.js";
 export * from "./game-asset-catalog.js";
 export * from "./asset-generation.js";
+export * from "./search-metadata.js";
 export * from "./production-authoring.js";
 export * from "./ai-video-production.js";
 export {
@@ -108,3 +120,4 @@ export type { MissingPackDetails, MissingPackInstall } from "./missing-pack.js";
 export * from "./native-game.js";
 
 export { nativeGameScriptDeclarations } from "./native-game-declarations.js";
+export * from "./audio-run.js";

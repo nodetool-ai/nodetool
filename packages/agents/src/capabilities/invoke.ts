@@ -15,6 +15,8 @@ import type { VectorCollection } from "@nodetool-ai/vectorstore";
 import { injectUserMessageField, Tool } from "../tools/base-tool.js";
 import {
   decidePermission,
+  grantsStandingApproval,
+  isPreapproved,
   type PermissionCategory
 } from "../tools/tool-permissions.js";
 import { validateCapabilityArgs, withSnakeCaseAliases } from "./args.js";
@@ -126,6 +128,12 @@ export interface CreateCapabilityRunOptions {
    * host can also override one.
    */
   capabilities?: Iterable<CapabilityExport>;
+  /**
+   * The only capability names this run serves, when the host limits them
+   * (`surfaceServerTools`). `invoke` refuses every other name, so a sandbox
+   * import cannot reach a capability the belt left out.
+   */
+  allowedNames?: ReadonlySet<string>;
 }
 
 /** Build a run whose `invoke` runs the gate before every implementation. */
@@ -158,6 +166,9 @@ export function createCapabilityRun(
     workflowEnvironment: options.workflowEnvironment,
     loaders: options.loaders,
     invoke: async (name, args) => {
+      if (options.allowedNames && !options.allowedNames.has(name)) {
+        throw new Error(`"${name}" is not available in this assistant`);
+      }
       const entry =
         local.get(name) ??
         (capabilitySpec(name) ? capabilityForName(name) : undefined);
@@ -201,7 +212,7 @@ export async function invokeCapability(
   rawArgs: Record<string, unknown>
 ): Promise<unknown> {
   const moduleName = capabilityModuleOf(entry.spec.name);
-  if (moduleName === "email" || moduleName === "google" || moduleName === "browser") {
+  if (moduleName === "google" || moduleName === "browser") {
     suppressRunTraceContent();
   }
   const tracer = getTracer();
@@ -244,6 +255,19 @@ export async function invokeCapability(
   });
 }
 
+/**
+ * Whether this call of `spec` must ask the user even in `auto` mode and
+ * despite a standing approval (see `CapabilitySpec.alwaysAsk`).
+ */
+export function capabilityAlwaysAsks(
+  spec: CapabilitySpec,
+  args: Record<string, unknown>
+): boolean {
+  return typeof spec.alwaysAsk === "function"
+    ? spec.alwaysAsk(args)
+    : spec.alwaysAsk === true;
+}
+
 async function invokeCapabilityImpl(
   run: CapabilityRun,
   entry: CapabilityExport,
@@ -256,15 +280,12 @@ async function invokeCapabilityImpl(
   const args = checked.args;
   const category = spec.category;
   const decision = decidePermission(run.gate.mode, category);
+  const alwaysAsk = capabilityAlwaysAsks(spec, args);
 
   // Read-class capabilities go straight to the implementation, so the "never
   // consulted by the monitor" invariant holds by construction.
-  if (category === "read") {
+  if (category === "read" && !alwaysAsk) {
     return impl(run, args);
-  }
-
-  if (decision === "allow") {
-    return runImpl(run, entry, args, category);
   }
 
   if (decision === "block") {
@@ -277,8 +298,12 @@ async function invokeCapabilityImpl(
     };
   }
 
-  // decision === "ask"
-  if (run.gate.sessionAllow.has(spec.name)) {
+  if (!alwaysAsk && decision === "allow") {
+    return runImpl(run, entry, args, category);
+  }
+
+  // decision === "ask", or spec.alwaysAsk demands explicit confirmation every time
+  if (!alwaysAsk && isPreapproved(run.gate, spec.name)) {
     return runImpl(run, entry, args, category);
   }
 
@@ -303,7 +328,7 @@ async function invokeCapabilityImpl(
     };
   }
 
-  if (answer === "allow_for_chat") {
+  if (!alwaysAsk && grantsStandingApproval(answer)) {
     run.gate.sessionAllow.add(spec.name);
   }
 

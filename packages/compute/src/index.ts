@@ -6,6 +6,13 @@ export type {
   WorkerManagerDeps,
   WorkerOrphan,
 } from "./manager.js";
+export {
+  comfyEndpointFromWsUrl,
+  isComfyServerReady,
+  waitForComfyServer,
+} from "./comfy-server.js";
+export { COMFY_PRESETS } from "./comfy-presets.js";
+export type { ComfyPreset } from "./comfy-presets.js";
 export { runReaperOnce, startReaper } from "./reaper.js";
 export {
   attachWorkerActivityHeartbeat,
@@ -18,6 +25,14 @@ export type {
 } from "./worker-heartbeat.js";
 export type { ReaperDeps, ReaperHandle, ReaperManager } from "./reaper.js";
 export { RunpodPodProvider } from "./providers/runpod.js";
+export {
+  availabilityRank,
+  fetchRunpodGpuAvailability,
+} from "./providers/runpod-availability.js";
+export type {
+  RunpodGpuAvailability,
+  RunpodStockStatus,
+} from "./providers/runpod-availability.js";
 export { VastProvider } from "./providers/vast.js";
 export { VerdaProvider } from "./providers/verda.js";
 export { VerdaApiClient, VerdaApiError } from "./providers/verda-api.js";

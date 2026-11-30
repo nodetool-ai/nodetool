@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { computeAffected } from "../../packages/cli-harness/src/affected/affected.ts";
-import { buildGateArgv, buildPlan, DOC_ONLY, MOBILE_DEPS } from "../test-affected.mjs";
+import { buildGateArgv, buildPlan, DOC_ONLY, MOBILE_DEPS, NATIVE_CTEST } from "../test-affected.mjs";
 
 /** web and electron are named after the product, not their directories. */
 const PACKAGES = [
@@ -153,7 +153,9 @@ describe("buildPlan", () => {
     "scripts/test-affected.mjs",
     "scripts/__tests__/test-affected.test.mjs",
     "scripts/__tests__/desktop-release-recovery.test.mjs",
-    "scripts/__tests__/smoke-backend-bundle.test.mjs"
+    "scripts/__tests__/smoke-backend-bundle.test.mjs",
+    "scripts/check-linux-isa-baseline.mjs",
+    "scripts/__tests__/check-linux-isa-baseline.test.mjs"
   ])("selects script regressions for %s", (file) => {
     expect(plan([file]).globalFiles).toEqual([]);
     expect(plan([file]).steps).toEqual([
@@ -167,6 +169,16 @@ describe("buildPlan", () => {
       { label: "CI planning regressions", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/ci-plan.test.mjs"] }
     ]);
   });
+
+  it.each(["scripts/code-health.mjs", "scripts/code-health/dashboard.html", "scripts/__tests__/code-health.test.mjs"])(
+    "selects only the code-health tests for %s",
+    (file) => {
+      expect(plan([file]).globalFiles).toEqual([]);
+      expect(plan([file]).steps).toEqual([
+        { label: "code-health dashboard", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/code-health.test.mjs"] }
+      ]);
+    }
+  );
 
   it("checks smoke behavior and the real bundle when the backend smoke changes", () => {
     expect(plan(["scripts/smoke-backend-bundle.mjs"]).globalFiles).toEqual([]);
@@ -226,7 +238,7 @@ describe("buildPlan", () => {
     expect(steps[0].label).toBe("web: tests related to 1 changed file(s)");
     expect(steps[0].args).toContain("--findRelatedTests");
     expect(steps[0].args).toContain("--passWithNoTests");
-    expect(steps[0].args.at(-2)).toMatch(/web\/src\/utils\/ColorUtils\.ts$/);
+    expect(steps[0].args.at(-2).replaceAll("\\", "/")).toMatch(/web\/src\/utils\/ColorUtils\.ts$/);
   });
 
   it("runs an app's whole suite when a package it depends on changed", () => {
@@ -311,6 +323,28 @@ describe("buildPlan", () => {
     ]);
   });
 
+  it.each(["native/account/src/account_session.cpp", "native/account-helper/src/main.cpp"])(
+    "builds and tests the account helper when %s changes",
+    (file) => {
+      const steps = plan([file]).steps;
+      expect(steps.map((s) => [s.command, ...s.args])).toEqual([
+        ["node", "electron/scripts/build-account-helper.mjs", "--test"]
+      ]);
+    }
+  );
+
+  it.each([
+    "native/parity/census.mjs",
+    "native/parity/registry.json",
+    "native/parity/host/ParityHost.cpp"
+  ])("selects the native parity checks for %s", (file) => {
+    expect(plan([file]).globalFiles).toEqual([]);
+    expect(plan([file]).steps.map((step) => step.label)).toEqual([
+      "native parity: census",
+      "native parity: unit tests"
+    ]);
+  });
+
   it.each([
     "native/chat/src/runtime/ChatSession.cpp",
     "native/chat/qml/ChatPanel.qml",
@@ -324,6 +358,42 @@ describe("buildPlan", () => {
   });
 
   it.each([
+    "native/kernels/src/audio.cpp",
+    "native/kernels/include/nodetool/kernels.h",
+    "native/graph-runner/src/kernel/task.cpp",
+    "native/graph-runner/CMakeLists.txt",
+    "native/graph-runner/guest/host/provider-jobs.mjs",
+    "native/jobs/src/job_core.cpp",
+    "native/gpu-preview/src/GpuPreviewItem.cpp",
+    "native/node-editor/src/main.cpp",
+    "native/model-picker/CMakeLists.txt",
+    "native/realtime/spike/buffered-audio/driver.cpp",
+    "native/realtime/spike/sync/analyze.mjs",
+    "native/storyboard/src/StoryboardMarkdown.cpp",
+    "native/timeline/src/main.cpp"
+  ])("selects the affected native ctest tests for %s", (file) => {
+    expect(plan([file]).globalFiles).toEqual([]);
+    expect(plan([file]).steps).toEqual([
+      { label: "native ctest: affected tests", command: "node", args: ["scripts/test-affected-native.mjs"] }
+    ]);
+  });
+
+  it("runs the native selection once for changes in several native projects", () => {
+    expect(plan(["native/graph-runner/src/main.cpp", "native/timeline/src/main.cpp"]).steps).toEqual([NATIVE_CTEST]);
+  });
+
+  it.each([
+    "scripts/test-affected-native.mjs",
+    "scripts/__tests__/test-affected-native.test.mjs",
+    "scripts/__tests__/fixtures/test-affected-native/ctest.json",
+    "scripts/native-ci-test-selection.mjs",
+    "scripts/__tests__/native-ci-test-selection.test.mjs"
+  ])("tests the native selection rules for %s", (file) => {
+    expect(plan([file]).globalFiles).toEqual([]);
+    expect(labels([file])).toEqual(["native test selection"]);
+  });
+
+  it.each([
     "native/ui_primitives/qml/EditorButton.qml",
     "native/ui_primitives/CMakeLists.txt",
     "native/ui_primitives/tools/check_design.py"
@@ -334,6 +404,18 @@ describe("buildPlan", () => {
       { label: "native UI: dependency boundaries", command: "python3", args: ["native/ui_primitives/tools/check_dependencies.py"] }
     ]);
   });
+
+  it.each(["native/files/qml/FilesPanel.qml", "native/files/src/ProjectFiles.cpp"])(
+    "selects the native UI checks and the affected ctest tests for %s",
+    (file) => {
+      expect(plan([file]).globalFiles).toEqual([]);
+      expect(labels([file])).toEqual([
+        "native UI: design contracts",
+        "native UI: dependency boundaries",
+        "native ctest: affected tests"
+      ]);
+    }
+  );
 
   it("runs each check once and still runs the owning workspaces", () => {
     expect(
@@ -429,7 +511,7 @@ describe("buildGateArgv", () => {
 
 describe("DOC_ONLY", () => {
   it("matches documentation and nothing that can change a run", () => {
-    for (const doc of ["AGENTS.md", "docs/a/b.md", ".github/workflows/x.yml", "LICENSE"]) {
+    for (const doc of ["AGENTS.md", "docs/a/b.md", ".github/workflows/x.yml", "LICENSE", "glama.json"]) {
       expect(DOC_ONLY.test(doc), doc).toBe(true);
     }
     for (const code of [

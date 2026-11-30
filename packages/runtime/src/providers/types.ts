@@ -49,7 +49,20 @@ export interface VideoModel {
   durations?: number[];
   resolutions?: string[];
   aspectRatios?: string[];
+  /** Exact media counts a graph-backed model consumes, when the provider knows them. */
+  inputs?: { image: number; video: number; audio: number };
+  /**
+   * Whether an image-to-video model takes `endImage`: it must have one
+   * (`required`), may take one (`optional`), or refuses one (`none`). Absent
+   * when the provider cannot tell without the model's live schema.
+   */
+  endFrame?: VideoEndFrame;
+  /** Execution adapter facts for a model whose files run on this host. */
+  adapter?: ModelAdapterInfo;
 }
+
+/** See {@link VideoModel.endFrame}. */
+export type VideoEndFrame = "required" | "optional" | "none";
 
 export interface ModelArtifactRef {
   source: "huggingface";
@@ -129,6 +142,7 @@ export interface AudioToAudioModel {
 }
 
 export interface AudioToAudioParams {
+  signal?: AbortSignal;
   model: AudioToAudioModel;
   /** What the transform should do, for endpoints that take direction. */
   prompt?: string | null;
@@ -681,6 +695,117 @@ export interface TextToMusicParams {
   timeoutSeconds?: number | null;
 }
 
+/**
+ * The music tasks a {@link MusicModel} can list in `supportedTasks`. Each one
+ * is a provider capability of the same name and one `BaseProvider` method:
+ *
+ * - `text_to_music`: {@link BaseProvider.textToMusic}, prompt and lyrics in.
+ * - `music_cover`: {@link BaseProvider.musicCover}, re-render a song in a new
+ *   style while it keeps its melody and structure.
+ * - `music_extend`: {@link BaseProvider.musicExtend}, continue a song forward
+ *   or add an intro before it.
+ * - `music_inpaint`: {@link BaseProvider.musicInpaint}, regenerate a time
+ *   window, add a layer over the song, or extract one part of it.
+ * - `stem_separation`: {@link BaseProvider.separateStems}, split a finished
+ *   mix into stems.
+ */
+export const MUSIC_TASKS = [
+  "text_to_music",
+  "music_cover",
+  "music_extend",
+  "music_inpaint",
+  "stem_separation"
+] as const;
+export type MusicTask = (typeof MUSIC_TASKS)[number];
+
+/** Fields every music task that starts from an existing song shares. */
+export interface MusicSourceParams {
+  signal?: AbortSignal;
+  model: MusicModel;
+  /** Target style, mood and instruments for the new audio. */
+  prompt?: string | null;
+  /** Lyrics for the new audio, for vocal models. */
+  lyrics?: string | null;
+  /** MIME type of the source audio, when the caller knows it. */
+  sourceMimeType?: string | null;
+  seed?: number | null;
+  /** Requested output container hint (e.g. "mp3", "wav"). */
+  audioFormat?: string | null;
+  /** Per-call timeout. Providers translate this into a max polling window. */
+  timeoutSeconds?: number | null;
+}
+
+/** Re-render a song in a new style, keeping its melody and structure. */
+export interface MusicCoverParams extends MusicSourceParams {
+  /** A second song whose timbre and style the result should take. */
+  styleReference?: Uint8Array | null;
+  /**
+   * How closely the result follows the source audio, 0..1. High keeps the
+   * source, low gives the prompt more room.
+   */
+  strength?: number | null;
+  /** Style of the source, for endpoints that edit from one style to another. */
+  sourcePrompt?: string | null;
+  /** Lyrics of the source, for endpoints that edit from one text to another. */
+  sourceLyrics?: string | null;
+  /** Ask for a result without vocals. */
+  instrumental?: boolean | null;
+}
+
+/** Continue a song. Either side may be set, or both. */
+export interface MusicExtendParams extends MusicSourceParams {
+  /** Seconds of new audio to add after the end. */
+  extendAfterSeconds?: number | null;
+  /** Seconds of new audio to add before the start. */
+  extendBeforeSeconds?: number | null;
+  /**
+   * Point in the source, in seconds, where the continuation branches off.
+   * Audio after it is replaced. Unset means the end of the source.
+   */
+  continueAtSeconds?: number | null;
+}
+
+/**
+ * What {@link BaseProvider.musicInpaint} does inside the window:
+ * `replace` regenerates it, `layer` adds a new part (`track`) over the song,
+ * `extract` isolates one part (`track`) of the song.
+ */
+export type MusicInpaintMode = "replace" | "layer" | "extract";
+
+export interface MusicInpaintParams extends MusicSourceParams {
+  /** Window start in seconds. Unset means the start of the song. */
+  startSeconds?: number | null;
+  /** Window end in seconds. Unset means the end of the song. */
+  endSeconds?: number | null;
+  /** Defaults to `replace`. */
+  mode?: MusicInpaintMode | null;
+  /** The part to add or extract, e.g. `vocals`, `drums`, `bass`. */
+  track?: string | null;
+}
+
+export interface StemSeparationParams {
+  signal?: AbortSignal;
+  model: MusicModel;
+  /** MIME type of the source audio, when the caller knows it. */
+  sourceMimeType?: string | null;
+  /** Requested output container hint (e.g. "mp3", "wav"). */
+  audioFormat?: string | null;
+  /** Per-call timeout. Providers translate this into a max polling window. */
+  timeoutSeconds?: number | null;
+}
+
+/** One separated part of a mix. */
+export interface AudioStem {
+  /** The part's name as the provider reports it, e.g. `vocals`, `drums`. */
+  name: string;
+  data: Uint8Array;
+  mimeType: string;
+}
+
+export interface StemSeparationResult {
+  stems: AudioStem[];
+}
+
 export interface TextToVideoParams {
   model: VideoModel;
   prompt: string;
@@ -758,9 +883,19 @@ export interface ReferenceToVideoParams extends TextToVideoParams {
  * prompt (e.g. style transfer, motion restyle). Mirrors `ImageToImageParams`
  * for the video domain.
  */
+/**
+ * How a video-to-video model reuses the source video:
+ * - `creative_remix`: remake the same ad or clip with the user's own product and characters.
+ * - `object_swap`: keep the actions and camera work, replace only the named content.
+ * - `motion_transfer`: keep the motion and camera work, the subject in the reference images performs it.
+ */
+export type VideoRecreateMode = "creative_remix" | "object_swap" | "motion_transfer";
+
 export interface VideoToVideoParams {
   model: VideoModel;
   prompt?: string | null;
+  /** Recreate mode for models that offer several. Providers with one behavior ignore it. */
+  mode?: VideoRecreateMode | null;
   /** Ordered identity/style images, separate from the source video. */
   referenceImages?: readonly Uint8Array[];
   referenceAssetIds?: readonly string[];
@@ -864,6 +999,9 @@ export interface OutpaintVideoParams {
  * ride along in the params.
  */
 export interface LipSyncParams {
+  /** MIME of the primary visual, defaults to video/mp4 for existing callers. */
+  visualMimeType?: string;
+  audioMimeType?: string;
   model: VideoModel;
   /** Encoded audio bytes (e.g. WAV/MP3) the mouth motion should follow. */
   audio: Uint8Array;

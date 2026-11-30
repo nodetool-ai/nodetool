@@ -3,7 +3,7 @@
  * VideoPlayer
  *
  * Embeddable video player with custom controls — play/pause, seek,
- * timestamp readout, and playback-speed selector. Used by ContentCardBody
+ * timestamp readout, and playback-speed selector (a mute toggle when compact). Used by ContentCardBody
  * (video variant) and anywhere else a compact in-node video preview is needed.
  *
  * Controls auto-hide after a short delay of mouse inactivity over the surface
@@ -26,6 +26,8 @@ import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import PauseIcon from "@mui/icons-material/Pause";
 import FullscreenIcon from "@mui/icons-material/Fullscreen";
 import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
+import VolumeUpIcon from "@mui/icons-material/VolumeUp";
+import VolumeOffIcon from "@mui/icons-material/VolumeOff";
 import { IconButton } from "@mui/material";
 import { BORDER_RADIUS, MOTION, reducedMotion } from "./tokens";
 import { SPACING, getSpacingPx } from "./spacing";
@@ -88,7 +90,7 @@ const styles = (theme: Theme, controlsVisible: boolean) =>
       opacity: 1,
       pointerEvents: "auto"
     },
-    ".play-button, .fullscreen-button": {
+    ".play-button, .mute-button, .fullscreen-button": {
       width: 28,
       height: 28,
       flexShrink: 0,
@@ -199,10 +201,21 @@ export interface VideoPlayerProps {
    */
   hoverControls?: boolean;
   /**
+   * Render the video with no controls and no click-to-toggle, for a looping
+   * preview inside a tile that owns the pointer and keyboard. Pair with
+   * `autoplay`, `loop` and `muted`.
+   */
+  bare?: boolean;
+  /**
    * Park the player at this time, in seconds: once the media has loaded and
    * again whenever the value changes. A timeline's match frame uses it.
    */
   seekToSeconds?: number;
+  /**
+   * Lay the controls out for a narrow panel: a mute toggle replaces the
+   * playback-speed selector.
+   */
+  compact?: boolean;
   className?: string;
 }
 
@@ -217,7 +230,9 @@ const ResolvedVideoPlayer: React.FC<Omit<VideoPlayerProps, "locator">> = ({
   label,
   prominentPlay = false,
   hoverControls = false,
+  bare = false,
   seekToSeconds,
+  compact = false,
   className
 }) => {
   const theme = useTheme();
@@ -232,6 +247,18 @@ const ResolvedVideoPlayer: React.FC<Omit<VideoPlayerProps, "locator">> = ({
   const [speed, setSpeed] = useState(1);
   const [controlsVisible, setControlsVisible] = useState(!hoverControls);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isMuted, setIsMuted] = useState(muted);
+
+  useEffect(() => {
+    setIsMuted(muted);
+  }, [muted]);
+
+  const handleToggleMute = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) {return;}
+    v.muted = !v.muted;
+    setIsMuted(v.muted);
+  }, []);
 
   const scheduleHide = useCallback(() => {
     if (hideTimerRef.current) {clearTimeout(hideTimerRef.current);}
@@ -375,7 +402,7 @@ const ResolvedVideoPlayer: React.FC<Omit<VideoPlayerProps, "locator">> = ({
         poster={poster || undefined}
         autoPlay={autoplay}
         loop={loop}
-        muted={muted}
+        muted={isMuted}
         playsInline
         preload="metadata"
         aria-label={playerLabel}
@@ -383,9 +410,9 @@ const ResolvedVideoPlayer: React.FC<Omit<VideoPlayerProps, "locator">> = ({
         onPause={handlePause}
         onLoadedMetadata={handleLoadedMetadata}
         onTimeUpdate={handleVideoTimeUpdate}
-        onClick={handleTogglePlay}
+        onClick={bare ? undefined : handleTogglePlay}
       />
-      {prominentPlay && !isPlaying && (
+      {prominentPlay && !bare && !isPlaying && (
         <IconButton
           aria-label={t("i18n-next86.videoPlayer.playClip")}
           onClick={handleTogglePlay}
@@ -414,51 +441,64 @@ const ResolvedVideoPlayer: React.FC<Omit<VideoPlayerProps, "locator">> = ({
           <PlayArrowIcon />
         </IconButton>
       )}
-      <div className="controls">
-        <IconButton
-          className="play-button"
-          size="small"
-          onClick={handleTogglePlay}
-          aria-label={isPlaying ? t("i18n-next86.videoPlayer.pause") : t("i18n-next86.videoPlayer.play")}
-        >
-          {isPlaying ? <PauseIcon /> : <PlayArrowIcon />}
-        </IconButton>
-        <input
-          type="range"
-          className="seek"
-          min={0}
-          max={duration || 0}
-          step={0.05}
-          value={currentTime}
-          onChange={handleSeek}
-          aria-label={t("i18n-next86.videoPlayer.seek")}
-        />
-        <span className="timestamp">
-          {formatTime(currentTime)} / {formatTime(duration)}
-        </span>
-        <select
-          className="speed-select"
-          value={speed}
-          onChange={handleSpeedChange}
-          aria-label={t("i18n-next86.videoPlayer.playbackSpeed")}
-        >
-          {SPEED_OPTIONS.map((s) => (
-            <option key={s} value={s}>
-              {s}×
-            </option>
-          ))}
-        </select>
-        {fullscreenAvailable && (
+      {!bare && (
+        <div className="controls">
           <IconButton
-            className="fullscreen-button"
+            className="play-button"
             size="small"
-            onClick={handleToggleFullscreen}
-            aria-label={isFullscreen ? t("i18n-next86.videoPlayer.exitFullscreen") : t("i18n-next86.videoPlayer.enterFullscreen")}
+            onClick={handleTogglePlay}
+            aria-label={isPlaying ? t("i18n-next86.videoPlayer.pause") : t("i18n-next86.videoPlayer.play")}
           >
-            {isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
+            {isPlaying ? <PauseIcon /> : <PlayArrowIcon />}
           </IconButton>
-        )}
-      </div>
+          <input
+            type="range"
+            className="seek"
+            min={0}
+            max={duration || 0}
+            step={0.05}
+            value={currentTime}
+            onChange={handleSeek}
+            aria-label={t("i18n-next86.videoPlayer.seek")}
+          />
+          <span className="timestamp">
+            {formatTime(currentTime)} / {formatTime(duration)}
+          </span>
+          {compact ? (
+            <IconButton
+              className="mute-button"
+              size="small"
+              onClick={handleToggleMute}
+              aria-label={isMuted ? t("i18n-next86.videoPlayer.unmute") : t("i18n-next86.videoPlayer.mute")}
+            >
+              {isMuted ? <VolumeOffIcon /> : <VolumeUpIcon />}
+            </IconButton>
+          ) : (
+            <select
+              className="speed-select"
+              value={speed}
+              onChange={handleSpeedChange}
+              aria-label={t("i18n-next86.videoPlayer.playbackSpeed")}
+            >
+              {SPEED_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {s}×
+                </option>
+              ))}
+            </select>
+          )}
+          {fullscreenAvailable && (
+            <IconButton
+              className="fullscreen-button"
+              size="small"
+              onClick={handleToggleFullscreen}
+              aria-label={isFullscreen ? t("i18n-next86.videoPlayer.exitFullscreen") : t("i18n-next86.videoPlayer.enterFullscreen")}
+            >
+              {isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
+            </IconButton>
+          )}
+        </div>
+      )}
     </div>
   );
 };

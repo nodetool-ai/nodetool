@@ -40,7 +40,7 @@ describe("EmbeddingNode (OpenAI)", () => {
   it("returns expected defaults", () => {
     const d = new EmbeddingNode().serialize();
     expect(d.input).toBe("");
-    expect(d.model).toBe("text-embedding-3-small");
+    expect(d.model).toMatchObject({ id: "text-embedding-3-small" });
     expect(d.chunk_size).toBe(4096);
   });
 
@@ -117,11 +117,20 @@ describe("WebSearchNode (OpenAI)", () => {
     await expect(node.process()).rejects.toThrow(/query cannot be empty/i);
   });
 
-  it("calls chat/completions with web_search_options", async () => {
+  it("calls the Responses API with the web_search tool", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
-        choices: [{ message: { content: "Search result text" } }]
+        output: [
+          { type: "web_search_call", status: "completed" },
+          {
+            type: "message",
+            content: [
+              { type: "output_text", text: "Search ", annotations: [] },
+              { type: "output_text", text: "result text", annotations: [] }
+            ]
+          }
+        ]
       })
     });
 
@@ -132,9 +141,11 @@ describe("WebSearchNode (OpenAI)", () => {
     node.setDynamic("_secrets", { OPENAI_API_KEY: "k" });
     const result = await node.process();
 
+    expect(mockFetch.mock.calls[0][0]).toMatch(/\/responses$/);
     const body = JSON.parse(mockFetch.mock.calls[0][1].body);
-    expect(body.model).toBe("gpt-4o-search-preview");
-    expect(body.web_search_options).toBeDefined();
+    expect(body.model).toBe("gpt-6.2-sol");
+    expect(body.tools).toEqual([{ type: "web_search" }]);
+    expect(body.input).toBe("latest news");
     expect(result.output).toBe("Search result text");
   });
 });
@@ -221,7 +232,7 @@ describe("CreateImageNode", () => {
   it("returns expected defaults", () => {
     const d = new CreateImageNode().serialize();
     expect(d.prompt).toBe("");
-    expect(d.model).toBe("gpt-image-1");
+    expect(d.model).toMatchObject({ id: "gpt-image-1" });
     expect(d.size).toBe("1024x1024");
     expect(d.quality).toBe("high");
   });
@@ -290,7 +301,7 @@ describe("EditImageNode", () => {
   it("returns expected defaults", () => {
     const d = new EditImageNode().serialize();
     expect(d.prompt).toBe("");
-    expect(d.model).toBe("gpt-image-1");
+    expect(d.model).toMatchObject({ id: "gpt-image-1" });
   });
 
   it("throws when prompt is empty", async () => {
@@ -356,7 +367,7 @@ describe("TextToSpeechNode", () => {
 
   it("returns expected defaults", () => {
     const d = new TextToSpeechNode().serialize();
-    expect(d.model).toBe("tts-1");
+    expect(d.model).toMatchObject({ id: "tts-1" });
     expect(d.voice).toBe("alloy");
     expect(d.speed).toBe(1.0);
   });
@@ -382,6 +393,24 @@ describe("TextToSpeechNode", () => {
     expect(output.data).toBe(Buffer.from([1, 2, 3, 4]).toString("base64"));
     expect((output.data as string).startsWith("data:")).toBe(false);
     expect(output.content_type).toBe("audio/mpeg");
+  });
+
+  it.each([
+    { label: "picker voice", model: { id: "tts-1", selected_voice: "nova" }, expected: "nova" },
+    { label: "legacy model id", model: "tts-1", expected: "echo" },
+    { label: "model without a picked voice", model: { id: "tts-1" }, expected: "echo" },
+    { label: "empty picker voice", model: { id: "tts-1", selected_voice: "" }, expected: "echo" }
+  ])("sends the $label to the speech API", async ({ model, expected }) => {
+    mockFetch.mockResolvedValueOnce(new Response(new Uint8Array([1, 2])));
+    const node = new TextToSpeechNode();
+    node.assign({ input: "Hello", model, voice: "echo" });
+    node.setDynamic("_secrets", { OPENAI_API_KEY: "k" });
+
+    await node.process();
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body).toMatchObject({ model: "tts-1", voice: expected });
   });
 });
 
@@ -437,7 +466,7 @@ describe("TranscribeNode", () => {
 
   it("returns expected defaults", () => {
     const d = new TranscribeNode().serialize();
-    expect(d.model).toBe("whisper-1");
+    expect(d.model).toMatchObject({ id: "whisper-1" });
     expect(d.language).toBe("auto_detect");
     expect(d.timestamps).toBe(false);
   });

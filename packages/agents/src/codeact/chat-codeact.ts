@@ -66,9 +66,13 @@ import {
 import {
   CODEACT_PRELUDE,
   DEFAULT_MAX_TOOL_CALLS_PER_ACTION,
+  createSignatureDisclosure,
   extractErrorPayload,
+  isArgumentValidationFailure,
   toTransferable,
+  toolSearchDetail,
   toolSearchHit,
+  type SignatureDisclosure,
   type ToolSearchHit,
   type ToolSignatureSource
 } from "./tool-api.js";
@@ -84,16 +88,17 @@ import {
 } from "./execute-code-contract.js";
 import {
   GRAPH_MODEL_PRELUDE,
-  GRAPH_MODEL_PROMPT_SECTION,
   GRAPH_MODEL_TOOL_NAMES,
   hasGraphModelTools
 } from "./graph-model.js";
-import { annotateFailure } from "./action-diagnostics.js";
+import { actionLineOffset, annotateFailure } from "./action-diagnostics.js";
+import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
 import {
   NODETOOL_API_PRELUDE_FULL,
   buildNodetoolApiPromptSection,
   hasNodetoolApiTools,
-  nodetoolApiCoveredToolNames
+  nodetoolApiCoveredToolNames,
+  renderNodetoolNamespaceLine
 } from "./nodetool-api.js";
 import {
   isFiniteNumber,
@@ -142,6 +147,12 @@ export interface ChatCodeActSessionOptions {
    * resumable session survive a change of focus.
    */
   turnToolNames?: Iterable<string>;
+  /**
+   * The `nodetool.*` namespace of the focused document, such as `sketches`.
+   * Its full entry goes in {@link ChatCodeActSession.turnPromptSection}. The
+   * system section keeps the one-line summary of every namespace.
+   */
+  turnNamespace?: string;
   /**
    * Tools the caller also offers as ordinary provider tools. They stay on the
    * belt — code composes them — but the prompt documents them as direct calls
@@ -210,13 +221,40 @@ export interface ChatCodeActSession {
   toolCallCount(): number;
 }
 
+/** The guest's bridge into one bridged tool call. */
+type CallTool = (
+  name: unknown,
+  argsJson: unknown
+) => Promise<{ ok: true; result: unknown } | { ok: false; error: string }>;
+
 interface ActionObservation {
   ok: boolean;
+  /** Type errors in a graph program; the action ran regardless. */
+  typeWarnings?: string;
   result?: unknown;
   error?: string;
   stack?: string;
   logs?: string[];
   toolCalls: number;
+}
+
+/**
+ * The calls a failed action completed before it threw. Their effects persist,
+ * and a model that retries the whole action repeats them: an image generated
+ * twice, a node added twice.
+ */
+export function completedCallsNote(completed: readonly string[]): string | null {
+  if (completed.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const name of completed) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const list = [...counts.entries()]
+    .map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
+    .join(", ");
+  return (
+    `Before the error, this action completed ${completed.length} tool ` +
+    `call${completed.length === 1 ? "" : "s"}: ${list}. Their effects persist. ` +
+    "Read the current state, then do only what is still missing."
+  );
 }
 
 /**
@@ -349,8 +387,8 @@ export function createChatCodeActSession(
     if (names === undefined) graftExports.set(module, [tool.name]);
     else names.push(tool.name);
   }
-  const sessionModules = [...graftExports.entries()].map(
-    ([module, exports]) => ({
+  const sessionModulesFor = (callTool: CallTool) =>
+    [...graftExports.entries()].map(([module, exports]) => ({
       module,
       exports,
       call: async (name: string, args: unknown) => {
@@ -358,8 +396,7 @@ export function createChatCodeActSession(
         if (r.ok !== true) throw new Error(r.error);
         return r.result;
       }
-    })
-  );
+    }));
   const maxCallsPerAction =
     options.maxToolCallsPerAction ?? DEFAULT_MAX_TOOL_CALLS_PER_ACTION;
   const withGraphModel = hasGraphModelTools(toolNames);
@@ -370,12 +407,19 @@ export function createChatCodeActSession(
   // memory (`nodetool.memory.*`).
   const graphQueues: Record<string, unknown> = {};
   let totalCalls = 0;
-  let actionCalls = 0;
 
-  const callTool = async (
-    name: unknown,
-    argsJson: unknown
-  ): Promise<{ ok: true; result: unknown } | { ok: false; error: string }> => {
+  // Each action counts its own calls and discloses each tool's signature on
+  // its own. An MCP client can run two actions on one session at once, so a
+  // session-wide counter reset at each start let one action's start lift the
+  // other's budget.
+  const callToolFor = (action: {
+    calls: number;
+    disclosure: SignatureDisclosure;
+    completed: string[];
+  }): CallTool => async (
+    name,
+    argsJson
+  ) => {
     try {
       if (!isString(name) || !byName.has(name)) {
         return {
@@ -383,7 +427,7 @@ export function createChatCodeActSession(
           error: `Unknown tool "${String(name)}". Use nodetool.searchTools() to discover tools.`
         };
       }
-      if (actionCalls >= maxCallsPerAction) {
+      if (action.calls >= maxCallsPerAction) {
         return {
           ok: false,
           error:
@@ -391,7 +435,7 @@ export function createChatCodeActSession(
             `calls). Return an intermediate result and continue in the next action.`
         };
       }
-      actionCalls++;
+      action.calls++;
       totalCalls++;
 
       let args: Record<string, unknown> = {};
@@ -434,11 +478,22 @@ export function createChatCodeActSession(
       const value = stripImagePayload(normalizeToolResult(raw));
       const errorPayload = extractErrorPayload(value);
       if (errorPayload !== null) {
-        return { ok: false, error: `tools.${name}: ${errorPayload}` };
+        const message = isArgumentValidationFailure(value)
+          ? action.disclosure.withSignature(byName.get(name), errorPayload)
+          : errorPayload;
+        return { ok: false, error: `tools.${name}: ${message}` };
       }
+      action.completed.push(name);
       return { ok: true, result: toTransferable(value) };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      const message = e instanceof Error ? e.message : String(e);
+      const tool = isString(name) ? byName.get(name) : undefined;
+      return {
+        ok: false,
+        error: isArgumentValidationFailure(e)
+          ? action.disclosure.withSignature(tool, message)
+          : message
+      };
     }
   };
 
@@ -463,12 +518,15 @@ export function createChatCodeActSession(
       const limit = isFiniteNumber(maxResults)
         ? Math.max(1, Math.min(25, Math.floor(maxResults)))
         : 5;
-      const hits = searchTools(searchCatalog, String(query ?? ""), limit).map(
+      const text = String(query ?? "");
+      const detail = toolSearchDetail(text);
+      const hits = searchTools(searchCatalog, text, limit).map(
         (entry): ToolSearchHit =>
           toolSearchHit(
             byName.get(entry.name) as ToolSignatureSource,
             capabilityModuleOf(entry.name) ??
-              graftedModuleFor(entry.name)
+              graftedModuleFor(entry.name),
+            detail
           )
       );
       return { ok: true, result: hits };
@@ -517,8 +575,10 @@ export function createChatCodeActSession(
         nativeFlow: withFlow
       })
     : "";
+  // The graph object model (`openWorkflow()`) is documented in the workflow
+  // guide a chat host sends with a workflow-focused turn, not here: most chat
+  // turns edit no graph, and the system section is sent with every request.
   const extraSections: string[] = [];
-  if (withGraphModel) extraSections.push(GRAPH_MODEL_PROMPT_SECTION);
   if (nodetoolApiSection) extraSections.push(nodetoolApiSection);
   if (withFabric) extraSections.push(FABRIC_PROMPT_SECTION);
 
@@ -540,7 +600,11 @@ export function createChatCodeActSession(
   const turnPromptSection = buildCodeActTurnSection({
     tools: turnTools,
     graftedSpecifiers,
-    packageLines: packagePromptLines(turnPackages, sandboxModuleCatalog)
+    packageLines: packagePromptLines(turnPackages, sandboxModuleCatalog),
+    namespaceEntry:
+      withNodetoolApi && options.turnNamespace
+        ? renderNodetoolNamespaceLine(options.turnNamespace, toolNames)
+        : ""
   });
 
   const preludeParts = [CODEACT_PRELUDE];
@@ -571,7 +635,17 @@ export function createChatCodeActSession(
         toolCalls: 0
       } satisfies ActionObservation);
     }
-    const mountOptions: MountCapabilityModulesOptions = {};
+    const action = {
+      calls: 0,
+      disclosure: createSignatureDisclosure(),
+      completed: [] as string[]
+    };
+    const callTool = callToolFor(action);
+    const sessionModules = sessionModulesFor(callTool);
+    const mountOptions: MountCapabilityModulesOptions = {
+      disclosure: action.disclosure,
+      onCallCompleted: (name) => action.completed.push(name)
+    };
     if (options.signal !== undefined) mountOptions.signal = options.signal;
     if (sessionModules.length > 0) mountOptions.session = sessionModules;
     const platform = await mountCapabilityModules(
@@ -599,7 +673,6 @@ export function createChatCodeActSession(
         toolCalls: 0
       } satisfies ActionObservation);
     }
-    actionCalls = 0;
 
     const context = options.context;
     const resolveMediaRef = context
@@ -660,7 +733,8 @@ export function createChatCodeActSession(
         __toolModules: graftedModules,
         __finish: finishBridge,
         __searchTools: searchToolsBridge,
-        __graphQueues: graphQueues
+        __graphQueues: graphQueues,
+        ...dslSourceLineGlobals(actionLineOffset(prelude, code), code)
       }
     };
     if (resolveMediaRef !== undefined) {
@@ -672,8 +746,11 @@ export function createChatCodeActSession(
 
     const observation: ActionObservation = {
       ok: outcome.success,
-      toolCalls: actionCalls
+      toolCalls: action.calls
     };
+    if (mount.typeWarnings !== undefined) {
+      observation.typeWarnings = mount.typeWarnings;
+    }
     if (outcome.success) {
       if (outcome.result !== undefined) observation.result = outcome.result;
     } else {
@@ -681,6 +758,8 @@ export function createChatCodeActSession(
         observation,
         annotateFailure(outcome.error, outcome.stack, prelude, code)
       );
+      const ran = completedCallsNote(action.completed);
+      if (ran !== null) observation.error = `${observation.error ?? ""}\n${ran}`;
     }
     if (outcome.logs && outcome.logs.length > 0) {
       observation.logs = outcome.logs;
@@ -692,8 +771,8 @@ export function createChatCodeActSession(
     providerTool: {
       name: EXECUTE_CODE_TOOL_NAME,
       description:
-        "Execute a JavaScript action in the sandbox. The observation " +
-        "(return value, logs, error) is the tool result.",
+        "Run a JavaScript action in the sandbox. Its return value, logs and " +
+        "error are the result.",
       inputSchema: EXECUTE_CODE_INPUT_SCHEMA
     },
     systemPromptSection,

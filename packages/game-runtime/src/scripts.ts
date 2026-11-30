@@ -201,6 +201,12 @@ export interface GameScriptOptions {
    * outcome depends on timing, so a session that skipped one may not replay identically.
    */
   readonly overrun?: "fail" | "skip";
+  /**
+   * A test run, such as `nodetool game simulate`. Scripts read `input.test` as true, and a failing `assert` command
+   * fails the call. In play `input.test` is absent and `assert` commands are dropped. Scripts may branch on the flag,
+   * so a test run replays identically only as another test run.
+   */
+  readonly test?: boolean;
 }
 
 /** Only proven input-only functions may retain their context between calls. */
@@ -369,6 +375,7 @@ export async function prepareIsolatedGameScripts<Call extends IsolatedScriptCall
 ): Promise<IsolatedScriptRunner<Call, Input, Command>> {
   const callClock = options.callClock ?? defaultScriptCallClock;
   const skipOverruns = options.overrun === "skip";
+  const testRun = options.test === true;
   const budgetScale = scriptBudgetScale();
   let envelope = envelopeSchemas.get(commandSchema);
   if (envelope === undefined) {
@@ -453,7 +460,8 @@ export async function prepareIsolatedGameScripts<Call extends IsolatedScriptCall
       })(JSON.stringify),
       ((defineProperty, parse, synchronousResult${hooks ? ", dispatch" : ""}) => (data, getWorld, rngState, worldText) => {
         ${persistent ? "" : "data = JSON.parse(data);"}${reusable ? "reseed(rngState);" : ""}
-        const payload = ${payloadExpression};
+        const payload = ${payloadExpression};${testRun ? `
+        defineProperty(payload, "test", { value: true, writable: true, enumerable: true, configurable: true });` : ""}
         ${persistent ? `defineProperty(payload, "world", {
           enumerable: true, configurable: true, get: getWorld,
           set(value) { defineProperty(this, "world", { value, writable: true, enumerable: true, configurable: true }); }
@@ -743,6 +751,7 @@ export async function prepareIsolatedGameScripts<Call extends IsolatedScriptCall
             if (!persistent && !reusable && realm) { disposeRealm(realm); }
           }
         };
+        const saveCount = saves.entries().length;
         try {
           let output: unknown;
           if (!reusableSources.has(call.sourceKey) || (!reusableRealms.has(call.sourceKey) && reusableRealms.size >= REUSABLE_REALM_LIMIT)) {
@@ -781,18 +790,20 @@ export async function prepareIsolatedGameScripts<Call extends IsolatedScriptCall
             throw new Error(`Game script command limit exceeded for ${call.entityId}`);
           }
           const itemBytes = encoder.encode(JSON.stringify({ entityId: call.entityId, value })).byteLength;
-          serializedResultsBytes += itemBytes + (results.length > 0 ? 1 : 0);
-          const outputBytes = encoder.encode(JSON.stringify({ results: [], rngState: envelope.rngState })).byteLength + serializedResultsBytes;
+          const nextResultsBytes = serializedResultsBytes + itemBytes + (results.length > 0 ? 1 : 0);
+          const outputBytes = encoder.encode(JSON.stringify({ results: [], rngState: envelope.rngState })).byteLength + nextResultsBytes;
           if (outputBytes > 64 * 1024) {
             throw new Error(`Output exceeds 64 KiB (${outputBytes} bytes across ${results.length + 1} calls)`);
           }
           checkCallDeadline();
+          serializedResultsBytes = nextResultsBytes;
           commandCount += value.commands.length;
           nextRngState = envelope.rngState;
           results.push({ entityId: call.entityId, state: value.state, commands: value.commands });
         } catch (error) {
           const batchOverrun = performance.now() >= batchDeadline;
           if (skipOverruns && (batchOverrun || callExceeded())) {
+            saves.rollback(saveCount);
             // The interrupted call may have changed its retained realm, so the next call starts a fresh one.
             const realm = realms.get(call.stateKey);
             if (realm) { disposeRealm(realm); realms.delete(call.stateKey); }
@@ -819,7 +830,7 @@ export async function prepareIsolatedGameScripts<Call extends IsolatedScriptCall
     };
     // A failed batch carries the lines its calls logged before the failure.
     const execute = (calls: readonly Call[], input: Input, rngState: number, world: readonly ScriptWorldEntity[] | undefined, batchMs: number): Batch => {
-      const logs = new GameScriptLogCollector(input.tick);
+      const logs = new GameScriptLogCollector(input.tick, testRun);
       try { return executeBatch(calls, input, rngState, world, batchMs, logs, new GameScriptSaveCollector(input.tick)); }
       catch (error) { throw withGameScriptLogs(error, logs.entries()); }
     };

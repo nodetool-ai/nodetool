@@ -16,7 +16,13 @@ import {
   compactStorage,
   getStorageStatus,
   clearSecretCache,
-  getSecrets
+  isOnePasswordReference,
+  resolveUserSecretValue,
+  getSecret,
+  getSecrets,
+  hostSettingsRefusalMessage,
+  refusedHostSettingKeys,
+  userSettingCatalog
 } from "@nodetool-ai/models";
 import type { Secret as SecretModel } from "@nodetool-ai/models";
 import {
@@ -25,13 +31,19 @@ import {
   readCredentialEnv,
   getRegisteredProvider,
   listRegisteredProviderIds,
-  isProviderConfigured
+  isProviderConfigured,
+  getProviderSecretKey,
+  resolveCredentialValue,
+  creditAccountFor,
+  hasCreditEndpoint,
+  readProviderCredit
 } from "@nodetool-ai/runtime";
 import { ApiErrorCode } from "../../error-codes.js";
+import { onePasswordRouter } from "./onepassword.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
-import { settingCatalog } from "@nodetool-ai/config";
+import { mayUseServerCredential, settingCatalog } from "@nodetool-ai/config";
 import { isCloudProvider, isCloudSettingGroup, isCustomProviderId } from "@nodetool-ai/protocol";
 import { isCloudProfile } from "../../lib/cloud-profile.js";
 import type { SettingWithValue } from "../../settings-registry.js";
@@ -51,6 +63,11 @@ import {
   updateStorageHistoryInput,
   cleanupStorageHistoryOutput,
   compactStorageHistoryOutput,
+  providerCreditsInput,
+  providerCreditsOutput,
+  type ProviderCreditsOutput,
+  toolPermissionsListOutput,
+  toolPermissionsSetInput,
   type SecretResponse
 } from "@nodetool-ai/protocol/api-schemas/settings.js";
 import {
@@ -58,6 +75,12 @@ import {
   recordStorageCleanup,
   saveStorageRetentionPolicy
 } from "../../storage-retention.js";
+import { requirePermission } from "../../lib/permissions.js";
+import {
+  loadAlwaysAllowedTools,
+  setToolRule,
+  toolPermissionCatalog
+} from "../../tool-permission-rules.js";
 
 // ── Secret response helpers ────────────────────────────────────────
 
@@ -85,6 +108,7 @@ async function toSecretResponse(
     created_at: safe.created_at as string | undefined,
     updated_at: safe.updated_at as string | undefined,
     is_configured: true,
+    source: "user",
     is_unreadable: isUnreadable
   };
   if (value !== undefined) {
@@ -102,7 +126,8 @@ const secretsRouter = router({
 
     // Registry secrets: mark configured if in map, else placeholder. A key
     // set only in the process environment counts as configured because
-    // getSecret falls back to process.env.
+    // getSecret falls back to process.env, except where the cloud profile
+    // withholds a provider credential from users.
     const registrySecrets = settingCatalog().filter((d) => d.isSecret);
     const normalizedResults: SecretResponse[] = await Promise.all(
       registrySecrets.map(async (def) => {
@@ -110,13 +135,20 @@ const secretsRouter = router({
         if (configured) {
           return toSecretResponse(configured);
         }
-        return {
+        const fromServer =
+          process.env[def.envVar] !== undefined &&
+          mayUseServerCredential(def.envVar);
+        const placeholder: SecretResponse = {
           key: def.envVar,
           user_id: ctx.userId,
           description: def.description ?? "",
-          is_configured: process.env[def.envVar] !== undefined,
+          is_configured: fromServer,
           is_unreadable: false
         };
+        if (fromServer) {
+          placeholder.source = "server";
+        }
+        return placeholder;
       })
     );
 
@@ -144,10 +176,15 @@ const secretsRouter = router({
     .input(secretUpsertInput)
     .output(secretResponse)
     .mutation(async ({ ctx, input }) => {
+      await requirePermission(ctx.userId, "manage_own_keys");
+      const refused = refusedHostSettingKeys([input.key]);
+      if (refused.length > 0) {
+        throwApiError(ApiErrorCode.FORBIDDEN, hostSettingsRefusalMessage(refused));
+      }
       const upsertInput: Parameters<typeof Secret.upsert>[0] = {
         userId: ctx.userId,
         key: input.key,
-        value: input.value
+        value: input.value.trim()
       };
       if (input.description !== undefined) {
         upsertInput.description = input.description;
@@ -162,6 +199,7 @@ const secretsRouter = router({
     .input(secretDeleteInput)
     .output(secretDeleteOutput)
     .mutation(async ({ ctx, input }) => {
+      await requirePermission(ctx.userId, "manage_own_keys");
       const deleted = await Secret.deleteSecret(ctx.userId, input.key);
       if (!deleted) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Secret not found");
@@ -183,11 +221,23 @@ const secretsRouter = router({
     .output(secretValidateOutput)
     .mutation(async ({ ctx, input }) => {
       let value = input.value?.trim();
-      if (!value) {
+      if (value && isOnePasswordReference(value)) {
+        value =
+          (await resolveUserSecretValue(input.key, value, ctx.userId)) ??
+          undefined;
+        if (!value) {
+          return {
+            status: "invalid" as const,
+            valid: false,
+            message:
+              "The 1Password reference could not be read on this server."
+          };
+        }
+      } else if (!value) {
         const secret = await Secret.find(ctx.userId, input.key);
         if (secret) {
           try {
-            value = (await secret.getDecryptedValue()) ?? undefined;
+            value = (await secret.getResolvedValue()) ?? undefined;
           } catch {
             // An undecryptable secret is unusable, and saying so is more
             // useful than a decryption stack trace.
@@ -209,12 +259,29 @@ const secretsRouter = router({
         };
       }
 
-      const result = await checkCredential(input.key, value);
-      return {
+      // Region and base-URL settings pick the host the key is checked on.
+      const result = await checkCredential(input.key, value, {
+        getSetting: (key) => getSecret(key, ctx.userId)
+      });
+      const output: z.infer<typeof secretValidateOutput> = {
         status: result.status,
         valid: result.status === "valid",
         message: result.message
       };
+      if (result.account) output.account = result.account;
+      if (result.region) {
+        // The key belongs to another regional host. Save that region so the
+        // provider calls the host the key was issued for.
+        await Setting.upsert({
+          userId: ctx.userId,
+          key: result.region.setting,
+          value: result.region.value
+        });
+        clearSecretCache(ctx.userId, result.region.setting);
+        clearProviderCache();
+        output.region = result.region;
+      }
+      return output;
     })
 });
 
@@ -264,6 +331,28 @@ const historyRouter = router({
     })
 });
 
+/**
+ * Saved tool rules: the Settings page lists every tool that can ask, grouped,
+ * with "Always allow" or "Ask" each. The chat card's "Always allow" writes the
+ * same row over the WebSocket, so both surfaces read one store.
+ */
+const toolPermissionsRouter = router({
+  list: protectedProcedure
+    .output(toolPermissionsListOutput)
+    .query(async ({ ctx }) => ({
+      groups: toolPermissionCatalog(await loadAlwaysAllowedTools(ctx.userId))
+    })),
+
+  set: protectedProcedure
+    .input(toolPermissionsSetInput)
+    .output(toolPermissionsListOutput)
+    .mutation(async ({ ctx, input }) => ({
+      groups: toolPermissionCatalog(
+        await setToolRule(ctx.userId, input.name, input.rule)
+      )
+    }))
+});
+
 // ── Root settings router ───────────────────────────────────────────
 
 export const settingsRouter = router({
@@ -311,6 +400,51 @@ export const settingsRouter = router({
       return providers;
     }),
 
+  /**
+   * Remaining credit for each provider the user holds a key for. Providers
+   * with a balance endpoint are asked (cached for ten minutes unless
+   * `refresh`). Others report only a payment refusal the runtime recorded.
+   */
+  providerCredits: protectedProcedure
+    .input(providerCreditsInput)
+    .output(providerCreditsOutput)
+    .query(async ({ ctx, input }) => {
+      const cloud = isCloudProfile();
+      const targets = listRegisteredProviderIds().flatMap((provider) => {
+        if (input?.provider && provider !== input.provider) return [];
+        if (isCustomProviderId(provider) || (cloud && !isCloudProvider(provider))) return [];
+        const secretKey = getProviderSecretKey(provider);
+        const registration = getRegisteredProvider(provider);
+        const settingKeys = registration && hasCreditEndpoint(provider)
+          ? Object.keys(registration.optionalKwargs)
+          : [];
+        return secretKey ? [{ provider, secretKey, settingKeys }] : [];
+      });
+      const credentials = await getSecrets(
+        [...new Set(targets.map((t) => t.secretKey))],
+        ctx.userId
+      );
+      const rows = await Promise.all(
+        targets.map(async ({ provider, secretKey, settingKeys }) => {
+          const value = await resolveCredentialValue(secretKey, (key) =>
+            credentials.get(key));
+          if (!value) return null;
+          // Region settings such as KIMI_REGION pick the balance host.
+          const settings: Record<string, string> = {};
+          for (const key of settingKeys) {
+            const setting = (await getSecret(key, ctx.userId))?.trim();
+            if (setting) settings[key] = setting;
+          }
+          const credit = await readProviderCredit(
+            creditAccountFor(provider, value, { settings }),
+            { refresh: input?.refresh === true }
+          );
+          return { provider, supported: hasCreditEndpoint(provider), credit };
+        })
+      );
+      return rows.filter((row): row is ProviderCreditsOutput[number] => row !== null);
+    }),
+
   list: protectedProcedure.output(listOutput).query(async ({ ctx }) => {
     const userSettings = await Setting.listForUser(ctx.userId);
     const settingsMap = new Map(userSettings.map((s) => [s.key, s.value]));
@@ -324,9 +458,7 @@ export const settingsRouter = router({
     // back to the server's environment: those values are the operator's, not
     // the tenant's.
     const cloud = isCloudProfile();
-    const catalog = cloud
-      ? settingCatalog().filter((def) => isCloudSettingGroup(def.group))
-      : settingCatalog();
+    const catalog = userSettingCatalog();
 
     // Non-secret settings: read from DB then env.
     for (const def of catalog) {
@@ -366,21 +498,12 @@ export const settingsRouter = router({
     .input(updateInput)
     .output(updateOutput)
     .mutation(async ({ ctx, input }) => {
-      if (isCloudProfile()) {
-        const keys = [
-          ...Object.keys(input.settings ?? {}),
-          ...Object.keys(input.secrets ?? {})
-        ];
-        const hidden = keys.filter((key) => {
-          const def = settingCatalog().find((d) => d.envVar === key);
-          return def !== undefined && !isCloudSettingGroup(def.group);
-        });
-        if (hidden.length > 0) {
-          throwApiError(
-            ApiErrorCode.FORBIDDEN,
-            `These settings configure the server host and cannot be changed on this deployment: ${hidden.join(", ")}`
-          );
-        }
+      const hidden = refusedHostSettingKeys([
+        ...Object.keys(input.settings ?? {}),
+        ...Object.keys(input.secrets ?? {})
+      ]);
+      if (hidden.length > 0) {
+        throwApiError(ApiErrorCode.FORBIDDEN, hostSettingsRefusalMessage(hidden));
       }
 
       // Non-secret settings → Setting.upsert
@@ -402,6 +525,12 @@ export const settingsRouter = router({
       // asterisk value as the mask silently dropped legitimate secrets that
       // happen to be asterisks (e.g. an 8-char "********").
       const SECRET_MASK = "****";
+      if (
+        input.secrets &&
+        Object.values(input.secrets).some((value) => value !== SECRET_MASK)
+      ) {
+        await requirePermission(ctx.userId, "manage_own_keys");
+      }
       if (input.secrets) {
         for (const [key, value] of Object.entries(input.secrets)) {
           if (value === SECRET_MASK) {
@@ -410,7 +539,7 @@ export const settingsRouter = router({
           await Secret.upsert({
             userId: ctx.userId,
             key,
-            value: String(value ?? ""),
+            value: String(value ?? "").trim(),
             description: `Secret for ${key}`
           });
           clearSecretCache(ctx.userId, key);
@@ -422,5 +551,7 @@ export const settingsRouter = router({
     }),
 
   secrets: secretsRouter,
-  history: historyRouter
+  history: historyRouter,
+  toolPermissions: toolPermissionsRouter,
+  onepassword: onePasswordRouter
 });

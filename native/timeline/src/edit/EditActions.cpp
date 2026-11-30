@@ -5,8 +5,24 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 
 namespace nt::edit {
+
+int EditDoc::indexOf(const QString& id) const {
+    if (!idIndex) {
+        auto index = std::make_shared<QHash<QString, int>>();
+        index->reserve(static_cast<int>(clips.size()));
+        for (size_t i = 0; i < clips.size(); ++i) index->insert(clipId(clips[i]), static_cast<int>(i));
+        idIndex = std::move(index);
+    }
+    const int i = idIndex->value(id, -1);
+    if (i >= 0 && static_cast<size_t>(i) < clips.size() && clipId(clips[static_cast<size_t>(i)]) == id) return i;
+    for (size_t j = 0; j < clips.size(); ++j) {
+        if (clipId(clips[j]) == id) return static_cast<int>(j);
+    }
+    return -1;
+}
 
 namespace {
 
@@ -18,7 +34,7 @@ int indexOfId(const ClipList& clips, const QString& id) {
 }
 
 bool isGroupId(const EditDoc& doc, const QString& id) {
-    const int i = indexOfId(doc.clips, id);
+    const int i = doc.indexOf(id);
     return i >= 0 && isGroupClip(doc.clips[static_cast<size_t>(i)]);
 }
 
@@ -87,21 +103,36 @@ IdSet lockedTrackIds(const EditDoc& doc) {
 }
 
 IdSet editableUserTargets(const EditDoc& doc, const IdSet& targetIds, bool followLinks, bool includeGroupDescendants) {
-    QHash<QString, int> byId;
-    QHash<QString, std::vector<int>> byLink;
-    QHash<QString, std::vector<int>> childrenByParent;
-    for (size_t i = 0; i < doc.clips.size(); ++i) {
-        const auto& c = doc.clips[i];
-        byId.insert(clipId(c), static_cast<int>(i));
-        if (!clipLinkId(c).isEmpty()) byLink[clipLinkId(c)].push_back(static_cast<int>(i));
-        const QString parent = c.value(u"parentId").toString();
-        if (!parent.isEmpty()) childrenByParent[parent].push_back(static_cast<int>(i));
-    }
+    // The link and group maps are built only when a unit has a link or a
+    // group: a plain clip needs neither.
+    std::optional<QHash<QString, std::vector<int>>> byLink;
+    std::optional<QHash<QString, std::vector<int>>> childrenByParent;
+    const auto links = [&]() -> const QHash<QString, std::vector<int>>& {
+        if (!byLink) {
+            byLink.emplace();
+            for (size_t i = 0; i < doc.clips.size(); ++i) {
+                const QString link = clipLinkId(doc.clips[i]);
+                if (!link.isEmpty()) (*byLink)[link].push_back(static_cast<int>(i));
+            }
+        }
+        return *byLink;
+    };
+    const auto children = [&]() -> const QHash<QString, std::vector<int>>& {
+        if (!childrenByParent) {
+            childrenByParent.emplace();
+            for (size_t i = 0; i < doc.clips.size(); ++i) {
+                const QString parent = doc.clips[i].value(u"parentId").toString();
+                if (!parent.isEmpty()) (*childrenByParent)[parent].push_back(static_cast<int>(i));
+            }
+        }
+        return *childrenByParent;
+    };
     const IdSet locked = lockedTrackIds(doc);
     IdSet editable;
     for (const QString& targetId : targetIds) {
-        if (!byId.contains(targetId)) continue;
-        std::vector<int> pending{byId.value(targetId)};
+        const int target = doc.indexOf(targetId);
+        if (target < 0) continue;
+        std::vector<int> pending{target};
         IdSet unit;
         bool blocked = false;
         while (!pending.empty()) {
@@ -112,10 +143,10 @@ IdSet editableUserTargets(const EditDoc& doc, const IdSet& targetIds, bool follo
             unit.insert(clipId(c));
             if (c.value(u"locked").toBool(false) || locked.count(clipTrackId(c))) blocked = true;
             if (followLinks && !clipLinkId(c).isEmpty()) {
-                for (int j : byLink.value(clipLinkId(c))) pending.push_back(j);
+                for (int j : links().value(clipLinkId(c))) pending.push_back(j);
             }
             if (includeGroupDescendants && isGroupClip(c)) {
-                for (int j : childrenByParent.value(clipId(c))) pending.push_back(j);
+                for (int j : children().value(clipId(c))) pending.push_back(j);
             }
         }
         if (!blocked) editable.insert(targetId);
@@ -162,7 +193,7 @@ IdSet moveUnitIds(const ClipList& clips, const QStringList& rootIds, bool follow
 }
 
 double clampEndTrimDeltaToSource(const QJsonObject& clip, double deltaMs, std::optional<double> maxSourceDurationMs) {
-    if (!maxSourceDurationMs || deltaMs <= 0) return deltaMs;
+    if (isHoldRemap(clip) || !maxSourceDurationMs || deltaMs <= 0) return deltaMs;
     const double rate = sourceRate(clip);
     const double inPointMs = clip.value(u"inPointMs").isDouble() ? clip.value(u"inPointMs").toDouble() : 0.0;
     const double currentOut = clip.value(u"outPointMs").isDouble() ? clip.value(u"outPointMs").toDouble()
@@ -199,7 +230,7 @@ ClipList removeClipsLinkAware(const ClipList& clips, const IdSet& ids) {
     return next;
 }
 
-ClipList splitClipsLinkAware(const ClipList& clips, double atMs, const QStringList& targetIds,
+IdSet splitTargetIds(const ClipList& clips, double atMs, const QStringList& targetIds,
                              const IdSet& clipsWithMediaTracks) {
     const auto contains = [&](const QJsonObject& c) {
         return !isGroupClip(c) && atMs > clipStartMs(c) && atMs < clipEndMs(c);
@@ -216,11 +247,11 @@ ClipList splitClipsLinkAware(const ClipList& clips, double atMs, const QStringLi
     for (const auto& c : clips) {
         if (!clipLinkId(c).isEmpty() && affectedLinkIds.count(clipLinkId(c)) && contains(c)) toSplit.insert(clipId(c));
     }
-    if (toSplit.empty()) return clips;
+    if (toSplit.empty()) return {};
     // A split clip that owns a media track would need its track resliced,
     // which is not ported: refuse the whole split rather than drift.
     for (const QString& id : toSplit) {
-        if (clipsWithMediaTracks.count(id)) return clips;
+        if (clipsWithMediaTracks.count(id)) return {};
     }
     // A link unit splits whole or not at all: a member the split refuses (a
     // time remap, an unported animation) keeps its whole unit unsplit, so the
@@ -242,7 +273,13 @@ ClipList splitClipsLinkAware(const ClipList& clips, double atMs, const QStringLi
             toSplit.erase(clipId(c));
         }
     }
-    if (toSplit.empty()) return clips;
+    return toSplit;
+}
+
+ClipList splitClipsLinkAware(const ClipList& clips, double atMs, const QStringList& targetIds,
+                            const IdSet& clipsWithMediaTracks) {
+    const auto toSplit = splitTargetIds(clips, atMs, targetIds, clipsWithMediaTracks);
+    if (toSplit.empty()) { return clips; }
     std::map<QString, QString> leftLinkByGroup;
     std::map<QString, QString> rightLinkByGroup;
     const auto groupLink = [](std::map<QString, QString>& map, const QString& source) {
@@ -282,13 +319,23 @@ bool clipFitsTrack(const QString& mediaType, const QString& trackType) {
     return trackType == u"video" || trackType == u"overlay";
 }
 
-ClipList moveClip(const EditDoc& doc, const QString& id, double deltaMs, const QString& toTrackId, bool linked) {
-    const int i = indexOfId(doc.clips, id);
-    if (i < 0 || isGroupId(doc, id) || !isEditable(doc, id, linked, true)) return doc.clips;
+namespace {
+// An empty target keeps the clip's track. Otherwise the track must exist, be
+// unlocked and take the clip's media type.
+bool canMoveToTrack(const EditDoc& doc, const QJsonObject& clip, const QString& toTrackId) {
+    if (toTrackId.isEmpty() || toTrackId == clipTrackId(clip)) return true;
     for (const auto& track : doc.tracks) {
-        if (!toTrackId.isEmpty() && track.id == toTrackId && track.locked) { return doc.clips; }
+        if (track.id == toTrackId) return !track.locked && clipFitsTrack(clip.value(u"mediaType").toString(), track.type);
     }
+    return false;
+}
+}  // namespace
+
+ClipList moveClip(const EditDoc& doc, const QString& id, double deltaMs, const QString& toTrackId, bool linked) {
+    const int i = doc.indexOf(id);
+    if (i < 0 || isGroupId(doc, id) || !isEditable(doc, id, linked, true)) return doc.clips;
     const QJsonObject clip = doc.clips[static_cast<size_t>(i)];
+    if (!canMoveToTrack(doc, clip, toTrackId)) return doc.clips;
     double newStartMs = std::max(0.0, clipStartMs(clip) + deltaMs);
     double appliedDelta = newStartMs - clipStartMs(clip);
     // The gesture snaps before it calls; the store's own snap is off here.
@@ -301,21 +348,17 @@ ClipList moveClip(const EditDoc& doc, const QString& id, double deltaMs, const Q
         appliedDelta = std::max(appliedDelta, -minStartMs);
         newStartMs = clipStartMs(clip) + appliedDelta;
     }
-    IdSet linkedIds;
+    // Only the moved clips change: the others keep their shared JSON.
+    ClipList out = doc.clips;
+    QJsonObject& moved = out[static_cast<size_t>(i)];
+    moved.insert(QStringLiteral("startMs"), newStartMs);
+    if (!toTrackId.isEmpty()) moved.insert(QStringLiteral("trackId"), toTrackId);
     if (linked && !clipLinkId(clip).isEmpty()) {
-        for (const auto& c : doc.clips) {
-            if (clipLinkId(c) == clipLinkId(clip) && clipId(c) != id) linkedIds.insert(clipId(c));
+        const QString link = clipLinkId(clip);
+        for (size_t j = 0; j < out.size(); ++j) {
+            if (static_cast<int>(j) == i || clipLinkId(out[j]) != link) continue;
+            out[j].insert(QStringLiteral("startMs"), std::max(0.0, clipStartMs(out[j]) + appliedDelta));
         }
-    }
-    ClipList out;
-    for (auto c : doc.clips) {
-        if (clipId(c) == id) {
-            c.insert(QStringLiteral("startMs"), newStartMs);
-            if (!toTrackId.isEmpty()) c.insert(QStringLiteral("trackId"), toTrackId);
-        } else if (linkedIds.count(clipId(c))) {
-            c.insert(QStringLiteral("startMs"), std::max(0.0, clipStartMs(c) + appliedDelta));
-        }
-        out.push_back(c);
     }
     return out;
 }
@@ -338,11 +381,7 @@ ClipList moveSelectedClips(const EditDoc& doc, const QString& primaryClipId, con
     }
     const int pi = indexOfId(doc.clips, effectivePrimary);
     if (pi < 0) return doc.clips;
-    if (!toTrackId.isEmpty()) {
-        for (const auto& t : doc.tracks) {
-            if (t.id == toTrackId && t.locked) return doc.clips;
-        }
-    }
+    if (!canMoveToTrack(doc, doc.clips[static_cast<size_t>(pi)], toTrackId)) return doc.clips;
     QStringList roots;
     for (const QString& id : selectedIds) {
         if (editable.count(id)) roots.append(id);
@@ -505,7 +544,10 @@ double frameStepMs(double ms, double frames, double fps) {
     const double frameMs = 1000.0 / std::max(1.0, fps);
     // Math.round: halves toward +infinity.
     const auto jsRound = [](double x) { return std::floor(x + 0.5); };
-    return jsRound(jsRound(ms / frameMs + frames) * frameMs);
+    // The whole ms at or just before the frame's time. A frame shows the clips
+    // with start <= time, so an edge rounded up would leave that frame on the
+    // wrong side of the cut.
+    return std::floor(jsRound(ms / frameMs + frames) * frameMs + 1e-6);
 }
 
 ClipList rateStretchClip(const EditDoc& doc, const QString& id, const QString& edge, double durationMs, bool linked) {

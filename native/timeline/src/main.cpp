@@ -17,11 +17,15 @@
 #include "motion/capturedeadline/CaptureDeadline.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
+#include "edit/ClipGestureController.h"
+#include "export/FrameCapture.h"
 #include "motion/mattes/MatteResolver.h"
 #include "playback/PlaybackClock.h"
 #include "preview/PreviewCompositor.h"
+#include "ui/MonitorViewState.h"
 #include "app/startup/DecodeDefault.h"
 #include "app/startup/LocalDocumentSaver.h"
+#include "render2d/Rasterizer.h"
 #include "preview/FfmpegSource.h"
 #include "preview/SceneEval.h"
 #include "preview/hw/HwInterop.h"
@@ -38,11 +42,20 @@
 #include "audio/AudioMode.h"
 #include "server/FieldAudit.h"
 #include "server/SaveCli.h"
+#include "server/BundledServer.h"
+#include <QCryptographicHash>
 #include "server/ServerSource.h"
+#include "server/TimelineAssetCacheContext.h"
+#include "server/TimelineList/TimelineSession.h"
+#include "takes/TakeSwitcher.h"
 
 #include "aiassist/AgentBridge.h"
+#include "aiassist/AssistantCommands.h"
 #include "aiassist/AssistantSession.h"
 #include "chat/TimelineChatHost.h"
+#include "account/CloudTimelineSaver.h"
+#include "nodetool/account/account_session.h"
+#include "nodetool/account/qt/AccountServers.h"
 #include "runtime/ChatSession.h"
 #include <QtQml/QQmlExtensionPlugin>
 Q_IMPORT_QML_PLUGIN(NodeTool_ChatPlugin)
@@ -55,6 +68,8 @@ extern "C" {
 }
 
 #include <QCommandLineParser>
+#include <QDesktopServices>
+#include <QSettings>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEvent>
@@ -70,6 +85,7 @@ extern "C" {
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QQmlComponent>
+#include <QQmlDebuggingEnabler>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -147,6 +163,7 @@ QString mediaLogLine(const MediaReportEntry& r) {
 
 // Samples the bench collects while the event loop runs. Shared with the
 // callbacks by shared_ptr, so it outlives the block that creates it.
+// native-rules #9: used across threads (mutex, written from the render thread) and declares no thread affinity at its top
 struct BenchRun {
     enum class Phase { Warmup, Measure, Close, Done };
     Phase phase = Phase::Warmup;
@@ -171,6 +188,7 @@ struct BenchRun {
     double cpuWallMs = 0.0;
     int64_t processUsed = -1, mainUsed = -1, renderUsed = -1;
     std::shared_ptr<bool> completed;
+    // native-rules #10: mutex does not say which data it guards (submitNs)
     std::mutex submitMutex;
     std::vector<qint64> submitNs;  // frameSwapped times, steady clock
 };
@@ -199,6 +217,7 @@ nt::bench::BenchData benchData(const std::vector<FrameStat>& stats, BenchRun& ru
     }
     for (size_t i = first; i < last; ++i) {
         const FrameStat& f = stats[i];
+        d.canvasPixels = qint64(f.canvasWidth) * f.canvasHeight;
         d.cpuMs.push_back(f.renderCpuMs);
         // An interval starts at the previous render. The first measured one
         // starts in the warm-up, so it is left out.
@@ -296,7 +315,8 @@ int probeMediaReport(int argc, char** argv) {
         return 2;
     }
     const QString fixture = parser.positionalArguments().first();
-    const auto loaded = nt::server::loadTimelineSource(fixture);
+    const nt::server::AssetCacheRoot cache(nt::server::timelineCacheDirectory());
+    const auto loaded = nt::server::loadTimelineSource(fixture, cache);
     if (!loaded.timeline) {
         std::fprintf(stderr, "error: %s\n", qPrintable(loaded.error));
         return 1;
@@ -350,7 +370,8 @@ int dumpPlan(int argc, char** argv) {
         times.push_back(t);
     }
     const QString fixture = parser.positionalArguments().first();
-    const auto loaded = nt::server::loadTimelineSource(fixture);
+    const nt::server::AssetCacheRoot cache(nt::server::timelineCacheDirectory());
+    const auto loaded = nt::server::loadTimelineSource(fixture, cache);
     if (!loaded.timeline) {
         std::fprintf(stderr, "error: %s\n", qPrintable(loaded.error));
         return 1;
@@ -367,10 +388,11 @@ int dumpPlan(int argc, char** argv) {
 // (Metal on macOS) into an offscreen texture, driven frame by frame from a
 // timer. --stills reads the compositor canvas back at each frame once every
 // layer shows its exact frame. --screenshot reads the whole editor back.
-int runOffscreen(TimelineModel& model, PlaybackClock& clock, QSize size, const QString& shotPath,
+int runOffscreen(TimelineModel& model, PlaybackClock& clock, const nt::server::AssetCacheRoot& cache,
+                 QSize size, const QString& shotPath,
                  const QString& stillsDir, const QString& playDir, const std::vector<long long>& frames,
                  const QString& scrubScript = {}, const QString& scrubOut = {}, const QString& fixture = {},
-                 const QString& decodeName = {}) {
+                 const QString& decodeName = {}, const QByteArray& monitorState = {}) {
     QQuickRenderControl control;
     QQuickWindow window(&control);
     nt::hw::prepareWindow(&window);
@@ -381,6 +403,7 @@ int runOffscreen(TimelineModel& model, PlaybackClock& clock, QSize size, const Q
     // item directly: they then depend on no QML file, and on nothing in the
     // tracks UI that another milestone may be changing.
     QQmlEngine engine;
+    nt::server::TimelineAssetCacheContext::install(engine, cache);
     QQmlComponent component(&engine);
     std::unique_ptr<QObject> rootObject;
     PreviewCompositor* compositor = nullptr;
@@ -396,7 +419,22 @@ int runOffscreen(TimelineModel& model, PlaybackClock& clock, QSize size, const Q
         root->setParentItem(window.contentItem());
         root->setSize(QSizeF(size));
         compositor = root->findChild<PreviewCompositor*>(QStringLiteral("previewCompositor"));
+        if (!monitorState.isEmpty()) {
+            auto* monitor = root->findChild<MonitorViewState*>(QStringLiteral("monitorViewState"));
+            const QJsonDocument state = QJsonDocument::fromJson(monitorState);
+            if (!monitor || !state.isObject()) {
+                std::fprintf(stderr, "error: --monitor-state needs a JSON object and the Program monitor\n");
+                return 2;
+            }
+            const QStringList unknown = monitor->applyState(state.object().toVariantMap());
+            if (!unknown.isEmpty()) {
+                std::fprintf(stderr, "error: unknown --monitor-state keys: %s\n", qPrintable(unknown.join(", ")));
+                return 2;
+            }
+        }
     } else {
+        // native-rules #2: naked new, the object is then owned by rootObject
+        // native-rules #3: rootObject.reset(item) and setParentItem(window.contentItem()) both own this item
         auto* item = new PreviewCompositor();
         rootObject.reset(item);
         item->setTimeline(&model);
@@ -487,6 +525,20 @@ int runOffscreen(TimelineModel& model, PlaybackClock& clock, QSize size, const Q
         while (nt::ui::MediaPreviewCache::instance().pendingCount() > 0 && timer.elapsed() < 30000) {
             renderFrame(false);
             QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        // The capture ran with the monitor's defaults. Wait for the picture its view options show.
+        if (!monitorState.isEmpty()) {
+            renderFrame(false);
+            renderFrame(false);
+            for (int i = 0; i < 256 && !compositor->frameSettled(); ++i) { renderFrame(false); }
+            // A view that shows a captured frame, such as the comparison view, waits for it too.
+            if (auto* capture = rootObject->property("frameCapture").value<FrameCapture*>()) {
+                for (int i = 0; i < 4 || (capture->pending() > 0 && timer.elapsed() < 60000); ++i) {
+                    renderFrame(false);
+                    QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                }
+                renderFrame(false);
+            }
         }
         renderFrame(true);
         QImage img(reinterpret_cast<const uchar*>(readback.data.constData()), readback.pixelSize.width(),
@@ -619,7 +671,35 @@ int runOffscreen(TimelineModel& model, PlaybackClock& clock, QSize size, const Q
     return 0;
 }
 
+// This shell owns no timeline model, media renderer or save controller.
+// Unsupported documents must never enter the editable startup path.
+static int showUnsupportedColorVersion(QGuiApplication& app, const QString& version,
+                                       const QSize& size, const QString& screenshot) {
+    QQuickView view;
+    const auto message = QStringLiteral("This timeline uses color version %1. This version of NodeTool supports up to version 1. Update NodeTool to edit or export it.").arg(version);
+    view.setTitle(QStringLiteral("NodeTool Timeline"));
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.rootContext()->setContextProperty(QStringLiteral("unsupportedColorVersionMessage"), message);
+    view.loadFromModule("NodeTool.Timeline", "UnsupportedColorVersion");
+    if (view.status() != QQuickView::Ready) { return 1; }
+    view.resize(size);
+    view.show();
+    qInfo().noquote() << message;
+    if (!screenshot.isEmpty()) {
+        QTimer::singleShot(500, &view, [&view, &app, screenshot] {
+            app.exit(view.grabWindow().save(screenshot) ? 0 : 1);
+        });
+    }
+    return app.exec();
+}
+
 int main(int argc, char** argv) {
+    // Qt 6.12 + OpenSSL 4 unloads and reloads the default provider on every
+    // QCryptographicHash::hash() call when no hash instance stays alive,
+    // causing unbounded method-store growth. Pinning one unused instance on
+    // main's stack keeps the default provider loaded for the process lifetime.
+    const QCryptographicHash openSslDefaultProviderPin(QCryptographicHash::Sha256);
+    Q_UNUSED(openSslDefaultProviderPin);
     nt::app::registerCliMode({"--save", nt::server::saveCli});
     nt::app::registerCliMode({"--dump-plan", dumpPlan});
     nt::app::registerCliMode({"--probe-media", probeMediaReport});
@@ -677,13 +757,33 @@ int main(int argc, char** argv) {
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
+    // A window opened from one that runs the bundled server keeps that server running.
+    nt::server::joinBundledServer();
+    // NT_QMLPROF=PORT: accept `qmlprofiler --attach localhost -p PORT`.
+    if (const int port = qEnvironmentVariableIntValue("NT_QMLPROF"); port > 0) {
+        QQmlDebuggingEnabler::enableDebugging(true);
+        QQmlDebuggingEnabler::startTcpDebugServer(port, QQmlDebuggingEnabler::DoNotWaitForClient);
+    }
+    nt::render2d::loadTimelineFonts();
     app.setApplicationName(QStringLiteral("nodetool-timeline"));
+    app.setApplicationVersion(QStringLiteral(NT_APP_VERSION));
+    const nt::server::AssetCacheRoot assetCache(nt::server::timelineCacheDirectory());
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("NodeTool timeline editor, native prototype"));
     parser.addHelpOption();
+    parser.addVersionOption();
     parser.addPositionalArgument(QStringLiteral("fixture"), QStringLiteral("Timeline JSON file"));
     const QCommandLineOption benchOpt(QStringLiteral("bench"), QStringLiteral("Render N frames and print timings"));
+    const QCommandLineOption previewResolutionOpt(QStringLiteral("preview-resolution"),
+        QStringLiteral("Bench canvas resolution: full, half, quarter or eighth"),
+        QStringLiteral("RESOLUTION"), QStringLiteral("full"));
+    parser.addOption(previewResolutionOpt);
+    const QCommandLineOption monitorStateOpt(QStringLiteral("monitor-state"),
+        QStringLiteral("Program monitor view options for --screenshot, as JSON: zoomPercent, safeMargins, rulers, guides, "
+                       "transparencyGrid, displayMode, showControls, pausedResolution"),
+        QStringLiteral("JSON"));
+    parser.addOption(monitorStateOpt);
     const QCommandLineOption framesOpt(QStringLiteral("frames"), QStringLiteral("Bench frame count"),
                                        QStringLiteral("N"), QStringLiteral("600"));
     const QCommandLineOption sizeOpt(QStringLiteral("size"), QStringLiteral("Window size"), QStringLiteral("WxH"),
@@ -703,6 +803,9 @@ int main(int argc, char** argv) {
         QStringLiteral("DIR"));
     const QCommandLineOption shotOpt(QStringLiteral("screenshot"), QStringLiteral("Save a window grab and exit"),
                                      QStringLiteral("PATH"));
+    const QCommandLineOption selectOpt(QStringLiteral("select"),
+                                       QStringLiteral("Select the clip with this id at start (for --screenshot)"),
+                                       QStringLiteral("ID"));
     const QCommandLineOption warmupOpt(QStringLiteral("warmup"),
                                        QStringLiteral("Bench frames rendered at t=0 and excluded from every measurement"),
                                        QStringLiteral("N"), QStringLiteral("30"));
@@ -765,10 +868,18 @@ int main(int argc, char** argv) {
                                       QStringLiteral("Print the 2000 waveform peaks of FILE as JSON and exit"),
                                       QStringLiteral("FILE"));
     parser.addOption(peaksOpt);
-    parser.addOptions({benchOpt, framesOpt, sizeOpt, seekOpt, playOpt, shotOpt, warmupOpt, budgetOpt, noVsyncOpt, realtimeOpt, stillsOpt, stillFramesOpt, backgroundOpt, playStillsOpt, decodeOpt, decoderOpt, teardownOpt, hideTestOpt, onTopOpt, scrubOpt, scrubOutOpt, jsonOpt});
+    parser.addOptions({benchOpt, framesOpt, sizeOpt, seekOpt, playOpt, shotOpt, selectOpt, warmupOpt, budgetOpt, noVsyncOpt, realtimeOpt, stillsOpt, stillFramesOpt, backgroundOpt, playStillsOpt, decodeOpt, decoderOpt, teardownOpt, hideTestOpt, onTopOpt, scrubOpt, scrubOutOpt, jsonOpt});
     const QCommandLineOption chatOpt(QStringLiteral("chat"), QStringLiteral("Open the native chat panel"));
     parser.addOption(chatOpt);
     parser.process(app);
+    const QStringList previewResolutions{QStringLiteral("full"), QStringLiteral("half"),
+                                         QStringLiteral("quarter"), QStringLiteral("eighth")};
+    const auto resolutionIndex = previewResolutions.indexOf(parser.value(previewResolutionOpt));
+    if (resolutionIndex < 0) {
+        std::fprintf(stderr, "error: --preview-resolution must be full, half, quarter or eighth\n");
+        return 2;
+    }
+    const int previewResolution = 1 << resolutionIndex;
     bool captureChat = false;
     captureChat = parser.isSet(chatOpt) && parser.isSet(shotOpt);
 
@@ -799,13 +910,76 @@ int main(int argc, char** argv) {
     if (sources.size() != 1) {
         parser.showHelp(2);
     }
-    const QString source = sources.first();
-    const auto loaded = nt::server::loadTimelineSource(source);
-    if (!loaded.timeline) {
-        std::fprintf(stderr, "error: %s\n", qPrintable(loaded.error));
-        return 1;
+    // The cloud servers and their accounts the document bar shows.
+    // Interactive runs only, so a test, benchmark or capture run never reads
+    // the keychain. Declared before the view, whose QML holds them, so they
+    // outlive the view.
+    std::unique_ptr<nodetool::account::qt::AccountServers> accountServers;
+    if (!background && !bench && QGuiApplication::platformName() != u"offscreen") {
+        accountServers = std::make_unique<nodetool::account::qt::AccountServers>(
+            nodetool::account::qt::sharedDataDir(), nodetool::account::qt::cloudServerOrigin(),
+            [](const std::string& origin) {
+                nodetool::account::qt::AccountServices services;
+                services.dataDir = nodetool::account::qt::sharedDataDir();
+                services.serverOrigin = origin;
+                services.app = "timeline";
+                return services;
+            },
+            QSettings().value(QStringLiteral("cloud/server")).toString().toStdString());
+        QObject::connect(accountServers.get(), &nodetool::account::qt::AccountServers::currentChanged, &app,
+                         [servers = accountServers.get()] {
+                             QSettings().setValue(QStringLiteral("cloud/server"), servers->currentServer());
+                         });
+        QObject::connect(accountServers.get(), &nodetool::account::qt::AccountServers::browserRequested, &app,
+                         [](const QUrl& url, nodetool::account::qt::AccountController* controller) {
+                             if (!QDesktopServices::openUrl(url)) {
+                                 controller->browserNotOpened();
+                             }
+                         });
     }
-
+    // A cloud timeline is read with the account signed in to its server.
+    const auto cloudSource = nt::server::cloudTimelineSource();
+    std::shared_ptr<nodetool::account::AccountSession> cloudSession;
+    QString cloudToken;
+    nt::server::RequestAuthorizer cloudAuthorizer;
+    // The account of the cloud timeline's server, for the share dialog.
+    // AccountServers owns it.
+    nodetool::account::qt::AccountController* cloudAccount = nullptr;
+    if (cloudSource) {
+        auto* controller = accountServers ? accountServers->controllerFor(cloudSource->origin.toString()) : nullptr;
+        cloudAccount = controller;
+        cloudSession = controller ? controller->readSession() : nullptr;
+        if (!cloudSession) {
+            std::fprintf(stderr, "error: sign in to %s to open this cloud timeline\n",
+                         qPrintable(cloudSource->origin.toString()));
+            return 1;
+        }
+        const auto credential = cloudSession->credentialForRequest();
+        if (credential.status != nodetool::account::CredentialStatus::Ready) {
+            std::fprintf(stderr, "error: %s\n", credential.status == nodetool::account::CredentialStatus::SignedOut
+                                                     ? "signed out of the cloud server"
+                                                     : "the cloud server could not be reached");
+            return 1;
+        }
+        cloudToken = QString::fromStdString(credential.accessToken);
+        // Each cloud request asks the account for its credential, so a
+        // sign-out in either app reaches a load that is still running.
+        cloudAuthorizer = [session = cloudSession] {
+            const nodetool::account::Authorization authorization = session->authorizeRequest();
+            nt::server::RequestAuthorization out;
+            if (authorization.status == nodetool::account::CredentialStatus::Ready) {
+                out.token = QString::fromStdString(authorization.accessToken);
+            }
+            const bool signedOut = authorization.status == nodetool::account::CredentialStatus::SignedOut;
+            out.signedOut = [cancel = authorization.cancel, signedOut] {
+                return signedOut || (cancel && cancel->cancelled());
+            };
+            return out;
+        };
+        nt::server::setCloudToken(cloudToken, cloudAuthorizer);
+    }
+    const QString source = sources.first();
+    const auto loaded = nt::server::loadTimelineSource(source, assetCache);
     const QStringList wh = parser.value(sizeOpt).split(QLatin1Char('x'));
     bool okW = false;
     bool okH = false;
@@ -815,6 +989,17 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "error: --size must be WxH\n");
         return 2;
     }
+    if (!loaded.timeline) {
+        if (loaded.unsupportedColorSpaceVersion && !bench && !parser.isSet(stillsOpt) &&
+            !parser.isSet(playStillsOpt) && !parser.isSet(realtimeOpt) && !parser.isSet(scrubOpt) &&
+            !parser.isSet(teardownOpt)) {
+            return showUnsupportedColorVersion(app, loaded.unsupportedColorSpaceVersionText,
+                                               QSize(winW, winH), parser.value(shotOpt));
+        }
+        std::fprintf(stderr, "error: %s\n", qPrintable(loaded.error));
+        return 1;
+    }
+
     const int benchFrames = parser.value(framesOpt).toInt();
     if (bench && benchFrames <= 0) {
         std::fprintf(stderr, "error: --frames must be positive\n");
@@ -876,10 +1061,12 @@ int main(int argc, char** argv) {
 
     TimelineModel model;
     model.setTimeline(*loaded.timeline);
+    TakeSwitcher::attach(model, assetCache);
     PlaybackClock clock;
     clock.setDurationMs(model.durationMs());
     clock.seek(parser.value(seekOpt).toDouble());
     nt::audio::AppAudio audio;
+    audio.setPublishLoudness(true);
     {
         // From the parsed options, so `--opt=value` and `--opt value` agree.
         const QString mode = nt::audio::resolveAudioMode(parser);
@@ -902,14 +1089,15 @@ int main(int argc, char** argv) {
         options.size = QSize(winW, winH);
         if (parser.isSet(framesOpt)) options.frames = benchFrames;
         options.windowed = parser.isSet(uiWindowOpt);
+        options.previewResolution = previewResolution;
         options.guiP95BudgetMs = parser.value(uiBudgetOpt).toDouble();
-        return nt::ui::runUiBench(model, clock, options);
+        return nt::ui::runUiBench(model, clock, assetCache, options);
     }
     if (parser.isSet(scrubOpt)) {
         const QString out = parser.isSet(scrubOutOpt)
                                 ? parser.value(scrubOutOpt)
                                 : QStringLiteral("build/scrub/%1").arg(QFileInfo(source).completeBaseName());
-        return runOffscreen(model, clock, QSize(winW, winH), {}, {}, {}, {}, parser.value(scrubOpt), out, source,
+        return runOffscreen(model, clock, assetCache, QSize(winW, winH), {}, {}, {}, {}, parser.value(scrubOpt), out, source,
                             selectedDecodeMode);
     }
     if (!captureChat && (parser.isSet(shotOpt) || parser.isSet(stillsOpt) || parser.isSet(playStillsOpt))) {
@@ -930,35 +1118,72 @@ int main(int argc, char** argv) {
                 return 2;
             }
         }
-        return runOffscreen(model, clock, QSize(winW, winH), parser.value(shotOpt), parser.value(stillsOpt),
-                            parser.value(playStillsOpt), frames);
+        return runOffscreen(model, clock, assetCache, QSize(winW, winH), parser.value(shotOpt), parser.value(stillsOpt),
+                            parser.value(playStillsOpt), frames, {}, {}, {}, {}, parser.value(monitorStateOpt).toUtf8());
     }
 
+    // A cloud timeline keeps its edits in the local drafts and sends them.
+    // Declared before the view, whose QML shows its document.
+    std::unique_ptr<nt::account::CloudTimelineSaver> cloudSaver;
+    if (cloudSource) {
+        nt::account::CloudTimelineOptions options{
+            .origin = cloudSource->origin,
+            .timelineId = cloudSource->timelineId,
+            .role = cloudSource->role,
+            .localServer = QUrl(qEnvironmentVariable("NODETOOL_SERVER_URL", QStringLiteral("http://127.0.0.1:7777"))),
+            .localToken = qEnvironmentVariable("NODETOOL_API_TOKEN"),
+            .cacheRoot = assetCache,
+            .accessToken = cloudToken,
+            .authorizer = cloudAuthorizer,
+            .draftStore = {},
+            .transport = {},
+        };
+        cloudSaver = std::make_unique<nt::account::CloudTimelineSaver>(model, cloudSession, std::move(options));
+        QObject::connect(cloudSaver.get(), &nt::account::CloudTimelineSaver::errorChanged, &app,
+                         [saver = cloudSaver.get()] { qWarning().noquote() << saver->error(); });
+    }
+    // Owns the active server timeline's AutosaveController and switches server
+    // timelines in place inside this window. Declared before the view so QML
+    // tears down before the session and its autosave controller.
+    nt::server::TimelineSession session(model, clock, assetCache, cloudSource.has_value());
+    std::unique_ptr<nt::motion::MatteResolver> matteResolver;
+    std::unique_ptr<nt::app::LocalDocumentSaver> localSaver;
+    // Mattes are read from the server the timeline came from, the cloud included.
+    const auto refreshMedia = [&matteResolver, &model, &assetCache] {
+        matteResolver.reset();
+        if (const auto media = nt::server::mediaSource()) {
+            matteResolver = std::make_unique<nt::motion::MatteResolver>(model, *media, assetCache);
+        }
+    };
+    const bool allowLocalSave = !bench && !parser.isSet(realtimeOpt) && !parser.isSet(teardownOpt);
+    const auto attachLocal = [&localSaver, &matteResolver, &model, &app, allowLocalSave](const QString& path) {
+        localSaver.reset();
+        matteResolver.reset();
+        if (allowLocalSave && QFileInfo(path).isFile()) {
+            localSaver = std::make_unique<nt::app::LocalDocumentSaver>(model, path);
+            QObject::connect(localSaver.get(), &nt::app::LocalDocumentSaver::saveFailed, &app,
+                             [](const QString& error) { qWarning().noquote() << error; });
+        }
+    };
+    refreshMedia();
+    session.attachInitialServer(loaded.timeline->raw.value(u"updatedAt").toString());
+    if (!session.autosaveController() && allowLocalSave && QFileInfo(source).isFile()) {
+        attachLocal(source);
+    }
+    session.setFlushLocalCallback([&localSaver] { return !localSaver || localSaver->flush(); });
+    session.setAttachLocalCallback(attachLocal);
+    session.setRefreshMediaCallback([&localSaver, &refreshMedia] {
+        localSaver.reset();
+        refreshMedia();
+    });
     QQuickView view;
+    nt::server::TimelineAssetCacheContext::install(*view.engine(), assetCache);
     nt::hw::prepareWindow(&view);
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     view.setColor(QColor(18, 18, 20));
-    view.setTitle(QStringLiteral("NodeTool Timeline — %1").arg(model.name()));
+    session.setWindow(&view);
     view.setInitialProperties({{QStringLiteral("timeline"), QVariant::fromValue(&model)},
                                {QStringLiteral("clock"), QVariant::fromValue(&clock)}});
-    // A server timeline saves itself (D34); QML reads `autosave` for its state.
-    std::unique_ptr<nt::server::AutosaveController> autosave;
-    std::unique_ptr<nt::motion::MatteResolver> matteResolver;
-    std::unique_ptr<nt::app::LocalDocumentSaver> localSaver;
-    if (const auto target = nt::server::serverSaveTarget()) {
-        matteResolver = std::make_unique<nt::motion::MatteResolver>(model, *target);
-        autosave = std::make_unique<nt::server::AutosaveController>(
-            *target, model.undoStack(), [&model]() { return model.timeline().raw; },
-            loaded.timeline->raw.value(u"updatedAt").toString());
-        QObject::connect(&model, &TimelineModel::commandSettled, autosave.get(),
-                         &nt::server::AutosaveController::documentChanged);
-    }
-    if (!autosave && !bench && !parser.isSet(realtimeOpt) && !parser.isSet(teardownOpt) &&
-        QFileInfo(source).isFile()) {
-        localSaver = std::make_unique<nt::app::LocalDocumentSaver>(model, source);
-        QObject::connect(localSaver.get(), &nt::app::LocalDocumentSaver::saveFailed, &app,
-                         [](const QString& error) { qWarning().noquote() << error; });
-    }
     nt::chat::ChatSession chatSession;
     nt::chat::TimelineChatHost chatHost(model, clock);
     AssistantSession assistantTools;
@@ -967,7 +1192,9 @@ int main(int argc, char** argv) {
     for (const auto& tool : nt::chat::TimelineChatHost::tools()) {
         if (tool.toMap().value("name") != QStringLiteral("ui_timeline_get_state")) hostTools.append(tool);
     }
+    hostTools.append(nt::aiassist::AssistantCommands::tools());
     chatSession.setHostTools(hostTools);
+    nt::aiassist::AssistantCommands assistantCommands(model, clock);
     const auto chatContext = [&chatHost]() -> QVariantMap {
         const auto state = chatHost.context();
         const auto id = state.value("timeline_id").toString();
@@ -987,7 +1214,12 @@ int main(int argc, char** argv) {
             assistantTools.setProperty("model", chatSession.model());
     });
     QObject::connect(&chatSession, &nt::chat::ChatSession::hostToolRequested, &chatHost,
-                     [&chatSession, &chatHost, &assistantTools, &clock](const QString& id, const QString& name, const QVariantMap& args) {
+                     [&chatSession, &chatHost, &assistantTools, &assistantCommands, &clock](const QString& id, const QString& name, const QVariantMap& args) {
+        if (nt::aiassist::AssistantCommands::handles(name)) {
+            const auto result = assistantCommands.execute(name, args, id);
+            if (!result.value("deferred").toBool()) { chatSession.completeHostTool(id, result, result.value("error").toString()); }
+            return;
+        }
         if (name == QStringLiteral("ui_timeline_seek") || name == QStringLiteral("ui_timeline_add_marker") ||
             name == QStringLiteral("ui_timeline_delete_marker")) {
             const auto result = chatHost.execute(name, args);
@@ -1007,6 +1239,8 @@ int main(int argc, char** argv) {
                      [&chatSession](const QString& id, const QJsonObject& result) {
         chatSession.completeHostTool(id, result.toVariantMap(), result.value("error").toString());
     });
+    QObject::connect(&assistantCommands, &nt::aiassist::AssistantCommands::toolCompleted, &chatSession,
+                     [&chatSession](const QString& id, const QVariantMap& result) { chatSession.completeHostTool(id, result, result.value("error").toString()); });
     assistantTools.setPlanningSend([&chatSession](const QString& command, const QJsonObject& data, const QString& id) {
         return chatSession.sendHostRequest(command, data, id);
     });
@@ -1046,11 +1280,27 @@ int main(int argc, char** argv) {
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatHost"), &chatHost);
     view.rootContext()->setContextProperty(QStringLiteral("nativeAssistantTools"), &assistantTools);
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatInitiallyOpen"), parser.isSet(chatOpt));
-    view.rootContext()->setContextProperty(QStringLiteral("autosave"), autosave.get());
+    view.rootContext()->setContextProperty(QStringLiteral("nativeSession"), &session);
+    view.rootContext()->setContextProperty(QStringLiteral("autosave"), session.autosave());
+    QObject::connect(&session, &nt::server::TimelineSession::autosaveChanged, &view, [&view, &session] {
+        view.rootContext()->setContextProperty(QStringLiteral("autosave"), session.autosave());
+    });
+    view.rootContext()->setContextProperty(QStringLiteral("nativeAccountServers"), accountServers.get());
+    view.rootContext()->setContextProperty(QStringLiteral("nativeCloudDocument"),
+                                           cloudSaver ? cloudSaver->document() : nullptr);
+    view.rootContext()->setContextProperty(QStringLiteral("nativeCloudAccount"), cloudSaver ? cloudAccount : nullptr);
+    view.rootContext()->setContextProperty(QStringLiteral("nativeCloudSaver"), cloudSaver.get());
+    if (cloudSaver) {
+        // The window stays open while its last edit is only in memory.
+        cloudSaver->guardClose(&view);
+    }
+    view.rootContext()->setContextProperty(QStringLiteral("nativeInteractiveRun"),
+                                           !background && QGuiApplication::platformName() != u"offscreen");
     view.loadFromModule("NodeTool.Timeline", "TimelineEditor");
     if (view.status() != QQuickView::Ready) {
         return 1;
     }
+    assistantCommands.setEditor(view.rootObject());
     view.resize(winW, winH);
     if (background) {
         view.setFlags(view.flags() | Qt::WindowDoesNotAcceptFocus);
@@ -1089,6 +1339,15 @@ int main(int argc, char** argv) {
         captureTimer->start(100);
     }
 
+    if (parser.isSet(selectOpt)) {
+        auto* gestures = view.rootObject()->findChild<ClipGestureController*>();
+        if (!gestures) {
+            std::fprintf(stderr, "error: --select: no clip gesture controller in the scene\n");
+            return 1;
+        }
+        gestures->setSelection({parser.value(selectOpt)});
+    }
+
     auto* compositor = view.rootObject()->findChild<PreviewCompositor*>(QStringLiteral("previewCompositor"));
     if ((bench || parser.isSet(teardownOpt)) && !compositor) {
         std::fprintf(stderr, "error: no PreviewCompositor in the scene\n");
@@ -1097,6 +1356,7 @@ int main(int argc, char** argv) {
 
     // The loader report (D10a): log each media clip once, as the pool opens it.
     if (compositor) {
+        // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
         auto logged = std::make_shared<std::set<QString>>();
         // The compositor is the context: the teardown test deletes it mid-run.
         QObject::connect(&view, &QQuickWindow::afterAnimating, compositor, [compositor, logged]() {
@@ -1109,6 +1369,7 @@ int main(int argc, char** argv) {
 
     // Set when a bench or screenshot run reached its report. Closing the
     // window first ends app.exec() with 0, which must not read as a pass.
+    // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
     auto completed = std::make_shared<bool>(false);
     // The callbacks below run from app.exec(), after this block's locals are
     // gone, so they own their state through value captures.
@@ -1124,6 +1385,8 @@ int main(int argc, char** argv) {
         // compile) stays out of the measurement. Step mode then moves one
         // sequence frame per rendered frame; --realtime plays the clock for
         // --seconds and then closes the timeline to time the decoder shutdown.
+        compositor->setPlaybackResolution(previewResolution);
+        compositor->setPausedResolution(previewResolution);
         compositor->setCollectFrameStats(true);
         auto run = std::make_shared<BenchRun>();
         run->completed = completed;
@@ -1142,6 +1405,7 @@ int main(int argc, char** argv) {
         const double refreshHz = view.screen() ? view.screen()->refreshRate() : 0.0;
         const double startMs = clock.time();
         const QString decodeName = selectedDecodeMode;
+        // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
         auto scheduling = std::make_shared<QJsonObject>();
         // F7 diagnostics: exposure changes of the bench window, with a
         // steady-clock time, next to the occlusion log.
@@ -1151,7 +1415,9 @@ int main(int argc, char** argv) {
         // sends no afterAnimating, so a run would wait forever. After 3 s with
         // no rendered frame the bench ends with an invalid report and exit 1.
         auto watchdog = new QTimer(&app);
+        // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
         auto lastFrames = std::make_shared<long long>(-1);
+        // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
         auto stillFor = std::make_shared<QElapsedTimer>();
         stillFor->start();
         QObject::connect(watchdog, &QTimer::timeout, &app, [&app, compositor, run, lastFrames, stillFor, exposeLogger]() {
@@ -1299,14 +1565,19 @@ int main(int argc, char** argv) {
         // layer must report nothing. 60 frames of playback, delete, 60 more.
         clock.setLoop(true);
         clock.play();
+        // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
         auto frames = std::make_shared<int>(0);
+        // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
         auto deleted = std::make_shared<bool>(false);
         QObject::connect(&view, &QQuickWindow::afterAnimating, &app,
+                         // native-rules #12: lambda captures a raw compositor pointer that it deletes while it runs later
                          [&app, &view, compositor, frames, deleted, completed]() mutable {
                              ++*frames;
                              if (!*deleted && *frames >= 60) {
                                  *deleted = true;
                                  compositor->setParentItem(nullptr);
+                                 // native-rules #2: naked delete on a raw pointer
+                                 // native-rules #1: deletes an object that rootObject or the QML tree also owns
                                  delete compositor;
                                  std::fprintf(stderr, "teardown: preview deleted at frame %d\n", *frames);
                              }
@@ -1328,8 +1599,11 @@ int main(int argc, char** argv) {
 
     // Unsaved server edits: save them (at most 5 s) or leave a recovery file;
     // exit code 4 when no folder took them.
+    const int appRc = app.exec();
     const int rc = nt::app::exitCodeAfterLocalSave(localSaver.get(),
-        nt::server::exitCodeAfterQuit(autosave.get(), app.exec(), 5000));
+        nt::server::exitCodeAfterQuit(session.autosaveController(), appRc, 5000));
+    // The save above may need the bundled server, so it stops only now.
+    nt::server::stopBundledServer();
     if ((bench || parser.isSet(teardownOpt)) && !*completed) {
         std::fprintf(stderr, "error: the window closed before the %s finished; no report\n",
                      "bench");

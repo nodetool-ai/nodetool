@@ -4,39 +4,30 @@ title: "AI Timeline Editing"
 description: "Compare generated takes, track a subject, adapt framing, repair a shot, and hand a NodeTool sequence to another editor."
 ---
 
-A NodeTool timeline keeps editorial timing separate from generated media. You can
-compare variations, repair a shot, and adapt a cut for another format without
-rebuilding the sequence.
+Takes, subject tracks, reframing, and generative edits all change media or framing on a clip. They never change the clip's start, duration, or track.
 
 ![A trailer cut in the video editor, with rendered clips on V1, voiceover on A1 and music on A2](assets/screenshots/video-editor-timeline.png)
 
 ## Compare takes without moving the edit
 
 Every generated result is a take on its clip. A take records the generated
-asset and its generation context. Selecting another take changes the media in
-the clip, not its start time, duration, track, effects, or linked media.
-
-Use takes when you want to compare alternate performances, prompts, or model
-results in the same cut.
+asset and its generation context. Selecting another take swaps the clip's media
+and leaves its start time, duration, track, effects, and linked media alone.
 
 1. Generate a clip, then create another take with **Regenerate as new clip** or generate again.
 2. Select the clip, open **History** in the Inspector, and choose **Preview Candidate** to audition a take in place.
 3. Choose **Use take** on the take that belongs in the cut.
-4. Keep useful alternatives or remove candidates you no longer need.
-
 The active take is the one used by preview, render, and interchange export.
 If a generated take fails, the previously active take remains in place.
 
 ## Track a subject
 
-A media track stores a subject's position over source time. Bind a clip's
+A subject track records where a subject is in the footage. Bind a clip's
 position, scale, or mask to that track when a title, graphic, or mask must
 follow a moving subject.
 
-Create the track with the agent's `track_object` tool (it needs a provider that implements `track_object`, and a box around the subject at the start of the range), then attach the dependent clip. The Inspector's **Tracking** section lists a clip's tracks. Its **Follow object** section binds the clip to a track in **Position** or **Position + scale** mode, with offsets and smoothing. The **Subject matte** section uses a track for a mask.
-The binding follows trims and clip movement because it uses source time rather
-than the timeline's absolute position. A changed source asset makes its media
-tracks stale. Re-run tracking before relying on a stale track.
+Ask the assistant to track the subject (see [Ask the assistant](#ask-the-assistant)), then attach the dependent clip. Tracking needs a model provider that supports object tracking, and a box around the subject at the start of the range. The **AI** panel's **Tracking** section lists a clip's tracks. Its **Follow object** section binds the clip to a track in **Position** or **Position + scale** mode, with offsets and smoothing. The **Subject matte** section uses a track for a mask.
+The binding stays locked to the footage even when you trim or move the clip. A track is marked out of date when its source file changes. Run tracking again before relying on it.
 
 ## Adapt a cut for another frame
 
@@ -48,51 +39,61 @@ Choose **Adapt format** in the timeline's overflow menu (the three-dot button in
 | Smart Reframe | Uses subject tracks or authored framing. Unavailable until every visual clip has a current subject track or authored framing. |
 | Follow selected object | Follows one ready subject track. Unavailable until a track exists. |
 
-Review the derived cut, then open **Smart Reframe** in the Inspector for a clip. Choose its subject (auto, center, or a track) and add manual framing keys where the automatic crop needs direction. Framing is stored in source time, so it follows trims and moves. The section flags automatic framing as stale when the source asset changes. Preview and render use the same framing data.
+Review the derived cut, then open **Smart Reframe** in the **AI** panel for a clip. Choose its subject (auto, center, or a track) and add manual framing keys where the automatic crop needs direction. Framing stays locked to the footage even when you trim or move the clip. The section flags automatic framing as out of date when the source file changes. Preview and render use the same framing data.
 
 ## Repair or extend a shot
 
-Generative timeline edits (the **AI Edit** section for a video clip, or the agent's `ui_timeline_generatively_edit_clip` tool) create a candidate take. They do not replace the
+Generative edits (the **AI Edit** section for a video clip, or a request to the assistant) create a candidate take. They do not replace the
 active media until you select the result.
 
 Available operations include:
 
-- Extend a shot at its start or end (`extend`).
-- Replace a source range (`replace_range`).
-- Remove or replace a tracked object (`remove_object`, `replace_object`).
-- Restyle a shot (`restyle`) or regenerate it (`regenerate`).
+- Extend a shot at its start or end.
+- Replace a range of the footage.
+- Remove or replace a tracked object.
+- Restyle a shot, or regenerate it.
 
 The clip must be a video clip with a current asset and a positive duration.
 
-Object operations require a ready media track for the active source. Before
+Object operations need a finished subject track on the clip. Before
 running an edit, NodeTool checks the requested operation against the selected
-model's capabilities. If the model cannot perform the edit, choose another
-model or change the operation.
+model. If the model cannot perform the edit, choose another model or change the operation.
 
 ## Hand off a sequence
 
-`exportInterchange` in `@nodetool-ai/timeline` writes an editable project document for another editor. No editor menu, CLI command, or agent tool calls it yet. Use it from code until one does.
+The native editor's **File > Export to Premiere Pro** writes an editable project document for another editor, and **File > Import Premiere XML** reads a sequence back. Both need a timeline opened from a server.
 
 | Target | Output | Carries |
 | --- | --- | --- |
 | Final Cut Pro | FCPXML | sequence format, active media, timing, tracks, and markers |
-| Premiere Pro | Legacy FCP XML | sequence format, active media, audio and video tracks, timing, and markers |
+| Premiere Pro | Legacy FCP XML | sequence format, active media, audio and video tracks, timing, markers, Basic Motion (scale, rotation, position, anchor), opacity, constant speed and reverse, clip volume, fades, track fader and pan, with keyframes |
 
-The export report names missing media and edits that need baking, including
-effects, transforms, masks, retimes, fades, captions, and unsupported clip
-types. Resolve or bake those items before delivery. NodeTool never reports an
+The export report names missing media and effects that must be rendered into the video before export, including
+effects, masks, 3D transforms, speed ramps and freezes, presets and keyframes
+on other properties, captions, and unsupported clip types. FCPXML also lists
+transforms, opacity, speed, volume, and fades. Resolve or render those items into the video before delivery. NodeTool never reports an
 incomplete editable export as lossless.
 
-## Work with the agent
+## Ask the assistant
 
-The agent can read each clip's active take id through `ui_timeline_get_state`, select a take with `ui_timeline_apply_take`, create a media track with `track_object`, adapt a sequence format with `ui_timeline_retarget_format`, set framing with `ui_timeline_set_reframe_subject` and `ui_timeline_add_reframe_keyframe`, and request a generative edit with `ui_timeline_generatively_edit_clip`. Give it the
-editorial intent and the target clip. For example: "Track the product in the
-hero shot, attach the price graphic, then make a vertical version of this cut."
+- "Track the person in the red jacket on clip 2 so the title follows them."
+- "Make this station deserted at night." The result is a new take. Choose **Use take** to put it in the cut.
+- "Make a 9:16 version of this timeline."
+- "Extend the last shot by two seconds."
 
 Check the resulting takes, tracks, and framing before export.
 
+Builders driving this from code or MCP: see [Creative Agent Tools](developer/creative-agent-tools.md#timelines).
+
+## If it fails
+
+- The assistant says it cannot find the clip: name the clip or select it first.
+- A generative edit is refused when the model does not support that operation, or when only one of provider and model is given. Pick both, or pick another model.
+- A take that did not come from an AI edit cannot be applied as one. Use **Use take** in the clip's **History** instead.
+- Follow and reframe options stay unavailable until the clip has a current subject track. Run tracking again if the source file changed.
+
 ## Related features
 
-- [Video Editor](video-editor.md) — timeline, playback, clip editing, and MP4 export
-- [Workflow Editor](workflow-editor.md) — edit a workflow bound to a generated clip
-- [Asset Management](asset-management.md) — organize imported media
+- [Video Editor](video-editor.md): timeline, playback, clip editing, and MP4 export
+- [Workflow Editor](workflow-editor.md): edit a workflow bound to a generated clip
+- [Asset Management](asset-management.md): organize imported media

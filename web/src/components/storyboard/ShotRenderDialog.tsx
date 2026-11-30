@@ -13,11 +13,13 @@ import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CLIP_RESOLUTION, shotRenderMode } from "@nodetool-ai/protocol";
 import type { Shot, ShotModelRef } from "@nodetool-ai/protocol";
+import { modelTakesReferenceVideo } from "@nodetool-ai/timeline";
 
 import {
   AlertBanner,
   Caption,
   Dialog,
+  EditorButton,
   FlexColumn,
   FormField,
   SPACING,
@@ -40,6 +42,7 @@ import { useStoryboardRenderPrefsStore } from "../../stores/storyboard/Storyboar
 import { useGenerateShot } from "../../hooks/storyboard/useGenerateShot";
 import {
   useImageModelsByProvider,
+  useMediaOptions,
   useVideoModelsByProvider
 } from "../../hooks/useModelsByProvider";
 import { modelMatchesTask } from "../../hooks/modelTaskMatching";
@@ -51,8 +54,31 @@ import {
 } from "../../stores/lastModelStore";
 import type { ImageModelValue, VideoModelValue } from "../../stores/ApiTypes";
 import { VIDEO_RESOLUTIONS } from "../../stores/MediaGenerationStore";
+import {
+  comfyWorkflowExampleName,
+  isComfyWorkflowModel
+} from "../../lib/storyboard/comfyWorkflowModel";
+import { useOpenComfyWorkflow } from "../../hooks/storyboard/useOpenComfyWorkflow";
+import type { ClipBlockoutSource } from "../../lib/storyboard/blockoutRequest";
 
 export type ShotRenderStep = "still" | "clip";
+
+/**
+ * The Blockout clip linked to the shot on a timeline. A clip render sends its
+ * reference video to a model that takes one, and its camera move as prompt
+ * text to a model that does not.
+ */
+export interface ShotRenderBlockout {
+  /** The clip's camera move as a sentence, shown before the render starts. */
+  cameraMove: string;
+  /** The clip's length, the length of the reference video. */
+  durationMs?: number;
+  /**
+   * Resolve what the render sends. Renders the reference first when the model
+   * takes one and the stored reference is missing or stale.
+   */
+  prepare: (takesReferenceVideo: boolean) => Promise<ClipBlockoutSource>;
+}
 
 interface ShotRenderDialogProps {
   boardId: string;
@@ -60,6 +86,8 @@ interface ShotRenderDialogProps {
   /** Which render the dialog starts. The card mounts it only while open. */
   step: ShotRenderStep;
   onClose: () => void;
+  /** Set by a timeline whose shot has a linked Blockout clip. */
+  blockout?: ShotRenderBlockout;
 }
 
 const rememberedRef = (
@@ -69,11 +97,52 @@ const rememberedRef = (
     ? { id: remembered.model, provider: remembered.provider }
     : null;
 
+/**
+ * The ComfyUI workflow clip model's note and the action that opens an editable
+ * copy of its graph in a workspace tab, then closes the dialog so the graph is
+ * in view. Mounted only for that model, so the dialog itself does not need a
+ * router.
+ */
+const ComfyWorkflowNote: React.FC<{
+  modelId: string;
+  onOpened: () => void;
+}> = ({ modelId, onOpened }) => {
+  const { t } = useTranslation();
+  const { open, opening, error } = useOpenComfyWorkflow(modelId);
+  const hasExample = comfyWorkflowExampleName(modelId) !== null;
+  return (
+    <FlexColumn gap={SPACING.xs}>
+      <Caption color="secondary">
+        {t("i18n-cont-storyboard-04.storyboard.shotRender.comfyWorkflow.note")}
+      </Caption>
+      {hasExample && (
+        <EditorButton
+          variant="outlined"
+          disabled={opening}
+          onClick={() => {
+            void open().then((opened) => {
+              if (opened) {
+                onOpened();
+              }
+            });
+          }}
+        >
+          {t(
+            "i18n-cont-storyboard-04.storyboard.shotRender.comfyWorkflow.open"
+          )}
+        </EditorButton>
+      )}
+      {error && <AlertBanner severity="error">{error}</AlertBanner>}
+    </FlexColumn>
+  );
+};
+
 export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
   boardId,
   shot,
   step,
-  onClose
+  onClose,
+  blockout
 }) => {
   const { t, i18n } = useTranslation();
   const { generateKeyframe, generateClip } = useGenerateShot();
@@ -175,6 +244,35 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
     ? pickedResolution
     : (resolutionOptions[0]?.value ?? CLIP_RESOLUTION);
 
+  // Decided from the tasks the catalog reports for the model, never its name.
+  const clipModel = useMemo(
+    () =>
+      videoModels.find(
+        (model) =>
+          model.id === clipSelection?.id &&
+          model.provider === clipSelection?.provider
+      ),
+    [videoModels, clipSelection?.id, clipSelection?.provider]
+  );
+  const takesReferenceVideo = modelTakesReferenceVideo(
+    clipModel?.supported_tasks
+  );
+  // A model that declares its output lengths makes nothing longer than the
+  // longest one, so a longer reference is followed only up to there.
+  const { data: clipMediaOptions } = useMediaOptions({
+    provider: blockout ? clipSelection?.provider : null,
+    model: blockout ? clipSelection?.id : null,
+    task: "video"
+  });
+  const durations = clipMediaOptions?.durations;
+  const longestTakeSec =
+    durations && durations.length > 0 ? Math.max(...durations) : undefined;
+  const blockoutTooLong =
+    takesReferenceVideo &&
+    blockout?.durationMs !== undefined &&
+    longestTakeSec !== undefined &&
+    blockout.durationMs > longestTakeSec * 1000;
+
   const shots = useMemo(() => [shot], [shot]);
   const modelForShot = useCallback(() => selection, [selection]);
   const estimate = useRenderBatchCostEstimate(
@@ -194,9 +292,19 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
       setClipResolution(resolution);
     }
     const render =
-      step === "clip"
-        ? generateClip(boardId, shot, selection, undefined, { resolution })
-        : generateKeyframe(boardId, shot, selection);
+      step !== "clip"
+        ? generateKeyframe(boardId, shot, selection)
+        : blockout
+          ? // A failed reference render is reported on the Blockout rows.
+            blockout
+              .prepare(takesReferenceVideo)
+              .then((source) =>
+                generateClip(boardId, shot, selection, undefined, {
+                  resolution,
+                  blockout: source
+                })
+              )
+          : generateClip(boardId, shot, selection, undefined, { resolution });
     void render.catch(() => undefined);
     onClose();
   }, [
@@ -208,10 +316,13 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
     shot,
     resolution,
     setClipResolution,
-    onClose
+    onClose,
+    blockout,
+    takesReferenceVideo
   ]);
 
   const isClip = step === "clip";
+  const comfyWorkflow = isClip && isComfyWorkflowModel(clipSelection);
   const priced = estimate.pricedRequestCount > 0 && estimate.cost > 0;
   const formattedCost = new Intl.NumberFormat(
     i18n.resolvedLanguage ?? i18n.language,
@@ -258,6 +369,35 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
                 onChange={setPickedClip}
               />
             </FormField>
+            {comfyWorkflow && clipSelection?.id && (
+              <ComfyWorkflowNote
+                modelId={clipSelection.id}
+                onOpened={onClose}
+              />
+            )}
+            {blockout && clipSelection && (
+              <AlertBanner
+                severity={takesReferenceVideo ? "info" : "warning"}
+                data-testid="shot-render-blockout-note"
+              >
+                {takesReferenceVideo
+                  ? t("blockout3d.render.withReference")
+                  : t("blockout3d.render.promptOnly", {
+                      move: blockout.cameraMove
+                    })}
+              </AlertBanner>
+            )}
+            {blockout?.durationMs !== undefined && blockoutTooLong && (
+              <AlertBanner
+                severity="warning"
+                data-testid="shot-render-blockout-too-long"
+              >
+                {t("blockout3d.render.tooLong", {
+                  blockout: (blockout.durationMs / 1000).toFixed(1),
+                  max: longestTakeSec
+                })}
+              </AlertBanner>
+            )}
             <SelectField
               label={t("i18n-cont-storyboard-04.storyboard.shotRender.resolution")}
               value={resolution}

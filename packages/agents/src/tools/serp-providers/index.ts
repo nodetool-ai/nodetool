@@ -7,6 +7,13 @@
  * so that tool implementations can be provider-agnostic.
  */
 
+import {
+  isCloudProfileEnv,
+  isServerEnvOnlySetting,
+  registerUserCredentialKey
+} from "@nodetool-ai/config";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
+
 export interface SearchResult {
   title: string;
   url: string;
@@ -69,7 +76,10 @@ export type SerpProviderType =
   | "brave"
   | "apify"
   | "openai"
-  | "gemini";
+  | "gemini"
+  | "antigravity"
+  | "codex"
+  | "claude";
 
 interface SecretResolver {
   getSecret?: (key: string) => Promise<string | null>;
@@ -79,7 +89,35 @@ async function getSecret(
   key: string,
   resolver?: SecretResolver
 ): Promise<string | null> {
-  return (resolver?.getSecret?.(key) ?? null) || process.env[key] || null;
+  return (
+    (resolver?.getSecret?.(key) ?? null) ||
+    readCredentialEnv(key) ||
+    null
+  );
+}
+
+/**
+ * The Claude Code CLI to run. On a shared server it is the operator's
+ * executable, so only the environment names it.
+ */
+async function claudeCliPath(
+  resolver?: SecretResolver
+): Promise<string | null> {
+  if (isServerEnvOnlySetting("CLAUDE_CLI_PATH")) {
+    return process.env["CLAUDE_CLI_PATH"] || null;
+  }
+  return getSecret("CLAUDE_CLI_PATH", resolver);
+}
+
+/**
+ * Whether a search backend that runs a CLI on the host (`antigravity`,
+ * `claude`) is offered. Not on the cloud profile, where the host's CLIs and
+ * their sign-ins belong to the operator.
+ */
+export function hostCliSearchAvailable(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return !isCloudProfileEnv(env);
 }
 
 /**
@@ -98,8 +136,23 @@ export const SERP_PROVIDER_SECRETS: Readonly<
   brave: ["BRAVE_API_KEY"],
   apify: ["APIFY_API_TOKEN", "APIFY_API_KEY"],
   openai: ["OPENAI_API_KEY"],
-  gemini: ["GEMINI_API_KEY"]
+  gemini: ["GEMINI_API_KEY"],
+  // Antigravity signs in through the `agy` CLI's own credential cache, so it
+  // needs no secret. `serpProviderConfigured` checks that the CLI starts.
+  antigravity: [],
+  // Codex runs on the user's ChatGPT sign-in. The host resolves (and
+  // refreshes) the OAuth bearer under this name; it is never an API key.
+  codex: ["CODEX_ACCESS_TOKEN"],
+  // Claude Code signs in through the `claude` CLI's own credential store.
+  // `serpProviderConfigured` checks that the CLI can be found.
+  claude: []
 };
+
+// Search keys are each user's own. Registering them lets the cloud profile
+// withhold a copy left in the server's environment (mayUseServerCredential).
+for (const names of Object.values(SERP_PROVIDER_SECRETS)) {
+  for (const name of names) registerUserCredentialKey(name);
+}
 
 /**
  * The search types each provider's client can answer through
@@ -119,11 +172,15 @@ export const SERP_PROVIDER_SEARCH_TYPES: Readonly<
   dataforseo: ["web"],
   brave: ["web", "images"],
   apify: ["web"],
-  // OpenAI and Gemini answer in prose and cite the pages they read; the
-  // citations are the result list. Neither has an image or news endpoint, so
-  // routing skips them for those types instead of answering with pages.
+  // OpenAI, Gemini, Antigravity, Codex and Claude Code answer in prose and
+  // cite the pages they read; the citations are the result list. None has an
+  // image or news endpoint, so routing skips them for those types instead of
+  // answering with pages.
   openai: ["web"],
-  gemini: ["web"]
+  gemini: ["web"],
+  antigravity: ["web"],
+  codex: ["web"],
+  claude: ["web"]
 };
 
 /**
@@ -133,11 +190,30 @@ export const SERP_PROVIDER_SEARCH_TYPES: Readonly<
  * what Apify's own docs call it and what the rest of NodeTool's Apify layer
  * reads, while `APIFY_API_KEY` is what this install shipped first. Either
  * satisfies it, so upgrading does not silently turn search off.
+ *
+ * Antigravity and Claude Code have no secret: each is configured when its
+ * CLI is there (`agy` starts, `claude` is found).
  */
 export async function serpProviderConfigured(
   type: SerpProviderType,
   resolver?: SecretResolver
 ): Promise<boolean> {
+  if (
+    (type === "antigravity" || type === "claude") &&
+    !hostCliSearchAvailable()
+  ) {
+    return false;
+  }
+  if (type === "antigravity") {
+    const { antigravitySearchAvailable } = await import(
+      "./antigravity-provider.js"
+    );
+    return antigravitySearchAvailable();
+  }
+  if (type === "claude") {
+    const { claudeSearchAvailable } = await import("./claude-provider.js");
+    return claudeSearchAvailable(await claudeCliPath(resolver));
+  }
   const names = SERP_PROVIDER_SECRETS[type];
   if (type === "apify") {
     for (const name of names) {
@@ -156,6 +232,14 @@ export async function createSerpProvider(
   resolver?: SecretResolver
 ): Promise<SerpProvider> {
   const type = providerType.toLowerCase();
+  if (
+    (type === "antigravity" || type === "claude") &&
+    !hostCliSearchAvailable()
+  ) {
+    throw new Error(
+      `The ${type} search backend runs a CLI on the server and is not available on this deployment.`
+    );
+  }
 
   switch (type) {
     case "serpapi": {
@@ -228,6 +312,31 @@ export async function createSerpProvider(
       );
     }
 
+    case "antigravity":
+      // No key: the search runs on the `agy` CLI's signed-in account, and a
+      // missing CLI or sign-in fails the search with the CLI's own remedy.
+      return new (await import("./antigravity-provider.js"))
+        .AntigravitySearchProvider();
+
+    case "codex": {
+      const token = await getSecret("CODEX_ACCESS_TOKEN", resolver);
+      if (!token) {
+        throw new Error(
+          "Codex web search needs a ChatGPT sign-in. Sign in to Codex in Settings → Models & Providers."
+        );
+      }
+      return (await import("./codex-provider.js")).CodexSearchProvider.fromToken(
+        token
+      );
+    }
+
+    case "claude":
+      // No key: the search runs on the `claude` CLI's signed-in subscription,
+      // and a missing CLI fails the search with the CLI's own remedy.
+      return new (await import("./claude-provider.js")).ClaudeSearchProvider({
+        cliPath: await claudeCliPath(resolver)
+      });
+
     default:
       throw new Error(
         `Unknown SERP provider: ${providerType}. Supported: ${Object.keys(
@@ -243,3 +352,7 @@ export { BraveProvider } from "./brave-provider.js";
 export { ApifyProvider } from "./apify-provider.js";
 export { OpenAiSearchProvider, OPENAI_SEARCH_MODEL } from "./openai-provider.js";
 export { GeminiSearchProvider, GEMINI_SEARCH_MODEL } from "./gemini-provider.js";
+export { AntigravitySearchProvider } from "./antigravity-provider.js";
+export { CodexSearchProvider } from "./codex-provider.js";
+export { ClaudeSearchProvider, CLAUDE_SEARCH_MODEL } from "./claude-provider.js";
+export type { ModelSearchAnswer, ModelSearchProvider } from "./model-search.js";

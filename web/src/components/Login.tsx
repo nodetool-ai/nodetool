@@ -2,15 +2,20 @@
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import { memo } from "react";
+import { memo, useCallback, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
+import useAuth from "../stores/useAuth";
 import GoogleAuthButton from "./buttons/GoogleAuthButton";
+import { getRuntimeConfig, isSsoMode } from "../lib/runtimeConfig";
 import {
   Text,
   Caption,
   Card,
+  Checkbox,
   FlexColumn,
   ExternalLink,
+  EditorButton,
+  AlertBanner,
   BORDER_RADIUS,
   CONTROL,
   SPACING,
@@ -48,6 +53,12 @@ const styles = (theme: Theme) =>
     ".subhead": {
       color: theme.vars.palette.grey[200]
     },
+    ".marketing-opt-in": {
+      alignItems: "flex-start",
+      marginLeft: 0,
+      marginRight: 0,
+      textAlign: "left"
+    },
     ".footnotes": {
       maxWidth: CONTENT_WIDTH
     },
@@ -72,9 +83,72 @@ const styles = (theme: Theme) =>
     }
   });
 
+/**
+ * The sign-in card of a self-hosted server that uses single sign-on. It names
+ * the operator's identity provider and leaves out the cloud copy.
+ */
+function SsoLogin() {
+  const theme = useTheme();
+  const { t } = useTranslation();
+  const signInWithSso = useAuth((state) => state.signInWithSso);
+  const authState = useAuth((state) => state.state);
+  const error = useAuth((state) => state.error);
+  const provider = getRuntimeConfig().ssoProviderName ?? "SSO";
+  const handleClick = useCallback(() => {
+    signInWithSso();
+  }, [signInWithSso]);
+
+  return (
+    <FlexColumn
+      css={styles(theme)}
+      align="center"
+      justify="center"
+      gap={SPACING.xl}
+      padding={SPACING.xl}
+    >
+      <Card className="login-card" variant="outlined" padding="spacious">
+        <FlexColumn align="center" gap={SPACING.xl}>
+          <img className="logo" src="/logo192.png" alt="NodeTool" />
+          <Text component="h1" size="big" className="headline">
+            {t("screen_remaining.login.ssoTitle")}
+          </Text>
+          {authState === "error" && error && (
+            <AlertBanner severity="error" compact>
+              {t("screen_remaining.login.ssoFailed", { reason: error })}
+            </AlertBanner>
+          )}
+          <FlexColumn fullWidth>
+            <EditorButton
+              variant="contained"
+              size="large"
+              fullWidth
+              onClick={handleClick}
+              disabled={authState === "loading"}
+            >
+              {t("screen_remaining.login.ssoSignIn", { provider })}
+            </EditorButton>
+          </FlexColumn>
+        </FlexColumn>
+      </Card>
+    </FlexColumn>
+  );
+}
+
 function Login() {
   const theme = useTheme();
   const { t } = useTranslation();
+  // Unchecked by default: marketing email needs an active yes.
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const handleMarketingOptIn = useCallback(
+    (_event: ChangeEvent<HTMLInputElement>, checked: boolean) => {
+      setMarketingOptIn(checked);
+    },
+    []
+  );
+
+  if (isSsoMode()) {
+    return <SsoLogin />;
+  }
 
   return (
     <FlexColumn
@@ -98,8 +172,19 @@ function Login() {
               {t("screen_remaining.login.description")}
             </Text>
           </FlexColumn>
-          <FlexColumn fullWidth>
-            <GoogleAuthButton />
+          <FlexColumn fullWidth gap={SPACING.md}>
+            <GoogleAuthButton marketingOptIn={marketingOptIn} />
+            <Checkbox
+              size="small"
+              labelProps={{ className: "marketing-opt-in" }}
+              checked={marketingOptIn}
+              onChange={handleMarketingOptIn}
+              label={
+                <Caption size="small" color="secondary">
+                  {t("screen_remaining.login.marketingOptIn")}
+                </Caption>
+              }
+            />
           </FlexColumn>
         </FlexColumn>
       </Card>

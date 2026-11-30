@@ -35,6 +35,7 @@ import {
   resolveCustomMask,
   typewriterTiming
 } from "../animation/index.js";
+import { paramCurvesForEffects } from "../paramCurves.js";
 import type {
   AnimationRole,
   ClipAnimation,
@@ -96,6 +97,26 @@ import {
 } from "../midi/tempo.js";
 import { msToTicks } from "../midi/ticks.js";
 import { computeModel3DBakeHash } from "../model3dBake.js";
+import { describeModel3DCameraMove } from "../model3dCameraDescription.js";
+import {
+  DEFAULT_MODEL3D_REFERENCE_PASS,
+  computeModel3DReferenceHash,
+  model3dReferenceStatus
+} from "../model3dReference.js";
+import { keyframeTimesMs } from "../keyframes.js";
+import { MODEL3D_FREE_CAMERA_PROPERTIES } from "../model3d.js";
+import {
+  assertKnownEasing,
+  keyModel3DFreeCamera,
+  model3dFreeCameraReport,
+  resolveModel3DLensFovDeg
+} from "../model3dCameraKeys.js";
+import {
+  MODEL3D_MAX_DOLLY_FRACTION,
+  applyModel3DCameraMove,
+  model3dCameraMoveSpec,
+  model3dKeyframedFreeCameraPose
+} from "../model3dCameraMoves.js";
 import {
   addReframeKeyframe,
   clearReframe,
@@ -118,6 +139,12 @@ import {
   transitionLengthAtCut,
   planTransitionAtCut
 } from "../transitionAtCut.js";
+import { closeGap, findGap, rippleDelete } from "../rippleEdit.js";
+import {
+  removeFillers,
+  rippleDeleteRange,
+  type TranscriptEditLocks
+} from "../transcriptOps.js";
 import { retimeCaption, trimClip } from "../trimClip.js";
 import { retimeClipSpeed } from "../clipSpeed.js";
 import type {
@@ -931,6 +958,24 @@ class OpScope {
 }
 
 /**
+ * The keyframe helpers mint their own id for a keyframe animation they
+ * create. An op takes every id from its context, so a new animation is
+ * re-identified here and the ones the clip already had keep theirs.
+ */
+function withContextAnimationIds(
+  scope: OpScope,
+  clip: TimelineClip,
+  animations: ClipAnimation[]
+): ClipAnimation[] {
+  const known = new Set((clip.animations ?? []).map((a) => a.id));
+  return animations.map((animation) =>
+    known.has(animation.id)
+      ? animation
+      : { ...animation, id: scope.ctx.newId("anim") }
+  );
+}
+
+/**
  * `trimClip` on the end edge, capped at the source length when one is known.
  * The refusal names the limit, which the engine's own message does not.
  */
@@ -1199,6 +1244,52 @@ function runBeatEdit(
 }
 
 /** One handler per op, so each is checked against its own op type. */
+/** Locked tracks and locked clips, the way the ripple edits take them. */
+function rippleLocks(scope: OpScope): {
+  lockedTrackIds: Set<string>;
+  lockedClipIds: Set<string>;
+  followLinks: boolean;
+} {
+  return {
+    lockedTrackIds: new Set(scope.tracks.filter((t) => t.locked).map((t) => t.id)),
+    lockedClipIds: new Set(scope.clips.filter((c) => c.locked).map((c) => c.id)),
+    followLinks: scope.ctx.followLinks !== false
+  };
+}
+
+/** Every clip in an edit unit that holds a locked clip or a clip on a locked track. */
+function transcriptLocks(scope: OpScope): TranscriptEditLocks {
+  const lockedTracks = new Set(scope.tracks.filter((t) => t.locked).map((t) => t.id));
+  const seeds = scope.clips
+    .filter((c) => c.locked || lockedTracks.has(c.trackId))
+    .map((c) => c.id);
+  return {
+    lockedClipIds: new Set(
+      seeds.length ? moveUnitIds(scope.clips, seeds, { followLinks: true }) : []
+    )
+  };
+}
+
+/** Write a ripple result and report which clips moved or went. */
+function commitRipple(
+  scope: OpScope,
+  next: TimelineClip[]
+): { movedClipIds: string[]; removedClipIds: string[] } {
+  const before = new Map(scope.clips.map((c) => [c.id, c]));
+  const after = new Set(next.map((c) => c.id));
+  const movedClipIds = next
+    .filter((c) => {
+      const prev = before.get(c.id);
+      return prev !== undefined && (prev.startMs !== c.startMs || prev.durationMs !== c.durationMs);
+    })
+    .map((c) => c.id);
+  const removedClipIds = [...before.keys()].filter((id) => !after.has(id));
+  scope.clips = next;
+  scope.state.selectedClipIds = scope.state.selectedClipIds.filter((id) => after.has(id));
+  scope.touch(...movedClipIds, ...removedClipIds, ...next.filter((c) => !before.has(c.id)).map((c) => c.id));
+  return { movedClipIds, removedClipIds };
+}
+
 const OP_HANDLERS: { [N in TimelineOp["op"]]: OpHandler<N> } = {
   get_state: (scope) => {
     const state = scope.state;
@@ -1420,9 +1511,135 @@ const OP_HANDLERS: { [N in TimelineOp["op"]]: OpHandler<N> } = {
           "glTF, and nothing else reads it."
       );
     }
-    clip.model3dStyle = model3dStyleWithPatch(clip.model3dStyle, op.patch);
+    if (op.keyAtMs === undefined) {
+      if (op.keyEasing !== undefined) {
+        throw new Error(
+          "keyEasing eases the move arriving at a camera key, so it needs " +
+            "keyAtMs. Add keyAtMs, or leave keyEasing out."
+        );
+      }
+      clip.model3dStyle = model3dStyleWithPatch(clip.model3dStyle, op.patch);
+      scope.touch(clip.id);
+      return { ok: true, clip: scope.clipOut(clip) };
+    }
+    // A key holds the pose, so the pose fields leave the patch and everything
+    // else in it (the mode, the lighting) lands on the clip as usual.
+    const { position, target, rollDeg, fovDeg, focalLengthMm, ...camera } =
+      op.patch.camera ?? {};
+    const lens = resolveModel3DLensFovDeg(
+      { fovDeg, focalLengthMm },
+      "patch.camera"
+    );
+    const keyed: TimelineClip = {
+      ...clip,
+      model3dStyle: model3dStyleWithPatch(clip.model3dStyle, {
+        ...op.patch,
+        camera
+      })
+    };
+    const animations = keyModel3DFreeCamera(
+      keyed,
+      op.keyAtMs,
+      { position, target, rollDeg, fovDeg: lens },
+      { easing: op.keyEasing }
+    );
+    clip.model3dStyle = keyed.model3dStyle;
+    clip.animations = withContextAnimationIds(scope, clip, animations);
     scope.touch(clip.id);
-    return { ok: true, clip: scope.clipOut(clip) };
+    return {
+      ok: true,
+      clip: scope.clipOut(clip),
+      keyAtMs: op.keyAtMs,
+      camera: model3dFreeCameraReport(
+        model3dKeyframedFreeCameraPose(clip, op.keyAtMs)
+      ),
+      cameraKeyTimesMs: keyframeTimesMs(clip, MODEL3D_FREE_CAMERA_PROPERTIES)
+    };
+  },
+
+  apply_model3d_camera_move: (scope, op) => {
+    const clip = scope.resolveClip(op.target);
+    if (clip.mediaType !== "model3d") {
+      throw new Error(
+        `Clip "${clip.name}" is a ${clip.mediaType} clip, not a 3D clip. A ` +
+          "camera move keys the camera of a model3d clip. Pass a clip that " +
+          "add_model3d_clip placed."
+      );
+    }
+    const mode = clip.model3dStyle?.camera.mode;
+    if (mode !== "free") {
+      throw new Error(
+        `Camera move "${op.move}" needs a free camera, and clip ` +
+          `"${clip.name}" has ${mode === undefined ? "no camera" : `a ${mode} camera`}. ` +
+          'Call set_model3d_style with patch {camera: {mode: "free", ' +
+          "position, target}} first, then apply the move."
+      );
+    }
+    const spec = model3dCameraMoveSpec(op.move);
+    const amount = op.amount ?? spec.defaultAmount;
+    if (!Number.isFinite(amount)) {
+      throw new Error(
+        `amount must be a finite number of ${spec.unit}, and it is ${amount}. ` +
+          `Leave it out for the ${op.move} default of ${spec.defaultAmount}.`
+      );
+    }
+    if (spec.unit === "factor" && amount <= 0) {
+      throw new Error(
+        `amount for ${op.move} multiplies the focal length, so it must be ` +
+          `above 0, and it is ${amount}. Use 1.5 to zoom in or 0.67 to zoom out.`
+      );
+    }
+    if (
+      (op.move === "pushIn" || op.move === "dollyZoom") &&
+      amount > MODEL3D_MAX_DOLLY_FRACTION
+    ) {
+      throw new Error(
+        `amount for ${op.move} is the fraction of the eye-to-target distance ` +
+          `the eye travels, at most ${MODEL3D_MAX_DOLLY_FRACTION}, and it is ` +
+          `${amount}. To end closer, move the target with set_model3d_style ` +
+          "or lengthen the lens with the zoom move."
+      );
+    }
+    const startMs = op.startMs ?? 0;
+    if (startMs >= clip.durationMs) {
+      throw new Error(
+        `startMs ${startMs} is at or past the end of clip "${clip.name}", ` +
+          `which is ${clip.durationMs} ms long. startMs counts from the ` +
+          `clip's start. Use a value below ${clip.durationMs}.`
+      );
+    }
+    const durationMs = op.durationMs ?? clip.durationMs - startMs;
+    if (startMs + durationMs > clip.durationMs + 0.5) {
+      throw new Error(
+        `durationMs ${durationMs} from startMs ${startMs} ends at ` +
+          `${startMs + durationMs} ms, past the end of clip "${clip.name}" ` +
+          `(${clip.durationMs} ms). Use a durationMs of at most ` +
+          `${clip.durationMs - startMs}, or lengthen the clip with trim_clip.`
+      );
+    }
+    if (op.easing !== undefined) assertKnownEasing(op.easing, "easing");
+    const endMs = Math.min(startMs + durationMs, clip.durationMs);
+    const from = model3dKeyframedFreeCameraPose(clip, startMs);
+    clip.animations = withContextAnimationIds(
+      scope,
+      clip,
+      applyModel3DCameraMove(clip, op.move, {
+        startMs,
+        durationMs,
+        amount,
+        easing: op.easing
+      })
+    );
+    scope.touch(clip.id);
+    return {
+      ok: true,
+      clip: scope.clipOut(clip),
+      move: { id: spec.id, unit: spec.unit, amount },
+      startMs,
+      endMs,
+      from: model3dFreeCameraReport(from),
+      to: model3dFreeCameraReport(model3dKeyframedFreeCameraPose(clip, endMs))
+    };
   },
 
   bake_model3d_clip: async (scope, op) => {
@@ -1486,6 +1703,80 @@ const OP_HANDLERS: { [N in TimelineOp["op"]]: OpHandler<N> } = {
     ];
     scope.touch(clip.id);
     return { ok: true, clip: scope.clipOut(clip), bakeStarted: true };
+  },
+
+  render_model3d_reference: async (scope, op) => {
+    const state = scope.state;
+    const clip = scope.resolveClip(op.target);
+    if (clip.mediaType !== "model3d") {
+      throw new Error(
+        `Clip "${clip.name}" is a ${clip.mediaType} clip, not a 3D clip. ` +
+          "Only a 3D clip has a set and a camera to render a reference from."
+      );
+    }
+    const style = clip.model3dStyle;
+    if (!style) {
+      throw new Error(
+        `Clip "${clip.name}" has no model3dStyle, so nothing names the ` +
+          "camera a reference would be rendered through."
+      );
+    }
+    if (!clip.currentAssetId) {
+      throw new Error(`Clip "${clip.name}" has no glTF asset to render.`);
+    }
+    const pass = op.pass ?? DEFAULT_MODEL3D_REFERENCE_PASS;
+    const sequence = {
+      fps: state.fps,
+      width: state.width,
+      height: state.height
+    };
+    const dependencyHash = computeModel3DReferenceHash(clip, sequence, pass);
+    // The set is saved in place, so only the asset's revision shows an edit
+    // to it. A host that cannot read the asset skips that check.
+    const assetRevision =
+      (await scope.ctx.model3dAssetRevision?.(clip.currentAssetId)) ?? undefined;
+    if (
+      !op.force &&
+      model3dReferenceStatus(clip, sequence, { pass, assetRevision }) ===
+        "current"
+    ) {
+      return {
+        ok: true,
+        clip: scope.clipOut(clip),
+        reference: style.reference,
+        referenceRendered: false,
+        note: "The stored reference already shows this clip, so nothing was rendered."
+      };
+    }
+    if (!scope.ctx.renderModel3DReference) {
+      return {
+        ok: true,
+        clip: scope.clipOut(clip),
+        referenceRendered: false,
+        note: "This surface has no 3D renderer, so no reference was rendered."
+      };
+    }
+    const rendered = await scope.ctx.renderModel3DReference({
+      clip,
+      sequence,
+      pass,
+      dependencyHash
+    });
+    const reference = {
+      assetId: rendered.assetId,
+      dependencyHash,
+      pass,
+      ...(assetRevision !== undefined && { assetRevision })
+    };
+    clip.model3dStyle = { ...style, reference };
+    scope.touch(clip.id);
+    return {
+      ok: true,
+      clip: scope.clipOut(clip),
+      reference,
+      referenceRendered: true,
+      cameraMove: describeModel3DCameraMove(clip)
+    };
   },
 
   add_group: (scope, op) => {
@@ -2084,6 +2375,12 @@ const OP_HANDLERS: { [N in TimelineOp["op"]]: OpHandler<N> } = {
     } else {
       clip.effects = list;
     }
+    const curves = paramCurvesForEffects(clip.paramCurves, clip.effects);
+    if (curves) {
+      clip.paramCurves = curves;
+    } else {
+      delete clip.paramCurves;
+    }
     scope.touch(clip.id);
     return { ok: true, clip: scope.clipOut(clip) };
   },
@@ -2294,6 +2591,9 @@ const OP_HANDLERS: { [N in TimelineOp["op"]]: OpHandler<N> } = {
     };
     if (op.color !== undefined) {
       marker.color = op.color;
+    }
+    if (op.durationMs !== undefined && op.durationMs > 0) {
+      marker.durationMs = Math.round(op.durationMs);
     }
     if (op.note !== undefined) {
       marker.note = op.note;
@@ -2782,6 +3082,107 @@ const OP_HANDLERS: { [N in TimelineOp["op"]]: OpHandler<N> } = {
     clip.notes = scope.buildNotes(op.notes, clip.name);
     scope.touch(clip.id);
     return { ok: true, clip: scope.clipOut(clip) };
+  },
+
+  set_track: (scope, op) => {
+    const track = scope.resolveTrack(op.track);
+    // Unlocking is the one change a locked track takes; everything else waits for it.
+    const others = Object.keys(op).filter(
+      (key) => key !== "op" && key !== "track" && key !== "locked"
+    );
+    if (track.locked && op.locked !== false && others.length > 0) {
+      throw new Error(
+        `Track "${track.name}" is locked. Send locked: false first, then change ${others.join(", ")}.`
+      );
+    }
+    if ((op.volumeDb !== undefined || op.pan !== undefined) && track.type !== "audio" && track.type !== "midi") {
+      throw new Error(
+        `Track "${track.name}" is a ${track.type} track. volumeDb and pan apply to audio and midi tracks only.`
+      );
+    }
+    if (op.name !== undefined) track.name = op.name;
+    if (op.muted !== undefined) track.muted = op.muted;
+    if (op.solo !== undefined) track.solo = op.solo;
+    if (op.locked !== undefined) track.locked = op.locked;
+    if (op.visible !== undefined) track.visible = op.visible;
+    if (op.volumeDb !== undefined) track.volumeDb = op.volumeDb;
+    if (op.pan !== undefined) track.pan = op.pan;
+    if (op.heightPx !== undefined) track.heightPx = Math.round(op.heightPx);
+    return { ok: true, track: scope.trackOut(track) };
+  },
+
+  ripple_delete: (scope, op) => {
+    const targets = op.targets.map((ref) => scope.resolveClip(ref));
+    const ids = new Set<string>();
+    for (const clip of targets) {
+      for (const unit of scope.editTargets(clip)) ids.add(unit.id);
+    }
+    const removing = scope.clips.filter((c) => ids.has(c.id));
+    const next = rippleDelete(scope.clips, ids, rippleLocks(scope));
+    const result = commitRipple(scope, next);
+    // rippleDelete removes the clips and leaves every span open when closing
+    // one would separate a link group. With nothing after a span there is no
+    // hole to close.
+    const followed = next.some((n) =>
+      removing.some((c) => n.startMs >= c.startMs + c.durationMs)
+    );
+    const closed = !followed || result.movedClipIds.length > 0;
+    const out: Record<string, unknown> = {
+      ok: true,
+      deleted: removing.map((c) => scope.clipOut(c)),
+      ...result,
+      gapClosed: closed
+    };
+    if (!closed) {
+      out.note =
+        "The clips were removed, but closing the gap would separate a link group, so the gap stays.";
+    }
+    return out;
+  },
+
+  close_gap: (scope, op) => {
+    const track = scope.resolveTrack(op.track);
+    const gap = findGap(scope.clips, track.id, op.atMs);
+    if (!gap) {
+      return {
+        ok: true,
+        closed: false,
+        note: `No gap on "${track.name}" at ${op.atMs} ms: a clip covers that time or no clip follows it.`
+      };
+    }
+    const next = closeGap(scope.clips, track.id, op.atMs, rippleLocks(scope));
+    const result = commitRipple(scope, next);
+    const closed = result.movedClipIds.length > 0;
+    const out: Record<string, unknown> = { ok: true, closed, gap, ...result };
+    if (!closed) {
+      out.note = "Closing the gap would separate a link group, so nothing moved.";
+    }
+    return out;
+  },
+
+  cut_transcript: (scope, op) => {
+    const locks = transcriptLocks(scope);
+    if (op.fillers) {
+      if (op.startMs !== undefined || op.endMs !== undefined) {
+        throw new Error("Send either fillers: true or startMs and endMs, not both.");
+      }
+      return { ok: true, ...commitRipple(scope, removeFillers(scope.clips, locks).clips) };
+    }
+    if (op.startMs === undefined || op.endMs === undefined || op.endMs <= op.startMs) {
+      throw new Error("Send startMs and endMs with endMs after startMs, or fillers: true.");
+    }
+    const lockedWord = scope.clips.some(
+      (clip) =>
+        locks.lockedClipIds?.has(clip.id) &&
+        (clip.caption?.words ?? []).some(
+          (w) => clip.startMs + w.startMs < op.endMs! && clip.startMs + w.endMs > op.startMs!
+        )
+    );
+    if (lockedWord) {
+      throw new Error("The span covers a word of a locked clip. Unlock it, or cut a span that avoids it.");
+    }
+    const out = rippleDeleteRange(scope.clips, op.startMs, op.endMs, locks);
+    return { ok: true, ...commitRipple(scope, out.clips) };
   },
 
   set_tempo: (scope, op) => {

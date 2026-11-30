@@ -5,10 +5,17 @@
  * casts (demo/src/hero/HeroProject.tsx).
  *
  * The poster is a plain <img> with a srcSet and high fetch priority, and it
- * stays the LCP element — a <video poster> cannot carry either. The video
+ * stays the LCP element — a <video poster> cannot carry either. A playing
+ * video's first frame is itself an LCP candidate, and Chrome replaces the
+ * poster with any later candidate that measures larger. In the same box the
+ * video measured a few pixels larger, which moved mobile LCP from the poster
+ * (about 2 s) to the moment the video faded in (5 to 7 s on a throttled phone).
+ * So the poster fills a 16:9 box and the video sits 1px inside it. The video
  * mounts only once the section is on screen, is revealed once it is actually
  * painting frames, and never autoplays for a reader who asked for reduced
- * motion.
+ * motion. On a connection the browser measures as 3G or slower, or with
+ * Save-Data on, the reel waits for the play button instead of downloading by
+ * itself.
  *
  * iOS Safari drives two of the decisions here. It caps preloading at metadata
  * and fetches media data only once playback is requested, so `canplay` never
@@ -19,8 +26,26 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Maximize2, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { usePrefersReducedMotion } from "../lib/useGridParallax";
+import { useDataSaver } from "../lib/useDataSaver";
 import { track } from "../lib/analytics";
+import { localeOfPath } from "../i18n/routes";
+import { ZH_PLAYER } from "../i18n/zh/chrome";
+import { JA_PLAYER } from "../i18n/ja/chrome";
+import { KO_PLAYER } from "../i18n/ko/chrome";
+import type { Locale } from "../i18n/routes";
+
+const ENGLISH_PLAYER = {
+  soundOn: "Turn the sound on",
+  soundOff: "Turn the sound off",
+  pause: "Pause the demo",
+  play: "Play the demo",
+  fullscreenLabel: "Play the demo full screen",
+  fullscreen: "Full screen",
+};
+
+const PLAYER_COPY: Record<Locale, typeof ENGLISH_PLAYER> = { zh: ZH_PLAYER, ja: JA_PLAYER, ko: KO_PLAYER };
 
 interface HeroDemoPlayerProps {
   alt: string;
@@ -48,6 +73,12 @@ export default function HeroDemoPlayer({
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
   const reducedMotion = usePrefersReducedMotion();
+  const saveData = useDataSaver();
+  // On a slow or metered connection the reel loads only once asked for.
+  const [requested, setRequested] = useState(false);
+  const showVideo = mountVideo && (!saveData || requested || started);
+  const locale = localeOfPath(usePathname());
+  const copy = locale ? PLAYER_COPY[locale] : ENGLISH_PLAYER;
 
   // Load the reel only when the hero is actually on screen — a multi-MB file
   // has no business competing with the first paint.
@@ -77,10 +108,10 @@ export default function HeroDemoPlayer({
   // element exists rather than waiting for a readiness event that data would
   // have to arrive for.
   useEffect(() => {
-    if (!mountVideo) return;
+    if (!showVideo) return;
     const video = videoRef.current;
     if (!video) return;
-    if (!inView || reducedMotion) {
+    if (!inView || (reducedMotion && !requested)) {
       video.pause();
       return;
     }
@@ -88,7 +119,7 @@ export default function HeroDemoPlayer({
       // Refused (Low Power Mode, power saving, background tab). The poster
       // holds and the button below offers it.
     });
-  }, [inView, mountVideo, reducedMotion]);
+  }, [inView, showVideo, reducedMotion, requested]);
 
   const toggle = useCallback(() => {
     const video = videoRef.current;
@@ -116,6 +147,7 @@ export default function HeroDemoPlayer({
   // covers the first frames. iOS Safari has no element fullscreen at all and
   // only takes a <video>, hence the fallback.
   const enterFullscreen = useCallback(() => {
+    setRequested(true);
     const frame = frameRef.current;
     const video = videoRef.current as
       | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
@@ -135,7 +167,7 @@ export default function HeroDemoPlayer({
 
   return (
     <figure className="m-0">
-      <div ref={frameRef} className="hero-demo relative">
+      <div ref={frameRef} className="hero-demo relative aspect-video">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={`${mediaBase}-poster.webp`}
@@ -145,12 +177,12 @@ export default function HeroDemoPlayer({
           width={1920}
           height={1080}
           decoding="async"
-          className="block h-auto w-full rounded-xl"
+          className="absolute inset-0 h-full w-full rounded-xl object-cover"
           fetchPriority={priority ? "high" : "auto"}
           loading={priority ? "eager" : "lazy"}
         />
 
-        {mountVideo && (
+        {showVideo && (
           <video
             ref={videoRef}
             muted
@@ -164,7 +196,7 @@ export default function HeroDemoPlayer({
             }}
             onPause={() => setPlaying(false)}
             aria-label={alt}
-            className={`absolute inset-0 h-full w-full rounded-xl object-cover transition-opacity duration-500 ${
+            className={`absolute inset-px h-[calc(100%-2px)] w-[calc(100%-2px)] rounded-xl object-cover transition-opacity duration-500 ${
               started ? "opacity-100" : "opacity-0"
             }`}
           >
@@ -181,7 +213,7 @@ export default function HeroDemoPlayer({
             <button
               type="button"
               onClick={toggleSound}
-              aria-label={muted ? "Turn the sound on" : "Turn the sound off"}
+              aria-label={muted ? copy.soundOn : copy.soundOff}
               className="rounded-full border border-slate-600/80 bg-slate-950/70 p-2 text-slate-200 backdrop-blur hover:text-white focus-ring"
             >
               {muted ? (
@@ -191,11 +223,24 @@ export default function HeroDemoPlayer({
               )}
             </button>
           )}
+          {!showVideo && saveData && (
+            <button
+              type="button"
+              onClick={() => {
+                setRequested(true);
+                track("View Demo", { action: "play", placement: "demo" });
+              }}
+              aria-label={copy.play}
+              className="rounded-full border border-slate-600/80 bg-slate-950/70 p-2 text-slate-200 backdrop-blur hover:text-white focus-ring"
+            >
+              <Play className="h-4 w-4" aria-hidden />
+            </button>
+          )}
           {hasMetadata && (
             <button
               type="button"
               onClick={toggle}
-              aria-label={playing ? "Pause the demo" : "Play the demo"}
+              aria-label={playing ? copy.pause : copy.play}
               className="rounded-full border border-slate-600/80 bg-slate-950/70 p-2 text-slate-200 backdrop-blur hover:text-white focus-ring"
             >
               {playing ? (
@@ -208,11 +253,11 @@ export default function HeroDemoPlayer({
           <button
             type="button"
             onClick={enterFullscreen}
-            aria-label="Play the demo full screen"
+            aria-label={copy.fullscreenLabel}
             className="inline-flex items-center gap-1.5 rounded-full border border-slate-600/80 bg-slate-950/70 px-3 py-2 text-xs font-semibold text-slate-200 backdrop-blur hover:text-white focus-ring"
           >
             <Maximize2 className="h-4 w-4" aria-hidden />
-            Full screen
+            {copy.fullscreen}
           </button>
         </div>
       </div>

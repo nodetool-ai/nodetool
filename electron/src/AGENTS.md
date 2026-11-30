@@ -37,7 +37,7 @@ Data files a package loads at runtime go through one guarded path: declare the f
 
 electron-builder copies the production tree of `electron/package.json` into `app.asar`. Keep `dependencies` to the modules `dist-electron/main.js` requires at runtime: the main-process externals in `vite.config.ts`. Put everything Vite inlines in `devDependencies`. The backend has its own modules under `resources/backend`, so a workspace package listed here ships a second copy of its whole dependency graph.
 
-A large library that only some nodes use belongs in `RUNTIME_PACKAGES` (`src/runtime/packages/definitions.ts`), not in the bundle. Declare it as an optional peer (plus a devDependency) of the package that imports it, add its id to `RuntimePackageId` in `@nodetool-ai/protocol` and `src/types.d.ts`, and load it through `importOptionalModule` from `@nodetool-ai/config`, which falls back to the optional-node root the Package Manager installs into. On failure throw `missingRuntimePackageError` from `@nodetool-ai/protocol`, so the editor offers the install. List it in `ESBUILD_ONLY_EXTERNAL_PACKAGES` in `scripts/bundle-backend.mjs` so the bundle neither inlines nor stages it, or in `COMMON_EXTERNAL_PACKAGES` when the Docker image should still ship it. A library another staged package imports statically cannot move.
+A large library that only some nodes use belongs in `RUNTIME_PACKAGES` (`packages/runtime-install/src/packages/definitions.ts`), not in the bundle. Declare it as an optional peer (plus a devDependency) of the package that imports it, add its id to `RuntimePackageId` in `@nodetool-ai/protocol` and `src/types.d.ts`, and load it through `importOptionalModule` from `@nodetool-ai/config`, which falls back to the optional-node root the Package Manager installs into. On failure throw `missingRuntimePackageError` from `@nodetool-ai/protocol`, so the editor offers the install. List it in `ESBUILD_ONLY_EXTERNAL_PACKAGES` in `scripts/bundle-backend.mjs` so the bundle neither inlines nor stages it, or in `COMMON_EXTERNAL_PACKAGES` when the Docker image should still ship it. A library another staged package imports statically cannot move.
 
 ### Development Modes
 
@@ -51,6 +51,15 @@ npm run electron:dev        # Start against web Vite server (requires active con
 
 This workspace has no Playwright suite — main-process behavior is covered by
 the Jest tests in `src/__tests__/`. Browser-level E2E lives in `web/`.
+
+`src/__tests__/ipc.surface.test.ts` (harness `electron-ipc-surface`) reads the
+preloads and the main-process sources and fails when an IPC channel has one
+end missing: an `invoke` with no handler, a `send` with no `ipcMain.on`, a
+subscription with no emitter, or the reverse of each. It recognizes
+`ipcRenderer.invoke`/`send`/`sendSync`, `createEventSubscription`,
+`createIpcMainHandler`/`ipcMain.handle`, `ipcMain.on`, `webContents.send` and
+`broadcastToWindows`. A new call shape fails the suite until the scanner
+learns it.
 
 ## Key Technologies
 
@@ -118,6 +127,51 @@ that folder, then `<userData>/vst-host/`. The renderer reaches it over
 - Renders come back through a temporary file that main creates and deletes.
 - The browser build has no host. A VST track is silent there, and its device
   view says why.
+
+### Cloud account
+
+The desktop app shares the cloud sign-in of the node editor and the timeline.
+`cloudAccount.ts` runs nodetool-account-helper, which links the native account
+library, and talks to it in JSON lines. The helper, its protocol and its build
+are in [native/account-helper](../../native/account-helper/README.md).
+`node electron/scripts/build-account-helper.mjs` stages it in
+`electron/account-helper/`, packed as `resources/account-helper/`.
+
+- Main sends the helper's HTTP requests over HTTPS to the cloud server's
+  origin only, with no redirects, and opens only `<origin>/oauth/authorize`.
+- The renderer reaches it over `window.api.cloudAccount.*` (IPC
+  `CLOUD_ACCOUNT_*`) and receives the account state, never a token.
+- Cloud requests and transfer calls go over `window.api.cloud.*` (IPC
+  `CLOUD_REQUEST`, `CLOUD_TRANSFER`). `cloudRequests.ts` applies the list of
+  routes and sends a helper `http` message only when it matches a pending
+  request. Media loads through the `nodetool-cloud:` scheme, which maps to
+  `/api/assets/*` and `/api/storage/*` on the signed-in server only.
+- Run on a cloud document uses `window.api.cloud.socket.*` (IPC
+  `CLOUD_SOCKET_*`, D25). `cloudSocket.ts` opens `/ws` on the signed-in
+  server with a token from the helper and relays frames. A socket belongs to
+  the window that opened it and closes when that window goes away or the
+  account signs out.
+- A cloud document opens in the cloud window (D27, `cloudWindow.ts`). Only
+  main decides which window that is: the page reads its server and account
+  once at boot (IPC `CLOUD_WINDOW_ORIGIN`). The window uses its own session
+  partition, so its persisted stores never mix with the local window's, and
+  closes when the account signs out or changes. A ready page is told first
+  (IPC `CLOUD_WINDOW_CLOSING`) and writes its drafts, then answers
+  (`CLOUD_WINDOW_FLUSHED`), or the window closes after `CLOSE_GRACE_MS`. Main
+  destroys the window, because a page with unsaved documents refuses a close
+  request. A document opened during that wait opens once the old window is
+  gone. A request, transfer or
+  socket from a cloud window of another account is refused, and another
+  account signing in ends the pending requests and sockets of the first.
+  The window's session has no local client token, so its drafts go through
+  `cloudLocal.ts` (IPC `CLOUD_LOCAL_CALL`), which names the server key and
+  account itself.
+- File > Publish to Cloud… and File > Synchronize… send menu events to the
+  main window, whose `CloudTransferHost` opens the review sheet. The entries
+  are enabled only while the main window reports a project folder with a full
+  id and a signed-in account (IPC `MENU_SET_CLOUD_TRANSFER`, accepted from the
+  main window only).
+- Unlike the VST host, the helper is never loaded from the user data folder.
 
 ## Rules
 

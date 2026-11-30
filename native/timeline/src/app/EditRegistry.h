@@ -20,10 +20,12 @@ struct EditRefusal {
 };
 namespace detail {
 inline QList<EditRegistration>& registrations() {
+    // native-rules #14: static mutable registry
     static QList<EditRegistration> value;
     return value;
 }
 inline QList<EditRefusal>& refusals() {
+    // native-rules #14: static mutable registry
     static QList<EditRefusal> value;
     return value;
 }
@@ -60,10 +62,12 @@ inline bool recordEdit(const QString& name, const Edit& edit, bool override, boo
 inline const QList<EditRegistration>& editRegistrations() { return detail::registrations(); }
 inline const QList<EditRefusal>& editRefusals() { return detail::refusals(); }
 inline QHash<QString, Edit>& edits() {
+    // native-rules #14: static mutable registry
     static QHash<QString, Edit> value;
     return value;
 }
 inline QHash<QString, Edit>& editOverrides() {
+    // native-rules #14: static mutable registry
     static QHash<QString, Edit> value;
     return value;
 }
@@ -83,6 +87,14 @@ inline bool registerEdit(const QString& name, Edit edit,
     edits().insert(name, std::move(edit));
     return true;
 }
+// The built-in clip edits register this callable, so a caller can tell one
+// from a replacement registered under the same name.
+struct BuiltinClipEdit {
+    QString name;
+    QJsonObject (*apply)(const QString&, QJsonObject, const QJsonObject&);
+    QJsonObject operator()(QJsonObject raw, const QJsonObject& payload) const { return apply(name, std::move(raw), payload); }
+};
+inline bool isBuiltinEdit(const Edit& edit) { return edit && edit.target<BuiltinClipEdit>() != nullptr; }
 inline Edit findEdit(const QString& name) {
     const auto override = editOverrides().constFind(name);
     return override != editOverrides().cend() ? *override : edits().value(name);

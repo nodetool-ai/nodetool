@@ -1,7 +1,7 @@
 /**
  * Scheduler adapter — the host-owned ingestion adapter for `schedule`
- * registrations (compiled from `IntervalTriggerNode`s, see
- * `registration-sync.ts`).
+ * registrations (compiled from `IntervalTriggerNode`s and
+ * `ScheduleTriggerNode`s, see `registration-sync.ts`).
  *
  * One coarse sweep timer (not one `setTimeout` per registration) re-reads
  * enabled `schedule` registrations every tick and delivers a synthesized
@@ -21,7 +21,17 @@
 import { createLogger } from "@nodetool-ai/config";
 import { TriggerRegistration } from "@nodetool-ai/models";
 import type { TriggerWakeupService } from "@nodetool-ai/kernel";
-import { computeScheduleTiming, SCHEDULE_KIND } from "./schedule-timing.js";
+import {
+  isPolling,
+  pollRegistration,
+  type TriggerPoller,
+  type TriggerPollerResolver
+} from "./poll.js";
+import {
+  computeScheduleTiming,
+  SCHEDULE_KIND,
+  type ScheduleTiming
+} from "./schedule-timing.js";
 import { isFunctionValue } from "../lib/wire-values.js";
 
 // Stryker disable next-line StringLiteral: logger name is a diagnostic label, not a behavioural contract
@@ -43,29 +53,49 @@ interface StartSchedulerOptions {
   intervalMs?: number;
   /** Injectable clock for deterministic tests. Defaults to `Date.now`. */
   now?: () => number;
+  /**
+   * Finds the poller of a registration whose trigger node reads events from an
+   * external system (see `poll.ts`). Without it every registration gets plain
+   * ticks.
+   */
+  resolvePoller?: TriggerPollerResolver;
 }
 
 /** Cancels a running `startScheduler` timer. */
 export type SchedulerHandle = () => void;
 
-function synthesizeTickPayload(
-  dueTickIndex: number,
-  intervalSeconds: number,
-  nowMs: number
-) {
+function synthesizeTickPayload(due: DueTick, nowMs: number) {
+  const timestamp = new Date(nowMs).toISOString();
+  if (due.timing.mode === "cron") {
+    return {
+      scheduled_at: new Date(due.dueAt).toISOString(),
+      timestamp,
+      source: "schedule",
+      event_type: "tick"
+    };
+  }
   return {
-    tick: dueTickIndex,
-    interval_seconds: intervalSeconds,
-    timestamp: new Date(nowMs).toISOString(),
+    tick: Math.floor(due.dueAt / due.timing.intervalMs),
+    interval_seconds: due.timing.intervalSeconds,
+    timestamp,
     source: "schedule",
     event_type: "tick"
   };
 }
 
+/**
+ * The idempotency key for one due slot. An interval slot is its tick index. A
+ * cron slot is its instant, which no other slot of the registration shares.
+ */
+function dueInputId(registration: TriggerRegistration, due: DueTick): string {
+  return due.timing.mode === "cron"
+    ? `${registration.id}:cron:${due.dueAt}`
+    : `${registration.id}:${Math.floor(due.dueAt / due.timing.intervalMs)}`;
+}
+
 interface DueTick {
   dueAt: number;
-  dueTickIndex: number;
-  intervalSeconds: number;
+  timing: ScheduleTiming;
 }
 
 /**
@@ -80,15 +110,8 @@ function computeDueTick(
 ): DueTick | null {
   const timing = computeScheduleTiming(registration);
   if (!timing) return null;
-
-  const { nextFireAtMs: dueAt, intervalMs, intervalSeconds } = timing;
-  if (nowMs < dueAt) return null;
-
-  return {
-    dueAt,
-    dueTickIndex: Math.floor(dueAt / intervalMs),
-    intervalSeconds
-  };
+  if (nowMs < timing.nextFireAtMs) return null;
+  return { dueAt: timing.nextFireAtMs, timing };
 }
 
 async function fireRegistration(
@@ -98,12 +121,8 @@ async function fireRegistration(
   nowMs: number,
   notify?: (event: SchedulerNotifyEvent) => void
 ): Promise<void> {
-  const inputId = `${registration.id}:${due.dueTickIndex}`;
-  const payload = synthesizeTickPayload(
-    due.dueTickIndex,
-    due.intervalSeconds,
-    nowMs
-  );
+  const inputId = dueInputId(registration, due);
+  const payload = synthesizeTickPayload(due, nowMs);
 
   try {
     await wakeupService.deliverTriggerInput({
@@ -142,10 +161,14 @@ export async function runSchedulerSweepOnce(opts: {
   wakeupService: TriggerWakeupService;
   notify?: (event: SchedulerNotifyEvent) => void;
   now?: () => number;
+  resolvePoller?: TriggerPollerResolver;
 }): Promise<void> {
   const nowMs = (opts.now ?? Date.now)();
   const registrations =
     await TriggerRegistration.findEnabledByKind(SCHEDULE_KIND);
+  // Polls talk to a remote server, so they run beside the sweep instead of
+  // holding the plain ticks behind them. The sweep still waits for them.
+  const polls: Array<Promise<void>> = [];
 
   for (const registration of registrations) {
     let due: DueTick | null;
@@ -159,6 +182,35 @@ export async function runSchedulerSweepOnce(opts: {
       continue;
     }
     if (!due) continue;
+    // The last poll is still waiting on the remote server.
+    if (isPolling(registration.id)) continue;
+
+    let poller: TriggerPoller | null | undefined;
+    try {
+      poller = await opts.resolvePoller?.(registration);
+    } catch (err) {
+      // A failed lookup cannot be told from "this is not a poll trigger". A
+      // plain tick would be ignored by an Email Trigger yet still move
+      // last_fired_at, which hides the missed poll and never counts toward the
+      // failure limit. The registration stays due, so the next sweep retries.
+      log.warn(
+        `Failed to resolve the poller of registration ${registration.id}`,
+        err instanceof Error ? err : new Error(String(err))
+      );
+      continue;
+    }
+    if (poller) {
+      polls.push(
+        pollRegistration(
+          registration,
+          poller,
+          opts.wakeupService,
+          nowMs,
+          opts.notify
+        )
+      );
+      continue;
+    }
 
     await fireRegistration(
       registration,
@@ -168,6 +220,8 @@ export async function runSchedulerSweepOnce(opts: {
       opts.notify
     );
   }
+
+  await Promise.all(polls);
 }
 
 /**
@@ -181,7 +235,8 @@ export function startScheduler(opts: StartSchedulerOptions): SchedulerHandle {
     void runSchedulerSweepOnce({
       wakeupService: opts.wakeupService,
       notify: opts.notify,
-      now: opts.now
+      now: opts.now,
+      resolvePoller: opts.resolvePoller
     }).catch((err) => {
       log.warn(
         "Scheduler sweep failed",

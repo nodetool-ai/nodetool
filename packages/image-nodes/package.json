@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/image-nodes",
-  "version": "0.8.4",
+  "version": "0.8.19",
   "description": "NodeTool image nodes — sharp-based + WebGPU shader pool (image, lib-image-*, lib-shader-utils, lib-grid)",
   "type": "module",
   "engines": {
@@ -17,6 +17,7 @@
   "dependencies": {
     "@nodetool-ai/config": "*",
     "@nodetool-ai/gpu": "*",
+    "@nodetool-ai/kernels": "*",
     "@nodetool-ai/node-sdk": "*",
     "@nodetool-ai/nodes-utils": "*",
     "@nodetool-ai/protocol": "*",

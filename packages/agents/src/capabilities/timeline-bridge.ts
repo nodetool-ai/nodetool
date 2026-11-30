@@ -21,7 +21,7 @@ import {
   type TransitionParams
 } from "@nodetool-ai/protocol/api-schemas/timeline-tool-params.js";
 import { uiToolParams } from "@nodetool-ai/protocol/api-schemas/ui-tool-contract.js";
-import { parseWithTypeCoercion } from "@nodetool-ai/runtime";
+import { closedParams, parseBridgeArgs, withHostField } from "./bridge-args.js";
 import {
   ANIMATED_PROPERTIES,
   DEFAULT_BEAT_TOLERANCE_MS,
@@ -58,7 +58,9 @@ import {
 } from "@nodetool-ai/timeline";
 import type {
   TimelineOpBakeModel3DRequest,
-  TimelineOpBakeModel3DResult
+  TimelineOpBakeModel3DResult,
+  TimelineOpRenderModel3DReferenceRequest,
+  TimelineOpRenderModel3DReferenceResult
 } from "@nodetool-ai/timeline/ops";
 import {
   applyTimelineOp,
@@ -206,6 +208,7 @@ export type TimelineFormatRetargeter = (
 
 /** A whole sequence handed to the bridge as-is, fields and all. */
 export interface TimelineBridgeSequenceSeed {
+  workingColorSpaceVersion?: number;
   fps?: number;
   width?: number;
   height?: number;
@@ -273,6 +276,11 @@ export type TimelineModel3DBaker = (
   request: TimelineOpBakeModel3DRequest
 ) => Promise<TimelineOpBakeModel3DResult>;
 
+/** Renders one 3D clip's span as a grey reference video and stores it. */
+export type TimelineModel3DReferenceRenderer = (
+  request: TimelineOpRenderModel3DReferenceRequest
+) => Promise<TimelineOpRenderModel3DReferenceResult>;
+
 /** Case-supplied starting point for a run. */
 export interface TimelineBridgeInitialState {
   fps?: number;
@@ -310,6 +318,17 @@ export interface TimelineBridgeInitialState {
    * rather than stamping a bake nothing produced.
    */
   bakeModel3DClip?: TimelineModel3DBaker;
+  /**
+   * Render `ui_timeline_render_model3d_reference` in the headless 3D host and
+   * store the video. Without one the op reports that this surface has no
+   * renderer.
+   */
+  renderModel3DReference?: TimelineModel3DReferenceRenderer;
+  /**
+   * The `updated_at` of a 3D model asset, so `render_model3d_reference` sees
+   * a set saved in place since its reference was rendered.
+   */
+  model3dAssetRevision?: (assetId: string) => Promise<string | null>;
   /**
    * Resolve a composition for `ui_timeline_insert_composition`, and report the
    * ids this host offers so a bad one can name the alternatives. Without one
@@ -474,12 +493,14 @@ function tool<TResult>(
   parameters: z.ZodTypeAny,
   impl: (args: Record<string, unknown>) => Promise<TResult>
 ): TimelineBridgeTool {
+  const advertised = withHostField(parameters, "timeline_id");
+  const closed = closedParams(advertised);
   return {
     name,
     description,
-    parameters,
+    parameters: advertised,
     execute: (args) => {
-      const parsed = parseWithTypeCoercion(parameters, args ?? {}) as Record<
+      const parsed = parseBridgeArgs(closed, args) as Record<
         string,
         unknown
       >;
@@ -556,6 +577,8 @@ export function createTimelineToolBridge(
   const resolveAsset = initial.resolveAsset;
   const bakeAnimation = initial.bakeAnimation;
   const bakeModel3DClip = initial.bakeModel3DClip;
+  const renderModel3DReference = initial.renderModel3DReference;
+  const model3dAssetRevision = initial.model3dAssetRevision;
   const loadComposition = initial.loadComposition;
   const retargetFormat = initial.retargetFormat;
   const generateTransition = initial.generateTransition;
@@ -771,8 +794,10 @@ export function createTimelineToolBridge(
     operation: TimelineTransitionCandidate["operation"];
     description: string;
   }> {
-    const candidate = transitionCandidates.find(
-      (entry) => entry.id === candidateId
+    const candidate = findByIdOrShortId(
+      transitionCandidates,
+      candidateId,
+      "transition candidate"
     );
     if (!candidate) {
       throw new Error(
@@ -1047,6 +1072,7 @@ export function createTimelineToolBridge(
       setup,
       transcript: seed?.transcript,
       scriptEnabled: seed?.scriptEnabled,
+      workingColorSpaceVersion: seed?.workingColorSpaceVersion,
       templateId: seed?.templateId,
       trackFolders: structuredClone(seed?.trackFolders),
       storyboardMaterializations: structuredClone(
@@ -1176,6 +1202,8 @@ export function createTimelineToolBridge(
     resolveAsset,
     bakeAnimation,
     bakeModel3DClip,
+    renderModel3DReference,
+    model3dAssetRevision,
     loadComposition,
     parseSvgPath,
     sequence: { id: sequenceId, name: sequenceName, projectId },
@@ -1252,8 +1280,16 @@ export function createTimelineToolBridge(
       editOp("set_model3d_style", args)
     ),
 
+    sharedTool("ui_timeline_apply_model3d_camera_move", async (args) =>
+      editOp("apply_model3d_camera_move", args)
+    ),
+
     sharedTool("ui_timeline_bake_model3d_clip", async (args) =>
       editOp("bake_model3d_clip", args)
+    ),
+
+    sharedTool("ui_timeline_render_model3d_reference", async (args) =>
+      editOp("render_model3d_reference", args)
     ),
 
     sharedTool("ui_timeline_generate_clip", async (args) =>
@@ -1442,8 +1478,10 @@ export function createTimelineToolBridge(
       "Audition one generated cut-level transition candidate without changing the timeline document. Refuses candidates whose selected clips, source takes, or cut are stale.",
       transitionCandidateParams,
       async ({ candidate_id }) => {
-        const candidate = transitionCandidates.find(
-          (entry) => entry.id === candidate_id
+        const candidate = findByIdOrShortId(
+          transitionCandidates,
+          candidate_id as string,
+          "transition candidate"
         );
         if (!candidate) {
           throw new Error(
@@ -1571,6 +1609,14 @@ export function createTimelineToolBridge(
     sharedTool("ui_timeline_delete_marker", async (args) =>
       editOp("delete_marker", args)
     ),
+
+    sharedTool("ui_timeline_set_track", async (args) => editOp("set_track", args)),
+
+    sharedTool("ui_timeline_ripple_delete", async (args) => editOp("ripple_delete", args)),
+
+    sharedTool("ui_timeline_close_gap", async (args) => editOp("close_gap", args)),
+
+    sharedTool("ui_timeline_cut_transcript", async (args) => editOp("cut_transcript", args)),
 
     sharedTool("ui_timeline_set_markers_from_beats", async (args) =>
       editOp("set_markers_from_beats", args)
@@ -1830,11 +1876,13 @@ export function createTimelineToolBridge(
   // relative to a preview, which a tally cannot answer. The push happens
   // before the call, so a tool that throws is still in the transcript.
   let pending: Promise<unknown> = Promise.resolve();
-  const recorded: TimelineBridgeTool[] = tools.map((entry) => ({
+  const recorded: TimelineBridgeTool[] = tools.map((entry) => {
+    const closed = closedParams(entry.parameters);
+    return {
     ...entry,
     execute: (args: Record<string, unknown>) => {
       toolLog.push(entry.name);
-      const parsed: unknown = parseWithTypeCoercion(entry.parameters, args);
+      const parsed: unknown = parseBridgeArgs(closed, args);
       if (!isRecordValue(parsed)) {
         throw new Error("Timeline tool arguments must be an object.");
       }
@@ -1842,7 +1890,8 @@ export function createTimelineToolBridge(
       pending = result.catch(() => undefined);
       return result;
     }
-  }));
+    };
+  });
 
   return {
     tools: recorded,

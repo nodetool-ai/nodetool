@@ -1,10 +1,13 @@
 /**
  * 3D section: everything `ClipModel3DStyle` carries (design §D7).
  *
- * The camera splits the section in two — `orbit` frames the model's bounding
- * sphere from the four orbit terms, `scene` uses a camera the glTF declares —
- * so the fields that mean nothing in the current mode are not rendered rather
- * than shown greyed out, the way the shape section renders per kind.
+ * The camera splits the section in three. `orbit` frames the model's bounding
+ * sphere from the four orbit terms, `scene` uses a camera the glTF declares,
+ * and `free` places the camera in world space with a position, a target, a
+ * lens and a roll. The fields that mean nothing in the current mode are not
+ * rendered rather than shown greyed out, the way the shape section renders per
+ * kind. Switching from `orbit` to `free` converts the pose, so the picture
+ * does not jump.
  *
  * The camera and animation pickers are filled from the render session, so they
  * only ever offer names the model actually has; until it loads they say so
@@ -12,10 +15,15 @@
  * term keeps the other three.
  */
 
-import React, { memo, useCallback, useRef } from "react";
+import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import DiamondOutlinedIcon from "@mui/icons-material/DiamondOutlined";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import AddBoxOutlinedIcon from "@mui/icons-material/AddBoxOutlined";
+import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
+import type { Vec3 } from "@nodetool-ai/model3d";
 import type {
   ClipModel3DStyle,
   ClipModel3DStylePatch,
@@ -24,10 +32,22 @@ import type {
 } from "@nodetool-ai/timeline";
 import {
   computeModel3DBakeHash,
+  model3dKeyframedFreeCameraPose,
   model3dStyleWithPatch
 } from "@nodetool-ai/timeline";
 
 import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { useTimelinePlaybackStore } from "../../../stores/timeline/TimelinePlaybackStore";
+import {
+  useTimelinePlaybackStoreApi,
+  useTimelineStoreApi
+} from "../../../stores/timeline/TimelineInstance";
+import {
+  LOOSE_PROJECT_ID,
+  useWorkspaceTabsStore
+} from "../../../stores/WorkspaceTabsStore";
+import { useModel3DViewRequestStore } from "../../../stores/Model3DViewRequestStore";
+import { useModel3DCameraDragStore } from "../../../stores/timeline/Model3DCameraDragStore";
 import ErrorBanner from "../../support/ErrorBanner";
 import {
   Button,
@@ -36,17 +56,20 @@ import {
   Chip,
   CollapsibleSection,
   FlexColumn,
+  FlexRow,
   SPACING,
-  BatchedColorInput
+  BatchedColorInput,
+  Tooltip
 } from "../../ui_primitives";
 import { useModel3DBake } from "../../../hooks/timeline/useModel3DBake";
 import { usePersistedFold } from "./usePersistedFold";
 import { KeyframedPropertyRow } from "./KeyframedPropertyRow";
-import {
-  CAMERA_FOV_ROW,
-  CAMERA_ORBIT_ROW,
-  CAMERA_ZOOM_ROW
-} from "./keyframeRows";
+import { cameraRowsFor } from "./keyframeRows";
+import { BlockoutReferenceSection } from "./BlockoutReferenceSection";
+import { AddModelToSetDialog } from "./AddModelToSetDialog";
+import { groundPointUnder } from "../addModelToSet";
+import { Model3DCameraMoveMenu } from "./Model3DCameraMoveMenu";
+import { keyFreeCameraPatch, orbitToFreeCameraPatch } from "./model3dFreeCamera";
 import {
   InspectorDivider,
   InspectorPillInput,
@@ -85,7 +108,21 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
   ({ clip, model3dStyle }) => {
     const { t } = useTranslation();
     const patchClip = useTimelineStore((s) => s.patchClip);
+    const editClipKeyframes = useTimelineStore((s) => s.editClipKeyframes);
+    const playbackApi = useTimelinePlaybackStoreApi();
+    const docApi = useTimelineStoreApi();
+    const cameraDrag = useModel3DCameraDragStore((s) => s.enabled);
+    const setCameraDrag = useModel3DCameraDragStore((s) => s.setEnabled);
     const [open, setOpen] = usePersistedFold("model3d");
+    const [moveAnchor, setMoveAnchor] = useState<HTMLElement | null>(null);
+    const [addModelAt, setAddModelAt] = useState<Vec3 | null>(null);
+    const clipEndMs = clip.startMs + clip.durationMs;
+    // Keying needs an instant on the clip, the way a row's stopwatch does.
+    const playheadInside = useTimelinePlaybackStore(
+      (s) => s.currentTimeMs >= clip.startMs && s.currentTimeMs <= clipEndMs
+    );
+    const projectId =
+      useWorkspaceTabsStore((s) => s.activeProjectId) ?? LOOSE_PROJECT_ID;
 
     const styleRef = useRef(model3dStyle);
     styleRef.current = model3dStyle;
@@ -93,6 +130,8 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
     clipIdRef.current = clip.id;
 
     const names = useModel3DSessionNames(clip, model3dStyle);
+    const boundsRef = useRef(names.bounds);
+    boundsRef.current = names.bounds;
 
     const bake = useModel3DBake();
     const baking = bake.state.clipId === clip.id;
@@ -124,11 +163,94 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
 
     // A stable callback per field, so an edit re-renders only the control whose
     // value changed rather than every memoized row in the section.
+    /** The playhead as a clip-relative time, read now, or null off the clip. */
+    const playheadNow = useCallback((): number | null => {
+      const current = docApi
+        .getState()
+        .clips.find((c) => c.id === clipIdRef.current);
+      if (!current) {
+        return null;
+      }
+      const now = playbackApi.getState().currentTimeMs - current.startMs;
+      return now < 0 || now > current.durationMs ? null : now;
+    }, [docApi, playbackApi]);
+
+    const sequenceRef = useRef(sequence);
+    sequenceRef.current = sequence;
     const handleModeChange = useCallback(
-      (value: string) =>
-        patchStyle({ camera: { mode: value as Model3DCameraMode } }),
-      [patchStyle]
+      (value: string) => {
+        const mode = value as Model3DCameraMode;
+        if (mode !== "free" || styleRef.current.camera.mode !== "orbit") {
+          patchStyle({ camera: { mode } });
+          return;
+        }
+        // Orbit to free keeps the picture: the free pose is the orbit pose at
+        // the playhead, measured against the model the session loaded.
+        const bounds = boundsRef.current;
+        const { width, height } = sequenceRef.current;
+        const fit = bounds
+          ? {
+              center: bounds.center,
+              radius: bounds.radius,
+              aspect: width / Math.max(height, 1)
+            }
+          : null;
+        const at = playheadNow();
+        editClipKeyframes(clipIdRef.current, (current) =>
+          orbitToFreeCameraPatch(current, fit, at)
+        );
+      },
+      [editClipKeyframes, patchStyle, playheadNow]
     );
+    const handleKeyCamera = useCallback(() => {
+      const at = playheadNow();
+      editClipKeyframes(clipIdRef.current, (current) =>
+        keyFreeCameraPatch(current, at)
+      );
+    }, [editClipKeyframes, playheadNow]);
+    const handleOpenMoveMenu = useCallback(
+      (event: React.MouseEvent<HTMLElement>) =>
+        setMoveAnchor(event.currentTarget),
+      []
+    );
+    const handleCloseMoveMenu = useCallback(() => setMoveAnchor(null), []);
+    const assetId = clip.currentAssetId;
+    const clipName = clip.name;
+    const handleEditSet = useCallback(() => {
+      if (!assetId) {
+        return;
+      }
+      // A free camera opens the set looking through the shot, at the playhead
+      // or at the clip's start, so the staging is done in the shot's framing.
+      const current = docApi
+        .getState()
+        .clips.find((c) => c.id === clipIdRef.current);
+      if (current?.model3dStyle?.camera.mode === "free") {
+        const pose = model3dKeyframedFreeCameraPose(current, playheadNow() ?? 0);
+        useModel3DViewRequestStore.getState().request(assetId, {
+          position: [...pose.position],
+          target: [...pose.target]
+        });
+      }
+      useWorkspaceTabsStore.getState().openTab({
+        type: "model3d",
+        ref: assetId,
+        mode: "edit",
+        title: clipName,
+        projectId
+      });
+    }, [assetId, clipName, projectId, docApi, playheadNow]);
+    const handleAddModel = useCallback(() => {
+      const current = docApi
+        .getState()
+        .clips.find((c) => c.id === clipIdRef.current);
+      const target =
+        current?.model3dStyle?.camera.mode === "free"
+          ? model3dKeyframedFreeCameraPose(current, playheadNow() ?? 0).target
+          : null;
+      setAddModelAt(groundPointUnder(target));
+    }, [docApi, playheadNow]);
+    const closeAddModel = useCallback(() => setAddModelAt(null), []);
     const handleSceneCameraChange = useCallback(
       (value: string) =>
         patchStyle({
@@ -182,6 +304,7 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
     const background = model3dStyle.background;
     const cameraModes = [
       { value: "orbit", label: t("pass3_25.timeline.inspector.model3d.orbit") },
+      { value: "free", label: t("pass3_25.timeline.inspector.model3d.free") },
       {
         value: "scene",
         label: t("pass3_25.timeline.inspector.model3d.sceneCamera")
@@ -210,6 +333,36 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
           unmountOnExit
         >
           <FlexColumn gap={SPACING.xs} sx={{ py: SPACING.xs }}>
+            {assetId && (
+              <FlexRow gap={SPACING.xs} sx={{ px: SPACING.xs }}>
+                <Tooltip
+                  title={t("pass3_25.timeline.inspector.model3d.editSetHelp")}
+                >
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<EditOutlinedIcon />}
+                    onClick={handleEditSet}
+                    data-testid="model3d-edit-set"
+                  >
+                    {t("pass3_25.timeline.inspector.model3d.editSet")}
+                  </Button>
+                </Tooltip>
+                <Tooltip
+                  title={t("pass3_25.timeline.inspector.model3d.addModelHelp")}
+                >
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<AddBoxOutlinedIcon />}
+                    onClick={handleAddModel}
+                    data-testid="model3d-add-model"
+                  >
+                    {t("pass3_25.timeline.inspector.model3d.addModel")}
+                  </Button>
+                </Tooltip>
+              </FlexRow>
+            )}
             <InspectorRow
               label={t("pass3_25.timeline.inspector.model3d.camera")}
             >
@@ -221,11 +374,64 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
               />
             </InspectorRow>
 
-            {camera.mode === "orbit" && (
+            {cameraRowsFor(camera.mode).map((row) => (
+              <KeyframedPropertyRow key={row.id} clip={clip} row={row} />
+            ))}
+
+            {camera.mode === "free" && (
               <>
-                <KeyframedPropertyRow clip={clip} row={CAMERA_ORBIT_ROW} />
-                <KeyframedPropertyRow clip={clip} row={CAMERA_FOV_ROW} />
-                <KeyframedPropertyRow clip={clip} row={CAMERA_ZOOM_ROW} />
+                <FlexRow gap={SPACING.sm} wrap sx={{ px: SPACING.xs }}>
+                  <Tooltip
+                    title={
+                      playheadInside
+                        ? t("pass3_25.timeline.inspector.model3d.keyCameraHelp")
+                        : t(
+                            "i18n-cont-inspector-02.keyframes.movePlayheadToAnimate"
+                          )
+                    }
+                  >
+                    <span>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<DiamondOutlinedIcon />}
+                        onClick={handleKeyCamera}
+                        disabled={!playheadInside}
+                        data-testid="model3d-key-camera"
+                      >
+                        {t("pass3_25.timeline.inspector.model3d.keyCamera")}
+                      </Button>
+                    </span>
+                  </Tooltip>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<VideocamOutlinedIcon />}
+                    onClick={handleOpenMoveMenu}
+                    aria-haspopup="dialog"
+                    data-testid="model3d-camera-move"
+                  >
+                    {t("pass3_25.timeline.inspector.model3d.cameraMove")}
+                  </Button>
+                </FlexRow>
+                <InspectorToggleRow
+                  label={t("pass3_25.timeline.inspector.model3d.cameraDrag")}
+                  checked={cameraDrag}
+                  onChange={setCameraDrag}
+                />
+                <Caption color="muted">
+                  {cameraDrag
+                    ? t("pass3_25.timeline.inspector.model3d.cameraDragHelp")
+                    : t("pass3_25.timeline.inspector.model3d.freeCameraHelp")}
+                </Caption>
+                <Model3DCameraMoveMenu
+                  clip={clip}
+                  anchorEl={moveAnchor}
+                  onClose={handleCloseMoveMenu}
+                />
+                {/* A free camera is a blockout: its reference and shot link
+                    come before the look rows, which it rarely needs. */}
+                <BlockoutReferenceSection clip={clip} />
               </>
             )}
 
@@ -355,9 +561,17 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
                 {bake.state.error}
               </ErrorBanner>
             )}
+            {camera.mode !== "free" && <BlockoutReferenceSection clip={clip} />}
           </FlexColumn>
         </CollapsibleSection>
         <InspectorDivider />
+        {assetId && addModelAt && (
+          <AddModelToSetDialog
+            setAssetId={assetId}
+            position={addModelAt}
+            onClose={closeAddModel}
+          />
+        )}
       </>
     );
   }

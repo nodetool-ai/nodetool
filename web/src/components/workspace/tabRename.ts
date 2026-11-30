@@ -15,6 +15,7 @@ const RENAME_STRATEGIES = {
   chat: "chat",
   application: "application",
   text: "asset",
+  document: null,
   project: "project",
   audio: null,
   "workspace-file": null,
@@ -23,7 +24,8 @@ const RENAME_STRATEGIES = {
   page: null,
   "project-list": null,
   "guided-flow": null,
-  "project-new": null
+  "project-new": null,
+  create: null
 } as const satisfies Record<WorkspaceTabType, string | null>;
 
 export const renameStrategy = (type: WorkspaceTabType) =>

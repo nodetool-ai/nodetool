@@ -1,4 +1,6 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -15,6 +17,7 @@ import {
   type ClaudeCliLookupEnv,
   type ClaudeCliMessage,
   type ClaudeCliOptions,
+  type ClaudeCliProcess,
   type ClaudeCliSpawnFn,
   type ClaudeToolServer
 } from "../../src/providers/claude-cli.js";
@@ -255,6 +258,34 @@ describe("resolveClaudeCliPath", () => {
     };
   };
 
+  it("prefers the binary of the Claude Code session that started the process", async () => {
+    const env = lookup("linux", ["/opt/claude-code/bin/claude", "/usr/bin/claude"], {
+      PATH: "/usr/bin",
+      CLAUDE_CODE_EXECPATH: "/opt/claude-code/bin/claude"
+    });
+    await expect(resolveClaudeCliPath(undefined, env)).resolves.toBe("/opt/claude-code/bin/claude");
+    // The configured path still wins.
+    await expect(resolveClaudeCliPath("/usr/bin/claude", env)).resolves.toBe("/usr/bin/claude");
+  });
+
+  it("ignores a Claude Code exec path that is not the claude binary", async () => {
+    // An npm install runs Claude Code under node, so the exec path is node.
+    const env = lookup("linux", ["/usr/local/bin/node", "/usr/bin/claude"], {
+      PATH: "/usr/bin",
+      CLAUDE_CODE_EXECPATH: "/usr/local/bin/node"
+    });
+    await expect(resolveClaudeCliPath(undefined, env)).resolves.toBe("/usr/bin/claude");
+    expect(env.probed).not.toContain("/usr/local/bin/node");
+  });
+
+  it("falls through when the Claude Code exec path no longer exists", async () => {
+    const env = lookup("darwin", ["/opt/homebrew/bin/claude"], {
+      PATH: "",
+      CLAUDE_CODE_EXECPATH: "/Applications/Claude.app/claude"
+    });
+    await expect(resolveClaudeCliPath(undefined, env)).resolves.toBe("/opt/homebrew/bin/claude");
+  });
+
   it("uses the configured path when it is executable", async () => {
     const env = lookup("linux", ["/opt/claude/bin/claude"]);
     await expect(resolveClaudeCliPath("/opt/claude/bin/claude", env)).resolves.toBe("/opt/claude/bin/claude");
@@ -301,6 +332,39 @@ describe("resolveClaudeCliPath", () => {
 });
 
 describe("runClaudeCli against a fake CLI", () => {
+  it("kills a child cancelled during spawn without sending a prompt or waiting for close", async () => {
+    const started = Promise.withResolvers<void>();
+    const spawning = Promise.withResolvers<ClaudeCliProcess>();
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const child = Object.assign(new EventEmitter(), { stdin, stdout, stderr, kill: vi.fn(() => true) });
+    const options = baseOptions();
+    const result = collect(runClaudeCli({
+      cliPath: "claude", prompt: "hello", options,
+      spawn: async () => {
+        started.resolve();
+        return spawning.promise;
+      }
+    }));
+    await started.promise;
+    options.abortController.abort();
+    spawning.resolve(child);
+    try {
+      await expect.poll(() => child.kill.mock.calls.length).toBeGreaterThan(0);
+      expect(stdin.readableLength).toBe(0);
+      expect(stdin.writableEnded).toBe(true);
+      await expect(result).resolves.toEqual([]);
+      expect(() => stdin.emit("error", new Error("closed pipe"))).not.toThrow();
+      expect(() => child.emit("error", new Error("cancelled spawn"))).not.toThrow();
+    } finally {
+      child.emit("close", null, "SIGTERM");
+      stdout.end();
+      stderr.end();
+      await result;
+    }
+  });
+
   it("sends initialize then the prompt, and streams messages until the result", async () => {
     const log = await logFile();
     const messages = await collect(

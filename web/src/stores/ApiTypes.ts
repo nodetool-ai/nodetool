@@ -75,6 +75,7 @@ import {
   TaskUpdate,
   TodoItem,
   TodoUpdate,
+  GenerationBatchUpdate,
   Thread,
   ToolCall,
   ToolCallUpdate,
@@ -176,6 +177,7 @@ export type { TaskPlan };
 export type { TaskUpdate };
 export type { TodoItem };
 export type { TodoUpdate };
+export type { GenerationBatchUpdate };
 export type { Thread };
 export type { ToolCall };
 export type { ToolCallUpdate };
@@ -260,6 +262,8 @@ export interface KieUnitPricing {
 export interface NodeMetadata extends BaseNodeMetadata {
   searchInfo?: {
     score?: number;
+    /** Search pinned this node above the rest as a basic operation. */
+    pinnedAsBasic?: boolean;
     matches?: Array<{
       key: string;
       value: string;
@@ -334,6 +338,11 @@ export interface AssetWithPath extends Asset {
   folder_name: string;
   folder_path: string;
   folder_id: string;
+  /** From a search: the best passage that matched, when it was not the name. */
+  match?: {
+    field: "title" | "prompt" | "description" | "body" | "caption" | "transcript";
+    snippet: string;
+  } | null;
 }
 
 export interface AssetSearchResult {

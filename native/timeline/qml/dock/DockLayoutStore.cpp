@@ -14,6 +14,7 @@ DockLayoutStore::DockLayoutStore(QObject* parent) : QObject(parent) {
     if (!script.open(QIODevice::ReadOnly)) { qFatal("Cannot load timeline dock model"); }
     const auto loaded = m_engine.evaluate(QString::fromUtf8(script.readAll()).replace(".pragma library", ""), script.fileName());
     if (loaded.isError()) { qFatal("Cannot evaluate timeline dock model: %s", qPrintable(loaded.toString())); }
+    m_workspaceNames = m_engine.globalObject().property("workspaceNames").call().toVariant().toStringList();
     const auto saved = QJsonDocument::fromJson(nt::app::openTimelinePreferences()->value(preferencesKey).toByteArray()).object();
     const auto name = saved.value("workspace").toString();
     if (workspaces().contains(name)) { m_workspace = name; }
@@ -59,7 +60,7 @@ bool DockLayoutStore::dispatch(const QVariantMap& action) {
 void DockLayoutStore::registerPanels(const QVariantList& panels) {
     finishResize(true);
     m_panels = panels;
-    const auto next = call("registerMissingPanels", {m_layout, panels});
+    const auto next = call("registerMissingPanels", {m_layout, panels, m_workspace});
     if (next.isEmpty() || next == m_layout) { return; }
     m_layout = m_workspace == "Script" && !m_workspaces.contains(m_workspace)
         ? withScriptPanelSelected(next) : next;
@@ -72,9 +73,9 @@ void DockLayoutStore::switchWorkspace(int index) {
     const auto name = workspaces()[index];
     const bool saved = m_workspaces.contains(name);
     const auto next = saved ? call("hydrate", {m_workspaces.value(name)})
-        : call("presetWithExtensions", {m_layout, name});
+        : call("presetFromWorkspace", {m_layout, m_workspace, name});
     m_workspace = name;
-    m_layout = call("registerMissingPanels", {next, m_panels});
+    m_layout = call("registerMissingPanels", {next, m_panels, name});
     if (name == "Script" && !saved) m_layout = withScriptPanelSelected(m_layout);
     ++m_epoch;
     persist();
@@ -82,8 +83,8 @@ void DockLayoutStore::switchWorkspace(int index) {
 }
 void DockLayoutStore::resetWorkspace() {
     finishResize(true);
-    m_layout = call("presetWithExtensions", {m_layout, m_workspace});
-    m_layout = call("registerMissingPanels", {m_layout, m_panels});
+    m_layout = call("presetFromWorkspace", {m_layout, m_workspace, m_workspace});
+    m_layout = call("registerMissingPanels", {m_layout, m_panels, m_workspace});
     if (m_workspace == "Script") m_layout = withScriptPanelSelected(m_layout);
     ++m_epoch;
     persist();

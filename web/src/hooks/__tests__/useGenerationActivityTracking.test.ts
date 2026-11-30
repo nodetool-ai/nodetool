@@ -81,6 +81,82 @@ describe("generationFromCommand", () => {
     });
   });
 
+  it("files a Create tab's take under the tab's thread", () => {
+    const generation = generationFromCommand(
+      {
+        command: "generate_media",
+        request_id: "req-2",
+        data: { mode: "image", prompt: "a lighthouse", thread_id: "session-1" }
+      },
+      null
+    );
+    expect(generation).toMatchObject({ channel: "rpc", threadId: "session-1" });
+    const untagged = generationFromCommand(
+      { command: "generate_media", request_id: "req-3", data: { mode: "image", prompt: "x" } },
+      null
+    );
+    expect(untagged?.threadId).toBeNull();
+  });
+
+  it("keeps the request's settings and presets for a retake", () => {
+    const generation = generationFromCommand(
+      {
+        command: "generate_media",
+        request_id: "req-2",
+        data: {
+          mode: "video",
+          prompt: "dolly in",
+          provider: "fake",
+          model: "wan",
+          seed: 9,
+          preset_ids: ["camera.arc"]
+        }
+      },
+      null
+    );
+    expect(generation?.preset_ids).toEqual(["camera.arc"]);
+    expect(generation?.request).toEqual({
+      mode: "video",
+      provider: "fake",
+      model: "wan",
+      seed: 9,
+      preset_ids: ["camera.arc"]
+    });
+  });
+
+  it("keeps the preset ids of a generate_media request, a media chat turn and a prediction", () => {
+    expect(
+      generationFromCommand(
+        {
+          command: "generate_media",
+          request_id: "req-fx",
+          data: { mode: "video", preset_ids: ["effect.levitate", 3, "camera.orbit"] }
+        },
+        null
+      )?.preset_ids
+    ).toEqual(["effect.levitate", "camera.orbit"]);
+    expect(
+      generationFromCommand(
+        { command: "generate_media", request_id: "req-plain", data: { mode: "video" } },
+        null
+      )
+    ).not.toHaveProperty("preset_ids");
+    expect(
+      generationFromCommand(
+        {
+          command: "chat_message",
+          data: {
+            id: "m-fx",
+            thread_id: "t1",
+            content: "x",
+            media_generation: { mode: "video", preset_ids: ["camera.dolly-in"] }
+          }
+        },
+        null
+      )?.preset_ids
+    ).toEqual(["camera.dolly-in"]);
+  });
+
   it("reads a media chat turn and skips a text one", () => {
     expect(
       generationFromCommand(
@@ -183,6 +259,27 @@ describe("startGenerationActivityTracking", () => {
     expect(generations()["req-1"]).toMatchObject({
       status: "failed",
       error: "Out of credits"
+    });
+  });
+
+  it("settles a live request without navigation when the socket misses its reply", async () => {
+    jest.mocked(lookupGenerations).mockResolvedValue(new Map([
+      ["req-live", {
+        requestId: "req-live", generationId: "g-live", status: "completed",
+        assetIds: ["image-live"], error: null
+      }]
+    ]));
+    stop = startGenerationActivityTracking();
+    mockEmit("send", {
+      command: "generate_media", request_id: "req-live", data: { mode: "image" }
+    });
+    mockEmit("send", {
+      command: "generate_media", request_id: "req-other", data: { mode: "image" }
+    });
+    await jest.advanceTimersByTimeAsync(3_000);
+    expect(generations()["req-other"].status).toBe("generating");
+    expect(generations()["req-live"]).toMatchObject({
+      status: "generated", assetIds: ["image-live"]
     });
   });
 

@@ -1,361 +1,458 @@
 ---
 layout: page
 title: "Connect OpenAI, Anthropic, Gemini & Ollama to NodeTool"
-description: "Bring your own keys: connect OpenAI, Anthropic, Gemini, Ollama, and 30+ providers to NodeTool workflows. Local or cloud, swap models without rewiring the graph."
+description: "Provider reference: what each provider offers, the secret it needs, local servers, and what happens on a missing key or rate limit."
 ---
 
-A provider is the adapter between a NodeTool node and an AI service: OpenAI, Anthropic, Gemini, a local Ollama daemon, or one of the 40+ others below. Every node that calls an LLM or a media model exposes a `model` property backed by a provider id. Pick a different provider from that same dropdown and the rest of the graph stays the same.
+Open **Settings → Models & Providers**, find the provider, and paste its key. The provider's models then appear in every model dropdown. A **Test** button on each card checks that the key works. See [Getting keys in](#getting-keys-in) for the sign-in dialog and the command line.
 
-This is bring-your-own-key (BYOK). NodeTool does not mark up a provider's price, and cloud usage is billed directly by the provider. The one exception is the `nodetool` provider, which exists only in NodeTool's hosted cloud (see [NodeTool managed models](#nodetool-managed-models)). Add a key in **Settings → Models & Providers**, or skip keys and run everything through local models (Ollama, vLLM, LM Studio, llama.cpp).
+> **Runs:** cloud for API providers, local for Ollama, vLLM, LM Studio, llama.cpp, Wan2GP, and Transformers.js. **Needs:** one secret per cloud provider (named in each section), none for local servers. **Billing:** the provider bills you directly with no NodeTool markup. Only the `nodetool` provider, which exists in NodeTool's hosted cloud, is the exception (see [NodeTool managed models](#nodetool-managed-models)).
+{: .callout-note}
 
-New to models and providers generally? Start with [Models & Providers](models-and-providers.md) for the local-vs-cloud overview, or [Supported Models](models.md) for the full model catalog. This page is the provider reference: what each one does, which key it needs, and where to read more.
+[Models & Providers](models-and-providers.md) lists which models exist for each task, and [Local Models](models.md) covers what runs on your machine. This page says which key each provider needs and what it offers. Self-hosting or setting up a cloud account such as Azure, Bedrock, or Vertex AI? See [Cloud account configuration](developer/providers/index.md#cloud-account-configuration).
 
 ## Capability matrix
 
-Checked against each provider's implementation in `packages/runtime/src/providers/`. A blank cell means that provider doesn't expose the modality through NodeTool's generic nodes, even where the underlying service might.
+A blank cell means the provider does not offer that task through NodeTool's generic nodes. Providers are grouped as in [Models & Providers](models-and-providers.md#text--chat-models-llms). Find a provider by name in the group tables below.
+
+### Major cloud providers (direct)
+
+The company that makes the models also serves them.
 
 | Provider | Text | Image | Video | TTS | ASR | Embeddings | 3D |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| OpenAI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
-| Anthropic | ✅ | | | | | | |
-| Azure OpenAI | ✅ | ✅ | | ✅ | ✅ | ✅ | |
-| Amazon Bedrock | ✅ | ✅ | | | | | |
-| Google Gemini | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
-| xAI (Grok) | ✅ | ✅ | ✅ | | | | |
-| DeepSeek | ✅ | | | | | | |
-| Groq | ✅ | | | | | | |
-| Mistral | ✅ | | | | | ✅ | |
-| Cerebras | ✅ | | | | | | |
-| Alibaba Cloud | ✅ | | | | | | |
-| GMI Cloud | ✅ | | | | | | |
-| OpenRouter | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
-| Requesty | ✅ | | | | | | |
-| Opper | ✅ | | | | | | |
-| API Route | ✅ | | | | | | |
-| Together AI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
-| Moonshot (Kimi) | ✅ | | | | | | |
-| Meta AI | ✅ | ✅ | | | ✅ | | |
-| MiniMax | ✅ | ✅ | ✅ | ✅ | | | |
-| Codex (OpenAI OAuth) | ✅ | ✅ | | | | | |
-| Claude Agent SDK | ✅ | | | | | | |
-| Antigravity | ✅ | | | | | | |
-| Evolink | ✅ | ✅ | ✅ | | | | |
-| kie.ai | ✅¹ | ✅ | ✅ | ✅ | | | |
-| AKI | ✅ | ✅ | | | | | |
-| Higgsfield | | ✅ | ✅ | | | | |
-| UseAPI | | ✅ | ✅ | | | | |
-| vgenv | | | ✅ | | | | |
-| ToAPIs | | ✅ | ✅ | | | | |
-| Replicate | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
-| FAL | ✅ | ✅ | ✅ | ✅ | | | |
-| Comfy Cloud | | ⁵ | ⁵ | | | | |
-| HuggingFace | ✅ | ✅ | ✅² | ✅ | ✅ | ✅ | |
-| Ollama | ✅ | | | | | ✅ | |
-| vLLM | ✅ | | | | ✅ | ✅ | |
-| LM Studio | ✅ | | | | | | |
-| llama.cpp | ✅ | | | | | | |
-| llama.cpp local | ✅ | | | | | ✅ | |
-| stable-diffusion.cpp | | ✅ | | | | | |
-| Transformers.js | ✅ | | | ✅ | ✅ | ✅ | |
-| ElevenLabs | | | | ✅ | ✅³ | | |
-| Topaz | | ✅⁴ | | | | | |
-| Reve | | ✅ | | | | | |
-| AtlasCloud | | ✅ | ✅ | ✅ | ✅ | | ✅ |
-| Cohere | | | | | | ✅ | |
-| Voyage AI | | | | | | ✅ | |
-| Jina AI | | | | | | ✅ | |
-| Meshy AI | | | | | | | ✅ |
-| Rodin AI | | | | | | | ✅ |
+| [OpenAI](#openai) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
+| [Anthropic](#anthropic) | ✅ | | | | | | |
+| [Azure OpenAI](#azure-openai) | ✅ | ✅ | | ✅ | ✅ | ✅ | |
+| [Amazon Bedrock](#amazon-bedrock) | ✅ | ✅ | | | | | |
+| [Google Gemini](#google-gemini) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
+| [Gemini (Google Cloud)](#gemini-google-cloud) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
+| [xAI (Grok)](#xai-grok) | ✅ | ✅ | ✅ | | | | |
+| [DeepSeek](#deepseek) | ✅ | | | | | | |
+| [Mistral](#mistral) | ✅ | | | | | ✅ | |
+| [Alibaba Cloud](#alibaba-cloud) | ✅ | ✅ | ✅ | ✅ | | | |
+| [BytePlus](#byteplus) | ✅ | ✅ | ✅ | | | | |
+| [Moonshot (Kimi)](#moonshot-kimi) | ✅ | | | | | | |
+| [Sarvam AI](#sarvam-ai) | ✅ | | | ✅ | ✅ | | |
+| [MiniMax](#minimax) | ✅ | ✅ | ✅ | ✅ | | | |
+| [Z.ai](#zai) | ✅ | ✅ | ✅ | | ✅ | | |
+| [Meta AI](#meta-ai) | ✅ | ✅ | | | ✅ | | |
 
-¹ Chat only for a fixed gateway list of GPT, Claude, Grok, Kimi, DeepSeek, and Gemini models (`KIE_CHAT_MODELS` in `kie-provider.ts`). Most kie.ai models are image, video, or audio.
-² Text-to-video only; no image-to-video.
-³ Via a dedicated Speech-to-Text node, not the generic ASR picker.
+### Routers and multi-model gateways
+
+One key reaches models from many companies.
+
+| Provider | Text | Image | Video | TTS | ASR | Embeddings | 3D |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| [OpenRouter](#openrouter) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
+| [Requesty](#requesty) | ✅ | | | | | | |
+| [Opper](#opper) | ✅ | | | | | | |
+| [Cheaper Inference](#cheaper-inference) | ✅ | | | | | | |
+| [API Route](#api-route) | ✅ | | | | | | |
+| [Runcrate](#runcrate) | ✅ | | | | | | |
+| [Standard Compute](#standard-compute) | ✅ | | | | | | |
+| [UberLLM](#uberllm) | ✅ | ✅ | | | | | |
+| [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
+| [AKI](#aki) | ✅ | ✅ | | | | | |
+
+### Open-model hosts
+
+These companies serve models that anyone can download, on their own servers.
+
+| Provider | Text | Image | Video | TTS | ASR | Embeddings | 3D |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| [Groq](#groq) | ✅ | | | | | | |
+| [Cerebras](#cerebras) | ✅ | | | | | | |
+| [Together AI](#together-ai) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
+| [GMI Cloud](#gmi-cloud) | ✅ | | | | | | |
+| [HuggingFace](#huggingface) | ✅ | ✅ | ✅¹ | ✅ | ✅ | ✅ | |
+
+¹ Text-to-video only, no image-to-video.
+
+### Subscriptions
+
+Sign in with an account you already pay for instead of pasting an API key.
+
+| Provider | Text | Image | Video | TTS | ASR | Embeddings | 3D |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| [Codex (OpenAI sign-in)](#codex-openai-oauth) | ✅ | ✅ | | | | | |
+| [Claude Agent SDK](#claude-agent-sdk) | ✅ | | | | | | |
+| [Antigravity](#antigravity) | ✅ | ✅ | | | | | |
+| [GitHub Copilot](#github-copilot) | ✅ | | | | | | |
+
+### Media specialists
+
+Image, video, audio, 3D, and embedding services, including the aggregators that carry many media models.
+
+| Provider | Text | Image | Video | TTS | ASR | Embeddings | 3D |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| [kie.ai](#kieai) | ✅² | ✅ | ✅ | ✅ | | | |
+| [FAL](#fal) | ✅ | ✅ | ✅ | ✅ | | | |
+| [Replicate](#replicate) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
+| [ElevenLabs](#elevenlabs) | | | | ✅ | ✅³ | | |
+| [Topaz](#topaz) | | ✅⁴ | | | | | |
+| [Reve](#reve) | | ✅ | | | | | |
+| [AtlasCloud](#atlascloud) | | ✅ | ✅ | ✅ | ✅ | | ✅ |
+| [Higgsfield](#higgsfield) | | ✅ | ✅ | | | | |
+| [UseAPI](#useapi) | | ✅ | ✅ | | | | |
+| [vgenv](#vgenv) | | | ✅ | | | | |
+| [ToAPIs](#toapis) | | ✅ | ✅ | | | | |
+| [Kling AI](#kling-ai) | | ✅ | ✅ | | | | |
+| [Comfy Cloud](#comfy-cloud) | | ⁵ | ⁵ | | | | |
+| [Cohere](#cohere) | | | | | | ✅ | |
+| [Voyage AI](#voyage-ai) | | | | | | ✅ | |
+| [Jina AI](#jina-ai) | | | | | | ✅ | |
+| [Meshy AI](#meshy-ai) | | | | | | | ✅ |
+| [Rodin AI](#rodin-ai) | | | | | | | ✅ |
+
+² Chat only for a fixed list of GPT, Claude, Grok, Kimi, DeepSeek, and Gemini models. Most kie.ai models are image, video, or audio.
+³ Through a dedicated Speech-to-Text node, not the generic speech recognition picker.
 ⁴ Upscale and enhancement, not text-to-image generation.
-⁵ No models in the generic pickers — the Comfy API enumerates none. What comes out is whatever the ComfyUI graph you submit produces, through the `lib.comfy.RunWorkflowOnCloud` node.
+⁵ No models appear in the generic pickers. What comes out is whatever the ComfyUI graph you submit produces, through the **Run ComfyUI Workflow (Comfy Cloud)** node.
 
-### Provider capabilities
+### Local
 
-Each provider lists the operations it implements by overriding `BaseProvider.declaredCapabilities()` (`packages/runtime/src/providers/base-provider.ts`). `getCapabilities()` always adds the two chat methods, so providers with no chat models (Meshy, Rodin, Higgsfield) throw when asked to chat. Some providers declare more than the matrix shows. Video-to-video, lip sync, upscaling, and music are examples, and they surface through agent tools and dedicated nodes, not the generic pickers. To make a model usable outside the node graph (an agent, the `generate` CLI command, the generation API), implement the matching method on the provider and declare its capability. The contract test `packages/runtime/tests/providers/provider-capabilities-contract.test.ts` fails when a declared capability has no implementation or a model in the provider's catalog offers an undeclared task.
+These run on your computer. No key and no per-use cost. See [Local Models](models.md).
 
-## OpenAI
+| Provider | Text | Image | Video | TTS | ASR | Embeddings | 3D |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| [Ollama](#ollama) | ✅ | | | | | ✅ | |
+| [vLLM](#vllm) | ✅ | | | | ✅ | ✅ | |
+| [LM Studio](#lm-studio) | ✅ | | | | | | |
+| [llama.cpp](#llamacpp) | ✅ | | | | | | |
+| [llama.cpp local](#llamacpp-local) | ✅ | | | | | ✅ | |
+| [stable-diffusion.cpp](#stable-diffusioncpp) | | ✅ | | | | | |
+| [Wan2GP](#wan2gp) | | ✅ | ✅ | ✅ | | | |
+| [Transformers.js](#transformersjs) | ✅ | | | ✅ | ✅ | ✅ | |
 
-OpenAI covers chat (GPT), image generation (GPT-Image), Sora 2 Pro video, TTS, Whisper transcription, and embeddings — six of the seven modalities in the matrix above. Cloud only, keyed by `OPENAI_API_KEY`. Chat models are fetched live from the OpenAI API; image models are a maintained static list. See the [OpenAI provider guide](developer/providers/openai.md).
+---
 
-## Anthropic
+## Major cloud providers (direct)
 
-Anthropic runs Claude chat models with tool calling and image input for vision tasks. It doesn't generate images, video, or audio. Cloud only, keyed by `ANTHROPIC_API_KEY`; models are fetched live from the Anthropic API. See the [Anthropic provider guide](developer/providers/anthropic.md).
+### OpenAI
 
-## Azure OpenAI
+OpenAI covers chat (GPT), image generation (GPT Image), Sora 2 Pro video, text-to-speech, Whisper transcription, and embeddings. Cloud only, keyed by `OPENAI_API_KEY`. Chat models are fetched live from OpenAI. See the [OpenAI provider guide](developer/providers/openai.md).
 
-Azure OpenAI runs OpenAI models deployed in your own Azure OpenAI or Microsoft Foundry resource: chat, GPT Image generation and editing, TTS, Whisper transcription, and embeddings. Requests use OpenAI's wire format, so each call behaves like the OpenAI provider with the deployment name as the model. Cloud only, keyed by `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT` (for example `https://<resource>.openai.azure.com`, with or without a trailing `/openai`).
+### Anthropic
 
-Azure does not report what a deployment serves, so the models are the names in `AZURE_OPENAI_DEPLOYMENTS`, separated by commas. A name containing `image` or `dall-e` is an image model, `tts` a speech model, `whisper` or `transcribe` a transcription model, and `embedding` an embedding model. Any other name is a chat model. Add `:chat`, `:image`, `:tts`, `:asr`, or `:embedding` to a name to set its kind, for example `my-painter:image`. For custom deployment names, append `=underlying-model`, for example `speech-prod=gpt-4o-mini-tts` or `transcription-prod=whisper-1`. The underlying model controls media capabilities, including speech instructions and word timestamps, while requests still route to the deployment name. An explicit kind may precede the mapping, such as `speech-prod:tts=gpt-4o-mini-tts`. Without `AZURE_OPENAI_API_VERSION` the provider calls the v1 API at `<endpoint>/openai/v1`. Set a dated version such as `2025-04-01-preview` to use the `/openai/deployments/<name>` routes. Under the cloud profile the endpoint must be a public https host. A deployment named after its model, such as `gpt-5.5`, is priced from the Azure rates in `@pydantic/genai-prices`.
+Anthropic runs Claude chat models with tool calling and image input. Cloud only, keyed by `ANTHROPIC_API_KEY`. Models are fetched live. See the [Anthropic provider guide](developer/providers/anthropic.md).
 
-## Amazon Bedrock
+### Azure OpenAI
 
-Amazon Bedrock runs chat through the Converse API, which covers every Bedrock chat model: Claude, Llama, Mistral, Amazon Nova, and others. It streams text and tool calls, accepts images and documents, and passes Claude extended thinking through. Image generation runs Amazon Nova Canvas, Titan Image, and Stability models. Cloud only, keyed by an IAM access key in `BEDROCK_ACCESS_KEY_ID` and `BEDROCK_SECRET_ACCESS_KEY`, with `BEDROCK_SESSION_TOKEN` for temporary credentials. The keys are separate from the `AWS_*` variables so an S3 storage key is never used for Bedrock.
+Azure OpenAI runs OpenAI models deployed in your own Azure OpenAI or Microsoft Foundry resource: chat, image generation and editing, text-to-speech, transcription, and embeddings. Cloud only, keyed by `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. Azure does not report what a deployment serves, so list your deployment names in `AZURE_OPENAI_DEPLOYMENTS`. See [Cloud account configuration](developer/providers/index.md#azure-openai) for how to name and tag them.
 
-`BEDROCK_REGION` picks the region (default `us-east-1`). Models are listed from that region: on-demand foundation models plus the system-defined cross-region inference profiles such as `eu.anthropic.claude-sonnet-4-6`, which Claude needs in most regions. The IAM user needs `bedrock:ListFoundationModels`, `bedrock:ListInferenceProfiles`, `bedrock:InvokeModel`, and `bedrock:InvokeModelWithResponseStream`. Set `BEDROCK_MODEL_IDS` to a comma-separated list of model or inference profile IDs to offer only those and skip the listing calls. Costs are priced from the AWS rates in `@pydantic/genai-prices`.
+### Amazon Bedrock
 
-## Google Gemini
+Amazon Bedrock runs chat for Claude, Llama, Mistral, Amazon Nova, and other models, plus image generation with Nova Canvas, Titan Image, and Stability models. Cloud only, keyed by an IAM access key in `BEDROCK_ACCESS_KEY_ID` and `BEDROCK_SECRET_ACCESS_KEY`. `BEDROCK_REGION` picks the region (default `us-east-1`). See [Cloud account configuration](developer/providers/index.md#amazon-bedrock) for permissions and model lists.
 
-Gemini handles chat with native multimodal input (images, audio, video as Blobs), Nano Banana image generation (the `gemini-*-image` models), Veo video, Gemini TTS, Lyria music, audio transcription, and text embeddings. Cloud only, keyed by `GEMINI_API_KEY`. Text models auto-fetch. The image, video, TTS, and music models are static lists. Imagen is not available because Google shut it down in the Gemini API. See the [Gemini provider guide](developer/providers/gemini.md).
+### Google Gemini
 
-## xAI (Grok)
+Gemini handles chat with image, audio, and video input, Nano Banana image generation, Veo video, Gemini text-to-speech, Lyria music, audio transcription, and text embeddings. Cloud only, keyed by `GEMINI_API_KEY`. Imagen is not available because Google shut it down in the Gemini API. See the [Gemini provider guide](developer/providers/gemini.md).
 
-xAI runs Grok chat models plus Grok Imagine for text-to-video, image-to-video, and text-to-image, all classified from the same `/v1/models` response. Cloud only, keyed by `XAI_API_KEY`. See the [xAI provider guide](developer/providers/xai.md).
+### Gemini (Google Cloud)
 
-## DeepSeek
+This provider (`gemini_vertex`) runs the same Gemini models through Google Cloud's Vertex AI and bills a Google Cloud project instead of an AI Studio key. It needs `GOOGLE_CLOUD_PROJECT` plus one credential, such as `GOOGLE_VERTEX_CREDENTIALS` or `GOOGLE_VERTEX_API_KEY`. See [Cloud account configuration](developer/providers/index.md#gemini-google-cloud) for locations and credential order.
 
-DeepSeek is chat only — DeepSeek-V3 and the R1 reasoning line — reached through an OpenAI-compatible endpoint. Cloud only, keyed by `DEEPSEEK_API_KEY`. See the [OpenAI-compatible providers guide](developer/providers/openai-compatible.md) for how its models are fetched.
+### xAI (Grok)
 
-## Groq
+xAI runs Grok chat models plus Grok Imagine for text-to-video, image-to-video, and text-to-image. Cloud only, keyed by `XAI_API_KEY`. See the [xAI provider guide](developer/providers/xai.md).
 
-Groq runs chat models on its LPU inference hardware for low-latency responses. Text only — no image, video, or audio generation. Cloud only, keyed by `GROQ_API_KEY`. See the [OpenAI-compatible providers guide](developer/providers/openai-compatible.md).
+### DeepSeek
 
-## Mistral
+DeepSeek is chat only (DeepSeek-V3 and the R1 reasoning line). Cloud only, keyed by `DEEPSEEK_API_KEY`.
 
-Mistral runs chat models (Mistral, Mixtral) plus one embedding model, `mistral-embed`. Cloud only, keyed by `MISTRAL_API_KEY`. See the [OpenAI-compatible providers guide](developer/providers/openai-compatible.md).
+### Mistral
 
-## Cerebras
+Mistral runs chat models (Mistral, Mixtral) plus one embedding model, `mistral-embed`. Cloud only, keyed by `MISTRAL_API_KEY`.
 
-Cerebras runs chat models on its high-throughput inference hardware. Text only. Cloud only, keyed by `CEREBRAS_API_KEY`. See the [OpenAI-compatible providers guide](developer/providers/openai-compatible.md).
+### Alibaba Cloud
 
-## Alibaba Cloud
+Alibaba Cloud Model Studio serves the Qwen chat models, including the Qwen3-VL vision line, with streaming and tool calling. The same key generates media: Wan video, Qwen-Image and Wan image generation, and `qwen3-tts-flash` speech. Cloud only, keyed by `DASHSCOPE_API_KEY`. Get a key at [Model Studio](https://modelstudio.console.alibabacloud.com/). Keys belong to one region, and a key from the Beijing region needs `DASHSCOPE_REGION` set to `china`. Not every model is offered in every region. See [Regional endpoints](developer/providers/index.md#regional-endpoints).
 
-Alibaba Cloud Model Studio serves the Qwen chat models — qwen3-max, qwen-plus, qwen-flash, qwen-turbo, and the qwen3-vl vision line — with streaming and tool calling. Text only. Cloud only, keyed by `DASHSCOPE_API_KEY`, over the DashScope OpenAI-compatible endpoint (default `https://dashscope-intl.aliyuncs.com/compatible-mode/v1`, the international/Singapore region); models are fetched live from its `/models` endpoint. Model Studio keys are region-scoped — set `DASHSCOPE_BASE_URL` to your region's `/compatible-mode/v1` endpoint when the key was created outside Singapore. Tool calling is gated per model family: Qwen-Math, QVQ, OCR, translation, and audio models are outside Alibaba's function-calling list and are not sent tools. Get a key at [Model Studio](https://modelstudio.console.alibabacloud.com/). See the [OpenAI-compatible providers guide](developer/providers/openai-compatible.md).
+### BytePlus
 
-## GMI Cloud
+BytePlus ModelArk runs Seed chat models, Seedream image generation and editing, and Seedance text-to-video and image-to-video. Cloud only, keyed by `BYTEPLUS_ARK_API_KEY`. Keys work in one region only, so set `BYTEPLUS_ARK_BASE_URL` when your key belongs to another region. Seed speech and transcription are not available. Get a key in the [ModelArk console](https://console.byteplus.com/ark).
 
-GMI Cloud is an OpenAI-compatible chat endpoint for open-weight models — Llama, DeepSeek, and Qwen variants. Text only. Cloud only, keyed by `GMI_API_KEY`.
+### Moonshot (Kimi)
 
-## OpenRouter
+Moonshot runs Kimi chat models. Text only. Cloud only, keyed by `KIMI_API_KEY`. Set `KIMI_REGION` to `china` for a key from platform.moonshot.cn. Keys from one platform do not work on the other.
 
-OpenRouter proxies 300+ chat models, image generation, Gemini image editing, and text-to-video and image-to-video models (Veo, Seedance, Kling, Wan) through a single key. Reference-to-video is not supported because OpenRouter accepts reference media only as public HTTPS URLs. Cloud only, keyed by `OPENROUTER_API_KEY`. See the [OpenAI-compatible providers guide](developer/providers/openai-compatible.md).
+### Sarvam AI
 
-## Requesty
+Sarvam AI covers chat, text-to-speech (Bulbul models), and speech-to-text (Saaras models) with a focus on Indian languages. Cloud only, keyed by `SARVAM_API_KEY`. Sarvam's translation, transliteration, and batch speech-to-text APIs are not available in NodeTool.
 
-Requesty routes chat models from OpenAI, Anthropic, Google, DeepSeek, xAI and others through one OpenAI-compatible endpoint, `https://router.requesty.ai/v1`. Text only. Cloud only, keyed by `REQUESTY_API_KEY`. The model picker lists the managed models from `/v1/models/managed` (short ids such as `gpt-5.4-mini`) followed by the full `vendor/model` catalog from `/v1/models` (for example `openai/gpt-4o-mini`). Get a key at [Requesty](https://app.requesty.ai/api-keys). See the [OpenAI-compatible providers guide](developer/providers/openai-compatible.md).
+### MiniMax
 
-## API Route
+MiniMax covers chat, image (Image-01), video (Hailuo 2.3), text-to-speech, and music generation with Music 3.0 and covers of a reference song. Speech recognition and embeddings are not available through NodeTool, so use another provider for those. Cloud only, keyed by `MINIMAX_API_KEY`. Set `MINIMAX_REGION` to `china` for a key from the mainland platform. See the [MiniMax provider guide](developer/providers/minimax.md).
 
-API Route serves hosted chat models through `https://global.api-route.com/v1`. Set `API_ROUTE_API_KEY` in Settings > API Keys or the environment. The model picker reads `/v1/models`, keeps OpenAI-compatible routes, and uses the shared model classifier to exclude image/video entries by metadata or model ID. Chat IDs without endpoint metadata remain available for older catalogs. This integration exposes text chat and tool calls. Get a key at [API Route](https://www.api-route.com/api-keys), then select a model available to that key. API Route is a paid service. See its [setup guide](https://www.api-route.com/docs/quickstart) and [pricing](https://www.api-route.com/pricing).
+### Z.ai
 
-## Opper
+Z.ai (Zhipu) serves its GLM models: chat with streaming, tool calling and reasoning, GLM-Image text-to-image, CogVideoX-3 text-to-video and image-to-video, and GLM-ASR speech-to-text for WAV or MP3 files up to 25 MB and 30 seconds. Cloud only, keyed by `ZAI_API_KEY`. Set `ZAI_REGION` to `china` for the mainland host. Keys from one host do not work on the other. A stopped video run stops waiting, but the task still finishes and is billed.
 
-Opper is an EU-hosted AI gateway that routes chat models from 50+ providers, including OpenAI, Anthropic, Google, DeepSeek and Moonshot, through one OpenAI-compatible endpoint, `https://api.opper.ai/v3/compat`. Text only. Cloud only, keyed by `OPPER_API_KEY`. The model picker lists Opper's pools from `/v3/compat/models?type=pool` (bare ids such as `claude-sonnet-4-6`, routed across providers) followed by the full catalog from `/v3/compat/models`, which adds `provider/model` ids that pin one route. Get a key at [Opper](https://platform.opper.ai). See the [OpenAI-compatible providers guide](developer/providers/openai-compatible.md).
+### Meta AI
 
-## Together AI
+Meta AI serves the Muse family. Cloud only, keyed by `META_API_KEY`.
 
-Together AI is one of the broadest providers in NodeTool: chat, manifest-driven image and video generation, TTS (Orpheus, Kokoro, Cartesia Sonic), ASR (Whisper Large v3, Voxtral, Parakeet), and one embedding model. Cloud only, keyed by `TOGETHER_API_KEY`. See the [Together provider guide](developer/providers/together.md).
+- **Chat.** Muse Spark supports tool calling, web search, and image, video, and audio input.
+- **Images.** Muse Image generates and edits images, with up to 10 source images per edit.
+- **Speech to text.** Muse Voice Transcribe returns the transcript and timed turns, with no word-level timestamps.
+- **Segmentation.** SAM 3.1 segments an image from a short phrase, a box, or points.
 
-## Moonshot (Kimi)
+## Routers and multi-model gateways
 
-Moonshot runs Kimi chat models over its OpenAI-compatible endpoint (`https://api.moonshot.ai/v1`). Text only. Cloud only, keyed by `KIMI_API_KEY`. See the [OpenAI-compatible providers guide](developer/providers/openai-compatible.md).
+### OpenRouter
 
-## MiniMax
+OpenRouter proxies 300+ chat models, image generation, Gemini image editing, and text-to-video and image-to-video models (Veo, Seedance, Kling, Wan) through one key. Reference-to-video is not supported. Cloud only, keyed by `OPENROUTER_API_KEY`. See the [OpenAI-compatible providers guide](developer/providers/openai-compatible.md).
 
-MiniMax covers chat, image (Image-01), video (Hailuo 2.3), TTS, and music generation in one provider. ASR and embeddings exist in MiniMax's API but are disabled in NodeTool's provider (embeddings need a GroupId NodeTool doesn't manage) — use another provider for those. Cloud only, keyed by `MINIMAX_API_KEY`. See the [MiniMax provider guide](developer/providers/minimax.md).
+### Requesty
 
-## Meta AI
+Requesty routes chat models from OpenAI, Anthropic, Google, DeepSeek, xAI and others through one key. Text only. Cloud only, keyed by `REQUESTY_API_KEY`. Get a key at [Requesty](https://app.requesty.ai/api-keys).
 
-Meta AI serves the Muse family at `https://api.meta.ai/v1`. Cloud only, keyed by `META_API_KEY`.
+### Opper
 
-- **Chat.** Muse Spark runs on Meta's Responses API with tool calling. A `web_search` tool is answered by Meta's hosted search grounding, and tools marked `deferLoading` are loaded on demand by Meta's hosted tool search. Messages can carry images, video and audio, which Muse Spark reads natively. If the model list cannot be fetched, the picker falls back to four built-in Muse Spark ids.
-- **Images.** Muse Image (`muse-image-1.0`) generates and edits images, with up to 10 source images per edit.
-- **Speech to text.** Muse Voice Transcribe (`muse-voice-transcribe-1.0`) returns the transcript and timed turns. Audio that is not mono 16-bit WAV at 16 or 24 kHz is converted in process first. It has no word-level timestamps.
-- **Segmentation.** SAM 3.1 (`sam-3.1`) segments an image from a short noun phrase, a box, or points, and returns one full-frame mask per object.
+Opper is an EU-hosted gateway that routes chat models from 50+ providers, including OpenAI, Anthropic, Google, DeepSeek and Moonshot. Text only. Cloud only, keyed by `OPPER_API_KEY`. Get a key at [Opper](https://platform.opper.ai).
 
-## Codex (OpenAI OAuth)
+### Cheaper Inference
 
-Codex reaches GPT chat models and GPT Image generation (GPT Image 2 and 1.5) through your ChatGPT/Codex OAuth session instead of an API key, and usage bills against that subscription. Sign in with the **Codex** card in Settings → Models & Providers. The provider reads the stored `CODEX_ACCESS_TOKEN`, so no `OPENAI_API_KEY` is needed.
+Cheaper Inference routes chat models from several providers through one key. Text only. Cloud only, keyed by `CHEAPER_INFERENCE_API_KEY`. Get a key at [Cheaper Inference](https://cheaperinference.com/signup).
 
-## Claude Agent SDK
+### API Route
 
-Claude Agent SDK reaches Claude by running your local, logged-in `claude` CLI in headless mode instead of calling the Anthropic API directly, billing against your Claude subscription rather than per-token API spend. Install [Claude Code](https://claude.com/claude-code) first. NodeTool finds `claude` on your PATH or in the usual install locations, or set **CLAUDE_CLI_PATH** in Settings → Integrations to point at it. It supports tool calls, which run inside NodeTool while the CLI drives the loop. Images in the prompt are forwarded when they are inline PNG, JPEG, GIF, or WebP data. A remote image URL is rejected, so resolve media references before the call. There is no API key. Sign in with the **Claude Code** card in Settings → Models & Providers or run `nodetool auth claude login` (add `--manual` on a headless host). The provider is not available in NodeTool's hosted cloud because it needs a local executable. See the [Anthropic provider guide](developer/providers/anthropic.md).
+API Route serves hosted chat models with tool calling. Cloud only, keyed by `API_ROUTE_API_KEY`. It is a paid service. Get a key at [API Route](https://www.api-route.com/api-keys). See its [setup guide](https://www.api-route.com/docs/quickstart) and [pricing](https://www.api-route.com/pricing).
 
-## Antigravity
+### Runcrate
 
-Antigravity reaches the models in Google's Antigravity CLI (`agy`), including Gemini, by running the CLI in [headless mode](https://antigravity.google/docs/cli/headless/) on your signed-in Antigravity account. There is no API key. In a local NodeTool instance, open **Settings → Models & providers → Antigravity** and select **Install Antigravity**. After installation, copy the sign-in command into a terminal, complete Google sign-in, and select **Refresh models**. NodeTool prefers its [managed CLI installation](https://github.com/nodetool-ai/nodetool/blob/main/packages/antigravity-cli/README.md), stored under its data directory. It falls back to `agy` on PATH and also searches `~/.local/bin`, where the official installer puts it. The model list is whatever `agy models` prints, and effort is part of each model id (for example `gemini-3.1-pro-high`).
+Runcrate serves open chat models (DeepSeek, Qwen, GLM, Kimi, gpt-oss and others) through one key. Text only. Cloud only, keyed by `RUNCRATE_API_KEY`. Get a key at [Runcrate](https://runcrate.ai/dashboard/api-keys). See the [Runcrate docs](https://runcrate.ai/docs/models/overview).
 
-Each turn spawns `agy` in an empty scratch directory under the system temp folder, so the CLI's own file tools cannot touch your files. Shell commands stay blocked because NodeTool never passes `--dangerously-skip-permissions`. NodeTool tools are not offered to the model, and prompts must be text: a message with images fails instead of losing them. A forced single tool call (structured output) uses the CLI's `--json-schema`. Follow-up turns in a chat resume the same Antigravity conversation with `--conversation`. The provider is not available in NodeTool's hosted cloud because it needs a local executable.
+### Standard Compute
 
-## Evolink
+Standard Compute serves open and frontier chat models. Its default model, `StandardCompute`, sends each request to the cheapest enabled model that can handle it, with automatic fallback. Text only. Cloud only, keyed by `STANDARDCOMPUTE_API_KEY`. Get a key at [Standard Compute](https://standardcompute.com/dashboard/api-keys). See the [Standard Compute docs](https://docs.standardcompute.com).
 
-Evolink is an OpenAI/Anthropic-compatible gateway: one key for GPT, Claude, Gemini, and DeepSeek chat, plus image (GPT Image 2, Nano Banana 2, Seedream) and video (Seedance, Wan, Veo, Sora, Grok) generation. Cloud only, keyed by `EVOLINK_API_KEY`.
+### UberLLM
 
-## kie.ai
+UberLLM serves chat models (Claude, GPT, Gemini, DeepSeek, Qwen, GLM, Kimi and others) and image models on one key. Cloud only, keyed by `UBERLLM_API_KEY`. Prices are per request from prepaid credit, listed per model at [uberllm.dev/models](https://uberllm.dev/models). Get a key at [UberLLM](https://uberllm.dev/signup). See the [UberLLM docs](https://uberllm.dev/docs).
 
-kie.ai is a multi-model aggregator: manifest-driven image, video, TTS, and music models (Seedance, Runway, Wan, Kling, FLUX.2, Suno, and more), plus chat for a fixed list of gateway models (GPT, Claude, Grok, Kimi, DeepSeek, and Gemini families). One key covers all of it. kie.ai often lists lower prices than the upstream provider, so compare before you commit. Cloud only, keyed by `KIE_API_KEY`. See the [KIE provider guide](developer/providers/kie.md).
+### Evolink
 
-## AKI
+Evolink is a gateway for GPT, Claude, Gemini, and DeepSeek chat, plus image (GPT Image 2, Nano Banana 2, Seedream) and video (Seedance, Wan, Veo, Sora, Grok) generation. Cloud only, keyed by `EVOLINK_API_KEY`.
 
-AKI is an OpenAI-compatible gateway for chat plus text-to-image and image-to-image generation. Cloud only, keyed by `AKI_API_KEY`.
+### AKI
 
-## Higgsfield
+AKI is a gateway for chat plus text-to-image and image-to-image generation. Cloud only, keyed by `AKI_API_KEY`.
 
-Higgsfield generates image and video from a manifest of models (text-to-image, image-to-image, text-to-video, image-to-video, reference-to-video, video-to-video, extend). No chat. Cloud only. It needs two secrets, `HIGGSFIELD_API_KEY_ID` and `HIGGSFIELD_API_KEY_SECRET`. The Higgsfield card in Settings accepts them as one pasted `key-id:secret` value.
+## Open-model hosts
 
-## UseAPI
+### Groq
 
-UseAPI generates image and video through your own Google Flow and Dreamina accounts on useapi.net: Nano Banana and Veo models through Google Flow, Seedream, Seedance, and Sora 2 through Dreamina. No chat. Cloud only, keyed by `USEAPI_API_TOKEN`. Set `USEAPI_GOOGLE_FLOW_EMAIL` (Google Flow account email) and `USEAPI_DREAMINA_ACCOUNT` (`region:email`) so reference image uploads use the right account.
+Groq runs open chat models at high speed. Text only. Cloud only, keyed by `GROQ_API_KEY`.
 
-## vgenv
+### Cerebras
 
-vgenv is an independent API for MiniMax H3 video, not affiliated with MiniMax. It runs text-to-video, image-to-video with a first and optional last frame, and reference-to-video with up to nine ordered images. Models are the Fast, Standard, Enhanced, and Quality tiers at 480p or 768p, 4 to 15 seconds. Prompts are sent as written, with vgenv's prompt rewriting turned off. No chat. Cloud only, keyed by `VGENV_API_KEY`. vgenv bills each video from a prepaid balance at creation and releases the hold when a preparing or queued job is cancelled or the platform fails it. NodeTool cancels the job when a run is stopped or times out.
+Cerebras runs open chat models at high speed. Text only. Cloud only, keyed by `CEREBRAS_API_KEY`.
 
-## ToAPIs
+### Together AI
 
-ToAPIs (toapis.com) is an independent API gateway for third-party image and video models. NodeTool uses it for GPT Image 2, GPT Image 2 VIP, and GPT Image 2.5 Flare and Sunburst (text-to-image and image-to-image at 1K, 2K, or 4K) and for Seedance 2, Seedance 2 Fast, and Seedance 2 Mini (text-to-video, image-to-video with a first and optional last frame, and reference-to-video with up to nine images, 4 to 15 seconds). Input images are uploaded to ToAPIs first, because its image models take URLs only. Every generation is an asynchronous task that NodeTool polls, then downloads within the 24-hour result window. ToAPIs has no cancel endpoint, so a stopped run stops waiting but the task still finishes and is billed. No chat. Cloud only, keyed by `TOAPIS_API_KEY`.
+Together AI covers chat, image and video generation, text-to-speech (Orpheus, Kokoro, Cartesia Sonic), speech recognition (Whisper Large v3, Voxtral, Parakeet), and one embedding model. Cloud only, keyed by `TOGETHER_API_KEY`. See the [Together provider guide](developer/providers/together.md).
 
-## Replicate
+### GMI Cloud
 
-Replicate runs chat, image, video, and music, plus curated TTS, ASR, and embedding models. Chat calls `replicate.run()`/`.stream()` on whatever model id you pass, so it isn't limited to a fixed model list the way most other providers are; image, video, and music nodes are generated from Replicate's schemas. Cloud only, keyed by `REPLICATE_API_TOKEN`. See the [Replicate provider guide](developer/providers/replicate.md).
+GMI Cloud serves open chat models (Llama, DeepSeek, and Qwen variants). Text only. Cloud only, keyed by `GMI_API_KEY`.
 
-## FAL
+### HuggingFace
 
-FAL generates image, video, TTS, and music from models whose nodes are generated straight from FAL's OpenAPI schemas. Chat goes through fal's OpenAI-compatible route, which is OpenRouter's router, so chat model ids are OpenRouter's catalog. Cloud only, keyed by `FAL_API_KEY` (`FAL_KEY` also works). See the [FAL provider guide](developer/providers/fal.md).
+HuggingFace sends chat, image, text-to-video, speech, transcription, and embedding requests to Hugging Face Inference Providers. The model lists show popular models that a hosting partner is serving right now. Tool calling is off for this provider. A `HF_TOKEN` is required: paste a token with the Inference Providers permission into the HuggingFace card. The `huggingface.*` task nodes use the same token. See [HuggingFace Integration](huggingface.md).
 
-## Comfy Cloud
+## Subscriptions
 
-Comfy Cloud runs a ComfyUI workflow graph on cloud.comfy.org — no local ComfyUI install, no GPU of your own. It is reached through the `lib.comfy.RunWorkflowOnCloud` node rather than a model dropdown: the graph you paste in names its own checkpoints and LoRAs, so the provider lists no models and doesn't appear in the generic image or video pickers. Cloud only, keyed by `COMFY_API_KEY` from https://platform.comfy.org. The same key also authenticates partner API nodes inside the submitted graph. See [ComfyUI](comfyui.md).
+### Codex (OpenAI OAuth)
 
-## HuggingFace
+Codex reaches GPT chat models and GPT Image generation through your ChatGPT sign-in instead of an API key, and usage bills against that subscription. Sign in with the **Codex** card in **Settings → Models & Providers**. No `OPENAI_API_KEY` is needed. The `codex` nodes are Web Search and Create Image. Embeddings, moderation, speech, transcription, translation, and realtime nodes need an API key and stay in `openai`.
 
-HuggingFace routes chat, image, text-to-video, TTS, ASR, and embeddings to Hugging Face Inference Providers. The model lists are the most-liked warm inference models for each task, fetched from the Hub and cached for 10 minutes. Tool calling is off for this provider. A `HF_TOKEN` is required: paste a token with the Inference Providers permission into the HuggingFace card, or set `HF_TOKEN` in the environment. The 19 `huggingface.*` task nodes use the same token. See [HuggingFace Integration](huggingface.md).
+The `nodetool` command line also uses the Codex CLI's login. Run `codex login` and choose ChatGPT, and `--provider codex` works without a NodeTool sign-in. NodeTool reads `$CODEX_HOME/auth.json` (`~/.codex/auth.json` by default) and writes refreshed tokens back to it, so both tools stay signed in. A NodeTool sign-in comes first, then `CODEX_ACCESS_TOKEN`, then the Codex CLI login. The server and desktop app read only the NodeTool sign-in. Without `--model`, a Codex run uses the first model your account's Codex catalog lists, because the models on offer differ by ChatGPT plan.
 
-## Ollama
+### Claude Agent SDK
 
-Ollama runs chat and embedding models locally, with no API key and no per-token cost. It is a separate program: install it from [ollama.com](https://ollama.com) and keep it running, because NodeTool does not ship or start it. Pull a model with `ollama pull <model>` and it appears in NodeTool. The server URL comes from `OLLAMA_API_URL` (default `http://127.0.0.1:11434`), set in **Settings → Integrations → Local Model Servers** or the environment. `OLLAMA_CONTEXT_LENGTH` and `OLLAMA_KEEP_ALIVE` are in [Configuration](configuration.md#environment-variables-index). See the [Ollama provider guide](developer/providers/ollama.md).
+Claude Agent SDK reaches Claude through your local, signed-in Claude Code, and usage bills against your Claude subscription instead of per-token API spend. Install [Claude Code](https://claude.com/claude-code) first. NodeTool finds it automatically, or you can set **CLAUDE_CLI_PATH** in Settings → Integrations. There is no API key. Sign in with the **Claude Code** card in **Settings → Models & Providers**. It supports tool calls and inline PNG, JPEG, GIF, or WebP images. A remote image URL is rejected, so resolve media references first. It is not available in NodeTool's hosted cloud because it needs a program on your computer. See the [Anthropic provider guide](developer/providers/anthropic.md).
 
-## vLLM
+### Antigravity
 
-vLLM points NodeTool at a self-hosted, OpenAI-compatible vLLM server for chat, embeddings (`/v1/embeddings`), and transcription (`/v1/audio/transcriptions`). Models appear from its `/v1/models` endpoint once the URL is set. `/v1/models` does not report a model's task, so every served model is offered for each task and the server rejects an unsupported call. Set `VLLM_BASE_URL` (no default) and `VLLM_API_KEY` if your deployment requires one. See [Local Inference](developer/providers/local-inference.md).
+Antigravity reaches the models in Google's Antigravity CLI, including Gemini, on your signed-in Antigravity account. There is no API key. In a local NodeTool, open **Settings → Models & providers → Antigravity** and select **Install Antigravity**. Then copy the sign-in command into a terminal, complete Google sign-in, and select **Refresh models**. The model list is whatever the CLI reports, with effort level part of each model name (for example `gemini-3.1-pro-high`). Prompts must be text, because a message with images fails. Image generation takes tens of seconds. NodeTool blocks the CLI's own shell and file tools. It is not available in NodeTool's hosted cloud.
 
-## LM Studio
+### GitHub Copilot
 
-LM Studio connects to the local server that LM Studio's desktop app exposes. Enable it in LM Studio → Local Server and NodeTool picks up loaded models automatically. The default URL is `http://127.0.0.1:1234`, overridden with `LMSTUDIO_API_URL`. `LMSTUDIO_API_KEY` is optional. See [Local Inference](developer/providers/local-inference.md).
+GitHub Copilot reaches the models your Copilot account offers through the GitHub Copilot CLI. There is no API key. Install the CLI (`npm install -g @github/copilot`), then run `copilot login` once in a terminal. The model list comes from your account, and `auto` lets Copilot pick. Prompts must be text. Copilot does not generate images here. NodeTool blocks the CLI's shell, file, and URL tools, so the CLI reaches only the tools NodeTool offers.
 
-## llama.cpp
+## Media specialists
 
-llama.cpp points NodeTool at a local `llama-server` instance for chat. `llama-server` constrains generation with a grammar built from the tool schemas, so tool calling works for any model it serves. Set `LLAMA_CPP_URL` (required, no default). See [Local Inference](developer/providers/local-inference.md).
+### kie.ai
 
-## llama.cpp local
+kie.ai is a multi-model service for image, video, speech, and music models (Seedance, Runway, Wan, Kling, FLUX.2, Suno, and more), plus chat for a fixed list of GPT, Claude, Grok, Kimi, DeepSeek, and Gemini models. Cloud only, keyed by `KIE_API_KEY`. See the [KIE provider guide](developer/providers/kie.md).
 
-llama.cpp local (provider id `node_llama_cpp`) runs GGUF models inside the NodeTool backend through the `node-llama-cpp` binding, with no separate server. It serves chat and embeddings. Models are GGUF files in `NODE_LLAMA_CPP_MODELS_DIR`, which defaults to the shared llama.cpp cache, and the Hugging Face hub cache. `MODEL_FOLDERS` in **Settings › Folders** adds folders, such as a ComfyUI `models` folder, and their subfolders. Every GGUF language model in them appears in the model picker. `NODE_LLAMA_CPP_GPU_BACKEND` selects `auto`, `metal`, `cuda`, `vulkan`, or `cpu`. No key. Local only.
+### FAL
 
-The model picker also offers GGUF models to download: a curated list in `node-llama-cpp-models.ts`, then the trending models in `node-llama-cpp-trending.generated.ts`. A nightly workflow (`.github/workflows/gguf-trending-sync.yml`) runs `npm run sync:gguf-trending`, which reads the [trending GGUF repos](https://huggingface.co/models?library=gguf&sort=trending) and opens a PR when the list changes. It keeps chat models from the trusted publishers in `scripts/gguf/sources.json`, skips uncensored and merged variants, and picks one Q4 file of 20 GB or less from each repo. It keeps up to 50 models, one repo for each base model.
+FAL generates image, video, speech, and music with models whose nodes come straight from FAL's published schemas. Chat uses OpenRouter's model catalog through your FAL key. Cloud only, keyed by `FAL_API_KEY` (`FAL_KEY` also works). See the [FAL provider guide](developer/providers/fal.md).
 
-whisper.cpp (`whisper_cpp`) transcribes audio inside the backend through the
-optional `@fugood/whisper.node@1.1.3` package. Install it from Package Manager.
-GGML models use the Hugging Face hub cache. `WHISPER_CPP_MODELS_DIR` adds a
-directory, and `WHISPER_CPP_GPU_BACKEND` selects `auto`, `metal`, `cuda`,
-`vulkan`, or `cpu`. Restart the backend after changing the GPU backend.
-`whisper_cpp.LiveTranscription` transcribes streaming PCM16 audio, with Silero
-VAD or fixed windows when no VAD model is installed. Local only.
+### Replicate
 
-whisper.cpp server (`whisper_cpp_server`) posts audio to a user-run
-`whisper-server` at `WHISPER_CPP_SERVER_URL`. Its model id is `default`.
-It requires no native package. Local only.
+Replicate runs chat, image, video, and music, plus curated speech, transcription, and embedding models. Chat accepts any Replicate model id you type, so it is not limited to a fixed list. Cloud only, keyed by `REPLICATE_API_TOKEN`. See the [Replicate provider guide](developer/providers/replicate.md).
 
-## stable-diffusion.cpp
+### ElevenLabs
 
-stable-diffusion.cpp (provider id `stable_diffusion_cpp`) generates images locally: text-to-image and image-to-image. It starts the `sd-server` binary from the `sd-cpp` runtime package on the first generation and keeps it running while the same model is in use. Install the package in **Settings › Packages**, or run `nodetool runtime add sd-cpp`. `SD_CPP_SERVER_PATH` selects another `sd-server`. The model picker offers each model with a Download button. A model can load files from several Hugging Face repositories, and one click downloads all of them into the Hugging Face cache. Text encoders and VAEs that several models share download once.
+ElevenLabs covers text-to-speech with a large voice and model catalog, and speech-to-text, plus realtime versions of both. Eleven Music composes, extends, and inpaints songs and separates stems (see [Music editing](#music-editing)). Cloud only, keyed by `ELEVENLABS_API_KEY`. See the [ElevenLabs provider guide](developer/providers/elevenlabs.md).
 
-`MODEL_FOLDERS` in **Settings › Folders** adds the single-file checkpoints in a folder and its subfolders, such as a ComfyUI `models` folder. A checkpoint qualifies when its `.safetensors` file holds the diffusion model, the VAE and the text encoders: SD 1.x and 2.x, SDXL, and SD3 or FLUX.1 files that bundle their encoders. LoRAs, VAEs, and diffusion models that need separate encoders are left out. The provider reads the architecture from the tensor names and picks default steps, guidance and size for it. The model id is the file's absolute path.
+### Topaz
 
-The catalog is in `packages/runtime/src/providers/sdcpp-models.ts`:
+Topaz enhances existing images and video (upscale, sharpen, denoise, restore) rather than generating from a prompt. Only the enhance endpoints appear in the generic image-model picker. The rest (sharpen, denoise, lighting, matting, restore) are dedicated nodes. Cloud only, keyed by `TOPAZ_API_KEY`. See the [Topaz provider guide](developer/providers/topaz.md).
 
-- Text-to-image: SD-Turbo, Stable Diffusion 1.5 and 3.5 Medium, FLUX.1 schnell and dev, Z-Image and Z-Image Turbo, Z-Image L2P, Krea 2 Raw and Turbo, Ideogram 4, Iris 3B.
-- Text-to-image and editing with a reference image: FLUX.2 dev, FLUX.2 klein 4B and 9B (distilled and base), FLUX.3 Image Klein and Klein Base, Qwen Image 2.1, LLaDA-Image Turbo.
-- Editing only: FLUX.1 Kontext dev, Qwen Image Edit 2509 and 2511, LongCat Image Edit, Boogu Image Edit, Mage-Flow Edit Turbo, and the PiD 4× upscaler.
+### Reve
 
-An edit model receives the source image as a reference. Other models denoise from it, controlled by `strength`. Some weights have a non-commercial license, for example FLUX.1 dev, FLUX.2 klein 9B and PiD. The macOS build needs macOS 26 or later. Windows and Linux use the Vulkan build. No key. Local only. The `lib.stable_diffusion_cpp.GenerateImage` node is separate: it calls an `sd-server` that you start yourself.
+Reve creates, edits, and remixes images through three dedicated nodes: Create Image, Edit Image, and Remix Image. Create and edit also appear in the generic image picker. Cloud only, keyed by `REVE_API_KEY`. See the [Reve provider guide](developer/providers/reve.md).
 
-## Transformers.js
+### AtlasCloud
 
-Transformers.js (provider id `transformers_js`) runs small ONNX models in-process: chat, TTS, music (MusicGen, instrumental only), ASR, and embeddings. Models download from the Hugging Face Hub on first use into `<data-dir>/transformers-js-cache`, or the directory in `TRANSFORMERS_JS_CACHE_DIR`. Tool calling is off. No key. Local only. The matching workflow nodes are the `transformers.*` nodes in [HuggingFace Integration](huggingface.md#transformersjs-nodes-local-onnx).
+AtlasCloud generates image, video, speech, music, and 3D assets (Seedance, GPT Image 2, Nano Banana, and more), transcribes audio, and lists chat models. Cloud only, keyed by `ATLASCLOUD_API_KEY`. See the [AtlasCloud provider guide](developer/providers/atlascloud.md).
 
-## Local Python providers
+### Higgsfield
 
-When the Python worker runs with the matching pack installed, it registers its own providers over the stdio bridge, such as MLX on Apple Silicon and local Hugging Face execution. Install the packs from **Package Manager → Python nodes**, or see [Python nodes without the desktop app](installation.md#python-nodes-without-the-desktop-app). With `NODETOOL_PYTHON_ON_DEMAND=true`, these providers appear only after a workflow has started the worker. The worker's `huggingface` provider appears as `huggingface-local` because the TypeScript runtime already owns the `huggingface` id for the hosted API. These providers offer image, video, TTS, music, ASR, and embedding models from the worker's pack.
+Higgsfield generates image and video: text-to-image, image-to-image, text-to-video, image-to-video, reference-to-video, video-to-video, and extend. No chat. Cloud only. It needs two secrets, `HIGGSFIELD_API_KEY_ID` and `HIGGSFIELD_API_KEY_SECRET`. The Higgsfield card in Settings accepts them as one pasted `key-id:secret` value.
 
-## NodeTool managed models
+### UseAPI
 
-The `nodetool` provider runs a curated model catalog on NodeTool's own platform keys and meters usage against a credit balance. It exists only in NodeTool's hosted cloud. Desktop and self-hosted installs do not register it, and they use your own keys for every provider here.
+UseAPI generates image and video through your own Google Flow and Dreamina accounts on useapi.net: Nano Banana and Veo through Google Flow, Seedream, Seedance, and Sora 2 through Dreamina. No chat. Cloud only, keyed by `USEAPI_API_TOKEN`. Set `USEAPI_GOOGLE_FLOW_EMAIL` (Google Flow account email) and `USEAPI_DREAMINA_ACCOUNT` (`region:email`) so reference image uploads use the right account.
 
-## Custom OpenAI-compatible endpoints
+### vgenv
 
-Any endpoint that speaks the OpenAI API can be a provider. In **Settings → Models & Providers**, use **Add endpoint** and enter a name, a slug, a base URL, and an optional API key. Chat models come from `GET <base_url>/models` unless you list ids yourself. Image models (`/images/generations`) and video models (`/videos`) are detected from the list, and you can add ids the detection misses. The provider id is `custom_<slug>`. On a server you can skip the UI and set `CUSTOM_<SLUG>_BASE_URL` and `CUSTOM_<SLUG>_API_KEY` as environment variables. See [Custom Providers](custom-providers.md) for the fields, model discovery, and editing.
+vgenv is an independent API for MiniMax H3 video, not affiliated with MiniMax. It runs text-to-video, image-to-video with a first and optional last frame, and reference-to-video with up to nine ordered images, in Fast, Standard, Enhanced, and Quality tiers at 480p or 768p and 4 to 15 seconds. Prompts are sent as written. No chat. Cloud only, keyed by `VGENV_API_KEY`. vgenv bills each video from a prepaid balance when it starts and releases the hold if the job is cancelled or fails on its side. NodeTool cancels the job when you stop a run.
 
-## ElevenLabs
+### ToAPIs
 
-ElevenLabs covers text-to-speech, with a large static voice and model catalog, and speech-to-text, plus realtime WebSocket variants of both. Cloud only, keyed by `ELEVENLABS_API_KEY`. See the [ElevenLabs provider guide](developer/providers/elevenlabs.md).
+ToAPIs (toapis.com) is an independent gateway for third-party image and video models: GPT Image 2 and its variants at 1K, 2K, or 4K, and Seedance 2, Seedance 2 Fast, and Seedance 2 Mini for video. Video takes a first and optional last frame, or up to nine reference images, at 4 to 15 seconds. Results stay available for 24 hours. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `TOAPIS_API_KEY`.
 
-## Topaz
+### Kling AI
 
-Topaz enhances existing images and video — upscale, sharpen, denoise, restore — rather than generating from a prompt. Only the enhance and enhance-gen endpoints appear in the generic image-model picker; the rest (sharpen, denoise, lighting, matting, restore) are dedicated nodes. Cloud only, keyed by `TOPAZ_API_KEY`. See the [Topaz provider guide](developer/providers/topaz.md).
+The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, and 2.6 for text-to-video and image-to-video, and images cover Kling Image 3.0, Image 3.0 Omni, and Image O1. Kling keeps results for 30 days. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `KLING_API_KEY`, an API key from the Kling AI console. Set `KLING_REGION` to `china` for a mainland key. The older Access Key and Secret Key pair is not supported. Kling models are also reachable through kie.ai and other gateways, which use their own keys.
 
-## Reve
+### Comfy Cloud
 
-Reve creates, edits, and remixes images through three dedicated nodes (`CreateImage`, `EditImage`, `RemixImage`); the runtime provider also exposes create and edit to the generic image picker. Cloud only, keyed by `REVE_API_KEY`. See the [Reve provider guide](developer/providers/reve.md).
+Comfy Cloud runs a ComfyUI workflow on cloud.comfy.org, with no local ComfyUI install or GPU. It is reached through the **Run ComfyUI Workflow (Comfy Cloud)** node rather than a model dropdown, because the graph you paste in names its own models. Cloud only, keyed by `COMFY_API_KEY` from [platform.comfy.org](https://platform.comfy.org). The same key also authenticates partner API nodes inside the graph. See [ComfyUI](comfyui.md).
 
-## AtlasCloud
+### Cohere
 
-AtlasCloud generates image, video, speech, music, and 3D assets from a hand-maintained manifest (Seedance, GPT Image 2, Nano Banana, and more), transcribes audio, and lists chat models from its API. Cloud only, keyed by `ATLASCLOUD_API_KEY`. See the [AtlasCloud provider guide](developer/providers/atlascloud.md).
+Cohere provides text embeddings (`embed-v4.0` and the English and multilingual v3 line). No chat and no reranking in NodeTool. Cloud only, keyed by `COHERE_API_KEY`.
 
-## Cohere
-
-Cohere provides text embeddings — `embed-v4.0` and the English/multilingual v3 line. No chat and no reranking in NodeTool's current provider. Cloud only, keyed by `COHERE_API_KEY`.
-
-## Voyage AI
+### Voyage AI
 
 Voyage AI provides text embeddings only. Cloud only, keyed by `VOYAGE_API_KEY`.
 
-## Jina AI
+### Jina AI
 
 Jina AI provides text embeddings only. Cloud only, keyed by `JINA_API_KEY`.
 
-## Meshy AI
+### Meshy AI
 
-Meshy generates textured 3D meshes from text or a reference image, through the generic `nodetool.model3d.TextTo3D` / `ImageTo3D` nodes. Cloud only, keyed by `MESHY_API_KEY`.
+Meshy generates textured 3D models from text or a reference image, through the **Text To 3D** and **Image To 3D** nodes. Cloud only, keyed by `MESHY_API_KEY`.
 
-## Rodin AI
+### Rodin AI
 
-Rodin generates 3D assets from text or a reference image, through the generic `nodetool.model3d.TextTo3D` / `ImageTo3D` nodes. Cloud only, keyed by `RODIN_API_KEY`.
+Rodin generates 3D assets from text or a reference image, through the **Text To 3D** and **Image To 3D** nodes. Cloud only, keyed by `RODIN_API_KEY`.
+
+## Local
+
+### Ollama
+
+Ollama runs chat and embedding models on your computer, with no API key and no per-token cost. It is a separate program: install it from [ollama.com](https://ollama.com) and keep it running, because NodeTool does not ship or start it. Pull a model with `ollama pull <model>` and it appears in NodeTool. The server address is `http://127.0.0.1:11434` unless you change `OLLAMA_API_URL` in **Settings → Integrations → Local Model Servers**. See the [Ollama provider guide](developer/providers/ollama.md).
+
+### vLLM
+
+vLLM connects NodeTool to a vLLM server you host, for chat, embeddings, and transcription. Models appear once the server address is set. vLLM does not report which task a model is for, so every served model is offered for each task and the server rejects an unsupported call. Set `VLLM_BASE_URL` (no default) and `VLLM_API_KEY` if your deployment requires one. See [Local Inference](developer/providers/local-inference.md).
+
+### LM Studio
+
+LM Studio connects to the local server in LM Studio's desktop app. Enable it under LM Studio → Local Server and NodeTool picks up loaded models. The default address is `http://127.0.0.1:1234`, changed with `LMSTUDIO_API_URL`. `LMSTUDIO_API_KEY` is optional. See [Local Inference](developer/providers/local-inference.md).
+
+### llama.cpp
+
+llama.cpp connects NodeTool to a `llama-server` you run, for chat. Tool calling works for any model it serves. Set `LLAMA_CPP_URL` (required, no default). See [Local Inference](developer/providers/local-inference.md).
+
+### llama.cpp local
+
+llama.cpp local runs GGUF models inside NodeTool, with no separate server. It serves chat and embeddings. Install it from the Package Manager. Models are GGUF files in the shared llama.cpp cache and the Hugging Face cache. To add other folders, such as a ComfyUI `models` folder, set `MODEL_FOLDERS` in the **Folders** settings. Every GGUF language model found there appears in the model picker. The picker also offers GGUF models to download. `NODE_LLAMA_CPP_GPU_BACKEND` selects `auto`, `metal`, `cuda`, `vulkan`, or `cpu`. No key. Local only.
+
+### stable-diffusion.cpp
+
+stable-diffusion.cpp generates images locally: text-to-image and image-to-image. Install it from **Tools → Package Manager → Engines & tools**. The model picker offers each model with a Download button, and one click downloads every file the model needs. Models include SD-Turbo, Stable Diffusion 1.5 and 3.5 Medium, FLUX.1 and FLUX.2, Z-Image, Qwen Image, and several edit-only models. An edit model receives the source image as a reference. Some weights have a non-commercial license, so check each model's license. On macOS it needs macOS 26 or later. Windows and Linux use the Vulkan build.
+
+`MODEL_FOLDERS` in the **Folders** settings adds single-file checkpoints from a folder, such as a ComfyUI `models` folder. A checkpoint qualifies when one `.safetensors` file holds the image model, the decoder, and the text encoders. LoRAs and models that need separate encoders are left out. No key. Local only. The **Generate Image** node under stable-diffusion.cpp is separate: it calls a server you start yourself.
+
+### Wan2GP
+
+Wan2GP generates video, images, speech, and music through [Wan2GP](wan2gp.md): text-to-video, image-to-video, reference-to-video, text-to-image, image-to-image, text-to-speech (with voice cloning on models that take a reference voice), and text-to-music. Install it from **Tools → Package Manager → Engines & tools**. NodeTool then starts its server on demand, and the model picker downloads each model's files. To use a server you run yourself, set `WAN2GP_MCP_URL`. The model list is the server's own. Local only.
+
+### Transformers.js
+
+Transformers.js runs small models inside NodeTool for chat, text-to-speech, music (MusicGen, instrumental only), transcription, and embeddings. Models download from the Hugging Face Hub on first use. Tool calling is off. No key. Local only. The matching workflow nodes are in [HuggingFace Integration](huggingface.md#transformersjs-nodes-local-no-key).
+
+### whisper.cpp
+
+whisper.cpp transcribes audio on your computer. Install it from the Package Manager. A second option, whisper.cpp server, sends audio to a `whisper-server` you run and needs no package. Live transcription of streaming audio is supported. Local only.
+
+### Local Python providers
+
+When the Python worker runs with a matching pack installed, it adds its own providers, such as MLX on Apple Silicon and local Hugging Face execution. Install the packs from **Package Manager → Python nodes**, or see [Python nodes without the desktop app](advanced-install.md#python-nodes-without-the-desktop-app). The local Hugging Face provider appears as `huggingface-local`, to keep it apart from the hosted `huggingface` provider. These providers offer image, video, speech, music, transcription, and embedding models.
+
+## Custom and managed
+
+### NodeTool managed models
+
+The `nodetool` provider runs a curated model catalog on NodeTool's own keys and meters usage against a credit balance. It exists only in NodeTool's hosted cloud. Desktop and self-hosted installs do not have it and use your own keys for every provider here.
+
+### Custom OpenAI-compatible endpoints
+
+Any service that speaks the OpenAI API can be a provider. In **Settings → Models & Providers**, find **OpenAI-compatible endpoints**, select **Add endpoint**, and enter a name, a slug, a base URL, and an optional API key. Chat models come from the endpoint's model list unless you list ids yourself. Image and video models are detected from the list, and you can add ids the detection misses. See [Custom Providers](custom-providers.md) for the fields, model discovery, and server-side setup.
 
 ## Generic nodes: provider-agnostic workflows
 
-Nodes in the `nodetool.*` namespace take a `model` property and route to whichever provider owns that model — this is what makes switching providers a dropdown change, not a rewiring job.
+Generic nodes take a `model` property and route to whichever provider owns that model, so switching providers is a dropdown change.
 
 | Node | Switches between |
 |---|---|
-| `nodetool.agents.Agent` | OpenAI, Anthropic, Gemini, xAI, DeepSeek, Ollama, any chat provider |
-| `nodetool.image.TextToImage` | FLUX.2, Nano Banana 2.0, GPT Image 2, Ideogram V3, Z-Image, HuggingFace, MLX |
-| `nodetool.image.ImageToImage` | HuggingFace, local servers, cloud services |
-| `nodetool.video.TextToVideo` | Sora 2 Pro, Veo 3.1, Seedance 2.0, Runway, Grok Imagine, Wan 2.6, Hailuo 2.3, Kling 3.0, HuggingFace |
-| `nodetool.video.ImageToVideo` | Sora 2 Pro, Veo 3.1, Seedance 2.0, Runway, Luma, Grok Imagine, Wan 2.6, Hailuo 2.3, Kling 3.0 |
-| `nodetool.model3d.TextTo3D` / `ImageTo3D` | Meshy AI, Rodin AI, AtlasCloud |
-| `nodetool.audio.TextToSpeech` | OpenAI TTS, ElevenLabs, HuggingFace, local TTS |
-| `nodetool.text.AutomaticSpeechRecognition` | OpenAI Whisper, HuggingFace, local ASR |
+| **Agent** | Any chat provider, such as OpenAI, Anthropic, Gemini, xAI, DeepSeek, Ollama |
+| **Text To Image** | FLUX.2, Nano Banana 2.0, GPT Image 2, Ideogram V3, Z-Image, HuggingFace, MLX |
+| **Image To Image** | HuggingFace, local servers, cloud services |
+| **Text To Video** | Sora 2 Pro, Veo 3.1, Seedance 2.0, Runway, Grok Imagine, Wan 2.6, Hailuo 2.3, Kling 3.0, HuggingFace |
+| **Image To Video** | Sora 2 Pro, Veo 3.1, Seedance 2.0, Runway, Luma, Grok Imagine, Wan 2.6, Hailuo 2.3, Kling 3.0 |
+| **Text To 3D** and **Image To 3D** | Meshy AI, Rodin AI, AtlasCloud |
+| **Text To Speech** | OpenAI TTS, ElevenLabs, HuggingFace, local TTS |
+| **Automatic Speech Recognition** | OpenAI Whisper, HuggingFace, local ASR |
 
-A generic node drops parameters the selected provider doesn't support instead of erroring. Negative prompt, guidance scale, and seed apply mostly to diffusion-style backends, and GPT-Image and similar API-only models ignore them.
+A generic node drops parameters the selected provider does not support instead of erroring. Negative prompt, guidance scale, and seed apply mostly to diffusion-style models, and GPT Image and similar API-only models ignore them.
 
-Reach for a provider-specific node only when you need something the generic interface doesn't carry, such as MiniMax text to speech with its `emotion` and `pitch` controls.
+Use a provider-specific node only for controls the generic interface lacks, such as MiniMax text to speech with `emotion` and `pitch`.
+
+## Music editing
+
+Beside text-to-music, providers can implement four operations on an existing song. A music model lists the ones it performs in its supported tasks, and a text-to-music picker shows only models that list `text_to_music`.
+
+| Task | What it does | Providers and models |
+|---|---|---|
+| `music_cover` | Re-render a song in a new style, keeping its melody and structure | MiniMax `music-cover`, FAL ACE-Step Remix, kie.ai Suno Cover |
+| `music_extend` | Continue a song, add an intro, or branch off at a point | ElevenLabs `music_v2` and `music_v2_5`, FAL ACE-Step Extend, kie.ai Suno Extend |
+| `music_inpaint` | Regenerate a time window (`replace`), add a part (`layer`), or isolate a part (`extract`) | ElevenLabs v2 models and FAL ACE-Step and Stable Audio inpaint (`replace`), kie.ai Suno Add Vocals and Add Instrumental (`layer`) |
+| `stem_separation` | Split a mix into stems | ElevenLabs `music_stem_separation` |
 
 ## Getting keys in
 
-Wherever a missing provider blocks you (a model dropdown, a node warning, the getting-started checklist), NodeTool opens the **Connect an AI provider** dialog in place. It groups providers under **Sign in with your account** (Claude subscription, OpenAI, Hugging Face) and **Use an API key**. On desktop and localhost it also points at Ollama for running locally at no cost. A pasted key is checked against the provider before it is saved. If the provider rejects it, the dialog does not save it unless you choose to. If the provider cannot be reached, the key is saved and the dialog says it is unverified.
+When a missing provider blocks you (a model dropdown, a node warning, the getting-started checklist), NodeTool opens the **Connect an AI provider** dialog. It groups providers under **Sign in with your account** (Claude subscription, OpenAI, Hugging Face) and **Use an API key**. On desktop it also points at Ollama for running locally at no cost. A pasted key is checked against the provider before it is saved. If the provider rejects it, the dialog does not save it unless you choose to. If the provider cannot be reached, the key is saved and the dialog says it is unverified.
 
 ![Connect an AI provider](assets/screenshots/provider-onboarding-dialog.png)
 
-**Settings → Models & Providers** is the full list, grouped as Popular, Language Models, Media Generation, Gateways & Hubs, Web Search, Compute & Local, and Services & Advanced. Each configured provider has a **Test** button that calls the provider to confirm the key still works, and a **Manage** button to replace it. Codex and Claude Code offer sign-in with your account instead of a key. The dialog's OpenAI sign-in stores a ChatGPT Codex token, so it enables the `codex` provider and leaves `openai` unconfigured until you paste an API key. Claude Code sign-in is hidden on hosted deployments because it finishes on the server's own machine.
+**Settings → Models & Providers** is the full list, grouped as Popular, Language Models, Media Generation, Gateways & Hubs, Web Search, Compute & Local, and Services & Advanced. Each configured provider has a **Test** button that confirms the key still works, and a **Manage** button to replace it. Codex and Claude Code offer sign-in with your account instead of a key. The dialog's OpenAI sign-in enables the `codex` provider and leaves `openai` unconfigured until you paste an API key. Claude Code sign-in is hidden on hosted deployments because it finishes on the server's own machine.
 
 ![Models & Providers settings](assets/screenshots/settings-providers-test.png)
 
-NodeTool stores every key encrypted (AES-256-GCM) in a local SQLite database, not in a plaintext config file. See [Configuration](configuration.md#secret-storage-and-master-key) for how the encryption key itself is managed.
+NodeTool stores every key encrypted in a local database, not in a plaintext config file. See [Server Configuration](server-configuration.md#secret-storage-and-master-key) for how the encryption key is managed.
 
-From the CLI:
+From the command line:
 
 ```bash
 nodetool secrets store OPENAI_API_KEY   # prompts for the value, stores it encrypted
@@ -363,9 +460,21 @@ nodetool secrets list                   # list stored keys (values are never sho
 nodetool secrets get OPENAI_API_KEY     # print a stored value
 ```
 
-Or set the variable directly in `.env.development.local` or your shell environment. A secret stored in the database wins over an environment variable of the same name, and the environment variable is the fallback when nothing is stored (the exceptions are `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `SERVER_AUTH_TOKEN`, where the environment wins). `FAL_KEY` is accepted in place of `FAL_API_KEY`. See [Configuration](configuration.md) for the full load order.
+You can also set the variable in `.env.development.local` or your shell. A secret stored in NodeTool wins over an environment variable of the same name, and the environment variable is the fallback when nothing is stored. `FAL_KEY` is accepted in place of `FAL_API_KEY`. See [Environment files](server-configuration.md#environment-files) for the full load order.
 
-Local providers (Ollama, vLLM, LM Studio, llama.cpp) don't need a key. Point NodeTool at the server's URL instead. For vLLM (`VLLM_BASE_URL`), llama.cpp (`LLAMA_CPP_URL`), and LM Studio (`LMSTUDIO_API_URL`), set it under **Settings → Integrations → Local Model Servers** or as an environment variable. Ollama reads `OLLAMA_API_URL` from the environment or the secret store. In NodeTool's hosted cloud these local providers are not registered, unless the server runs with `NODETOOL_NODE_PROFILE=full`.
+Local providers (Ollama, vLLM, LM Studio, llama.cpp) take a server address instead of a key. Set it under **Settings → Integrations → Local Model Servers**. In NodeTool's hosted cloud these providers are not available. Self-hosting? See [Provider details for contributors](developer/providers/index.md#provider-details-for-contributors) for the environment variables.
+
+## If it fails
+
+- **Missing key:** the node fails with a message naming the secret, such as `OPENAI_API_KEY is required` or `AZURE_OPENAI_ENDPOINT is required`. Add it in **Settings → Models & Providers**.
+- **Rejected key:** the provider answers 401 or 403, or Gemini says the key is not valid. Saving a key, or **Test** on the provider card, checks it and reports valid, invalid, or unverifiable. Unverifiable means the provider could not be reached or has no check.
+- **Key with no credit or quota:** a new account can accept a key but still have nothing to spend. For OpenAI, Anthropic, Gemini, DeepSeek and OpenRouter, the key check also looks at the account and saves the key with a warning such as no credit, no quota, or free tier only.
+- **Rate limit or quota:** the provider answers 429. Gemini's free tier reports a quota of zero. Replicate calls wait and retry. Other providers pass the provider's message through.
+- **Insufficient balance:** the provider answers 402, or says the credit balance is too low. Add credit with the provider.
+- **Model not served:** the provider answers 404 or says the model is not found. The web app then leaves that model out of your pickers for a week, or until a key is saved or removed.
+- **In chat:** a payment, quota, key, or missing-model failure shows one card with the fix and a switch to another model. When the same failure repeats, the card drops Retry.
+
+Self-hosting? See [Failure classification](developer/providers/index.md#failure-classification).
 
 ## Tracking spend
 
@@ -375,17 +484,25 @@ Every cloud call records its token counts and cost. The **Costs** page (`/costs`
 
 The same records are readable from the terminal: `nodetool costs summary`, `costs list` (filter with `--provider` and `--model`), `costs by-provider`, and `costs by-model`. Each takes `--json`. For estimates before a run, spend limits, and hosted credits, see [Costs and credits](costs-and-credits.md).
 
+## Remaining credit
+
+The provider card in **Settings → Models & Providers** shows the credit left on the account, for providers whose API reports it to the key NodeTool already holds. Press **Test** on a card to read it again. Providers that report nothing show nothing, which means unknown, not unlimited.
+
+These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, and Comfy Cloud. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
+
+When a call fails because the account cannot pay, NodeTool marks that key out of credit for 15 minutes. A rate limit does not count. While a key is marked, the model finder skips the provider and says so. A balance read that shows credit again clears the mark.
+
+OpenAI, Anthropic, Gemini, Groq, Mistral, xAI, Together AI, Replicate, Cohere, Hugging Face, MiniMax, Z.ai, and Cerebras do not report remaining credit to a regular API key. Codex and Claude Agent SDK run on subscription plans with no public usage figure. These providers rely on the payment-failure mark alone. Self-hosting? See [Credit balance endpoints](developer/providers/index.md#credit-balance-endpoints).
+
 ## Adding a new provider
 
-Every provider is a class in `packages/runtime/src/providers/` extending `BaseProvider` (or `OpenAIProvider` / `AnthropicProvider` for OpenAI- or Anthropic-compatible APIs), registered in `provider-registry.ts` with the environment variables it needs. The right approach differs by provider — live model discovery, a hand-maintained manifest, or codegen from upstream schemas — so follow the [Provider Guides](developer/providers/index.md) runbook for your case rather than reverse-engineering it from an existing provider. Before opening a PR, run `npm run test:affected`, `npm run typecheck`, and `npm run lint`.
+See the [Provider Guides](developer/providers/index.md) for how to add one.
 
 ## See also
 
-- [Models & Providers](models-and-providers.md) — local vs. cloud, mixed workflows, getting started
-- [Supported Models](models.md) — the full model catalog and local inference engines
-- [Installation](installation.md) — install NodeTool on Windows, macOS, Linux
-- [Comparisons](comparisons.md) — NodeTool vs. ComfyUI, n8n, Dify, Flowise, Langflow, Weavy
-- [Chat API](chat-api.md) — WebSocket API for chat interactions and provider routing
-- [Global Chat](global-chat.md) and [Agent Mode](global-chat.md#agent-mode) — using providers interactively and through the planning agent
-- [Workflow API](workflow-api.md) — building workflows with providers
-- [Provider Guides](developer/providers/index.md) — runbooks for adding models and nodes to each provider
+- [Installation](installation.md): install NodeTool on Windows, macOS, Linux
+- [Comparisons](comparisons.md): NodeTool vs. ComfyUI, n8n, Dify, Flowise, Langflow, Weavy
+- [Chat API](chat-api.md): WebSocket API for chat interactions and provider routing
+- [Global Chat](global-chat.md) and [Agent Mode](global-chat.md#agent-mode): using providers interactively and through the planning agent
+- [Workflow API](workflow-api.md): building workflows with providers
+- [Provider Guides](developer/providers/index.md): runbooks for adding models and nodes to each provider

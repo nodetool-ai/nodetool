@@ -1,3 +1,4 @@
+#include "../../tests/TestAssetCacheRoot.h"
 #include "app/PanelRegistry.h"
 #include "app/MenuRegistry.h"
 #include "wiring/KeyActions.h"
@@ -28,6 +29,7 @@ QQuickItem* named(QQuickItem* root, const QString& name) {
 }
 class TestWiring : public QObject {
     Q_OBJECT
+    TestAssetCacheRoot m_testCache;
     nt::wiring::SnapRequest lastSnapRequest;
     int snapCalls = 0;
     int keyRuns = 0;
@@ -85,6 +87,7 @@ private slots:
         clock.setDurationMs(10000);
         clock.seek(1500);
         view = std::make_unique<QQuickView>();
+        m_testCache.install(*view->engine());
         view->setInitialProperties({{"timeline", QVariant::fromValue(&model)}, {"clock", QVariant::fromValue(&clock)}});
         view->loadFromModule("NodeTool.Timeline", "TimelineEditor");
         QVERIFY2(view->status() == QQuickView::Ready, qPrintable(view->errors().isEmpty() ? QString() : view->errors().first().toString()));
@@ -113,7 +116,7 @@ private slots:
             }
         }
         QVERIFY(listed);
-        QTest::keyClick(view.get(), Qt::Key_E, Qt::ShiftModifier);
+        QTest::keyClick(view.get(), Qt::Key_E, Qt::ControlModifier | Qt::AltModifier);
         QCOMPARE(keyRuns, before + 2);
         QVERIFY(ClipGestureController::availableActions().contains("sourceAppend"));
     }
@@ -187,11 +190,12 @@ private slots:
         const auto start = clip->mapToScene({bypass ? 4 : clip->width() / 2, clip->height() / 2}).toPoint();
         const auto end = start + QPoint(160, 0);
         QTest::mousePress(view.get(), Qt::LeftButton, modifiers, start);
-        QTest::mouseMove(view.get(), end, 20);
+        QTest::mouseEvent(QTest::MouseMove, view.get(), Qt::NoButton, modifiers, end, 20);
         QTest::mouseRelease(view.get(), Qt::LeftButton, modifiers, end);
         QCOMPARE(model.clipsJson()[0].toObject().value("startMs").toDouble(), enabled && !bypass ? 2640.0 : 2600.0);
         QCOMPARE(model.undoStack()->count(), 1);
-        if (enabled && !bypass) {
+        // 263d91f70d gathers candidates at press so Alt can change during a drag.
+        if (enabled) {
             QCOMPARE(snapCalls, calls + 1);
             QCOMPARE(lastSnapRequest.excludedClipIds, QStringList{"c"});
             QCOMPARE(lastSnapRequest.gridDivision, QString("beat"));
@@ -261,7 +265,7 @@ private slots:
         auto* gestures = qobject_cast<ClipGestureController*>(item("clipGestures"));
         QVERIFY(gestures);
         QCOMPARE(gestures->selection(), QStringList{"c"});
-        QTest::keyClick(view.get(), Qt::Key_Right);
+        QTest::keyClick(view.get(), Qt::Key_Right, Qt::AltModifier);
         QVERIFY(model.clipsJson()[0].toObject().value("startMs").toDouble() != 1000);
         QCOMPARE(probe->property("clip").toMap(), model.clipsJson()[0].toObject().toVariantMap());
         click(item("undoButton"));
@@ -287,7 +291,7 @@ private slots:
         auto* probe = named(item("clip-many0"), "probe-clipBody");
         QCOMPARE(probe->property("clip").toMap().value("id").toString(), QString("many0"));
         click(item("clip-many0"));
-        QTest::keyClick(view.get(), Qt::Key_Right);
+        QTest::keyClick(view.get(), Qt::Key_Right, Qt::AltModifier);
         QVERIFY(model.clipsJson()[0].toObject().value("startMs").toDouble() > 0);
         QCOMPARE(probe->property("clip").toMap(), model.clipsJson()[0].toObject().toVariantMap());
         QCOMPARE(model.undoStack()->count(), 1);

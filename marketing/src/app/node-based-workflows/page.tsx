@@ -6,11 +6,13 @@ import JsonLd from "../../components/JsonLd";
 import ReadMoreLinks from "@/components/ReadMoreLinks";
 import FaqSection from "../../components/FaqSection";
 import HeroDemoPlayer from "../../components/HeroDemoPlayer";
+import NodeEditorDemo from "../../components/NodeEditorDemo";
 import SearchStarter from "../../components/SearchStarter";
-import SubscriptionSection from "../../components/SubscriptionSection";
 import { breadcrumbSchema } from "../../lib/jsonld";
 import { SmartDownloadButton } from "../SmartDownloadButton";
 import { competitors } from "../../data/competitorEntries";
+import { STAGE_COSTS } from "../../data/stageCosts";
+import { languageAlternates } from "@/i18n/routes";
 
 /**
  * `/node-based-workflows` — the landing page for people searching for
@@ -23,6 +25,8 @@ import { competitors } from "../../data/competitorEntries";
  * real workflow built, type-checked, run and re-pointed at another model.
  * Every node title, type id, and model name in it, and in the node library
  * below, is a registry entry. Keep the two in step when either changes.
+ *
+ * `NodeEditorDemo` below the reel is the app's own editor, opened on click.
  */
 
 const TITLE = "Node-based workflows for image, video, audio, and text — NodeTool";
@@ -42,7 +46,7 @@ export const metadata: Metadata = {
     "ai workflow nodes",
     "node based ai workflow",
   ],
-  alternates: { canonical: "/node-based-workflows" },
+  alternates: { canonical: "/node-based-workflows", languages: languageAlternates("/node-based-workflows") },
   openGraph: {
     title: "Node-based workflows — NodeTool",
     description: DESCRIPTION,
@@ -68,7 +72,7 @@ const qualities: { heading: string; body: string }[] = [
   },
   {
     heading: "A check before you pay",
-    body: "nodetool validate reads a graph without running it and reports unknown nodes, missing required fields, mis-typed edges, and model ids that don't exist. A run that costs money starts from a graph that passed.",
+    body: "nodetool validate reads a graph without running it and reports unknown nodes, missing required fields, mis-typed edges, and model ids that don't exist. Agents get the same check as the validate_workflow tool. Run it first and a broken wire shows up before any provider bills you.",
   },
   {
     heading: "Every step on screen",
@@ -175,21 +179,13 @@ const faq = [
     answer:
       "No. You add nodes from the menu and drag wires between them, or ask the built-in agent to build the graph for you. When you want code, the Code node runs sandboxed JavaScript, and workflows can also be written as TypeScript files.",
   },
-  {
-    question: "Can I run a node-based workflow without opening the app?",
-    answer:
-      "Yes. The same workflow runs from the command line with nodetool run, from an HTTP POST to its run endpoint, and from an MCP client such as Cursor or Claude Code.",
-  },
+
   {
     question: "Which AI models can the nodes use?",
     answer:
       "Hosted models from providers such as fal, Replicate, Kie.ai, Together AI, OpenAI, Google, and ElevenLabs on your own keys at their list price, and local models through Ollama, MLX, or llama.cpp with no key.",
   },
-  {
-    question: "Is NodeTool free?",
-    answer:
-      "NodeTool is open source under AGPL-3.0, and NodeTool Studio is free to run on macOS, Windows, and Linux. You pay hosted providers directly for the generations you run, and local models cost nothing per run.",
-  },
+
 ];
 
 const READ_MORE = [
@@ -242,8 +238,7 @@ export default function NodeBasedWorkflowsPage() {
           <p className="mx-auto mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-slate-300">
             NodeTool is an open-source canvas for node-based AI workflows. Wire
             image, video, audio, and text models into one graph, watch each
-            step run, and run the same graph again on new inputs. It works with
-            the models you choose, on your own keys or on your own machine.
+            step run, and run the same graph again on new inputs.
           </p>
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <SmartDownloadButton
@@ -285,7 +280,7 @@ export default function NodeBasedWorkflowsPage() {
           </p>
         </div>
 
-        <SubscriptionSection className="mt-24" />
+        <NodeEditorDemo />
 
         <section
           aria-labelledby="nbw-qualities-title"
@@ -296,12 +291,15 @@ export default function NodeBasedWorkflowsPage() {
               id="nbw-qualities-title"
               className="text-3xl font-semibold tracking-tight text-white md:text-4xl"
             >
-              A graph you can trust with paid runs
+              Catch the broken wire before the paid run.
             </h2>
             <p className="mt-4 text-lg leading-relaxed text-slate-300">
-              A workflow that touches paid models has to fail early and
-              visibly. These are the parts of NodeTool that make that happen.
+              Five {STAGE_COSTS.clipModel} clips of five seconds cost{" "}
+              {STAGE_COSTS.fiveClipPrice} on Kie.ai. A workflow that spends that
+              has to fail before the first call, not at step nine. These are the
+              parts of NodeTool that make it fail early and in plain view.
             </p>
+            <p className="mt-2 text-xs text-slate-500">{STAGE_COSTS.attribution}</p>
           </div>
           <div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {qualities.map((q) => (
@@ -331,14 +329,10 @@ export default function NodeBasedWorkflowsPage() {
           <p className="mt-4 leading-relaxed text-slate-300">
             Seven nodes turn a list of five shot prompts into one edited video.
             Add a sixth prompt and the same graph makes six shots. The{" "}
-            <a href="/templates/batch-a-list" className={linkClass}>
-              Batch a List
-            </a>{" "}
-            and{" "}
             <a href="/templates/movie-trailer-generator" className={linkClass}>
               Movie Trailer Generator
             </a>{" "}
-            templates are built on the same pattern.
+            template is built on the same pattern.
           </p>
           <ol className="mt-8 space-y-3">
             {walkthrough.map((step, i) => (

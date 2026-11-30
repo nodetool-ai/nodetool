@@ -424,6 +424,11 @@ export type {
 
 // Phase 3 - Additional primitives
 
+export { PresetCard, presetFamilies } from "./PresetCard";
+export type { PresetCardProps } from "./PresetCard";
+export { PresetPicker } from "./PresetPicker";
+export type { PresetPickerProps } from "./PresetPicker";
+
 export { Tooltip } from "./Tooltip";
 export type { TooltipProps } from "./Tooltip";
 
@@ -461,6 +466,7 @@ export { ContextMenu } from "./ContextMenu";
 export type { ContextMenuProps } from "./ContextMenu";
 
 export { TextInput } from "./TextInput";
+export { TemplateTextArea } from "./TemplateTextArea";
 export type { TextInputProps } from "./TextInput";
 export { TextArea } from "./TextArea";
 export type { TextAreaProps } from "./TextArea";

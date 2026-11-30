@@ -35,12 +35,18 @@ vi.mock("@nodetool-ai/asset-services/thumbnail", async (orig) => {
   const actual = await orig<typeof import("../src/lib/thumbnail.js")>();
   return {
     ...actual,
-    storeAssetWithThumbnail: vi.fn().mockResolvedValue(undefined)
+    storeAssetThumbnail: vi.fn().mockResolvedValue(undefined)
   };
 });
 
-import { Asset } from "@nodetool-ai/models";
-import { storeAssetWithThumbnail } from "../src/lib/thumbnail.js";
+vi.mock("@nodetool-ai/search-services", () => ({
+  searchAssets: vi.fn()
+}));
+
+import { Asset, Project } from "@nodetool-ai/models";
+import { searchAssets } from "@nodetool-ai/search-services";
+import { getAssetAdapter } from "../src/lib/storage.js";
+import { storeAssetThumbnail } from "../src/lib/thumbnail.js";
 
 const createCaller = createCallerFactory(appRouter);
 
@@ -138,15 +144,17 @@ describe("assets router", () => {
       });
     });
 
-    it("forwards project scope to asset pagination", async () => {
+    it("forwards the loose project scope to asset pagination", async () => {
+      // A project lists by directory (tests/project-directories.test.ts).
+      // Loose assets keep their folder rows.
       (Asset.paginate as ReturnType<typeof vi.fn>).mockResolvedValue([[], ""]);
 
       const caller = createCaller(makeCtx());
-      await caller.assets.list({ project_id: "project-a" });
+      await caller.assets.list({ project_id: "default" });
 
       expect(Asset.paginate).toHaveBeenCalledWith("user-1", {
         parentId: undefined,
-        projectId: "project-a",
+        projectId: "default",
         contentType: undefined,
         workflowId: undefined,
         nodeId: undefined,
@@ -307,6 +315,9 @@ describe("assets router", () => {
     it("writes base64 data to storage when provided", async () => {
       const a = makeAsset({ id: "a1" });
       (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(a);
+      const store = vi
+        .spyOn(getAssetAdapter(), "store")
+        .mockResolvedValue(undefined);
 
       const caller = createCaller(makeCtx());
       await caller.assets.update({
@@ -314,10 +325,58 @@ describe("assets router", () => {
         data: Buffer.from("hello").toString("base64"),
         data_encoding: "base64"
       });
-      expect(storeAssetWithThumbnail).toHaveBeenCalledWith(
-        "user-1", "a1", "a1.png", new Uint8Array(Buffer.from("hello")), "image/png"
+      const bytes = new Uint8Array(Buffer.from("hello"));
+      // The bytes and the row are written under the project folder lock,
+      // and the thumbnail is made from the same bytes after it.
+      expect(store).toHaveBeenCalledTimes(1);
+      expect(store).toHaveBeenCalledWith("user-1/a1.png", bytes, "image/png");
+      expect(storeAssetThumbnail).toHaveBeenCalledTimes(1);
+      expect(storeAssetThumbnail).toHaveBeenCalledWith(
+        "user-1", "a1", "image/png", { bytes }
       );
+      const storeOrder = store.mock.invocationCallOrder[0];
+      const saveOrder = a.save.mock.invocationCallOrder[0];
+      const thumbnailOrder = vi.mocked(storeAssetThumbnail).mock
+        .invocationCallOrder[0];
+      expect(storeOrder).toBeLessThan(saveOrder);
+      expect(saveOrder).toBeLessThan(thumbnailOrder);
       expect(a.size).toBe(5);
+    });
+
+    it("advances updated_at when new bytes are written", async () => {
+      const a = makeAsset({ id: "a1", updated_at: "2026-04-17T00:00:00.000Z" });
+      (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(a);
+      vi.spyOn(getAssetAdapter(), "store").mockResolvedValue(undefined);
+
+      const caller = createCaller(makeCtx());
+      const result = await caller.assets.update({
+        id: "a1",
+        data: "# Notes\n",
+        expected_updated_at: "2026-04-17T00:00:00.000Z"
+      });
+      expect(Date.parse(a.updated_at)).toBeGreaterThan(
+        Date.parse("2026-04-17T00:00:00.000Z")
+      );
+      expect(result.updated_at).toBe(a.updated_at);
+    });
+
+    it("refuses a write whose expected_updated_at is stale", async () => {
+      const a = makeAsset({ id: "a1", updated_at: "2026-04-18T00:00:00.000Z" });
+      (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(a);
+      const store = vi
+        .spyOn(getAssetAdapter(), "store")
+        .mockResolvedValue(undefined);
+
+      const caller = createCaller(makeCtx());
+      await expect(
+        caller.assets.update({
+          id: "a1",
+          data: "# Notes\n",
+          expected_updated_at: "2026-04-17T00:00:00.000Z"
+        })
+      ).rejects.toThrow(/modified since last read/);
+      expect(store).not.toHaveBeenCalled();
+      expect(a.save).not.toHaveBeenCalled();
     });
 
     it("throws NOT_FOUND when the asset does not exist", async () => {
@@ -347,13 +406,13 @@ describe("assets router", () => {
       const child2Folder = makeAsset({ id: "c2", content_type: "folder" });
       const grandchild = makeAsset({ id: "gc", content_type: "image/png" });
 
-      // Find returns the correct asset for each lookup.
+      // Find returns the correct asset for each lookup. Each file's row is
+      // read again before it is deleted.
+      const rows = new Map(
+        [folder, child1, child2Folder, grandchild].map((row) => [row.id, row])
+      );
       (Asset.find as ReturnType<typeof vi.fn>).mockImplementation(
-        (_userId: string, id: string) => {
-          if (id === "folder") return Promise.resolve(folder);
-          if (id === "c2") return Promise.resolve(child2Folder);
-          return Promise.resolve(null);
-        }
+        (_userId: string, id: string) => Promise.resolve(rows.get(id) ?? null)
       );
       // getChildren returns the right batch for each parent.
       (Asset.getChildren as ReturnType<typeof vi.fn>).mockImplementation(
@@ -402,21 +461,21 @@ describe("assets router", () => {
       expect(result.assets.map((a) => a.id)).toEqual(["c1", "f1", "gc"]);
     });
 
-    it("walks only descendants from the requested project", async () => {
-      const childA = makeAsset({ id: "a", project_id: "project-a" });
+    it("walks only descendants from the requested loose scope", async () => {
+      const childA = makeAsset({ id: "a", project_id: "default" });
       const childB = makeAsset({ id: "b", project_id: "project-b" });
       (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(
-        makeAsset({ id: "root", content_type: "folder", project_id: "project-a" })
+        makeAsset({ id: "root", content_type: "folder", project_id: "default" })
       );
       (Asset.getChildren as ReturnType<typeof vi.fn>).mockImplementation(
         (_userId: string, _folderId: string, _limit: number, projectId?: string) =>
-          Promise.resolve(projectId === "project-a" ? [childA] : [childB])
+          Promise.resolve(projectId === "default" ? [childA] : [childB])
       );
 
       const caller = createCaller(makeCtx());
       const result = await caller.assets.recursive({
         id: "root",
-        project_id: "project-a"
+        project_id: "default"
       });
 
       expect(result.assets.map((a) => a.id)).toEqual(["a"]);
@@ -424,76 +483,135 @@ describe("assets router", () => {
         "user-1",
         "root",
         10000,
-        "project-a"
+        "default"
       );
     });
   });
 
   // ── search ──────────────────────────────────────────────────────
   describe("search", () => {
-    it("searches the whole library via searchAssetsGlobal, not just the first page", async () => {
+    const searchMock = () => searchAssets as ReturnType<typeof vi.fn>;
+    const found = (
+      assets: ReturnType<typeof makeAsset>[],
+      extra: { total?: number; nextCursor?: string | null; paths?: Record<string, string> } = {}
+    ) => ({
+      assets,
+      folderPaths: new Map(Object.entries(extra.paths ?? {})),
+      hits: new Map(),
+      nextCursor: extra.nextCursor ?? null,
+      total: extra.total ?? assets.length
+    });
+
+    it("searches the library index and returns folder paths and the full total", async () => {
       const a1 = makeAsset({ id: "a1", name: "Vacation.png" });
       const a3 = makeAsset({ id: "a3", name: "HOLIDAY vacation.jpg" });
-      (
-        Asset.searchAssetsGlobal as ReturnType<typeof vi.fn>
-      ).mockResolvedValue([[a1, a3], "", []]);
+      searchMock().mockResolvedValue(
+        found([a1, a3], { total: 7, nextCursor: "2", paths: { a1: "Home / Trips" } })
+      );
 
       const caller = createCaller(makeCtx());
       const result = await caller.assets.search({ query: "vacation" });
 
-      // The DB-level global search is what makes matches past page one
-      // reachable; paginate-then-filter used to drop them.
-      expect(Asset.searchAssetsGlobal).toHaveBeenCalledWith("user-1", "vacation", {
-        limit: 200
-      });
-      expect(result.assets.map((a) => a.id)).toEqual(["a1", "a3"]);
-      expect(result.total_count).toBe(2);
+      expect(searchAssets).toHaveBeenCalledWith("user-1", "vacation", { limit: 200 });
+      expect(result.assets.map((a) => [a.id, a.folder_path])).toEqual([
+        ["a1", "Home / Trips"],
+        ["a3", null]
+      ]);
+      // The total counts every match, not the page.
+      expect(result.total_count).toBe(7);
+      expect(result.next_cursor).toBe("2");
       expect(result.is_global_search).toBe(true);
     });
 
-    it("forwards content_type and page_size to the global search", async () => {
-      (
-        Asset.searchAssetsGlobal as ReturnType<typeof vi.fn>
-      ).mockResolvedValue([[], "", []]);
-
-      const caller = createCaller(makeCtx());
-      await caller.assets.search({
-        query: "cat",
-        content_type: "image",
-        page_size: 24
-      });
-
-      expect(Asset.searchAssetsGlobal).toHaveBeenCalledWith("user-1", "cat", {
-        contentType: "image",
-        limit: 24
-      });
-    });
-
-    it("forwards project scope to asset search", async () => {
-      (
-        Asset.searchAssetsGlobal as ReturnType<typeof vi.fn>
-      ).mockResolvedValue([[], "", []]);
-
-      const caller = createCaller(makeCtx());
-      await caller.assets.search({ query: "same", project_id: "project-a" });
-
-      expect(Asset.searchAssetsGlobal).toHaveBeenCalledWith("user-1", "same", {
-        projectId: "project-a",
-        limit: 200
-      });
-    });
-
-    it("sets is_global_search=false when workflow_id is present", async () => {
-      (
-        Asset.searchAssetsGlobal as ReturnType<typeof vi.fn>
-      ).mockResolvedValue([[], "", []]);
+    it("forwards content_type, page_size, cursor, project and workflow", async () => {
+      searchMock().mockResolvedValue(found([]));
 
       const caller = createCaller(makeCtx());
       const result = await caller.assets.search({
-        query: "abc",
+        query: "cat",
+        content_type: "image",
+        page_size: 24,
+        cursor: "24",
+        project_id: "project-a",
         workflow_id: "wf-1"
       });
+
+      expect(searchAssets).toHaveBeenCalledWith("user-1", "cat", {
+        contentType: "image",
+        limit: 24,
+        cursor: "24",
+        projectId: "project-a",
+        workflowId: "wf-1"
+      });
       expect(result.is_global_search).toBe(false);
+    });
+
+    it("claims loose rows for Personal before a search scoped to Personal", async () => {
+      searchMock().mockResolvedValue(found([]));
+      const order: string[] = [];
+      const migrate = vi
+        .spyOn(Project, "migrateToPersonal")
+        .mockImplementation(async () => {
+          order.push("migrate");
+          return {} as Awaited<ReturnType<typeof Project.migrateToPersonal>>;
+        });
+      searchMock().mockImplementation(async () => {
+        order.push("search");
+        return found([]);
+      });
+
+      const caller = createCaller(makeCtx());
+      await caller.assets.search({ query: "", project_id: "personal:user-1" });
+      expect(order).toEqual(["migrate", "search"]);
+
+      migrate.mockClear();
+      await caller.assets.search({ query: "", project_id: "project-a" });
+      expect(migrate).not.toHaveBeenCalled();
+      migrate.mockRestore();
+    });
+
+    it("forwards the filters and returns what matched", async () => {
+      const a1 = makeAsset({ id: "a1", name: "render.png" });
+      searchMock().mockResolvedValue({
+        ...found([a1]),
+        hits: new Map([["a1", { matches: [{ field: "prompt", snippet: "a red fox", locator: null }] }]])
+      });
+
+      const caller = createCaller(makeCtx());
+      const result = await caller.assets.search({
+        query: "fox",
+        favorite: true,
+        tags: ["hero"],
+        model: "flux-dev",
+        created_after: "2026-01-01",
+        created_before: "2026-02-01"
+      });
+
+      expect(searchAssets).toHaveBeenCalledWith("user-1", "fox", {
+        limit: 200,
+        filter: {
+          favorite: true,
+          tags: ["hero"],
+          model: "flux-dev",
+          createdAfter: "2026-01-01",
+          createdBefore: "2026-02-01"
+        }
+      });
+      expect(result.assets[0]!.match).toEqual({ field: "prompt", snippet: "a red fox", locator: null });
+    });
+  });
+
+  // ── update: tags ────────────────────────────────────────────────
+  describe("update tags", () => {
+    it("normalizes tags into metadata.tags and keeps other metadata", async () => {
+      const asset = makeAsset({ id: "a1", metadata: { prompt: "a fox" } });
+      (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(asset);
+
+      const caller = createCaller(makeCtx());
+      await caller.assets.update({ id: "a1", tags: [" Hero ", "hero", "Night", ""] });
+
+      expect(asset.metadata).toEqual({ prompt: "a fox", tags: ["hero", "night"] });
+      expect(asset.save).toHaveBeenCalled();
     });
   });
 });

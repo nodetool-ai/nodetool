@@ -25,7 +25,9 @@ function makeManager(): Record<keyof WorkerManager, ReturnType<typeof vi.fn>> {
     apiKeyStatus: vi.fn(),
     resume: vi.fn(),
     terminate: vi.fn(),
-    connectionInfo: vi.fn()
+    connectionInfo: vi.fn(),
+    comfyEndpoint: vi.fn().mockResolvedValue(null),
+    startComfyPreset: vi.fn()
   } as unknown as Record<keyof WorkerManager, ReturnType<typeof vi.fn>>;
 }
 
@@ -145,6 +147,15 @@ describe("worker router", () => {
     });
   });
 
+  it("comfyPresets names each preset's GPUs for the rent confirmation", async () => {
+    const caller = createCaller(makeCtx(manager, repoint));
+    const presets = await caller.worker.comfyPresets();
+    expect(presets.length).toBeGreaterThan(0);
+    for (const preset of presets) {
+      expect(preset.gpus.length).toBeGreaterThan(0);
+    }
+  });
+
   // ── provision / stop / reconcile ────────────────────────
   it("provision delegates to manager.provision(profileName)", async () => {
     manager.provision.mockResolvedValue(makeInstance());
@@ -213,6 +224,15 @@ describe("worker router", () => {
     });
   });
 
+  it("answers the polled reads empty on a server with no worker manager", async () => {
+    const caller = createCaller(makeCtx(undefined, repoint));
+    await expect(caller.worker.gpuAvailability()).resolves.toEqual([]);
+    await expect(caller.worker.instances.list()).resolves.toEqual([]);
+    await expect(caller.worker.profiles.list()).resolves.toEqual([]);
+    const keys = await caller.worker.apiKeyStatus();
+    expect(Object.values(keys).every((ok) => ok === false)).toBe(true);
+  });
+
   it("rejects unauthenticated callers", async () => {
     const ctx = makeCtx(manager, repoint);
     ctx.userId = null;
@@ -263,6 +283,21 @@ describe("worker router", () => {
       expect(result).toEqual({ healthy: true });
     });
 
+    it("health probes a ComfyUI pod over HTTP, not the worker bridge", async () => {
+      manager.comfyEndpoint.mockResolvedValue("https://p-8188.proxy");
+      const probe = vi.fn();
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response("{}", { status: 200 }));
+      const caller = createCaller(makeCtx(manager, repoint, probe));
+      await expect(caller.worker.health({ id: "i1" })).resolves.toEqual({
+        healthy: true,
+        comfyEndpoint: "https://p-8188.proxy"
+      });
+      expect(probe).not.toHaveBeenCalled();
+      fetchMock.mockRestore();
+    });
+
     it("health fails INTERNAL_SERVER_ERROR when no probe is wired", async () => {
       manager.connectionInfo.mockResolvedValue({
         wsUrl: "wss://x",
@@ -277,9 +312,9 @@ describe("worker router", () => {
 
   // ── server-wiring guards ─────────────────────────────────────────
   describe("configuration guards", () => {
-    it("fails INTERNAL_SERVER_ERROR when the worker manager is not wired", async () => {
+    it("fails INTERNAL_SERVER_ERROR on a change when the worker manager is not wired", async () => {
       const caller = createCaller(makeCtx(undefined, repoint));
-      await expect(caller.worker.instances.list()).rejects.toMatchObject({
+      await expect(caller.worker.stopAll()).rejects.toMatchObject({
         code: "INTERNAL_SERVER_ERROR"
       });
     });

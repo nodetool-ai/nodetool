@@ -8,7 +8,16 @@ export { secrets } from "./secrets.js";
 export { workspaces } from "./workspaces.js";
 export { workflowVersions } from "./workflow-versions.js";
 export { workflowCollaborators, workflowShares } from "./workflow-sharing.js";
-export { documentCollaborators, documentShares } from "./document-sharing.js";
+export {
+  documentCollaborators,
+  documentShares,
+  shareRoleLimits
+} from "./document-sharing.js";
+export {
+  documentRefs,
+  documentRefSets,
+  documentAdmittedFiles
+} from "./document-refs.js";
 export { oauthCredentials } from "./oauth-credentials.js";
 export { predictions } from "./predictions.js";
 export { runEvents } from "./run-events.js";
@@ -33,6 +42,7 @@ export { scripts } from "./scripts.js";
 export { jsScripts } from "./js-scripts.js";
 export { skills } from "./skills.js";
 export { jsScriptVersions } from "./js-script-versions.js";
+export { textDocumentVersions } from "./text-document-versions.js";
 export { triggerInputs } from "./trigger-inputs.js";
 export { runInboxMessages } from "./run-inbox-messages.js";
 export { triggerRegistrations } from "./trigger-registrations.js";
@@ -46,7 +56,8 @@ export { bugReports } from "./bug-reports.js";
 export {
   mcpOauthClients,
   mcpOauthGrants,
-  mcpOauthTokens
+  mcpOauthTokens,
+  oauthPendingEntries
 } from "./mcp-oauth.js";
 export { generationAttempts } from "./generation-attempts.js";
 export { generationWebhookDeliveries } from "./generation-webhook-deliveries.js";
@@ -57,3 +68,24 @@ export * from "./app-instances.js";
 export * from "./run-traces.js";
 
 export { resourceChangeOutbox } from "./resource-change-outbox.js";
+export { userAccounts } from "./user-accounts.js";
+export { userQuotas } from "./user-quotas.js";
+export { userPermissions } from "./user-permissions.js";
+export { cloudDrafts, cloudOpenState } from "./cloud-local.js";
+export { deletedDocuments } from "./deleted-documents.js";
+export { projectBlobs } from "./project-blobs.js";
+export { projectErasedFiles, projectMissingFiles, projectWorkspaceHashes } from "./project-file-lists.js";
+export { accessEpochs } from "./access-epochs.js";
+export { cloudTransfers, cloudTransferAttempts } from "./cloud-transfers.js";
+export { transferPlacements, recoveryCopies, transferredConversations } from "./transfer-files.js";
+export { documentActivity } from "./document-activity.js";
+export { revisionSets, revisionSetEntries, revisionSetFiles, revisionSetWorkspaceFiles } from "./revision-sets.js";
+export {
+  cloudLinks,
+  cloudLinkDocuments,
+  cloudLinkFiles,
+  cloudLinkWorkspaceFiles,
+  cloudReceives,
+  cloudSends
+} from "./cloud-links.js";
+export { searchItems, searchChunks, searchLeases } from "./search-index.js";

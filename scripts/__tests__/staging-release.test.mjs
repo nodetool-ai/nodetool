@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hasReleaseProvenance, RELEASE_REPOSITORY, RELEASE_WORKFLOW, stagingPins, verifyRegistryInstall, verifyStaging } from "../release/verify-staging.mjs";
-import { promoteStaging, promotionOrder, releaseTag } from "../release/promote-staging.mjs";
+import { promoteStaging, promotionOrder, releaseTag, verifyWithRecovery } from "../release/promote-staging.mjs";
+import { RegistryNotReadyError } from "../release/registry.mjs";
 import { assertPublishTag, stageExistingVersion } from "../publish-packages.mjs";
 
 const version = "1.2.3";
@@ -44,7 +45,7 @@ describe("staging verification", () => {
     const original = [...artifacts, companion];
     const run = fakeRegistry([...original, external, shared]);
     const loadAttestations = vi.fn(async url => attestation(original.find(pin => url.endsWith(encodeURIComponent(pin.name)))));
-    const verified = await verifyStaging(catalog, original, { loadDist: run, loadAttestations, smoke: async () => {} });
+    const verified = await verifyStaging(catalog, original, { verifyTarball: async () => {}, loadDist: run, loadAttestations, smoke: async () => {} });
     expect(verified.map(pin => [pin.name, pin.firstParty])).toEqual([...original.map(pin => [pin.name, true]), [external.name, false], [shared.name, false]]);
     expect(run).toHaveBeenCalledTimes(verified.length);
     expect(new Set(run.mock.calls.map(([, options]) => options.deadline)).size).toBe(1);
@@ -63,31 +64,48 @@ describe("staging verification", () => {
     expect(() => stagingPins(catalog, original)).toThrow("Duplicate release install pin");
     catalog.installPins = [{ ...companion, version: "1.2.4" }];
     const run = vi.fn();
-    await expect(verifyStaging(catalog, original, { loadDist: run, smoke: vi.fn() })).rejects.toThrow("Missing original release install artifact");
+    await expect(verifyStaging(catalog, original, { verifyTarball: async () => {}, loadDist: run, smoke: vi.fn() })).rejects.toThrow("Missing original release install artifact");
     expect(run).not.toHaveBeenCalled();
   });
 
   it("checks every original artifact before the registry install smoke", async () => {
     const run = fakeRegistry();
     const smoke = vi.fn(async () => {});
-    const verified = await verifyStaging(catalogFixture(), artifacts, { loadDist: run, smoke, loadAttestations: async url => attestation(artifacts.find(pkg => url.endsWith(encodeURIComponent(pkg.name)))) });
+    const verified = await verifyStaging(catalogFixture(), artifacts, { verifyTarball: async () => {}, loadDist: run, smoke, loadAttestations: async url => attestation(artifacts.find(pkg => url.endsWith(encodeURIComponent(pkg.name)))) });
     expect(verified.map(pkg => pkg.name)).toEqual(artifacts.map(pkg => pkg.name));
     expect(run).toHaveBeenCalledTimes(artifacts.length);
     expect(smoke).toHaveBeenCalledOnce();
+  });
+
+  it("waits for every tarball before installing and blocks promotion on download failure", async () => {
+    const verifyTarball = vi.fn(async () => { throw new Error("tarball unavailable"); });
+    const smoke = vi.fn();
+    const run = vi.fn();
+    await expect(promoteStaging(catalogFixture(), artifacts, {
+      run,
+      verify: () => verifyStaging(catalogFixture(), artifacts, {
+        loadDist: fakeRegistry(), verifyTarball, smoke
+      })
+    })).rejects.toThrow("tarball unavailable");
+    expect(verifyTarball).toHaveBeenCalledTimes(artifacts.length);
+    expect(verifyTarball.mock.calls.map(([pin]) => pin.name)).toEqual(artifacts.map(pin => pin.name));
+    expect(new Set(verifyTarball.mock.calls.map(([, , options]) => options.deadline)).size).toBe(1);
+    expect(smoke).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
   });
 
   it("rejects a deliberately wrong catalog pin before registry calls", async () => {
     const catalog = catalogFixture();
     catalog.packs[0].npm.integrity = "sha512-wrong";
     const run = vi.fn();
-    await expect(verifyStaging(catalog, artifacts, { loadDist: run })).rejects.toThrow("Catalog pin differs");
+    await expect(verifyStaging(catalog, artifacts, { verifyTarball: async () => {}, loadDist: run })).rejects.toThrow("Catalog pin differs");
     expect(run).not.toHaveBeenCalled();
   });
 
   it("rejects a registry tarball that differs from its pin", async () => {
     const run = vi.fn(async () => ({ integrity: "sha512-wrong" }));
     const smoke = vi.fn();
-    await expect(verifyStaging(catalogFixture(), artifacts, { loadDist: run, smoke })).rejects.toThrow("Registry integrity differs");
+    await expect(verifyStaging(catalogFixture(), artifacts, { verifyTarball: async () => {}, loadDist: run, smoke })).rejects.toThrow("Registry integrity differs");
     expect(run).toHaveBeenCalledTimes(artifacts.length);
     expect(smoke).not.toHaveBeenCalled();
   });
@@ -95,7 +113,7 @@ describe("staging verification", () => {
   it("requires provenance on every first-party artifact", async () => {
     const run = vi.fn(async requested => ({ integrity: artifacts.find(pkg => requested.name === pkg.name).integrity }));
     const smoke = vi.fn();
-    await expect(verifyStaging(catalogFixture(), artifacts, { loadDist: run, smoke })).rejects.toThrow("Missing matching");
+    await expect(verifyStaging(catalogFixture(), artifacts, { verifyTarball: async () => {}, loadDist: run, smoke })).rejects.toThrow("Missing matching");
     expect(run).toHaveBeenCalledTimes(artifacts.length);
     expect(smoke).not.toHaveBeenCalled();
   });
@@ -106,7 +124,7 @@ describe("staging verification", () => {
     catalog.packs[0].scriptAllowlist.push(external);
     const run = fakeRegistry([...artifacts, external]);
     const fetch = vi.fn(async url => attestation(artifacts.find(pkg => url.endsWith(encodeURIComponent(pkg.name)))));
-    const verified = await verifyStaging(catalog, artifacts, { loadDist: run, loadAttestations: fetch, smoke: async () => {} });
+    const verified = await verifyStaging(catalog, artifacts, { verifyTarball: async () => {}, loadDist: run, loadAttestations: fetch, smoke: async () => {} });
     expect(verified.at(-1)).toMatchObject({ ...external, firstParty: false });
     expect(fetch).toHaveBeenCalledTimes(artifacts.length);
   });
@@ -176,7 +194,7 @@ describe("verified promotion", () => {
     catalog.packs[0].npm.integrity = "sha512-wrong";
     const latest = new Map(artifacts.map(pkg => [pkg.name, "1.2.2"]));
     const run = vi.fn(async (_command, args) => { latest.set(args[2].split("@").slice(0, -1).join("@"), version); });
-    await expect(promoteStaging(catalog, artifacts, { verify: () => verifyStaging(catalog, artifacts, { loadDist: fakeRegistry() }), run })).rejects.toThrow("Catalog pin differs");
+    await expect(promoteStaging(catalog, artifacts, { verify: () => verifyStaging(catalog, artifacts, { verifyTarball: async () => {}, loadDist: fakeRegistry() }), run })).rejects.toThrow("Catalog pin differs");
     expect(run).not.toHaveBeenCalled();
     expect([...latest.values()]).toEqual(["1.2.2", "1.2.2", "1.2.2"]);
   });
@@ -187,6 +205,31 @@ describe("verified promotion", () => {
     await promoteStaging(catalogFixture(), artifacts, { dryRun: true, verify: async () => {}, run });
     expect(run).not.toHaveBeenCalled();
   });
+  it("starts a new verification pass of the staged artifacts when the registry was not ready, then promotes", async () => {
+    const events = [];
+    let passes = 0;
+    const sleep = vi.fn(async () => { events.push("waited"); });
+    await promoteStaging(catalogFixture(), artifacts, {
+      verify: async () => { passes += 1; events.push(`verify ${passes}`); if (passes < 3) { throw new RegistryNotReadyError("npm registry returned HTTP 404: /@nodetool-ai%2Fwebsocket/1.0.0"); } },
+      run: async (_command, args) => { events.push(args[2]); },
+      recovery: { sleep, log: () => {} }
+    });
+    expect(events.slice(0, 5)).toEqual(["verify 1", "waited", "verify 2", "waited", "verify 3"]);
+    expect(events.at(-1)).toBe(`@nodetool-ai/cli@${version}`);
+  });
+
+  it("stops after the last pass, and never retries integrity or provenance failures", async () => {
+    const run = vi.fn();
+    const sleep = vi.fn(async () => {});
+    const notReady = vi.fn(async () => { throw new RegistryNotReadyError("npm registry readiness deadline exceeded: /pkg/1.0.0"); });
+    await expect(promoteStaging(catalogFixture(), artifacts, { verify: notReady, run, recovery: { sleep, log: () => {} } })).rejects.toThrow("readiness deadline exceeded");
+    expect(notReady).toHaveBeenCalledTimes(3);
+    expect(run).not.toHaveBeenCalled();
+    const mismatch = vi.fn(async () => { throw new Error("Registry integrity differs from release pin: pkg@1.0.0"); });
+    await expect(verifyWithRecovery(mismatch, { sleep, log: () => {} })).rejects.toThrow("integrity differs");
+    expect(mismatch).toHaveBeenCalledOnce();
+  });
+
   it("keeps the CLI unpromoted if an earlier promotion fails", async () => {
     const run = vi.fn(async () => { throw new Error("registry refused promotion"); });
     await expect(promoteStaging(catalogFixture(), artifacts, { verify: async () => {}, run })).rejects.toThrow("registry refused");
@@ -226,6 +269,12 @@ it("audits project and global installs before execution and verifies both FAL wo
       mkdirSync(directory, { recursive: true });
       writeFileSync(join(directory, "package.json"), JSON.stringify({ name: "@nodetool-ai/nodes-core", version }));
     }
+    if (args[0] === "packs" && args[1] === "add" && !command.endsWith(".js") && command !== process.execPath) {
+      const data = process.platform === "win32" ? join(options.env.HOME, "AppData", "Roaming") : options.env.XDG_DATA_HOME;
+      const packs = join(data, "nodetool", "packs", version);
+      mkdirSync(join(packs, "g-0-0000000000000000"), { recursive: true });
+      writeFileSync(join(packs, "current.json"), JSON.stringify({ schemaVersion: 1, generation: "g-0-0000000000000000" }));
+    }
     if (args.includes("--version")) { return version; }
     if (command === "du") { return "100 node_modules"; }
     if (args.includes("--import")) {
@@ -241,12 +290,17 @@ it("audits project and global installs before execution and verifies both FAL wo
   } });
   expect(audited).toHaveLength(2);
   expect(audited[0]).toBe(calls[0][2].cwd);
-  expect(audited[1]).toContain("@nodetool-ai/cli");
+  expect(audited[1]).toContain(join("@nodetool-ai", "cli"));
   expect(calls[1][1]).toEqual(["audit", "signatures"]);
   expect(calls[2][1]).toEqual(["rebuild", "better-sqlite3", "--ignore-scripts=false", "--no-audit", "--no-fund"]);
   expect(calls[3][1]).toEqual(["--version"]);
   expect(calls[4][1]).toEqual(["packs", "add", "cli-workflow", "cli-harness", "fal", "--yes"]);
   expect(calls[5][1]).toEqual(["audit", "signatures"]);
+  // Packs live in the pack project, so the expanded tree is audited there.
+  expect(calls[5][2].cwd).toMatch(/nodetool[\\/]packs[\\/][^\\/]+[\\/]g-0-0000000000000000$/);
+  const probe = calls.find(([, args]) => args[0] === "--input-type=module")[1][2];
+  expect(probe.indexOf("loadCliPackSnapshot()")).toBeGreaterThan(-1);
+  expect(probe.indexOf("loadCliPackSnapshot()")).toBeLessThan(probe.indexOf("@nodetool-ai/node-sdk"));
   const globalInstall = calls.findIndex(([, args]) => args.includes("--global"));
   const projectModules = join(calls[0][2].cwd, "node_modules");
   const globalPrefix = calls[globalInstall][1][calls[globalInstall][1].indexOf("--prefix") + 1];
@@ -316,7 +370,7 @@ it("the standalone verifier exits nonzero on a deliberately wrong pin before npm
   mkdirSync(staging, { recursive: true });
   mkdirSync(tarballs);
   writeFileSync(join(staging, "package.json"), JSON.stringify({ name: "@nodetool-ai/fal-nodes", version }));
-  const packed = spawnSync("tar", ["-czf", join(tarballs, "fal.tgz"), "-C", join(root, "staging"), "package"], { encoding: "utf8" });
+  const packed = spawnSync("tar", ["-czf", basename(join(tarballs, "fal.tgz")), "-C", join(root, "staging"), "package"], { cwd: dirname(join(tarballs, "fal.tgz")), encoding: "utf8" });
   expect(packed.status, packed.stderr).toBe(0);
   const catalog = catalogFixture();
   catalog.packs[0].npm.integrity = "sha512-wrong";

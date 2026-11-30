@@ -153,6 +153,12 @@ QPointF positionDelta(QPointF delta, const Space& space) {
     }
     return {x * space.sequence.width() / 2, -y * space.sequence.height() / 2};
 }
+ClipTransform Drag::displayTransform(const ClipTransform& next) const {
+    return toDisplay(next, start, display);
+}
+Geometry Drag::displayGeometry(const ClipTransform& next) const {
+    return geometry(displayTransform(next), space);
+}
 ClipTransform Drag::update(QPointF next, bool shift) const {
     auto candidate = twoDimensional(start);
     if (target == "body") {
@@ -259,6 +265,12 @@ QJsonObject transformPatch(const QJsonObject& startClip, const ClipTransform& ne
     if (keyed("rotation")) {
         entries.emplace_back("rotation", valueAt(animation, "rotation", t) + next.rotation - base.rotation);
         transform.rotation = base.rotation;
+    }
+    if (keyed("anchorX") || keyed("anchorY")) {
+        const auto anchorValue = [&](const QString& p, double fallback) { return keyed(p) ? valueAt(animation, p, t) : fallback; };
+        entries.emplace_back("anchorX", anchorValue("anchorX", base.anchor.x) + next.anchor.x - base.anchor.x);
+        entries.emplace_back("anchorY", anchorValue("anchorY", base.anchor.y) + next.anchor.y - base.anchor.y);
+        transform.anchor = base.anchor;
     }
     if (entries.empty()) { return patch; }
     const auto existing = animation;

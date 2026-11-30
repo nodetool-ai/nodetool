@@ -16,6 +16,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import NodeTool.Timeline
+import NodeTool.TimelinePlayer
 import NodeTool.UiPrimitives as Ui
 
 Rectangle {
@@ -31,12 +32,76 @@ Rectangle {
     property bool followPlayhead: true
     // The `?` key and the help button ask the editor for the shortcut sheet.
     signal shortcutsRequested()
-    readonly property int headerWidth: TimelineMetrics.trackHeaderWidth
+    property real headerWidthDraft: -1
+    readonly property real headerWidth: Math.min(
+        Math.max(0, Math.min(TimelineMetrics.trackHeaderMaxWidth, width - Ui.Metrics.touch * 3)),
+        Math.max(TimelineMetrics.trackHeaderMinWidth, headerWidthDraft >= 0 ? headerWidthDraft
+            : columnPreferences.trackHeaderWidth > 0 ? columnPreferences.trackHeaderWidth * Ui.Theme.uiScale
+            : TimelineMetrics.trackHeaderWidth))
     readonly property double lanesHeight: Math.max(0, height - TimelineMetrics.toolbarHeight - TimelineMetrics.rulerHeight - TimelineMetrics.scrollbarHeight)
 
     objectName: "tracksRegion"
     color: Ui.Theme.surfaceCanvas
     clip: true
+    Preferences { id: columnPreferences }
+
+    function saveHeaderWidth(value) {
+        headerWidthDraft = value
+        columnPreferences.trackHeaderWidth = headerWidth / Ui.Theme.uiScale
+        headerWidthDraft = -1
+    }
+    function resetHeaderWidth() {
+        headerWidthDraft = -1
+        columnPreferences.trackHeaderWidth = -1
+    }
+    MouseArea {
+        id: headerSplitter
+        objectName: "trackHeaderSplitter"
+        x: region.headerWidth - width / 2
+        y: TimelineMetrics.toolbarHeight
+        width: Ui.Metrics.md
+        height: Math.max(0, region.height - y - TimelineMetrics.scrollbarHeight)
+        z: Ui.Metrics.layerOverlay
+        hoverEnabled: true
+        cursorShape: Qt.SizeHorCursor
+        preventStealing: true
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Slider
+        Accessible.name: "Track-name column width"
+        Accessible.description: "Drag or use the arrow keys to resize. Home or a double-click resets the width."
+        property real startSceneX: 0
+        property real startWidth: 0
+        property bool aborted: false
+        onPressed: mouse => {
+            forceActiveFocus()
+            startSceneX = mapToItem(null, mouse.x, mouse.y).x
+            startWidth = region.headerWidth
+            aborted = false
+        }
+        onPositionChanged: mouse => {
+            if (pressed && !aborted)
+                region.headerWidthDraft = startWidth + mapToItem(null, mouse.x, mouse.y).x - startSceneX
+        }
+        onReleased: {
+            if (!aborted) region.saveHeaderWidth(region.headerWidth)
+            region.headerWidthDraft = -1
+        }
+        onCanceled: { aborted = true; region.headerWidthDraft = -1 }
+        onDoubleClicked: { aborted = true; region.resetHeaderWidth() }
+        Keys.onLeftPressed: region.saveHeaderWidth(region.headerWidth - Ui.Metrics.md)
+        Keys.onRightPressed: region.saveHeaderWidth(region.headerWidth + Ui.Metrics.md)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Home) { region.resetHeaderWidth(); event.accepted = true }
+            else event.accepted = false
+        }
+        Keys.onEscapePressed: { aborted = true; region.headerWidthDraft = -1 }
+        Rectangle {
+            anchors.centerIn: parent
+            width: headerSplitter.containsMouse || headerSplitter.pressed || headerSplitter.activeFocus ? Ui.Metrics.focus : Ui.Metrics.border
+            height: parent.height
+            color: headerSplitter.containsMouse || headerSplitter.pressed || headerSplitter.activeFocus ? Ui.Theme.borderFocus : Ui.Theme.borderSubtle
+        }
+    }
 
     function focusTrackResize(id) {
         for (let i = 0; i < headerRepeater.count; ++i) {
@@ -134,6 +199,14 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Ui.Metrics.micro
             ToolButton {
+                objectName: "addTextButton"
+                anchors.verticalCenter: parent.verticalCenter
+                label: "Add text"
+                description: "Put words over the picture at the playhead"
+                iconName: "title"
+                onClicked: clipGestures.runAction("addTextAtPlayhead")
+            }
+            ToolButton {
                 objectName: "helpButton"
                 anchors.verticalCenter: parent.verticalCenter
                 label: "Keyboard shortcuts"
@@ -146,6 +219,7 @@ Rectangle {
                 compact: toolbar.narrow
                 viewState: view
                 clock: region.clock
+                gestures: clipGestures
             }
         }
     }
@@ -169,12 +243,15 @@ Rectangle {
             x: Ui.Metrics.lg
             height: parent.height - 1
             spacing: Ui.Metrics.sm
+            // The sequence timecode in the corner, blue as the playhead.
             Ui.Text {
                 id: eyebrow
+                objectName: "tracksTimecode"
                 anchors.verticalCenter: parent.verticalCenter
-                text: "TRACKS"
-                role: Ui.Typography.SansCaption
-                tone: Ui.Text.Secondary
+                text: TimelineFormat.playheadTimecode(region.clock.time, region.timeline.fps)
+                role: Ui.Typography.MonoStrong
+                domainColor: TimelineVisuals.editBlue
+                Accessible.name: "Playhead timecode"
             }
             Row {
                 id: headerActions
@@ -235,6 +312,7 @@ Rectangle {
         fps: region.timeline.fps
         markers: region.timeline.markers
         onSeekRequested: ms => region.clock.seek(ms)
+        onScrubRequested: ms => region.clock.scrub(ms)
         onDeleteMarkerRequested: id => region.timeline.deleteMarker(id)
     }
 
@@ -492,11 +570,52 @@ Rectangle {
         // SnapGuideOverlay: the candidate a moving edge locked onto.
         Rectangle {
             objectName: "snapGuide"
+            id: snapGuide
             visible: clipGestures.snapGuideMs >= 0
             x: clipGestures.snapGuideMs / view.msPerPx - view.scrollLeftPx
             width: Ui.Metrics.border
             height: parent.height
             color: Ui.Theme.statusWarning
+        }
+        Ui.Surface {
+            objectName: "snapGuideLabel"
+            visible: snapGuide.visible
+            variant: Ui.Surface.Overlay
+            x: Math.max(0, Math.min(parent.width - width, snapGuide.x + Ui.Metrics.sm))
+            y: Ui.Metrics.xs
+            width: Math.min(parent.width, snapLabel.implicitWidth + 2 * Ui.Metrics.md)
+            height: snapLabel.implicitHeight + 2 * Ui.Metrics.sm
+            Ui.Text {
+                id: snapLabel
+                x: Ui.Metrics.md
+                y: Ui.Metrics.sm
+                width: parent.width - 2 * Ui.Metrics.md
+                text: clipGestures.snapGuideLabel
+                role: Ui.Typography.SansCaption
+                elide: Text.ElideRight
+            }
+        }
+
+        Ui.Surface {
+            id: toolHint
+            objectName: "toolHoverFeedback"
+            readonly property var preview: clipGestures.toolPreview
+            visible: !!preview.label && clipGestures.gestureKind === ""
+            variant: Ui.Surface.Overlay
+            width: Math.min(parent.width, toolHintText.implicitWidth + 2 * Ui.Metrics.md)
+            height: toolHintText.implicitHeight + 2 * Ui.Metrics.sm
+            x: Math.max(0, Math.min(parent.width - width, (preview.x || 0) + Ui.Metrics.lg))
+            y: Math.max(0, Math.min(parent.height - height, (preview.y || 0) + Ui.Metrics.lg))
+            z: Ui.Metrics.layerOverlay
+            Ui.Text {
+                id: toolHintText
+                x: Ui.Metrics.md
+                y: Ui.Metrics.sm
+                width: parent.width - 2 * Ui.Metrics.md
+                text: toolHint.preview.label || ""
+                role: Ui.Typography.SansCaption
+                wrapMode: Text.Wrap
+            }
         }
 
         Ui.Text {

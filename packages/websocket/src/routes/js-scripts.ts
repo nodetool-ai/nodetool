@@ -84,6 +84,7 @@ import type { HttpApiOptions } from "../http-api.js";
 import { getUserId } from "../lib/http-user-id.js";
 import { getExampleAppBundle } from "../lib/example-apps.js";
 import { getAssetAdapter } from "../lib/storage.js";
+import { resolveProjectWorkspace } from "../lib/workflow-workspace.js";
 import { isJsonContentType } from "../lib/json-body.js";
 
 interface RouteOptions {
@@ -114,7 +115,8 @@ const RELAYED_MESSAGES: ReadonlySet<string> = new Set([
   "tool_result_update",
   "planning_update",
   "task_update",
-  "node_progress"
+  "node_progress",
+  "generation_batch_update"
 ]);
 
 const wantsStream = (request: Request): boolean =>
@@ -315,6 +317,19 @@ async function executeScriptDocumentInner(
     }
   }
 
+  // The script reads and writes its own project's folder, resolved once for
+  // the whole run. An unreachable folder refuses the run.
+  const folder = await resolveProjectWorkspace(projectId, userId);
+  if (!folder.ok) {
+    if (appRun) {
+      await settleAppRunIfPresent(userId, appRun.run.id, {
+        status: "failed",
+        error: folder.reason
+      });
+    }
+    return jsonResponse({ detail: folder.reason }, 409);
+  }
+  const workspace = folder.workspace;
   const lines = stream ? new PassThrough() : null;
   const send = (line: ScriptStreamLine): void => {
     lines?.write(`${JSON.stringify(line)}\n`);
@@ -347,6 +362,7 @@ async function executeScriptDocumentInner(
     ...(projectId && { projectId }),
     secretResolver: getSecret,
     storage: opts.storage ?? getAssetAdapter(),
+    workspace,
     ...(lines && {
       onMessage: (message: ProcessingMessage) => {
         if (RELAYED_MESSAGES.has(message.type)) {
@@ -616,7 +632,8 @@ async function resolveAppScriptRun(
     );
   }
   const document = jsScriptDocument.safeParse(
-    run.snapshot.script_documents[target.scriptId]
+    run.snapshot.script_documents[`${target.scriptId}@${target.scriptVersion}`] ??
+      run.snapshot.script_documents[target.scriptId]
   );
   if (!document.success) {
     await settleAppRun(userId, run.id, {

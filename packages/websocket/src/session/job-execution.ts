@@ -1,11 +1,12 @@
 import { ROOT_CONTEXT, propagation, trace, isSpanContextValid } from "@opentelemetry/api";
-import { missingPackDetailsOf, type JobUpdate } from "@nodetool-ai/protocol";
+import { collapseComfyGraph, exposeComfyInterface, missingPackDetailsOf, type JobUpdate } from "@nodetool-ai/protocol";
 import { getRegisteredRunTrace } from "@nodetool-ai/models";
 import { ensureRunTraceTelemetry, openAppRunTrace, registerWorkflowRunTrace } from "@nodetool-ai/execution";
 import {
   trackExecutionFinished,
   trackExecutionStarted
 } from "../backend-analytics.js";
+import { syncCustomProviderRegistry } from "../custom-providers.js";
 /**
  * Everything between "run_job arrived" and "terminal status persisted": the
  * admission gates, the concurrency queue, run start-up, the message stream,
@@ -21,6 +22,7 @@ import { operationTarget, parseInputStateKey } from "@nodetool-ai/app-runtime";
 import { ApiErrorCode } from "../error-codes.js";
 import { captureError } from "../error-traces.js";
 import { admitSpend, releaseSpend, reserveSpend } from "../credit-gate.js";
+import { admitQuota, quotaNeedsForGraph } from "../quota-gate.js";
 import { JobConcurrencyQueue } from "../job-queue.js";
 import {
   isBoolean,
@@ -41,6 +43,7 @@ import {
   toRawGraphInput
 } from "@nodetool-ai/execution";
 import {
+  graphNodeTitle,
   persistableOutputs,
   withoutInlineAssetBytes
 } from "@nodetool-ai/execution/service";
@@ -82,7 +85,7 @@ import {
 } from "@nodetool-ai/node-sdk/cost-estimate";
 import { extractPricingParams } from "@nodetool-ai/node-sdk/pricing-params";
 import { getModelUnitPrice } from "@nodetool-ai/model-pricing";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import type { ProcessingContext, Workspace } from "@nodetool-ai/runtime";
 import { applicationReleaseResponse } from "@nodetool-ai/protocol/api-schemas/applications.js";
 import { appRunSnapshot } from "@nodetool-ai/protocol/api-schemas/app-runs.js";
 import type {
@@ -439,11 +442,22 @@ export class JobExecutionManager {
   ): { id: string; name: string } | null {
     let fallback: { id: string; name: string } | null = null;
     for (const raw of active.graph.nodes) {
-      const node = raw as { id?: unknown; name?: unknown; type?: unknown };
+      const node = raw as {
+        id?: unknown;
+        name?: unknown;
+        type?: unknown;
+        properties?: unknown;
+      };
       const id = isString(node.id) ? node.id : null;
       if (!id) continue;
       const name = isString(node.name) ? node.name : id;
       const type = isString(node.type) ? node.type : "";
+      // The runner keys an Output node's values by its `name` property.
+      const properties = isObjectLike(node.properties)
+        ? (node.properties as Record<string, unknown>)
+        : {};
+      const outputName = isString(properties.name) ? properties.name.trim() : "";
+      if (outputName && outputName === outputKey) return { id, name: outputName };
       if (name === outputKey || id === outputKey) return { id, name };
       if (type === "nodetool.output.Output" && !fallback)
         fallback = { id, name };
@@ -567,7 +581,8 @@ export class JobExecutionManager {
   }
 
   async hydrateGraph(graph: RawGraphData): Promise<HydratedGraphData> {
-    const normalized = this.normalizeGraph(graph);
+    // A Comfy workflow runs as one Comfy Cloud job, not node by node.
+    const normalized = collapseComfyGraph(this.normalizeGraph(graph));
     if (!this.session.resolveNodeType) {
       // No registry resolver configured — behavior flags can only come from
       // the saved graph itself; absent ones are explicitly defaulted off.
@@ -1204,9 +1219,11 @@ export class JobExecutionManager {
           properties[binding.property] = value;
           overlays.set(binding.nodeId, properties);
         }
+        // A binding can name a Comfy graph's derived input node.
+        const exposed = exposeComfyInterface(frozen);
         req.graph = {
-          ...frozen,
-          nodes: frozen.nodes.map((node) => {
+          ...exposed,
+          nodes: exposed.nodes.map((node) => {
             const overlay = overlays.get(node.id);
             if (!overlay) {
               return node;
@@ -1313,6 +1330,42 @@ export class JobExecutionManager {
   }
 
   /**
+   * Refuse a run that would spend from a token or media budget the user has
+   * used up on this server's keys. Nodes on the user's own keys never count.
+   */
+  private async admitQuotaRun(req: RunJobRequest): Promise<boolean> {
+    const nodes = req.graph?.nodes;
+    const getMetadata = this.session.getNodeMetadata;
+    if (!nodes || !getMetadata) return true;
+    let needs;
+    try {
+      needs = quotaNeedsForGraph(
+        nodes.map((node) => ({
+          id: String(node.id),
+          type: String(node.type),
+          data: (node.data ?? {}) as Record<string, unknown>
+        })),
+        (nodeType) => getMetadata(nodeType),
+        this.estimateGraphCost(req)?.items ?? []
+      );
+    } catch (err) {
+      this.session.logError("quota needs failed", err);
+      return true;
+    }
+    const decision = await admitQuota(this.session.requireUserId(), needs);
+    if (decision.allowed) return true;
+    req.job_id ??= randomUUID();
+    return this.refuseRun(
+      req,
+      req.job_id,
+      decision.kind === "permission"
+        ? ApiErrorCode.FORBIDDEN
+        : ApiErrorCode.BUDGET_EXCEEDED,
+      decision.reason
+    );
+  }
+
+  /**
    * Narrow a run started by a deployed app's visitor to the one run the
    * session allows, or refuse it.
    *
@@ -1399,7 +1452,7 @@ export class JobExecutionManager {
     if (!req) return;
     req._accepted_at_ms ??= performance.now();
     if (!(await this.admitApplicationRun(req))) return;
-    if (!(await this.admitCreditRun(req))) {
+    if (!(await this.admitCreditRun(req)) || !(await this.admitQuotaRun(req))) {
       if (req.app_run_id) {
         await settleAppRun(this.session.requireUserId(), req.app_run_id, {
           status: "failed",
@@ -1635,6 +1688,16 @@ export class JobExecutionManager {
     }
 
     phaseStartedAt = performance.now();
+    // The provider registry is shared by the whole process. After a restart,
+    // or on a replica this user has not listed models on, their custom
+    // providers are not registered yet and preflight would refuse the run.
+    if (JSON.stringify(graph.nodes).includes('"custom_')) {
+      try {
+        await syncCustomProviderRegistry(userId);
+      } catch (err) {
+        this.session.logError("custom provider sync failed", err);
+      }
+    }
     if (this.deps.beforeRunJob) {
       try {
         await this.deps.beforeRunJob(graph);
@@ -1650,9 +1713,23 @@ export class JobExecutionManager {
     }
     const preRunMs = performance.now() - phaseStartedAt;
 
-    const workspace = this.session.workspaceResolver
-      ? await this.session.workspaceResolver(workflowId ?? null, userId)
-      : null;
+    // The project's folder is read once, here, and kept for the whole run. An
+    // unreachable folder refuses the run instead of sending its files
+    // somewhere else.
+    let workspace: Workspace | null = null;
+    if (this.session.workspaceResolver) {
+      const folder = await this.session.workspaceResolver(projectId, userId);
+      if (!folder.ok) {
+        await this.emitBeforeRunFailure(
+          jobId,
+          workflowId,
+          new Error(folder.reason),
+          executionOptions.persistence === "job"
+        );
+        return;
+      }
+      workspace = folder.workspace;
+    }
 
     const appRun = req.app_run_id
       ? await getAppRun(userId, req.app_run_id)
@@ -2357,8 +2434,14 @@ export class JobExecutionManager {
                     {
                       userId,
                       workflowId: active.workflowId,
+                      projectId: active.context.projectId,
                       jobId: active.jobId,
                       nodeId,
+                      nodeName:
+                        graphNodeTitle(graphNodeMap.get(nodeId)) ??
+                        (isString(outbound.node_name)
+                          ? outbound.node_name
+                          : undefined),
                       textOutputName: primaryTextOutputName(meta),
                       generationIndex: arrivalIndex,
                       properties:

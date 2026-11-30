@@ -1,5 +1,6 @@
 #include "edit/ClipOps.h"
 #include "scene/Animation.h"
+#include "scene/ParamCurves.h"
 
 #include <QJsonArray>
 #include <QUuid>
@@ -8,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <vector>
 
 namespace nt::edit {
 
@@ -16,6 +18,7 @@ namespace {
 constexpr double SOURCE_BOUND_TOLERANCE_MS = 0.000001;
 
 std::function<QString()>& idGenerator() {
+    // native-rules #14: static mutable id generator
     static std::function<QString()> generator;
     return generator;
 }
@@ -35,7 +38,7 @@ bool hasTimeRemap(const QJsonObject& c) {
 }
 
 void assertNotTimeRemapped(const QJsonObject& c, const char* op) {
-    if (!hasTimeRemap(c)) return;
+    if (!hasTimeRemap(c) || isHoldRemap(c)) return;
     throw OpError(std::string(op) +
                   " cannot edit a clip that carries a time remap — the curve is normalized over the clip's "
                   "window, so changing the window would retime every frame. Bake the remap into the media first "
@@ -55,7 +58,43 @@ bool isKeyframeAnimation(const QJsonObject& a) {
 }
 
 constexpr double EPSILON_MS = 1e-6;
-constexpr double T_EPSILON = 1e-4;
+
+// keyframes.ts retimeKeyframeCurves: curves normalized over a clip `fromMs` long, renormalized
+// over the clip a trim made of it, `headMs` added before the old start. Every key keeps its
+// instant; a key the trim cut off keeps a `t` outside 0..1, so trimming back out restores it.
+QJsonArray retimeKeyframeCurves(const QJsonArray& curves, double fromMs, double toMs, double headMs) {
+    if (fromMs <= 0 || toMs <= 0 || (fromMs == toMs && headMs == 0)) return curves;
+    QJsonArray next;
+    for (const QJsonValue& value : curves) {
+        QJsonObject curve = value.toObject();
+        QJsonArray keyframes;
+        for (const QJsonValue& keyValue : curve.value(u"keyframes").toArray()) {
+            QJsonObject keyframe = keyValue.toObject();
+            keyframe.insert(QStringLiteral("t"), (keyframe.value(u"t").toDouble() * fromMs + headMs) / toMs);
+            keyframes.append(keyframe);
+        }
+        curve.insert(QStringLiteral("keyframes"), keyframes);
+        next.append(curve);
+    }
+    return next;
+}
+
+// keyframes.ts retimeKeyframeAnimations: the hand-keyframe animation after a trim.
+QJsonArray retimeKeyframeAnimations(const QJsonArray& animations, double fromMs, double toMs, double headMs) {
+    QJsonArray next;
+    for (const QJsonValue& value : animations) {
+        QJsonObject animation = value.toObject();
+        if (isKeyframeAnimation(animation) && animation.value(u"custom").isObject()) {
+            QJsonObject custom = animation.value(u"custom").toObject();
+            custom.insert(QStringLiteral("curves"),
+                          retimeKeyframeCurves(custom.value(u"curves").toArray(), fromMs, toMs, headMs));
+            animation.insert(QStringLiteral("custom"), custom);
+            animation.insert(QStringLiteral("durationMs"), toMs);
+        }
+        next.append(animation);
+    }
+    return next;
+}
 
 double valueAtSourceMs(const std::vector<QJsonObject>& keyframes, const std::vector<double>& times, double atMs) {
     if (atMs <= times.front()) {
@@ -210,16 +249,11 @@ double curveValueAtT(const std::vector<QJsonObject>& keyframes, double t) {
     return last.value(u"value").toDouble();
 }
 
-QJsonObject sliceKeyframeAnimation(const QJsonObject& animation, double fromT, double toT, double durationMs) {
+// Curves restricted to fromT..toT and renormalized over that span, for one half of a split.
+QJsonArray sliceCurves(const QJsonArray& list, double fromT, double toT, double tEpsilon) {
     const double span = toT - fromT;
-    QJsonObject next = animation;
-    next.insert(QStringLiteral("durationMs"), durationMs);
-    if (!present(animation, "custom") || span <= 0) {
-        return next;
-    }
-    QJsonObject custom = animation.value(u"custom").toObject();
     QJsonArray curves;
-    for (const QJsonValue& value : custom.value(u"curves").toArray()) {
+    for (const QJsonValue& value : list) {
         QJsonObject curve = value.toObject();
         const QJsonArray keyframes = curve.value(u"keyframes").toArray();
         if (keyframes.isEmpty()) {
@@ -238,12 +272,12 @@ QJsonObject sliceKeyframeAnimation(const QJsonObject& animation, double fromT, d
             {{QStringLiteral("t"), fromT}, {QStringLiteral("value"), curveValueAtT(sorted, fromT)}}};
         for (const auto& keyframe : sorted) {
             const double t = keyframe.value(u"t").toDouble();
-            if (t > fromT + T_EPSILON && t < toT - T_EPSILON) {
+            if (t > fromT + tEpsilon && t < toT - tEpsilon) {
                 sliced.push_back(keyframe);
             }
         }
-        const auto tailSource = std::find_if(sorted.begin(), sorted.end(), [toT](const QJsonObject& keyframe) {
-            return keyframe.value(u"t").toDouble() >= toT - T_EPSILON;
+        const auto tailSource = std::find_if(sorted.begin(), sorted.end(), [toT, tEpsilon](const QJsonObject& keyframe) {
+            return keyframe.value(u"t").toDouble() >= toT - tEpsilon;
         });
         QJsonObject tail{{QStringLiteral("t"), toT}, {QStringLiteral("value"), curveValueAtT(sorted, toT)}};
         if (tailSource != sorted.end() && !tailSource->value(u"easing").isUndefined()) {
@@ -259,7 +293,20 @@ QJsonObject sliceKeyframeAnimation(const QJsonObject& animation, double fromT, d
         curve.insert(QStringLiteral("keyframes"), normalized);
         curves.append(curve);
     }
-    custom.insert(QStringLiteral("curves"), curves);
+    return curves;
+}
+
+QJsonObject sliceKeyframeAnimation(const QJsonObject& animation, double fromT, double toT, double durationMs) {
+    QJsonObject next = animation;
+    next.insert(QStringLiteral("durationMs"), durationMs);
+    if (!present(animation, "custom") || toT - fromT <= 0) {
+        return next;
+    }
+    QJsonObject custom = animation.value(u"custom").toObject();
+    // Keys less than half a millisecond from a cut sit on it. durationMs is
+    // this half's length, so the source clip is durationMs / span long.
+    custom.insert(QStringLiteral("curves"), sliceCurves(custom.value(u"curves").toArray(), fromT, toT,
+        durationMs > 0 ? 0.5 * (toT - fromT) / durationMs : 1e-4));
     next.insert(QStringLiteral("custom"), custom);
     return next;
 }
@@ -308,7 +355,8 @@ double rebaseLoopDelayMs(const QJsonObject& anim, double splitMs) {
 
 struct SplitAnimationSource {
     double inPointMs;
-    double cutPointMs;
+    double leftOutMs;
+    double rightInMs;
     double outPointMs;
     double leftDurationMs;
     double rightDurationMs;
@@ -322,8 +370,8 @@ std::pair<QJsonArray, QJsonArray> splitAnimations(const QJsonArray& animations, 
         QJsonObject anim = v.toObject();
         const QString role = anim.value(u"role").toString();
         if (isSourceAnchoredAnimation(anim)) {
-            left.append(sliceSourceAnimation(anim, source.inPointMs, source.cutPointMs, source.leftDurationMs));
-            QJsonObject r = sliceSourceAnimation(anim, source.cutPointMs, source.outPointMs, source.rightDurationMs);
+            left.append(sliceSourceAnimation(anim, source.inPointMs, source.leftOutMs, source.leftDurationMs));
+            QJsonObject r = sliceSourceAnimation(anim, source.rightInMs, source.outPointMs, source.rightDurationMs);
             r.insert(QStringLiteral("id"), newId());
             right.append(r);
         } else if (isKeyframeAnimation(anim)) {
@@ -477,6 +525,18 @@ double sourceRate(const QJsonObject& c) {
     return std::max(0.0001, numberOr(c, "speedMultiplier", 1.0));
 }
 
+bool isHoldRemap(const QJsonObject& clip) {
+    const auto frames = clip.value("timeRemap").toObject().value("keyframes").toArray();
+    if (frames.isEmpty()) { return false; }
+    const auto first = frames.first().toObject().value("sourceMs");
+    if (!first.isDouble()) { return false; }
+    const double source = first.toDouble();
+    return std::all_of(frames.begin(), frames.end(), [source](const auto& value) {
+        const auto ms = value.toObject().value("sourceMs");
+        return ms.isDouble() && std::abs(ms.toDouble() - source) <= 1e-6;
+    });
+}
+
 QJsonObject retimeCaption(const QJsonObject& caption, double offsetMs, double scale) {
     if (offsetMs == 0.0 && scale == 1.0) return caption;
     QJsonObject out = caption;
@@ -491,6 +551,10 @@ QJsonObject retimeCaption(const QJsonObject& caption, double offsetMs, double sc
     return out;
 }
 
+QJsonArray sourceAnimationsForWindow(const QJsonArray& animations, double fromMs, double toMs, double clipDurationMs) {
+    return resliceSourceAnimations(animations, fromMs, toMs, clipDurationMs);
+}
+
 QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaMs, std::optional<double> maxDurationMs) {
     assertNotTimeRemapped(clip, "trimClip");
 
@@ -499,7 +563,9 @@ QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaM
     const double outPointMs = numberOr(clip, "outPointMs", inPointMs + clipDurationMs(clip) * rate);
     const bool start = edge == u"start";
 
-    const double sourceDeltaMs = deltaMs * rate;
+    const bool hold = isHoldRemap(clip);
+    const double sourceDeltaMs = hold ? 0 : deltaMs * rate;
+    if (hold) { maxDurationMs.reset(); }
     const double nextStartMs = start ? clipStartMs(clip) - deltaMs : clipStartMs(clip);
     const double nextDurationMs = clipDurationMs(clip) + deltaMs;
     const double rawInPointMs = start ? inPointMs - sourceDeltaMs : inPointMs;
@@ -512,7 +578,7 @@ QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaM
                                       : calculatedOutPointMs;
 
     if (nextDurationMs <= 0) throw OpError("trimClip would result in a non-positive duration");
-    if (nextInPointMs < 0) throw OpError("trimClip cannot extend before source start");
+    if (!hold && nextInPointMs < 0) throw OpError("trimClip cannot extend before source start");
     if (nextStartMs < 0) throw OpError("trimClip cannot start before zero on the timeline");
     if (maxDurationMs && sourceDeltaMs > 0 && nextOutPointMs > *maxDurationMs) {
         throw OpError("trimClip cannot extend beyond source out-point");
@@ -521,16 +587,25 @@ QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaM
     QJsonObject next = clip;
     next.insert(QStringLiteral("startMs"), nextStartMs);
     next.insert(QStringLiteral("durationMs"), nextDurationMs);
-    next.insert(QStringLiteral("inPointMs"), nextInPointMs);
-    next.insert(QStringLiteral("outPointMs"), nextOutPointMs);
+    if (!hold) {
+        next.insert(QStringLiteral("inPointMs"), nextInPointMs);
+        next.insert(QStringLiteral("outPointMs"), nextOutPointMs);
+    }
     if (present(clip, "caption") && start) {
         next.insert(QStringLiteral("caption"),
                     retimeCaption(clip.value(u"caption").toObject(), clipStartMs(clip) - nextStartMs));
     }
+    // Hand-set keys and paramCurves keep their instants (keyframes.ts retimeKeyframeAnimations).
+    const double headMs = start ? deltaMs : 0;
     if (present(clip, "animations")) {
         next.insert(QStringLiteral("animations"),
-                    resliceSourceAnimations(clip.value(u"animations").toArray(), nextInPointMs, nextOutPointMs,
-                                            nextDurationMs));
+                    retimeKeyframeAnimations(resliceSourceAnimations(clip.value(u"animations").toArray(),
+                                                                     nextInPointMs, nextOutPointMs, nextDurationMs),
+                                             clipDurationMs(clip), nextDurationMs, headMs));
+    }
+    if (present(clip, "paramCurves")) {
+        next.insert(QStringLiteral("paramCurves"), retimeKeyframeCurves(clip.value(u"paramCurves").toArray(),
+                                                                        clipDurationMs(clip), nextDurationMs, headMs));
     }
     return next;
 }
@@ -560,15 +635,19 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& clip, double at
     }
     std::optional<std::pair<QJsonArray, QJsonArray>> animations;
     if (present(clip, "animations")) {
+        // Both halves of a hold show the same source window, so each keeps the whole curve.
         animations = splitAnimations(clip.value(u"animations").toArray(), leftDurationMs,
-                                     {inPointMs, cutPointMs, outPointMs, leftDurationMs, rightDurationMs});
+                                     {inPointMs, isHoldRemap(clip) ? outPointMs : cutPointMs,
+                                      isHoldRemap(clip) ? inPointMs : cutPointMs, outPointMs, leftDurationMs, rightDurationMs});
     }
 
     QJsonObject left = clip;
     left.insert(QStringLiteral("id"), newId());
     left.insert(QStringLiteral("durationMs"), leftDurationMs);
-    left.insert(QStringLiteral("inPointMs"), inPointMs);
-    left.insert(QStringLiteral("outPointMs"), cutPointMs);
+    if (!isHoldRemap(clip)) {
+        left.insert(QStringLiteral("inPointMs"), inPointMs);
+        left.insert(QStringLiteral("outPointMs"), cutPointMs);
+    }
     left.remove(QStringLiteral("fadeOutMs"));
     left.remove(QStringLiteral("fadeOutShape"));
     if (captions) {
@@ -577,13 +656,20 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& clip, double at
         left.insert(QStringLiteral("caption"), caption);
     }
     if (animations) left.insert(QStringLiteral("animations"), animations->first);
+    // `sliceParamCurves` in splitClip.ts keeps the same half millisecond: a key near the cut stays.
+    const QJsonArray paramCurves = clip.value(u"paramCurves").toArray();
+    const double cutT = leftDurationMs / clipDurationMs(clip);
+    const double paramTolerance = 0.5 / clipDurationMs(clip);
+    if (!paramCurves.isEmpty()) left.insert(QStringLiteral("paramCurves"), sliceCurves(paramCurves, 0, cutT, paramTolerance));
 
     QJsonObject right = clip;
     right.insert(QStringLiteral("id"), newId());
     right.insert(QStringLiteral("startMs"), atMs);
     right.insert(QStringLiteral("durationMs"), rightDurationMs);
-    right.insert(QStringLiteral("inPointMs"), cutPointMs);
-    right.insert(QStringLiteral("outPointMs"), outPointMs);
+    if (!isHoldRemap(clip)) {
+        right.insert(QStringLiteral("inPointMs"), cutPointMs);
+        right.insert(QStringLiteral("outPointMs"), outPointMs);
+    }
     right.remove(QStringLiteral("fadeInMs"));
     right.remove(QStringLiteral("fadeInShape"));
     right.remove(QStringLiteral("transitionIn"));
@@ -593,6 +679,7 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& clip, double at
         right.insert(QStringLiteral("caption"), caption);
     }
     if (animations) right.insert(QStringLiteral("animations"), animations->second);
+    if (!paramCurves.isEmpty()) right.insert(QStringLiteral("paramCurves"), sliceCurves(paramCurves, cutT, 1, paramTolerance));
     return {left, right};
 }
 
@@ -994,7 +1081,8 @@ ClipList rateStretchClips(const ClipList& clips, const IdSet& memberIds, const Q
         QJsonObject retimed = m;
         retimed.insert(QStringLiteral("speedMultiplier"), speedMultiplier);
         retimed.insert(QStringLiteral("durationMs"), nextDurationMs);
-        retimed.insert(QStringLiteral("startMs"), end ? clipStartMs(m) : clipEndMs(m) - nextDurationMs);
+        // Rounding can leave a start-edge stretch to 0 a hair below it.
+        retimed.insert(QStringLiteral("startMs"), end ? clipStartMs(m) : std::max(0.0, clipEndMs(m) - nextDurationMs));
         if (present(m, "caption")) {
             retimed.insert(QStringLiteral("caption"),
                            retimeCaption(m.value(u"caption").toObject(), 0, sourceRate(m) / newRate));
@@ -1026,10 +1114,12 @@ double outPointOf(const QJsonObject& c) {
     return numberOr(c, "outPointMs", in + clipDurationMs(c) * sourceRate(c));
 }
 
-SlidePlan planMember(const ClipList& clips, const QJsonObject& member, const SourceDurationFor& sourceDurationMsFor) {
+// The neighbours of one member: clips on its track that are not themselves
+// members, so a run of selected clips slides as one unit.
+SlidePlan planMember(const ClipList& clips, const QJsonObject& member, const IdSet& memberIds) {
     ClipList others;
     for (const auto& c : clips) {
-        if (clipTrackId(c) == clipTrackId(member) && clipId(c) != clipId(member) && !isGroupClip(c)) others.push_back(c);
+        if (clipTrackId(c) == clipTrackId(member) && !memberIds.count(clipId(c)) && !isGroupClip(c)) others.push_back(c);
     }
     SlidePlan p;
     for (const auto& c : others) {
@@ -1038,30 +1128,64 @@ SlidePlan planMember(const ClipList& clips, const QJsonObject& member, const Sou
     for (const auto& c : others) {
         if (!p.after && std::abs(clipStartMs(c) - clipEndMs(member)) <= TOUCH_MS) p.after = c;
     }
-    if (p.before) {
-        p.minDeltaMs = std::max(p.minDeltaMs, MIN_NEIGHBOUR_MS - clipDurationMs(*p.before));
-        const auto sourceMs = sourceDurationMsFor ? sourceDurationMsFor(*p.before) : std::nullopt;
-        if (sourceMs) {
-            p.maxDeltaMs = std::min(p.maxDeltaMs, (*sourceMs - outPointOf(*p.before)) / sourceRate(*p.before));
-        }
-    } else {
+    if (!p.before) {
         double gapStartMs = 0;
         for (const auto& c : others) {
             if (clipEndMs(c) <= clipStartMs(member) + TOUCH_MS) gapStartMs = std::max(gapStartMs, clipEndMs(c));
         }
-        p.minDeltaMs = std::max(p.minDeltaMs, gapStartMs - clipStartMs(member));
+        p.minDeltaMs = gapStartMs - clipStartMs(member);
     }
-    if (p.after) {
-        p.maxDeltaMs = std::min(p.maxDeltaMs, clipDurationMs(*p.after) - MIN_NEIGHBOUR_MS);
-        p.minDeltaMs = std::max(p.minDeltaMs, -(numberOr(*p.after, "inPointMs", 0.0) / sourceRate(*p.after)));
-    } else {
+    if (!p.after) {
         double gapEndMs = std::numeric_limits<double>::infinity();
         for (const auto& c : others) {
             if (clipStartMs(c) >= clipEndMs(member) - TOUCH_MS) gapEndMs = std::min(gapEndMs, clipStartMs(c));
         }
-        p.maxDeltaMs = std::min(p.maxDeltaMs, gapEndMs - clipEndMs(member));
+        p.maxDeltaMs = gapEndMs - clipEndMs(member);
     }
     return p;
+}
+
+// A neighbour trims its tail when a member follows it and its head when a
+// member precedes it. One between two members does both.
+struct NeighbourEdit {
+    QJsonObject clip;
+    bool head = false;
+    bool tail = false;
+};
+
+std::vector<NeighbourEdit> neighbourEdits(const std::vector<SlidePlan>& plans) {
+    std::vector<NeighbourEdit> edits;
+    auto edit = [&edits](const QJsonObject& clip) -> NeighbourEdit& {
+        for (auto& e : edits) {
+            if (clipId(e.clip) == clipId(clip)) return e;
+        }
+        edits.push_back({clip, false, false});
+        return edits.back();
+    };
+    for (const auto& p : plans) {
+        if (p.before) edit(*p.before).tail = true;
+        if (p.after) edit(*p.after).head = true;
+    }
+    return edits;
+}
+
+QJsonObject trimNeighbour(const NeighbourEdit& edit, double delta) {
+    if (!edit.head) return trimClip(edit.clip, QStringLiteral("end"), delta);
+    if (!edit.tail) return trimClip(edit.clip, QStringLiteral("start"), -delta);
+    // Grow first so a shared neighbour can move farther than its own length.
+    // Slice animations once from the original curve, never an intermediate window.
+    QJsonObject withoutAnimations = edit.clip;
+    withoutAnimations.remove(QStringLiteral("animations"));
+    const QJsonObject grown =
+        trimClip(withoutAnimations, delta > 0 ? QStringLiteral("end") : QStringLiteral("start"), std::abs(delta));
+    QJsonObject trimmed = trimClip(grown, delta > 0 ? QStringLiteral("start") : QStringLiteral("end"), -std::abs(delta));
+    if (edit.clip.contains(u"animations")) {
+        trimmed.insert(QStringLiteral("animations"),
+                       resliceSourceAnimations(edit.clip.value(u"animations").toArray(),
+                                               numberOr(trimmed, "inPointMs", 0.0), outPointOf(trimmed),
+                                               clipDurationMs(trimmed)));
+    }
+    return trimmed;
 }
 
 }  // namespace
@@ -1074,7 +1198,7 @@ double slideDeltaLimit(const ClipList& clips, const IdSet& memberIds, double del
     }
     if (members.empty()) return 0;
     std::vector<SlidePlan> plans;
-    for (const auto& m : members) plans.push_back(planMember(clips, m, sourceDurationMsFor));
+    for (const auto& m : members) plans.push_back(planMember(clips, m, memberIds));
     for (const auto& m : members) {
         if (isGroupClip(m) || hasTimeRemap(m)) return 0;
     }
@@ -1087,6 +1211,18 @@ double slideDeltaLimit(const ClipList& clips, const IdSet& memberIds, double del
         minDeltaMs = std::max(minDeltaMs, p.minDeltaMs);
         maxDeltaMs = std::min(maxDeltaMs, p.maxDeltaMs);
     }
+    for (const auto& [clip, head, tail] : neighbourEdits(plans)) {
+        const double rate = sourceRate(clip);
+        if (head) {
+            minDeltaMs = std::max({minDeltaMs, -numberOr(clip, "inPointMs", 0.0) / rate, -clipStartMs(clip)});
+            if (!tail) maxDeltaMs = std::min(maxDeltaMs, clipDurationMs(clip) - MIN_NEIGHBOUR_MS);
+        }
+        if (tail) {
+            if (!head) minDeltaMs = std::max(minDeltaMs, MIN_NEIGHBOUR_MS - clipDurationMs(clip));
+            const auto sourceMs = sourceDurationMsFor ? sourceDurationMsFor(clip) : std::nullopt;
+            if (sourceMs) maxDeltaMs = std::min(maxDeltaMs, (*sourceMs - outPointOf(clip)) / rate);
+        }
+    }
     if (minDeltaMs > maxDeltaMs) return 0;
     return std::min(maxDeltaMs, std::max(minDeltaMs, deltaMs));
 }
@@ -1096,13 +1232,13 @@ ClipList slideClips(const ClipList& clips, const IdSet& memberIds, double deltaM
     const double delta = slideDeltaLimit(clips, memberIds, deltaMs, sourceDurationMsFor);
     if (delta == 0) return clips;
     std::map<QString, QJsonObject> next;
+    std::vector<SlidePlan> plans;
     for (const auto& member : clips) {
         if (!memberIds.count(clipId(member))) continue;
-        const SlidePlan p = planMember(clips, member, sourceDurationMsFor);
+        plans.push_back(planMember(clips, member, memberIds));
         next[clipId(member)] = withStart(member, clipStartMs(member) + delta);
-        if (p.before) next[clipId(*p.before)] = trimClip(*p.before, QStringLiteral("end"), delta);
-        if (p.after) next[clipId(*p.after)] = trimClip(*p.after, QStringLiteral("start"), -delta);
     }
+    for (const auto& edit : neighbourEdits(plans)) next[clipId(edit.clip)] = trimNeighbour(edit, delta);
     ClipList out;
     for (const auto& c : clips) {
         auto it = next.find(clipId(c));

@@ -9,6 +9,7 @@ import {
   formatEstimate,
   invokedStarter,
   projectNameFromPrompt,
+  promptWithEntities,
   rankStarters,
   starterDescription,
   starterLabel,
@@ -49,6 +50,7 @@ const summary = (
       isPersonal: false,
       archivedAt: null,
       threadId: null,
+      folder: null,
       createdAt: "",
       updatedAt: ""
     },
@@ -99,6 +101,27 @@ describe("starterLabel", () => {
     expect(starterLabel("music_video_treatment")).toBe(
       "Music video treatment"
     );
+  });
+
+  it("writes 2D and 3D in capitals", () => {
+    expect(starterLabel("blockout-3d")).toBe("Blockout 3D");
+    expect(starterLabel("nodetool-3d-scene")).toBe("Nodetool 3D scene");
+    expect(starterLabel("pixel-2d-game")).toBe("Pixel 2D game");
+  });
+});
+
+describe("promptWithEntities", () => {
+  it("adds each picked entity as a token on its own last line", () => {
+    expect(promptWithEntities("Marta on a beach", ["e1", "e2"])).toBe(
+      "Marta on a beach\n\nentity://e1 entity://e2"
+    );
+  });
+
+  it("leaves a prompt alone when it already mentions the entity or none is picked", () => {
+    expect(promptWithEntities("entity://e1 on a beach", ["e1"])).toBe(
+      "entity://e1 on a beach"
+    );
+    expect(promptWithEntities("A beach", [])).toBe("A beach");
   });
 });
 

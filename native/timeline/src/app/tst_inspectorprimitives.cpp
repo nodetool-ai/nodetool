@@ -188,6 +188,97 @@ InspectorPillInput { width: 140; value: "10"; scrub: ({step:1,min:0,max:100}); o
         item->forceActiveFocus();
         QCOMPARE(commits.count(), 1);
     }
+    void precisionChangesOnlyAffectNewPointerTravel_data() {
+        QTest::addColumn<bool>("cancel");
+        QTest::newRow("commit") << false;
+        QTest::newRow("cancel") << true;
+    }
+    void precisionChangesOnlyAffectNewPointerTravel() {
+        QFETCH(bool, cancel);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import NodeTool.Timeline
+InspectorPillInput { width: 200; value: "10"; scrub: ({step:1,min:0,max:1000}) })", QUrl());
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* item = qobject_cast<QQuickItem*>(object.get());
+        QVERIFY(item);
+        QQuickWindow window;
+        window.resize(200, 40);
+        item->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QSignalSpy previews(object.get(), SIGNAL(preview(QString)));
+        QSignalSpy commits(object.get(), SIGNAL(commit(QString)));
+        QSignalSpy cancels(object.get(), SIGNAL(canceled()));
+        QTest::mousePress(&window, Qt::LeftButton, {}, {10, 14});
+        QTest::mouseMove(&window, {30, 14});
+        QCOMPARE(previews.last()[0].toString(), QString("30"));
+        QTest::keyPress(&window, Qt::Key_Alt);
+        QTest::mouseEvent(QTest::MouseMove, &window, Qt::NoButton, Qt::AltModifier, {40, 14});
+        QCOMPARE(previews.last()[0].toDouble(), 31.0);
+        QTest::keyRelease(&window, Qt::Key_Alt);
+        QTest::mouseMove(&window, {50, 14});
+        QCOMPARE(previews.last()[0].toDouble(), 41.0);
+        QTest::keyPress(&window, Qt::Key_Shift);
+        QTest::mouseEvent(QTest::MouseMove, &window, Qt::NoButton, Qt::ShiftModifier, {60, 14});
+        QCOMPARE(previews.last()[0].toDouble(), 141.0);
+        QTest::keyRelease(&window, Qt::Key_Shift);
+        if (cancel) { QTest::keyClick(&window, Qt::Key_Escape); }
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, {60, 14});
+        QCOMPARE(commits.count(), cancel ? 0 : 1);
+        if (cancel) {
+            QCOMPARE(cancels.count(), 1);
+            QCOMPARE(object->property("draft").toString(), QString("10"));
+        } else {
+            QCOMPARE(commits[0][0].toDouble(), 141.0);
+        }
+    }
+    void disabledInspectorActionExplainsItsReason_data() {
+        QTest::addColumn<QString>("type");
+        QTest::newRow("header") << QString("InspectorHeader { actions: [{label:'Delete', icon:'deleteOutline', disabled:true, disabledReason:'Unlock the track'}] }");
+        QTest::newRow("section") << QString("InspectorSectionTitle { action: ({label:'Delete', icon:'deleteOutline', disabled:true, disabledReason:'Unlock the track'}) }");
+    }
+    void disabledInspectorActionExplainsItsReason() {
+        QFETCH(QString, type);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(("import QtQuick\nimport NodeTool.Timeline\n" + type).toUtf8(), QUrl());
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QQuickItem* action = nullptr;
+        auto* root = qobject_cast<QQuickItem*>(object.get());
+        QVERIFY(root);
+        QList<QQuickItem*> pending{root};
+        while (!pending.isEmpty()) {
+            auto* child = pending.takeLast();
+            if (child->property("accessibleName").toString() == "Delete") { action = child; break; }
+            pending.append(child->childItems());
+        }
+        QVERIFY(action);
+        QVERIFY(!action->isEnabled());
+        QCOMPARE(action->property("disabledReason").toString(), QString("Unlock the track"));
+        root->setWidth(300);
+        QQuickWindow window;
+        window.resize(300, 100);
+        root->setParentItem(window.contentItem());
+        QSignalSpy frames(&window, &QQuickWindow::frameSwapped);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_VERIFY(frames.count() > 0);
+        QSignalSpy clicks(action, SIGNAL(clicked()));
+        QVERIFY(clicks.isValid());
+        auto* tooltip = action->findChild<QObject*>("nativeButtonTooltip");
+        QVERIFY(tooltip);
+        const auto point = action->mapToScene(QPointF(action->width() / 2, action->height() / 2)).toPoint();
+        QTest::mouseMove(&window, point);
+        QTRY_VERIFY(tooltip->property("visible").toBool());
+        QCOMPARE(tooltip->property("text").toString(), QString("Unlock the track"));
+        QTest::mouseClick(&window, Qt::LeftButton, {}, point);
+        QTest::keyClick(&window, Qt::Key_Space);
+        QCOMPARE(clicks.count(), 0);
+    }
     void documentEditsUseIncrementalPaths() {
         TimelineModel model;
         auto parsed = nt::parseTimelineJson(R"({"name":"Before","width":640,"height":360,"fps":30,"durationMs":5000,"tracks":[{"id":"v","type":"video","name":"Video","index":0}],"clips":[{"id":"c","trackId":"v","startMs":0,"durationMs":1000,"mediaType":"video"}]})");
@@ -229,7 +320,8 @@ InspectorPillInput { width: 140; value: "10"; scrub: ({step:1,min:0,max:100}); o
         QCOMPARE(model.canvasWidth(), 1280);
         QCOMPARE(model.fps(), 24.0);
         QCOMPARE(model.tracks()->data(model.tracks()->index(0), TrackListModel::NameRole).toString(), QString("Renamed"));
-        QCOMPARE(resets.count(), 1);
+        // The rename lands through the incremental track refresh, not a model reset.
+        QCOMPARE(resets.count(), 0);
         QCOMPARE(model.documentGeneration(), generation);
         model.undoStack()->undo();
         QCOMPARE(model.documentJson(), before);

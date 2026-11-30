@@ -6,6 +6,7 @@ import {
   isRawRgbaImage
 } from "@nodetool-ai/protocol";
 import { getNodeBuiltinSync } from "@nodetool-ai/config";
+import { assertLocalPathIsOwn, type Workspace } from "@nodetool-ai/runtime-core";
 import { fetchExternalMedia } from "./external-media-fetch.js";
 import { encodeRawRgbaToPng } from "./image-codec.js";
 import { isNonEmptyString } from "@nodetool-ai/protocol";
@@ -25,13 +26,33 @@ const fileURLToPath = (u: string | URL): string => {
   return _nodeUrl.fileURLToPath(u);
 };
 
+/** The native `Uint8Array` base64 methods (ES2026), where the engine has them. */
+type NativeBase64 = {
+  fromBase64?: (text: string) => Uint8Array;
+  prototype: { toBase64?: (this: Uint8Array) => string };
+};
+// SAFETY: the intersection only adds optional members, and each is read only
+// after a presence check.
+const nativeBase64 = (): NativeBase64 =>
+  Uint8Array as typeof Uint8Array & NativeBase64;
+
 /**
  * Decode base64 → bytes without requiring the `Buffer` global. This module is
  * shared with the browser bundle (the in-browser runner loads it inside a Web
- * Worker, which has no `Buffer`), so prefer `Buffer` on Node for speed and fall
- * back to `atob` everywhere else.
+ * Worker, which has no `Buffer`). The native `Uint8Array.fromBase64` comes
+ * first: in the graph runner's QuickJS guest, `Buffer` is a JavaScript
+ * polyfill that is hundreds of times slower. It rejects text that `Buffer`
+ * accepts (base64url, stray characters), so that text takes the old path.
  */
 function decodeBase64(b64: string): Uint8Array {
+  const { fromBase64 } = nativeBase64();
+  if (fromBase64) {
+    try {
+      return fromBase64.call(Uint8Array, b64);
+    } catch {
+      // Not strict base64: decode it as Buffer or atob does below.
+    }
+  }
   if (typeof Buffer !== "undefined") {
     return new Uint8Array(Buffer.from(b64, "base64"));
   }
@@ -43,6 +64,8 @@ function decodeBase64(b64: string): Uint8Array {
 
 /** Encode bytes → base64 without requiring the `Buffer` global. */
 export function encodeBase64(bytes: Uint8Array): string {
+  const { toBase64 } = nativeBase64().prototype;
+  if (toBase64) return toBase64.call(bytes);
   if (typeof Buffer !== "undefined") {
     return Buffer.from(bytes).toString("base64");
   }
@@ -81,6 +104,35 @@ export interface MediaRefContext {
     uri: string,
     options?: { requireOwnedAsset?: boolean }
   ) => Promise<{ bytes: Uint8Array | null }>;
+  /**
+   * The run's workspace and its real folder. A `file://` URI or absolute path
+   * inside that folder is read only when it is the project's own file: the
+   * reserved `.nodetool/` directory and the folder of another project inside
+   * it are refused. A path elsewhere on the host is not judged.
+   */
+  workspace?: Pick<Workspace, "isNestedFolder"> | null;
+  workspaceDir?: string | null;
+}
+
+/**
+ * Refuse a local path that is in the reserved directory or in the folder of
+ * another project inside the run's workspace. Throws
+ * `WorkspaceReservedPathError`. `uri` is a `file://` URI or an absolute path.
+ */
+async function assertLocalReadIsOwn(
+  uri: string,
+  context: MediaRefContext | undefined
+): Promise<void> {
+  if (!context?.workspace || !context.workspaceDir) return;
+  let local = uri;
+  if (uri.startsWith("file://")) {
+    try {
+      local = fileURLToPath(uri);
+    } catch {
+      return; // Not a path `readFile` can open either.
+    }
+  }
+  await assertLocalPathIsOwn(context.workspace, context.workspaceDir, local, uri);
 }
 
 /** Caller-specific access and HTTP error behavior. */
@@ -247,6 +299,17 @@ export async function loadMediaRefBytes(
         !/^\/api\/storage\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(uri)))
   ) {
     return null;
+  }
+
+  // Storage adapters read `file://` URIs and absolute paths too, so the
+  // check comes before they are asked.
+  if (
+    uri &&
+    (uri.startsWith("file://") ||
+      (isAbsoluteFilePath(uri) &&
+        !/^\/api\/storage\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(uri)))
+  ) {
+    await assertLocalReadIsOwn(uri, context);
   }
 
   if (context?.storage) {

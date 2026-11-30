@@ -2,13 +2,28 @@
  * Leg selection for the quality gate. A leg left off here never runs in CI,
  * so each rule is pinned against a synthetic package graph.
  */
+import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it, vi } from "vitest";
 
+import { readFileSync } from "node:fs";
+
 import { computeAffected } from "../../packages/cli-harness/src/affected/affected.ts";
-import { QUEUE_ONLY_LEGS, buildCiPlan, deferToQueue, fullCiPlan } from "../ci-plan.mjs";
+import * as changedFiles from "../../packages/cli-harness/src/harness/changed-files.ts";
+import * as registry from "../../packages/cli-harness/src/harness/registry.ts";
+import {
+  NODE_CATALOG_MANIFESTS,
+  NODE_CATALOG_PACKAGES,
+  QUEUE_ONLY_LEGS,
+  buildCiPlan,
+  deferToQueue,
+  fullCiPlan,
+  harnessGateNeeded,
+  lockfileWorkspaces,
+  shardOf
+} from "../ci-plan.mjs";
 import { MOBILE_DEPS } from "../test-affected.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -48,6 +63,17 @@ const PACKAGES = [
     internalDeps: ["@nodetool-ai/protocol"],
     ownedPaths: ["packages/system-skills"]
   },
+  { name: "@nodetool-ai/runtime", dir: "packages/runtime", internalDeps: ["@nodetool-ai/protocol"] },
+  {
+    name: "@nodetool-ai/cli-server",
+    dir: "packages/cli-server",
+    internalDeps: ["@nodetool-ai/websocket"]
+  },
+  {
+    name: "@nodetool-ai/reliability-harness",
+    dir: "reliability/harness",
+    internalDeps: ["@nodetool-ai/cli-server"]
+  },
   {
     name: "nodetool",
     dir: "web",
@@ -61,7 +87,8 @@ const PACKAGES = [
   { name: "mobile", dir: "mobile", internalDeps: MOBILE_DEPS }
 ];
 
-const plan = (files) => buildCiPlan(files, PACKAGES, computeAffected);
+const gateNeeded = (files) => harnessGateNeeded(files, registry, changedFiles);
+const plan = (files) => buildCiPlan(files, PACKAGES, computeAffected, gateNeeded);
 
 describe("buildCiPlan", () => {
   it("runs only web's related tests for a web/src-only change", () => {
@@ -75,14 +102,76 @@ describe("buildCiPlan", () => {
       packages_agents: false,
       packages_nodes: false,
       packages_core: false,
+      packages_cli: false,
+      packages_engine: false,
       packages_game: false,
       integration: false,
       workflow_runner_e2e: false,
       tsc6: false,
       docker: false,
       blender: false,
+      node_catalog: false,
+      // The registry maps web/src only to the expensive `debug` selfcheck,
+      // which the gate skips without --expensive.
+      harness_gate: false,
       turbo_affected: true
     });
+  });
+
+  it("splits the former core shard into core, cli and engine", () => {
+    expect(shardOf("@nodetool-ai/storage", "packages/storage")).toBe("test-packages-core");
+    expect(shardOf("@nodetool-ai/cli", "packages/cli")).toBe("test-packages-cli");
+    expect(shardOf("@nodetool-ai/cli-server", "packages/cli-server")).toBe("test-packages-cli");
+    expect(shardOf("@nodetool-ai/reliability-harness", "reliability/harness")).toBe("test-packages-cli");
+    expect(shardOf("@nodetool-ai/cli-game", "packages/cli-game")).toBe("test-packages-game");
+    expect(shardOf("@nodetool-ai/client", "packages/client")).toBe("test-packages-core");
+    expect(shardOf("@nodetool-ai/runtime", "packages/runtime")).toBe("test-packages-engine");
+    expect(shardOf("@nodetool-ai/runtime-core", "packages/runtime-core")).toBe("test-packages-core");
+
+    const cli = plan(["packages/cli-server/src/index.ts"]);
+    expect([cli.packages_cli, cli.packages_core, cli.packages_engine]).toEqual([true, false, false]);
+    const engine = plan(["packages/runtime/src/index.ts"]);
+    expect([engine.packages_cli, engine.packages_core, engine.packages_engine]).toEqual([false, false, true]);
+    // The reliability harness depends on cli-server, which depends on websocket.
+    const upstream = plan(["packages/storage/src/index.ts"]);
+    expect([upstream.packages_cli, upstream.packages_core, upstream.packages_engine]).toEqual([true, true, false]);
+  });
+
+  it("runs the macOS node catalog check only when the diff reaches a generator input", () => {
+    expect(NODE_CATALOG_PACKAGES.has("@nodetool-ai/image-nodes")).toBe(true);
+    expect(NODE_CATALOG_PACKAGES.has("@nodetool-ai/cli-server")).toBe(false);
+    expect(NODE_CATALOG_MANIFESTS.has("packages/cli-server/package.json")).toBe(true);
+    expect(NODE_CATALOG_MANIFESTS.has("packages/cli/package.json")).toBe(true);
+
+    // A pack the generator imports, and a package that pack depends on.
+    expect(plan(["packages/image-nodes/src/index.ts"]).node_catalog).toBe(true);
+    expect(plan(["packages/protocol/src/index.ts"]).node_catalog).toBe(true);
+    expect(plan(["packages/node-sdk/src/index.ts"]).node_catalog).toBe(true);
+    // A command feature is read through its manifest only.
+    expect(plan(["packages/cli-server/src/index.ts"]).node_catalog).toBe(false);
+    expect(plan(["packages/cli-server/package.json"]).node_catalog).toBe(true);
+    // The generator itself, which PATH_CHECKS keeps out of the global set.
+    const generator = plan(["scripts/node-catalog/tiers.mjs"]);
+    expect(generator.full).toBe(false);
+    expect(generator.node_catalog).toBe(true);
+    // Nothing the generator loads.
+    for (const file of ["web/src/components/Foo.tsx", "electron/src/main.ts", "packages/websocket/src/server.ts", "packages/storage/src/index.ts"]) {
+      expect(plan([file]).node_catalog, file).toBe(false);
+    }
+    expect(fullCiPlan().node_catalog).toBe(true);
+    expect(plan(["package-lock.json"]).node_catalog).toBe(true);
+  });
+
+  it("keeps the fail-safe plans in the workflows in step with fullCiPlan", () => {
+    const { turbo_affected: _, ...legs } = fullCiPlan();
+    for (const [file, count] of [[".github/workflows/test.yml", 1], [".github/workflows/quality-checks.yml", 1]]) {
+      const source = readFileSync(resolve(REPO_ROOT, file), "utf8");
+      const fallbacks = [...source.matchAll(/'(?:plan=)?(\{"full":true,[^']+\})'/g)].map(([, json]) => JSON.parse(json));
+      expect(fallbacks, file).toHaveLength(count);
+      for (const fallback of fallbacks) {
+        expect(fallback, file).toEqual(legs);
+      }
+    }
   });
 
   it("runs the Blender render suites only when blender-nodes itself changes", () => {
@@ -142,7 +231,7 @@ describe("buildCiPlan", () => {
 
   it("runs the docker leg only when the image's own inputs change", () => {
     expect(plan(["packages/image-nodes/src/index.ts"]).docker).toBe(false);
-    expect(plan(["Dockerfile"])).toEqual(fullCiPlan());
+    expect(plan(["Dockerfile"])).toEqual({ ...fullCiPlan(), harness_gate: gateNeeded(["Dockerfile"]) });
     expect(plan(["scripts/docker-smoke.mjs"]).docker).toBe(true);
   });
 
@@ -201,7 +290,8 @@ describe("buildCiPlan", () => {
     ]) {
       const p = plan([file]);
       expect(p.full).toBe(false);
-      expect(p.packages_core).toBe(true);
+      // node-sdk owns the packs and runs in the engine shard.
+      expect(p.packages_engine).toBe(true);
       expect(p.turbo_affected).toBe(false);
     }
   });
@@ -211,10 +301,119 @@ describe("buildCiPlan", () => {
     expect(plan(["packages/agents/src/index.ts", "docs/index.md"]).turbo_affected).toBe(true);
   });
 
+  it("skips typecheck for a native-only diff", () => {
+    for (const file of [
+      "native/timeline/src/edit/Timeline.cpp",
+      "native/timeline-player/src/Player.cpp",
+      "native/node-editor/src/ui/EditorWindow.cpp"
+    ]) {
+      const p = plan([file]);
+      expect(p.full, file).toBe(false);
+      expect(p.typecheck, file).toBe(false);
+    }
+    // No selfcheck covers the player, and C++ is not gate-relevant code.
+    expect(plan(["native/timeline-player/src/Player.cpp"]).harness_gate).toBe(false);
+    // The native UI design check covers the timeline sources.
+    expect(plan(["native/timeline/src/edit/Timeline.cpp"]).harness_gate).toBe(true);
+  });
+
+  it("keeps the harness gate for native code a selfcheck covers", () => {
+    const p = plan(["native/graph-runner/guest/host/agents.mjs"]);
+    expect(p.typecheck).toBe(false);
+    expect(p.harness_gate).toBe(true);
+  });
+
+  it("leaves lint-only and tooling-only files to the lint leg and the harness gate", () => {
+    for (const file of [
+      ".oxlintrc.anti-slop-enforced.json",
+      ".agents/skills/finetune-chat-model/scripts/compare.py",
+      "scripts/finetune/train.py"
+    ]) {
+      const p = plan([file]);
+      expect(p.full, file).toBe(false);
+      expect(p.typecheck, file).toBe(false);
+    }
+    for (const file of ["scripts/crap-score.mjs", "scripts/__tests__/crap-score.test.mjs"]) {
+      const p = plan([file]);
+      expect(p.full, file).toBe(false);
+      expect(p.typecheck, file).toBe(false);
+      // `repo-scripts` runs `npm run test:scripts`.
+      expect(p.harness_gate, file).toBe(true);
+    }
+  });
+
+  it("keeps typecheck for a script outside TYPECHECK_FREE", () => {
+    expect(plan(["scripts/validate-examples.mjs"]).typecheck).toBe(true);
+    expect(plan(["packages/storage/src/index.ts"]).typecheck).toBe(true);
+    expect(fullCiPlan().typecheck).toBe(true);
+  });
+
+  it("runs the harness gate whenever it would run a check or fail", () => {
+    // A global gate file selects every selfcheck.
+    expect(plan(["package-lock.json"]).harness_gate).toBe(true);
+    // The gate compares the capability table with the base.
+    expect(gateNeeded(["packages/cli-harness/src/harness/capability-table.ts"])).toBe(true);
+    // A code file no surface claims fails the gate.
+    expect(gateNeeded(["unclaimed-dir/tool.mjs"])).toBe(true);
+    // A cheap selfcheck covers the workflow-execution surface.
+    expect(gateNeeded(["packages/kernel/src/index.ts"])).toBe(true);
+    // Prose selects nothing.
+    expect(gateNeeded(["docs/index.md"])).toBe(false);
+    // Without a predicate the gate always runs.
+    expect(buildCiPlan(["web/src/a.ts"], PACKAGES, computeAffected).harness_gate).toBe(true);
+  });
+
+  it("scopes a lockfile change to the workspaces whose tree it reaches", () => {
+    const lock = (versions) => ({
+      lockfileVersion: 3,
+      packages: {
+        "": { name: "root", workspaces: ["packages/storage", "packages/websocket", "web"], devDependencies: { vitest: "^5" } },
+        "node_modules/vitest": { version: versions.vitest ?? "5.1.0" },
+        "packages/storage": { name: "@nodetool-ai/storage", dependencies: { sharp: "^1" } },
+        "packages/websocket": { name: "@nodetool-ai/websocket", dependencies: { "@nodetool-ai/storage": "*", fastify: "^5" } },
+        web: { name: "nodetool", dependencies: { react: "^19" } },
+        "node_modules/@nodetool-ai/storage": { resolved: "packages/storage", link: true },
+        "node_modules/sharp": { version: versions.sharp ?? "1.0.0", dependencies: { "detect-libc": "^2" } },
+        "node_modules/detect-libc": { version: versions.libc ?? "2.0.0" },
+        "packages/websocket/node_modules/fastify": { version: versions.fastify ?? "5.0.0" },
+        "node_modules/react": { version: "19.0.0" }
+      }
+    });
+    const dirs = ["packages/storage", "packages/websocket", "web"];
+    // A transitive dependency of storage only, not websocket through the link.
+    expect(lockfileWorkspaces(lock({}), lock({ libc: "2.0.1" }), dirs)).toEqual(["packages/storage"]);
+    // A nested install resolves for its own workspace.
+    expect(lockfileWorkspaces(lock({}), lock({ fastify: "5.0.1" }), dirs)).toEqual(["packages/websocket"]);
+    // The root's dev tools run every suite.
+    expect(lockfileWorkspaces(lock({}), lock({ vitest: "5.2.0" }), dirs)).toBeNull();
+    expect(lockfileWorkspaces(null, lock({}), dirs)).toBeNull();
+    // An entry no tree reaches selects nothing.
+    const extra = lock({});
+    extra.packages["node_modules/unused"] = { version: "1.0.0" };
+    expect(lockfileWorkspaces(lock({}), extra, dirs)).toEqual([]);
+
+    const scoped = buildCiPlan(
+      ["package-lock.json", "packages/storage/package.json"],
+      PACKAGES,
+      computeAffected,
+      gateNeeded,
+      ["packages/storage"]
+    );
+    expect(scoped.full).toBe(false);
+    expect(scoped.packages_core).toBe(true);
+    expect(scoped.packages_websocket).toBe(true);
+    expect(scoped.packages_nodes).toBe(false);
+    expect(scoped.turbo_affected).toBe(false);
+    // The image and the TypeScript 6 build read the lockfile itself.
+    expect(scoped.docker).toBe(true);
+    expect(scoped.tsc6).toBe(true);
+    // Without a scope the lockfile runs everything.
+    expect(plan(["package-lock.json"]).full).toBe(true);
+    expect(buildCiPlan(["package-lock.json"], PACKAGES, computeAffected, gateNeeded, null).full).toBe(true);
+  });
+
   it("selects nothing for documentation outside every workspace", () => {
-    // The node catalog check runs for every non-docs-only change; test.yml's
-    // docs-only input turns it off, as it did before the plan carried it.
-    const { turbo_affected: _, node_catalog: __, ...legs } = plan(["docs/index.md", "AGENTS.md"]);
+    const { turbo_affected: _, ...legs } = plan(["docs/index.md", "AGENTS.md"]);
     expect(Object.values(legs).filter((v) => v === true || v === "full" || v === "related")).toEqual([]);
   });
 });
@@ -288,6 +487,48 @@ describe("ci-plan run", () => {
   });
 });
 
+describe("ci-plan run with test arguments", () => {
+  it.each([
+    {
+      name: "appends them to a related-tests step, which already has a separator",
+      files: ["web/src/components/Foo.tsx"],
+      expected: [
+        "test", "--workspace=web", "--", "--findRelatedTests",
+        resolve(REPO_ROOT, "web/src/components/Foo.tsx"), "--passWithNoTests", "--shard=2/3"
+      ]
+    },
+    {
+      name: "adds the separator a full-suite step lacks",
+      files: ["packages/protocol/src/index.ts"],
+      expected: ["test", "--workspace=web", "--", "--shard=2/3"]
+    }
+  ])("$name", async ({ files, expected }) => {
+    const originalArgv = process.argv;
+    const base = "515bd2803fd393127783ba356c6c69b4c956febe";
+    const execFileSync = vi.fn((_command, args) => (args[0] === "diff" ? `${files.join("\n")}\n` : ""));
+    const spawnSync = vi.fn(() => ({ status: 0 }));
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.doMock("node:child_process", () => ({ execFileSync, spawnSync }));
+    vi.resetModules();
+    process.argv = [
+      process.execPath,
+      fileURLToPath(new URL("../ci-plan.mjs", import.meta.url)),
+      "run", "web", "--base", base, "--", "--shard=2/3"
+    ];
+    try {
+      await import("../ci-plan.mjs");
+      expect(spawnSync.mock.calls.map(([command, args]) => [command, args])).toEqual([["npm", expected]]);
+      expect(exit).toHaveBeenCalledWith(0);
+    } finally {
+      process.argv = originalArgv;
+      vi.doUnmock("node:child_process");
+      vi.restoreAllMocks();
+      vi.resetModules();
+    }
+  });
+});
+
 describe("deferToQueue", () => {
   it("turns off only the queue-only legs and names the ones it turned off", () => {
     const full = fullCiPlan();
@@ -304,15 +545,34 @@ describe("deferToQueue", () => {
   });
 
   it("keeps every required test leg on the pull request", () => {
-    for (const leg of ["web", "electron", "mobile", "packages_websocket", "packages_agents", "packages_nodes", "packages_core", "blender"]) {
+    for (const leg of ["web", "electron", "mobile", "packages_websocket", "packages_agents", "packages_nodes", "packages_core", "packages_cli", "packages_engine", "packages_game", "blender"]) {
       expect(QUEUE_ONLY_LEGS).not.toContain(leg);
     }
   });
 
   it("lists only legs the diff did not already leave off", () => {
-    const p = plan(["web/src/components/Foo.tsx"]);
+    const p = plan(["packages/image-nodes/src/index.ts"]);
     expect(p.node_catalog).toBe(true);
+    expect(p.integration).toBe(false);
     expect(deferToQueue(p).deferred_to_queue).toEqual(["node_catalog"]);
+    expect(deferToQueue(plan(["web/src/components/Foo.tsx"])).deferred_to_queue).toEqual([]);
+  });
+
+  it("loads the harness registry from source under plain Node", () => {
+    // The `changes` job runs the planner with no install: Node strips the
+    // registry's types, and the planner's resolve hook maps its `.js`
+    // imports to the `.ts` sources. A registry Node cannot strip fails here
+    // instead of turning every CI run into a full one.
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
+    const out = execFileSync(process.execPath, ["scripts/ci-plan.mjs", "plan", "--base", head, "--head", head], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_OUTPUT: "" }
+    });
+    const planned = JSON.parse(out.slice(out.indexOf("{")));
+    expect(planned.full).toBe(false);
+    expect(planned.harness_gate).toBe(false);
+    expect(planned.typecheck).toBe(false);
   });
 
   it("is applied by the plan command only with --defer-to-queue", async () => {

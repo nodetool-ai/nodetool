@@ -5,6 +5,7 @@ import { SecretResponse } from "./ApiTypes";
 import { queryClient } from "../queryClient";
 import useRemoteSettingsStore from "./RemoteSettingStore";
 import { isString } from "../utils/typePredicates";
+import { useUnavailableModelStore } from "./UnavailableModelStore";
 
 /**
  * What the server learned by probing a credential. `unverifiable` is its own
@@ -15,7 +16,26 @@ export interface SecretValidation {
   status: "valid" | "invalid" | "unverifiable";
   valid: boolean;
   message: string;
+  /**
+   * What a valid key can pay for, when the server could tell. Anything but
+   * `ok` means the key works and the first real call would still fail.
+   */
+  account?: {
+    state: "ok" | "no_credit" | "no_quota" | "free_tier";
+    message: string;
+  };
+  /**
+   * Set when the key works only on the provider's other regional host. The
+   * server has already saved this region setting.
+   */
+  region?: { setting: string; value: string };
 }
+
+/** The account warning to show for a validation, or null when there is none. */
+export const accountWarning = (validation: SecretValidation): string | null =>
+  validation.account && validation.account.state !== "ok"
+    ? validation.account.message
+    : null;
 
 interface SecretsStore {
   secrets: SecretResponse[];
@@ -44,6 +64,7 @@ interface SecretsStore {
 const invalidateProviderDependentCaches = (): void => {
   queryClient.invalidateQueries({ queryKey: ["secrets"] });
   queryClient.invalidateQueries({ queryKey: ["providers"] });
+  queryClient.invalidateQueries({ queryKey: ["settings", "provider-credits"] });
   queryClient.invalidateQueries({ queryKey: ["language-models"] });
   queryClient.invalidateQueries({ queryKey: ["embedding-models"] });
   queryClient.invalidateQueries({ queryKey: ["image-models"] });
@@ -52,6 +73,9 @@ const invalidateProviderDependentCaches = (): void => {
   queryClient.invalidateQueries({ queryKey: ["video-models"] });
   queryClient.invalidateQueries({ queryKey: ["music-models"] });
   queryClient.invalidateQueries({ queryKey: ["3d-models"] });
+  // The Workers panel asks for a provider key until this status says it
+  // resolves (`useWorkers`).
+  queryClient.invalidateQueries({ queryKey: ["workers", "api-key-status"] });
   // A node's "Required setting … is not configured" warning reads this list,
   // which otherwise stays as it was when the app started.
   useRemoteSettingsStore
@@ -104,6 +128,7 @@ const useSecretsStore = create<SecretsStore>((set, get) => ({
       >[0] = { key, value };
       if (description !== undefined) input.description = description;
       await trpcClient.settings.secrets.upsert.mutate(input);
+      useUnavailableModelStore.getState().clear();
       await get().fetchSecrets();
       invalidateProviderDependentCaches();
     } catch (err: unknown) {
@@ -119,6 +144,7 @@ const useSecretsStore = create<SecretsStore>((set, get) => ({
     set({ error: null });
     try {
       await trpcClient.settings.secrets.delete.mutate({ key });
+      useUnavailableModelStore.getState().clear();
       // Refresh secrets list
       await get().fetchSecrets();
       invalidateProviderDependentCaches();

@@ -7,6 +7,7 @@
 
 using namespace vsthost;
 
+// native-rules #14: file-scope mutable failure counter
 static int g_fail = 0;
 static void check(bool ok, const char* name, const juce::String& detail = {}) {
     std::printf("  [%s] %s%s\n", ok ? "PASS" : "FAIL", name, detail.isEmpty() ? "" : (" -> " + detail).toRawUTF8());
@@ -79,7 +80,11 @@ int main(int argc, char** argv) {
         if (argc >= 3) {
             check(juce::File(juce::String(argv[2])).replaceWithText(changed), "writes nondefault state fixture");
         }
-        check(inst.setState({}, error) && inst.getState() == state, "empty state restores the default", error);
+        juce::AudioBuffer<float> live;
+        check(renderWithState(inst, false, {}, rate, 48000, events, live, error) && inst.getState() == changed,
+              "render without applying state preserves editor changes", error);
+        check(renderWithState(inst, true, {}, rate, 48000, events, live, error) && inst.getState() == state,
+              "render with empty state restores the default", error);
         check(inst.setState(changed, error) && inst.getState() == changed, "and the changed state applies again", error);
         check(inst.setState(state, error), "back to the default", error);
     }

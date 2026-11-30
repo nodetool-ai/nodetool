@@ -166,7 +166,12 @@ jobs:
       matrix:
         include:
           - os: windows-2022
-          - os: ubuntu-latest
+          # Not ubuntu-latest: on Ubuntu 26.04 glibc's Scrt1.o carries an
+          # x86-64-v3 ISA note, and the linker copies it into every
+          # executable, so the account helper and the VST host refuse to start
+          # on older CPUs whatever -march says (#7950). 24.04 also keeps the
+          # glibc floor of the native binaries lower.
+          - os: ubuntu-24.04
           - os: macos-latest
             arch: x64
           - os: macos-latest
@@ -201,7 +206,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: .release-tools
-          sparse-checkout: scripts/smoke-backend-bundle.mjs
+          sparse-checkout: |
+            scripts/smoke-backend-bundle.mjs
+            scripts/check-linux-isa-baseline.mjs
+            .github/scripts/with-window-manager.sh
           sparse-checkout-cone-mode: false
 
       - name: Print selected version
@@ -256,25 +264,42 @@ jobs:
           security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
           security import $CERTIFICATE_PATH -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
-          security list-keychain -d user -s $KEYCHAIN_PATH
+          existing_keychains=()
+          while IFS= read -r kc; do
+            kc="${kc#"${kc%%[![:space:]]*}"}"
+            kc="${kc#\"}"
+            kc="${kc%\"}"
+            [ -n "$kc" ] && existing_keychains+=("$kc")
+          done < <(security list-keychain -d user)
+          security list-keychain -d user -s "$KEYCHAIN_PATH" "${existing_keychains[@]}"
           xcrun notarytool store-credentials "AC_PASSWORD" \
             --apple-id "$APPLE_ID" \
             --team-id "$APPLE_TEAM_ID" \
             --password "$APPLE_APP_SPECIFIC_PASSWORD"
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
       - name: Install system libraries for keytar (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y libsecret-1-dev flatpak flatpak-builder
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
           flatpak install --user -y flathub org.electronjs.Electron2.BaseApp//24.08
+
+      # The runner's compiler emitted x86-64-v3 code (AVX2, BMI2, FMA) without
+      # being asked to, so v0.8.18 failed on older CPUs (#7950). Every native
+      # build in this job reads these flags: node-gyp during npm ci and
+      # afterPack, and CMake for the VST host and the account helper.
+      - name: Pin the x86-64 baseline for native builds (Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          echo "CFLAGS=-march=x86-64 -mtune=generic" >> "$GITHUB_ENV"
+          echo "CXXFLAGS=-march=x86-64 -mtune=generic" >> "$GITHUB_ENV"
 
       - name: Configure node-gyp Python path
         shell: bash
@@ -320,18 +345,38 @@ jobs:
       # electron/vst-host/ as resources/vst-host/; on macOS it is a universal
       # binary that the app's signing and notarization cover.
       - name: Install VST host build libraries (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libx11-dev libxext-dev libxinerama-dev \
-            libxrandr-dev libxcursor-dev libfreetype6-dev libfontconfig1-dev
+            libxrandr-dev libxcursor-dev libfreetype6-dev libfontconfig1-dev \
+            xvfb xauth dbus-x11 xfwm4 x11-utils
 
       - name: Build VST host
         shell: bash
-        run: node electron/scripts/build-vst-host.mjs --test
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            # The editor test needs a display and window-manager atoms, even headlessly.
+            # The wrapper comes from the workflow commit, so source_tag recovery of
+            # an older tag gets it too.
+            bash .release-tools/.github/scripts/with-window-manager.sh node electron/scripts/build-vst-host.mjs --test
+          else
+            node electron/scripts/build-vst-host.mjs --test
+          fi
+
+      # The cloud account helper (native/account-helper). electron-builder packs
+      # electron/account-helper/ as resources/account-helper/. On Linux it links
+      # libsecret for the keychain, as keytar does.
+      - name: Install account helper build libraries (Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        run: sudo apt-get install -y libsecret-1-dev
+
+      - name: Build account helper
+        shell: bash
+        run: node electron/scripts/build-account-helper.mjs --test
 
       - name: Create Web Build Archive
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash
         id: create_archive
         run: |
@@ -347,7 +392,7 @@ jobs:
       # into electron/package.json above; --smoke validates the bundle before we
       # ship it.
       - name: Build MCP bundle (.mcpb)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash -l {0}
         run: |
           set -euo pipefail
@@ -360,7 +405,7 @@ jobs:
       # artifact (docs/sdk/protocol-v1-compatibility.md), built once on Linux.
       # The producing commit and release tag are stamped into its index.
       - name: Build SDK contract bundle
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash -l {0}
         run: |
           set -euo pipefail
@@ -700,6 +745,12 @@ jobs:
           fi
           mv "${manifests[0]}" "${manifests[0]%.yml}-${{ matrix.arch }}.yml"
 
+      # The AppImage and the Flatpak both pack linux-unpacked. Fail before
+      # upload if any of it needs more than an x86-64-v2 CPU (#7950).
+      - name: Check the Linux x64 CPU baseline
+        if: matrix.os == 'ubuntu-24.04'
+        run: node .release-tools/scripts/check-linux-isa-baseline.mjs electron/dist/linux-unpacked/resources
+
       # See the Windows step above. The x64 macOS app is cross-built on an
       # arm64 runner, and its bundled Node can't run natively there, so only
       # the arm64 job boots its backend.
@@ -893,7 +944,7 @@ jobs:
 
       # ── Workflow artifacts (downloadable from the Actions run page) ────
       - name: Upload web build artifact
-        if: matrix.os == 'ubuntu-latest' && always()
+        if: matrix.os == 'ubuntu-24.04' && always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nodetool-web
@@ -902,7 +953,7 @@ jobs:
           path: nodetool-web-*.zip
 
       - name: Upload MCP bundle artifact
-        if: matrix.os == 'ubuntu-latest' && always()
+        if: matrix.os == 'ubuntu-24.04' && always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nodetool-mcpb
@@ -911,7 +962,7 @@ jobs:
           path: dist/nodetool-*.mcpb
 
       - name: Upload SDK contract bundle artifact
-        if: matrix.os == 'ubuntu-latest' && always()
+        if: matrix.os == 'ubuntu-24.04' && always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nodetool-sdk-contract
@@ -935,6 +986,18 @@ jobs:
             electron/dist/*.blockmap
             electron/dist/*.yml
 
+  # The native timeline app with the NodeTool server inside, for macOS,
+  # Windows and Linux. Its assets join the published release separately. It builds the
+  # run's own commit, so a desktop recovery from source_tag skips it.
+  native-timeline:
+    name: Native timeline
+    needs: [preflight]
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.ref == github.sha }}
+    uses: ./.github/workflows/native-timeline-release.yml
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+    secrets: inherit
+
   nightly-docker-tag:
     name: Retag GHCR image for nightly
     # Waits for the desktop build so :nightly only moves when it succeeded.
@@ -949,7 +1012,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
 
       - name: Login to GHCR
-        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0  # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
@@ -997,7 +1060,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [preflight, release-build]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.release-build.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.channel == 'nightly' || github.event.inputs.version != '') }}
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.release-build.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.channel == 'nightly' || github.event.inputs.version != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1010,7 +1073,7 @@ jobs:
       - name: Download release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: '*'
+          pattern: '{electron-*,nodetool-*}'
           merge-multiple: true
           path: release-assets
 
@@ -1044,7 +1107,7 @@ jobs:
           echo "Removed ${removed} debug-only file(s)."
 
       - name: Publish release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ needs.preflight.outputs.ref }}
@@ -1062,3 +1125,44 @@ jobs:
             release-assets/*.mcpb
             release-assets/nodetool-sdk-v1-contract-*.tar
           fail_on_unmatched_files: true
+
+  publish-native-timeline:
+    name: Attach native Timeline packages
+    needs: [preflight, publish-release, native-timeline]
+    if: ${{ !cancelled() && needs.publish-release.result == 'success' && needs.native-timeline.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified Timeline artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: timeline-*
+          merge-multiple: true
+          path: timeline-assets
+      - name: Attach Timeline packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          assets=(
+            "nodetool-timeline-$VERSION-macos-arm64.zip"
+            "nodetool-timeline-$VERSION-windows-x64.zip"
+            "nodetool-timeline-$VERSION-linux-x64.AppImage"
+          )
+          for asset in "${assets[@]}"; do
+            test -s "timeline-assets/$asset" || { echo "::error::Missing Timeline package $asset"; exit 1; }
+          done
+          uploaded=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
+          pending=()
+          for asset in "${assets[@]}"; do
+            if ! grep -Fxq -- "$asset" <<< "$uploaded"; then
+              pending+=("timeline-assets/$asset")
+            fi
+          done
+          if (( ${#pending[@]} > 0 )); then
+            gh release upload "$TAG" "${pending[@]}"
+          fi

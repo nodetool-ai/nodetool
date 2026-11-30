@@ -88,12 +88,14 @@ function links(tag: string): Record<string, string> {
     workflow_id: `${tag}-workflow`,
     image_document_id: `${tag}-image-document`,
     js_script_id: `${tag}-js-script`,
+    asset_id: `${tag}-asset`,
     timeline_id: `${tag}-timeline-sequence`,
     project_id: `${tag}-project`,
     thread_id: `${tag}-thread`,
     generation_id: `${tag}-generation`,
     attempt_id: `${tag}-generation-attempt`,
-    output_id: `${tag}-generation-output`
+    output_id: `${tag}-generation-output`,
+    item_id: `${tag}-search-item`
   };
 }
 
@@ -107,12 +109,14 @@ function parentIds(tag: string): Record<string, string> {
     nodetool_workflows: `${tag}-workflow`,
     image_documents: `${tag}-image-document`,
     js_scripts: `${tag}-js-script`,
+    nodetool_assets: `${tag}-asset`,
     timeline_sequences: `${tag}-timeline-sequence`,
     projects: `${tag}-project`,
     nodetool_threads: `${tag}-thread`,
     nodetool_predictions: `${tag}-generation`,
     nodetool_generation_attempts: `${tag}-generation-attempt`,
-    nodetool_generation_outputs: `${tag}-generation-output`
+    nodetool_generation_outputs: `${tag}-generation-output`,
+    nodetool_search_items: `${tag}-search-item`
   };
 }
 
@@ -127,10 +131,12 @@ const SEED_ORDER = [
   "mcp_oauth_grants",
   "image_documents",
   "js_scripts",
+  "nodetool_assets",
   "timeline_sequences",
   "nodetool_predictions",
   "nodetool_generation_attempts",
-  "nodetool_generation_outputs"
+  "nodetool_generation_outputs",
+  "nodetool_search_items"
 ];
 
 function orderedEntries(): PersonalDataEntry[] {
@@ -295,6 +301,7 @@ describe("erasePersonalData", () => {
       "nodetool_generation_attempts",
       "nodetool_generation_outputs",
       "nodetool_generation_webhook_deliveries",
+      "nodetool_search_chunks",
       "run_events",
       "run_inbox_messages",
       "trigger_inputs"
@@ -555,17 +562,45 @@ describe("exportPersonalData", () => {
     const dump = await exportPersonalData(SUBJECT);
     const excluded = dump.excluded.map((row) => row.table).sort();
     expect(excluded).toEqual([
+      "access_epochs",
+      "cloud_link_documents",
+      "cloud_link_files",
+      "cloud_link_workspace_files",
+      "cloud_links",
+      "cloud_receives",
+      "cloud_sends",
+      "cloud_transfer_attempts",
+      "cloud_transfers",
+      "document_activity",
       "mcp_oauth_clients",
       "mcp_oauth_tokens",
       "nodetool_analytics_daily",
       "nodetool_analytics_events",
+      "nodetool_document_admitted_files",
+      "nodetool_document_ref_sets",
+      "nodetool_document_refs",
       "nodetool_generation_attachments",
       "nodetool_generation_attempts",
       "nodetool_generation_outputs",
       "nodetool_generation_webhook_deliveries",
+      "nodetool_search_chunks",
+      "nodetool_search_items",
+      "nodetool_search_leases",
       "nodetool_team_tasks",
+      "oauth_pending_entries",
+      "project_blobs",
+      "project_erased_files",
+      "project_missing_files",
+      "project_workspace_hashes",
+      "recovery_copies",
       "resource_change_outbox",
+      "revision_set_entries",
+      "revision_set_files",
+      "revision_set_workspace_files",
+      "revision_sets",
       "run_inbox_messages",
+      "transfer_placements",
+      "transferred_conversations",
       "worker_instances",
       "worker_profiles"
     ]);

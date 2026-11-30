@@ -14,6 +14,9 @@
       "path": "../app-runtime"
     },
     {
+      "path": "../asset-services"
+    },
+    {
       "path": "../config"
     },
     {
@@ -32,7 +35,13 @@
       "path": "../model-pricing"
     },
     {
+      "path": "../compute"
+    },
+    {
       "path": "../models"
+    },
+    {
+      "path": "../search-services"
     },
     {
       "path": "../protocol"
@@ -83,7 +92,16 @@
       "path": "../gpu"
     },
     {
+      "path": "../huggingface"
+    },
+    {
       "path": "../sandbox-runtime"
+    },
+    {
+      "path": "../presets"
+    },
+    {
+      "path": "../pack-core"
     }
   ]
 }

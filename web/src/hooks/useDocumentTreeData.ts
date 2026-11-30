@@ -1,6 +1,7 @@
 import { useMemo, useRef } from "react";
 import type { Entity } from "@nodetool-ai/protocol";
 
+import type { DocumentOrigin } from "../lib/cloud/documentOrigin";
 import { trpc } from "../trpc/client";
 
 export type DocumentTreeLeafType =
@@ -24,6 +25,8 @@ export interface DocumentTreeLeaf {
   readonly entity?: Entity;
   /** Set on a document another user shared with the caller: their role. */
   readonly sharedRole?: "viewer" | "editor";
+  /** Set on a document of a cloud server in the desktop app. Absent means local. */
+  readonly origin?: DocumentOrigin;
 }
 
 export interface DocumentTreeGroup {
@@ -34,7 +37,9 @@ export interface DocumentTreeGroup {
     | "text"
     | "agents"
     | "entities"
-    | "shared";
+    | "shared"
+    | "cloud"
+    | "cloudShared";
   readonly label: string;
   readonly children: readonly DocumentTreeLeaf[];
 }
@@ -56,7 +61,7 @@ export const UNTITLED_DOCUMENT_NAMES: Record<DocumentTreeLeafType, string> = {
   script: "Untitled script",
   storyboard: "Untitled storyboard",
   timeline: "Untitled video",
-  entity: "Untitled entity",
+  entity: "Untitled reference",
   jsscript: "Untitled JS script",
   game: "Untitled game",
   text: "Untitled text file"
@@ -69,7 +74,7 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentTreeLeafType, string> = {
   script: "Script",
   storyboard: "Storyboard",
   timeline: "Timeline",
-  entity: "Entity",
+  entity: "Reference",
   jsscript: "JS script",
   game: "Game",
   text: "Text file"
@@ -99,7 +104,7 @@ const GROUPS: readonly {
   },
   { id: "text", label: "Text files", types: ["text"] },
   { id: "agents", label: "Agents & code", types: ["jsscript"] },
-  { id: "entities", label: "Entities", types: ["entity"] }
+  { id: "entities", label: "References", types: ["entity"] }
 ];
 
 /**

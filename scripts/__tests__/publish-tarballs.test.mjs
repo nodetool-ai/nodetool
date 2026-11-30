@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const RELEASE_FILES = [
+  "scripts/package-manager.mjs",
   "scripts/publish-packages.mjs",
   "scripts/smoke-packed-cli.mjs",
   "scripts/minimal-dependency-guard.mjs",
@@ -30,11 +31,11 @@ function fixtureRepository(root) {
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
   mkdirSync(join(root, "packages/protocol/dist"), { recursive: true });
   writeFileSync(join(root, "packages/protocol/dist/runtime-npm-packages.js"), 'export const RUNTIME_NPM_PACKAGES = { typescript: { npmPackages: ["typescript@npm:@typescript/typescript6@6.0.2"], packageNames: ["typescript"] } };');
-  for (const name of ["mediabunny", "@mediabunny/server"]) {
+  for (const name of ["mediabunny"]) {
     mkdirSync(join(root, "node_modules", name), { recursive: true });
     writeFileSync(join(root, "node_modules", name, "package.json"), JSON.stringify({ name, version: "4.5.6" }));
   }
-  symlinkSync(join(source, "node_modules/typescript"), join(root, "node_modules/typescript"), "dir");
+  symlinkSync(join(source, "node_modules/typescript"), join(root, "node_modules/typescript"), process.platform === "win32" ? "junction" : "dir");
   const packages = ["core-nodes", "game-nodes", "game-renderer", "pack-core", "node-catalog", "cli"];
   for (const name of packages) {
     const dir = join(root, "packages", name);
@@ -87,7 +88,7 @@ if (args[0] === "pack") {
   const filename = manifest.name.replaceAll("/", "-").replace("@", "") + ".tgz";
   const dest = args[args.indexOf("--pack-destination") + 1];
   const file = join(dest, filename);
-  const packed = spawnSync("tar", ["-czf", file, "-C", staging, "package"]);
+  const packed = spawnSync("tar", ["-czf", filename, "-C", staging, "package"], { cwd: dest });
   rmSync(staging, { recursive: true, force: true });
   if (packed.status !== 0) { process.exit(1); }
   record({ name: manifest.name, file, integrity: integrity(file) });
@@ -148,7 +149,7 @@ if (args[0] === "pack") {
         "@nodetool-ai/core-nodes", "@nodetool-ai/game-nodes", "@nodetool-ai/game-renderer"
       ]);
       const coreArtifact = packs.find(call => call.name === "@nodetool-ai/pack-core");
-      const coreExtracted = spawnSync("tar", ["-xOf", coreArtifact.file, "package/dist/index.json"], { encoding: "utf8" });
+      const coreExtracted = spawnSync("tar", ["-xOf", basename(coreArtifact.file), "package/dist/index.json"], { cwd: dirname(coreArtifact.file), encoding: "utf8" });
       expect(coreExtracted.status, coreExtracted.stderr).toBe(0);
       const runtimeCatalog = JSON.parse(coreExtracted.stdout);
       for (const pin of runtimeCatalog.packs) {
@@ -156,7 +157,7 @@ if (args[0] === "pack") {
         expect(pin.installBytes).toBeGreaterThan(0);
       }
       const catalogArtifact = packs.find(call => call.name === "@nodetool-ai/node-catalog");
-      const extracted = spawnSync("tar", ["-xOf", catalogArtifact.file, "package/dist/index.json"], { encoding: "utf8" });
+      const extracted = spawnSync("tar", ["-xOf", basename(catalogArtifact.file), "package/dist/index.json"], { cwd: dirname(catalogArtifact.file), encoding: "utf8" });
       expect(extracted.status, extracted.stderr).toBe(0);
       const pinned = JSON.parse(extracted.stdout);
       expect(runtimeCatalog).toEqual(pinned);
@@ -167,10 +168,9 @@ if (args[0] === "pack") {
       expect(pinned.installPins).toEqual(expect.arrayContaining([
         { name: "@nodetool-ai/game-renderer", version: "1.2.3", integrity: packs.find(call => call.name === "@nodetool-ai/game-renderer").integrity },
         { name: "@typescript/typescript6", installName: "typescript", version: "6.0.2", integrity: expect.stringMatching(/^sha512-/), installBytes: expect.any(Number) },
-        { name: "mediabunny", version: "4.5.6", shared: true, integrity: expect.stringMatching(/^sha512-/) },
-        { name: "@mediabunny/server", version: "4.5.6", shared: true, integrity: expect.stringMatching(/^sha512-/) }
+        { name: "mediabunny", version: "4.5.6", shared: true, integrity: expect.stringMatching(/^sha512-/) }
       ]));
-      expect(pinned.installPins).toHaveLength(4);
+      expect(pinned.installPins).toHaveLength(3);
       expect(pinned.installPins.find(pin => pin.installName === "typescript").installBytes).toBeGreaterThan(0);
     } finally {
       rmSync(root, { recursive: true, force: true });

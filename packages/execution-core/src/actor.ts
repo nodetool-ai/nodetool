@@ -44,6 +44,8 @@ import type {
 import {
   createInvocationAccount,
   inInvocationAccount,
+  inNodeCostSlot,
+  type NodeCostSlot,
   isContentFilterRefusal,
   isRecoverableNodeError,
   providerFailureDetail
@@ -194,6 +196,13 @@ export function enumerateAllPendingKeys(
 
 export interface ActorResult {
   outputs: Record<string, unknown>;
+  /**
+   * The committed result of each correlated invocation, one per invocation
+   * key in first-fired order. A fan-out fires a node once per item, so
+   * `outputs` (the last result) holds only the final item. Absent for modes
+   * that do not fire per key.
+   */
+  invocationOutputs?: Record<string, unknown>[];
   error?: string;
   errorDetail?: NodeErrorDetail;
 }
@@ -264,6 +273,13 @@ export class NodeActor {
   /** Latest execution result. */
   private _latestResult: Record<string, unknown> | null = null;
 
+  /**
+   * Latest result per invocation key, in first-fired order. Within one key
+   * the last result wins, so a chunk stream still collapses to its final
+   * frame while each fanned-out item keeps its own entry.
+   */
+  private _invocationResults = new Map<string, Record<string, unknown>>();
+
   /** Collected non-null outputs for streaming-output nodes. */
   private _streamingCollectedOutputs: Record<string, unknown> | null = null;
 
@@ -303,6 +319,7 @@ export class NodeActor {
   private _emitMessage: (msg: unknown) => void;
   /** Optional execution context passed into node executors. */
   private _executionContext: ProcessingContext | undefined;
+  private readonly _costSlot: NodeCostSlot = { cost: null };
   /** Control context for controller nodes (injected as _control_context input). */
   private _controlContext: Record<string, unknown> | null;
 
@@ -388,7 +405,7 @@ export class NodeActor {
     return withNodeSpan(
       // Stryker disable next-line ObjectLiteral: OpenTelemetry span attributes are observability, not a behavioural contract
       { nodeId: this.node.id, nodeType: this.node.type },
-      (span) => this._runImpl(span)
+      (span) => inNodeCostSlot(this._costSlot, () => this._runImpl(span))
     );
   }
 
@@ -475,7 +492,11 @@ export class NodeActor {
       "completed",
       skipResult ? undefined : (this._latestResult ?? {})
     );
-    return { outputs: this._latestResult ?? {} };
+    const result: ActorResult = { outputs: this._latestResult ?? {} };
+    if (this._invocationResults.size > 0) {
+      result.invocationOutputs = [...this._invocationResults.values()];
+    }
+    return result;
   }
 
   /**
@@ -489,6 +510,8 @@ export class NodeActor {
    * live-test experience.
    */
   private async _runExecutionMode(): Promise<void> {
+    // A run cancelled before this actor started must not execute the node.
+    if (this._cancelSignal.aborted) return;
     const triggerEvent = this._executionContext?.triggerEvent;
     if (
       this.node.is_trigger &&
@@ -802,7 +825,11 @@ export class NodeActor {
     // deliberate batch-of-batches properties (e.g. "list[list[int]]"); per-edge
     // list values stay nested as one entry each in that case.
     const isNestedListHandle = (h: string): boolean => {
-      const typeStr = this.node.propertyTypes?.[h];
+      const propertyTypes = this.node.propertyTypes;
+      const typeStr =
+        propertyTypes && Object.hasOwn(propertyTypes, h)
+          ? propertyTypes[h]
+          : undefined;
       if (!typeStr) return false;
       const meta = TypeMetadata.fromString(typeStr);
       return meta.isListType() && meta.args.length > 0 && meta.args[0].isListType();
@@ -1225,7 +1252,7 @@ export class NodeActor {
       : "";
 
     for (const handle of emittedHandles) {
-      const corr = declared[handle];
+      const corr = Object.hasOwn(declared, handle) ? declared[handle] : undefined;
       if (!corr) {
         perSlot[handle] = invocationLineage;
         continue;
@@ -1567,6 +1594,10 @@ export class NodeActor {
   private async _executeWithInputs(
     inputs: Record<string, unknown>
   ): Promise<void> {
+    // Cancel closes the inbox, which ends the scheduler loop with whatever
+    // sticky values it holds. Firing on them would run the node on partial
+    // input after the user stopped the run.
+    if (this._cancelSignal.aborted) return;
     // Merge node properties as defaults — edge inputs override.
     // This matches Python's behavior where process() always receives
     // the node's own property values as baseline inputs.
@@ -1607,6 +1638,7 @@ export class NodeActor {
     );
     if (outputs === SKIPPED) return;
     this._latestResult = outputs;
+    this._commitInvocationResult(outputs);
     await this._sendOutputs(
       this.node.id,
       outputs,
@@ -1615,6 +1647,16 @@ export class NodeActor {
     // Site #1 (RFC §5): correlated process() — one per ready key, so N/run
     // for a generator (the primary 6×-collapse fix).
     this._emitGenerationComplete(outputs, inputs);
+  }
+
+  /** Record one committed invocation result under its invocation key. */
+  private _commitInvocationResult(outputs: Record<string, unknown>): void {
+    const scope = this._correlation?.invocationScope ?? [];
+    const key =
+      scope.length > 0 && this._currentInvocationLineage
+        ? (tryProjectLineageKey(this._currentInvocationLineage, scope) ?? "")
+        : "";
+    this._invocationResults.set(key, outputs);
   }
 
   /**
@@ -1661,6 +1703,7 @@ export class NodeActor {
           case "end_stream":
             this._completeOutputSlots();
             this._latestResult = { ...(this._streamingCollectedOutputs ?? {}) };
+            this._commitInvocationResult(this._latestResult);
             // `end_stream` keeps what the stream produced, so the invocation
             // committed — it just committed early. Skipping the commit marker
             // would hide those outputs from replay and asset autosave, which
@@ -1672,6 +1715,7 @@ export class NodeActor {
         }
       }
       this._latestResult = { ...(this._streamingCollectedOutputs ?? {}) };
+      this._commitInvocationResult(this._latestResult);
       // Site #4 (RFC §5): genProcess stream-end — ONCE per stream, carrying the
       // overwrite-merged _streamingCollectedOutputs. Per-yield partials stay on
       // output_update (chunks); multi-artifact-per-output-slot streaming is OUT
@@ -1784,7 +1828,7 @@ export class NodeActor {
     // Collect groups whose handles appear in the frame.
     const groupHandles = new Map<string, string[]>(); // group root → handles
     for (const handle of Object.keys(frame)) {
-      const corr = declared[handle];
+      const corr = Object.hasOwn(declared, handle) ? declared[handle] : undefined;
       if (!corr || corr.kind !== "iteration") continue;
       const root = iterationRootId(this.node.id, handle, corr.group);
       let arr = groupHandles.get(root);
@@ -1846,7 +1890,7 @@ export class NodeActor {
     const groupTokens = new Map<string, number>(); // root -> minted index
     const perSlotLineage: Record<string, CorrelationLineage> = {};
     for (const slot of Object.keys(values)) {
-      const corr = declared[slot];
+      const corr = Object.hasOwn(declared, slot) ? declared[slot] : undefined;
       if (corr?.kind === "iteration") {
         const root = iterationRootId(this.node.id, slot, corr.group);
         let index = groupTokens.get(root);
@@ -1877,7 +1921,11 @@ export class NodeActor {
     slot: string,
     hints: OutputRoutingHints
   ): CorrelationLineage | undefined {
-    const corr = this.node.output_correlation?.[slot];
+    const outputCorr = this.node.output_correlation;
+    const corr =
+      outputCorr && Object.hasOwn(outputCorr, slot)
+        ? outputCorr[slot]
+        : undefined;
     if (!corr || corr.kind !== "aggregate") return undefined;
     if (corr.collapse !== "innermost") return undefined;
     if (!this._correlation) return undefined;
@@ -1906,7 +1954,11 @@ export class NodeActor {
     slot: string,
     hints: OutputRoutingHints
   ): CorrelationLineage | undefined {
-    const corr = this.node.output_correlation?.[slot];
+    const outputCorr = this.node.output_correlation;
+    const corr =
+      outputCorr && Object.hasOwn(outputCorr, slot)
+        ? outputCorr[slot]
+        : undefined;
     if (!corr || corr.kind !== "iteration") return undefined;
     const root = iterationRootId(this.node.id, slot, corr.group);
     const parentLineage = hints.invocationLineage ?? EMPTY_LINEAGE;
@@ -2014,6 +2066,7 @@ export class NodeActor {
     }
 
     for await (const item of this.inbox.iterInput("__control__")) {
+      if (this._cancelSignal.aborted) break;
       const event = item as ControlEvent;
       if (event.event_type === "stop") {
         break;
@@ -2175,7 +2228,8 @@ export class NodeActor {
         isObjectValue(this.node.properties)
           ? (this.node.properties as Record<string, unknown>)
           : null,
-      provider_cost: this._executionContext?.getProviderCost?.() ?? null
+      // This node's own charge. The context slot is shared by every actor.
+      provider_cost: this._costSlot.cost
     };
     // Omitted (not null) when absent: every consumer treats a missing
     // detail as "no structured cause", and the reliability goldens pin

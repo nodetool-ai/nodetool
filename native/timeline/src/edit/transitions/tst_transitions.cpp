@@ -1,6 +1,10 @@
+#include "../../../tests/TestAssetCacheRoot.h"
 #include "app/EditRegistry.h"
 #include "wiring/WiringFixture.h"
 #include "wiring/SourceDurations.h"
+#include "edit/transitions/TransitionController.h"
+#include "ui/MediaVersion.h"
+#include <QTemporaryDir>
 #include "model/TimelineJson.h"
 #include "edit/ClipGestureController.h"
 #include "playback/PlaybackClock.h"
@@ -15,6 +19,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
+#include <QStyleHints>
 #include <QtTest>
 #include <cstdio>
 #include <memory>
@@ -58,7 +63,9 @@ private slots:
     void init() { QTest::failOnWarning(QRegularExpression(".*Binding loop.*")); }
     void panelSelection() {
         TimelineModel model; load(model, fixture()); PlaybackClock clock;
+        TestAssetCacheRoot assetCache;
         QQmlEngine engine;
+        assetCache.install(engine);
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/TimelineEditor.qml"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> editor(component.createWithInitialProperties({
@@ -72,17 +79,61 @@ private slots:
         };
         auto* section = findPanel(qobject_cast<QQuickItem*>(editor.get())); QVERIFY(section);
         QCOMPARE(section->property("implicitHeight").toDouble(), 0.0);
+        // Selecting the clip is not selecting its transition.
         gestures->setSelection({"cut-b"});
+        QCoreApplication::processEvents();
+        QCOMPARE(section->property("implicitHeight").toDouble(), 0.0);
+        gestures->selectEdit("cut-b", "start");
         QTRY_VERIFY(section->property("implicitHeight").toDouble() > 0);
         QVERIFY(textSignal(control(section, "transitionType"), "change", "wipe"));
         QCOMPARE(transition(model).value("type").toString(), QString("wipe"));
         gestures->setSelection({"cut-a", "cut-b"});
         QTRY_COMPARE(section->property("implicitHeight").toDouble(), 0.0);
     }
+    // A click on the wedge selects the transition, and a click elsewhere on the clip leaves it.
+    void clickingTheWedgeSelectsTheTransition() {
+        TimelineModel model; load(model, fixture()); PlaybackClock clock;
+        QVERIFY(model.applyEdit("setClipTransition", {{"clipId", "cut-b"}, {"mode", "wipe"}}));
+        TestAssetCacheRoot assetCache;
+        QQmlEngine engine;
+        assetCache.install(engine);
+        QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/TimelineEditor.qml"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> editor(component.createWithInitialProperties({
+            {"timeline", QVariant::fromValue(&model)}, {"clock", QVariant::fromValue(&clock)}, {"width", 1000}, {"height", 700}}));
+        QVERIFY2(editor, qPrintable(component.errorString()));
+        QQuickWindow window;
+        window.resize(1000, 700);
+        auto* root = qobject_cast<QQuickItem*>(editor.get());
+        root->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto* gestures = editor->findChild<ClipGestureController*>("clipGestures"); QVERIFY(gestures);
+        const std::function<QQuickItem*(QQuickItem*, const QString&)> named = [&](QQuickItem* item, const QString& name) -> QQuickItem* {
+            if (item->objectName() == name) { return item; }
+            for (auto* child : item->childItems()) { if (auto* found = named(child, name)) { return found; } }
+            return nullptr;
+        };
+        QTRY_VERIFY(named(root, "clip-cut-b"));
+        auto* clip = named(root, "clip-cut-b");
+        QTRY_VERIFY(named(clip, "transitionWedge"));
+        auto* wedge = named(clip, "transitionWedge");
+        auto* section = named(root, "inspectorTransition"); QVERIFY(section);
+        QTRY_VERIFY(wedge->width() > 8);
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, wedge->mapToScene({2, wedge->height() / 2}).toPoint());
+        QTRY_COMPARE(gestures->selectedEdit().value("clipId").toString(), QString("cut-b"));
+        QCOMPARE(gestures->selection(), QStringList({"cut-b"}));
+        QTRY_VERIFY(section->property("implicitHeight").toDouble() > 0);
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 20);
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, clip->mapToScene({clip->width() - 8, clip->height() / 2}).toPoint());
+        QTRY_VERIFY(gestures->selectedEdit().isEmpty());
+        QTRY_COMPARE(section->property("implicitHeight").toDouble(), 0.0);
+    }
     void pointerAndKeyboard() {
         TimelineModel model; load(model, fixture());
         QVERIFY(model.applyEdit("setClipTransition", {{"clipId", "cut-b"}, {"mode", "wipe"}}));
-        QQmlEngine engine; auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")});
+        QQmlEngine engine; auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")}); gestures->insert("selectedEdit", QVariantMap{{"clipId", "cut-b"}, {"edge", "start"}});
         auto root = panel(engine, model, *gestures); QVERIFY(root);
         auto* item = qobject_cast<QQuickItem*>(root.get()); QVERIFY(item);
         QQuickWindow window; window.resize(360, 900); item->setParentItem(window.contentItem());
@@ -115,7 +166,7 @@ private slots:
     void softnessKeyboard() {
         TimelineModel model; load(model, fixture());
         QVERIFY(model.applyEdit("setClipTransition", {{"clipId", "cut-b"}, {"mode", "wipe"}}));
-        QQmlEngine engine; auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")});
+        QQmlEngine engine; auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")}); gestures->insert("selectedEdit", QVariantMap{{"clipId", "cut-b"}, {"edge", "start"}});
         auto root = panel(engine, model, *gestures); QVERIFY(root);
         auto* item = qobject_cast<QQuickItem*>(root.get()); QVERIFY(item);
         QQuickWindow window; window.resize(360, 900); item->setParentItem(window.contentItem());
@@ -154,7 +205,7 @@ private slots:
         QFETCH(QString, expectedText);
         TimelineModel model; load(model, fixture());
         QVERIFY(model.applyEdit("setClipTransition", {{"clipId", "cut-b"}, {"mode", "wipe"}}));
-        QQmlEngine engine; auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")});
+        QQmlEngine engine; auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")}); gestures->insert("selectedEdit", QVariantMap{{"clipId", "cut-b"}, {"edge", "start"}});
         auto root = panel(engine, model, *gestures); QVERIFY(root);
         auto* caption = root->findChild<QObject*>(objectName); QVERIFY(caption);
         QCOMPARE(caption->property("text").toString(), expectedText);
@@ -243,6 +294,7 @@ private slots:
         auto parsed = nt::parseTimelineJson(QJsonDocument(fixture).toJson()); QVERIFY(parsed.timeline);
         model.setTimeline(std::move(*parsed.timeline)); QCoreApplication::processEvents();
         click("clip-c"); QCoreApplication::processEvents();
+        gestures()->selectEdit("c", "start"); QCoreApplication::processEvents();
         // Selection reveals nested Inspector positioners whose geometry needs polish.
         QVERIFY(QQuickTest::qWaitForPolish(view.get()));
         auto* softness = item("transitionSoftness"); QVERIFY(softness);
@@ -270,7 +322,7 @@ private slots:
     void softnessPointer() {
         TimelineModel model; load(model, fixture());
         QVERIFY(model.applyEdit("setClipTransition", {{"clipId", "cut-b"}, {"mode", "wipe"}}));
-        QQmlEngine engine; auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")});
+        QQmlEngine engine; auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")}); gestures->insert("selectedEdit", QVariantMap{{"clipId", "cut-b"}, {"edge", "start"}});
         auto root = panel(engine, model, *gestures); QVERIFY(root);
         auto* item = qobject_cast<QQuickItem*>(root.get()); QVERIFY(item);
         QQuickWindow window; window.resize(360, 900); item->setParentItem(window.contentItem());
@@ -308,10 +360,64 @@ private slots:
         QCOMPARE(result[0].toObject().value("durationMs").toDouble(), 1500.0);
         QCOMPARE(result[31999].toObject().value("durationMs").toDouble(), 1500.0);
     }
+    // The web store's trimClip grows a hold, whose source window does not move.
+    void aHeldPredecessorGrowsUnderATransition() {
+        const auto edit = nt::app::findEdit("setTransitionDuration"); QVERIFY(edit);
+        const auto keyframe = [](double t, double sourceMs) { return QJsonObject{{"t", t}, {"sourceMs", sourceMs}}; };
+        const auto grownWith = [&](const QJsonArray& keyframes) {
+            const auto clip = [](const QString& id, double startMs) {
+                return QJsonObject{{"id", id}, {"trackId", "v"}, {"startMs", startMs}, {"durationMs", 1000}, {"mediaType", "video"}};
+            };
+            auto outgoing = clip("out", 0);
+            outgoing.insert("inPointMs", 100); outgoing.insert("outPointMs", 2100); outgoing.insert("speedMultiplier", 2);
+            outgoing.insert("timeRemap", QJsonObject{{"keyframes", keyframes}});
+            const QJsonObject doc{{"tracks", QJsonArray{}}, {"clips", QJsonArray{outgoing, clip("in", 1000)}}};
+            // The cap sits at the out-point, so only a hold has room to grow.
+            return edit(doc, {{"clipId", "in"}, {"durationMs", 300}, {"sourceCaps", QJsonObject{{"out", 2100}}}})
+                .value("clips").toArray();
+        };
+        for (const auto& keyframes : {QJsonArray{keyframe(0, 700)}, QJsonArray{keyframe(0, 700), keyframe(1, 700)}}) {
+            const auto clips = grownWith(keyframes);
+            const auto held = clips[0].toObject();
+            QCOMPARE(held.value("durationMs").toDouble(), 1300.0);
+            QCOMPARE(held.value("inPointMs").toDouble(), 100.0);
+            QCOMPARE(held.value("outPointMs").toDouble(), 2100.0);
+            QCOMPARE(clips[1].toObject().value("transitionIn").toObject().value("durationMs").toDouble(), 300.0);
+        }
+        const auto clips = grownWith({keyframe(0, 100), keyframe(1, 2100)});
+        QCOMPARE(clips[0].toObject().value("durationMs").toDouble(), 1000.0);
+        QCOMPARE(clips[1].toObject().value("transitionIn").toObject().value("durationMs").toDouble(), 300.0);
+    }
+    void aProbeFinishingMidGestureCapsTheGrowth() {
+        // B63: the source length becomes known after the press, so preview and commit must read it.
+        QTemporaryDir media; QVERIFY(media.isValid());
+        const auto path = media.filePath("late.mp4");
+        { QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("x"); }
+        const auto clip = [](const QString& id, double startMs) {
+            return QJsonObject{{"id", id}, {"trackId", "v"}, {"startMs", startMs}, {"durationMs", 4000}, {"mediaType", "video"}};
+        };
+        auto outgoing = clip("out", 0);
+        outgoing.insert("mediaPath", path); outgoing.insert("inPointMs", 0); outgoing.insert("outPointMs", 4000);
+        auto incoming = clip("in", 4000); incoming.insert("transitionIn", QJsonObject{{"type", "crossfade"}, {"durationMs", 500}});
+        TimelineModel local;
+        load(local, {{"name", "B63"}, {"width", 640}, {"height", 360}, {"fps", 30}, {"durationMs", 8000},
+                     {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}, {"name", "Video"}}}},
+                     {"clips", QJsonArray{outgoing, incoming}}});
+        TransitionController controller; controller.setModel(&local);
+        controller.beginGesture("setTransitionDuration", {{"clipId", "in"}, {"durationMs", 500}});
+        nt::wiring::rememberSourceDuration(path, nt::ui::mediaVersionKey(path), 4000);
+        controller.preview({{"durationMs", 1000}});
+        const auto previewed = local.clipsJson()[0].toObject();
+        QCOMPARE(previewed.value("outPointMs").toDouble(), 4000.0);
+        controller.commit("setTransitionDuration", {{"durationMs", 1000}});
+        QCOMPARE(local.clipsJson()[0].toObject().value("outPointMs").toDouble(), 4000.0);
+        QCOMPARE(local.clipsJson()[0].toObject().value("durationMs").toDouble(), 4000.0);
+        QCOMPARE(local.undoStack()->count(), 1);
+    }
     void uiUndo() {
         TimelineModel model; load(model, fixture());
         QQmlEngine engine;
-        auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")});
+        auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")}); gestures->insert("selectedEdit", QVariantMap{{"clipId", "cut-b"}, {"edge", "start"}});
         auto root = panel(engine, model, *gestures);
         QVERIFY2(root, "TransitionSection must load");
         const auto action = [&](const std::function<bool()>& edit) {
@@ -344,17 +450,17 @@ private slots:
             action([&] { return textSignal(control(root.get(), "transitionType"), "change", QString::fromLatin1(mode)); });
         }
         QVERIFY(!::clip(model).contains("transitionIn"));
-        gestures->insert("selection", QVariantList{}); QCoreApplication::processEvents();
+        gestures->insert("selection", QVariantList{}); gestures->insert("selectedEdit", QVariantMap{}); QCoreApplication::processEvents();
         QCOMPARE(root->property("implicitHeight").toDouble(), 0.0);
         auto audio = fixture(); auto clips = audio.value("clips").toArray(); auto c = clips[1].toObject();
         c.insert("mediaType", "audio"); clips[1] = c; audio.insert("clips", clips); load(model, audio);
-        gestures->insert("selection", QVariantList{QString("cut-b")}); QCoreApplication::processEvents();
+        gestures->insert("selection", QVariantList{QString("cut-b")}); gestures->insert("selectedEdit", QVariantMap{{"clipId", "cut-b"}, {"edge", "start"}}); QCoreApplication::processEvents();
         QCOMPARE(root->property("implicitHeight").toDouble(), 0.0);
     }
     void locksAndGestures() {
         TimelineModel model; load(model, fixture());
         QVERIFY(model.applyEdit("setClipTransition", {{"clipId", "cut-b"}, {"mode", "wipe"}}));
-        QQmlEngine engine; auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")});
+        QQmlEngine engine; auto* gestures = QQmlPropertyMap::create(&engine); gestures->insert("selection", QVariantList{QString("cut-b")}); gestures->insert("selectedEdit", QVariantMap{{"clipId", "cut-b"}, {"edge", "start"}});
         auto root = panel(engine, model, *gestures); QVERIFY(root);
         for (const auto& name : {"transitionDuration", "transitionSoftness"}) {
             auto* field = control(root.get(), name); QVERIFY(field);
@@ -418,7 +524,7 @@ private slots:
             }
         }
         QProcess process;
-        process.start("node", QStringList{QStringLiteral(NT_TRANSITION_SOURCE "/scripts/plan-conformance.mjs"), "--bin", QStringLiteral(NT_TRANSITION_BUILD "/nodetool-timeline")} + files);
+        process.start("node", QStringList{QStringLiteral(NT_TRANSITION_SOURCE "/scripts/plan-conformance.mjs"), "--bin", QStringLiteral(NT_TRANSITION_BINARY)} + files);
         QVERIFY(process.waitForFinished(180000));
         const auto output = process.readAllStandardOutput() + process.readAllStandardError();
         QVERIFY2(process.exitCode() == 0, output.constData());
