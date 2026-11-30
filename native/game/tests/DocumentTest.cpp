@@ -1,6 +1,7 @@
 #include "document/Document.h"
-#include <fstream>
+#include <chrono>
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 using namespace nodetool::game;
@@ -521,6 +522,343 @@ int main() {
             typedDoc2d.redoTyped(2);
             require(std::get<schema::NativeGame2dDocument>(typedDoc2d.typed()).revision == 3 &&
                 std::get<schema::NativeGame2dDocument>(typedDoc2d.typed()).scenes[0].entities.size() == 1, "2D redoTyped failed");
+        }
+        {
+            // 6. Unified canAttachComponent validator on expanded scenes (3D & 2D)
+            using schema::components::AuthoredComponentId;
+
+            auto doc3d = std::get<schema::NativeGame3dDocument>(validateDocumentTyped(minimal()));
+
+            // Prefab with plain leaf and prefab with physical leaf
+            schema::NativeGameEntity plainLeaf;
+            plainLeaf.id = "leaf";
+            doc3d.prefabs.push_back(schema::NativeGamePrefab{.id = "plainPrefab", .entities = {plainLeaf}});
+
+            schema::NativeGameEntity physLeaf;
+            physLeaf.id = "core";
+            schema::NativeGameColliderOption0 boxCollider;
+            boxCollider.shape = schema::NativeGameColliderOption0Shape::Box;
+            physLeaf.collider = boxCollider;
+            doc3d.prefabs.push_back(schema::NativeGamePrefab{.id = "physPrefab", .entities = {physLeaf}});
+
+            schema::NativeGameEntity basic;
+            basic.id = "basic";
+
+            schema::NativeGameEntity hasBody;
+            hasBody.id = "hasBody";
+            hasBody.body = schema::NativeGameBody{.type = schema::NativeGameBodyType::Dynamic};
+
+            schema::NativeGameEntity hasChar;
+            hasChar.id = "hasChar";
+            hasChar.character = schema::NativeGameCharacter{};
+
+            schema::NativeGameEntity hasMeshCol;
+            hasMeshCol.id = "hasMeshCol";
+            schema::NativeGameColliderOption1 meshCol;
+            meshCol.shape = "mesh";
+            meshCol.vertices = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+            meshCol.indices = {0, 1, 2};
+            hasMeshCol.collider = meshCol;
+
+            schema::NativeGameEntity primVisual;
+            primVisual.id = "primVisual";
+            schema::NativeGameVisualPrimitive prim;
+            prim.kind = "primitive";
+            prim.shape = schema::NativeGameVisualPrimitiveShape::Box;
+            primVisual.visual = prim;
+
+            schema::NativeGameEntity modelVisual;
+            modelVisual.id = "modelVisual";
+            schema::NativeGameVisualModel model;
+            model.kind = "model";
+            model.assetId = "heroModel";
+            modelVisual.visual = model;
+
+            schema::NativeGameEntity scaledEnt;
+            scaledEnt.id = "scaledEnt";
+            scaledEnt.transform.scale = {2.0, 1.0, 1.0};
+
+            schema::NativeGameEntity camRelRoot;
+            camRelRoot.id = "camRelRoot";
+            schema::NativeGameVisualModel camModel;
+            camModel.kind = "model";
+            camModel.assetId = "heroModel";
+            camModel.cameraRelative = true;
+            camRelRoot.visual = camModel;
+            camRelRoot.prefabId = "plainPrefab";
+
+            schema::NativeGameEntity movedAnchor;
+            movedAnchor.id = "movedAnchor";
+            movedAnchor.transform.position = {1.0, 0.0, 0.0};
+            movedAnchor.prefabId = "plainPrefab";
+
+            schema::NativeGameEntity physAnchor;
+            physAnchor.id = "physAnchor";
+            physAnchor.body = schema::NativeGameBody{.type = schema::NativeGameBodyType::Static};
+            physAnchor.prefabId = "plainPrefab";
+
+            schema::NativeGameEntity shellRoot;
+            shellRoot.id = "shellRoot";
+            shellRoot.prefabId = "physPrefab";
+
+            schema::NativeGameEntity cleanRoot;
+            cleanRoot.id = "cleanRoot";
+            cleanRoot.prefabId = "plainPrefab";
+
+            doc3d.scenes[0].entities = {
+                basic, hasBody, hasChar, hasMeshCol, primVisual, modelVisual,
+                scaledEnt, camRelRoot, movedAnchor, physAnchor, shellRoot, cleanRoot
+            };
+
+            const schema::NativeGameDocument game3dNoEnv{doc3d};
+
+            // Dimension mismatch (3D rejects 2D components)
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Body2D).allowed, "3D must reject Body2D");
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Collider2D).allowed, "3D must reject Collider2D");
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Sprite2D).allowed, "3D must reject Sprite2D");
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Tilemap2D).allowed, "3D must reject Tilemap2D");
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Camera2D).allowed, "3D must reject Camera2D");
+
+            // Required / non-addable / unknown / missing scene or entity
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Transform3D).allowed, "Transform3D must not be addable");
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::PrefabInstance).allowed, "PrefabInstance must not be addable");
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Count).allowed, "Unknown component must be rejected");
+            require(!canAttachComponent(game3dNoEnv, "missing", "basic", AuthoredComponentId::Gameplay).allowed, "Missing scene must be rejected");
+            require(!canAttachComponent(game3dNoEnv, "main", "missing", AuthoredComponentId::Gameplay).allowed, "Missing entity must be rejected");
+
+            // Already attached & basic allowed
+            require(canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Body3D).allowed, "Basic 3D entity should allow Body3D");
+            require(canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Gameplay).allowed, "Basic 3D entity should allow Gameplay");
+            const auto dupBody = canAttachComponent(game3dNoEnv, "main", "hasBody", AuthoredComponentId::Body3D);
+            require(!dupBody.allowed && !dupBody.reason.empty(), "Already attached Body3D must be rejected with reason");
+
+            // Mutual exclusion: Body3D vs Character3D & mesh collider vs Character3D
+            require(!canAttachComponent(game3dNoEnv, "main", "hasBody", AuthoredComponentId::Character3D).allowed, "Body3D entity must reject Character3D");
+            require(canAttachComponent(game3dNoEnv, "main", "hasBody", AuthoredComponentId::Collider3D).allowed, "Body3D entity should allow Collider3D");
+            require(!canAttachComponent(game3dNoEnv, "main", "hasChar", AuthoredComponentId::Body3D).allowed, "Character3D entity must reject Body3D");
+            require(canAttachComponent(game3dNoEnv, "main", "hasChar", AuthoredComponentId::Collider3D).allowed, "Character3D entity should allow Collider3D");
+            require(!canAttachComponent(game3dNoEnv, "main", "hasMeshCol", AuthoredComponentId::Character3D).allowed, "Mesh collider entity must reject Character3D");
+            require(canAttachComponent(game3dNoEnv, "main", "hasMeshCol", AuthoredComponentId::Body3D).allowed, "Mesh collider entity should allow Body3D");
+
+            // RequiresEnvironment gate without scene.environment
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Light3D).allowed, "Light3D requires scene.environment");
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Particles3D).allowed, "Particles3D requires scene.environment");
+            require(!canAttachComponent(game3dNoEnv, "main", "basic", AuthoredComponentId::Decal3D).allowed, "Decal3D requires scene.environment");
+            require(!canAttachComponent(game3dNoEnv, "main", "modelVisual", AuthoredComponentId::Animator3D).allowed, "Animator3D requires scene.environment");
+
+            // With scene.environment present
+            auto doc3dWithEnv = doc3d;
+            doc3dWithEnv.scenes[0].environment = schema::NativeGameEnvironment3D{};
+            const schema::NativeGameDocument game3dWithEnv{doc3dWithEnv};
+            require(canAttachComponent(game3dWithEnv, "main", "basic", AuthoredComponentId::Light3D).allowed, "Light3D should be allowed with environment");
+            require(canAttachComponent(game3dWithEnv, "main", "basic", AuthoredComponentId::Particles3D).allowed, "Particles3D should be allowed with environment");
+            require(canAttachComponent(game3dWithEnv, "main", "basic", AuthoredComponentId::Decal3D).allowed, "Decal3D should be allowed with environment");
+            // Animator3D model Visual3D requirement
+            require(!canAttachComponent(game3dWithEnv, "main", "basic", AuthoredComponentId::Animator3D).allowed, "Animator3D requires visual");
+            require(!canAttachComponent(game3dWithEnv, "main", "primVisual", AuthoredComponentId::Animator3D).allowed, "Animator3D requires model visual, not primitive");
+            require(canAttachComponent(game3dWithEnv, "main", "modelVisual", AuthoredComponentId::Animator3D).allowed, "Animator3D should be allowed on model visual with environment");
+
+            // 3D geometry & bidirectional hierarchy physics checks across expanded prefabs
+            require(!canAttachComponent(game3dWithEnv, "main", "scaledEnt", AuthoredComponentId::Body3D).allowed, "Non-identity scale must reject Body3D");
+            require(!canAttachComponent(game3dWithEnv, "main", "scaledEnt", AuthoredComponentId::Collider3D).allowed, "Non-identity scale must reject Collider3D");
+            require(canAttachComponent(game3dWithEnv, "main", "scaledEnt", AuthoredComponentId::Visual3D).allowed, "Non-identity scale should allow Visual3D");
+
+            require(!canAttachComponent(game3dWithEnv, "main", "camRelRoot", AuthoredComponentId::Body3D).allowed, "cameraRelative entity must reject Body3D");
+            require(!canAttachComponent(game3dWithEnv, "main", "camRelRoot:leaf", AuthoredComponentId::Collider3D).allowed, "Expanded child of cameraRelative root must reject Collider3D");
+
+            require(!canAttachComponent(game3dWithEnv, "main", "movedAnchor:leaf", AuthoredComponentId::Body3D).allowed, "Expanded child of non-identity ancestor must reject Body3D");
+            require(!canAttachComponent(game3dWithEnv, "main", "movedAnchor:leaf", AuthoredComponentId::Character3D).allowed, "Expanded child of non-identity ancestor must reject Character3D");
+            require(canAttachComponent(game3dWithEnv, "main", "movedAnchor:leaf", AuthoredComponentId::Visual3D).allowed, "Expanded child of non-identity ancestor should allow Visual3D");
+
+            require(!canAttachComponent(game3dWithEnv, "main", "physAnchor:leaf", AuthoredComponentId::Collider3D).allowed, "Expanded child of physical ancestor must reject Collider3D");
+            require(!canAttachComponent(game3dWithEnv, "main", "physAnchor:leaf", AuthoredComponentId::Body3D).allowed, "Expanded child of physical ancestor must reject Body3D");
+
+            // Bidirectional descendant check: ancestor of physical prefab child cannot become physical
+            require(!canAttachComponent(game3dWithEnv, "main", "shellRoot", AuthoredComponentId::Body3D).allowed, "Ancestor of physical prefab child must reject Body3D");
+            require(!canAttachComponent(game3dWithEnv, "main", "shellRoot", AuthoredComponentId::Collider3D).allowed, "Ancestor of physical prefab child must reject Collider3D");
+            require(!canAttachComponent(game3dWithEnv, "main", "shellRoot", AuthoredComponentId::Character3D).allowed, "Ancestor of physical prefab child must reject Character3D");
+            require(canAttachComponent(game3dWithEnv, "main", "shellRoot", AuthoredComponentId::Visual3D).allowed, "Ancestor of physical prefab child should allow Visual3D");
+
+            // Clean identity prefab root and leaf both allow physics
+            require(canAttachComponent(game3dWithEnv, "main", "cleanRoot", AuthoredComponentId::Body3D).allowed, "Clean prefab root should allow Body3D");
+            require(canAttachComponent(game3dWithEnv, "main", "cleanRoot:leaf", AuthoredComponentId::Collider3D).allowed, "Clean prefab leaf should allow Collider3D");
+
+            // 2D canAttachComponent tests across expanded prefabs
+            schema::NativeGame2dDocument doc2d;
+            doc2d.schemaVersion = 5;
+            doc2d.engine = "native-cpp-1";
+            doc2d.dimension = "2d";
+            doc2d.id = "attach-2d";
+            doc2d.title = "Attach 2D";
+            doc2d.initialSceneId = "stage";
+            doc2d.scenes.push_back(schema::NativeGame2dScene{.id = "stage"});
+
+            schema::NativeGame2dEntity child2d;
+            child2d.id = "child";
+            doc2d.prefabs.push_back(schema::NativeGame2dPrefab{.id = "p2d", .entities = {child2d}});
+
+            schema::NativeGame2dEntity plain2d;
+            plain2d.id = "plain";
+
+            schema::NativeGame2dEntity rotatedSelf;
+            rotatedSelf.id = "rotatedSelf";
+            rotatedSelf.transform.rotation = 0.5;
+
+            schema::NativeGame2dEntity scaledRoot;
+            scaledRoot.id = "scaledRoot";
+            scaledRoot.transform.scaleX = 2.0;
+            scaledRoot.prefabId = "p2d";
+
+            schema::NativeGame2dEntity kinematicRoot;
+            kinematicRoot.id = "kinematicRoot";
+            kinematicRoot.body2d = schema::NativeGame2dEntityBody2d{.type = schema::NativeGame2dEntityBody2dType::Kinematic};
+            kinematicRoot.prefabId = "p2d";
+
+            schema::NativeGame2dEntity velocityRoot;
+            velocityRoot.id = "velocityRoot";
+            velocityRoot.body2d = schema::NativeGame2dEntityBody2d{
+                .type = schema::NativeGame2dEntityBody2dType::Static,
+                .velocity = {.x = 3.0, .y = 0.0}
+            };
+            velocityRoot.prefabId = "p2d";
+
+            schema::NativeGame2dEntity staticRoot;
+            staticRoot.id = "staticRoot";
+            staticRoot.body2d = schema::NativeGame2dEntityBody2d{.type = schema::NativeGame2dEntityBody2dType::Static};
+            staticRoot.prefabId = "p2d";
+
+            doc2d.scenes[0].entities = {plain2d, rotatedSelf, scaledRoot, kinematicRoot, velocityRoot, staticRoot};
+            const schema::NativeGameDocument game2d{doc2d};
+
+            // Dimension mismatch (2D rejects 3D components) & non-addable
+            require(!canAttachComponent(game2d, "stage", "plain", AuthoredComponentId::Body3D).allowed, "2D must reject Body3D");
+            require(!canAttachComponent(game2d, "stage", "plain", AuthoredComponentId::Light3D).allowed, "2D must reject Light3D");
+            require(!canAttachComponent(game2d, "stage", "plain", AuthoredComponentId::Transform2D).allowed, "Transform2D must not be addable");
+            require(!canAttachComponent(game2d, "stage", "plain", AuthoredComponentId::PrefabInstance).allowed, "PrefabInstance must not be addable in 2D");
+            require(!canAttachComponent(game2d, "stage", "staticRoot", AuthoredComponentId::Body2D).allowed, "Already attached Body2D must be rejected");
+
+            // Self rotation rejects Body2D/Collider2D/Tilemap2D/Camera2D, allows Sprite2D/Light2D
+            require(!canAttachComponent(game2d, "stage", "rotatedSelf", AuthoredComponentId::Body2D).allowed, "Rotated 2D entity must reject Body2D");
+            require(!canAttachComponent(game2d, "stage", "rotatedSelf", AuthoredComponentId::Collider2D).allowed, "Rotated 2D entity must reject Collider2D");
+            require(!canAttachComponent(game2d, "stage", "rotatedSelf", AuthoredComponentId::Tilemap2D).allowed, "Rotated 2D entity must reject Tilemap2D");
+            require(!canAttachComponent(game2d, "stage", "rotatedSelf", AuthoredComponentId::Camera2D).allowed, "Rotated 2D entity must reject Camera2D");
+            require(canAttachComponent(game2d, "stage", "rotatedSelf", AuthoredComponentId::Sprite2D).allowed, "Rotated 2D entity should allow Sprite2D");
+            require(canAttachComponent(game2d, "stage", "rotatedSelf", AuthoredComponentId::Light2D).allowed, "Rotated 2D entity should allow Light2D");
+
+            // Scaled ancestor across expanded prefab rejects Body2D/Collider2D/Tilemap2D/Camera2D
+            require(!canAttachComponent(game2d, "stage", "scaledRoot:child", AuthoredComponentId::Body2D).allowed, "Expanded child of scaled 2D ancestor must reject Body2D");
+            require(!canAttachComponent(game2d, "stage", "scaledRoot:child", AuthoredComponentId::Collider2D).allowed, "Expanded child of scaled 2D ancestor must reject Collider2D");
+            require(!canAttachComponent(game2d, "stage", "scaledRoot:child", AuthoredComponentId::Tilemap2D).allowed, "Expanded child of scaled 2D ancestor must reject Tilemap2D");
+            require(!canAttachComponent(game2d, "stage", "scaledRoot:child", AuthoredComponentId::Camera2D).allowed, "Expanded child of scaled 2D ancestor must reject Camera2D");
+            require(canAttachComponent(game2d, "stage", "scaledRoot:child", AuthoredComponentId::Sprite2D).allowed, "Expanded child of scaled 2D ancestor should allow Sprite2D");
+
+            // Kinematic / moving ancestor across expanded prefab rejects Body2D/Collider2D/Tilemap2D, allows Camera2D/Sprite2D
+            require(!canAttachComponent(game2d, "stage", "kinematicRoot:child", AuthoredComponentId::Body2D).allowed, "Expanded child of kinematic ancestor must reject Body2D");
+            require(!canAttachComponent(game2d, "stage", "kinematicRoot:child", AuthoredComponentId::Collider2D).allowed, "Expanded child of kinematic ancestor must reject Collider2D");
+            require(!canAttachComponent(game2d, "stage", "kinematicRoot:child", AuthoredComponentId::Tilemap2D).allowed, "Expanded child of kinematic ancestor must reject Tilemap2D");
+            require(canAttachComponent(game2d, "stage", "kinematicRoot:child", AuthoredComponentId::Camera2D).allowed, "Expanded child of kinematic ancestor should allow Camera2D");
+            require(!canAttachComponent(game2d, "stage", "velocityRoot:child", AuthoredComponentId::Collider2D).allowed, "Expanded child of moving-velocity ancestor must reject Collider2D");
+
+            // Clean static ancestor allows Body2D/Collider2D/Tilemap2D/Camera2D on expanded child
+            require(canAttachComponent(game2d, "stage", "staticRoot:child", AuthoredComponentId::Body2D).allowed, "Expanded child of static 2D ancestor should allow Body2D");
+            require(canAttachComponent(game2d, "stage", "staticRoot:child", AuthoredComponentId::Collider2D).allowed, "Expanded child of static 2D ancestor should allow Collider2D");
+            require(canAttachComponent(game2d, "stage", "staticRoot:child", AuthoredComponentId::Tilemap2D).allowed, "Expanded child of static 2D ancestor should allow Tilemap2D");
+            require(canAttachComponent(game2d, "stage", "staticRoot:child", AuthoredComponentId::Camera2D).allowed, "Expanded child of static 2D ancestor should allow Camera2D");
+        }
+        {
+            // 7. Undo/redo history budget enforcement (64-entry cap & 8 MiB byte cap) and O(1) cached performance
+            Document capDoc(minimal());
+            std::uint64_t rev = 0;
+            for (int i = 1; i <= 70; ++i) {
+                schema::NativeGameTransaction tx;
+                tx.requestId = "cap-" + std::to_string(i);
+                tx.expectedRevision = static_cast<int64_t>(rev);
+                tx.operations.push_back(schema::NativeGameOperationSetTitle{.title = "Rev " + std::to_string(i)});
+                const auto res = capDoc.transactTyped(tx);
+                rev = res.revision;
+            }
+            require(rev == 70, "Expected 70 committed revisions");
+
+            // Exactly 64 undos should succeed (revisions 0..5 evicted)
+            int undoCount = 0;
+            while (true) {
+                try {
+                    const auto res = capDoc.undoTyped(rev);
+                    rev = res.revision;
+                    ++undoCount;
+                } catch (const Error& err) {
+                    require(err.code == "validation_error", "Expected validation_error when history exhausted");
+                    break;
+                }
+            }
+            require(undoCount == 64, "Expected exactly 64 undo entries retained, got " + std::to_string(undoCount));
+            require(std::get<schema::NativeGame3dDocument>(capDoc.typed()).title == "Rev 6", "Oldest retained title mismatch after 64 undos");
+            // Verify lazy inspect() re-encodes from typed_ accurately
+            require(capDoc.inspect().at("title") == "Rev 6" && capDoc.inspect().at("revision") == rev, "Lazy inspect() mismatch after undoTyped");
+
+            // Redo all 64 back to Rev 70
+            int redoCount = 0;
+            while (true) {
+                try {
+                    const auto res = capDoc.redoTyped(rev);
+                    rev = res.revision;
+                    ++redoCount;
+                } catch (const Error& err) {
+                    require(err.code == "validation_error", "Expected validation_error when redo exhausted");
+                    break;
+                }
+            }
+            require(redoCount == 64, "Expected exactly 64 redo steps");
+            require(std::get<schema::NativeGame3dDocument>(capDoc.typed()).title == "Rev 70", "Title mismatch after 64 redos");
+            require(capDoc.inspect().at("title") == "Rev 70" && capDoc.inspect().at("revision") == rev, "Lazy inspect() mismatch after redoTyped");
+
+            // 8 MiB byte cap test (~3 MiB document -> max 2 entries in 8 MiB budget)
+            auto bigJson = minimal();
+            const std::string oneMeg(1000000, 'x');
+            bigJson["scripts"] = Json::array({
+                {{"id", "s1"}, {"source", oneMeg}},
+                {{"id", "s2"}, {"source", oneMeg}},
+                {{"id", "s3"}, {"source", oneMeg}},
+            });
+            Document bigDoc(std::move(bigJson));
+            std::uint64_t bigRev = 0;
+            for (int i = 1; i <= 4; ++i) {
+                schema::NativeGameTransaction tx;
+                tx.requestId = "big-" + std::to_string(i);
+                tx.expectedRevision = static_cast<int64_t>(bigRev);
+                tx.operations.push_back(schema::NativeGameOperationSetTitle{.title = "Big " + std::to_string(i)});
+                bigRev = bigDoc.transactTyped(tx).revision;
+            }
+            int bigUndos = 0;
+            while (true) {
+                try {
+                    bigRev = bigDoc.undoTyped(bigRev).revision;
+                    ++bigUndos;
+                } catch (const Error& err) {
+                    require(err.code == "validation_error", "Expected validation_error when byte-capped history exhausted");
+                    break;
+                }
+            }
+            require(bigUndos == 2, "Expected 8 MiB history budget to retain exactly 2 ~3 MiB entries, got " + std::to_string(bigUndos));
+            require(std::get<schema::NativeGame3dDocument>(bigDoc.typed()).title == "Big 2", "Byte-capped undo state mismatch");
+
+            // 64-edit loop latency check on a ~500 KB document (no O(N^2) history re-serialization)
+            auto mediumJson = minimal();
+            mediumJson["scripts"] = Json::array({{{"id", "payload"}, {"source", std::string(500000, 'a')}}});
+            Document perfDoc(std::move(mediumJson));
+            const auto startTime = std::chrono::steady_clock::now();
+            std::uint64_t perfRev = 0;
+            for (int i = 1; i <= 64; ++i) {
+                schema::NativeGameTransaction tx;
+                tx.requestId = "perf-" + std::to_string(i);
+                tx.expectedRevision = static_cast<int64_t>(perfRev);
+                tx.operations.push_back(schema::NativeGameOperationSetTitle{.title = "Perf " + std::to_string(i)});
+                perfRev = perfDoc.transactTyped(tx).revision;
+            }
+            const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - startTime).count();
+            require(perfRev == 64 && elapsedMs < 15000, "64 commits on 500 KB document took unexpectedly long: " + std::to_string(elapsedMs) + " ms");
+            std::cout << "64 commits on 500 KB document completed in " << elapsedMs << " ms\n";
         }
 
         std::cout << "Document transactions, history, references, prefabs, large hierarchy and typed APIs passed\n";

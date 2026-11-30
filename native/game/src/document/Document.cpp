@@ -216,10 +216,14 @@ void operation(Json& candidate, const Json& op) {
         } else { throw Error("validation_error", "Unsupported document operation"); }
     }
 }
-}
-Json validateDocument(Json document) {
+struct ValidatedDocument {
+    Json normalized;
+    std::size_t serializedBytes = 0;
+};
+ValidatedDocument validateDocumentWithSize(Json document) {
     document = normalizeSchema(documentSchema(), std::move(document));
-    if (document.dump().size() > 4 * 1024 * 1024) { throw Error("resource_limit", "Normalized document exceeds 4 MiB budget"); }
+    const std::size_t serializedBytes = document.dump().size();
+    if (serializedBytes > 4 * 1024 * 1024) { throw Error("resource_limit", "Normalized document exceeds 4 MiB budget"); }
     const auto scenes = index(document.at("scenes"), "/scenes");
     const auto prefabs = index(document.at("prefabs"), "/prefabs");
     const auto scripts = index(document.at("scripts"), "/scripts");
@@ -429,7 +433,11 @@ Json validateDocument(Json document) {
         }
     }
     if (!healthTargetFound) { throw Error("validation_error", "Health entity does not exist", "/healthEntityId"); }
-    return document;
+    return ValidatedDocument{std::move(document), serializedBytes};
+}
+}
+Json validateDocument(Json document) {
+    return validateDocumentWithSize(std::move(document)).normalized;
 }
 namespace {
 schema::NativeGameDocument decodeValidatedDocument(const Json& normalized) {
@@ -461,25 +469,25 @@ template <typename EntityT, typename OverrideT>
 EntityT applyOverrideTyped(EntityT entity, const OverrideT& ov) {
     if (ov.name.has_value()) {
         entity.name = *ov.name;
-        entity.omittedFields_.reset(1);
+        entity.omittedFields_.reset(EntityT::kOmitted_name);
     }
     if (ov.transform.has_value()) {
         entity.transform = *ov.transform;
-        entity.omittedFields_.reset(3);
+        entity.omittedFields_.reset(EntityT::kOmitted_transform);
     }
     if (ov.props.has_value()) {
         for (const auto& [key, value] : *ov.props) {
             entity.props[key] = value;
         }
-        entity.omittedFields_.reset(4);
+        entity.omittedFields_.reset(EntityT::kOmitted_props);
     }
     if (ov.behaviors.has_value()) {
         entity.behaviors = *ov.behaviors;
-        entity.omittedFields_.reset(6);
+        entity.omittedFields_.reset(EntityT::kOmitted_behaviors);
     }
     if (ov.assetIds.has_value()) {
         entity.assetIds = *ov.assetIds;
-        entity.omittedFields_.reset(5);
+        entity.omittedFields_.reset(EntityT::kOmitted_assetIds);
     }
     return entity;
 }
@@ -673,7 +681,7 @@ std::vector<RuntimeEntity> resolvePrefabsTypedImpl(
                     ? *it
                     : applyOverrideTyped(*it, entity.prefabOverrides[found->second]);
                 child.id = id + ":" + child.id;
-                child.omittedFields_.reset(0);
+                child.omittedFields_.reset(EntityT::kOmitted_id);
                 child.parentId = child.parentId.has_value()
                     ? (id + ":" + *child.parentId)
                     : id;
@@ -681,7 +689,7 @@ std::vector<RuntimeEntity> resolvePrefabsTypedImpl(
             }
             entity.prefabId.reset();
             entity.prefabOverrides.clear();
-            entity.omittedFields_.reset(2);
+            entity.omittedFields_.reset(EntityT::kOmitted_prefabOverrides);
         }
 
         const std::size_t entityBytes = estimateEntityBytes(entity);
@@ -696,9 +704,357 @@ std::vector<RuntimeEntity> resolvePrefabsTypedImpl(
 
     return result;
 }
+
+using schema::components::AuthoredComponentId;
+using schema::components::ComponentDescriptor;
+using schema::components::ComponentFlags;
+using schema::components::hasFlag;
+
+bool identityTransform3d(const schema::NativeGameTransform& transform) noexcept {
+    return transform.position[0] == 0.0 && transform.position[1] == 0.0 && transform.position[2] == 0.0 &&
+           transform.scale[0] == 1.0 && transform.scale[1] == 1.0 && transform.scale[2] == 1.0 &&
+           transform.rotation[0] == 0.0 && transform.rotation[1] == 0.0 && transform.rotation[2] == 0.0 &&
+           std::abs(transform.rotation[3]) == 1.0;
+}
+
+bool isCameraRelative3d(const schema::NativeGameEntity& entity) noexcept {
+    if (!entity.visual.has_value()) {
+        return false;
+    }
+    const auto* model = std::get_if<schema::NativeGameVisualModel>(&*entity.visual);
+    return model != nullptr && model->cameraRelative.value_or(false);
+}
+
+bool isTransformed2d(const schema::NativeGame2dTransform& transform) noexcept {
+    return transform.rotation != 0.0 || transform.scaleX != 1.0 || transform.scaleY != 1.0;
+}
+
+bool isMoving2d(const schema::NativeGame2dEntity& entity) noexcept {
+    if (!entity.body2d.has_value()) {
+        return false;
+    }
+    return entity.body2d->type == schema::NativeGame2dEntityBody2dType::Kinematic ||
+           entity.body2d->velocity.x != 0.0 || entity.body2d->velocity.y != 0.0;
+}
+
+bool isComponentAttached3d(const schema::NativeGameEntity& entity, AuthoredComponentId componentId) noexcept {
+    switch (componentId) {
+        case AuthoredComponentId::Body3D: return entity.body.has_value();
+        case AuthoredComponentId::Collider3D: return entity.collider.has_value();
+        case AuthoredComponentId::Character3D: return entity.character.has_value();
+        case AuthoredComponentId::Visual3D: return entity.visual.has_value();
+        case AuthoredComponentId::Camera3D: return entity.camera3d.has_value();
+        case AuthoredComponentId::Animator3D: return entity.animator3d.has_value();
+        case AuthoredComponentId::Light3D: return entity.light3d.has_value();
+        case AuthoredComponentId::Decal3D: return entity.decal3d.has_value();
+        case AuthoredComponentId::Particles3D: return entity.particles.has_value();
+        case AuthoredComponentId::Gameplay: return entity.gameplay.has_value();
+        case AuthoredComponentId::Props: return !entity.props.empty();
+        case AuthoredComponentId::AssetRefs: return !entity.assetIds.empty();
+        case AuthoredComponentId::Behaviors: return !entity.behaviors.empty();
+        default: return false;
+    }
+}
+
+bool isComponentAttached2d(const schema::NativeGame2dEntity& entity, AuthoredComponentId componentId) noexcept {
+    switch (componentId) {
+        case AuthoredComponentId::Body2D: return entity.body2d.has_value();
+        case AuthoredComponentId::Collider2D: return entity.collider2d.has_value();
+        case AuthoredComponentId::Sprite2D: return entity.sprite.has_value();
+        case AuthoredComponentId::Animator2D: return entity.animator.has_value();
+        case AuthoredComponentId::Tilemap2D: return entity.tilemap.has_value();
+        case AuthoredComponentId::Camera2D: return entity.camera2d.has_value();
+        case AuthoredComponentId::Light2D: return entity.light2d.has_value();
+        case AuthoredComponentId::Gameplay: return entity.gameplay.has_value();
+        case AuthoredComponentId::Props: return !entity.props.empty();
+        case AuthoredComponentId::AssetRefs: return !entity.assetIds.empty();
+        case AuthoredComponentId::Behaviors: return !entity.behaviors.empty();
+        default: return false;
+    }
+}
+
+ComponentAttachResult canAttachComponent3d(
+    const schema::NativeGame3dDocument& doc3d,
+    std::string_view sceneId,
+    std::string_view entityId,
+    const ComponentDescriptor& desc) {
+    const schema::NativeGameScene* selectedScene = nullptr;
+    for (const auto& scene : doc3d.scenes) {
+        if (scene.id == sceneId) {
+            selectedScene = &scene;
+            break;
+        }
+    }
+    if (!selectedScene) {
+        return {false, "Scene does not exist"};
+    }
+
+    std::vector<RuntimeEntity> expanded;
+    try {
+        expanded = resolvePrefabsTypedImpl<schema::NativeGame3dDocument, RuntimeEntity3D>(
+            doc3d, std::string(sceneId), 100000);
+    } catch (const Error& err) {
+        return {false, err.what()};
+    }
+
+    std::unordered_map<std::string_view, std::size_t> ids;
+    ids.reserve(expanded.size());
+    for (std::size_t i = 0; i < expanded.size(); ++i) {
+        ids.emplace(std::get<RuntimeEntity3D>(expanded[i]).authored.id, i);
+    }
+    const auto targetIt = ids.find(entityId);
+    if (targetIt == ids.end()) {
+        return {false, "Entity does not exist in expanded scene"};
+    }
+
+    const std::size_t targetIdx = targetIt->second;
+    const auto& target = std::get<RuntimeEntity3D>(expanded[targetIdx]).authored;
+    const auto componentId = desc.id;
+
+    if (isComponentAttached3d(target, componentId)) {
+        return {false, std::string(desc.displayName) + " is already attached"};
+    }
+
+    if (hasFlag(desc.flags, ComponentFlags::RequiresEnvironment) && !selectedScene->environment.has_value()) {
+        return {false, "Component requires scene.environment"};
+    }
+
+    if (componentId == AuthoredComponentId::Body3D && target.character.has_value()) {
+        return {false, "Body3D cannot coexist with Character3D"};
+    }
+    if (componentId == AuthoredComponentId::Character3D && target.body.has_value()) {
+        return {false, "Character3D cannot coexist with Body3D"};
+    }
+
+    if (componentId == AuthoredComponentId::Animator3D) {
+        const bool hasModel = target.visual.has_value() &&
+                              std::holds_alternative<schema::NativeGameVisualModel>(*target.visual);
+        if (!hasModel) {
+            return {false, "Animator3D requires a model Visual3D on the entity"};
+        }
+    }
+
+    if (componentId == AuthoredComponentId::Light3D) {
+        std::size_t lights = 0;
+        for (const auto& entry : expanded) {
+            if (std::get<RuntimeEntity3D>(entry).authored.light3d.has_value()) {
+                ++lights;
+            }
+        }
+        if (lights >= 32) {
+            return {false, "3D scene light budget exceeded"};
+        }
+    }
+
+    if (componentId == AuthoredComponentId::Decal3D) {
+        std::size_t decals = 0;
+        for (const auto& entry : expanded) {
+            if (std::get<RuntimeEntity3D>(entry).authored.decal3d.has_value()) {
+                ++decals;
+            }
+        }
+        if (decals >= 32) {
+            return {false, "3D scene decal budget exceeded"};
+        }
+    }
+
+    if (hasFlag(desc.flags, ComponentFlags::PhysicsOwned)) {
+        if (isCameraRelative3d(target)) {
+            return {false, "Camera-relative entities cannot have physics components"};
+        }
+        for (const double s : target.transform.scale) {
+            if (s != 1.0) {
+                return {false, "Physics scale must be identity"};
+            }
+        }
+        for (const double p : target.transform.position) {
+            if (!std::isfinite(p) || std::abs(p) > 1000000.0) {
+                return {false, "Physics coordinate exceeds supported range"};
+            }
+        }
+        if (componentId == AuthoredComponentId::Character3D && target.collider.has_value() &&
+            std::holds_alternative<schema::NativeGameColliderOption1>(*target.collider)) {
+            return {false, "Triangle mesh collider cannot be combined with Character3D"};
+        }
+
+        std::vector<bool> visited(expanded.size(), false);
+        visited[targetIdx] = true;
+        auto parentId = target.parentId;
+        while (parentId.has_value()) {
+            const auto it = ids.find(*parentId);
+            if (it == ids.end() || visited[it->second]) {
+                break;
+            }
+            visited[it->second] = true;
+            const auto& anc = std::get<RuntimeEntity3D>(expanded[it->second]).authored;
+            if (physical3d(anc)) {
+                return {false, "Physics entity cannot have a physical ancestor"};
+            }
+            if (!identityTransform3d(anc.transform)) {
+                return {false, "Physics entity cannot have a non-identity transform ancestor"};
+            }
+            if (isCameraRelative3d(anc)) {
+                return {false, "Physics entity cannot have a camera-relative ancestor"};
+            }
+            parentId = anc.parentId;
+        }
+
+        std::vector<std::vector<std::size_t>> children(expanded.size());
+        for (std::size_t i = 0; i < expanded.size(); ++i) {
+            const auto& entity = std::get<RuntimeEntity3D>(expanded[i]).authored;
+            if (entity.parentId.has_value()) {
+                const auto it = ids.find(*entity.parentId);
+                if (it != ids.end()) {
+                    children[it->second].push_back(i);
+                }
+            }
+        }
+        std::vector<bool> descVisited(expanded.size(), false);
+        descVisited[targetIdx] = true;
+        std::vector<std::size_t> stack = children[targetIdx];
+        while (!stack.empty()) {
+            const std::size_t idx = stack.back();
+            stack.pop_back();
+            if (descVisited[idx]) {
+                continue;
+            }
+            descVisited[idx] = true;
+            const auto& descEntity = std::get<RuntimeEntity3D>(expanded[idx]).authored;
+            if (physical3d(descEntity)) {
+                return {false, "Cannot attach physics component to an ancestor of a physics entity"};
+            }
+            for (const std::size_t childIdx : children[idx]) {
+                if (!descVisited[childIdx]) {
+                    stack.push_back(childIdx);
+                }
+            }
+        }
+    }
+
+    return {true, {}};
+}
+
+ComponentAttachResult canAttachComponent2d(
+    const schema::NativeGame2dDocument& doc2d,
+    std::string_view sceneId,
+    std::string_view entityId,
+    const ComponentDescriptor& desc) {
+    const schema::NativeGame2dScene* selectedScene = nullptr;
+    for (const auto& scene : doc2d.scenes) {
+        if (scene.id == sceneId) {
+            selectedScene = &scene;
+            break;
+        }
+    }
+    if (!selectedScene) {
+        return {false, "Scene does not exist"};
+    }
+
+    std::vector<RuntimeEntity> expanded;
+    try {
+        expanded = resolvePrefabsTypedImpl<schema::NativeGame2dDocument, RuntimeEntity2D>(
+            doc2d, std::string(sceneId), 20000);
+    } catch (const Error& err) {
+        return {false, err.what()};
+    }
+
+    std::unordered_map<std::string_view, std::size_t> ids;
+    ids.reserve(expanded.size());
+    for (std::size_t i = 0; i < expanded.size(); ++i) {
+        ids.emplace(std::get<RuntimeEntity2D>(expanded[i]).authored.id, i);
+    }
+    const auto targetIt = ids.find(entityId);
+    if (targetIt == ids.end()) {
+        return {false, "Entity does not exist in expanded scene"};
+    }
+
+    const std::size_t targetIdx = targetIt->second;
+    const auto& target = std::get<RuntimeEntity2D>(expanded[targetIdx]).authored;
+    const auto componentId = desc.id;
+
+    if (isComponentAttached2d(target, componentId)) {
+        return {false, std::string(desc.displayName) + " is already attached"};
+    }
+
+    const bool attachingSpatial =
+        componentId == AuthoredComponentId::Body2D ||
+        componentId == AuthoredComponentId::Collider2D ||
+        componentId == AuthoredComponentId::Tilemap2D;
+    const bool attachingNoRotScale =
+        attachingSpatial || componentId == AuthoredComponentId::Camera2D;
+
+    if (attachingNoRotScale) {
+        if (isTransformed2d(target.transform)) {
+            return {false, "2D physics or camera component cannot be attached to a rotated or scaled entity"};
+        }
+        if (!std::isfinite(target.transform.x) || !std::isfinite(target.transform.y) ||
+            std::abs(target.transform.x) > 1000000.0 || std::abs(target.transform.y) > 1000000.0) {
+            return {false, "2D physics coordinate exceeds supported range"};
+        }
+        double worldX = target.transform.x;
+        double worldY = target.transform.y;
+        std::vector<bool> visited(expanded.size(), false);
+        visited[targetIdx] = true;
+        auto parentId = target.parentId;
+        while (parentId.has_value()) {
+            const auto it = ids.find(*parentId);
+            if (it == ids.end() || visited[it->second]) {
+                break;
+            }
+            visited[it->second] = true;
+            const auto& anc = std::get<RuntimeEntity2D>(expanded[it->second]).authored;
+            if (isTransformed2d(anc.transform)) {
+                return {false, "2D physics or camera component cannot have a rotated or scaled ancestor"};
+            }
+            if (attachingSpatial && isMoving2d(anc)) {
+                return {false, "2D physics component cannot have a moving or kinematic ancestor"};
+            }
+            worldX += anc.transform.x;
+            worldY += anc.transform.y;
+            parentId = anc.parentId;
+        }
+        if (attachingSpatial && (!std::isfinite(worldX) || !std::isfinite(worldY) ||
+                                 std::abs(worldX) > 1000000.0 || std::abs(worldY) > 1000000.0)) {
+            return {false, "2D composed world coordinate exceeds supported range"};
+        }
+    }
+
+    return {true, {}};
+}
 } // namespace
 schema::NativeGameDocument validateDocumentTyped(const Json& rawDocument) {
     return decodeValidatedDocument(validateDocument(rawDocument));
+}
+ComponentAttachResult canAttachComponent(
+    const schema::NativeGameDocument& document,
+    std::string_view sceneId,
+    std::string_view entityId,
+    schema::components::AuthoredComponentId componentId) {
+    const auto* desc = schema::components::findAuthoredComponentById(componentId);
+    if (!desc) {
+        return {false, "Unknown component"};
+    }
+    const auto* doc3d = std::get_if<schema::NativeGame3dDocument>(&document);
+    const auto* doc2d = std::get_if<schema::NativeGame2dDocument>(&document);
+    if (!doc3d && !doc2d) {
+        return {false, "Unsupported document dimension"};
+    }
+    if (doc3d && hasFlag(desc->flags, ComponentFlags::Dim2D)) {
+        return {false, "2D component cannot be attached in a 3D document"};
+    }
+    if (doc2d && hasFlag(desc->flags, ComponentFlags::Dim3D)) {
+        return {false, "3D component cannot be attached in a 2D document"};
+    }
+    if (hasFlag(desc->flags, ComponentFlags::Required)) {
+        return {false, "Required component is always present and cannot be attached"};
+    }
+    if (componentId == AuthoredComponentId::PrefabInstance) {
+        return {false, "PrefabInstance cannot be attached as a component"};
+    }
+    if (doc3d) {
+        return canAttachComponent3d(*doc3d, sceneId, entityId, *desc);
+    }
+    return canAttachComponent2d(*doc2d, sceneId, entityId, *desc);
 }
 std::vector<RuntimeEntity> resolvePrefabsTyped(
     const schema::NativeGameDocument& document,
@@ -1293,7 +1649,7 @@ std::vector<RuntimeEntity> validateAndExpandSpawnEntityTypedImpl(
                     ? *it
                     : applyOverrideTyped(*it, current.prefabOverrides[found->second]);
                 child.id = id + ":" + child.id;
-                child.omittedFields_.reset(0);
+                child.omittedFields_.reset(EntityT::kOmitted_id);
                 child.parentId = child.parentId.has_value()
                     ? (id + ":" + *child.parentId)
                     : id;
@@ -1301,7 +1657,7 @@ std::vector<RuntimeEntity> validateAndExpandSpawnEntityTypedImpl(
             }
             current.prefabId.reset();
             current.prefabOverrides.clear();
-            current.omittedFields_.reset(2);
+            current.omittedFields_.reset(EntityT::kOmitted_prefabOverrides);
         }
 
         const std::size_t entityBytes = estimateEntityBytes(current);
@@ -1324,7 +1680,7 @@ void ensureOpKind(OpT& op, std::string_view expected) {
     } else if (op.kind != expected) {
         throw Error("validation_error", "Operation kind mismatch");
     }
-    op.omittedFields_.reset(0);
+    op.omittedFields_.reset(OpT::kOmitted_kind);
 }
 
 void normalizeOp3d(schema::NativeGameOperation& op) {
@@ -1401,6 +1757,52 @@ TypedOperations makeReplaceInverse(schema::NativeGameDocument previous) {
     op.document = std::move(doc2d);
     return std::vector<schema::NativeGame2dOperation>{std::move(op)};
 }
+
+Json encodeTypedOperations(const TypedOperations& operations) {
+    Json out = Json::array();
+    if (const auto* ops3d = std::get_if<std::vector<schema::NativeGameOperation>>(&operations)) {
+        for (const auto& op : *ops3d) {
+            out.push_back(schema::toJson_NativeGameOperation(op));
+        }
+    } else {
+        const auto& ops2d = std::get<std::vector<schema::NativeGame2dOperation>>(operations);
+        for (const auto& op : ops2d) {
+            out.push_back(schema::toJson_NativeGame2dOperation(op));
+        }
+    }
+    return out;
+}
+
+std::uint64_t getDocumentRevision(const schema::NativeGameDocument& doc) {
+    if (const auto* doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+        return static_cast<std::uint64_t>(doc3d->revision);
+    }
+    if (const auto* doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+        return static_cast<std::uint64_t>(doc2d->revision);
+    }
+    throw Error("validation_error", "Unsupported document dimension");
+}
+
+void setDocumentRevision(schema::NativeGameDocument& doc, std::uint64_t revision) {
+    if (auto* doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+        doc3d->revision = static_cast<int64_t>(revision);
+        doc3d->omittedFields_.reset(schema::NativeGame3dDocument::kOmitted_revision);
+        return;
+    }
+    if (auto* doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+        doc2d->revision = static_cast<int64_t>(revision);
+        doc2d->omittedFields_.reset(schema::NativeGame2dDocument::kOmitted_revision);
+        return;
+    }
+    throw Error("validation_error", "Unsupported document dimension");
+}
+
+std::string documentDimensionString(const schema::NativeGameDocument& doc) {
+    if (std::holds_alternative<schema::NativeGame2dDocument>(doc)) {
+        return "2d";
+    }
+    return "3d";
+}
 } // namespace
 
 std::vector<RuntimeEntity> validateAndExpandSpawnEntityTyped(
@@ -1427,54 +1829,93 @@ std::vector<RuntimeEntity> validateAndExpandSpawnEntityTyped(
         *doc2d, liveEntities, entity, 20000, validateSpawnEntity2D);
 }
 
-Document::Document(Json document)
-    : document_(validateDocument(std::move(document))),
-      typed_(decodeValidatedDocument(document_)) {}
+Document::Document(Json document) {
+    auto validated = validateDocumentWithSize(std::move(document));
+    typed_ = decodeValidatedDocument(validated.normalized);
+    typedApproxBytes_ = validated.serializedBytes;
+    jsonCache_ = std::move(validated.normalized);
+    jsonCacheDirty_ = false;
+}
 
 Document::Document(schema::NativeGameDocument document)
     : Document(schema::toJson_NativeGameDocument(document)) {}
 
+const Json& Document::inspect() const {
+    if (jsonCacheDirty_) {
+        jsonCache_ = schema::toJson_NativeGameDocument(typed_);
+        jsonCacheDirty_ = false;
+    }
+    return jsonCache_;
+}
+
+void Document::pushPast(HistoryEntry entry) {
+    constexpr std::size_t kMaxHistoryEntries = 64;
+    constexpr std::size_t kMaxHistoryBytes = 8 * 1024 * 1024;
+    const std::size_t entryBytes = entry.approxBytes;
+    past_.push_back(std::move(entry));
+    historyBytes_ += entryBytes;
+    while (past_.size() > kMaxHistoryEntries ||
+           (historyBytes_ > kMaxHistoryBytes && past_.size() > 1)) {
+        historyBytes_ -= past_.front().approxBytes;
+        past_.pop_front();
+    }
+}
+
 void Document::checkRevision(std::uint64_t expected) const {
-    if (document_.at("revision").get<std::uint64_t>() != expected) { throw Error("conflict", "Document revision changed"); }
+    if (getDocumentRevision(typed_) != expected) {
+        throw Error("conflict", "Document revision changed");
+    }
 }
+
 Json Document::commit(Json candidate, const Json& operations, bool history) {
-    candidate = validateDocument(std::move(candidate));
-    const auto revision = document_.at("revision").get<std::uint64_t>();
+    auto validated = validateDocumentWithSize(std::move(candidate));
+    const auto revision = getDocumentRevision(typed_);
     if (revision >= 9007199254740991ULL) { throw Error("resource_limit", "Revision exhausted"); }
-    const Json inverse = Json::array({Json{{"kind", "replaceDocument"}, {"document", document_}}});
+    const Json inverse = Json::array({Json{{"kind", "replaceDocument"}, {"document", inspect()}}});
     checkCancellation();
-    candidate["revision"] = revision + 1;
-    auto candidateTyped = decodeValidatedDocument(candidate);
-    if (history) { past_.push_back(document_);
-        std::size_t bytes = 0;
-        for (const auto& saved : past_) { bytes += saved.dump().size(); }
-        while (past_.size() > 64 || (bytes > 8 * 1024 * 1024 && past_.size() > 1)) { bytes -= past_.front().dump().size(); past_.pop_front(); }
-        future_.clear(); }
-    document_ = std::move(candidate);
+    validated.normalized["revision"] = revision + 1;
+    auto candidateTyped = decodeValidatedDocument(validated.normalized);
+    if (history) {
+        pushPast(HistoryEntry{std::move(typed_), typedApproxBytes_});
+        future_.clear();
+    }
     typed_ = std::move(candidateTyped);
-    return Json{{"document", document_}, {"revision", revision + 1}, {"operations", operations}, {"inverseOperations", inverse}};
+    typedApproxBytes_ = validated.serializedBytes;
+    jsonCache_ = std::move(validated.normalized);
+    jsonCacheDirty_ = false;
+    return Json{{"document", jsonCache_}, {"revision", revision + 1}, {"operations", operations}, {"inverseOperations", inverse}};
 }
+
 Json Document::transact(const Json& transaction) {
-    const auto normalized = normalizeSchema(transactionSchema(document_.value("dimension", std::string("3d"))), transaction);
+    const auto normalized = normalizeSchema(transactionSchema(documentDimensionString(typed_)), transaction);
     checkRevision(normalized.at("expectedRevision"));
-    auto candidate = document_;
+    auto candidate = inspect();
     for (const auto& op : normalized.at("operations")) { operation(candidate, op); }
     return commit(std::move(candidate), normalized.at("operations"), true);
 }
+
 Json Document::undo(std::uint64_t expectedRevision) {
-    checkRevision(expectedRevision);
-    if (past_.empty()) { throw Error("validation_error", "Nothing to undo"); }
-    auto candidate = past_.back();
-    auto result = commit(candidate, Json::array({Json{{"kind", "replaceDocument"}, {"document", candidate}}}), false);
-    future_.push_back(result.at("inverseOperations")[0].at("document")); past_.pop_back(); return result;
+    const auto result = undoTyped(expectedRevision);
+    const Json& docJson = inspect();
+    return Json{
+        {"document", docJson},
+        {"revision", result.revision},
+        {"operations", encodeTypedOperations(result.operations)},
+        {"inverseOperations", encodeTypedOperations(result.inverseOperations)},
+    };
 }
+
 Json Document::redo(std::uint64_t expectedRevision) {
-    checkRevision(expectedRevision);
-    if (future_.empty()) { throw Error("validation_error", "Nothing to redo"); }
-    auto candidate = future_.back();
-    auto result = commit(candidate, Json::array({Json{{"kind", "replaceDocument"}, {"document", candidate}}}), false);
-    past_.push_back(result.at("inverseOperations")[0].at("document")); future_.pop_back(); return result;
+    const auto result = redoTyped(expectedRevision);
+    const Json& docJson = inspect();
+    return Json{
+        {"document", docJson},
+        {"revision", result.revision},
+        {"operations", encodeTypedOperations(result.operations)},
+        {"inverseOperations", encodeTypedOperations(result.inverseOperations)},
+    };
 }
+
 DocumentTransactionResult Document::transactTyped(const TypedTransaction& transaction) {
     const bool is2D = std::holds_alternative<schema::NativeGame2dDocument>(typed_);
     Json txJson;
@@ -1490,39 +1931,89 @@ DocumentTransactionResult Document::transactTyped(const TypedTransaction& transa
         for (auto& op : normalized.operations) { normalizeOp2d(op); }
         txJson = schema::toJson_NativeGame2dTransaction(normalized);
     }
-    auto previousTyped = typed_;
-    const Json result = transact(txJson);
+    const auto normalizedTx = normalizeSchema(transactionSchema(is2D ? "2d" : "3d"), txJson);
+    checkRevision(normalizedTx.at("expectedRevision"));
+    auto candidate = inspect();
+    for (const auto& op : normalizedTx.at("operations")) { operation(candidate, op); }
+    auto validated = validateDocumentWithSize(std::move(candidate));
+    const auto revision = getDocumentRevision(typed_);
+    if (revision >= 9007199254740991ULL) { throw Error("resource_limit", "Revision exhausted"); }
+    checkCancellation();
+    validated.normalized["revision"] = revision + 1;
+    auto candidateTyped = decodeValidatedDocument(validated.normalized);
+    auto appliedOps = decodeOperations(normalizedTx.at("operations"), is2D);
+    auto inverseOps = makeReplaceInverse(typed_);
+    auto resultDoc = candidateTyped;
+    HistoryEntry pastEntry{typed_, typedApproxBytes_};
+
+    pushPast(std::move(pastEntry));
+    future_.clear();
+    typed_ = std::move(candidateTyped);
+    typedApproxBytes_ = validated.serializedBytes;
+    jsonCache_ = std::move(validated.normalized);
+    jsonCacheDirty_ = false;
     return DocumentTransactionResult{
-        .document = typed_,
-        .revision = result.at("revision").get<std::uint64_t>(),
-        .operations = decodeOperations(result.at("operations"), is2D),
-        .inverseOperations = makeReplaceInverse(std::move(previousTyped)),
+        .document = std::move(resultDoc),
+        .revision = revision + 1,
+        .operations = std::move(appliedOps),
+        .inverseOperations = std::move(inverseOps),
     };
 }
+
 DocumentTransactionResult Document::undoTyped(std::uint64_t expectedRevision) {
     checkRevision(expectedRevision);
     if (past_.empty()) { throw Error("validation_error", "Nothing to undo"); }
-    const bool is2D = std::holds_alternative<schema::NativeGame2dDocument>(typed_);
-    auto previousTyped = typed_;
-    const Json result = undo(expectedRevision);
+    const auto revision = getDocumentRevision(typed_);
+    if (revision >= 9007199254740991ULL) { throw Error("resource_limit", "Revision exhausted"); }
+    checkCancellation();
+
+    HistoryEntry restored = past_.back();
+    auto appliedOps = makeReplaceInverse(restored.typed);
+    setDocumentRevision(restored.typed, revision + 1);
+    auto inverseOps = makeReplaceInverse(typed_);
+    auto resultDoc = restored.typed;
+    HistoryEntry futureEntry{typed_, typedApproxBytes_};
+
+    future_.push_back(std::move(futureEntry));
+    historyBytes_ -= past_.back().approxBytes;
+    past_.pop_back();
+    typed_ = std::move(restored.typed);
+    typedApproxBytes_ = restored.approxBytes;
+    jsonCache_ = Json{};
+    jsonCacheDirty_ = true;
     return DocumentTransactionResult{
-        .document = typed_,
-        .revision = result.at("revision").get<std::uint64_t>(),
-        .operations = decodeOperations(result.at("operations"), is2D),
-        .inverseOperations = makeReplaceInverse(std::move(previousTyped)),
+        .document = std::move(resultDoc),
+        .revision = revision + 1,
+        .operations = std::move(appliedOps),
+        .inverseOperations = std::move(inverseOps),
     };
 }
+
 DocumentTransactionResult Document::redoTyped(std::uint64_t expectedRevision) {
     checkRevision(expectedRevision);
     if (future_.empty()) { throw Error("validation_error", "Nothing to redo"); }
-    const bool is2D = std::holds_alternative<schema::NativeGame2dDocument>(typed_);
-    auto previousTyped = typed_;
-    const Json result = redo(expectedRevision);
+    const auto revision = getDocumentRevision(typed_);
+    if (revision >= 9007199254740991ULL) { throw Error("resource_limit", "Revision exhausted"); }
+    checkCancellation();
+
+    HistoryEntry restored = future_.back();
+    auto appliedOps = makeReplaceInverse(restored.typed);
+    setDocumentRevision(restored.typed, revision + 1);
+    auto inverseOps = makeReplaceInverse(typed_);
+    auto resultDoc = restored.typed;
+    HistoryEntry pastEntry{typed_, typedApproxBytes_};
+
+    pushPast(std::move(pastEntry));
+    future_.pop_back();
+    typed_ = std::move(restored.typed);
+    typedApproxBytes_ = restored.approxBytes;
+    jsonCache_ = Json{};
+    jsonCacheDirty_ = true;
     return DocumentTransactionResult{
-        .document = typed_,
-        .revision = result.at("revision").get<std::uint64_t>(),
-        .operations = decodeOperations(result.at("operations"), is2D),
-        .inverseOperations = makeReplaceInverse(std::move(previousTyped)),
+        .document = std::move(resultDoc),
+        .revision = revision + 1,
+        .operations = std::move(appliedOps),
+        .inverseOperations = std::move(inverseOps),
     };
 }
 }

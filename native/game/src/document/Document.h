@@ -1,10 +1,13 @@
 #pragma once
+#include "NativeGameComponents.h"
 #include "Schema.h"
 #include "core/RuntimeTypes.h"
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -24,8 +27,20 @@ struct DocumentTransactionResult {
     bool operator==(const DocumentTransactionResult&) const = default;
 };
 
+struct ComponentAttachResult {
+    bool allowed = false;
+    std::string reason;
+    bool operator==(const ComponentAttachResult&) const = default;
+};
+
 Json validateDocument(Json document);
 schema::NativeGameDocument validateDocumentTyped(const Json& rawDocument);
+
+ComponentAttachResult canAttachComponent(
+    const schema::NativeGameDocument& document,
+    std::string_view sceneId,
+    std::string_view entityId,
+    schema::components::AuthoredComponentId componentId);
 
 Json resolvePrefabs(const Json& document, const std::string& sceneId);
 std::vector<RuntimeEntity> resolvePrefabsTyped(
@@ -48,7 +63,7 @@ public:
     explicit Document(Json document);
     explicit Document(schema::NativeGameDocument document);
 
-    const Json& inspect() const noexcept { return document_; }
+    const Json& inspect() const;
     const schema::NativeGameDocument& typed() const noexcept { return typed_; }
 
     Json transact(const Json& transaction);
@@ -60,10 +75,20 @@ public:
     DocumentTransactionResult redoTyped(std::uint64_t expectedRevision);
 
 private:
-    Json document_;
+    struct HistoryEntry {
+        schema::NativeGameDocument typed;
+        std::size_t approxBytes = 0;
+    };
+
     schema::NativeGameDocument typed_;
-    std::deque<Json> past_;
-    std::deque<Json> future_;
+    std::size_t typedApproxBytes_ = 0;
+    mutable Json jsonCache_;
+    mutable bool jsonCacheDirty_ = true;
+    std::deque<HistoryEntry> past_;
+    std::deque<HistoryEntry> future_;
+    std::size_t historyBytes_ = 0;
+
+    void pushPast(HistoryEntry entry);
     Json commit(Json candidate, const Json& operations, bool history);
     void checkRevision(std::uint64_t expected) const;
 };
