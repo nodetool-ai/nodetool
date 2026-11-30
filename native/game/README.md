@@ -1,6 +1,11 @@
 # Native game runtime
 
-The native runtime follows [the C++ port plan](../../docs/plans/native-game-cpp-port.md).
+See [Architecture Specification](docs/ARCHITECTURE.md),
+[Rendering and Animation Design](docs/RENDERING_DESIGN.md),
+[Quality, Testing, and Verification](docs/QUALITY_AND_TESTING.md), and
+[Agent Rules](AGENTS.md) for the desired architecture, contributor rules, and
+verification gates. The original migration context is in
+[the C++ port plan](../../docs/plans/native-game-cpp-port.md).
 The document and simulation libraries run without Qt. The desktop player adds
 Qt Quick rendering and offscreen capture. The Qt editor shares document transactions.
 The worker reports only the operations it implements.
