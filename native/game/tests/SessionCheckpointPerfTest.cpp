@@ -32,6 +32,16 @@ std::size_t stepAllocation(std::size_t inactiveCount) {
   counting = false;
   return allocatedBytes;
 }
+std::size_t stepTypedAllocation(std::size_t inactiveCount) {
+  Session session(document(inactiveCount));
+  const TickInput input{};
+  allocatedBytes = 0;
+  counting = true;
+  try { session.stepTyped(input); }
+  catch (...) { counting = false; throw; }
+  counting = false;
+  return allocatedBytes;
+}
 }
 void *operator new(std::size_t size) {
   if (counting) {
@@ -46,9 +56,14 @@ void operator delete(void *memory, std::size_t) noexcept { std::free(memory); }
 int main() {
   try {
     const auto small = stepAllocation(1), large = stepAllocation(100);
-    std::cout << "step allocation bytes: small=" << small << " large=" << large << '\n';
+    const auto typedSmall = stepTypedAllocation(1), typedLarge = stepTypedAllocation(100);
+    std::cout << "step allocation bytes: small=" << small << " large=" << large
+              << " typedSmall=" << typedSmall << " typedLarge=" << typedLarge << '\n';
     if (large > small + std::max<std::size_t>(small / 10, 32768)) {
       throw std::runtime_error("Tick checkpoint allocations scale with inactive authored document");
+    }
+    if (typedLarge > typedSmall + std::max<std::size_t>(typedSmall / 10, 32768)) {
+      throw std::runtime_error("Typed tick allocations scale with inactive authored document");
     }
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

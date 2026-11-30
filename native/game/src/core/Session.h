@@ -1,20 +1,34 @@
 #pragma once
 #include "NativeGameTypes.h"
+#include "core/RuntimeTypes.h"
 #include "document/Document.h"
 #include "physics/SpatialWorld.h"
-#include "scripts/ScriptHost.h"
 #include "presentation/Particles3D.h"
+#include "scripts/ScriptHost.h"
 #include <array>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
+
 namespace nodetool::game {
 class Session {
 public:
   static std::string_view buildIdentity() noexcept;
   explicit Session(Json document, std::uint32_t seed = 1);
+  explicit Session(schema::NativeGameDocument document, std::uint32_t seed = 1);
+
+  schema::NativeFrame stepTyped(const TickInput &input = {});
+  schema::NativeFrame frameTyped() const;
+  SessionSnapshot snapshotTyped() const;
+  void restoreTyped(const SessionSnapshot &saved);
+  void reloadTyped(schema::NativeGameDocument document);
+
   Json step(const Json &input = Json::object());
   Json inspect() const;
   Json frame() const;
@@ -27,18 +41,39 @@ public:
   void reload(Json document);
 
 private:
-  Json document_, entities_, states_ = Json::object(), timers_ = Json::object(),
-                             started_ = Json::object();
+  struct ScriptSource {
+    std::string source;
+    std::string digest;
+  };
+  struct InternalCheckpoint {
+    SessionSnapshot snapshot;
+    std::vector<schema::NativeGameEvent> events;
+    std::vector<schema::NativePresentationEvent> music;
+  };
+
+  Json document_;
   schema::NativeGameDocument typedDocument_;
   bool is2D_ = false;
   std::optional<schema::NativeGameFirstPersonCamera> firstPersonCamera_;
-  Json music_ = Json::array();
-  Json hostRequests_ = Json::array();
-  Json uiOverrides_ = Json::object();
+  std::optional<std::pair<double, double>> cameraYawPitch_;
+  ScriptCameraAim scriptCamera_;
+
+  std::vector<RuntimeEntity> entities_;
+  std::map<std::string, schema::OpaqueJson> states_;
+  std::map<std::string, std::vector<TimerEntry>> timers_;
+  std::map<std::string, bool> started_;
+  std::vector<schema::NativePresentationEvent> music_;
+  std::vector<schema::NativeSaveRequest> hostRequests_;
+  std::map<std::string, std::map<std::string, schema::OpaqueJson>> uiOverrides_;
   std::unique_ptr<ParticlePresentation3D> particlePresentation_;
-  Json events_ = Json::array(), presentation_ = Json::array(),
-       contacts_ = Json::array(), queries_ = Json::array(),
-       previousInput_ = Json::object(), removed_ = Json::array();
+  std::vector<schema::NativeGameEvent> events_;
+  std::vector<schema::NativePresentationEvent> presentation_;
+  std::vector<ContactEvent> contacts_;
+  std::vector<SpatialQueryResult> queries_;
+  TickInput previousInput_;
+  std::vector<RuntimeEntity> removed_;
+  std::vector<schema::NativeFrame2DLogsItem> logs_;
+
   std::string sceneId_;
   std::uint64_t tick_ = 0, generation_ = 1;
   std::uint32_t rng_ = 1;
@@ -51,24 +86,30 @@ private:
   ScriptHost scripts_;
   std::array<std::uint8_t, 32> snapshotKey_;
   std::string documentDigest_, manifestDigest_;
-  Json logs_ = Json::array();
-  Json cameraState_ = Json::object();
-  Json scriptCamera_ = Json::object();
   bool recordTimings_ = false;
   Json timings_ = Json::object();
-  std::map<std::string, Json> sources_;
-  Json authoredOrderSeed_ = Json::object();
+  std::map<std::string, ScriptSource> sources_;
+  std::map<std::string, std::size_t> authoredOrderSeed_;
   std::string authoredOrderSceneId_;
+
   void adopt(Session &candidate) noexcept;
   void requireRecoverable() const;
   void createSpatialWorld();
   void openScene(const std::string &id);
-  void cacheAuthoredOrder(const std::string &sceneId, const Json &entities);
+  void cacheAuthoredOrder(const std::string &sceneId,
+                          std::span<const RuntimeEntity> entities);
   void restoreUnchecked(const Json &saved);
+  void restoreTypedUnchecked(const SessionSnapshot &saved);
+  void restoreInternalCheckpoint(const InternalCheckpoint &checkpoint);
+  InternalCheckpoint captureInternalCheckpoint() const;
   Json captureCheckpoint() const;
-  Json baseFrame() const;
-  Json resolveCamera(bool aim = false) const;
-  Json invoke(const Json &entity, const Json &behavior, const Json &input,
-              const ScriptWorld &world, const Json &lifecycle);
+  schema::NativeFrame baseFrameTyped() const;
+  schema::NativeGameFixedCamera resolveFixedCamera3D() const;
+  ScriptCameraAim resolveCameraAimTyped() const;
+  ScriptResult invokeTyped(const std::string &entityId,
+                           const schema::NativeGameBehavior &behavior,
+                           const TickInput &input,
+                           const ScriptWorld &world,
+                           const ScriptLifecycle &lifecycle);
 };
 } // namespace nodetool::game

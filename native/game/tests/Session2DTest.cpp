@@ -1,4 +1,5 @@
 #include "core/Session.h"
+#include "NativeGameJsonCodec.h"
 #include <algorithm>
 #include <iostream>
 using namespace nodetool::game;
@@ -272,6 +273,84 @@ int main() {
       cascade2d.restore(before);
       auto replayed = cascade2d.step(); replayed["generation"] = frame.at("generation");
       require(replayed == frame, "2D cascade teardown replays identically from checkpoint");
+    }
+    {
+      // Typed 2D Session API: Session(NativeGameDocument), stepTyped, frameTyped,
+      // snapshotTyped, restoreTyped, reloadTyped, and input validation.
+      auto raw2d = document();
+      raw2d["scenes"][0]["entities"][0]["behaviors"] =
+          Json::array({{{"id", "b"}, {"scriptId", "inc"}}});
+      raw2d["scripts"] = Json::array(
+          {{{"id", "inc"},
+            {"source",
+             "i=>({state:{n:(i.state.n||0)+1},commands:[{kind:'score',amount:2}]})"}}});
+      const schema::NativeGameDocument typedDoc =
+          schema::fromJson_NativeGameDocument(validateDocument(raw2d));
+
+      Session typed2d(typedDoc, 19);
+      const auto init2d = std::get<schema::NativeFrame2D>(typed2d.frameTyped());
+      require(init2d.tick == 0 && init2d.dimension == "2d" &&
+                  init2d.entities.size() == 1,
+              "Typed 2D Session constructs and exposes NativeFrame2D");
+
+      // Wrong-dimension TickInput.move rejects without faulting.
+      TickInput wrong3dMove;
+      wrong3dMove.move = Vec3{1.0, 0.0, 0.0};
+      bool wrongRejected = false;
+      try {
+        typed2d.stepTyped(wrong3dMove);
+      } catch (const Error &err) {
+        wrongRejected =
+            err.code == "validation_error" && err.path == "input.move";
+      }
+      require(wrongRejected && !typed2d.inspect().at("faulted").get<bool>() &&
+                  std::get<schema::NativeFrame2D>(typed2d.frameTyped()).tick == 0,
+              "Typed 2D stepTyped rejects 3D move without faulting");
+
+      const auto first = std::get<schema::NativeFrame2D>(typed2d.stepTyped());
+      require(first.tick == 1 && first.score == 2.0 &&
+                  first.entities[0].transform.x > 0.0 &&
+                  first.entities[0].touching.has_value() &&
+                  first.entities[0].grounded.has_value(),
+              "Typed 2D stepTyped advances kinematic body, score, touching, and grounded");
+
+      const SessionSnapshot snap = typed2d.snapshotTyped();
+      require(snap.tick == 1 && snap.score == 2.0 &&
+                  !snap.particlePresentation.has_value(),
+              "snapshotTyped captures 2D session without 3D particles");
+
+      TickInput move2d;
+      move2d.move = schema::NativeGame2dVector{6.0, 0.0};
+      const auto continuous =
+          std::get<schema::NativeFrame2D>(typed2d.stepTyped(move2d));
+      require(continuous.entities[0].transform.x > first.entities[0].transform.x,
+              "Typed 2D move intent advances entity");
+
+      typed2d.restoreTyped(snap);
+      auto resumed = std::get<schema::NativeFrame2D>(typed2d.stepTyped(move2d));
+      resumed.generation = continuous.generation;
+      require(resumed == continuous,
+              "Typed 2D restoreTyped + stepTyped replays identically");
+
+      auto alt2d = document();
+      alt2d["scenes"][0]["entities"][0]["behaviors"] =
+          Json::array({{{"id", "b"}, {"scriptId", "inc"}}});
+      alt2d["scripts"] = Json::array(
+          {{{"id", "inc"},
+            {"source", "i=>({commands:[{kind:'score',amount:11}]})"}}});
+      const schema::NativeGameDocument altTyped =
+          schema::fromJson_NativeGameDocument(validateDocument(alt2d));
+      typed2d.reloadTyped(altTyped);
+      const auto afterReload =
+          std::get<schema::NativeFrame2D>(typed2d.stepTyped());
+      require(afterReload.tick == 1 && afterReload.score == 11.0,
+              "Typed 2D reloadTyped resets tick and installs updated document");
+
+      Session legacy2d(raw2d, 19);
+      Session typedRef(typedDoc, 19);
+      require(schema::toJson(typedRef.stepTyped(move2d)) ==
+                  legacy2d.step({{"move", {{"x", 6.0}, {"y", 0.0}}}}),
+              "Typed 2D stepTyped JSON serialization matches legacy step(Json)");
     }
     std::cout << "2D session passed\n";
   } catch (const Error& error) { std::cerr << error.path << ": " << error.what() << '\n'; return 1; } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

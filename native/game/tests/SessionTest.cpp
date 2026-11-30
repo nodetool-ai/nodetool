@@ -1,4 +1,5 @@
 #include "core/Session.h"
+#include "NativeGameJsonCodec.h"
 #include <cmath>
 #include <functional>
 #include <iostream>
@@ -631,6 +632,96 @@ int main() {
       expectError([&] { failing.step(); });
       require(failing.snapshot() == before,
               "Failed Phase 1 onDestroy rolls back score and hierarchy mutations");
+    }
+    {
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      // Typed 3D Session API: Session(NativeGameDocument), stepTyped, frameTyped,
+      // snapshotTyped, restoreTyped, reloadTyped, and input validation.
+      auto rawDoc = scripted(
+          "i=>({state:{calls:(i.state.calls||0)+1,r:i.random()},commands:[{kind:'score',amount:3}]})");
+      auto hero = entity("hero", {0, 1, 0});
+      hero["character"] = Json::object();
+      hero["collider"] = {{"shape", "capsule"}};
+      rawDoc["scenes"][0]["entities"].push_back(hero);
+      rawDoc["scenes"][0]["entities"].push_back(ground());
+      const schema::NativeGameDocument typedDoc =
+          schema::fromJson_NativeGameDocument(validateDocument(rawDoc));
+
+      Session typedSession(typedDoc, 42);
+      const auto initialFrame = typedSession.frameTyped();
+      const auto &initial3d = std::get<schema::NativeFrame3D>(initialFrame);
+      require(initial3d.tick == 0 && initial3d.dimension == "3d" &&
+                  initial3d.entities.size() == 3,
+              "Typed 3D Session constructs and exposes initial NativeFrame3D");
+
+      // Wrong-dimension TickInput.move rejects without faulting the session.
+      TickInput badMove;
+      badMove.move = schema::NativeGame2dVector{1.0, 0.0};
+      bool rejectedMove = false;
+      try {
+        typedSession.stepTyped(badMove);
+      } catch (const Error &err) {
+        rejectedMove =
+            err.code == "validation_error" && err.path == "input.move";
+      }
+      require(rejectedMove && !typedSession.inspect().at("faulted").get<bool>() &&
+                  std::get<schema::NativeFrame3D>(typedSession.frameTyped()).tick == 0,
+              "Typed 3D stepTyped rejects 2D move without faulting");
+
+      // Settle hero on ground and exercise typed movement + snapshotTyped/restoreTyped.
+      for (int i = 0; i < 20; ++i) {
+        typedSession.stepTyped();
+      }
+      const SessionSnapshot typedSnap = typedSession.snapshotTyped();
+      require(typedSnap.tick == 20 && typedSnap.score == 60.0 &&
+                  typedSnap.entities.size() == 3 &&
+                  typedSnap.particlePresentation.has_value(),
+              "snapshotTyped captures typed 3D simulation state");
+
+      TickInput moveRight;
+      moveRight.move = Vec3{1.0, 0.0, 0.0};
+      const auto continuousFrame = typedSession.stepTyped(moveRight);
+      const auto &continuous3d = std::get<schema::NativeFrame3D>(continuousFrame);
+      require(continuous3d.tick == 21 && continuous3d.score == 63.0,
+              "stepTyped advances tick and script score");
+
+      // Rejecting corrupt restoreTyped is atomic.
+      SessionSnapshot brokenSnap = typedSnap;
+      brokenSnap.sceneId = "nonexistent";
+      expectError([&] { typedSession.restoreTyped(brokenSnap); });
+      require(std::get<schema::NativeFrame3D>(typedSession.frameTyped()).tick == 21,
+              "Invalid restoreTyped preserves live session state");
+
+      // Restoring valid typed snapshot replays identically (except generation).
+      const auto genBeforeRestore = typedSession.generation();
+      typedSession.restoreTyped(typedSnap);
+      require(typedSession.generation() == genBeforeRestore + 1,
+              "restoreTyped increments session generation");
+      auto replayed3d =
+          std::get<schema::NativeFrame3D>(typedSession.stepTyped(moveRight));
+      replayed3d.generation = continuous3d.generation;
+      require(replayed3d == continuous3d,
+              "restoreTyped + stepTyped replays identical NativeFrame3D");
+
+      // reloadTyped replaces document atomically and preserves authored seed.
+      auto reloadedRaw = scripted("i=>({commands:[{kind:'score',amount:9}]})");
+      const schema::NativeGameDocument reloadedTyped =
+          schema::fromJson_NativeGameDocument(validateDocument(reloadedRaw));
+      const auto genBeforeReload = typedSession.generation();
+      typedSession.reloadTyped(reloadedTyped);
+      require(typedSession.generation() == genBeforeReload + 1,
+              "reloadTyped increments session generation");
+      const auto afterReload =
+          std::get<schema::NativeFrame3D>(typedSession.stepTyped());
+      require(afterReload.tick == 1 && afterReload.score == 9.0,
+              "reloadTyped resets tick and installs new typed document");
+
+      // Typed session matches legacy JSON session bit-for-bit on same document & seed.
+      Session legacySession(rawDoc, 42);
+      Session typedRef(typedDoc, 42);
+      require(schema::toJson(typedRef.stepTyped(moveRight)) ==
+                  legacySession.step({{"move", {1.0, 0.0, 0.0}}}),
+              "stepTyped JSON serialization matches legacy step(Json) output");
     }
     std::cout << "Native session simulation, scripting, Jolt, restoration and "
                  "failure cases passed\n";
