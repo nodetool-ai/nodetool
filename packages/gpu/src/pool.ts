@@ -20,6 +20,7 @@ export * from "./registry.js";
 export * from "./executor.js";
 export * from "./recipe.js";
 export * from "./fullscreenQuad.js";
+export { resolveWorkingModule } from "./workingFormat.js";
 export {
   consumePremulDebugWarnings,
   isPremulDebugEnabled,

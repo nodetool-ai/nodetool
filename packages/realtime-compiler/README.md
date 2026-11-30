@@ -19,13 +19,13 @@ const result = compileRealtimeGraph({ graph, descriptors, outputs: [outputId], s
 
 Descriptors are host-supplied contracts, not graph properties. Boundary textures
 require explicit output contracts. Plans preserve graph identities and use stable
-escaped slot names. A color-space mismatch warns. A straight RGBA8 source receives
+escaped slot names. A color-space mismatch warns. A straight source receives
 an explicit `alpha.straightToPremul@1` pass when a consumer requires premultiplied
-alpha. A premultiplied RGBA8 source receives `alpha.premulToStraight@1` when a
+alpha. A premultiplied source receives `alpha.premulToStraight@1` when a
 consumer requires straight alpha, as chroma key and denoise do. Consumers of the
-same source share the conversion. Dimensions, color-space tags and retention
-follow the source. Conversions of `rgba16float` sources reject, because the
-catalog's conversion modules write RGBA8.
+same source share the conversion. Format, dimensions, color-space tags and
+retention follow the source, so an `rgba16float` source converts in
+`rgba16float`.
 Cycles and workflow execution-control edges
 reject. Node and edge input order does not change the compiled plan.
 

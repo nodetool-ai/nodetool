@@ -229,6 +229,7 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
         const auto module = registry.modules.find(pass["module"].get<std::string>());
         if (module == registry.modules.end()) { reject(name, "unknown_module", pass["module"]); }
         if (pass["output"]["alpha"] != module->second.outputAlpha) { reject(name, "alpha", "Pass output alpha differs from its module"); }
+        if (pass["output"]["format"] == "rgba16float" && !module->second.floatOutput) { reject(name, "format", "Module has no float output"); }
         for (const auto& [input, contract] : module->second.inputs) {
             if (!contract.optional && !pass["inputs"].contains(input)) { reject(name, "port", "Missing required module input: " + input); }
         }
