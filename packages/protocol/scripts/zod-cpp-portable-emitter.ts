@@ -41,6 +41,17 @@ export interface GeneratedPortableCppFiles {
   skippedRefinementsJson: string;
 }
 
+export interface VariantOptionReflectionEntry {
+  structName: string;
+  discriminatorValues: string[];
+}
+
+export interface VariantReflectionEntry {
+  name: string;
+  discriminatorField: string;
+  options: VariantOptionReflectionEntry[];
+}
+
 export function portableCppTypeOf(t: TypeIR): string {
   switch (t.kind) {
     case "string":
@@ -210,6 +221,11 @@ function emitStructHeader(
     out.push("    std::map<std::string, OpaqueJson> extras{};");
   }
   if (s.nonOptionalCount > 0) {
+    for (const f of s.fields) {
+      if (f.nonOptionalBitIndex !== undefined) {
+        out.push(`    static constexpr std::size_t kOmitted_${f.cppName} = ${f.nonOptionalBitIndex};`);
+      }
+    }
     out.push(`    std::bitset<${s.nonOptionalCount}> omittedFields_{};`);
   }
   out.push("");
@@ -500,12 +516,17 @@ function emitTypedValueAssign(
   }
 }
 
-function emitFieldParseBody(out: string[], f: FieldDecl, isStrict: boolean): void {
+function emitFieldParseBody(
+  out: string[],
+  structName: string,
+  f: FieldDecl,
+  isStrict: boolean
+): void {
   const indent = "            ";
   const baseCpp = portableCppTypeOf(f.typeNode);
   const clearOmitted =
     f.nonOptionalBitIndex !== undefined
-      ? `out.omittedFields_.reset(${f.nonOptionalBitIndex});`
+      ? `out.omittedFields_.reset(${structName}::kOmitted_${f.cppName});`
       : "";
 
   const assignParsed = (parsedExpr: string, extraIndent: string): void => {
@@ -556,7 +577,7 @@ function emitStructSource(out: string[], s: StructDecl): void {
     s.fields.forEach((f, idx) => {
       const branch = idx === 0 ? "if" : "else if";
       out.push(`        ${branch} (key == ${cppStringLiteral(f.jsonKey)}) {`);
-      emitFieldParseBody(out, f, s.isStrict);
+      emitFieldParseBody(out, s.name, f, s.isStrict);
       out.push("        }");
     });
     if (!s.isStrict) {
@@ -598,7 +619,7 @@ function emitStructSource(out: string[], s: StructDecl): void {
       );
       out.push("    }");
     } else if (f.nullable) {
-      out.push(`    if (!value.omittedFields_.test(${f.nonOptionalBitIndex})) {`);
+      out.push(`    if (!value.omittedFields_.test(${s.name}::kOmitted_${f.cppName})) {`);
       out.push(`        if (${fieldExpr}.has_value()) {`);
       out.push(
         `            obj[${cppStringLiteral(f.jsonKey)}] = ${emitToJsonValueExpr(`*${fieldExpr}`, f.typeNode)};`
@@ -608,7 +629,7 @@ function emitStructSource(out: string[], s: StructDecl): void {
       out.push("        }");
       out.push("    }");
     } else {
-      out.push(`    if (!value.omittedFields_.test(${f.nonOptionalBitIndex})) {`);
+      out.push(`    if (!value.omittedFields_.test(${s.name}::kOmitted_${f.cppName})) {`);
       out.push(
         `        obj[${cppStringLiteral(f.jsonKey)}] = ${emitToJsonValueExpr(fieldExpr, f.typeNode)};`
       );
@@ -690,7 +711,155 @@ function serializeDefaultJson(f: FieldDecl): string {
   }
 }
 
+const PREFERRED_DISCRIMINATOR_KEYS = ["kind", "type", "shape", "dimension"] as const;
+
+function getFieldDiscriminatorValues(
+  s: StructDecl,
+  jsonKey: string,
+  enumMap: ReadonlyMap<string, EnumDecl>
+): string[] | undefined {
+  const f = s.fields.find((field) => field.jsonKey === jsonKey && !field.optional && !field.nullable);
+  if (!f) return undefined;
+  if (f.typeNode.kind === "string" && f.typeNode.literal !== undefined) {
+    return [f.typeNode.literal];
+  }
+  if (f.typeNode.kind === "number" && f.typeNode.literal !== undefined) {
+    return [String(f.typeNode.literal)];
+  }
+  if (f.typeNode.kind === "boolean" && f.typeNode.literal !== undefined) {
+    return [f.typeNode.literal ? "true" : "false"];
+  }
+  if (f.typeNode.kind === "enum") {
+    const entries = enumMap.get(f.typeNode.name)?.entries.map((entry) => entry.jsonValue) ?? [];
+    return entries.length > 0 ? entries : undefined;
+  }
+  return undefined;
+}
+
+export function extractVariantReflectionEntries(walk: WalkResult): VariantReflectionEntry[] {
+  const structMap = new Map<string, StructDecl>(walk.structs.map((s) => [s.name, s]));
+  const enumMap = new Map<string, EnumDecl>(walk.enums.map((e) => [e.name, e]));
+  const entries: VariantReflectionEntry[] = [];
+
+  for (const v of walk.variants) {
+    if (v.options.length === 0 || !v.options.every((opt) => opt.typeNode.kind === "struct")) {
+      continue;
+    }
+
+    const deduped: Array<{ structName: string; structDecl: StructDecl; discriminatorValue?: string | number | boolean }> = [];
+    const seenStructs = new Set<string>();
+    for (const opt of v.options) {
+      if (opt.typeNode.kind !== "struct") continue;
+      if (seenStructs.has(opt.typeNode.name)) continue;
+      const structDecl = structMap.get(opt.typeNode.name);
+      if (!structDecl) continue;
+      seenStructs.add(opt.typeNode.name);
+      deduped.push({
+        structName: opt.typeNode.name,
+        structDecl,
+        discriminatorValue: opt.discriminatorValue
+      });
+    }
+    if (deduped.length === 0) continue;
+
+    if (v.discriminator) {
+      const options: VariantOptionReflectionEntry[] = deduped.map((opt) => {
+        if (opt.discriminatorValue !== undefined) {
+          return {
+            structName: opt.structName,
+            discriminatorValues: [String(opt.discriminatorValue)]
+          };
+        }
+        return {
+          structName: opt.structName,
+          discriminatorValues: getFieldDiscriminatorValues(opt.structDecl, v.discriminator!, enumMap) ?? []
+        };
+      });
+      entries.push({
+        name: v.name,
+        discriminatorField: v.discriminator,
+        options
+      });
+      continue;
+    }
+
+    const candidateKeys: string[] = [];
+    const seenKeys = new Set<string>();
+    for (const opt of deduped) {
+      for (const f of opt.structDecl.fields) {
+        if (seenKeys.has(f.jsonKey)) continue;
+        if (getFieldDiscriminatorValues(opt.structDecl, f.jsonKey, enumMap)) {
+          seenKeys.add(f.jsonKey);
+          candidateKeys.push(f.jsonKey);
+        }
+      }
+    }
+
+    let bestKey = "";
+    let bestMatchedCount = 0;
+    let bestValuesPerOption: string[][] = deduped.map(() => []);
+
+    const rankKey = (key: string): number => {
+      const idx = PREFERRED_DISCRIMINATOR_KEYS.indexOf(
+        key as (typeof PREFERRED_DISCRIMINATOR_KEYS)[number]
+      );
+      return idx === -1 ? PREFERRED_DISCRIMINATOR_KEYS.length : idx;
+    };
+
+    for (const key of candidateKeys) {
+      const perOption: string[][] = [];
+      const allValues = new Set<string>();
+      let disjoint = true;
+      let matchedCount = 0;
+
+      for (const opt of deduped) {
+        const vals = getFieldDiscriminatorValues(opt.structDecl, key, enumMap) ?? [];
+        if (vals.length > 0) {
+          matchedCount++;
+          for (const val of vals) {
+            if (allValues.has(val)) {
+              disjoint = false;
+              break;
+            }
+            allValues.add(val);
+          }
+        }
+        if (!disjoint) break;
+        perOption.push(vals);
+      }
+
+      if (!disjoint || matchedCount === 0) continue;
+      const isComplete = matchedCount === deduped.length;
+      const isStrongPartial = matchedCount >= 2 || (deduped.length === 2 && matchedCount === 1);
+      if (!isComplete && !isStrongPartial) continue;
+
+      const better =
+        matchedCount > bestMatchedCount ||
+        (matchedCount === bestMatchedCount &&
+          bestKey !== "" &&
+          rankKey(key) < rankKey(bestKey));
+      if (better) {
+        bestKey = key;
+        bestMatchedCount = matchedCount;
+        bestValuesPerOption = perOption;
+      }
+    }
+
+    entries.push({
+      name: v.name,
+      discriminatorField: bestKey,
+      options: deduped.map((opt, idx) => ({
+        structName: opt.structName,
+        discriminatorValues: bestValuesPerOption[idx] ?? []
+      }))
+    });
+  }
+
+  return entries;
+}
+
 function emitReflectionHeader(walk: WalkResult, opts: PortableEmitOptions): string {
+  const variantEntries = extractVariantReflectionEntries(walk);
   const out: string[] = [
     "// GENERATED FILE — DO NOT EDIT.",
     `// Source of truth: ${opts.sourceLabel}`,
@@ -742,6 +911,7 @@ function emitReflectionHeader(walk: WalkResult, opts: PortableEmitOptions): stri
     "    int64_t tupleSize;",
     "    std::string_view pattern;",
     "    std::span<const std::string_view> enumValues;",
+    "    std::int16_t omittedBitIndex;",
     "};",
     "",
     "struct EnumMeta {",
@@ -753,6 +923,17 @@ function emitReflectionHeader(walk: WalkResult, opts: PortableEmitOptions): stri
     "    std::string_view name;",
     "    bool isStrict;",
     "    std::span<const FieldMeta> fields;",
+    "};",
+    "",
+    "struct VariantOptionMeta {",
+    "    std::string_view structName;",
+    "    std::span<const std::string_view> discriminatorValues;",
+    "};",
+    "",
+    "struct VariantMeta {",
+    "    std::string_view name;",
+    "    std::string_view discriminatorField;",
+    "    std::span<const VariantOptionMeta> options;",
     "};",
     "",
     "namespace detail {"
@@ -789,13 +970,37 @@ function emitReflectionHeader(walk: WalkResult, opts: PortableEmitOptions): stri
         f.typeNode.kind === "enum" && enumMap.has(f.typeNode.name)
           ? `kEnum_${f.typeNode.name}`
           : "std::span<const std::string_view>{}";
+      const omittedBitIndex = f.nonOptionalBitIndex !== undefined ? f.nonOptionalBitIndex : -1;
       out.push(
-        `    {${cppStringLiteral(f.jsonKey)}, ${cppStringLiteral(f.cppName)}, ${reflectKindOf(f.typeNode)}, ${cppStringLiteral(reflectTypeNameOf(f.typeNode))}, ${f.optional ? "true" : "false"}, ${f.nullable ? "true" : "false"}, ${defJson.length > 0 ? "true" : "false"}, ${cppStringLiteral(defJson)}, ${hasMin ? "true" : "false"}, ${formatDouble(f.constraints.min ?? 0)}, ${f.constraints.minExclusive ? "true" : "false"}, ${hasMax ? "true" : "false"}, ${formatDouble(f.constraints.max ?? 0)}, ${f.constraints.maxExclusive ? "true" : "false"}, ${Math.trunc(minLen)}, ${Math.trunc(maxLen)}, ${tupleSize}, ${cppStringLiteral(f.constraints.pattern ?? "")}, ${enumSpan}},`
+        `    {${cppStringLiteral(f.jsonKey)}, ${cppStringLiteral(f.cppName)}, ${reflectKindOf(f.typeNode)}, ${cppStringLiteral(reflectTypeNameOf(f.typeNode))}, ${f.optional ? "true" : "false"}, ${f.nullable ? "true" : "false"}, ${defJson.length > 0 ? "true" : "false"}, ${cppStringLiteral(defJson)}, ${hasMin ? "true" : "false"}, ${formatDouble(f.constraints.min ?? 0)}, ${f.constraints.minExclusive ? "true" : "false"}, ${hasMax ? "true" : "false"}, ${formatDouble(f.constraints.max ?? 0)}, ${f.constraints.maxExclusive ? "true" : "false"}, ${Math.trunc(minLen)}, ${Math.trunc(maxLen)}, ${tupleSize}, ${cppStringLiteral(f.constraints.pattern ?? "")}, ${enumSpan}, ${omittedBitIndex}},`
       );
     }
     out.push("}};");
   }
   out.push("");
+
+  for (const v of variantEntries) {
+    v.options.forEach((opt, idx) => {
+      if (opt.discriminatorValues.length > 0) {
+        const vals = opt.discriminatorValues
+          .map((val) => `std::string_view(${cppStringLiteral(val)})`)
+          .join(", ");
+        out.push(
+          `inline constexpr std::array<std::string_view, ${opt.discriminatorValues.length}> kVariantDisc_${v.name}_${idx} = {${vals}};`
+        );
+      }
+    });
+    out.push(`inline constexpr std::array<VariantOptionMeta, ${v.options.length}> kVariantOptions_${v.name} = {{`);
+    v.options.forEach((opt, idx) => {
+      const discSpan =
+        opt.discriminatorValues.length > 0
+          ? `kVariantDisc_${v.name}_${idx}`
+          : "std::span<const std::string_view>{}";
+      out.push(`    {${cppStringLiteral(opt.structName)}, ${discSpan}},`);
+    });
+    out.push("}};");
+  }
+  if (variantEntries.length > 0) out.push("");
 
   if (walk.enums.length === 0) {
     out.push("inline constexpr std::span<const EnumMeta> kAllEnums{};");
@@ -819,12 +1024,26 @@ function emitReflectionHeader(walk: WalkResult, opts: PortableEmitOptions): stri
     }
     out.push("}};");
   }
+  out.push("");
+
+  if (variantEntries.length === 0) {
+    out.push("inline constexpr std::span<const VariantMeta> kAllVariants{};");
+  } else {
+    out.push(`inline constexpr std::array<VariantMeta, ${variantEntries.length}> kAllVariants = {{`);
+    for (const v of variantEntries) {
+      out.push(
+        `    {${cppStringLiteral(v.name)}, ${cppStringLiteral(v.discriminatorField)}, kVariantOptions_${v.name}},`
+      );
+    }
+    out.push("}};");
+  }
 
   out.push(
     "}  // namespace detail",
     "",
     "constexpr std::span<const EnumMeta> allEnums() noexcept { return detail::kAllEnums; }",
     "constexpr std::span<const StructMeta> allStructs() noexcept { return detail::kAllStructs; }",
+    "inline constexpr std::span<const VariantMeta> allVariants() noexcept { return detail::kAllVariants; }",
     "",
     "constexpr std::optional<EnumMeta> findEnumMeta(std::string_view name) noexcept {",
     "    for (const auto& entry : detail::kAllEnums) {",
@@ -835,6 +1054,13 @@ function emitReflectionHeader(walk: WalkResult, opts: PortableEmitOptions): stri
     "",
     "constexpr std::optional<StructMeta> findStructMeta(std::string_view name) noexcept {",
     "    for (const auto& entry : detail::kAllStructs) {",
+    "        if (entry.name == name) return entry;",
+    "    }",
+    "    return std::nullopt;",
+    "}",
+    "",
+    "inline constexpr std::optional<VariantMeta> findVariantMeta(std::string_view name) noexcept {",
+    "    for (const auto& entry : detail::kAllVariants) {",
     "        if (entry.name == name) return entry;",
     "    }",
     "    return std::nullopt;",
@@ -880,6 +1106,7 @@ export function emitPortableCpp(
     "",
     "#include <array>",
     "#include <bitset>",
+    "#include <cstddef>",
     "#include <cstdint>",
     "#include <map>",
     "#include <memory>",

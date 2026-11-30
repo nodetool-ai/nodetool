@@ -11,6 +11,7 @@
 
 #include <array>
 #include <bitset>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -355,6 +356,8 @@ std::optional<NativeGameParticleSampleBlend> fromJsonString_NativeGameParticleSa
 struct NativeGameEnvironment3DAmbient {
     std::string color{};
     double intensity{};
+    static constexpr std::size_t kOmitted_color = 0;
+    static constexpr std::size_t kOmitted_intensity = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameEnvironment3DAmbient&) const = default;
@@ -367,6 +370,12 @@ struct NativeGameEnvironment3DFog {
     double baseHeight = 0.0;
     double heightFalloff = 0.2;
     double maxOpacity = 1.0;
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_color = 1;
+    static constexpr std::size_t kOmitted_density = 2;
+    static constexpr std::size_t kOmitted_baseHeight = 3;
+    static constexpr std::size_t kOmitted_heightFalloff = 4;
+    static constexpr std::size_t kOmitted_maxOpacity = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativeGameEnvironment3DFog&) const = default;
@@ -378,6 +387,9 @@ struct NativeGameEnvironment3DShadowsCascades {
     int64_t count = 3;
     double split = 0.5;
     double maxDistance = 200.0;
+    static constexpr std::size_t kOmitted_count = 0;
+    static constexpr std::size_t kOmitted_split = 1;
+    static constexpr std::size_t kOmitted_maxDistance = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameEnvironment3DShadowsCascades&) const = default;
@@ -388,6 +400,9 @@ struct NativeGameEnvironment3DShadows {
     NativeGameEnvironment3DShadowsMapSize mapSize{};
     double extent{};
     std::optional<NativeGameEnvironment3DShadowsCascades> cascades{};
+    static constexpr std::size_t kOmitted_enabled = 0;
+    static constexpr std::size_t kOmitted_mapSize = 1;
+    static constexpr std::size_t kOmitted_extent = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameEnvironment3DShadows&) const = default;
@@ -395,6 +410,7 @@ struct NativeGameEnvironment3DShadows {
 
 struct NativeGameEnvironment3DSkyColor {
     std::string kind{};
+    static constexpr std::size_t kOmitted_kind = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGameEnvironment3DSkyColor&) const = default;
@@ -407,6 +423,11 @@ struct NativeGameEnvironment3DSkyProcedural {
     double rayleigh = 2.0;
     std::string groundColor = std::string("#3d3a36");
     double intensity = 1.0;
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_turbidity = 1;
+    static constexpr std::size_t kOmitted_rayleigh = 2;
+    static constexpr std::size_t kOmitted_groundColor = 3;
+    static constexpr std::size_t kOmitted_intensity = 4;
     std::bitset<5> omittedFields_{};
 
     bool operator==(const NativeGameEnvironment3DSkyProcedural&) const = default;
@@ -419,6 +440,10 @@ struct NativeGameEnvironment3DPostProcessingBloom {
     double softness = 0.1;
     double radius = 0.4;
     double intensity = 1.0;
+    static constexpr std::size_t kOmitted_threshold = 0;
+    static constexpr std::size_t kOmitted_softness = 1;
+    static constexpr std::size_t kOmitted_radius = 2;
+    static constexpr std::size_t kOmitted_intensity = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameEnvironment3DPostProcessingBloom&) const = default;
@@ -428,6 +453,9 @@ struct NativeGameEnvironment3DPostProcessingVignette {
     double intensity = 0.4;
     double radius = 0.5;
     double softness = 0.5;
+    static constexpr std::size_t kOmitted_intensity = 0;
+    static constexpr std::size_t kOmitted_radius = 1;
+    static constexpr std::size_t kOmitted_softness = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameEnvironment3DPostProcessingVignette&) const = default;
@@ -440,6 +468,10 @@ struct NativeGameEnvironment3DPostProcessing {
     std::optional<NativeGameEnvironment3DPostProcessingBloom> bloom{};
     std::optional<NativeGameEnvironment3DPostProcessingVignette> vignette{};
     std::string antialias{};
+    static constexpr std::size_t kOmitted_enabled = 0;
+    static constexpr std::size_t kOmitted_exposure = 1;
+    static constexpr std::size_t kOmitted_toneMapping = 2;
+    static constexpr std::size_t kOmitted_antialias = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameEnvironment3DPostProcessing&) const = default;
@@ -452,6 +484,10 @@ struct NativeGameEnvironment3D {
     NativeGameEnvironment3DShadows shadows{};
     std::optional<NativeGameEnvironment3DSky> sky{};
     NativeGameEnvironment3DPostProcessing postProcessing{};
+    static constexpr std::size_t kOmitted_background = 0;
+    static constexpr std::size_t kOmitted_ambient = 1;
+    static constexpr std::size_t kOmitted_shadows = 2;
+    static constexpr std::size_t kOmitted_postProcessing = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameEnvironment3D&) const = default;
@@ -461,6 +497,9 @@ struct NativeGameTransform {
     std::array<double, 3> position = std::array<double, 3>{0.0, 0.0, 0.0};
     std::array<double, 4> rotation = std::array<double, 4>{0.0, 0.0, 0.0, 1.0};
     std::array<double, 3> scale = std::array<double, 3>{1.0, 1.0, 1.0};
+    static constexpr std::size_t kOmitted_position = 0;
+    static constexpr std::size_t kOmitted_rotation = 1;
+    static constexpr std::size_t kOmitted_scale = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameTransform&) const = default;
@@ -474,6 +513,13 @@ struct NativeGameBehavior {
     double maxTickMs = 20.0;
     int64_t maxStateBytes = 65536;
     int64_t maxTimers = 32;
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_scriptId = 1;
+    static constexpr std::size_t kOmitted_props = 2;
+    static constexpr std::size_t kOmitted_maxCommands = 3;
+    static constexpr std::size_t kOmitted_maxTickMs = 4;
+    static constexpr std::size_t kOmitted_maxStateBytes = 5;
+    static constexpr std::size_t kOmitted_maxTimers = 6;
     std::bitset<7> omittedFields_{};
 
     bool operator==(const NativeGameBehavior&) const = default;
@@ -486,6 +532,7 @@ struct NativeGamePrefabOverride {
     std::optional<std::map<std::string, OpaqueJson>> props{};
     std::optional<std::vector<NativeGameBehavior>> behaviors{};
     std::optional<std::vector<std::string>> assetIds{};
+    static constexpr std::size_t kOmitted_entityId = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGamePrefabOverride&) const = default;
@@ -495,6 +542,9 @@ struct NativeGameBody {
     NativeGameBodyType type{};
     double mass = 1.0;
     std::array<double, 3> velocity = std::array<double, 3>{0.0, 0.0, 0.0};
+    static constexpr std::size_t kOmitted_type = 0;
+    static constexpr std::size_t kOmitted_mass = 1;
+    static constexpr std::size_t kOmitted_velocity = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameBody&) const = default;
@@ -508,6 +558,13 @@ struct NativeGameColliderOption0 {
     bool sensor = false;
     int64_t layer = 0;
     int64_t mask = 65535;
+    static constexpr std::size_t kOmitted_shape = 0;
+    static constexpr std::size_t kOmitted_halfExtents = 1;
+    static constexpr std::size_t kOmitted_radius = 2;
+    static constexpr std::size_t kOmitted_halfHeight = 3;
+    static constexpr std::size_t kOmitted_sensor = 4;
+    static constexpr std::size_t kOmitted_layer = 5;
+    static constexpr std::size_t kOmitted_mask = 6;
     std::bitset<7> omittedFields_{};
 
     bool operator==(const NativeGameColliderOption0&) const = default;
@@ -520,6 +577,12 @@ struct NativeGameColliderOption1 {
     bool sensor = false;
     int64_t layer = 0;
     int64_t mask = 65535;
+    static constexpr std::size_t kOmitted_shape = 0;
+    static constexpr std::size_t kOmitted_vertices = 1;
+    static constexpr std::size_t kOmitted_indices = 2;
+    static constexpr std::size_t kOmitted_sensor = 3;
+    static constexpr std::size_t kOmitted_layer = 4;
+    static constexpr std::size_t kOmitted_mask = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativeGameColliderOption1&) const = default;
@@ -532,6 +595,10 @@ struct NativeGameCharacter {
     double jumpSpeed = 6.0;
     double maxSlopeDegrees = 45.0;
     double stepHeight = 0.3;
+    static constexpr std::size_t kOmitted_speed = 0;
+    static constexpr std::size_t kOmitted_jumpSpeed = 1;
+    static constexpr std::size_t kOmitted_maxSlopeDegrees = 2;
+    static constexpr std::size_t kOmitted_stepHeight = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameCharacter&) const = default;
@@ -542,6 +609,9 @@ struct NativeGameGameplay {
     double scoreValue = 0.0;
     bool collectible = false;
     std::optional<int64_t> lifetimeTicks{};
+    static constexpr std::size_t kOmitted_health = 0;
+    static constexpr std::size_t kOmitted_scoreValue = 1;
+    static constexpr std::size_t kOmitted_collectible = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameGameplay&) const = default;
@@ -555,6 +625,12 @@ struct NativeGameMaterial3D {
     std::optional<std::string> emissive{};
     NativeGameMaterial3DAlphaMode alphaMode = NativeGameMaterial3DAlphaMode::Opaque;
     double alphaCutoff = 0.5;
+    static constexpr std::size_t kOmitted_color = 0;
+    static constexpr std::size_t kOmitted_metalness = 1;
+    static constexpr std::size_t kOmitted_roughness = 2;
+    static constexpr std::size_t kOmitted_opacity = 3;
+    static constexpr std::size_t kOmitted_alphaMode = 4;
+    static constexpr std::size_t kOmitted_alphaCutoff = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativeGameMaterial3D&) const = default;
@@ -568,6 +644,10 @@ struct NativeGameVisualPrimitive {
     std::optional<NativeGameMaterial3D> material{};
     std::optional<bool> castShadow{};
     std::optional<bool> receiveShadow{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_shape = 1;
+    static constexpr std::size_t kOmitted_color = 2;
+    static constexpr std::size_t kOmitted_size = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameVisualPrimitive&) const = default;
@@ -579,6 +659,8 @@ struct NativeGameVisualModel {
     std::optional<bool> cameraRelative{};
     std::optional<bool> castShadow{};
     std::optional<bool> receiveShadow{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_assetId = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameVisualModel&) const = default;
@@ -591,6 +673,10 @@ struct NativeGameCamera3DProjection {
     double fov = 60.0;
     double near = 0.1;
     double far = 1000.0;
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_fov = 1;
+    static constexpr std::size_t kOmitted_near = 2;
+    static constexpr std::size_t kOmitted_far = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameCamera3DProjection&) const = default;
@@ -598,6 +684,7 @@ struct NativeGameCamera3DProjection {
 
 struct NativeGameCamera3DBehavior {
     std::string kind{};
+    static constexpr std::size_t kOmitted_kind = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGameCamera3DBehavior&) const = default;
@@ -606,6 +693,8 @@ struct NativeGameCamera3DBehavior {
 struct NativeGameCamera3D {
     NativeGameCamera3DProjection projection{};
     NativeGameCamera3DBehavior behavior{};
+    static constexpr std::size_t kOmitted_projection = 0;
+    static constexpr std::size_t kOmitted_behavior = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameCamera3D&) const = default;
@@ -616,6 +705,10 @@ struct NativeGameAnimator3D {
     std::string initialClip{};
     double playbackRate = 1.0;
     bool loop = true;
+    static constexpr std::size_t kOmitted_clips = 0;
+    static constexpr std::size_t kOmitted_initialClip = 1;
+    static constexpr std::size_t kOmitted_playbackRate = 2;
+    static constexpr std::size_t kOmitted_loop = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameAnimator3D&) const = default;
@@ -628,6 +721,10 @@ struct NativeGameLight3DDirectional {
     bool castShadow = false;
     std::optional<double> shadowBias{};
     std::optional<double> shadowNormalBias{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_color = 1;
+    static constexpr std::size_t kOmitted_intensity = 2;
+    static constexpr std::size_t kOmitted_castShadow = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameLight3DDirectional&) const = default;
@@ -642,6 +739,11 @@ struct NativeGameLight3DPoint {
     std::optional<bool> castShadow{};
     std::optional<double> shadowBias{};
     std::optional<double> shadowNormalBias{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_color = 1;
+    static constexpr std::size_t kOmitted_intensity = 2;
+    static constexpr std::size_t kOmitted_range = 3;
+    static constexpr std::size_t kOmitted_decay = 4;
     std::bitset<5> omittedFields_{};
 
     bool operator==(const NativeGameLight3DPoint&) const = default;
@@ -653,6 +755,9 @@ struct NativeGameDecal3DSize {
     double x{};
     double y{};
     double z{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
+    static constexpr std::size_t kOmitted_z = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameDecal3DSize&) const = default;
@@ -664,6 +769,11 @@ struct NativeGameDecal3D {
     NativeGameDecal3DSize size{};
     double opacity = 1.0;
     int64_t renderOrder = 0;
+    static constexpr std::size_t kOmitted_assetId = 0;
+    static constexpr std::size_t kOmitted_receiverId = 1;
+    static constexpr std::size_t kOmitted_size = 2;
+    static constexpr std::size_t kOmitted_opacity = 3;
+    static constexpr std::size_t kOmitted_renderOrder = 4;
     std::bitset<5> omittedFields_{};
 
     bool operator==(const NativeGameDecal3D&) const = default;
@@ -674,6 +784,10 @@ struct NativeGameParticleEmitterBurstsItem {
     int64_t count{};
     int64_t cycles = 1;
     double interval = 0.1;
+    static constexpr std::size_t kOmitted_time = 0;
+    static constexpr std::size_t kOmitted_count = 1;
+    static constexpr std::size_t kOmitted_cycles = 2;
+    static constexpr std::size_t kOmitted_interval = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterBurstsItem&) const = default;
@@ -681,6 +795,7 @@ struct NativeGameParticleEmitterBurstsItem {
 
 struct NativeGameParticleEmitterShapePoint {
     std::string kind{};
+    static constexpr std::size_t kOmitted_kind = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterShapePoint&) const = default;
@@ -690,6 +805,9 @@ struct NativeGameParticleEmitterShapeSphere {
     std::string kind{};
     double radius{};
     bool fromSurface = false;
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_radius = 1;
+    static constexpr std::size_t kOmitted_fromSurface = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterShapeSphere&) const = default;
@@ -699,6 +817,9 @@ struct NativeGameParticleEmitterShapeCone {
     std::string kind{};
     double angle{};
     double radius = 0.0;
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_angle = 1;
+    static constexpr std::size_t kOmitted_radius = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterShapeCone&) const = default;
@@ -708,6 +829,9 @@ struct NativeGameParticleEmitterShapeBoxSize {
     double x{};
     double y{};
     double z = 0.0;
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
+    static constexpr std::size_t kOmitted_z = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterShapeBoxSize&) const = default;
@@ -716,6 +840,8 @@ struct NativeGameParticleEmitterShapeBoxSize {
 struct NativeGameParticleEmitterShapeBox {
     std::string kind{};
     NativeGameParticleEmitterShapeBoxSize size{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_size = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterShapeBox&) const = default;
@@ -726,6 +852,8 @@ using NativeGameParticleEmitterShape = std::variant<NativeGameParticleEmitterSha
 struct NativeGameParticleEmitterLifetimeOption1 {
     double min{};
     double max{};
+    static constexpr std::size_t kOmitted_min = 0;
+    static constexpr std::size_t kOmitted_max = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterLifetimeOption1&) const = default;
@@ -736,6 +864,8 @@ using NativeGameParticleEmitterLifetime = std::variant<double, NativeGameParticl
 struct NativeGameParticleEmitterSpeedOption1 {
     double min{};
     double max{};
+    static constexpr std::size_t kOmitted_min = 0;
+    static constexpr std::size_t kOmitted_max = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterSpeedOption1&) const = default;
@@ -746,6 +876,8 @@ using NativeGameParticleEmitterSpeed = std::variant<double, NativeGameParticleEm
 struct NativeGameParticleEmitterSizeOption1 {
     double min{};
     double max{};
+    static constexpr std::size_t kOmitted_min = 0;
+    static constexpr std::size_t kOmitted_max = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterSizeOption1&) const = default;
@@ -756,6 +888,8 @@ using NativeGameParticleEmitterSize = std::variant<double, NativeGameParticleEmi
 struct NativeGameParticleEmitterRotationOption1 {
     double min{};
     double max{};
+    static constexpr std::size_t kOmitted_min = 0;
+    static constexpr std::size_t kOmitted_max = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterRotationOption1&) const = default;
@@ -766,6 +900,8 @@ using NativeGameParticleEmitterRotation = std::variant<double, NativeGameParticl
 struct NativeGameParticleEmitterSizeOverLifetimeItem {
     double t{};
     double value{};
+    static constexpr std::size_t kOmitted_t = 0;
+    static constexpr std::size_t kOmitted_value = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterSizeOverLifetimeItem&) const = default;
@@ -774,6 +910,8 @@ struct NativeGameParticleEmitterSizeOverLifetimeItem {
 struct NativeGameParticleEmitterOpacityOverLifetimeItem {
     double t{};
     double value{};
+    static constexpr std::size_t kOmitted_t = 0;
+    static constexpr std::size_t kOmitted_value = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterOpacityOverLifetimeItem&) const = default;
@@ -782,6 +920,8 @@ struct NativeGameParticleEmitterOpacityOverLifetimeItem {
 struct NativeGameParticleEmitterColorOverLifetimeItem {
     double t{};
     std::string color{};
+    static constexpr std::size_t kOmitted_t = 0;
+    static constexpr std::size_t kOmitted_color = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterColorOverLifetimeItem&) const = default;
@@ -791,6 +931,9 @@ struct NativeGameParticleEmitterGravity {
     double x{};
     double y{};
     double z = 0.0;
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
+    static constexpr std::size_t kOmitted_z = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitterGravity&) const = default;
@@ -798,6 +941,7 @@ struct NativeGameParticleEmitterGravity {
 
 struct NativeGameParticleRenderBillboard {
     std::string kind{};
+    static constexpr std::size_t kOmitted_kind = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGameParticleRenderBillboard&) const = default;
@@ -807,6 +951,9 @@ struct NativeGameParticleRenderStretched {
     std::string kind{};
     double length = 1.0;
     double speedScale = 0.1;
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_length = 1;
+    static constexpr std::size_t kOmitted_speedScale = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameParticleRenderStretched&) const = default;
@@ -816,6 +963,9 @@ struct NativeGameParticleRenderMesh {
     std::string kind{};
     std::string shape{};
     std::string align = std::string("world");
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_shape = 1;
+    static constexpr std::size_t kOmitted_align = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameParticleRenderMesh&) const = default;
@@ -849,6 +999,24 @@ struct NativeGameParticleEmitter {
     std::optional<bool> unlit{};
     std::optional<NativeGameParticleRender> render{};
     std::optional<double> softness{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_playOnStart = 1;
+    static constexpr std::size_t kOmitted_duration = 2;
+    static constexpr std::size_t kOmitted_loop = 3;
+    static constexpr std::size_t kOmitted_rate = 4;
+    static constexpr std::size_t kOmitted_bursts = 5;
+    static constexpr std::size_t kOmitted_maxParticles = 6;
+    static constexpr std::size_t kOmitted_shape = 7;
+    static constexpr std::size_t kOmitted_space = 8;
+    static constexpr std::size_t kOmitted_lifetime = 9;
+    static constexpr std::size_t kOmitted_speed = 10;
+    static constexpr std::size_t kOmitted_size = 11;
+    static constexpr std::size_t kOmitted_rotation = 12;
+    static constexpr std::size_t kOmitted_angularVelocity = 13;
+    static constexpr std::size_t kOmitted_color = 14;
+    static constexpr std::size_t kOmitted_opacity = 15;
+    static constexpr std::size_t kOmitted_gravity = 16;
+    static constexpr std::size_t kOmitted_drag = 17;
     std::bitset<18> omittedFields_{};
 
     bool operator==(const NativeGameParticleEmitter&) const = default;
@@ -856,6 +1024,7 @@ struct NativeGameParticleEmitter {
 
 struct NativeGameParticles {
     std::vector<NativeGameParticleEmitter> emitters{};
+    static constexpr std::size_t kOmitted_emitters = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGameParticles&) const = default;
@@ -881,6 +1050,13 @@ struct NativeGameEntity {
     std::map<std::string, OpaqueJson> props = {};
     std::vector<std::string> assetIds = {};
     std::vector<NativeGameBehavior> behaviors = {};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_name = 1;
+    static constexpr std::size_t kOmitted_prefabOverrides = 2;
+    static constexpr std::size_t kOmitted_transform = 3;
+    static constexpr std::size_t kOmitted_props = 4;
+    static constexpr std::size_t kOmitted_assetIds = 5;
+    static constexpr std::size_t kOmitted_behaviors = 6;
     std::bitset<7> omittedFields_{};
 
     bool operator==(const NativeGameEntity&) const = default;
@@ -892,6 +1068,9 @@ struct NativeGameScene {
     std::optional<NativeGameEnvironment3D> environment{};
     std::optional<std::string> activeCameraId{};
     std::vector<NativeGameEntity> entities = {};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_name = 1;
+    static constexpr std::size_t kOmitted_entities = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameScene&) const = default;
@@ -901,6 +1080,9 @@ struct NativeGamePrefab {
     std::string id{};
     std::string name = std::string("Prefab");
     std::vector<NativeGameEntity> entities{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_name = 1;
+    static constexpr std::size_t kOmitted_entities = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGamePrefab&) const = default;
@@ -910,6 +1092,9 @@ struct NativeGameScript {
     std::string id{};
     std::string source{};
     int64_t stateVersion = 1;
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_source = 1;
+    static constexpr std::size_t kOmitted_stateVersion = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameScript&) const = default;
@@ -919,6 +1104,9 @@ struct NativeGameAssetImportSettings {
     int64_t maxVertices = 100000;
     int64_t maxIndices = 300000;
     int64_t maxNodes = 1000;
+    static constexpr std::size_t kOmitted_maxVertices = 0;
+    static constexpr std::size_t kOmitted_maxIndices = 1;
+    static constexpr std::size_t kOmitted_maxNodes = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameAssetImportSettings&) const = default;
@@ -932,6 +1120,12 @@ struct NativeGameAsset {
     int64_t size{};
     std::vector<std::string> dependencies = {};
     std::optional<NativeGameAssetImportSettings> importSettings{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_kind = 1;
+    static constexpr std::size_t kOmitted_digest = 2;
+    static constexpr std::size_t kOmitted_path = 3;
+    static constexpr std::size_t kOmitted_size = 4;
+    static constexpr std::size_t kOmitted_dependencies = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativeGameAsset&) const = default;
@@ -940,6 +1134,8 @@ struct NativeGameAsset {
 struct NativeGameInputAction {
     std::string id{};
     std::vector<std::string> bindings = {};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_bindings = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameInputAction&) const = default;
@@ -952,6 +1148,9 @@ struct NativeGameFixedCamera {
     std::optional<std::array<double, 3>> up{};
     std::optional<double> near{};
     std::optional<double> far{};
+    static constexpr std::size_t kOmitted_position = 0;
+    static constexpr std::size_t kOmitted_target = 1;
+    static constexpr std::size_t kOmitted_fov = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameFixedCamera&) const = default;
@@ -969,6 +1168,17 @@ struct NativeGameFirstPersonCamera {
     double fov = 78.0;
     double near = 0.03;
     double far = 160.0;
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_targetId = 1;
+    static constexpr std::size_t kOmitted_offset = 2;
+    static constexpr std::size_t kOmitted_yaw = 3;
+    static constexpr std::size_t kOmitted_pitch = 4;
+    static constexpr std::size_t kOmitted_sensitivity = 5;
+    static constexpr std::size_t kOmitted_minPitch = 6;
+    static constexpr std::size_t kOmitted_maxPitch = 7;
+    static constexpr std::size_t kOmitted_fov = 8;
+    static constexpr std::size_t kOmitted_near = 9;
+    static constexpr std::size_t kOmitted_far = 10;
     std::bitset<11> omittedFields_{};
 
     bool operator==(const NativeGameFirstPersonCamera&) const = default;
@@ -980,6 +1190,9 @@ struct NativeGamePresentation {
     double aspectRatio{};
     double hudWidth{};
     double hudHeight{};
+    static constexpr std::size_t kOmitted_aspectRatio = 0;
+    static constexpr std::size_t kOmitted_hudWidth = 1;
+    static constexpr std::size_t kOmitted_hudHeight = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGamePresentation&) const = default;
@@ -988,6 +1201,8 @@ struct NativeGamePresentation {
 struct NativeGameUiTreeNodesItemPanelAnchor {
     double x{};
     double y{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameUiTreeNodesItemPanelAnchor&) const = default;
@@ -996,6 +1211,8 @@ struct NativeGameUiTreeNodesItemPanelAnchor {
 struct NativeGameUiTreeNodesItemPanelOffset {
     double x{};
     double y{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameUiTreeNodesItemPanelOffset&) const = default;
@@ -1014,6 +1231,8 @@ struct NativeGameUiTreeNodesItemPanel {
     std::optional<double> opacity{};
     std::optional<std::string> color{};
     std::optional<double> cornerRadius{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_id = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameUiTreeNodesItemPanel&) const = default;
@@ -1035,6 +1254,9 @@ struct NativeGameUiTreeNodesItemText {
     std::optional<std::string> fontId{};
     std::string text{};
     std::optional<NativeGameUiTreeNodesItemTextAlign> align{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_id = 1;
+    static constexpr std::size_t kOmitted_text = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameUiTreeNodesItemText&) const = default;
@@ -1056,6 +1278,8 @@ struct NativeGameUiTreeNodesItemBar {
     std::optional<std::string> color{};
     std::optional<std::string> background{};
     std::optional<NativeGameUiTreeNodesItemBarDirection> direction{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_id = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameUiTreeNodesItemBar&) const = default;
@@ -1066,6 +1290,7 @@ using NativeGameUiTreeNodesItem = std::variant<NativeGameUiTreeNodesItemPanel, N
 struct NativeGameUiTree {
     std::optional<bool> safeArea{};
     std::vector<NativeGameUiTreeNodesItem> nodes{};
+    static constexpr std::size_t kOmitted_nodes = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGameUiTree&) const = default;
@@ -1076,6 +1301,10 @@ struct NativeGameHudWidgetText {
     std::string id{};
     std::array<double, 4> bounds{};
     std::string text{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_id = 1;
+    static constexpr std::size_t kOmitted_bounds = 2;
+    static constexpr std::size_t kOmitted_text = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameHudWidgetText&) const = default;
@@ -1087,6 +1316,11 @@ struct NativeGameHudWidgetButton {
     std::array<double, 4> bounds{};
     std::string text{};
     std::string action{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_id = 1;
+    static constexpr std::size_t kOmitted_bounds = 2;
+    static constexpr std::size_t kOmitted_text = 3;
+    static constexpr std::size_t kOmitted_action = 4;
     std::bitset<5> omittedFields_{};
 
     bool operator==(const NativeGameHudWidgetButton&) const = default;
@@ -1111,6 +1345,19 @@ struct NativeGame3dDocument {
     std::optional<NativeGamePresentation> presentation{};
     std::optional<NativeGameUiTree> ui{};
     std::vector<NativeGameHudWidget> hud = {};
+    static constexpr std::size_t kOmitted_schemaVersion = 0;
+    static constexpr std::size_t kOmitted_engine = 1;
+    static constexpr std::size_t kOmitted_dimension = 2;
+    static constexpr std::size_t kOmitted_id = 3;
+    static constexpr std::size_t kOmitted_title = 4;
+    static constexpr std::size_t kOmitted_revision = 5;
+    static constexpr std::size_t kOmitted_initialSceneId = 6;
+    static constexpr std::size_t kOmitted_scenes = 7;
+    static constexpr std::size_t kOmitted_prefabs = 8;
+    static constexpr std::size_t kOmitted_scripts = 9;
+    static constexpr std::size_t kOmitted_assets = 10;
+    static constexpr std::size_t kOmitted_inputActions = 11;
+    static constexpr std::size_t kOmitted_hud = 12;
     std::bitset<13> omittedFields_{};
 
     bool operator==(const NativeGame3dDocument&) const = default;
@@ -1122,6 +1369,11 @@ struct NativeGame2dTransform {
     double rotation = 0.0;
     double scaleX = 1.0;
     double scaleY = 1.0;
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
+    static constexpr std::size_t kOmitted_rotation = 2;
+    static constexpr std::size_t kOmitted_scaleX = 3;
+    static constexpr std::size_t kOmitted_scaleY = 4;
     std::bitset<5> omittedFields_{};
 
     bool operator==(const NativeGame2dTransform&) const = default;
@@ -1134,6 +1386,7 @@ struct NativeGame2dPrefabOverride {
     std::optional<std::map<std::string, OpaqueJson>> props{};
     std::optional<std::vector<NativeGameBehavior>> behaviors{};
     std::optional<std::vector<std::string>> assetIds{};
+    static constexpr std::size_t kOmitted_entityId = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGame2dPrefabOverride&) const = default;
@@ -1142,6 +1395,8 @@ struct NativeGame2dPrefabOverride {
 struct NativeGame2dEntityBody2dVelocity {
     double x{};
     double y{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dEntityBody2dVelocity&) const = default;
@@ -1151,6 +1406,8 @@ struct NativeGame2dEntityBody2d {
     NativeGame2dEntityBody2dType type{};
     NativeGame2dEntityBody2dVelocity velocity{};
     std::optional<double> gravityScale{};
+    static constexpr std::size_t kOmitted_type = 0;
+    static constexpr std::size_t kOmitted_velocity = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dEntityBody2d&) const = default;
@@ -1163,6 +1420,11 @@ struct NativeGame2dEntityCollider2d {
     int64_t category = 1;
     int64_t mask = 4294967295;
     std::optional<bool> oneWay{};
+    static constexpr std::size_t kOmitted_width = 0;
+    static constexpr std::size_t kOmitted_height = 1;
+    static constexpr std::size_t kOmitted_sensor = 2;
+    static constexpr std::size_t kOmitted_category = 3;
+    static constexpr std::size_t kOmitted_mask = 4;
     std::bitset<5> omittedFields_{};
 
     bool operator==(const NativeGame2dEntityCollider2d&) const = default;
@@ -1173,6 +1435,10 @@ struct NativeGame2dEntitySpriteFrame {
     int64_t y{};
     int64_t width{};
     int64_t height{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
+    static constexpr std::size_t kOmitted_width = 2;
+    static constexpr std::size_t kOmitted_height = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGame2dEntitySpriteFrame&) const = default;
@@ -1190,6 +1456,10 @@ struct NativeGame2dEntitySprite {
     std::optional<bool> unlit{};
     std::optional<bool> flipX{};
     std::optional<NativeGame2dEntitySpriteFaceMotion> faceMotion{};
+    static constexpr std::size_t kOmitted_assetId = 0;
+    static constexpr std::size_t kOmitted_width = 1;
+    static constexpr std::size_t kOmitted_height = 2;
+    static constexpr std::size_t kOmitted_layer = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGame2dEntitySprite&) const = default;
@@ -1199,6 +1469,9 @@ struct NativeGame2dEntityAnimatorClipsValue {
     std::vector<NativeGame2dEntitySpriteFrame> frames{};
     int64_t ticksPerFrame{};
     bool loop = true;
+    static constexpr std::size_t kOmitted_frames = 0;
+    static constexpr std::size_t kOmitted_ticksPerFrame = 1;
+    static constexpr std::size_t kOmitted_loop = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGame2dEntityAnimatorClipsValue&) const = default;
@@ -1209,6 +1482,9 @@ struct NativeGame2dEntityAnimator {
     int64_t ticksPerFrame{};
     bool loop = true;
     std::optional<std::map<std::string, NativeGame2dEntityAnimatorClipsValue>> clips{};
+    static constexpr std::size_t kOmitted_frames = 0;
+    static constexpr std::size_t kOmitted_ticksPerFrame = 1;
+    static constexpr std::size_t kOmitted_loop = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGame2dEntityAnimator&) const = default;
@@ -1222,6 +1498,10 @@ struct NativeGame2dEntityTilemapTilesItem {
     std::optional<NativeGame2dEntitySpriteFrame> frame{};
     std::optional<bool> solid{};
     std::optional<bool> oneWay{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
+    static constexpr std::size_t kOmitted_width = 2;
+    static constexpr std::size_t kOmitted_height = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGame2dEntityTilemapTilesItem&) const = default;
@@ -1234,6 +1514,9 @@ struct NativeGame2dEntityTilemap {
     std::optional<bool> solid{};
     std::optional<int64_t> category{};
     std::optional<int64_t> mask{};
+    static constexpr std::size_t kOmitted_assetId = 0;
+    static constexpr std::size_t kOmitted_tiles = 1;
+    static constexpr std::size_t kOmitted_layer = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGame2dEntityTilemap&) const = default;
@@ -1243,6 +1526,9 @@ struct NativeGame2dEntityCamera2d {
     double zoom = 1.0;
     double width{};
     double height{};
+    static constexpr std::size_t kOmitted_zoom = 0;
+    static constexpr std::size_t kOmitted_width = 1;
+    static constexpr std::size_t kOmitted_height = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGame2dEntityCamera2d&) const = default;
@@ -1254,6 +1540,10 @@ struct NativeGame2dEntityLight2d {
     double radius{};
     double falloff = 1.0;
     std::optional<NativeGame2dEntityBody2dVelocity> offset{};
+    static constexpr std::size_t kOmitted_color = 0;
+    static constexpr std::size_t kOmitted_intensity = 1;
+    static constexpr std::size_t kOmitted_radius = 2;
+    static constexpr std::size_t kOmitted_falloff = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGame2dEntityLight2d&) const = default;
@@ -1277,6 +1567,13 @@ struct NativeGame2dEntity {
     std::map<std::string, OpaqueJson> props = {};
     std::vector<std::string> assetIds = {};
     std::vector<NativeGameBehavior> behaviors = {};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_name = 1;
+    static constexpr std::size_t kOmitted_prefabOverrides = 2;
+    static constexpr std::size_t kOmitted_transform = 3;
+    static constexpr std::size_t kOmitted_props = 4;
+    static constexpr std::size_t kOmitted_assetIds = 5;
+    static constexpr std::size_t kOmitted_behaviors = 6;
     std::bitset<7> omittedFields_{};
 
     bool operator==(const NativeGame2dEntity&) const = default;
@@ -1285,6 +1582,8 @@ struct NativeGame2dEntity {
 struct NativeGame2dVector {
     double x{};
     double y{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dVector&) const = default;
@@ -1293,6 +1592,8 @@ struct NativeGame2dVector {
 struct NativeGame2dSceneLightingAmbient {
     std::string color{};
     double intensity{};
+    static constexpr std::size_t kOmitted_color = 0;
+    static constexpr std::size_t kOmitted_intensity = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dSceneLightingAmbient&) const = default;
@@ -1305,6 +1606,12 @@ struct NativeGame2dSceneLightingPointsItem {
     double intensity{};
     double radius{};
     double falloff{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
+    static constexpr std::size_t kOmitted_color = 2;
+    static constexpr std::size_t kOmitted_intensity = 3;
+    static constexpr std::size_t kOmitted_radius = 4;
+    static constexpr std::size_t kOmitted_falloff = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativeGame2dSceneLightingPointsItem&) const = default;
@@ -1314,6 +1621,8 @@ struct NativeGame2dSceneLighting {
     std::optional<bool> required{};
     NativeGame2dSceneLightingAmbient ambient{};
     std::vector<NativeGame2dSceneLightingPointsItem> points{};
+    static constexpr std::size_t kOmitted_ambient = 0;
+    static constexpr std::size_t kOmitted_points = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dSceneLighting&) const = default;
@@ -1322,6 +1631,8 @@ struct NativeGame2dSceneLighting {
 struct NativeGame2dSceneBackgroundsItemParallax {
     double x{};
     double y{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dSceneBackgroundsItemParallax&) const = default;
@@ -1339,6 +1650,15 @@ struct NativeGame2dSceneBackgroundsItem {
     NativeGame2dSceneBackgroundsItemMode mode = NativeGame2dSceneBackgroundsItemMode::Repeat;
     std::optional<NativeGame2dEntitySpriteFrame> frame{};
     std::optional<NativeGame2dSceneBackgroundsItemSampling> sampling{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_assetId = 1;
+    static constexpr std::size_t kOmitted_width = 2;
+    static constexpr std::size_t kOmitted_height = 3;
+    static constexpr std::size_t kOmitted_layer = 4;
+    static constexpr std::size_t kOmitted_origin = 5;
+    static constexpr std::size_t kOmitted_parallax = 6;
+    static constexpr std::size_t kOmitted_scrollRate = 7;
+    static constexpr std::size_t kOmitted_mode = 8;
     std::bitset<9> omittedFields_{};
 
     bool operator==(const NativeGame2dSceneBackgroundsItem&) const = default;
@@ -1351,6 +1671,9 @@ struct NativeGame2dScene {
     std::optional<NativeGame2dVector> gravity{};
     std::optional<NativeGame2dSceneLighting> lighting{};
     std::optional<std::vector<NativeGame2dSceneBackgroundsItem>> backgrounds{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_name = 1;
+    static constexpr std::size_t kOmitted_entities = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGame2dScene&) const = default;
@@ -1360,6 +1683,9 @@ struct NativeGame2dPrefab {
     std::string id{};
     std::string name = std::string("Prefab");
     std::vector<NativeGame2dEntity> entities{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_name = 1;
+    static constexpr std::size_t kOmitted_entities = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGame2dPrefab&) const = default;
@@ -1368,6 +1694,8 @@ struct NativeGame2dPrefab {
 struct NativeGame2dAssetPivot {
     double x{};
     double y{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dAssetPivot&) const = default;
@@ -1378,6 +1706,10 @@ struct NativeGame2dAssetTrim {
     int64_t sourceHeight{};
     int64_t x{};
     int64_t y{};
+    static constexpr std::size_t kOmitted_sourceWidth = 0;
+    static constexpr std::size_t kOmitted_sourceHeight = 1;
+    static constexpr std::size_t kOmitted_x = 2;
+    static constexpr std::size_t kOmitted_y = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGame2dAssetTrim&) const = default;
@@ -1394,6 +1726,12 @@ struct NativeGame2dAsset {
     std::optional<NativeGame2dAssetSampling> sampling{};
     std::optional<NativeGame2dAssetPivot> pivot{};
     std::optional<NativeGame2dAssetTrim> trim{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_kind = 1;
+    static constexpr std::size_t kOmitted_digest = 2;
+    static constexpr std::size_t kOmitted_path = 3;
+    static constexpr std::size_t kOmitted_size = 4;
+    static constexpr std::size_t kOmitted_dependencies = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativeGame2dAsset&) const = default;
@@ -1418,6 +1756,21 @@ struct NativeGame2dDocument {
     std::optional<NativeGame2dEntityCamera2d> camera2d{};
     std::optional<NativeGame2dSceneLighting> lighting{};
     std::vector<NativeGame2dSceneBackgroundsItem> backgrounds = {};
+    static constexpr std::size_t kOmitted_schemaVersion = 0;
+    static constexpr std::size_t kOmitted_engine = 1;
+    static constexpr std::size_t kOmitted_dimension = 2;
+    static constexpr std::size_t kOmitted_id = 3;
+    static constexpr std::size_t kOmitted_title = 4;
+    static constexpr std::size_t kOmitted_revision = 5;
+    static constexpr std::size_t kOmitted_initialSceneId = 6;
+    static constexpr std::size_t kOmitted_scenes = 7;
+    static constexpr std::size_t kOmitted_prefabs = 8;
+    static constexpr std::size_t kOmitted_scripts = 9;
+    static constexpr std::size_t kOmitted_assets = 10;
+    static constexpr std::size_t kOmitted_inputActions = 11;
+    static constexpr std::size_t kOmitted_hud = 12;
+    static constexpr std::size_t kOmitted_gravity = 13;
+    static constexpr std::size_t kOmitted_backgrounds = 14;
     std::bitset<15> omittedFields_{};
 
     bool operator==(const NativeGame2dDocument&) const = default;
@@ -1428,6 +1781,8 @@ using NativeGameDocument = std::variant<NativeGame3dDocument, NativeGame2dDocume
 struct NativeGameScriptCommandSpawn {
     std::string kind{};
     NativeGameEntity entity{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_entity = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandSpawn&) const = default;
@@ -1436,6 +1791,7 @@ struct NativeGameScriptCommandSpawn {
 struct NativeGameScriptCommandDespawn {
     std::string kind{};
     std::optional<std::string> entityId{};
+    static constexpr std::size_t kOmitted_kind = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandDespawn&) const = default;
@@ -1445,6 +1801,8 @@ struct NativeGameScriptCommandSetPosition {
     std::string kind{};
     std::optional<std::string> entityId{};
     std::array<double, 3> position{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_position = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandSetPosition&) const = default;
@@ -1454,6 +1812,8 @@ struct NativeGameScriptCommandSetVelocity {
     std::string kind{};
     std::optional<std::string> entityId{};
     std::array<double, 3> velocity{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_velocity = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandSetVelocity&) const = default;
@@ -1463,6 +1823,8 @@ struct NativeGameScriptCommandApplyImpulse {
     std::string kind{};
     std::optional<std::string> entityId{};
     std::array<double, 3> impulse{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_impulse = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandApplyImpulse&) const = default;
@@ -1473,6 +1835,8 @@ struct NativeGameScriptCommandMove {
     std::optional<std::string> entityId{};
     std::array<double, 3> direction{};
     std::optional<bool> jump{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_direction = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandMove&) const = default;
@@ -1483,6 +1847,8 @@ struct NativeGameScriptCommandEmit {
     std::string name{};
     std::optional<OpaqueJson> data{};
     std::optional<std::string> entityId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_name = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandEmit&) const = default;
@@ -1494,6 +1860,11 @@ struct NativeGameScriptCommandQuery {
     std::array<double, 3> origin{};
     std::array<double, 3> direction{};
     double maxDistance{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_queryId = 1;
+    static constexpr std::size_t kOmitted_origin = 2;
+    static constexpr std::size_t kOmitted_direction = 3;
+    static constexpr std::size_t kOmitted_maxDistance = 4;
     std::bitset<5> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandQuery&) const = default;
@@ -1502,6 +1873,8 @@ struct NativeGameScriptCommandQuery {
 struct NativeGameScriptCommandScore {
     std::string kind{};
     double amount{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_amount = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandScore&) const = default;
@@ -1511,6 +1884,8 @@ struct NativeGameScriptCommandHealth {
     std::string kind{};
     std::optional<std::string> entityId{};
     double amount{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_amount = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandHealth&) const = default;
@@ -1519,6 +1894,8 @@ struct NativeGameScriptCommandHealth {
 struct NativeGameScriptCommandTransition {
     std::string kind{};
     std::string sceneId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_sceneId = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandTransition&) const = default;
@@ -1534,6 +1911,12 @@ struct NativeGameScriptCommandAudio {
     std::string bus = std::string("sfx");
     bool music = false;
     std::optional<std::array<double, 3>> position{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_assetId = 1;
+    static constexpr std::size_t kOmitted_volume = 2;
+    static constexpr std::size_t kOmitted_loop = 3;
+    static constexpr std::size_t kOmitted_bus = 4;
+    static constexpr std::size_t kOmitted_music = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandAudio&) const = default;
@@ -1542,6 +1925,8 @@ struct NativeGameScriptCommandAudio {
 struct NativeGameScriptCommandStopAudio {
     std::string kind{};
     std::string voiceId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_voiceId = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandStopAudio&) const = default;
@@ -1552,6 +1937,8 @@ struct NativeGameScriptCommandParticles {
     std::optional<std::string> entityId{};
     int64_t count{};
     std::optional<std::array<double, 3>> position{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_count = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandParticles&) const = default;
@@ -1562,6 +1949,10 @@ struct NativeSaveCommand {
     NativeSaveScope scope = NativeSaveScope::Progress;
     std::string slot{};
     std::map<std::string, OpaqueJson> data{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_scope = 1;
+    static constexpr std::size_t kOmitted_slot = 2;
+    static constexpr std::size_t kOmitted_data = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeSaveCommand&) const = default;
@@ -1571,6 +1962,9 @@ struct NativeLoadCommand {
     std::string kind{};
     NativeSaveScope scope = NativeSaveScope::Progress;
     std::string slot{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_scope = 1;
+    static constexpr std::size_t kOmitted_slot = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeLoadCommand&) const = default;
@@ -1583,6 +1977,8 @@ struct NativeGameScriptCommandUi {
     std::optional<double> value{};
     std::optional<double> max{};
     std::optional<bool> visible{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_id = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandUi&) const = default;
@@ -1593,6 +1989,7 @@ struct NativeGameScriptCommandEmitParticles {
     std::optional<std::string> emitter{};
     std::optional<int64_t> count{};
     std::optional<std::string> entityId{};
+    static constexpr std::size_t kOmitted_kind = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandEmitParticles&) const = default;
@@ -1602,6 +1999,8 @@ struct NativeGameScriptCommandSetVisual {
     std::string kind{};
     std::optional<std::string> entityId{};
     std::array<double, 4> rotation{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_rotation = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameScriptCommandSetVisual&) const = default;
@@ -1612,6 +2011,8 @@ using NativeGameScriptCommand = std::variant<NativeGameScriptCommandSpawn, Nativ
 struct NativeGame2dScriptCommandSpawn {
     std::string kind{};
     NativeGame2dEntity entity{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_entity = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dScriptCommandSpawn&) const = default;
@@ -1621,6 +2022,8 @@ struct NativeGame2dScriptCommandPlayAnimation {
     std::string kind{};
     std::optional<std::string> entityId{};
     std::string clip{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_clip = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dScriptCommandPlayAnimation&) const = default;
@@ -1642,6 +2045,8 @@ struct NativeGame2dScriptCommandSetVisual {
     std::string kind{};
     std::optional<std::string> entityId{};
     NativeGame2dVisualOverride visual{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_visual = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dScriptCommandSetVisual&) const = default;
@@ -1651,6 +2056,8 @@ struct NativeGame2dScriptCommandSetPosition {
     std::string kind{};
     std::optional<std::string> entityId{};
     NativeGame2dVector position{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_position = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dScriptCommandSetPosition&) const = default;
@@ -1660,6 +2067,8 @@ struct NativeGame2dScriptCommandSetVelocity {
     std::string kind{};
     std::optional<std::string> entityId{};
     NativeGame2dVector velocity{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_velocity = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dScriptCommandSetVelocity&) const = default;
@@ -1669,6 +2078,8 @@ struct NativeGame2dScriptCommandMove {
     std::string kind{};
     std::optional<std::string> entityId{};
     NativeGame2dVector direction{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_direction = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dScriptCommandMove&) const = default;
@@ -1680,6 +2091,11 @@ struct NativeGame2dScriptCommandQuery {
     NativeGame2dVector origin{};
     NativeGame2dVector direction{};
     double maxDistance{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_queryId = 1;
+    static constexpr std::size_t kOmitted_origin = 2;
+    static constexpr std::size_t kOmitted_direction = 3;
+    static constexpr std::size_t kOmitted_maxDistance = 4;
     std::bitset<5> omittedFields_{};
 
     bool operator==(const NativeGame2dScriptCommandQuery&) const = default;
@@ -1695,6 +2111,12 @@ struct NativeGame2dScriptCommandAudio {
     std::string bus = std::string("sfx");
     bool music = false;
     std::optional<NativeGame2dVector> position{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_assetId = 1;
+    static constexpr std::size_t kOmitted_volume = 2;
+    static constexpr std::size_t kOmitted_loop = 3;
+    static constexpr std::size_t kOmitted_bus = 4;
+    static constexpr std::size_t kOmitted_music = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativeGame2dScriptCommandAudio&) const = default;
@@ -1705,6 +2127,8 @@ struct NativeGame2dScriptCommandParticles {
     std::optional<std::string> entityId{};
     int64_t count{};
     std::optional<NativeGame2dVector> position{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_count = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dScriptCommandParticles&) const = default;
@@ -1715,6 +2139,8 @@ using NativeGame2dScriptCommand = std::variant<NativeGameScriptCommandDespawn, N
 struct NativeGameOperationAddScene {
     std::string kind{};
     NativeGameScene scene{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_scene = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationAddScene&) const = default;
@@ -1723,6 +2149,8 @@ struct NativeGameOperationAddScene {
 struct NativeGameOperationRemoveScene {
     std::string kind{};
     std::string sceneId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_sceneId = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationRemoveScene&) const = default;
@@ -1732,6 +2160,9 @@ struct NativeGameOperationAddEntity {
     std::string kind{};
     std::string sceneId{};
     NativeGameEntity entity{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_sceneId = 1;
+    static constexpr std::size_t kOmitted_entity = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameOperationAddEntity&) const = default;
@@ -1741,6 +2172,9 @@ struct NativeGameOperationUpdateEntity {
     std::string kind{};
     std::string sceneId{};
     NativeGameEntity entity{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_sceneId = 1;
+    static constexpr std::size_t kOmitted_entity = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameOperationUpdateEntity&) const = default;
@@ -1750,6 +2184,9 @@ struct NativeGameOperationRemoveEntity {
     std::string kind{};
     std::string sceneId{};
     std::string entityId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_sceneId = 1;
+    static constexpr std::size_t kOmitted_entityId = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameOperationRemoveEntity&) const = default;
@@ -1760,6 +2197,10 @@ struct NativeGameOperationCloneEntity {
     std::string sceneId{};
     std::string entityId{};
     std::string newId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_sceneId = 1;
+    static constexpr std::size_t kOmitted_entityId = 2;
+    static constexpr std::size_t kOmitted_newId = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameOperationCloneEntity&) const = default;
@@ -1768,6 +2209,8 @@ struct NativeGameOperationCloneEntity {
 struct NativeGameOperationAddPrefab {
     std::string kind{};
     NativeGamePrefab prefab{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_prefab = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationAddPrefab&) const = default;
@@ -1776,6 +2219,8 @@ struct NativeGameOperationAddPrefab {
 struct NativeGameOperationRemovePrefab {
     std::string kind{};
     std::string prefabId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_prefabId = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationRemovePrefab&) const = default;
@@ -1784,6 +2229,8 @@ struct NativeGameOperationRemovePrefab {
 struct NativeGameOperationSetScript {
     std::string kind{};
     NativeGameScript script{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_script = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationSetScript&) const = default;
@@ -1792,6 +2239,8 @@ struct NativeGameOperationSetScript {
 struct NativeGameOperationRemoveScript {
     std::string kind{};
     std::string scriptId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_scriptId = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationRemoveScript&) const = default;
@@ -1800,6 +2249,8 @@ struct NativeGameOperationRemoveScript {
 struct NativeGameOperationSetAsset {
     std::string kind{};
     NativeGameAsset asset{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_asset = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationSetAsset&) const = default;
@@ -1808,6 +2259,8 @@ struct NativeGameOperationSetAsset {
 struct NativeGameOperationRemoveAsset {
     std::string kind{};
     std::string assetId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_assetId = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationRemoveAsset&) const = default;
@@ -1816,6 +2269,8 @@ struct NativeGameOperationRemoveAsset {
 struct NativeGameOperationSetInputActions {
     std::string kind{};
     std::vector<NativeGameInputAction> inputActions{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_inputActions = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationSetInputActions&) const = default;
@@ -1824,6 +2279,8 @@ struct NativeGameOperationSetInputActions {
 struct NativeGameOperationSetTitle {
     std::string kind{};
     std::string title{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_title = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationSetTitle&) const = default;
@@ -1832,6 +2289,8 @@ struct NativeGameOperationSetTitle {
 struct NativeGameOperationReplaceDocument {
     std::string kind{};
     NativeGame3dDocument document{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_document = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameOperationReplaceDocument&) const = default;
@@ -1843,6 +2302,9 @@ struct NativeGameTransaction {
     std::string requestId{};
     int64_t expectedRevision{};
     std::vector<NativeGameOperation> operations{};
+    static constexpr std::size_t kOmitted_requestId = 0;
+    static constexpr std::size_t kOmitted_expectedRevision = 1;
+    static constexpr std::size_t kOmitted_operations = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameTransaction&) const = default;
@@ -1851,6 +2313,8 @@ struct NativeGameTransaction {
 struct NativeGame2dOperationSetAsset {
     std::string kind{};
     NativeGame2dAsset asset{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_asset = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dOperationSetAsset&) const = default;
@@ -1859,6 +2323,8 @@ struct NativeGame2dOperationSetAsset {
 struct NativeGame2dOperationAddScene {
     std::string kind{};
     NativeGame2dScene scene{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_scene = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dOperationAddScene&) const = default;
@@ -1868,6 +2334,9 @@ struct NativeGame2dOperationAddEntity {
     std::string kind{};
     std::string sceneId{};
     NativeGame2dEntity entity{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_sceneId = 1;
+    static constexpr std::size_t kOmitted_entity = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGame2dOperationAddEntity&) const = default;
@@ -1877,6 +2346,9 @@ struct NativeGame2dOperationUpdateEntity {
     std::string kind{};
     std::string sceneId{};
     NativeGame2dEntity entity{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_sceneId = 1;
+    static constexpr std::size_t kOmitted_entity = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGame2dOperationUpdateEntity&) const = default;
@@ -1885,6 +2357,8 @@ struct NativeGame2dOperationUpdateEntity {
 struct NativeGame2dOperationAddPrefab {
     std::string kind{};
     NativeGame2dPrefab prefab{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_prefab = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dOperationAddPrefab&) const = default;
@@ -1893,6 +2367,8 @@ struct NativeGame2dOperationAddPrefab {
 struct NativeGame2dOperationReplaceDocument {
     std::string kind{};
     NativeGame2dDocument document{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_document = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGame2dOperationReplaceDocument&) const = default;
@@ -1904,6 +2380,9 @@ struct NativeGame2dTransaction {
     std::string requestId{};
     int64_t expectedRevision{};
     std::vector<NativeGame2dOperation> operations{};
+    static constexpr std::size_t kOmitted_requestId = 0;
+    static constexpr std::size_t kOmitted_expectedRevision = 1;
+    static constexpr std::size_t kOmitted_operations = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGame2dTransaction&) const = default;
@@ -1916,6 +2395,10 @@ struct NativeGameEventOption0 {
     NativeGameEventOption0Phase phase{};
     std::optional<double> normalX{};
     std::optional<double> normalY{};
+    static constexpr std::size_t kOmitted_a = 0;
+    static constexpr std::size_t kOmitted_b = 1;
+    static constexpr std::size_t kOmitted_sensor = 2;
+    static constexpr std::size_t kOmitted_phase = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameEventOption0&) const = default;
@@ -1926,6 +2409,8 @@ struct NativeGameEventOption1 {
     std::string name{};
     std::optional<OpaqueJson> data{};
     std::optional<std::string> entityId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_name = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameEventOption1&) const = default;
@@ -1934,6 +2419,8 @@ struct NativeGameEventOption1 {
 struct NativeGameEventOption2 {
     std::string kind{};
     std::string entityId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_entityId = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameEventOption2&) const = default;
@@ -1942,6 +2429,8 @@ struct NativeGameEventOption2 {
 struct NativeGameEventOption3 {
     std::string kind{};
     std::string sceneId{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_sceneId = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeGameEventOption3&) const = default;
@@ -1958,6 +2447,11 @@ struct NativePresentationEventOption0 {
     std::string kind{};
     std::optional<std::string> emitter{};
     std::optional<int64_t> count{};
+    static constexpr std::size_t kOmitted_generation = 0;
+    static constexpr std::size_t kOmitted_tick = 1;
+    static constexpr std::size_t kOmitted_id = 2;
+    static constexpr std::size_t kOmitted_presentationType = 3;
+    static constexpr std::size_t kOmitted_kind = 4;
     std::bitset<5> omittedFields_{};
 
     bool operator==(const NativePresentationEventOption0&) const = default;
@@ -1979,6 +2473,16 @@ struct NativePresentationEventOption1 {
     bool music{};
     std::optional<NativePresentationEventOption1Position> position{};
     std::optional<int64_t> startTick{};
+    static constexpr std::size_t kOmitted_generation = 0;
+    static constexpr std::size_t kOmitted_tick = 1;
+    static constexpr std::size_t kOmitted_id = 2;
+    static constexpr std::size_t kOmitted_presentationType = 3;
+    static constexpr std::size_t kOmitted_kind = 4;
+    static constexpr std::size_t kOmitted_assetId = 5;
+    static constexpr std::size_t kOmitted_volume = 6;
+    static constexpr std::size_t kOmitted_loop = 7;
+    static constexpr std::size_t kOmitted_bus = 8;
+    static constexpr std::size_t kOmitted_music = 9;
     std::bitset<10> omittedFields_{};
 
     bool operator==(const NativePresentationEventOption1&) const = default;
@@ -1992,6 +2496,12 @@ struct NativePresentationEventOption2 {
     std::string presentationType{};
     std::string kind{};
     std::string voiceId{};
+    static constexpr std::size_t kOmitted_generation = 0;
+    static constexpr std::size_t kOmitted_tick = 1;
+    static constexpr std::size_t kOmitted_id = 2;
+    static constexpr std::size_t kOmitted_presentationType = 3;
+    static constexpr std::size_t kOmitted_kind = 4;
+    static constexpr std::size_t kOmitted_voiceId = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativePresentationEventOption2&) const = default;
@@ -2006,6 +2516,12 @@ struct NativePresentationEventOption3 {
     std::string kind{};
     int64_t count{};
     std::optional<NativePresentationEventOption1Position> position{};
+    static constexpr std::size_t kOmitted_generation = 0;
+    static constexpr std::size_t kOmitted_tick = 1;
+    static constexpr std::size_t kOmitted_id = 2;
+    static constexpr std::size_t kOmitted_presentationType = 3;
+    static constexpr std::size_t kOmitted_kind = 4;
+    static constexpr std::size_t kOmitted_count = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativePresentationEventOption3&) const = default;
@@ -2021,6 +2537,13 @@ struct NativeSaveRequestSave {
     int64_t generation{};
     int64_t tick{};
     int64_t sequence{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_scope = 1;
+    static constexpr std::size_t kOmitted_slot = 2;
+    static constexpr std::size_t kOmitted_data = 3;
+    static constexpr std::size_t kOmitted_generation = 4;
+    static constexpr std::size_t kOmitted_tick = 5;
+    static constexpr std::size_t kOmitted_sequence = 6;
     std::bitset<7> omittedFields_{};
 
     bool operator==(const NativeSaveRequestSave&) const = default;
@@ -2033,6 +2556,12 @@ struct NativeSaveRequestLoad {
     int64_t generation{};
     int64_t tick{};
     int64_t sequence{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_scope = 1;
+    static constexpr std::size_t kOmitted_slot = 2;
+    static constexpr std::size_t kOmitted_generation = 3;
+    static constexpr std::size_t kOmitted_tick = 4;
+    static constexpr std::size_t kOmitted_sequence = 5;
     std::bitset<6> omittedFields_{};
 
     bool operator==(const NativeSaveRequestLoad&) const = default;
@@ -2048,6 +2577,9 @@ struct NativeFrame2DQueryResultsItem {
     std::optional<double> fraction{};
     std::optional<NativePresentationEventOption1Position> position{};
     std::optional<std::array<double, 3>> normal{};
+    static constexpr std::size_t kOmitted_queryId = 0;
+    static constexpr std::size_t kOmitted_ownerId = 1;
+    static constexpr std::size_t kOmitted_hit = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeFrame2DQueryResultsItem&) const = default;
@@ -2058,6 +2590,10 @@ struct NativeFrame2DLogsItem {
     std::string behaviorId{};
     int64_t tick{};
     std::string message{};
+    static constexpr std::size_t kOmitted_entityId = 0;
+    static constexpr std::size_t kOmitted_behaviorId = 1;
+    static constexpr std::size_t kOmitted_tick = 2;
+    static constexpr std::size_t kOmitted_message = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeFrame2DLogsItem&) const = default;
@@ -2068,6 +2604,10 @@ struct NativeFrameEntity2DTouching {
     bool down{};
     bool left{};
     bool right{};
+    static constexpr std::size_t kOmitted_up = 0;
+    static constexpr std::size_t kOmitted_down = 1;
+    static constexpr std::size_t kOmitted_left = 2;
+    static constexpr std::size_t kOmitted_right = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeFrameEntity2DTouching&) const = default;
@@ -2099,6 +2639,13 @@ struct NativeFrameEntity2D {
     std::optional<std::string> animation{};
     std::optional<int64_t> animationTick{};
     std::optional<NativeGame2dVisualOverride> visualOverride{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_name = 1;
+    static constexpr std::size_t kOmitted_prefabOverrides = 2;
+    static constexpr std::size_t kOmitted_transform = 3;
+    static constexpr std::size_t kOmitted_props = 4;
+    static constexpr std::size_t kOmitted_assetIds = 5;
+    static constexpr std::size_t kOmitted_behaviors = 6;
     std::bitset<7> omittedFields_{};
 
     bool operator==(const NativeFrameEntity2D&) const = default;
@@ -2110,6 +2657,11 @@ struct NativeFrame2DCamera {
     double height{};
     double x{};
     double y{};
+    static constexpr std::size_t kOmitted_zoom = 0;
+    static constexpr std::size_t kOmitted_width = 1;
+    static constexpr std::size_t kOmitted_height = 2;
+    static constexpr std::size_t kOmitted_x = 3;
+    static constexpr std::size_t kOmitted_y = 4;
     std::bitset<5> omittedFields_{};
 
     bool operator==(const NativeFrame2DCamera&) const = default;
@@ -2142,6 +2694,25 @@ struct NativeFrame2D {
     NativeFrame2DCamera camera{};
     NativeFrame2DLighting lighting{};
     std::vector<NativeGame2dSceneBackgroundsItem> backgrounds{};
+    static constexpr std::size_t kOmitted_tick = 0;
+    static constexpr std::size_t kOmitted_generation = 1;
+    static constexpr std::size_t kOmitted_sceneId = 2;
+    static constexpr std::size_t kOmitted_events = 3;
+    static constexpr std::size_t kOmitted_presentationEvents = 4;
+    static constexpr std::size_t kOmitted_hostRequests = 5;
+    static constexpr std::size_t kOmitted_queryResults = 6;
+    static constexpr std::size_t kOmitted_music = 7;
+    static constexpr std::size_t kOmitted_score = 8;
+    static constexpr std::size_t kOmitted_health = 9;
+    static constexpr std::size_t kOmitted_logs = 10;
+    static constexpr std::size_t kOmitted_hud = 11;
+    static constexpr std::size_t kOmitted_dimension = 12;
+    static constexpr std::size_t kOmitted_authoredOrder = 13;
+    static constexpr std::size_t kOmitted_worldTransforms = 14;
+    static constexpr std::size_t kOmitted_entities = 15;
+    static constexpr std::size_t kOmitted_camera = 16;
+    static constexpr std::size_t kOmitted_lighting = 17;
+    static constexpr std::size_t kOmitted_backgrounds = 18;
     std::bitset<19> omittedFields_{};
 
     bool operator==(const NativeFrame2D&) const = default;
@@ -2152,6 +2723,10 @@ struct NativeGameUiFrameInsets {
     double right{};
     double bottom{};
     double left{};
+    static constexpr std::size_t kOmitted_top = 0;
+    static constexpr std::size_t kOmitted_right = 1;
+    static constexpr std::size_t kOmitted_bottom = 2;
+    static constexpr std::size_t kOmitted_left = 3;
     std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameUiFrameInsets&) const = default;
@@ -2163,6 +2738,9 @@ struct NativeGameUiFrame {
     std::vector<NativeGameUiTreeNodesItem> nodes{};
     std::optional<std::string> focusId{};
     std::optional<NativeGameUiFrameInsets> insets{};
+    static constexpr std::size_t kOmitted_safeArea = 0;
+    static constexpr std::size_t kOmitted_focusNavigation = 1;
+    static constexpr std::size_t kOmitted_nodes = 2;
     std::bitset<3> omittedFields_{};
 
     bool operator==(const NativeGameUiFrame&) const = default;
@@ -2184,6 +2762,21 @@ struct NativeGameParticleSample {
     NativeGameParticleSampleBlend blend{};
     bool unlit{};
     double softness{};
+    static constexpr std::size_t kOmitted_entityId = 0;
+    static constexpr std::size_t kOmitted_emitterId = 1;
+    static constexpr std::size_t kOmitted_position = 2;
+    static constexpr std::size_t kOmitted_velocity = 3;
+    static constexpr std::size_t kOmitted_color = 4;
+    static constexpr std::size_t kOmitted_opacity = 5;
+    static constexpr std::size_t kOmitted_life = 6;
+    static constexpr std::size_t kOmitted_size = 7;
+    static constexpr std::size_t kOmitted_rotation = 8;
+    static constexpr std::size_t kOmitted_age = 9;
+    static constexpr std::size_t kOmitted_lifetime = 10;
+    static constexpr std::size_t kOmitted_render = 11;
+    static constexpr std::size_t kOmitted_blend = 12;
+    static constexpr std::size_t kOmitted_unlit = 13;
+    static constexpr std::size_t kOmitted_softness = 14;
     std::bitset<15> omittedFields_{};
 
     bool operator==(const NativeGameParticleSample&) const = default;
@@ -2198,6 +2791,8 @@ struct NativeFrameEntity3DVisualModel {
     std::optional<int64_t> animation{};
     std::optional<double> animationTime{};
     std::optional<bool> animationLoop{};
+    static constexpr std::size_t kOmitted_kind = 0;
+    static constexpr std::size_t kOmitted_assetId = 1;
     std::bitset<2> omittedFields_{};
 
     bool operator==(const NativeFrameEntity3DVisualModel&) const = default;
@@ -2207,6 +2802,7 @@ using NativeFrameEntity3DVisual = std::variant<NativeGameVisualPrimitive, Native
 
 struct NativeGame3dVisualOverride {
     std::array<double, 4> rotation{};
+    static constexpr std::size_t kOmitted_rotation = 0;
     std::bitset<1> omittedFields_{};
 
     bool operator==(const NativeGame3dVisualOverride&) const = default;
@@ -2237,6 +2833,13 @@ struct NativeFrameEntity3D {
     std::optional<int64_t> spawnTick{};
     std::optional<std::array<double, 3>> velocity{};
     std::optional<NativeGame3dVisualOverride> visualOverride{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_name = 1;
+    static constexpr std::size_t kOmitted_prefabOverrides = 2;
+    static constexpr std::size_t kOmitted_transform = 3;
+    static constexpr std::size_t kOmitted_props = 4;
+    static constexpr std::size_t kOmitted_assetIds = 5;
+    static constexpr std::size_t kOmitted_behaviors = 6;
     std::bitset<7> omittedFields_{};
 
     bool operator==(const NativeFrameEntity3D&) const = default;
@@ -2278,6 +2881,26 @@ struct NativeFrame3D {
     NativeFrame3DCamera camera{};
     NativeFrame3DLighting lighting{};
     std::vector<NativeGame2dSceneBackgroundsItem> backgrounds{};
+    static constexpr std::size_t kOmitted_tick = 0;
+    static constexpr std::size_t kOmitted_generation = 1;
+    static constexpr std::size_t kOmitted_sceneId = 2;
+    static constexpr std::size_t kOmitted_events = 3;
+    static constexpr std::size_t kOmitted_presentationEvents = 4;
+    static constexpr std::size_t kOmitted_hostRequests = 5;
+    static constexpr std::size_t kOmitted_queryResults = 6;
+    static constexpr std::size_t kOmitted_music = 7;
+    static constexpr std::size_t kOmitted_score = 8;
+    static constexpr std::size_t kOmitted_health = 9;
+    static constexpr std::size_t kOmitted_logs = 10;
+    static constexpr std::size_t kOmitted_hud = 11;
+    static constexpr std::size_t kOmitted_dimension = 12;
+    static constexpr std::size_t kOmitted_particles = 13;
+    static constexpr std::size_t kOmitted_authoredOrder = 14;
+    static constexpr std::size_t kOmitted_worldTransforms = 15;
+    static constexpr std::size_t kOmitted_entities = 16;
+    static constexpr std::size_t kOmitted_camera = 17;
+    static constexpr std::size_t kOmitted_lighting = 18;
+    static constexpr std::size_t kOmitted_backgrounds = 19;
     std::bitset<20> omittedFields_{};
 
     bool operator==(const NativeFrame3D&) const = default;

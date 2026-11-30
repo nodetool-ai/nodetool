@@ -2,7 +2,7 @@
  * Verifies the shared Zod v4 `_zod.def` C++ IR walker (`zod-cpp-ir.ts`),
  * the Qt-free portable C++20 + `constexpr` reflection emitter
  * (`zod-cpp-portable-emitter.ts`), and drift parity of checked-in
- * `native/game/generated/{NativeGameTypes.{h,cpp},NativeGameReflection.h}`.
+ * `native/game/generated/{NativeGameTypes.{h,cpp},NativeGameReflection.h,NativeGameComponents.h}`.
  */
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -19,7 +19,11 @@ import {
 } from "../scripts/generate-native-game-cpp.js";
 import { walkZodSchema } from "../scripts/zod-cpp-ir.js";
 import { emitPortableCpp } from "../scripts/zod-cpp-portable-emitter.js";
-import { nativeGame3dDocument } from "../src/native-game.js";
+import {
+  nativeGame2dEntity,
+  nativeGame3dDocument,
+  nativeGameEntity
+} from "../src/native-game.js";
 
 describe("shared Zod v4 C++ IR walker (zod-cpp-ir)", () => {
   it("maps strictObject, typed record, tuple, enum, and field constraints without Qt coupling", () => {
@@ -68,9 +72,75 @@ describe("shared Zod v4 C++ IR walker (zod-cpp-ir)", () => {
     expect(files.header).toContain("std::array<double, 3> position = std::array<double, 3>{0.0, 0.0, 0.0};");
     expect(files.header).toContain("int64_t health = 100;");
     expect(files.header).toContain("SampleActorMode mode = SampleActorMode::Dynamic;");
+    expect(files.header).toContain("static constexpr std::size_t kOmitted_id = 0;");
+    expect(files.header).toContain("static constexpr std::size_t kOmitted_health = 1;");
+    expect(files.header).toContain("static constexpr std::size_t kOmitted_active = 6;");
+    expect(files.source).toContain("SampleActor::kOmitted_health");
     expect(files.reflectionHeader).toContain('{"health", "health", FieldKind::Int');
+    expect(files.reflectionHeader).toContain("std::int16_t omittedBitIndex;");
     expect(files.reflectionHeader).toContain("findStructMeta");
+    expect(files.reflectionHeader).toContain("findVariantMeta");
     expect(files.reflectionHeader).toContain("kEnum_SampleActorMode");
+  });
+
+  it("emits named kOmitted_* constants, FieldMeta::omittedBitIndex, and multi-value VariantMeta", () => {
+    const collider = z.union([
+      z.strictObject({
+        shape: z.enum(["box", "sphere", "capsule"]),
+        radius: z.number().default(0.5),
+        tag: z.string().optional()
+      }),
+      z.strictObject({
+        shape: z.literal("mesh"),
+        vertices: z.array(z.number())
+      })
+    ]);
+    const visual = z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("primitive"), size: z.number().default(1) }),
+      z.strictObject({ kind: z.literal("model"), assetId: z.string() })
+    ]);
+    const root = z.strictObject({
+      id: z.string(),
+      collider: collider.optional(),
+      visual: visual.optional()
+    });
+
+    const walk = walkZodSchema([{ name: "Widget", schema: root }]);
+    expect(walk.findings).toEqual([]);
+    const files = emitPortableCpp(walk, {
+      headerFileName: "Widget.h",
+      reflectionFileName: "WidgetReflection.h",
+      namespaceName: "test::widget",
+      sourceLabel: "test",
+      regenerateCommand: "test"
+    });
+
+    // Named omitted-field constants and omittedBitIndex (-1 for optional fields)
+    expect(files.header).toContain("static constexpr std::size_t kOmitted_id = 0;");
+    expect(files.header).not.toContain("kOmitted_collider");
+    expect(files.reflectionHeader).toContain(
+      '{"id", "id", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},'
+    );
+    expect(files.reflectionHeader).toContain(
+      '{"collider", "collider", FieldKind::Variant, "WidgetCollider", true, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, -1},'
+    );
+
+    // Multi-value enum+literal VariantMeta and discriminated VariantMeta without OpaqueJson
+    expect(files.reflectionHeader).toContain("struct VariantOptionMeta {");
+    expect(files.reflectionHeader).toContain("struct VariantMeta {");
+    expect(files.reflectionHeader).toContain(
+      'inline constexpr std::array<std::string_view, 3> kVariantDisc_WidgetCollider_0 = {std::string_view("box"), std::string_view("sphere"), std::string_view("capsule")};'
+    );
+    expect(files.reflectionHeader).toContain(
+      'inline constexpr std::array<std::string_view, 1> kVariantDisc_WidgetCollider_1 = {std::string_view("mesh")};'
+    );
+    expect(files.reflectionHeader).toContain(
+      '{"WidgetCollider", "shape", kVariantOptions_WidgetCollider},'
+    );
+    expect(files.reflectionHeader).toContain(
+      '{"WidgetVisual", "kind", kVariantOptions_WidgetVisual},'
+    );
+    expect(files.reflectionHeader).not.toContain('"OpaqueJson"');
   });
 
   it("supports recursive z.lazy() schemas", () => {
@@ -132,9 +202,58 @@ describe("native/game C++ codegen parity", () => {
 
     const files = generateNativeGameCpp();
     expect(files.header).not.toContain("#include <Q");
+    expect(files.header).not.toContain("#include <nlohmann/json.hpp>");
+    expect(files.componentsHeader).not.toContain("#include <nlohmann/json.hpp>");
+    expect(files.componentsHeader).not.toContain("#include <Q");
+    expect(files.header).toContain("static constexpr std::size_t kOmitted_transform = 3;");
     expect(files.reflectionHeader).toContain('"NativeGameEntity"');
     expect(files.reflectionHeader).toContain('"NativeGame2dEntity"');
+    expect(files.reflectionHeader).toContain(
+      'inline constexpr std::array<std::string_view, 3> kVariantDisc_NativeGameCollider_0 = {std::string_view("box"), std::string_view("sphere"), std::string_view("capsule")};'
+    );
+    expect(files.reflectionHeader).toContain(
+      'inline constexpr std::array<std::string_view, 1> kVariantDisc_NativeGameCollider_1 = {std::string_view("mesh")};'
+    );
+    expect(files.reflectionHeader).toContain(
+      '{"NativeGameCollider", "shape", kVariantOptions_NativeGameCollider},'
+    );
+    expect(files.reflectionHeader).toContain(
+      '{"NativeGameVisual", "kind", kVariantOptions_NativeGameVisual},'
+    );
+    expect(files.reflectionHeader).toContain(
+      '{"NativeGameLight3D", "kind", kVariantOptions_NativeGameLight3D},'
+    );
+    expect(files.componentsHeader).toContain("namespace nodetool::game::schema::components {");
+    expect(files.componentsHeader).toContain("enum class AuthoredComponentId : std::uint16_t {");
+    expect(files.componentsHeader).toContain("enum class ComponentFlags : std::uint32_t {");
+    expect(files.componentsHeader).toContain("findAuthoredComponentByKey");
+    expect(files.componentsHeader).toContain("findAuthoredComponentById");
+    expect(files.componentsHeader).toContain("using AuthoredComponent3DTypes = TypeList<");
+    expect(files.componentsHeader).toContain("using AuthoredComponent2DTypes = TypeList<");
+    expect(files.componentsHeader).toContain("using AuthoredComponentList = TypeList<");
     expect(() => syncNativeGameCppArtifacts(files, getDefaultNativeGameCppOutputDir(), true)).not.toThrow();
+  });
+
+  it("fails codegen immediately when an unmapped entity component field is added in Zod", () => {
+    const mutated3d = nativeGameEntity.extend({
+      unmappedTestComponent: z.strictObject({ strength: z.number() }).optional()
+    });
+    expect(() =>
+      generateNativeGameCpp([{ name: "NativeGameEntity", schema: mutated3d }], {
+        namedSchemas: buildNativeGameNameMap(),
+        typedRecords: true
+      })
+    ).toThrow(/Unmapped entity component field\(s\) on NativeGameEntity: unmappedTestComponent/);
+
+    const mutated2d = nativeGame2dEntity.extend({
+      unmapped2dComponent: z.strictObject({ power: z.number() }).optional()
+    });
+    expect(() =>
+      generateNativeGameCpp([{ name: "NativeGame2dEntity", schema: mutated2d }], {
+        namedSchemas: buildNativeGameNameMap(),
+        typedRecords: true
+      })
+    ).toThrow(/Unmapped entity component field\(s\) on NativeGame2dEntity: unmapped2dComponent/);
   });
 
   it("fails drift check on a deliberate schema mutation", () => {

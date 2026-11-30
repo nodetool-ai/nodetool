@@ -321,13 +321,13 @@ NativeGameEnvironment3DAmbient fromJson_NativeGameEnvironment3DAmbient(const nlo
         if (key == "color") {
             if (val.is_string()) {
                 out.color = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEnvironment3DAmbient::kOmitted_color);
             }
         }
         else if (key == "intensity") {
             if (val.is_number()) {
                 out.intensity = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEnvironment3DAmbient::kOmitted_intensity);
             }
         }
     }
@@ -336,10 +336,10 @@ NativeGameEnvironment3DAmbient fromJson_NativeGameEnvironment3DAmbient(const nlo
 
 nlohmann::json toJson_NativeGameEnvironment3DAmbient(const NativeGameEnvironment3DAmbient& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DAmbient::kOmitted_color)) {
         obj["color"] = nlohmann::json(value.color);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DAmbient::kOmitted_intensity)) {
         obj["intensity"] = nlohmann::json(value.intensity);
     }
     return obj;
@@ -355,37 +355,37 @@ NativeGameEnvironment3DFog fromJson_NativeGameEnvironment3DFog(const nlohmann::j
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEnvironment3DFog::kOmitted_kind);
             }
         }
         else if (key == "color") {
             if (val.is_string()) {
                 out.color = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEnvironment3DFog::kOmitted_color);
             }
         }
         else if (key == "density") {
             if (val.is_number()) {
                 out.density = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameEnvironment3DFog::kOmitted_density);
             }
         }
         else if (key == "baseHeight") {
             if (val.is_number()) {
                 out.baseHeight = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameEnvironment3DFog::kOmitted_baseHeight);
             }
         }
         else if (key == "heightFalloff") {
             if (val.is_number()) {
                 out.heightFalloff = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameEnvironment3DFog::kOmitted_heightFalloff);
             }
         }
         else if (key == "maxOpacity") {
             if (val.is_number()) {
                 out.maxOpacity = val.get<double>();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameEnvironment3DFog::kOmitted_maxOpacity);
             }
         }
     }
@@ -394,22 +394,22 @@ NativeGameEnvironment3DFog fromJson_NativeGameEnvironment3DFog(const nlohmann::j
 
 nlohmann::json toJson_NativeGameEnvironment3DFog(const NativeGameEnvironment3DFog& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DFog::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DFog::kOmitted_color)) {
         obj["color"] = nlohmann::json(value.color);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DFog::kOmitted_density)) {
         obj["density"] = nlohmann::json(value.density);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DFog::kOmitted_baseHeight)) {
         obj["baseHeight"] = nlohmann::json(value.baseHeight);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DFog::kOmitted_heightFalloff)) {
         obj["heightFalloff"] = nlohmann::json(value.heightFalloff);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DFog::kOmitted_maxOpacity)) {
         obj["maxOpacity"] = nlohmann::json(value.maxOpacity);
     }
     return obj;
@@ -447,19 +447,19 @@ NativeGameEnvironment3DShadowsCascades fromJson_NativeGameEnvironment3DShadowsCa
         if (key == "count") {
             if (val.is_number()) {
                 out.count = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEnvironment3DShadowsCascades::kOmitted_count);
             }
         }
         else if (key == "split") {
             if (val.is_number()) {
                 out.split = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEnvironment3DShadowsCascades::kOmitted_split);
             }
         }
         else if (key == "maxDistance") {
             if (val.is_number()) {
                 out.maxDistance = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameEnvironment3DShadowsCascades::kOmitted_maxDistance);
             }
         }
     }
@@ -468,13 +468,13 @@ NativeGameEnvironment3DShadowsCascades fromJson_NativeGameEnvironment3DShadowsCa
 
 nlohmann::json toJson_NativeGameEnvironment3DShadowsCascades(const NativeGameEnvironment3DShadowsCascades& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DShadowsCascades::kOmitted_count)) {
         obj["count"] = nlohmann::json(value.count);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DShadowsCascades::kOmitted_split)) {
         obj["split"] = nlohmann::json(value.split);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DShadowsCascades::kOmitted_maxDistance)) {
         obj["maxDistance"] = nlohmann::json(value.maxDistance);
     }
     return obj;
@@ -490,17 +490,17 @@ NativeGameEnvironment3DShadows fromJson_NativeGameEnvironment3DShadows(const nlo
         if (key == "enabled") {
             if (val.is_boolean()) {
                 out.enabled = val.get<bool>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEnvironment3DShadows::kOmitted_enabled);
             }
         }
         else if (key == "mapSize") {
             out.mapSize = fromJson_NativeGameEnvironment3DShadowsMapSize(val);
-            out.omittedFields_.reset(1);
+            out.omittedFields_.reset(NativeGameEnvironment3DShadows::kOmitted_mapSize);
         }
         else if (key == "extent") {
             if (val.is_number()) {
                 out.extent = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameEnvironment3DShadows::kOmitted_extent);
             }
         }
         else if (key == "cascades") {
@@ -514,13 +514,13 @@ NativeGameEnvironment3DShadows fromJson_NativeGameEnvironment3DShadows(const nlo
 
 nlohmann::json toJson_NativeGameEnvironment3DShadows(const NativeGameEnvironment3DShadows& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DShadows::kOmitted_enabled)) {
         obj["enabled"] = nlohmann::json(value.enabled);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DShadows::kOmitted_mapSize)) {
         obj["mapSize"] = toJson_NativeGameEnvironment3DShadowsMapSize(value.mapSize);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DShadows::kOmitted_extent)) {
         obj["extent"] = nlohmann::json(value.extent);
     }
     if (value.cascades.has_value()) {
@@ -539,7 +539,7 @@ NativeGameEnvironment3DSkyColor fromJson_NativeGameEnvironment3DSkyColor(const n
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEnvironment3DSkyColor::kOmitted_kind);
             }
         }
     }
@@ -548,7 +548,7 @@ NativeGameEnvironment3DSkyColor fromJson_NativeGameEnvironment3DSkyColor(const n
 
 nlohmann::json toJson_NativeGameEnvironment3DSkyColor(const NativeGameEnvironment3DSkyColor& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DSkyColor::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     return obj;
@@ -564,7 +564,7 @@ NativeGameEnvironment3DSkyProcedural fromJson_NativeGameEnvironment3DSkyProcedur
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEnvironment3DSkyProcedural::kOmitted_kind);
             }
         }
         else if (key == "sunEntityId") {
@@ -575,25 +575,25 @@ NativeGameEnvironment3DSkyProcedural fromJson_NativeGameEnvironment3DSkyProcedur
         else if (key == "turbidity") {
             if (val.is_number()) {
                 out.turbidity = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEnvironment3DSkyProcedural::kOmitted_turbidity);
             }
         }
         else if (key == "rayleigh") {
             if (val.is_number()) {
                 out.rayleigh = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameEnvironment3DSkyProcedural::kOmitted_rayleigh);
             }
         }
         else if (key == "groundColor") {
             if (val.is_string()) {
                 out.groundColor = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameEnvironment3DSkyProcedural::kOmitted_groundColor);
             }
         }
         else if (key == "intensity") {
             if (val.is_number()) {
                 out.intensity = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameEnvironment3DSkyProcedural::kOmitted_intensity);
             }
         }
     }
@@ -602,22 +602,22 @@ NativeGameEnvironment3DSkyProcedural fromJson_NativeGameEnvironment3DSkyProcedur
 
 nlohmann::json toJson_NativeGameEnvironment3DSkyProcedural(const NativeGameEnvironment3DSkyProcedural& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DSkyProcedural::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.sunEntityId.has_value()) {
         obj["sunEntityId"] = nlohmann::json(*value.sunEntityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DSkyProcedural::kOmitted_turbidity)) {
         obj["turbidity"] = nlohmann::json(value.turbidity);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DSkyProcedural::kOmitted_rayleigh)) {
         obj["rayleigh"] = nlohmann::json(value.rayleigh);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DSkyProcedural::kOmitted_groundColor)) {
         obj["groundColor"] = nlohmann::json(value.groundColor);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DSkyProcedural::kOmitted_intensity)) {
         obj["intensity"] = nlohmann::json(value.intensity);
     }
     return obj;
@@ -667,25 +667,25 @@ NativeGameEnvironment3DPostProcessingBloom fromJson_NativeGameEnvironment3DPostP
         if (key == "threshold") {
             if (val.is_number()) {
                 out.threshold = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessingBloom::kOmitted_threshold);
             }
         }
         else if (key == "softness") {
             if (val.is_number()) {
                 out.softness = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessingBloom::kOmitted_softness);
             }
         }
         else if (key == "radius") {
             if (val.is_number()) {
                 out.radius = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessingBloom::kOmitted_radius);
             }
         }
         else if (key == "intensity") {
             if (val.is_number()) {
                 out.intensity = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessingBloom::kOmitted_intensity);
             }
         }
     }
@@ -694,16 +694,16 @@ NativeGameEnvironment3DPostProcessingBloom fromJson_NativeGameEnvironment3DPostP
 
 nlohmann::json toJson_NativeGameEnvironment3DPostProcessingBloom(const NativeGameEnvironment3DPostProcessingBloom& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessingBloom::kOmitted_threshold)) {
         obj["threshold"] = nlohmann::json(value.threshold);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessingBloom::kOmitted_softness)) {
         obj["softness"] = nlohmann::json(value.softness);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessingBloom::kOmitted_radius)) {
         obj["radius"] = nlohmann::json(value.radius);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessingBloom::kOmitted_intensity)) {
         obj["intensity"] = nlohmann::json(value.intensity);
     }
     return obj;
@@ -719,19 +719,19 @@ NativeGameEnvironment3DPostProcessingVignette fromJson_NativeGameEnvironment3DPo
         if (key == "intensity") {
             if (val.is_number()) {
                 out.intensity = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessingVignette::kOmitted_intensity);
             }
         }
         else if (key == "radius") {
             if (val.is_number()) {
                 out.radius = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessingVignette::kOmitted_radius);
             }
         }
         else if (key == "softness") {
             if (val.is_number()) {
                 out.softness = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessingVignette::kOmitted_softness);
             }
         }
     }
@@ -740,13 +740,13 @@ NativeGameEnvironment3DPostProcessingVignette fromJson_NativeGameEnvironment3DPo
 
 nlohmann::json toJson_NativeGameEnvironment3DPostProcessingVignette(const NativeGameEnvironment3DPostProcessingVignette& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessingVignette::kOmitted_intensity)) {
         obj["intensity"] = nlohmann::json(value.intensity);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessingVignette::kOmitted_radius)) {
         obj["radius"] = nlohmann::json(value.radius);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessingVignette::kOmitted_softness)) {
         obj["softness"] = nlohmann::json(value.softness);
     }
     return obj;
@@ -762,19 +762,19 @@ NativeGameEnvironment3DPostProcessing fromJson_NativeGameEnvironment3DPostProces
         if (key == "enabled") {
             if (val.is_boolean()) {
                 out.enabled = val.get<bool>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessing::kOmitted_enabled);
             }
         }
         else if (key == "exposure") {
             if (val.is_number()) {
                 out.exposure = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessing::kOmitted_exposure);
             }
         }
         else if (key == "toneMapping") {
             if (val.is_string()) {
                 out.toneMapping = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessing::kOmitted_toneMapping);
             }
         }
         else if (key == "bloom") {
@@ -790,7 +790,7 @@ NativeGameEnvironment3DPostProcessing fromJson_NativeGameEnvironment3DPostProces
         else if (key == "antialias") {
             if (val.is_string()) {
                 out.antialias = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameEnvironment3DPostProcessing::kOmitted_antialias);
             }
         }
     }
@@ -799,13 +799,13 @@ NativeGameEnvironment3DPostProcessing fromJson_NativeGameEnvironment3DPostProces
 
 nlohmann::json toJson_NativeGameEnvironment3DPostProcessing(const NativeGameEnvironment3DPostProcessing& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessing::kOmitted_enabled)) {
         obj["enabled"] = nlohmann::json(value.enabled);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessing::kOmitted_exposure)) {
         obj["exposure"] = nlohmann::json(value.exposure);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessing::kOmitted_toneMapping)) {
         obj["toneMapping"] = nlohmann::json(value.toneMapping);
     }
     if (value.bloom.has_value()) {
@@ -814,7 +814,7 @@ nlohmann::json toJson_NativeGameEnvironment3DPostProcessing(const NativeGameEnvi
     if (value.vignette.has_value()) {
         obj["vignette"] = toJson_NativeGameEnvironment3DPostProcessingVignette(*value.vignette);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3DPostProcessing::kOmitted_antialias)) {
         obj["antialias"] = nlohmann::json(value.antialias);
     }
     return obj;
@@ -830,13 +830,13 @@ NativeGameEnvironment3D fromJson_NativeGameEnvironment3D(const nlohmann::json& o
         if (key == "background") {
             if (val.is_string()) {
                 out.background = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEnvironment3D::kOmitted_background);
             }
         }
         else if (key == "ambient") {
             if (val.is_object()) {
                 out.ambient = fromJson_NativeGameEnvironment3DAmbient(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEnvironment3D::kOmitted_ambient);
             }
         }
         else if (key == "fog") {
@@ -847,7 +847,7 @@ NativeGameEnvironment3D fromJson_NativeGameEnvironment3D(const nlohmann::json& o
         else if (key == "shadows") {
             if (val.is_object()) {
                 out.shadows = fromJson_NativeGameEnvironment3DShadows(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameEnvironment3D::kOmitted_shadows);
             }
         }
         else if (key == "sky") {
@@ -856,7 +856,7 @@ NativeGameEnvironment3D fromJson_NativeGameEnvironment3D(const nlohmann::json& o
         else if (key == "postProcessing") {
             if (val.is_object()) {
                 out.postProcessing = fromJson_NativeGameEnvironment3DPostProcessing(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameEnvironment3D::kOmitted_postProcessing);
             }
         }
     }
@@ -865,22 +865,22 @@ NativeGameEnvironment3D fromJson_NativeGameEnvironment3D(const nlohmann::json& o
 
 nlohmann::json toJson_NativeGameEnvironment3D(const NativeGameEnvironment3D& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3D::kOmitted_background)) {
         obj["background"] = nlohmann::json(value.background);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3D::kOmitted_ambient)) {
         obj["ambient"] = toJson_NativeGameEnvironment3DAmbient(value.ambient);
     }
     if (value.fog.has_value()) {
         obj["fog"] = toJson_NativeGameEnvironment3DFog(*value.fog);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3D::kOmitted_shadows)) {
         obj["shadows"] = toJson_NativeGameEnvironment3DShadows(value.shadows);
     }
     if (value.sky.has_value()) {
         obj["sky"] = toJson_NativeGameEnvironment3DSky(*value.sky);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameEnvironment3D::kOmitted_postProcessing)) {
         obj["postProcessing"] = toJson_NativeGameEnvironment3DPostProcessing(value.postProcessing);
     }
     return obj;
@@ -896,19 +896,19 @@ NativeGameTransform fromJson_NativeGameTransform(const nlohmann::json& obj) {
         if (key == "position") {
             if ((val.is_array() && val.size() == 3)) {
                 out.position = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameTransform::kOmitted_position);
             }
         }
         else if (key == "rotation") {
             if ((val.is_array() && val.size() == 4)) {
                 out.rotation = std::array<double, 4>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>(), val.at(3).get<double>()};
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameTransform::kOmitted_rotation);
             }
         }
         else if (key == "scale") {
             if ((val.is_array() && val.size() == 3)) {
                 out.scale = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameTransform::kOmitted_scale);
             }
         }
     }
@@ -917,13 +917,13 @@ NativeGameTransform fromJson_NativeGameTransform(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameTransform(const NativeGameTransform& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameTransform::kOmitted_position)) {
         obj["position"] = [&]() { const auto& tup = (value.position); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameTransform::kOmitted_rotation)) {
         obj["rotation"] = [&]() { const auto& tup = (value.rotation); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); a.push_back(nlohmann::json(std::get<3>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameTransform::kOmitted_scale)) {
         obj["scale"] = [&]() { const auto& tup = (value.scale); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
     return obj;
@@ -939,43 +939,43 @@ NativeGameBehavior fromJson_NativeGameBehavior(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameBehavior::kOmitted_id);
             }
         }
         else if (key == "scriptId") {
             if (val.is_string()) {
                 out.scriptId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameBehavior::kOmitted_scriptId);
             }
         }
         else if (key == "props") {
             if (val.is_object()) {
                 out.props = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameBehavior::kOmitted_props);
             }
         }
         else if (key == "maxCommands") {
             if (val.is_number()) {
                 out.maxCommands = detail::toInt64(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameBehavior::kOmitted_maxCommands);
             }
         }
         else if (key == "maxTickMs") {
             if (val.is_number()) {
                 out.maxTickMs = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameBehavior::kOmitted_maxTickMs);
             }
         }
         else if (key == "maxStateBytes") {
             if (val.is_number()) {
                 out.maxStateBytes = detail::toInt64(val);
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameBehavior::kOmitted_maxStateBytes);
             }
         }
         else if (key == "maxTimers") {
             if (val.is_number()) {
                 out.maxTimers = detail::toInt64(val);
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeGameBehavior::kOmitted_maxTimers);
             }
         }
     }
@@ -984,25 +984,25 @@ NativeGameBehavior fromJson_NativeGameBehavior(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameBehavior(const NativeGameBehavior& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameBehavior::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameBehavior::kOmitted_scriptId)) {
         obj["scriptId"] = nlohmann::json(value.scriptId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameBehavior::kOmitted_props)) {
         obj["props"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.props)) { o[mk] = toJson(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameBehavior::kOmitted_maxCommands)) {
         obj["maxCommands"] = nlohmann::json(value.maxCommands);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameBehavior::kOmitted_maxTickMs)) {
         obj["maxTickMs"] = nlohmann::json(value.maxTickMs);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameBehavior::kOmitted_maxStateBytes)) {
         obj["maxStateBytes"] = nlohmann::json(value.maxStateBytes);
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeGameBehavior::kOmitted_maxTimers)) {
         obj["maxTimers"] = nlohmann::json(value.maxTimers);
     }
     return obj;
@@ -1018,7 +1018,7 @@ NativeGamePrefabOverride fromJson_NativeGamePrefabOverride(const nlohmann::json&
         if (key == "entityId") {
             if (val.is_string()) {
                 out.entityId = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGamePrefabOverride::kOmitted_entityId);
             }
         }
         else if (key == "name") {
@@ -1052,7 +1052,7 @@ NativeGamePrefabOverride fromJson_NativeGamePrefabOverride(const nlohmann::json&
 
 nlohmann::json toJson_NativeGamePrefabOverride(const NativeGamePrefabOverride& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGamePrefabOverride::kOmitted_entityId)) {
         obj["entityId"] = nlohmann::json(value.entityId);
     }
     if (value.name.has_value()) {
@@ -1084,20 +1084,20 @@ NativeGameBody fromJson_NativeGameBody(const nlohmann::json& obj) {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGameBodyType(val.get_ref<const std::string&>())) {
                     out.type = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.omittedFields_.reset(NativeGameBody::kOmitted_type);
                 }
             }
         }
         else if (key == "mass") {
             if (val.is_number()) {
                 out.mass = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameBody::kOmitted_mass);
             }
         }
         else if (key == "velocity") {
             if ((val.is_array() && val.size() == 3)) {
                 out.velocity = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameBody::kOmitted_velocity);
             }
         }
     }
@@ -1106,13 +1106,13 @@ NativeGameBody fromJson_NativeGameBody(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameBody(const NativeGameBody& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameBody::kOmitted_type)) {
         obj["type"] = nlohmann::json(std::string(toJsonString(value.type)));
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameBody::kOmitted_mass)) {
         obj["mass"] = nlohmann::json(value.mass);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameBody::kOmitted_velocity)) {
         obj["velocity"] = [&]() { const auto& tup = (value.velocity); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
     return obj;
@@ -1129,44 +1129,44 @@ NativeGameColliderOption0 fromJson_NativeGameColliderOption0(const nlohmann::jso
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGameColliderOption0Shape(val.get_ref<const std::string&>())) {
                     out.shape = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.omittedFields_.reset(NativeGameColliderOption0::kOmitted_shape);
                 }
             }
         }
         else if (key == "halfExtents") {
             if ((val.is_array() && val.size() == 3)) {
                 out.halfExtents = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameColliderOption0::kOmitted_halfExtents);
             }
         }
         else if (key == "radius") {
             if (val.is_number()) {
                 out.radius = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameColliderOption0::kOmitted_radius);
             }
         }
         else if (key == "halfHeight") {
             if (val.is_number()) {
                 out.halfHeight = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameColliderOption0::kOmitted_halfHeight);
             }
         }
         else if (key == "sensor") {
             if (val.is_boolean()) {
                 out.sensor = val.get<bool>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameColliderOption0::kOmitted_sensor);
             }
         }
         else if (key == "layer") {
             if (val.is_number()) {
                 out.layer = detail::toInt64(val);
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameColliderOption0::kOmitted_layer);
             }
         }
         else if (key == "mask") {
             if (val.is_number()) {
                 out.mask = detail::toInt64(val);
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeGameColliderOption0::kOmitted_mask);
             }
         }
     }
@@ -1175,25 +1175,25 @@ NativeGameColliderOption0 fromJson_NativeGameColliderOption0(const nlohmann::jso
 
 nlohmann::json toJson_NativeGameColliderOption0(const NativeGameColliderOption0& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption0::kOmitted_shape)) {
         obj["shape"] = nlohmann::json(std::string(toJsonString(value.shape)));
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption0::kOmitted_halfExtents)) {
         obj["halfExtents"] = [&]() { const auto& tup = (value.halfExtents); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption0::kOmitted_radius)) {
         obj["radius"] = nlohmann::json(value.radius);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption0::kOmitted_halfHeight)) {
         obj["halfHeight"] = nlohmann::json(value.halfHeight);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption0::kOmitted_sensor)) {
         obj["sensor"] = nlohmann::json(value.sensor);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption0::kOmitted_layer)) {
         obj["layer"] = nlohmann::json(value.layer);
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption0::kOmitted_mask)) {
         obj["mask"] = nlohmann::json(value.mask);
     }
     return obj;
@@ -1209,37 +1209,37 @@ NativeGameColliderOption1 fromJson_NativeGameColliderOption1(const nlohmann::jso
         if (key == "shape") {
             if (val.is_string()) {
                 out.shape = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameColliderOption1::kOmitted_shape);
             }
         }
         else if (key == "vertices") {
             if (val.is_array()) {
                 out.vertices = [&]() { std::vector<std::array<double, 3>> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(std::array<double, 3>{el.at(0).get<double>(), el.at(1).get<double>(), el.at(2).get<double>()}); } return v; }();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameColliderOption1::kOmitted_vertices);
             }
         }
         else if (key == "indices") {
             if (val.is_array()) {
                 out.indices = [&]() { std::vector<int64_t> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(detail::toInt64(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameColliderOption1::kOmitted_indices);
             }
         }
         else if (key == "sensor") {
             if (val.is_boolean()) {
                 out.sensor = val.get<bool>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameColliderOption1::kOmitted_sensor);
             }
         }
         else if (key == "layer") {
             if (val.is_number()) {
                 out.layer = detail::toInt64(val);
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameColliderOption1::kOmitted_layer);
             }
         }
         else if (key == "mask") {
             if (val.is_number()) {
                 out.mask = detail::toInt64(val);
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameColliderOption1::kOmitted_mask);
             }
         }
     }
@@ -1248,22 +1248,22 @@ NativeGameColliderOption1 fromJson_NativeGameColliderOption1(const nlohmann::jso
 
 nlohmann::json toJson_NativeGameColliderOption1(const NativeGameColliderOption1& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption1::kOmitted_shape)) {
         obj["shape"] = nlohmann::json(value.shape);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption1::kOmitted_vertices)) {
         obj["vertices"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.vertices)) { a.push_back([&]() { const auto& tup = (el); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }()); } return a; }();
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption1::kOmitted_indices)) {
         obj["indices"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.indices)) { a.push_back(nlohmann::json(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption1::kOmitted_sensor)) {
         obj["sensor"] = nlohmann::json(value.sensor);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption1::kOmitted_layer)) {
         obj["layer"] = nlohmann::json(value.layer);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameColliderOption1::kOmitted_mask)) {
         obj["mask"] = nlohmann::json(value.mask);
     }
     return obj;
@@ -1307,25 +1307,25 @@ NativeGameCharacter fromJson_NativeGameCharacter(const nlohmann::json& obj) {
         if (key == "speed") {
             if (val.is_number()) {
                 out.speed = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameCharacter::kOmitted_speed);
             }
         }
         else if (key == "jumpSpeed") {
             if (val.is_number()) {
                 out.jumpSpeed = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameCharacter::kOmitted_jumpSpeed);
             }
         }
         else if (key == "maxSlopeDegrees") {
             if (val.is_number()) {
                 out.maxSlopeDegrees = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameCharacter::kOmitted_maxSlopeDegrees);
             }
         }
         else if (key == "stepHeight") {
             if (val.is_number()) {
                 out.stepHeight = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameCharacter::kOmitted_stepHeight);
             }
         }
     }
@@ -1334,16 +1334,16 @@ NativeGameCharacter fromJson_NativeGameCharacter(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameCharacter(const NativeGameCharacter& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameCharacter::kOmitted_speed)) {
         obj["speed"] = nlohmann::json(value.speed);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameCharacter::kOmitted_jumpSpeed)) {
         obj["jumpSpeed"] = nlohmann::json(value.jumpSpeed);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameCharacter::kOmitted_maxSlopeDegrees)) {
         obj["maxSlopeDegrees"] = nlohmann::json(value.maxSlopeDegrees);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameCharacter::kOmitted_stepHeight)) {
         obj["stepHeight"] = nlohmann::json(value.stepHeight);
     }
     return obj;
@@ -1359,19 +1359,19 @@ NativeGameGameplay fromJson_NativeGameGameplay(const nlohmann::json& obj) {
         if (key == "health") {
             if (val.is_number()) {
                 out.health = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameGameplay::kOmitted_health);
             }
         }
         else if (key == "scoreValue") {
             if (val.is_number()) {
                 out.scoreValue = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameGameplay::kOmitted_scoreValue);
             }
         }
         else if (key == "collectible") {
             if (val.is_boolean()) {
                 out.collectible = val.get<bool>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameGameplay::kOmitted_collectible);
             }
         }
         else if (key == "lifetimeTicks") {
@@ -1385,13 +1385,13 @@ NativeGameGameplay fromJson_NativeGameGameplay(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameGameplay(const NativeGameGameplay& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameGameplay::kOmitted_health)) {
         obj["health"] = nlohmann::json(value.health);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameGameplay::kOmitted_scoreValue)) {
         obj["scoreValue"] = nlohmann::json(value.scoreValue);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameGameplay::kOmitted_collectible)) {
         obj["collectible"] = nlohmann::json(value.collectible);
     }
     if (value.lifetimeTicks.has_value()) {
@@ -1410,25 +1410,25 @@ NativeGameMaterial3D fromJson_NativeGameMaterial3D(const nlohmann::json& obj) {
         if (key == "color") {
             if (val.is_string()) {
                 out.color = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameMaterial3D::kOmitted_color);
             }
         }
         else if (key == "metalness") {
             if (val.is_number()) {
                 out.metalness = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameMaterial3D::kOmitted_metalness);
             }
         }
         else if (key == "roughness") {
             if (val.is_number()) {
                 out.roughness = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameMaterial3D::kOmitted_roughness);
             }
         }
         else if (key == "opacity") {
             if (val.is_number()) {
                 out.opacity = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameMaterial3D::kOmitted_opacity);
             }
         }
         else if (key == "emissive") {
@@ -1440,14 +1440,14 @@ NativeGameMaterial3D fromJson_NativeGameMaterial3D(const nlohmann::json& obj) {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGameMaterial3DAlphaMode(val.get_ref<const std::string&>())) {
                     out.alphaMode = *parsed;
-                    out.omittedFields_.reset(4);
+                    out.omittedFields_.reset(NativeGameMaterial3D::kOmitted_alphaMode);
                 }
             }
         }
         else if (key == "alphaCutoff") {
             if (val.is_number()) {
                 out.alphaCutoff = val.get<double>();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameMaterial3D::kOmitted_alphaCutoff);
             }
         }
     }
@@ -1456,25 +1456,25 @@ NativeGameMaterial3D fromJson_NativeGameMaterial3D(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameMaterial3D(const NativeGameMaterial3D& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameMaterial3D::kOmitted_color)) {
         obj["color"] = nlohmann::json(value.color);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameMaterial3D::kOmitted_metalness)) {
         obj["metalness"] = nlohmann::json(value.metalness);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameMaterial3D::kOmitted_roughness)) {
         obj["roughness"] = nlohmann::json(value.roughness);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameMaterial3D::kOmitted_opacity)) {
         obj["opacity"] = nlohmann::json(value.opacity);
     }
     if (value.emissive.has_value()) {
         obj["emissive"] = nlohmann::json(*value.emissive);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameMaterial3D::kOmitted_alphaMode)) {
         obj["alphaMode"] = nlohmann::json(std::string(toJsonString(value.alphaMode)));
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameMaterial3D::kOmitted_alphaCutoff)) {
         obj["alphaCutoff"] = nlohmann::json(value.alphaCutoff);
     }
     return obj;
@@ -1490,27 +1490,27 @@ NativeGameVisualPrimitive fromJson_NativeGameVisualPrimitive(const nlohmann::jso
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameVisualPrimitive::kOmitted_kind);
             }
         }
         else if (key == "shape") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGameVisualPrimitiveShape(val.get_ref<const std::string&>())) {
                     out.shape = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.omittedFields_.reset(NativeGameVisualPrimitive::kOmitted_shape);
                 }
             }
         }
         else if (key == "color") {
             if ((val.is_array() && val.size() == 4)) {
                 out.color = std::array<double, 4>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>(), val.at(3).get<double>()};
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameVisualPrimitive::kOmitted_color);
             }
         }
         else if (key == "size") {
             if ((val.is_array() && val.size() == 3)) {
                 out.size = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameVisualPrimitive::kOmitted_size);
             }
         }
         else if (key == "material") {
@@ -1534,16 +1534,16 @@ NativeGameVisualPrimitive fromJson_NativeGameVisualPrimitive(const nlohmann::jso
 
 nlohmann::json toJson_NativeGameVisualPrimitive(const NativeGameVisualPrimitive& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameVisualPrimitive::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameVisualPrimitive::kOmitted_shape)) {
         obj["shape"] = nlohmann::json(std::string(toJsonString(value.shape)));
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameVisualPrimitive::kOmitted_color)) {
         obj["color"] = [&]() { const auto& tup = (value.color); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); a.push_back(nlohmann::json(std::get<3>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameVisualPrimitive::kOmitted_size)) {
         obj["size"] = [&]() { const auto& tup = (value.size); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
     if (value.material.has_value()) {
@@ -1568,13 +1568,13 @@ NativeGameVisualModel fromJson_NativeGameVisualModel(const nlohmann::json& obj) 
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameVisualModel::kOmitted_kind);
             }
         }
         else if (key == "assetId") {
             if (val.is_string()) {
                 out.assetId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameVisualModel::kOmitted_assetId);
             }
         }
         else if (key == "cameraRelative") {
@@ -1598,10 +1598,10 @@ NativeGameVisualModel fromJson_NativeGameVisualModel(const nlohmann::json& obj) 
 
 nlohmann::json toJson_NativeGameVisualModel(const NativeGameVisualModel& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameVisualModel::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameVisualModel::kOmitted_assetId)) {
         obj["assetId"] = nlohmann::json(value.assetId);
     }
     if (value.cameraRelative.has_value()) {
@@ -1660,25 +1660,25 @@ NativeGameCamera3DProjection fromJson_NativeGameCamera3DProjection(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameCamera3DProjection::kOmitted_kind);
             }
         }
         else if (key == "fov") {
             if (val.is_number()) {
                 out.fov = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameCamera3DProjection::kOmitted_fov);
             }
         }
         else if (key == "near") {
             if (val.is_number()) {
                 out.near = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameCamera3DProjection::kOmitted_near);
             }
         }
         else if (key == "far") {
             if (val.is_number()) {
                 out.far = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameCamera3DProjection::kOmitted_far);
             }
         }
     }
@@ -1687,16 +1687,16 @@ NativeGameCamera3DProjection fromJson_NativeGameCamera3DProjection(const nlohman
 
 nlohmann::json toJson_NativeGameCamera3DProjection(const NativeGameCamera3DProjection& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameCamera3DProjection::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameCamera3DProjection::kOmitted_fov)) {
         obj["fov"] = nlohmann::json(value.fov);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameCamera3DProjection::kOmitted_near)) {
         obj["near"] = nlohmann::json(value.near);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameCamera3DProjection::kOmitted_far)) {
         obj["far"] = nlohmann::json(value.far);
     }
     return obj;
@@ -1712,7 +1712,7 @@ NativeGameCamera3DBehavior fromJson_NativeGameCamera3DBehavior(const nlohmann::j
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameCamera3DBehavior::kOmitted_kind);
             }
         }
     }
@@ -1721,7 +1721,7 @@ NativeGameCamera3DBehavior fromJson_NativeGameCamera3DBehavior(const nlohmann::j
 
 nlohmann::json toJson_NativeGameCamera3DBehavior(const NativeGameCamera3DBehavior& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameCamera3DBehavior::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     return obj;
@@ -1737,13 +1737,13 @@ NativeGameCamera3D fromJson_NativeGameCamera3D(const nlohmann::json& obj) {
         if (key == "projection") {
             if (val.is_object()) {
                 out.projection = fromJson_NativeGameCamera3DProjection(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameCamera3D::kOmitted_projection);
             }
         }
         else if (key == "behavior") {
             if (val.is_object()) {
                 out.behavior = fromJson_NativeGameCamera3DBehavior(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameCamera3D::kOmitted_behavior);
             }
         }
     }
@@ -1752,10 +1752,10 @@ NativeGameCamera3D fromJson_NativeGameCamera3D(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameCamera3D(const NativeGameCamera3D& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameCamera3D::kOmitted_projection)) {
         obj["projection"] = toJson_NativeGameCamera3DProjection(value.projection);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameCamera3D::kOmitted_behavior)) {
         obj["behavior"] = toJson_NativeGameCamera3DBehavior(value.behavior);
     }
     return obj;
@@ -1771,25 +1771,25 @@ NativeGameAnimator3D fromJson_NativeGameAnimator3D(const nlohmann::json& obj) {
         if (key == "clips") {
             if (val.is_object()) {
                 out.clips = [&]() { std::map<std::string, std::string> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, mv.get<std::string>()); } return m; }();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameAnimator3D::kOmitted_clips);
             }
         }
         else if (key == "initialClip") {
             if (val.is_string()) {
                 out.initialClip = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameAnimator3D::kOmitted_initialClip);
             }
         }
         else if (key == "playbackRate") {
             if (val.is_number()) {
                 out.playbackRate = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameAnimator3D::kOmitted_playbackRate);
             }
         }
         else if (key == "loop") {
             if (val.is_boolean()) {
                 out.loop = val.get<bool>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameAnimator3D::kOmitted_loop);
             }
         }
     }
@@ -1798,16 +1798,16 @@ NativeGameAnimator3D fromJson_NativeGameAnimator3D(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameAnimator3D(const NativeGameAnimator3D& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameAnimator3D::kOmitted_clips)) {
         obj["clips"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.clips)) { o[mk] = nlohmann::json(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameAnimator3D::kOmitted_initialClip)) {
         obj["initialClip"] = nlohmann::json(value.initialClip);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameAnimator3D::kOmitted_playbackRate)) {
         obj["playbackRate"] = nlohmann::json(value.playbackRate);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameAnimator3D::kOmitted_loop)) {
         obj["loop"] = nlohmann::json(value.loop);
     }
     return obj;
@@ -1823,25 +1823,25 @@ NativeGameLight3DDirectional fromJson_NativeGameLight3DDirectional(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameLight3DDirectional::kOmitted_kind);
             }
         }
         else if (key == "color") {
             if (val.is_string()) {
                 out.color = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameLight3DDirectional::kOmitted_color);
             }
         }
         else if (key == "intensity") {
             if (val.is_number()) {
                 out.intensity = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameLight3DDirectional::kOmitted_intensity);
             }
         }
         else if (key == "castShadow") {
             if (val.is_boolean()) {
                 out.castShadow = val.get<bool>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameLight3DDirectional::kOmitted_castShadow);
             }
         }
         else if (key == "shadowBias") {
@@ -1860,16 +1860,16 @@ NativeGameLight3DDirectional fromJson_NativeGameLight3DDirectional(const nlohman
 
 nlohmann::json toJson_NativeGameLight3DDirectional(const NativeGameLight3DDirectional& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameLight3DDirectional::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameLight3DDirectional::kOmitted_color)) {
         obj["color"] = nlohmann::json(value.color);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameLight3DDirectional::kOmitted_intensity)) {
         obj["intensity"] = nlohmann::json(value.intensity);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameLight3DDirectional::kOmitted_castShadow)) {
         obj["castShadow"] = nlohmann::json(value.castShadow);
     }
     if (value.shadowBias.has_value()) {
@@ -1891,31 +1891,31 @@ NativeGameLight3DPoint fromJson_NativeGameLight3DPoint(const nlohmann::json& obj
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameLight3DPoint::kOmitted_kind);
             }
         }
         else if (key == "color") {
             if (val.is_string()) {
                 out.color = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameLight3DPoint::kOmitted_color);
             }
         }
         else if (key == "intensity") {
             if (val.is_number()) {
                 out.intensity = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameLight3DPoint::kOmitted_intensity);
             }
         }
         else if (key == "range") {
             if (val.is_number()) {
                 out.range = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameLight3DPoint::kOmitted_range);
             }
         }
         else if (key == "decay") {
             if (val.is_number()) {
                 out.decay = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameLight3DPoint::kOmitted_decay);
             }
         }
         else if (key == "castShadow") {
@@ -1939,19 +1939,19 @@ NativeGameLight3DPoint fromJson_NativeGameLight3DPoint(const nlohmann::json& obj
 
 nlohmann::json toJson_NativeGameLight3DPoint(const NativeGameLight3DPoint& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameLight3DPoint::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameLight3DPoint::kOmitted_color)) {
         obj["color"] = nlohmann::json(value.color);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameLight3DPoint::kOmitted_intensity)) {
         obj["intensity"] = nlohmann::json(value.intensity);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameLight3DPoint::kOmitted_range)) {
         obj["range"] = nlohmann::json(value.range);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameLight3DPoint::kOmitted_decay)) {
         obj["decay"] = nlohmann::json(value.decay);
     }
     if (value.castShadow.has_value()) {
@@ -2010,19 +2010,19 @@ NativeGameDecal3DSize fromJson_NativeGameDecal3DSize(const nlohmann::json& obj) 
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameDecal3DSize::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameDecal3DSize::kOmitted_y);
             }
         }
         else if (key == "z") {
             if (val.is_number()) {
                 out.z = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameDecal3DSize::kOmitted_z);
             }
         }
     }
@@ -2031,13 +2031,13 @@ NativeGameDecal3DSize fromJson_NativeGameDecal3DSize(const nlohmann::json& obj) 
 
 nlohmann::json toJson_NativeGameDecal3DSize(const NativeGameDecal3DSize& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameDecal3DSize::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameDecal3DSize::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameDecal3DSize::kOmitted_z)) {
         obj["z"] = nlohmann::json(value.z);
     }
     return obj;
@@ -2053,31 +2053,31 @@ NativeGameDecal3D fromJson_NativeGameDecal3D(const nlohmann::json& obj) {
         if (key == "assetId") {
             if (val.is_string()) {
                 out.assetId = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameDecal3D::kOmitted_assetId);
             }
         }
         else if (key == "receiverId") {
             if (val.is_string()) {
                 out.receiverId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameDecal3D::kOmitted_receiverId);
             }
         }
         else if (key == "size") {
             if (val.is_object()) {
                 out.size = fromJson_NativeGameDecal3DSize(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameDecal3D::kOmitted_size);
             }
         }
         else if (key == "opacity") {
             if (val.is_number()) {
                 out.opacity = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameDecal3D::kOmitted_opacity);
             }
         }
         else if (key == "renderOrder") {
             if (val.is_number()) {
                 out.renderOrder = detail::toInt64(val);
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameDecal3D::kOmitted_renderOrder);
             }
         }
     }
@@ -2086,19 +2086,19 @@ NativeGameDecal3D fromJson_NativeGameDecal3D(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameDecal3D(const NativeGameDecal3D& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameDecal3D::kOmitted_assetId)) {
         obj["assetId"] = nlohmann::json(value.assetId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameDecal3D::kOmitted_receiverId)) {
         obj["receiverId"] = nlohmann::json(value.receiverId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameDecal3D::kOmitted_size)) {
         obj["size"] = toJson_NativeGameDecal3DSize(value.size);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameDecal3D::kOmitted_opacity)) {
         obj["opacity"] = nlohmann::json(value.opacity);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameDecal3D::kOmitted_renderOrder)) {
         obj["renderOrder"] = nlohmann::json(value.renderOrder);
     }
     return obj;
@@ -2114,25 +2114,25 @@ NativeGameParticleEmitterBurstsItem fromJson_NativeGameParticleEmitterBurstsItem
         if (key == "time") {
             if (val.is_number()) {
                 out.time = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterBurstsItem::kOmitted_time);
             }
         }
         else if (key == "count") {
             if (val.is_number()) {
                 out.count = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterBurstsItem::kOmitted_count);
             }
         }
         else if (key == "cycles") {
             if (val.is_number()) {
                 out.cycles = detail::toInt64(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameParticleEmitterBurstsItem::kOmitted_cycles);
             }
         }
         else if (key == "interval") {
             if (val.is_number()) {
                 out.interval = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameParticleEmitterBurstsItem::kOmitted_interval);
             }
         }
     }
@@ -2141,16 +2141,16 @@ NativeGameParticleEmitterBurstsItem fromJson_NativeGameParticleEmitterBurstsItem
 
 nlohmann::json toJson_NativeGameParticleEmitterBurstsItem(const NativeGameParticleEmitterBurstsItem& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterBurstsItem::kOmitted_time)) {
         obj["time"] = nlohmann::json(value.time);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterBurstsItem::kOmitted_count)) {
         obj["count"] = nlohmann::json(value.count);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterBurstsItem::kOmitted_cycles)) {
         obj["cycles"] = nlohmann::json(value.cycles);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterBurstsItem::kOmitted_interval)) {
         obj["interval"] = nlohmann::json(value.interval);
     }
     return obj;
@@ -2166,7 +2166,7 @@ NativeGameParticleEmitterShapePoint fromJson_NativeGameParticleEmitterShapePoint
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapePoint::kOmitted_kind);
             }
         }
     }
@@ -2175,7 +2175,7 @@ NativeGameParticleEmitterShapePoint fromJson_NativeGameParticleEmitterShapePoint
 
 nlohmann::json toJson_NativeGameParticleEmitterShapePoint(const NativeGameParticleEmitterShapePoint& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapePoint::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     return obj;
@@ -2191,19 +2191,19 @@ NativeGameParticleEmitterShapeSphere fromJson_NativeGameParticleEmitterShapeSphe
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeSphere::kOmitted_kind);
             }
         }
         else if (key == "radius") {
             if (val.is_number()) {
                 out.radius = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeSphere::kOmitted_radius);
             }
         }
         else if (key == "fromSurface") {
             if (val.is_boolean()) {
                 out.fromSurface = val.get<bool>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeSphere::kOmitted_fromSurface);
             }
         }
     }
@@ -2212,13 +2212,13 @@ NativeGameParticleEmitterShapeSphere fromJson_NativeGameParticleEmitterShapeSphe
 
 nlohmann::json toJson_NativeGameParticleEmitterShapeSphere(const NativeGameParticleEmitterShapeSphere& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeSphere::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeSphere::kOmitted_radius)) {
         obj["radius"] = nlohmann::json(value.radius);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeSphere::kOmitted_fromSurface)) {
         obj["fromSurface"] = nlohmann::json(value.fromSurface);
     }
     return obj;
@@ -2234,19 +2234,19 @@ NativeGameParticleEmitterShapeCone fromJson_NativeGameParticleEmitterShapeCone(c
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeCone::kOmitted_kind);
             }
         }
         else if (key == "angle") {
             if (val.is_number()) {
                 out.angle = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeCone::kOmitted_angle);
             }
         }
         else if (key == "radius") {
             if (val.is_number()) {
                 out.radius = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeCone::kOmitted_radius);
             }
         }
     }
@@ -2255,13 +2255,13 @@ NativeGameParticleEmitterShapeCone fromJson_NativeGameParticleEmitterShapeCone(c
 
 nlohmann::json toJson_NativeGameParticleEmitterShapeCone(const NativeGameParticleEmitterShapeCone& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeCone::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeCone::kOmitted_angle)) {
         obj["angle"] = nlohmann::json(value.angle);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeCone::kOmitted_radius)) {
         obj["radius"] = nlohmann::json(value.radius);
     }
     return obj;
@@ -2277,19 +2277,19 @@ NativeGameParticleEmitterShapeBoxSize fromJson_NativeGameParticleEmitterShapeBox
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeBoxSize::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeBoxSize::kOmitted_y);
             }
         }
         else if (key == "z") {
             if (val.is_number()) {
                 out.z = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeBoxSize::kOmitted_z);
             }
         }
     }
@@ -2298,13 +2298,13 @@ NativeGameParticleEmitterShapeBoxSize fromJson_NativeGameParticleEmitterShapeBox
 
 nlohmann::json toJson_NativeGameParticleEmitterShapeBoxSize(const NativeGameParticleEmitterShapeBoxSize& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeBoxSize::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeBoxSize::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeBoxSize::kOmitted_z)) {
         obj["z"] = nlohmann::json(value.z);
     }
     return obj;
@@ -2320,13 +2320,13 @@ NativeGameParticleEmitterShapeBox fromJson_NativeGameParticleEmitterShapeBox(con
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeBox::kOmitted_kind);
             }
         }
         else if (key == "size") {
             if (val.is_object()) {
                 out.size = fromJson_NativeGameParticleEmitterShapeBoxSize(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterShapeBox::kOmitted_size);
             }
         }
     }
@@ -2335,10 +2335,10 @@ NativeGameParticleEmitterShapeBox fromJson_NativeGameParticleEmitterShapeBox(con
 
 nlohmann::json toJson_NativeGameParticleEmitterShapeBox(const NativeGameParticleEmitterShapeBox& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeBox::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterShapeBox::kOmitted_size)) {
         obj["size"] = toJson_NativeGameParticleEmitterShapeBoxSize(value.size);
     }
     return obj;
@@ -2400,13 +2400,13 @@ NativeGameParticleEmitterLifetimeOption1 fromJson_NativeGameParticleEmitterLifet
         if (key == "min") {
             if (val.is_number()) {
                 out.min = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterLifetimeOption1::kOmitted_min);
             }
         }
         else if (key == "max") {
             if (val.is_number()) {
                 out.max = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterLifetimeOption1::kOmitted_max);
             }
         }
     }
@@ -2415,10 +2415,10 @@ NativeGameParticleEmitterLifetimeOption1 fromJson_NativeGameParticleEmitterLifet
 
 nlohmann::json toJson_NativeGameParticleEmitterLifetimeOption1(const NativeGameParticleEmitterLifetimeOption1& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterLifetimeOption1::kOmitted_min)) {
         obj["min"] = nlohmann::json(value.min);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterLifetimeOption1::kOmitted_max)) {
         obj["max"] = nlohmann::json(value.max);
     }
     return obj;
@@ -2458,13 +2458,13 @@ NativeGameParticleEmitterSpeedOption1 fromJson_NativeGameParticleEmitterSpeedOpt
         if (key == "min") {
             if (val.is_number()) {
                 out.min = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterSpeedOption1::kOmitted_min);
             }
         }
         else if (key == "max") {
             if (val.is_number()) {
                 out.max = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterSpeedOption1::kOmitted_max);
             }
         }
     }
@@ -2473,10 +2473,10 @@ NativeGameParticleEmitterSpeedOption1 fromJson_NativeGameParticleEmitterSpeedOpt
 
 nlohmann::json toJson_NativeGameParticleEmitterSpeedOption1(const NativeGameParticleEmitterSpeedOption1& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterSpeedOption1::kOmitted_min)) {
         obj["min"] = nlohmann::json(value.min);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterSpeedOption1::kOmitted_max)) {
         obj["max"] = nlohmann::json(value.max);
     }
     return obj;
@@ -2516,13 +2516,13 @@ NativeGameParticleEmitterSizeOption1 fromJson_NativeGameParticleEmitterSizeOptio
         if (key == "min") {
             if (val.is_number()) {
                 out.min = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterSizeOption1::kOmitted_min);
             }
         }
         else if (key == "max") {
             if (val.is_number()) {
                 out.max = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterSizeOption1::kOmitted_max);
             }
         }
     }
@@ -2531,10 +2531,10 @@ NativeGameParticleEmitterSizeOption1 fromJson_NativeGameParticleEmitterSizeOptio
 
 nlohmann::json toJson_NativeGameParticleEmitterSizeOption1(const NativeGameParticleEmitterSizeOption1& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterSizeOption1::kOmitted_min)) {
         obj["min"] = nlohmann::json(value.min);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterSizeOption1::kOmitted_max)) {
         obj["max"] = nlohmann::json(value.max);
     }
     return obj;
@@ -2574,13 +2574,13 @@ NativeGameParticleEmitterRotationOption1 fromJson_NativeGameParticleEmitterRotat
         if (key == "min") {
             if (val.is_number()) {
                 out.min = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterRotationOption1::kOmitted_min);
             }
         }
         else if (key == "max") {
             if (val.is_number()) {
                 out.max = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterRotationOption1::kOmitted_max);
             }
         }
     }
@@ -2589,10 +2589,10 @@ NativeGameParticleEmitterRotationOption1 fromJson_NativeGameParticleEmitterRotat
 
 nlohmann::json toJson_NativeGameParticleEmitterRotationOption1(const NativeGameParticleEmitterRotationOption1& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterRotationOption1::kOmitted_min)) {
         obj["min"] = nlohmann::json(value.min);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterRotationOption1::kOmitted_max)) {
         obj["max"] = nlohmann::json(value.max);
     }
     return obj;
@@ -2632,13 +2632,13 @@ NativeGameParticleEmitterSizeOverLifetimeItem fromJson_NativeGameParticleEmitter
         if (key == "t") {
             if (val.is_number()) {
                 out.t = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterSizeOverLifetimeItem::kOmitted_t);
             }
         }
         else if (key == "value") {
             if (val.is_number()) {
                 out.value = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterSizeOverLifetimeItem::kOmitted_value);
             }
         }
     }
@@ -2647,10 +2647,10 @@ NativeGameParticleEmitterSizeOverLifetimeItem fromJson_NativeGameParticleEmitter
 
 nlohmann::json toJson_NativeGameParticleEmitterSizeOverLifetimeItem(const NativeGameParticleEmitterSizeOverLifetimeItem& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterSizeOverLifetimeItem::kOmitted_t)) {
         obj["t"] = nlohmann::json(value.t);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterSizeOverLifetimeItem::kOmitted_value)) {
         obj["value"] = nlohmann::json(value.value);
     }
     return obj;
@@ -2666,13 +2666,13 @@ NativeGameParticleEmitterOpacityOverLifetimeItem fromJson_NativeGameParticleEmit
         if (key == "t") {
             if (val.is_number()) {
                 out.t = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterOpacityOverLifetimeItem::kOmitted_t);
             }
         }
         else if (key == "value") {
             if (val.is_number()) {
                 out.value = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterOpacityOverLifetimeItem::kOmitted_value);
             }
         }
     }
@@ -2681,10 +2681,10 @@ NativeGameParticleEmitterOpacityOverLifetimeItem fromJson_NativeGameParticleEmit
 
 nlohmann::json toJson_NativeGameParticleEmitterOpacityOverLifetimeItem(const NativeGameParticleEmitterOpacityOverLifetimeItem& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterOpacityOverLifetimeItem::kOmitted_t)) {
         obj["t"] = nlohmann::json(value.t);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterOpacityOverLifetimeItem::kOmitted_value)) {
         obj["value"] = nlohmann::json(value.value);
     }
     return obj;
@@ -2700,13 +2700,13 @@ NativeGameParticleEmitterColorOverLifetimeItem fromJson_NativeGameParticleEmitte
         if (key == "t") {
             if (val.is_number()) {
                 out.t = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterColorOverLifetimeItem::kOmitted_t);
             }
         }
         else if (key == "color") {
             if (val.is_string()) {
                 out.color = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterColorOverLifetimeItem::kOmitted_color);
             }
         }
     }
@@ -2715,10 +2715,10 @@ NativeGameParticleEmitterColorOverLifetimeItem fromJson_NativeGameParticleEmitte
 
 nlohmann::json toJson_NativeGameParticleEmitterColorOverLifetimeItem(const NativeGameParticleEmitterColorOverLifetimeItem& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterColorOverLifetimeItem::kOmitted_t)) {
         obj["t"] = nlohmann::json(value.t);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterColorOverLifetimeItem::kOmitted_color)) {
         obj["color"] = nlohmann::json(value.color);
     }
     return obj;
@@ -2734,19 +2734,19 @@ NativeGameParticleEmitterGravity fromJson_NativeGameParticleEmitterGravity(const
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitterGravity::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitterGravity::kOmitted_y);
             }
         }
         else if (key == "z") {
             if (val.is_number()) {
                 out.z = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameParticleEmitterGravity::kOmitted_z);
             }
         }
     }
@@ -2755,13 +2755,13 @@ NativeGameParticleEmitterGravity fromJson_NativeGameParticleEmitterGravity(const
 
 nlohmann::json toJson_NativeGameParticleEmitterGravity(const NativeGameParticleEmitterGravity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterGravity::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterGravity::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitterGravity::kOmitted_z)) {
         obj["z"] = nlohmann::json(value.z);
     }
     return obj;
@@ -2777,7 +2777,7 @@ NativeGameParticleRenderBillboard fromJson_NativeGameParticleRenderBillboard(con
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleRenderBillboard::kOmitted_kind);
             }
         }
     }
@@ -2786,7 +2786,7 @@ NativeGameParticleRenderBillboard fromJson_NativeGameParticleRenderBillboard(con
 
 nlohmann::json toJson_NativeGameParticleRenderBillboard(const NativeGameParticleRenderBillboard& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleRenderBillboard::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     return obj;
@@ -2802,19 +2802,19 @@ NativeGameParticleRenderStretched fromJson_NativeGameParticleRenderStretched(con
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleRenderStretched::kOmitted_kind);
             }
         }
         else if (key == "length") {
             if (val.is_number()) {
                 out.length = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleRenderStretched::kOmitted_length);
             }
         }
         else if (key == "speedScale") {
             if (val.is_number()) {
                 out.speedScale = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameParticleRenderStretched::kOmitted_speedScale);
             }
         }
     }
@@ -2823,13 +2823,13 @@ NativeGameParticleRenderStretched fromJson_NativeGameParticleRenderStretched(con
 
 nlohmann::json toJson_NativeGameParticleRenderStretched(const NativeGameParticleRenderStretched& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleRenderStretched::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleRenderStretched::kOmitted_length)) {
         obj["length"] = nlohmann::json(value.length);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameParticleRenderStretched::kOmitted_speedScale)) {
         obj["speedScale"] = nlohmann::json(value.speedScale);
     }
     return obj;
@@ -2845,19 +2845,19 @@ NativeGameParticleRenderMesh fromJson_NativeGameParticleRenderMesh(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleRenderMesh::kOmitted_kind);
             }
         }
         else if (key == "shape") {
             if (val.is_string()) {
                 out.shape = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleRenderMesh::kOmitted_shape);
             }
         }
         else if (key == "align") {
             if (val.is_string()) {
                 out.align = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameParticleRenderMesh::kOmitted_align);
             }
         }
     }
@@ -2866,13 +2866,13 @@ NativeGameParticleRenderMesh fromJson_NativeGameParticleRenderMesh(const nlohman
 
 nlohmann::json toJson_NativeGameParticleRenderMesh(const NativeGameParticleRenderMesh& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleRenderMesh::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleRenderMesh::kOmitted_shape)) {
         obj["shape"] = nlohmann::json(value.shape);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameParticleRenderMesh::kOmitted_align)) {
         obj["align"] = nlohmann::json(value.align);
     }
     return obj;
@@ -2928,87 +2928,87 @@ NativeGameParticleEmitter fromJson_NativeGameParticleEmitter(const nlohmann::jso
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_id);
             }
         }
         else if (key == "playOnStart") {
             if (val.is_boolean()) {
                 out.playOnStart = val.get<bool>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_playOnStart);
             }
         }
         else if (key == "duration") {
             if (val.is_number()) {
                 out.duration = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_duration);
             }
         }
         else if (key == "loop") {
             if (val.is_boolean()) {
                 out.loop = val.get<bool>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_loop);
             }
         }
         else if (key == "rate") {
             if (val.is_number()) {
                 out.rate = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_rate);
             }
         }
         else if (key == "bursts") {
             if (val.is_array()) {
                 out.bursts = [&]() { std::vector<NativeGameParticleEmitterBurstsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameParticleEmitterBurstsItem(el)); } return v; }();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_bursts);
             }
         }
         else if (key == "maxParticles") {
             if (val.is_number()) {
                 out.maxParticles = detail::toInt64(val);
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_maxParticles);
             }
         }
         else if (key == "shape") {
             out.shape = fromJson_NativeGameParticleEmitterShape(val);
-            out.omittedFields_.reset(7);
+            out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_shape);
         }
         else if (key == "space") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGameParticleEmitterSpace(val.get_ref<const std::string&>())) {
                     out.space = *parsed;
-                    out.omittedFields_.reset(8);
+                    out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_space);
                 }
             }
         }
         else if (key == "lifetime") {
             out.lifetime = fromJson_NativeGameParticleEmitterLifetime(val);
-            out.omittedFields_.reset(9);
+            out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_lifetime);
         }
         else if (key == "speed") {
             out.speed = fromJson_NativeGameParticleEmitterSpeed(val);
-            out.omittedFields_.reset(10);
+            out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_speed);
         }
         else if (key == "size") {
             out.size = fromJson_NativeGameParticleEmitterSize(val);
-            out.omittedFields_.reset(11);
+            out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_size);
         }
         else if (key == "rotation") {
             out.rotation = fromJson_NativeGameParticleEmitterRotation(val);
-            out.omittedFields_.reset(12);
+            out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_rotation);
         }
         else if (key == "angularVelocity") {
             out.angularVelocity = fromJson_NativeGameParticleEmitterRotation(val);
-            out.omittedFields_.reset(13);
+            out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_angularVelocity);
         }
         else if (key == "color") {
             if (val.is_string()) {
                 out.color = val.get<std::string>();
-                out.omittedFields_.reset(14);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_color);
             }
         }
         else if (key == "opacity") {
             if (val.is_number()) {
                 out.opacity = val.get<double>();
-                out.omittedFields_.reset(15);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_opacity);
             }
         }
         else if (key == "sizeOverLifetime") {
@@ -3029,13 +3029,13 @@ NativeGameParticleEmitter fromJson_NativeGameParticleEmitter(const nlohmann::jso
         else if (key == "gravity") {
             if (val.is_object()) {
                 out.gravity = fromJson_NativeGameParticleEmitterGravity(val);
-                out.omittedFields_.reset(16);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_gravity);
             }
         }
         else if (key == "drag") {
             if (val.is_number()) {
                 out.drag = val.get<double>();
-                out.omittedFields_.reset(17);
+                out.omittedFields_.reset(NativeGameParticleEmitter::kOmitted_drag);
             }
         }
         else if (key == "blend") {
@@ -3064,52 +3064,52 @@ NativeGameParticleEmitter fromJson_NativeGameParticleEmitter(const nlohmann::jso
 
 nlohmann::json toJson_NativeGameParticleEmitter(const NativeGameParticleEmitter& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_playOnStart)) {
         obj["playOnStart"] = nlohmann::json(value.playOnStart);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_duration)) {
         obj["duration"] = nlohmann::json(value.duration);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_loop)) {
         obj["loop"] = nlohmann::json(value.loop);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_rate)) {
         obj["rate"] = nlohmann::json(value.rate);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_bursts)) {
         obj["bursts"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.bursts)) { a.push_back(toJson_NativeGameParticleEmitterBurstsItem(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_maxParticles)) {
         obj["maxParticles"] = nlohmann::json(value.maxParticles);
     }
-    if (!value.omittedFields_.test(7)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_shape)) {
         obj["shape"] = toJson_NativeGameParticleEmitterShape(value.shape);
     }
-    if (!value.omittedFields_.test(8)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_space)) {
         obj["space"] = nlohmann::json(std::string(toJsonString(value.space)));
     }
-    if (!value.omittedFields_.test(9)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_lifetime)) {
         obj["lifetime"] = toJson_NativeGameParticleEmitterLifetime(value.lifetime);
     }
-    if (!value.omittedFields_.test(10)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_speed)) {
         obj["speed"] = toJson_NativeGameParticleEmitterSpeed(value.speed);
     }
-    if (!value.omittedFields_.test(11)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_size)) {
         obj["size"] = toJson_NativeGameParticleEmitterSize(value.size);
     }
-    if (!value.omittedFields_.test(12)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_rotation)) {
         obj["rotation"] = toJson_NativeGameParticleEmitterRotation(value.rotation);
     }
-    if (!value.omittedFields_.test(13)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_angularVelocity)) {
         obj["angularVelocity"] = toJson_NativeGameParticleEmitterRotation(value.angularVelocity);
     }
-    if (!value.omittedFields_.test(14)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_color)) {
         obj["color"] = nlohmann::json(value.color);
     }
-    if (!value.omittedFields_.test(15)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_opacity)) {
         obj["opacity"] = nlohmann::json(value.opacity);
     }
     if (value.sizeOverLifetime.has_value()) {
@@ -3121,10 +3121,10 @@ nlohmann::json toJson_NativeGameParticleEmitter(const NativeGameParticleEmitter&
     if (value.colorOverLifetime.has_value()) {
         obj["colorOverLifetime"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.colorOverLifetime)) { a.push_back(toJson_NativeGameParticleEmitterColorOverLifetimeItem(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(16)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_gravity)) {
         obj["gravity"] = toJson_NativeGameParticleEmitterGravity(value.gravity);
     }
-    if (!value.omittedFields_.test(17)) {
+    if (!value.omittedFields_.test(NativeGameParticleEmitter::kOmitted_drag)) {
         obj["drag"] = nlohmann::json(value.drag);
     }
     if (value.blend.has_value()) {
@@ -3152,7 +3152,7 @@ NativeGameParticles fromJson_NativeGameParticles(const nlohmann::json& obj) {
         if (key == "emitters") {
             if (val.is_array()) {
                 out.emitters = [&]() { std::vector<NativeGameParticleEmitter> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameParticleEmitter(el)); } return v; }();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticles::kOmitted_emitters);
             }
         }
     }
@@ -3161,7 +3161,7 @@ NativeGameParticles fromJson_NativeGameParticles(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameParticles(const NativeGameParticles& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticles::kOmitted_emitters)) {
         obj["emitters"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.emitters)) { a.push_back(toJson_NativeGameParticleEmitter(el)); } return a; }();
     }
     return obj;
@@ -3177,13 +3177,13 @@ NativeGameEntity fromJson_NativeGameEntity(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEntity::kOmitted_id);
             }
         }
         else if (key == "name") {
             if (val.is_string()) {
                 out.name = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEntity::kOmitted_name);
             }
         }
         else if (key == "parentId") {
@@ -3199,7 +3199,7 @@ NativeGameEntity fromJson_NativeGameEntity(const nlohmann::json& obj) {
         else if (key == "prefabOverrides") {
             if (val.is_array()) {
                 out.prefabOverrides = [&]() { std::vector<NativeGamePrefabOverride> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGamePrefabOverride(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameEntity::kOmitted_prefabOverrides);
             }
         }
         else if (key == "body") {
@@ -3249,25 +3249,25 @@ NativeGameEntity fromJson_NativeGameEntity(const nlohmann::json& obj) {
         else if (key == "transform") {
             if (val.is_object()) {
                 out.transform = fromJson_NativeGameTransform(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameEntity::kOmitted_transform);
             }
         }
         else if (key == "props") {
             if (val.is_object()) {
                 out.props = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameEntity::kOmitted_props);
             }
         }
         else if (key == "assetIds") {
             if (val.is_array()) {
                 out.assetIds = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameEntity::kOmitted_assetIds);
             }
         }
         else if (key == "behaviors") {
             if (val.is_array()) {
                 out.behaviors = [&]() { std::vector<NativeGameBehavior> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameBehavior(el)); } return v; }();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeGameEntity::kOmitted_behaviors);
             }
         }
     }
@@ -3276,10 +3276,10 @@ NativeGameEntity fromJson_NativeGameEntity(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameEntity(const NativeGameEntity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEntity::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEntity::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
     }
     if (value.parentId.has_value()) {
@@ -3288,7 +3288,7 @@ nlohmann::json toJson_NativeGameEntity(const NativeGameEntity& value) {
     if (value.prefabId.has_value()) {
         obj["prefabId"] = nlohmann::json(*value.prefabId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameEntity::kOmitted_prefabOverrides)) {
         obj["prefabOverrides"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.prefabOverrides)) { a.push_back(toJson_NativeGamePrefabOverride(el)); } return a; }();
     }
     if (value.body.has_value()) {
@@ -3321,16 +3321,16 @@ nlohmann::json toJson_NativeGameEntity(const NativeGameEntity& value) {
     if (value.particles.has_value()) {
         obj["particles"] = toJson_NativeGameParticles(*value.particles);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameEntity::kOmitted_transform)) {
         obj["transform"] = toJson_NativeGameTransform(value.transform);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameEntity::kOmitted_props)) {
         obj["props"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.props)) { o[mk] = toJson(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameEntity::kOmitted_assetIds)) {
         obj["assetIds"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.assetIds)) { a.push_back(nlohmann::json(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeGameEntity::kOmitted_behaviors)) {
         obj["behaviors"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.behaviors)) { a.push_back(toJson_NativeGameBehavior(el)); } return a; }();
     }
     return obj;
@@ -3346,13 +3346,13 @@ NativeGameScene fromJson_NativeGameScene(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScene::kOmitted_id);
             }
         }
         else if (key == "name") {
             if (val.is_string()) {
                 out.name = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScene::kOmitted_name);
             }
         }
         else if (key == "environment") {
@@ -3368,7 +3368,7 @@ NativeGameScene fromJson_NativeGameScene(const nlohmann::json& obj) {
         else if (key == "entities") {
             if (val.is_array()) {
                 out.entities = [&]() { std::vector<NativeGameEntity> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameEntity(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameScene::kOmitted_entities);
             }
         }
     }
@@ -3377,10 +3377,10 @@ NativeGameScene fromJson_NativeGameScene(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameScene(const NativeGameScene& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScene::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScene::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
     }
     if (value.environment.has_value()) {
@@ -3389,7 +3389,7 @@ nlohmann::json toJson_NativeGameScene(const NativeGameScene& value) {
     if (value.activeCameraId.has_value()) {
         obj["activeCameraId"] = nlohmann::json(*value.activeCameraId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameScene::kOmitted_entities)) {
         obj["entities"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.entities)) { a.push_back(toJson_NativeGameEntity(el)); } return a; }();
     }
     return obj;
@@ -3405,19 +3405,19 @@ NativeGamePrefab fromJson_NativeGamePrefab(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGamePrefab::kOmitted_id);
             }
         }
         else if (key == "name") {
             if (val.is_string()) {
                 out.name = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGamePrefab::kOmitted_name);
             }
         }
         else if (key == "entities") {
             if (val.is_array()) {
                 out.entities = [&]() { std::vector<NativeGameEntity> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameEntity(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGamePrefab::kOmitted_entities);
             }
         }
     }
@@ -3426,13 +3426,13 @@ NativeGamePrefab fromJson_NativeGamePrefab(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGamePrefab(const NativeGamePrefab& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGamePrefab::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGamePrefab::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGamePrefab::kOmitted_entities)) {
         obj["entities"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.entities)) { a.push_back(toJson_NativeGameEntity(el)); } return a; }();
     }
     return obj;
@@ -3448,19 +3448,19 @@ NativeGameScript fromJson_NativeGameScript(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScript::kOmitted_id);
             }
         }
         else if (key == "source") {
             if (val.is_string()) {
                 out.source = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScript::kOmitted_source);
             }
         }
         else if (key == "stateVersion") {
             if (val.is_number()) {
                 out.stateVersion = detail::toInt64(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameScript::kOmitted_stateVersion);
             }
         }
     }
@@ -3469,13 +3469,13 @@ NativeGameScript fromJson_NativeGameScript(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameScript(const NativeGameScript& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScript::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScript::kOmitted_source)) {
         obj["source"] = nlohmann::json(value.source);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameScript::kOmitted_stateVersion)) {
         obj["stateVersion"] = nlohmann::json(value.stateVersion);
     }
     return obj;
@@ -3491,19 +3491,19 @@ NativeGameAssetImportSettings fromJson_NativeGameAssetImportSettings(const nlohm
         if (key == "maxVertices") {
             if (val.is_number()) {
                 out.maxVertices = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameAssetImportSettings::kOmitted_maxVertices);
             }
         }
         else if (key == "maxIndices") {
             if (val.is_number()) {
                 out.maxIndices = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameAssetImportSettings::kOmitted_maxIndices);
             }
         }
         else if (key == "maxNodes") {
             if (val.is_number()) {
                 out.maxNodes = detail::toInt64(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameAssetImportSettings::kOmitted_maxNodes);
             }
         }
     }
@@ -3512,13 +3512,13 @@ NativeGameAssetImportSettings fromJson_NativeGameAssetImportSettings(const nlohm
 
 nlohmann::json toJson_NativeGameAssetImportSettings(const NativeGameAssetImportSettings& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameAssetImportSettings::kOmitted_maxVertices)) {
         obj["maxVertices"] = nlohmann::json(value.maxVertices);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameAssetImportSettings::kOmitted_maxIndices)) {
         obj["maxIndices"] = nlohmann::json(value.maxIndices);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameAssetImportSettings::kOmitted_maxNodes)) {
         obj["maxNodes"] = nlohmann::json(value.maxNodes);
     }
     return obj;
@@ -3534,39 +3534,39 @@ NativeGameAsset fromJson_NativeGameAsset(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameAsset::kOmitted_id);
             }
         }
         else if (key == "kind") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGameAssetKind(val.get_ref<const std::string&>())) {
                     out.kind = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.omittedFields_.reset(NativeGameAsset::kOmitted_kind);
                 }
             }
         }
         else if (key == "digest") {
             if (val.is_string()) {
                 out.digest = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameAsset::kOmitted_digest);
             }
         }
         else if (key == "path") {
             if (val.is_string()) {
                 out.path = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameAsset::kOmitted_path);
             }
         }
         else if (key == "size") {
             if (val.is_number()) {
                 out.size = detail::toInt64(val);
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameAsset::kOmitted_size);
             }
         }
         else if (key == "dependencies") {
             if (val.is_array()) {
                 out.dependencies = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameAsset::kOmitted_dependencies);
             }
         }
         else if (key == "importSettings") {
@@ -3580,22 +3580,22 @@ NativeGameAsset fromJson_NativeGameAsset(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameAsset(const NativeGameAsset& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameAsset::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameAsset::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(std::string(toJsonString(value.kind)));
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameAsset::kOmitted_digest)) {
         obj["digest"] = nlohmann::json(value.digest);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameAsset::kOmitted_path)) {
         obj["path"] = nlohmann::json(value.path);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameAsset::kOmitted_size)) {
         obj["size"] = nlohmann::json(value.size);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameAsset::kOmitted_dependencies)) {
         obj["dependencies"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.dependencies)) { a.push_back(nlohmann::json(el)); } return a; }();
     }
     if (value.importSettings.has_value()) {
@@ -3614,13 +3614,13 @@ NativeGameInputAction fromJson_NativeGameInputAction(const nlohmann::json& obj) 
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameInputAction::kOmitted_id);
             }
         }
         else if (key == "bindings") {
             if (val.is_array()) {
                 out.bindings = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameInputAction::kOmitted_bindings);
             }
         }
     }
@@ -3629,10 +3629,10 @@ NativeGameInputAction fromJson_NativeGameInputAction(const nlohmann::json& obj) 
 
 nlohmann::json toJson_NativeGameInputAction(const NativeGameInputAction& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameInputAction::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameInputAction::kOmitted_bindings)) {
         obj["bindings"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.bindings)) { a.push_back(nlohmann::json(el)); } return a; }();
     }
     return obj;
@@ -3648,19 +3648,19 @@ NativeGameFixedCamera fromJson_NativeGameFixedCamera(const nlohmann::json& obj) 
         if (key == "position") {
             if ((val.is_array() && val.size() == 3)) {
                 out.position = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameFixedCamera::kOmitted_position);
             }
         }
         else if (key == "target") {
             if ((val.is_array() && val.size() == 3)) {
                 out.target = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameFixedCamera::kOmitted_target);
             }
         }
         else if (key == "fov") {
             if (val.is_number()) {
                 out.fov = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameFixedCamera::kOmitted_fov);
             }
         }
         else if (key == "up") {
@@ -3684,13 +3684,13 @@ NativeGameFixedCamera fromJson_NativeGameFixedCamera(const nlohmann::json& obj) 
 
 nlohmann::json toJson_NativeGameFixedCamera(const NativeGameFixedCamera& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameFixedCamera::kOmitted_position)) {
         obj["position"] = [&]() { const auto& tup = (value.position); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameFixedCamera::kOmitted_target)) {
         obj["target"] = [&]() { const auto& tup = (value.target); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameFixedCamera::kOmitted_fov)) {
         obj["fov"] = nlohmann::json(value.fov);
     }
     if (value.up.has_value()) {
@@ -3715,67 +3715,67 @@ NativeGameFirstPersonCamera fromJson_NativeGameFirstPersonCamera(const nlohmann:
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_kind);
             }
         }
         else if (key == "targetId") {
             if (val.is_string()) {
                 out.targetId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_targetId);
             }
         }
         else if (key == "offset") {
             if ((val.is_array() && val.size() == 3)) {
                 out.offset = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_offset);
             }
         }
         else if (key == "yaw") {
             if (val.is_number()) {
                 out.yaw = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_yaw);
             }
         }
         else if (key == "pitch") {
             if (val.is_number()) {
                 out.pitch = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_pitch);
             }
         }
         else if (key == "sensitivity") {
             if (val.is_number()) {
                 out.sensitivity = val.get<double>();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_sensitivity);
             }
         }
         else if (key == "minPitch") {
             if (val.is_number()) {
                 out.minPitch = val.get<double>();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_minPitch);
             }
         }
         else if (key == "maxPitch") {
             if (val.is_number()) {
                 out.maxPitch = val.get<double>();
-                out.omittedFields_.reset(7);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_maxPitch);
             }
         }
         else if (key == "fov") {
             if (val.is_number()) {
                 out.fov = val.get<double>();
-                out.omittedFields_.reset(8);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_fov);
             }
         }
         else if (key == "near") {
             if (val.is_number()) {
                 out.near = val.get<double>();
-                out.omittedFields_.reset(9);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_near);
             }
         }
         else if (key == "far") {
             if (val.is_number()) {
                 out.far = val.get<double>();
-                out.omittedFields_.reset(10);
+                out.omittedFields_.reset(NativeGameFirstPersonCamera::kOmitted_far);
             }
         }
     }
@@ -3784,37 +3784,37 @@ NativeGameFirstPersonCamera fromJson_NativeGameFirstPersonCamera(const nlohmann:
 
 nlohmann::json toJson_NativeGameFirstPersonCamera(const NativeGameFirstPersonCamera& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_targetId)) {
         obj["targetId"] = nlohmann::json(value.targetId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_offset)) {
         obj["offset"] = [&]() { const auto& tup = (value.offset); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_yaw)) {
         obj["yaw"] = nlohmann::json(value.yaw);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_pitch)) {
         obj["pitch"] = nlohmann::json(value.pitch);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_sensitivity)) {
         obj["sensitivity"] = nlohmann::json(value.sensitivity);
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_minPitch)) {
         obj["minPitch"] = nlohmann::json(value.minPitch);
     }
-    if (!value.omittedFields_.test(7)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_maxPitch)) {
         obj["maxPitch"] = nlohmann::json(value.maxPitch);
     }
-    if (!value.omittedFields_.test(8)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_fov)) {
         obj["fov"] = nlohmann::json(value.fov);
     }
-    if (!value.omittedFields_.test(9)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_near)) {
         obj["near"] = nlohmann::json(value.near);
     }
-    if (!value.omittedFields_.test(10)) {
+    if (!value.omittedFields_.test(NativeGameFirstPersonCamera::kOmitted_far)) {
         obj["far"] = nlohmann::json(value.far);
     }
     return obj;
@@ -3858,19 +3858,19 @@ NativeGamePresentation fromJson_NativeGamePresentation(const nlohmann::json& obj
         if (key == "aspectRatio") {
             if (val.is_number()) {
                 out.aspectRatio = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGamePresentation::kOmitted_aspectRatio);
             }
         }
         else if (key == "hudWidth") {
             if (val.is_number()) {
                 out.hudWidth = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGamePresentation::kOmitted_hudWidth);
             }
         }
         else if (key == "hudHeight") {
             if (val.is_number()) {
                 out.hudHeight = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGamePresentation::kOmitted_hudHeight);
             }
         }
     }
@@ -3879,13 +3879,13 @@ NativeGamePresentation fromJson_NativeGamePresentation(const nlohmann::json& obj
 
 nlohmann::json toJson_NativeGamePresentation(const NativeGamePresentation& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGamePresentation::kOmitted_aspectRatio)) {
         obj["aspectRatio"] = nlohmann::json(value.aspectRatio);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGamePresentation::kOmitted_hudWidth)) {
         obj["hudWidth"] = nlohmann::json(value.hudWidth);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGamePresentation::kOmitted_hudHeight)) {
         obj["hudHeight"] = nlohmann::json(value.hudHeight);
     }
     return obj;
@@ -3901,13 +3901,13 @@ NativeGameUiTreeNodesItemPanelAnchor fromJson_NativeGameUiTreeNodesItemPanelAnch
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemPanelAnchor::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemPanelAnchor::kOmitted_y);
             }
         }
     }
@@ -3916,10 +3916,10 @@ NativeGameUiTreeNodesItemPanelAnchor fromJson_NativeGameUiTreeNodesItemPanelAnch
 
 nlohmann::json toJson_NativeGameUiTreeNodesItemPanelAnchor(const NativeGameUiTreeNodesItemPanelAnchor& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemPanelAnchor::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemPanelAnchor::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
     return obj;
@@ -3935,13 +3935,13 @@ NativeGameUiTreeNodesItemPanelOffset fromJson_NativeGameUiTreeNodesItemPanelOffs
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemPanelOffset::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemPanelOffset::kOmitted_y);
             }
         }
     }
@@ -3950,10 +3950,10 @@ NativeGameUiTreeNodesItemPanelOffset fromJson_NativeGameUiTreeNodesItemPanelOffs
 
 nlohmann::json toJson_NativeGameUiTreeNodesItemPanelOffset(const NativeGameUiTreeNodesItemPanelOffset& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemPanelOffset::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemPanelOffset::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
     return obj;
@@ -3969,13 +3969,13 @@ NativeGameUiTreeNodesItemPanel fromJson_NativeGameUiTreeNodesItemPanel(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemPanel::kOmitted_kind);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemPanel::kOmitted_id);
             }
         }
         else if (key == "parent") {
@@ -4034,10 +4034,10 @@ NativeGameUiTreeNodesItemPanel fromJson_NativeGameUiTreeNodesItemPanel(const nlo
 
 nlohmann::json toJson_NativeGameUiTreeNodesItemPanel(const NativeGameUiTreeNodesItemPanel& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemPanel::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemPanel::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
     if (value.parent.has_value()) {
@@ -4083,13 +4083,13 @@ NativeGameUiTreeNodesItemText fromJson_NativeGameUiTreeNodesItemText(const nlohm
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemText::kOmitted_kind);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemText::kOmitted_id);
             }
         }
         else if (key == "parent") {
@@ -4150,7 +4150,7 @@ NativeGameUiTreeNodesItemText fromJson_NativeGameUiTreeNodesItemText(const nlohm
         else if (key == "text") {
             if (val.is_string()) {
                 out.text = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemText::kOmitted_text);
             }
         }
         else if (key == "align") {
@@ -4166,10 +4166,10 @@ NativeGameUiTreeNodesItemText fromJson_NativeGameUiTreeNodesItemText(const nlohm
 
 nlohmann::json toJson_NativeGameUiTreeNodesItemText(const NativeGameUiTreeNodesItemText& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemText::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemText::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
     if (value.parent.has_value()) {
@@ -4205,7 +4205,7 @@ nlohmann::json toJson_NativeGameUiTreeNodesItemText(const NativeGameUiTreeNodesI
     if (value.fontId.has_value()) {
         obj["fontId"] = nlohmann::json(*value.fontId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemText::kOmitted_text)) {
         obj["text"] = nlohmann::json(value.text);
     }
     if (value.align.has_value()) {
@@ -4224,13 +4224,13 @@ NativeGameUiTreeNodesItemBar fromJson_NativeGameUiTreeNodesItemBar(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemBar::kOmitted_kind);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameUiTreeNodesItemBar::kOmitted_id);
             }
         }
         else if (key == "parent") {
@@ -4306,10 +4306,10 @@ NativeGameUiTreeNodesItemBar fromJson_NativeGameUiTreeNodesItemBar(const nlohman
 
 nlohmann::json toJson_NativeGameUiTreeNodesItemBar(const NativeGameUiTreeNodesItemBar& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemBar::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameUiTreeNodesItemBar::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
     if (value.parent.has_value()) {
@@ -4409,7 +4409,7 @@ NativeGameUiTree fromJson_NativeGameUiTree(const nlohmann::json& obj) {
         else if (key == "nodes") {
             if (val.is_array()) {
                 out.nodes = [&]() { std::vector<NativeGameUiTreeNodesItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameUiTreeNodesItem(el)); } return v; }();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameUiTree::kOmitted_nodes);
             }
         }
     }
@@ -4421,7 +4421,7 @@ nlohmann::json toJson_NativeGameUiTree(const NativeGameUiTree& value) {
     if (value.safeArea.has_value()) {
         obj["safeArea"] = nlohmann::json(*value.safeArea);
     }
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameUiTree::kOmitted_nodes)) {
         obj["nodes"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.nodes)) { a.push_back(toJson_NativeGameUiTreeNodesItem(el)); } return a; }();
     }
     return obj;
@@ -4437,25 +4437,25 @@ NativeGameHudWidgetText fromJson_NativeGameHudWidgetText(const nlohmann::json& o
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameHudWidgetText::kOmitted_kind);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameHudWidgetText::kOmitted_id);
             }
         }
         else if (key == "bounds") {
             if ((val.is_array() && val.size() == 4)) {
                 out.bounds = std::array<double, 4>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>(), val.at(3).get<double>()};
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameHudWidgetText::kOmitted_bounds);
             }
         }
         else if (key == "text") {
             if (val.is_string()) {
                 out.text = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameHudWidgetText::kOmitted_text);
             }
         }
     }
@@ -4464,16 +4464,16 @@ NativeGameHudWidgetText fromJson_NativeGameHudWidgetText(const nlohmann::json& o
 
 nlohmann::json toJson_NativeGameHudWidgetText(const NativeGameHudWidgetText& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameHudWidgetText::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameHudWidgetText::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameHudWidgetText::kOmitted_bounds)) {
         obj["bounds"] = [&]() { const auto& tup = (value.bounds); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); a.push_back(nlohmann::json(std::get<3>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameHudWidgetText::kOmitted_text)) {
         obj["text"] = nlohmann::json(value.text);
     }
     return obj;
@@ -4489,31 +4489,31 @@ NativeGameHudWidgetButton fromJson_NativeGameHudWidgetButton(const nlohmann::jso
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameHudWidgetButton::kOmitted_kind);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameHudWidgetButton::kOmitted_id);
             }
         }
         else if (key == "bounds") {
             if ((val.is_array() && val.size() == 4)) {
                 out.bounds = std::array<double, 4>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>(), val.at(3).get<double>()};
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameHudWidgetButton::kOmitted_bounds);
             }
         }
         else if (key == "text") {
             if (val.is_string()) {
                 out.text = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameHudWidgetButton::kOmitted_text);
             }
         }
         else if (key == "action") {
             if (val.is_string()) {
                 out.action = val.get<std::string>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameHudWidgetButton::kOmitted_action);
             }
         }
     }
@@ -4522,19 +4522,19 @@ NativeGameHudWidgetButton fromJson_NativeGameHudWidgetButton(const nlohmann::jso
 
 nlohmann::json toJson_NativeGameHudWidgetButton(const NativeGameHudWidgetButton& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameHudWidgetButton::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameHudWidgetButton::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameHudWidgetButton::kOmitted_bounds)) {
         obj["bounds"] = [&]() { const auto& tup = (value.bounds); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); a.push_back(nlohmann::json(std::get<3>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameHudWidgetButton::kOmitted_text)) {
         obj["text"] = nlohmann::json(value.text);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameHudWidgetButton::kOmitted_action)) {
         obj["action"] = nlohmann::json(value.action);
     }
     return obj;
@@ -4584,73 +4584,73 @@ NativeGame3dDocument fromJson_NativeGame3dDocument(const nlohmann::json& obj) {
         if (key == "schemaVersion") {
             if (val.is_number()) {
                 out.schemaVersion = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_schemaVersion);
             }
         }
         else if (key == "engine") {
             if (val.is_string()) {
                 out.engine = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_engine);
             }
         }
         else if (key == "dimension") {
             if (val.is_string()) {
                 out.dimension = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_dimension);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_id);
             }
         }
         else if (key == "title") {
             if (val.is_string()) {
                 out.title = val.get<std::string>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_title);
             }
         }
         else if (key == "revision") {
             if (val.is_number()) {
                 out.revision = detail::toInt64(val);
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_revision);
             }
         }
         else if (key == "initialSceneId") {
             if (val.is_string()) {
                 out.initialSceneId = val.get<std::string>();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_initialSceneId);
             }
         }
         else if (key == "scenes") {
             if (val.is_array()) {
                 out.scenes = [&]() { std::vector<NativeGameScene> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameScene(el)); } return v; }();
-                out.omittedFields_.reset(7);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_scenes);
             }
         }
         else if (key == "prefabs") {
             if (val.is_array()) {
                 out.prefabs = [&]() { std::vector<NativeGamePrefab> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGamePrefab(el)); } return v; }();
-                out.omittedFields_.reset(8);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_prefabs);
             }
         }
         else if (key == "scripts") {
             if (val.is_array()) {
                 out.scripts = [&]() { std::vector<NativeGameScript> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameScript(el)); } return v; }();
-                out.omittedFields_.reset(9);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_scripts);
             }
         }
         else if (key == "assets") {
             if (val.is_array()) {
                 out.assets = [&]() { std::vector<NativeGameAsset> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameAsset(el)); } return v; }();
-                out.omittedFields_.reset(10);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_assets);
             }
         }
         else if (key == "inputActions") {
             if (val.is_array()) {
                 out.inputActions = [&]() { std::vector<NativeGameInputAction> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameInputAction(el)); } return v; }();
-                out.omittedFields_.reset(11);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_inputActions);
             }
         }
         else if (key == "camera") {
@@ -4669,7 +4669,7 @@ NativeGame3dDocument fromJson_NativeGame3dDocument(const nlohmann::json& obj) {
         else if (key == "hud") {
             if (val.is_array()) {
                 out.hud = [&]() { std::vector<NativeGameHudWidget> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameHudWidget(el)); } return v; }();
-                out.omittedFields_.reset(12);
+                out.omittedFields_.reset(NativeGame3dDocument::kOmitted_hud);
             }
         }
     }
@@ -4678,40 +4678,40 @@ NativeGame3dDocument fromJson_NativeGame3dDocument(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGame3dDocument(const NativeGame3dDocument& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_schemaVersion)) {
         obj["schemaVersion"] = nlohmann::json(value.schemaVersion);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_engine)) {
         obj["engine"] = nlohmann::json(value.engine);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_dimension)) {
         obj["dimension"] = nlohmann::json(value.dimension);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_title)) {
         obj["title"] = nlohmann::json(value.title);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_revision)) {
         obj["revision"] = nlohmann::json(value.revision);
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_initialSceneId)) {
         obj["initialSceneId"] = nlohmann::json(value.initialSceneId);
     }
-    if (!value.omittedFields_.test(7)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_scenes)) {
         obj["scenes"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.scenes)) { a.push_back(toJson_NativeGameScene(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(8)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_prefabs)) {
         obj["prefabs"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.prefabs)) { a.push_back(toJson_NativeGamePrefab(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(9)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_scripts)) {
         obj["scripts"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.scripts)) { a.push_back(toJson_NativeGameScript(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(10)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_assets)) {
         obj["assets"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.assets)) { a.push_back(toJson_NativeGameAsset(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(11)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_inputActions)) {
         obj["inputActions"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.inputActions)) { a.push_back(toJson_NativeGameInputAction(el)); } return a; }();
     }
     if (value.camera.has_value()) {
@@ -4723,7 +4723,7 @@ nlohmann::json toJson_NativeGame3dDocument(const NativeGame3dDocument& value) {
     if (value.ui.has_value()) {
         obj["ui"] = toJson_NativeGameUiTree(*value.ui);
     }
-    if (!value.omittedFields_.test(12)) {
+    if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_hud)) {
         obj["hud"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.hud)) { a.push_back(toJson_NativeGameHudWidget(el)); } return a; }();
     }
     return obj;
@@ -4739,31 +4739,31 @@ NativeGame2dTransform fromJson_NativeGame2dTransform(const nlohmann::json& obj) 
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dTransform::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dTransform::kOmitted_y);
             }
         }
         else if (key == "rotation") {
             if (val.is_number()) {
                 out.rotation = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dTransform::kOmitted_rotation);
             }
         }
         else if (key == "scaleX") {
             if (val.is_number()) {
                 out.scaleX = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dTransform::kOmitted_scaleX);
             }
         }
         else if (key == "scaleY") {
             if (val.is_number()) {
                 out.scaleY = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGame2dTransform::kOmitted_scaleY);
             }
         }
     }
@@ -4772,19 +4772,19 @@ NativeGame2dTransform fromJson_NativeGame2dTransform(const nlohmann::json& obj) 
 
 nlohmann::json toJson_NativeGame2dTransform(const NativeGame2dTransform& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dTransform::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dTransform::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dTransform::kOmitted_rotation)) {
         obj["rotation"] = nlohmann::json(value.rotation);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dTransform::kOmitted_scaleX)) {
         obj["scaleX"] = nlohmann::json(value.scaleX);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGame2dTransform::kOmitted_scaleY)) {
         obj["scaleY"] = nlohmann::json(value.scaleY);
     }
     return obj;
@@ -4800,7 +4800,7 @@ NativeGame2dPrefabOverride fromJson_NativeGame2dPrefabOverride(const nlohmann::j
         if (key == "entityId") {
             if (val.is_string()) {
                 out.entityId = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dPrefabOverride::kOmitted_entityId);
             }
         }
         else if (key == "name") {
@@ -4834,7 +4834,7 @@ NativeGame2dPrefabOverride fromJson_NativeGame2dPrefabOverride(const nlohmann::j
 
 nlohmann::json toJson_NativeGame2dPrefabOverride(const NativeGame2dPrefabOverride& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dPrefabOverride::kOmitted_entityId)) {
         obj["entityId"] = nlohmann::json(value.entityId);
     }
     if (value.name.has_value()) {
@@ -4865,13 +4865,13 @@ NativeGame2dEntityBody2dVelocity fromJson_NativeGame2dEntityBody2dVelocity(const
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntityBody2dVelocity::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntityBody2dVelocity::kOmitted_y);
             }
         }
     }
@@ -4880,10 +4880,10 @@ NativeGame2dEntityBody2dVelocity fromJson_NativeGame2dEntityBody2dVelocity(const
 
 nlohmann::json toJson_NativeGame2dEntityBody2dVelocity(const NativeGame2dEntityBody2dVelocity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityBody2dVelocity::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityBody2dVelocity::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
     return obj;
@@ -4900,14 +4900,14 @@ NativeGame2dEntityBody2d fromJson_NativeGame2dEntityBody2d(const nlohmann::json&
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGame2dEntityBody2dType(val.get_ref<const std::string&>())) {
                     out.type = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.omittedFields_.reset(NativeGame2dEntityBody2d::kOmitted_type);
                 }
             }
         }
         else if (key == "velocity") {
             if (val.is_object()) {
                 out.velocity = fromJson_NativeGame2dEntityBody2dVelocity(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntityBody2d::kOmitted_velocity);
             }
         }
         else if (key == "gravityScale") {
@@ -4921,10 +4921,10 @@ NativeGame2dEntityBody2d fromJson_NativeGame2dEntityBody2d(const nlohmann::json&
 
 nlohmann::json toJson_NativeGame2dEntityBody2d(const NativeGame2dEntityBody2d& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityBody2d::kOmitted_type)) {
         obj["type"] = nlohmann::json(std::string(toJsonString(value.type)));
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityBody2d::kOmitted_velocity)) {
         obj["velocity"] = toJson_NativeGame2dEntityBody2dVelocity(value.velocity);
     }
     if (value.gravityScale.has_value()) {
@@ -4943,31 +4943,31 @@ NativeGame2dEntityCollider2d fromJson_NativeGame2dEntityCollider2d(const nlohman
         if (key == "width") {
             if (val.is_number()) {
                 out.width = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntityCollider2d::kOmitted_width);
             }
         }
         else if (key == "height") {
             if (val.is_number()) {
                 out.height = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntityCollider2d::kOmitted_height);
             }
         }
         else if (key == "sensor") {
             if (val.is_boolean()) {
                 out.sensor = val.get<bool>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dEntityCollider2d::kOmitted_sensor);
             }
         }
         else if (key == "category") {
             if (val.is_number()) {
                 out.category = detail::toInt64(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dEntityCollider2d::kOmitted_category);
             }
         }
         else if (key == "mask") {
             if (val.is_number()) {
                 out.mask = detail::toInt64(val);
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGame2dEntityCollider2d::kOmitted_mask);
             }
         }
         else if (key == "oneWay") {
@@ -4981,19 +4981,19 @@ NativeGame2dEntityCollider2d fromJson_NativeGame2dEntityCollider2d(const nlohman
 
 nlohmann::json toJson_NativeGame2dEntityCollider2d(const NativeGame2dEntityCollider2d& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityCollider2d::kOmitted_width)) {
         obj["width"] = nlohmann::json(value.width);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityCollider2d::kOmitted_height)) {
         obj["height"] = nlohmann::json(value.height);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityCollider2d::kOmitted_sensor)) {
         obj["sensor"] = nlohmann::json(value.sensor);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityCollider2d::kOmitted_category)) {
         obj["category"] = nlohmann::json(value.category);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityCollider2d::kOmitted_mask)) {
         obj["mask"] = nlohmann::json(value.mask);
     }
     if (value.oneWay.has_value()) {
@@ -5012,25 +5012,25 @@ NativeGame2dEntitySpriteFrame fromJson_NativeGame2dEntitySpriteFrame(const nlohm
         if (key == "x") {
             if (val.is_number()) {
                 out.x = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntitySpriteFrame::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntitySpriteFrame::kOmitted_y);
             }
         }
         else if (key == "width") {
             if (val.is_number()) {
                 out.width = detail::toInt64(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dEntitySpriteFrame::kOmitted_width);
             }
         }
         else if (key == "height") {
             if (val.is_number()) {
                 out.height = detail::toInt64(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dEntitySpriteFrame::kOmitted_height);
             }
         }
     }
@@ -5039,16 +5039,16 @@ NativeGame2dEntitySpriteFrame fromJson_NativeGame2dEntitySpriteFrame(const nlohm
 
 nlohmann::json toJson_NativeGame2dEntitySpriteFrame(const NativeGame2dEntitySpriteFrame& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntitySpriteFrame::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntitySpriteFrame::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dEntitySpriteFrame::kOmitted_width)) {
         obj["width"] = nlohmann::json(value.width);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dEntitySpriteFrame::kOmitted_height)) {
         obj["height"] = nlohmann::json(value.height);
     }
     return obj;
@@ -5064,25 +5064,25 @@ NativeGame2dEntitySprite fromJson_NativeGame2dEntitySprite(const nlohmann::json&
         if (key == "assetId") {
             if (val.is_string()) {
                 out.assetId = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntitySprite::kOmitted_assetId);
             }
         }
         else if (key == "width") {
             if (val.is_number()) {
                 out.width = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntitySprite::kOmitted_width);
             }
         }
         else if (key == "height") {
             if (val.is_number()) {
                 out.height = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dEntitySprite::kOmitted_height);
             }
         }
         else if (key == "layer") {
             if (val.is_number()) {
                 out.layer = detail::toInt64(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dEntitySprite::kOmitted_layer);
             }
         }
         else if (key == "frame") {
@@ -5130,16 +5130,16 @@ NativeGame2dEntitySprite fromJson_NativeGame2dEntitySprite(const nlohmann::json&
 
 nlohmann::json toJson_NativeGame2dEntitySprite(const NativeGame2dEntitySprite& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntitySprite::kOmitted_assetId)) {
         obj["assetId"] = nlohmann::json(value.assetId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntitySprite::kOmitted_width)) {
         obj["width"] = nlohmann::json(value.width);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dEntitySprite::kOmitted_height)) {
         obj["height"] = nlohmann::json(value.height);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dEntitySprite::kOmitted_layer)) {
         obj["layer"] = nlohmann::json(value.layer);
     }
     if (value.frame.has_value()) {
@@ -5176,19 +5176,19 @@ NativeGame2dEntityAnimatorClipsValue fromJson_NativeGame2dEntityAnimatorClipsVal
         if (key == "frames") {
             if (val.is_array()) {
                 out.frames = [&]() { std::vector<NativeGame2dEntitySpriteFrame> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dEntitySpriteFrame(el)); } return v; }();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntityAnimatorClipsValue::kOmitted_frames);
             }
         }
         else if (key == "ticksPerFrame") {
             if (val.is_number()) {
                 out.ticksPerFrame = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntityAnimatorClipsValue::kOmitted_ticksPerFrame);
             }
         }
         else if (key == "loop") {
             if (val.is_boolean()) {
                 out.loop = val.get<bool>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dEntityAnimatorClipsValue::kOmitted_loop);
             }
         }
     }
@@ -5197,13 +5197,13 @@ NativeGame2dEntityAnimatorClipsValue fromJson_NativeGame2dEntityAnimatorClipsVal
 
 nlohmann::json toJson_NativeGame2dEntityAnimatorClipsValue(const NativeGame2dEntityAnimatorClipsValue& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityAnimatorClipsValue::kOmitted_frames)) {
         obj["frames"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.frames)) { a.push_back(toJson_NativeGame2dEntitySpriteFrame(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityAnimatorClipsValue::kOmitted_ticksPerFrame)) {
         obj["ticksPerFrame"] = nlohmann::json(value.ticksPerFrame);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityAnimatorClipsValue::kOmitted_loop)) {
         obj["loop"] = nlohmann::json(value.loop);
     }
     return obj;
@@ -5219,19 +5219,19 @@ NativeGame2dEntityAnimator fromJson_NativeGame2dEntityAnimator(const nlohmann::j
         if (key == "frames") {
             if (val.is_array()) {
                 out.frames = [&]() { std::vector<NativeGame2dEntitySpriteFrame> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dEntitySpriteFrame(el)); } return v; }();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntityAnimator::kOmitted_frames);
             }
         }
         else if (key == "ticksPerFrame") {
             if (val.is_number()) {
                 out.ticksPerFrame = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntityAnimator::kOmitted_ticksPerFrame);
             }
         }
         else if (key == "loop") {
             if (val.is_boolean()) {
                 out.loop = val.get<bool>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dEntityAnimator::kOmitted_loop);
             }
         }
         else if (key == "clips") {
@@ -5245,13 +5245,13 @@ NativeGame2dEntityAnimator fromJson_NativeGame2dEntityAnimator(const nlohmann::j
 
 nlohmann::json toJson_NativeGame2dEntityAnimator(const NativeGame2dEntityAnimator& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityAnimator::kOmitted_frames)) {
         obj["frames"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.frames)) { a.push_back(toJson_NativeGame2dEntitySpriteFrame(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityAnimator::kOmitted_ticksPerFrame)) {
         obj["ticksPerFrame"] = nlohmann::json(value.ticksPerFrame);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityAnimator::kOmitted_loop)) {
         obj["loop"] = nlohmann::json(value.loop);
     }
     if (value.clips.has_value()) {
@@ -5270,25 +5270,25 @@ NativeGame2dEntityTilemapTilesItem fromJson_NativeGame2dEntityTilemapTilesItem(c
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntityTilemapTilesItem::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntityTilemapTilesItem::kOmitted_y);
             }
         }
         else if (key == "width") {
             if (val.is_number()) {
                 out.width = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dEntityTilemapTilesItem::kOmitted_width);
             }
         }
         else if (key == "height") {
             if (val.is_number()) {
                 out.height = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dEntityTilemapTilesItem::kOmitted_height);
             }
         }
         else if (key == "frame") {
@@ -5312,16 +5312,16 @@ NativeGame2dEntityTilemapTilesItem fromJson_NativeGame2dEntityTilemapTilesItem(c
 
 nlohmann::json toJson_NativeGame2dEntityTilemapTilesItem(const NativeGame2dEntityTilemapTilesItem& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityTilemapTilesItem::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityTilemapTilesItem::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityTilemapTilesItem::kOmitted_width)) {
         obj["width"] = nlohmann::json(value.width);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityTilemapTilesItem::kOmitted_height)) {
         obj["height"] = nlohmann::json(value.height);
     }
     if (value.frame.has_value()) {
@@ -5346,19 +5346,19 @@ NativeGame2dEntityTilemap fromJson_NativeGame2dEntityTilemap(const nlohmann::jso
         if (key == "assetId") {
             if (val.is_string()) {
                 out.assetId = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntityTilemap::kOmitted_assetId);
             }
         }
         else if (key == "tiles") {
             if (val.is_array()) {
                 out.tiles = [&]() { std::vector<NativeGame2dEntityTilemapTilesItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dEntityTilemapTilesItem(el)); } return v; }();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntityTilemap::kOmitted_tiles);
             }
         }
         else if (key == "layer") {
             if (val.is_number()) {
                 out.layer = detail::toInt64(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dEntityTilemap::kOmitted_layer);
             }
         }
         else if (key == "solid") {
@@ -5382,13 +5382,13 @@ NativeGame2dEntityTilemap fromJson_NativeGame2dEntityTilemap(const nlohmann::jso
 
 nlohmann::json toJson_NativeGame2dEntityTilemap(const NativeGame2dEntityTilemap& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityTilemap::kOmitted_assetId)) {
         obj["assetId"] = nlohmann::json(value.assetId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityTilemap::kOmitted_tiles)) {
         obj["tiles"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.tiles)) { a.push_back(toJson_NativeGame2dEntityTilemapTilesItem(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityTilemap::kOmitted_layer)) {
         obj["layer"] = nlohmann::json(value.layer);
     }
     if (value.solid.has_value()) {
@@ -5413,19 +5413,19 @@ NativeGame2dEntityCamera2d fromJson_NativeGame2dEntityCamera2d(const nlohmann::j
         if (key == "zoom") {
             if (val.is_number()) {
                 out.zoom = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntityCamera2d::kOmitted_zoom);
             }
         }
         else if (key == "width") {
             if (val.is_number()) {
                 out.width = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntityCamera2d::kOmitted_width);
             }
         }
         else if (key == "height") {
             if (val.is_number()) {
                 out.height = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dEntityCamera2d::kOmitted_height);
             }
         }
     }
@@ -5434,13 +5434,13 @@ NativeGame2dEntityCamera2d fromJson_NativeGame2dEntityCamera2d(const nlohmann::j
 
 nlohmann::json toJson_NativeGame2dEntityCamera2d(const NativeGame2dEntityCamera2d& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityCamera2d::kOmitted_zoom)) {
         obj["zoom"] = nlohmann::json(value.zoom);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityCamera2d::kOmitted_width)) {
         obj["width"] = nlohmann::json(value.width);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityCamera2d::kOmitted_height)) {
         obj["height"] = nlohmann::json(value.height);
     }
     return obj;
@@ -5456,25 +5456,25 @@ NativeGame2dEntityLight2d fromJson_NativeGame2dEntityLight2d(const nlohmann::jso
         if (key == "color") {
             if (val.is_string()) {
                 out.color = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntityLight2d::kOmitted_color);
             }
         }
         else if (key == "intensity") {
             if (val.is_number()) {
                 out.intensity = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntityLight2d::kOmitted_intensity);
             }
         }
         else if (key == "radius") {
             if (val.is_number()) {
                 out.radius = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dEntityLight2d::kOmitted_radius);
             }
         }
         else if (key == "falloff") {
             if (val.is_number()) {
                 out.falloff = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dEntityLight2d::kOmitted_falloff);
             }
         }
         else if (key == "offset") {
@@ -5488,16 +5488,16 @@ NativeGame2dEntityLight2d fromJson_NativeGame2dEntityLight2d(const nlohmann::jso
 
 nlohmann::json toJson_NativeGame2dEntityLight2d(const NativeGame2dEntityLight2d& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityLight2d::kOmitted_color)) {
         obj["color"] = nlohmann::json(value.color);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityLight2d::kOmitted_intensity)) {
         obj["intensity"] = nlohmann::json(value.intensity);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityLight2d::kOmitted_radius)) {
         obj["radius"] = nlohmann::json(value.radius);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dEntityLight2d::kOmitted_falloff)) {
         obj["falloff"] = nlohmann::json(value.falloff);
     }
     if (value.offset.has_value()) {
@@ -5516,13 +5516,13 @@ NativeGame2dEntity fromJson_NativeGame2dEntity(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dEntity::kOmitted_id);
             }
         }
         else if (key == "name") {
             if (val.is_string()) {
                 out.name = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dEntity::kOmitted_name);
             }
         }
         else if (key == "parentId") {
@@ -5538,13 +5538,13 @@ NativeGame2dEntity fromJson_NativeGame2dEntity(const nlohmann::json& obj) {
         else if (key == "prefabOverrides") {
             if (val.is_array()) {
                 out.prefabOverrides = [&]() { std::vector<NativeGame2dPrefabOverride> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dPrefabOverride(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dEntity::kOmitted_prefabOverrides);
             }
         }
         else if (key == "transform") {
             if (val.is_object()) {
                 out.transform = fromJson_NativeGame2dTransform(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dEntity::kOmitted_transform);
             }
         }
         else if (key == "body2d") {
@@ -5590,19 +5590,19 @@ NativeGame2dEntity fromJson_NativeGame2dEntity(const nlohmann::json& obj) {
         else if (key == "props") {
             if (val.is_object()) {
                 out.props = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGame2dEntity::kOmitted_props);
             }
         }
         else if (key == "assetIds") {
             if (val.is_array()) {
                 out.assetIds = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGame2dEntity::kOmitted_assetIds);
             }
         }
         else if (key == "behaviors") {
             if (val.is_array()) {
                 out.behaviors = [&]() { std::vector<NativeGameBehavior> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameBehavior(el)); } return v; }();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeGame2dEntity::kOmitted_behaviors);
             }
         }
     }
@@ -5611,10 +5611,10 @@ NativeGame2dEntity fromJson_NativeGame2dEntity(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGame2dEntity(const NativeGame2dEntity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dEntity::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dEntity::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
     }
     if (value.parentId.has_value()) {
@@ -5623,10 +5623,10 @@ nlohmann::json toJson_NativeGame2dEntity(const NativeGame2dEntity& value) {
     if (value.prefabId.has_value()) {
         obj["prefabId"] = nlohmann::json(*value.prefabId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dEntity::kOmitted_prefabOverrides)) {
         obj["prefabOverrides"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.prefabOverrides)) { a.push_back(toJson_NativeGame2dPrefabOverride(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dEntity::kOmitted_transform)) {
         obj["transform"] = toJson_NativeGame2dTransform(value.transform);
     }
     if (value.body2d.has_value()) {
@@ -5653,13 +5653,13 @@ nlohmann::json toJson_NativeGame2dEntity(const NativeGame2dEntity& value) {
     if (value.gameplay.has_value()) {
         obj["gameplay"] = toJson_NativeGameGameplay(*value.gameplay);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGame2dEntity::kOmitted_props)) {
         obj["props"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.props)) { o[mk] = toJson(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGame2dEntity::kOmitted_assetIds)) {
         obj["assetIds"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.assetIds)) { a.push_back(nlohmann::json(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeGame2dEntity::kOmitted_behaviors)) {
         obj["behaviors"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.behaviors)) { a.push_back(toJson_NativeGameBehavior(el)); } return a; }();
     }
     return obj;
@@ -5675,13 +5675,13 @@ NativeGame2dVector fromJson_NativeGame2dVector(const nlohmann::json& obj) {
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dVector::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dVector::kOmitted_y);
             }
         }
     }
@@ -5690,10 +5690,10 @@ NativeGame2dVector fromJson_NativeGame2dVector(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGame2dVector(const NativeGame2dVector& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dVector::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dVector::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
     return obj;
@@ -5709,13 +5709,13 @@ NativeGame2dSceneLightingAmbient fromJson_NativeGame2dSceneLightingAmbient(const
         if (key == "color") {
             if (val.is_string()) {
                 out.color = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dSceneLightingAmbient::kOmitted_color);
             }
         }
         else if (key == "intensity") {
             if (val.is_number()) {
                 out.intensity = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dSceneLightingAmbient::kOmitted_intensity);
             }
         }
     }
@@ -5724,10 +5724,10 @@ NativeGame2dSceneLightingAmbient fromJson_NativeGame2dSceneLightingAmbient(const
 
 nlohmann::json toJson_NativeGame2dSceneLightingAmbient(const NativeGame2dSceneLightingAmbient& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneLightingAmbient::kOmitted_color)) {
         obj["color"] = nlohmann::json(value.color);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneLightingAmbient::kOmitted_intensity)) {
         obj["intensity"] = nlohmann::json(value.intensity);
     }
     return obj;
@@ -5743,37 +5743,37 @@ NativeGame2dSceneLightingPointsItem fromJson_NativeGame2dSceneLightingPointsItem
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dSceneLightingPointsItem::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dSceneLightingPointsItem::kOmitted_y);
             }
         }
         else if (key == "color") {
             if (val.is_string()) {
                 out.color = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dSceneLightingPointsItem::kOmitted_color);
             }
         }
         else if (key == "intensity") {
             if (val.is_number()) {
                 out.intensity = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dSceneLightingPointsItem::kOmitted_intensity);
             }
         }
         else if (key == "radius") {
             if (val.is_number()) {
                 out.radius = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGame2dSceneLightingPointsItem::kOmitted_radius);
             }
         }
         else if (key == "falloff") {
             if (val.is_number()) {
                 out.falloff = val.get<double>();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGame2dSceneLightingPointsItem::kOmitted_falloff);
             }
         }
     }
@@ -5782,22 +5782,22 @@ NativeGame2dSceneLightingPointsItem fromJson_NativeGame2dSceneLightingPointsItem
 
 nlohmann::json toJson_NativeGame2dSceneLightingPointsItem(const NativeGame2dSceneLightingPointsItem& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneLightingPointsItem::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneLightingPointsItem::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneLightingPointsItem::kOmitted_color)) {
         obj["color"] = nlohmann::json(value.color);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneLightingPointsItem::kOmitted_intensity)) {
         obj["intensity"] = nlohmann::json(value.intensity);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneLightingPointsItem::kOmitted_radius)) {
         obj["radius"] = nlohmann::json(value.radius);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneLightingPointsItem::kOmitted_falloff)) {
         obj["falloff"] = nlohmann::json(value.falloff);
     }
     return obj;
@@ -5818,13 +5818,13 @@ NativeGame2dSceneLighting fromJson_NativeGame2dSceneLighting(const nlohmann::jso
         else if (key == "ambient") {
             if (val.is_object()) {
                 out.ambient = fromJson_NativeGame2dSceneLightingAmbient(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dSceneLighting::kOmitted_ambient);
             }
         }
         else if (key == "points") {
             if (val.is_array()) {
                 out.points = [&]() { std::vector<NativeGame2dSceneLightingPointsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dSceneLightingPointsItem(el)); } return v; }();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dSceneLighting::kOmitted_points);
             }
         }
     }
@@ -5836,10 +5836,10 @@ nlohmann::json toJson_NativeGame2dSceneLighting(const NativeGame2dSceneLighting&
     if (value.required.has_value()) {
         obj["required"] = nlohmann::json(*value.required);
     }
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneLighting::kOmitted_ambient)) {
         obj["ambient"] = toJson_NativeGame2dSceneLightingAmbient(value.ambient);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneLighting::kOmitted_points)) {
         obj["points"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.points)) { a.push_back(toJson_NativeGame2dSceneLightingPointsItem(el)); } return a; }();
     }
     return obj;
@@ -5855,13 +5855,13 @@ NativeGame2dSceneBackgroundsItemParallax fromJson_NativeGame2dSceneBackgroundsIt
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dSceneBackgroundsItemParallax::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dSceneBackgroundsItemParallax::kOmitted_y);
             }
         }
     }
@@ -5870,10 +5870,10 @@ NativeGame2dSceneBackgroundsItemParallax fromJson_NativeGame2dSceneBackgroundsIt
 
 nlohmann::json toJson_NativeGame2dSceneBackgroundsItemParallax(const NativeGame2dSceneBackgroundsItemParallax& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItemParallax::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItemParallax::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
     return obj;
@@ -5889,56 +5889,56 @@ NativeGame2dSceneBackgroundsItem fromJson_NativeGame2dSceneBackgroundsItem(const
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dSceneBackgroundsItem::kOmitted_id);
             }
         }
         else if (key == "assetId") {
             if (val.is_string()) {
                 out.assetId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dSceneBackgroundsItem::kOmitted_assetId);
             }
         }
         else if (key == "width") {
             if (val.is_number()) {
                 out.width = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dSceneBackgroundsItem::kOmitted_width);
             }
         }
         else if (key == "height") {
             if (val.is_number()) {
                 out.height = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dSceneBackgroundsItem::kOmitted_height);
             }
         }
         else if (key == "layer") {
             if (val.is_number()) {
                 out.layer = detail::toInt64(val);
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGame2dSceneBackgroundsItem::kOmitted_layer);
             }
         }
         else if (key == "origin") {
             if (val.is_object()) {
                 out.origin = fromJson_NativeGame2dEntityBody2dVelocity(val);
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGame2dSceneBackgroundsItem::kOmitted_origin);
             }
         }
         else if (key == "parallax") {
             if (val.is_object()) {
                 out.parallax = fromJson_NativeGame2dSceneBackgroundsItemParallax(val);
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeGame2dSceneBackgroundsItem::kOmitted_parallax);
             }
         }
         else if (key == "scrollRate") {
             if (val.is_object()) {
                 out.scrollRate = fromJson_NativeGame2dEntityBody2dVelocity(val);
-                out.omittedFields_.reset(7);
+                out.omittedFields_.reset(NativeGame2dSceneBackgroundsItem::kOmitted_scrollRate);
             }
         }
         else if (key == "mode") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGame2dSceneBackgroundsItemMode(val.get_ref<const std::string&>())) {
                     out.mode = *parsed;
-                    out.omittedFields_.reset(8);
+                    out.omittedFields_.reset(NativeGame2dSceneBackgroundsItem::kOmitted_mode);
                 }
             }
         }
@@ -5960,31 +5960,31 @@ NativeGame2dSceneBackgroundsItem fromJson_NativeGame2dSceneBackgroundsItem(const
 
 nlohmann::json toJson_NativeGame2dSceneBackgroundsItem(const NativeGame2dSceneBackgroundsItem& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItem::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItem::kOmitted_assetId)) {
         obj["assetId"] = nlohmann::json(value.assetId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItem::kOmitted_width)) {
         obj["width"] = nlohmann::json(value.width);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItem::kOmitted_height)) {
         obj["height"] = nlohmann::json(value.height);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItem::kOmitted_layer)) {
         obj["layer"] = nlohmann::json(value.layer);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItem::kOmitted_origin)) {
         obj["origin"] = toJson_NativeGame2dEntityBody2dVelocity(value.origin);
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItem::kOmitted_parallax)) {
         obj["parallax"] = toJson_NativeGame2dSceneBackgroundsItemParallax(value.parallax);
     }
-    if (!value.omittedFields_.test(7)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItem::kOmitted_scrollRate)) {
         obj["scrollRate"] = toJson_NativeGame2dEntityBody2dVelocity(value.scrollRate);
     }
-    if (!value.omittedFields_.test(8)) {
+    if (!value.omittedFields_.test(NativeGame2dSceneBackgroundsItem::kOmitted_mode)) {
         obj["mode"] = nlohmann::json(std::string(toJsonString(value.mode)));
     }
     if (value.frame.has_value()) {
@@ -6006,19 +6006,19 @@ NativeGame2dScene fromJson_NativeGame2dScene(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dScene::kOmitted_id);
             }
         }
         else if (key == "name") {
             if (val.is_string()) {
                 out.name = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dScene::kOmitted_name);
             }
         }
         else if (key == "entities") {
             if (val.is_array()) {
                 out.entities = [&]() { std::vector<NativeGame2dEntity> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dEntity(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dScene::kOmitted_entities);
             }
         }
         else if (key == "gravity") {
@@ -6042,13 +6042,13 @@ NativeGame2dScene fromJson_NativeGame2dScene(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGame2dScene(const NativeGame2dScene& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dScene::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dScene::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dScene::kOmitted_entities)) {
         obj["entities"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.entities)) { a.push_back(toJson_NativeGame2dEntity(el)); } return a; }();
     }
     if (value.gravity.has_value()) {
@@ -6073,19 +6073,19 @@ NativeGame2dPrefab fromJson_NativeGame2dPrefab(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dPrefab::kOmitted_id);
             }
         }
         else if (key == "name") {
             if (val.is_string()) {
                 out.name = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dPrefab::kOmitted_name);
             }
         }
         else if (key == "entities") {
             if (val.is_array()) {
                 out.entities = [&]() { std::vector<NativeGame2dEntity> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dEntity(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dPrefab::kOmitted_entities);
             }
         }
     }
@@ -6094,13 +6094,13 @@ NativeGame2dPrefab fromJson_NativeGame2dPrefab(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGame2dPrefab(const NativeGame2dPrefab& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dPrefab::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dPrefab::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dPrefab::kOmitted_entities)) {
         obj["entities"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.entities)) { a.push_back(toJson_NativeGame2dEntity(el)); } return a; }();
     }
     return obj;
@@ -6116,13 +6116,13 @@ NativeGame2dAssetPivot fromJson_NativeGame2dAssetPivot(const nlohmann::json& obj
         if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dAssetPivot::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dAssetPivot::kOmitted_y);
             }
         }
     }
@@ -6131,10 +6131,10 @@ NativeGame2dAssetPivot fromJson_NativeGame2dAssetPivot(const nlohmann::json& obj
 
 nlohmann::json toJson_NativeGame2dAssetPivot(const NativeGame2dAssetPivot& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dAssetPivot::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dAssetPivot::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
     return obj;
@@ -6150,25 +6150,25 @@ NativeGame2dAssetTrim fromJson_NativeGame2dAssetTrim(const nlohmann::json& obj) 
         if (key == "sourceWidth") {
             if (val.is_number()) {
                 out.sourceWidth = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dAssetTrim::kOmitted_sourceWidth);
             }
         }
         else if (key == "sourceHeight") {
             if (val.is_number()) {
                 out.sourceHeight = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dAssetTrim::kOmitted_sourceHeight);
             }
         }
         else if (key == "x") {
             if (val.is_number()) {
                 out.x = detail::toInt64(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dAssetTrim::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = detail::toInt64(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dAssetTrim::kOmitted_y);
             }
         }
     }
@@ -6177,16 +6177,16 @@ NativeGame2dAssetTrim fromJson_NativeGame2dAssetTrim(const nlohmann::json& obj) 
 
 nlohmann::json toJson_NativeGame2dAssetTrim(const NativeGame2dAssetTrim& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dAssetTrim::kOmitted_sourceWidth)) {
         obj["sourceWidth"] = nlohmann::json(value.sourceWidth);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dAssetTrim::kOmitted_sourceHeight)) {
         obj["sourceHeight"] = nlohmann::json(value.sourceHeight);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dAssetTrim::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dAssetTrim::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
     return obj;
@@ -6202,39 +6202,39 @@ NativeGame2dAsset fromJson_NativeGame2dAsset(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dAsset::kOmitted_id);
             }
         }
         else if (key == "kind") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGameAssetKind(val.get_ref<const std::string&>())) {
                     out.kind = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.omittedFields_.reset(NativeGame2dAsset::kOmitted_kind);
                 }
             }
         }
         else if (key == "digest") {
             if (val.is_string()) {
                 out.digest = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dAsset::kOmitted_digest);
             }
         }
         else if (key == "path") {
             if (val.is_string()) {
                 out.path = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dAsset::kOmitted_path);
             }
         }
         else if (key == "size") {
             if (val.is_number()) {
                 out.size = detail::toInt64(val);
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGame2dAsset::kOmitted_size);
             }
         }
         else if (key == "dependencies") {
             if (val.is_array()) {
                 out.dependencies = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGame2dAsset::kOmitted_dependencies);
             }
         }
         else if (key == "importSettings") {
@@ -6265,22 +6265,22 @@ NativeGame2dAsset fromJson_NativeGame2dAsset(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGame2dAsset(const NativeGame2dAsset& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dAsset::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dAsset::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(std::string(toJsonString(value.kind)));
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dAsset::kOmitted_digest)) {
         obj["digest"] = nlohmann::json(value.digest);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dAsset::kOmitted_path)) {
         obj["path"] = nlohmann::json(value.path);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGame2dAsset::kOmitted_size)) {
         obj["size"] = nlohmann::json(value.size);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGame2dAsset::kOmitted_dependencies)) {
         obj["dependencies"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.dependencies)) { a.push_back(nlohmann::json(el)); } return a; }();
     }
     if (value.importSettings.has_value()) {
@@ -6308,85 +6308,85 @@ NativeGame2dDocument fromJson_NativeGame2dDocument(const nlohmann::json& obj) {
         if (key == "schemaVersion") {
             if (val.is_number()) {
                 out.schemaVersion = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_schemaVersion);
             }
         }
         else if (key == "engine") {
             if (val.is_string()) {
                 out.engine = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_engine);
             }
         }
         else if (key == "dimension") {
             if (val.is_string()) {
                 out.dimension = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_dimension);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_id);
             }
         }
         else if (key == "title") {
             if (val.is_string()) {
                 out.title = val.get<std::string>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_title);
             }
         }
         else if (key == "revision") {
             if (val.is_number()) {
                 out.revision = detail::toInt64(val);
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_revision);
             }
         }
         else if (key == "initialSceneId") {
             if (val.is_string()) {
                 out.initialSceneId = val.get<std::string>();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_initialSceneId);
             }
         }
         else if (key == "scenes") {
             if (val.is_array()) {
                 out.scenes = [&]() { std::vector<NativeGame2dScene> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dScene(el)); } return v; }();
-                out.omittedFields_.reset(7);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_scenes);
             }
         }
         else if (key == "prefabs") {
             if (val.is_array()) {
                 out.prefabs = [&]() { std::vector<NativeGame2dPrefab> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dPrefab(el)); } return v; }();
-                out.omittedFields_.reset(8);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_prefabs);
             }
         }
         else if (key == "scripts") {
             if (val.is_array()) {
                 out.scripts = [&]() { std::vector<NativeGameScript> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameScript(el)); } return v; }();
-                out.omittedFields_.reset(9);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_scripts);
             }
         }
         else if (key == "assets") {
             if (val.is_array()) {
                 out.assets = [&]() { std::vector<NativeGame2dAsset> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dAsset(el)); } return v; }();
-                out.omittedFields_.reset(10);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_assets);
             }
         }
         else if (key == "inputActions") {
             if (val.is_array()) {
                 out.inputActions = [&]() { std::vector<NativeGameInputAction> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameInputAction(el)); } return v; }();
-                out.omittedFields_.reset(11);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_inputActions);
             }
         }
         else if (key == "hud") {
             if (val.is_array()) {
                 out.hud = [&]() { std::vector<NativeGameHudWidget> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameHudWidget(el)); } return v; }();
-                out.omittedFields_.reset(12);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_hud);
             }
         }
         else if (key == "gravity") {
             if (val.is_object()) {
                 out.gravity = fromJson_NativeGame2dVector(val);
-                out.omittedFields_.reset(13);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_gravity);
             }
         }
         else if (key == "healthEntityId") {
@@ -6407,7 +6407,7 @@ NativeGame2dDocument fromJson_NativeGame2dDocument(const nlohmann::json& obj) {
         else if (key == "backgrounds") {
             if (val.is_array()) {
                 out.backgrounds = [&]() { std::vector<NativeGame2dSceneBackgroundsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dSceneBackgroundsItem(el)); } return v; }();
-                out.omittedFields_.reset(14);
+                out.omittedFields_.reset(NativeGame2dDocument::kOmitted_backgrounds);
             }
         }
     }
@@ -6416,46 +6416,46 @@ NativeGame2dDocument fromJson_NativeGame2dDocument(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGame2dDocument(const NativeGame2dDocument& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_schemaVersion)) {
         obj["schemaVersion"] = nlohmann::json(value.schemaVersion);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_engine)) {
         obj["engine"] = nlohmann::json(value.engine);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_dimension)) {
         obj["dimension"] = nlohmann::json(value.dimension);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_title)) {
         obj["title"] = nlohmann::json(value.title);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_revision)) {
         obj["revision"] = nlohmann::json(value.revision);
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_initialSceneId)) {
         obj["initialSceneId"] = nlohmann::json(value.initialSceneId);
     }
-    if (!value.omittedFields_.test(7)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_scenes)) {
         obj["scenes"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.scenes)) { a.push_back(toJson_NativeGame2dScene(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(8)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_prefabs)) {
         obj["prefabs"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.prefabs)) { a.push_back(toJson_NativeGame2dPrefab(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(9)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_scripts)) {
         obj["scripts"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.scripts)) { a.push_back(toJson_NativeGameScript(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(10)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_assets)) {
         obj["assets"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.assets)) { a.push_back(toJson_NativeGame2dAsset(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(11)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_inputActions)) {
         obj["inputActions"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.inputActions)) { a.push_back(toJson_NativeGameInputAction(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(12)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_hud)) {
         obj["hud"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.hud)) { a.push_back(toJson_NativeGameHudWidget(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(13)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_gravity)) {
         obj["gravity"] = toJson_NativeGame2dVector(value.gravity);
     }
     if (value.healthEntityId.has_value()) {
@@ -6467,7 +6467,7 @@ nlohmann::json toJson_NativeGame2dDocument(const NativeGame2dDocument& value) {
     if (value.lighting.has_value()) {
         obj["lighting"] = toJson_NativeGame2dSceneLighting(*value.lighting);
     }
-    if (!value.omittedFields_.test(14)) {
+    if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_backgrounds)) {
         obj["backgrounds"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.backgrounds)) { a.push_back(toJson_NativeGame2dSceneBackgroundsItem(el)); } return a; }();
     }
     return obj;
@@ -6517,13 +6517,13 @@ NativeGameScriptCommandSpawn fromJson_NativeGameScriptCommandSpawn(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandSpawn::kOmitted_kind);
             }
         }
         else if (key == "entity") {
             if (val.is_object()) {
                 out.entity = fromJson_NativeGameEntity(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandSpawn::kOmitted_entity);
             }
         }
     }
@@ -6532,10 +6532,10 @@ NativeGameScriptCommandSpawn fromJson_NativeGameScriptCommandSpawn(const nlohman
 
 nlohmann::json toJson_NativeGameScriptCommandSpawn(const NativeGameScriptCommandSpawn& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandSpawn::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandSpawn::kOmitted_entity)) {
         obj["entity"] = toJson_NativeGameEntity(value.entity);
     }
     return obj;
@@ -6551,7 +6551,7 @@ NativeGameScriptCommandDespawn fromJson_NativeGameScriptCommandDespawn(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandDespawn::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -6565,7 +6565,7 @@ NativeGameScriptCommandDespawn fromJson_NativeGameScriptCommandDespawn(const nlo
 
 nlohmann::json toJson_NativeGameScriptCommandDespawn(const NativeGameScriptCommandDespawn& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandDespawn::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
@@ -6584,7 +6584,7 @@ NativeGameScriptCommandSetPosition fromJson_NativeGameScriptCommandSetPosition(c
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandSetPosition::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -6595,7 +6595,7 @@ NativeGameScriptCommandSetPosition fromJson_NativeGameScriptCommandSetPosition(c
         else if (key == "position") {
             if ((val.is_array() && val.size() == 3)) {
                 out.position = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandSetPosition::kOmitted_position);
             }
         }
     }
@@ -6604,13 +6604,13 @@ NativeGameScriptCommandSetPosition fromJson_NativeGameScriptCommandSetPosition(c
 
 nlohmann::json toJson_NativeGameScriptCommandSetPosition(const NativeGameScriptCommandSetPosition& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandSetPosition::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandSetPosition::kOmitted_position)) {
         obj["position"] = [&]() { const auto& tup = (value.position); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
     return obj;
@@ -6626,7 +6626,7 @@ NativeGameScriptCommandSetVelocity fromJson_NativeGameScriptCommandSetVelocity(c
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandSetVelocity::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -6637,7 +6637,7 @@ NativeGameScriptCommandSetVelocity fromJson_NativeGameScriptCommandSetVelocity(c
         else if (key == "velocity") {
             if ((val.is_array() && val.size() == 3)) {
                 out.velocity = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandSetVelocity::kOmitted_velocity);
             }
         }
     }
@@ -6646,13 +6646,13 @@ NativeGameScriptCommandSetVelocity fromJson_NativeGameScriptCommandSetVelocity(c
 
 nlohmann::json toJson_NativeGameScriptCommandSetVelocity(const NativeGameScriptCommandSetVelocity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandSetVelocity::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandSetVelocity::kOmitted_velocity)) {
         obj["velocity"] = [&]() { const auto& tup = (value.velocity); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
     return obj;
@@ -6668,7 +6668,7 @@ NativeGameScriptCommandApplyImpulse fromJson_NativeGameScriptCommandApplyImpulse
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandApplyImpulse::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -6679,7 +6679,7 @@ NativeGameScriptCommandApplyImpulse fromJson_NativeGameScriptCommandApplyImpulse
         else if (key == "impulse") {
             if ((val.is_array() && val.size() == 3)) {
                 out.impulse = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandApplyImpulse::kOmitted_impulse);
             }
         }
     }
@@ -6688,13 +6688,13 @@ NativeGameScriptCommandApplyImpulse fromJson_NativeGameScriptCommandApplyImpulse
 
 nlohmann::json toJson_NativeGameScriptCommandApplyImpulse(const NativeGameScriptCommandApplyImpulse& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandApplyImpulse::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandApplyImpulse::kOmitted_impulse)) {
         obj["impulse"] = [&]() { const auto& tup = (value.impulse); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
     return obj;
@@ -6710,7 +6710,7 @@ NativeGameScriptCommandMove fromJson_NativeGameScriptCommandMove(const nlohmann:
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandMove::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -6721,7 +6721,7 @@ NativeGameScriptCommandMove fromJson_NativeGameScriptCommandMove(const nlohmann:
         else if (key == "direction") {
             if ((val.is_array() && val.size() == 3)) {
                 out.direction = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandMove::kOmitted_direction);
             }
         }
         else if (key == "jump") {
@@ -6735,13 +6735,13 @@ NativeGameScriptCommandMove fromJson_NativeGameScriptCommandMove(const nlohmann:
 
 nlohmann::json toJson_NativeGameScriptCommandMove(const NativeGameScriptCommandMove& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandMove::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandMove::kOmitted_direction)) {
         obj["direction"] = [&]() { const auto& tup = (value.direction); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
     if (value.jump.has_value()) {
@@ -6760,13 +6760,13 @@ NativeGameScriptCommandEmit fromJson_NativeGameScriptCommandEmit(const nlohmann:
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandEmit::kOmitted_kind);
             }
         }
         else if (key == "name") {
             if (val.is_string()) {
                 out.name = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandEmit::kOmitted_name);
             }
         }
         else if (key == "data") {
@@ -6783,10 +6783,10 @@ NativeGameScriptCommandEmit fromJson_NativeGameScriptCommandEmit(const nlohmann:
 
 nlohmann::json toJson_NativeGameScriptCommandEmit(const NativeGameScriptCommandEmit& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandEmit::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandEmit::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
     }
     if (value.data.has_value()) {
@@ -6808,31 +6808,31 @@ NativeGameScriptCommandQuery fromJson_NativeGameScriptCommandQuery(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandQuery::kOmitted_kind);
             }
         }
         else if (key == "queryId") {
             if (val.is_string()) {
                 out.queryId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandQuery::kOmitted_queryId);
             }
         }
         else if (key == "origin") {
             if ((val.is_array() && val.size() == 3)) {
                 out.origin = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameScriptCommandQuery::kOmitted_origin);
             }
         }
         else if (key == "direction") {
             if ((val.is_array() && val.size() == 3)) {
                 out.direction = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameScriptCommandQuery::kOmitted_direction);
             }
         }
         else if (key == "maxDistance") {
             if (val.is_number()) {
                 out.maxDistance = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameScriptCommandQuery::kOmitted_maxDistance);
             }
         }
     }
@@ -6841,19 +6841,19 @@ NativeGameScriptCommandQuery fromJson_NativeGameScriptCommandQuery(const nlohman
 
 nlohmann::json toJson_NativeGameScriptCommandQuery(const NativeGameScriptCommandQuery& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandQuery::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandQuery::kOmitted_queryId)) {
         obj["queryId"] = nlohmann::json(value.queryId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandQuery::kOmitted_origin)) {
         obj["origin"] = [&]() { const auto& tup = (value.origin); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandQuery::kOmitted_direction)) {
         obj["direction"] = [&]() { const auto& tup = (value.direction); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandQuery::kOmitted_maxDistance)) {
         obj["maxDistance"] = nlohmann::json(value.maxDistance);
     }
     return obj;
@@ -6869,13 +6869,13 @@ NativeGameScriptCommandScore fromJson_NativeGameScriptCommandScore(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandScore::kOmitted_kind);
             }
         }
         else if (key == "amount") {
             if (val.is_number()) {
                 out.amount = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandScore::kOmitted_amount);
             }
         }
     }
@@ -6884,10 +6884,10 @@ NativeGameScriptCommandScore fromJson_NativeGameScriptCommandScore(const nlohman
 
 nlohmann::json toJson_NativeGameScriptCommandScore(const NativeGameScriptCommandScore& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandScore::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandScore::kOmitted_amount)) {
         obj["amount"] = nlohmann::json(value.amount);
     }
     return obj;
@@ -6903,7 +6903,7 @@ NativeGameScriptCommandHealth fromJson_NativeGameScriptCommandHealth(const nlohm
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandHealth::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -6914,7 +6914,7 @@ NativeGameScriptCommandHealth fromJson_NativeGameScriptCommandHealth(const nlohm
         else if (key == "amount") {
             if (val.is_number()) {
                 out.amount = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandHealth::kOmitted_amount);
             }
         }
     }
@@ -6923,13 +6923,13 @@ NativeGameScriptCommandHealth fromJson_NativeGameScriptCommandHealth(const nlohm
 
 nlohmann::json toJson_NativeGameScriptCommandHealth(const NativeGameScriptCommandHealth& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandHealth::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandHealth::kOmitted_amount)) {
         obj["amount"] = nlohmann::json(value.amount);
     }
     return obj;
@@ -6945,13 +6945,13 @@ NativeGameScriptCommandTransition fromJson_NativeGameScriptCommandTransition(con
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandTransition::kOmitted_kind);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandTransition::kOmitted_sceneId);
             }
         }
     }
@@ -6960,10 +6960,10 @@ NativeGameScriptCommandTransition fromJson_NativeGameScriptCommandTransition(con
 
 nlohmann::json toJson_NativeGameScriptCommandTransition(const NativeGameScriptCommandTransition& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandTransition::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandTransition::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
     return obj;
@@ -6979,7 +6979,7 @@ NativeGameScriptCommandAudio fromJson_NativeGameScriptCommandAudio(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandAudio::kOmitted_kind);
             }
         }
         else if (key == "id") {
@@ -6990,7 +6990,7 @@ NativeGameScriptCommandAudio fromJson_NativeGameScriptCommandAudio(const nlohman
         else if (key == "assetId") {
             if (val.is_string()) {
                 out.assetId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandAudio::kOmitted_assetId);
             }
         }
         else if (key == "entityId") {
@@ -7001,25 +7001,25 @@ NativeGameScriptCommandAudio fromJson_NativeGameScriptCommandAudio(const nlohman
         else if (key == "volume") {
             if (val.is_number()) {
                 out.volume = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameScriptCommandAudio::kOmitted_volume);
             }
         }
         else if (key == "loop") {
             if (val.is_boolean()) {
                 out.loop = val.get<bool>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameScriptCommandAudio::kOmitted_loop);
             }
         }
         else if (key == "bus") {
             if (val.is_string()) {
                 out.bus = val.get<std::string>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameScriptCommandAudio::kOmitted_bus);
             }
         }
         else if (key == "music") {
             if (val.is_boolean()) {
                 out.music = val.get<bool>();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameScriptCommandAudio::kOmitted_music);
             }
         }
         else if (key == "position") {
@@ -7033,28 +7033,28 @@ NativeGameScriptCommandAudio fromJson_NativeGameScriptCommandAudio(const nlohman
 
 nlohmann::json toJson_NativeGameScriptCommandAudio(const NativeGameScriptCommandAudio& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandAudio::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.id.has_value()) {
         obj["id"] = nlohmann::json(*value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandAudio::kOmitted_assetId)) {
         obj["assetId"] = nlohmann::json(value.assetId);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandAudio::kOmitted_volume)) {
         obj["volume"] = nlohmann::json(value.volume);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandAudio::kOmitted_loop)) {
         obj["loop"] = nlohmann::json(value.loop);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandAudio::kOmitted_bus)) {
         obj["bus"] = nlohmann::json(value.bus);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandAudio::kOmitted_music)) {
         obj["music"] = nlohmann::json(value.music);
     }
     if (value.position.has_value()) {
@@ -7073,13 +7073,13 @@ NativeGameScriptCommandStopAudio fromJson_NativeGameScriptCommandStopAudio(const
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandStopAudio::kOmitted_kind);
             }
         }
         else if (key == "voiceId") {
             if (val.is_string()) {
                 out.voiceId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandStopAudio::kOmitted_voiceId);
             }
         }
     }
@@ -7088,10 +7088,10 @@ NativeGameScriptCommandStopAudio fromJson_NativeGameScriptCommandStopAudio(const
 
 nlohmann::json toJson_NativeGameScriptCommandStopAudio(const NativeGameScriptCommandStopAudio& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandStopAudio::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandStopAudio::kOmitted_voiceId)) {
         obj["voiceId"] = nlohmann::json(value.voiceId);
     }
     return obj;
@@ -7107,7 +7107,7 @@ NativeGameScriptCommandParticles fromJson_NativeGameScriptCommandParticles(const
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandParticles::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -7118,7 +7118,7 @@ NativeGameScriptCommandParticles fromJson_NativeGameScriptCommandParticles(const
         else if (key == "count") {
             if (val.is_number()) {
                 out.count = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandParticles::kOmitted_count);
             }
         }
         else if (key == "position") {
@@ -7132,13 +7132,13 @@ NativeGameScriptCommandParticles fromJson_NativeGameScriptCommandParticles(const
 
 nlohmann::json toJson_NativeGameScriptCommandParticles(const NativeGameScriptCommandParticles& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandParticles::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandParticles::kOmitted_count)) {
         obj["count"] = nlohmann::json(value.count);
     }
     if (value.position.has_value()) {
@@ -7157,27 +7157,27 @@ NativeSaveCommand fromJson_NativeSaveCommand(const nlohmann::json& obj) {
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeSaveCommand::kOmitted_kind);
             }
         }
         else if (key == "scope") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeSaveScope(val.get_ref<const std::string&>())) {
                     out.scope = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.omittedFields_.reset(NativeSaveCommand::kOmitted_scope);
                 }
             }
         }
         else if (key == "slot") {
             if (val.is_string()) {
                 out.slot = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeSaveCommand::kOmitted_slot);
             }
         }
         else if (key == "data") {
             if (val.is_object()) {
                 out.data = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeSaveCommand::kOmitted_data);
             }
         }
     }
@@ -7186,16 +7186,16 @@ NativeSaveCommand fromJson_NativeSaveCommand(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeSaveCommand(const NativeSaveCommand& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeSaveCommand::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeSaveCommand::kOmitted_scope)) {
         obj["scope"] = nlohmann::json(std::string(toJsonString(value.scope)));
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeSaveCommand::kOmitted_slot)) {
         obj["slot"] = nlohmann::json(value.slot);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeSaveCommand::kOmitted_data)) {
         obj["data"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.data)) { o[mk] = toJson(mv); } return o; }();
     }
     return obj;
@@ -7211,21 +7211,21 @@ NativeLoadCommand fromJson_NativeLoadCommand(const nlohmann::json& obj) {
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeLoadCommand::kOmitted_kind);
             }
         }
         else if (key == "scope") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeSaveScope(val.get_ref<const std::string&>())) {
                     out.scope = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.omittedFields_.reset(NativeLoadCommand::kOmitted_scope);
                 }
             }
         }
         else if (key == "slot") {
             if (val.is_string()) {
                 out.slot = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeLoadCommand::kOmitted_slot);
             }
         }
     }
@@ -7234,13 +7234,13 @@ NativeLoadCommand fromJson_NativeLoadCommand(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeLoadCommand(const NativeLoadCommand& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeLoadCommand::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeLoadCommand::kOmitted_scope)) {
         obj["scope"] = nlohmann::json(std::string(toJsonString(value.scope)));
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeLoadCommand::kOmitted_slot)) {
         obj["slot"] = nlohmann::json(value.slot);
     }
     return obj;
@@ -7256,13 +7256,13 @@ NativeGameScriptCommandUi fromJson_NativeGameScriptCommandUi(const nlohmann::jso
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandUi::kOmitted_kind);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandUi::kOmitted_id);
             }
         }
         else if (key == "text") {
@@ -7291,10 +7291,10 @@ NativeGameScriptCommandUi fromJson_NativeGameScriptCommandUi(const nlohmann::jso
 
 nlohmann::json toJson_NativeGameScriptCommandUi(const NativeGameScriptCommandUi& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandUi::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandUi::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
     if (value.text.has_value()) {
@@ -7322,7 +7322,7 @@ NativeGameScriptCommandEmitParticles fromJson_NativeGameScriptCommandEmitParticl
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandEmitParticles::kOmitted_kind);
             }
         }
         else if (key == "emitter") {
@@ -7346,7 +7346,7 @@ NativeGameScriptCommandEmitParticles fromJson_NativeGameScriptCommandEmitParticl
 
 nlohmann::json toJson_NativeGameScriptCommandEmitParticles(const NativeGameScriptCommandEmitParticles& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandEmitParticles::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.emitter.has_value()) {
@@ -7371,7 +7371,7 @@ NativeGameScriptCommandSetVisual fromJson_NativeGameScriptCommandSetVisual(const
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameScriptCommandSetVisual::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -7382,7 +7382,7 @@ NativeGameScriptCommandSetVisual fromJson_NativeGameScriptCommandSetVisual(const
         else if (key == "rotation") {
             if ((val.is_array() && val.size() == 4)) {
                 out.rotation = std::array<double, 4>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>(), val.at(3).get<double>()};
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameScriptCommandSetVisual::kOmitted_rotation);
             }
         }
     }
@@ -7391,13 +7391,13 @@ NativeGameScriptCommandSetVisual fromJson_NativeGameScriptCommandSetVisual(const
 
 nlohmann::json toJson_NativeGameScriptCommandSetVisual(const NativeGameScriptCommandSetVisual& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandSetVisual::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameScriptCommandSetVisual::kOmitted_rotation)) {
         obj["rotation"] = [&]() { const auto& tup = (value.rotation); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); a.push_back(nlohmann::json(std::get<3>(tup))); return a; }();
     }
     return obj;
@@ -7549,13 +7549,13 @@ NativeGame2dScriptCommandSpawn fromJson_NativeGame2dScriptCommandSpawn(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dScriptCommandSpawn::kOmitted_kind);
             }
         }
         else if (key == "entity") {
             if (val.is_object()) {
                 out.entity = fromJson_NativeGame2dEntity(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dScriptCommandSpawn::kOmitted_entity);
             }
         }
     }
@@ -7564,10 +7564,10 @@ NativeGame2dScriptCommandSpawn fromJson_NativeGame2dScriptCommandSpawn(const nlo
 
 nlohmann::json toJson_NativeGame2dScriptCommandSpawn(const NativeGame2dScriptCommandSpawn& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandSpawn::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandSpawn::kOmitted_entity)) {
         obj["entity"] = toJson_NativeGame2dEntity(value.entity);
     }
     return obj;
@@ -7583,7 +7583,7 @@ NativeGame2dScriptCommandPlayAnimation fromJson_NativeGame2dScriptCommandPlayAni
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dScriptCommandPlayAnimation::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -7594,7 +7594,7 @@ NativeGame2dScriptCommandPlayAnimation fromJson_NativeGame2dScriptCommandPlayAni
         else if (key == "clip") {
             if (val.is_string()) {
                 out.clip = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dScriptCommandPlayAnimation::kOmitted_clip);
             }
         }
     }
@@ -7603,13 +7603,13 @@ NativeGame2dScriptCommandPlayAnimation fromJson_NativeGame2dScriptCommandPlayAni
 
 nlohmann::json toJson_NativeGame2dScriptCommandPlayAnimation(const NativeGame2dScriptCommandPlayAnimation& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandPlayAnimation::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandPlayAnimation::kOmitted_clip)) {
         obj["clip"] = nlohmann::json(value.clip);
     }
     return obj;
@@ -7696,7 +7696,7 @@ NativeGame2dScriptCommandSetVisual fromJson_NativeGame2dScriptCommandSetVisual(c
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dScriptCommandSetVisual::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -7707,7 +7707,7 @@ NativeGame2dScriptCommandSetVisual fromJson_NativeGame2dScriptCommandSetVisual(c
         else if (key == "visual") {
             if (val.is_object()) {
                 out.visual = fromJson_NativeGame2dVisualOverride(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dScriptCommandSetVisual::kOmitted_visual);
             }
         }
     }
@@ -7716,13 +7716,13 @@ NativeGame2dScriptCommandSetVisual fromJson_NativeGame2dScriptCommandSetVisual(c
 
 nlohmann::json toJson_NativeGame2dScriptCommandSetVisual(const NativeGame2dScriptCommandSetVisual& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandSetVisual::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandSetVisual::kOmitted_visual)) {
         obj["visual"] = toJson_NativeGame2dVisualOverride(value.visual);
     }
     return obj;
@@ -7738,7 +7738,7 @@ NativeGame2dScriptCommandSetPosition fromJson_NativeGame2dScriptCommandSetPositi
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dScriptCommandSetPosition::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -7749,7 +7749,7 @@ NativeGame2dScriptCommandSetPosition fromJson_NativeGame2dScriptCommandSetPositi
         else if (key == "position") {
             if (val.is_object()) {
                 out.position = fromJson_NativeGame2dVector(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dScriptCommandSetPosition::kOmitted_position);
             }
         }
     }
@@ -7758,13 +7758,13 @@ NativeGame2dScriptCommandSetPosition fromJson_NativeGame2dScriptCommandSetPositi
 
 nlohmann::json toJson_NativeGame2dScriptCommandSetPosition(const NativeGame2dScriptCommandSetPosition& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandSetPosition::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandSetPosition::kOmitted_position)) {
         obj["position"] = toJson_NativeGame2dVector(value.position);
     }
     return obj;
@@ -7780,7 +7780,7 @@ NativeGame2dScriptCommandSetVelocity fromJson_NativeGame2dScriptCommandSetVeloci
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dScriptCommandSetVelocity::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -7791,7 +7791,7 @@ NativeGame2dScriptCommandSetVelocity fromJson_NativeGame2dScriptCommandSetVeloci
         else if (key == "velocity") {
             if (val.is_object()) {
                 out.velocity = fromJson_NativeGame2dVector(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dScriptCommandSetVelocity::kOmitted_velocity);
             }
         }
     }
@@ -7800,13 +7800,13 @@ NativeGame2dScriptCommandSetVelocity fromJson_NativeGame2dScriptCommandSetVeloci
 
 nlohmann::json toJson_NativeGame2dScriptCommandSetVelocity(const NativeGame2dScriptCommandSetVelocity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandSetVelocity::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandSetVelocity::kOmitted_velocity)) {
         obj["velocity"] = toJson_NativeGame2dVector(value.velocity);
     }
     return obj;
@@ -7822,7 +7822,7 @@ NativeGame2dScriptCommandMove fromJson_NativeGame2dScriptCommandMove(const nlohm
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dScriptCommandMove::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -7833,7 +7833,7 @@ NativeGame2dScriptCommandMove fromJson_NativeGame2dScriptCommandMove(const nlohm
         else if (key == "direction") {
             if (val.is_object()) {
                 out.direction = fromJson_NativeGame2dVector(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dScriptCommandMove::kOmitted_direction);
             }
         }
     }
@@ -7842,13 +7842,13 @@ NativeGame2dScriptCommandMove fromJson_NativeGame2dScriptCommandMove(const nlohm
 
 nlohmann::json toJson_NativeGame2dScriptCommandMove(const NativeGame2dScriptCommandMove& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandMove::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandMove::kOmitted_direction)) {
         obj["direction"] = toJson_NativeGame2dVector(value.direction);
     }
     return obj;
@@ -7864,31 +7864,31 @@ NativeGame2dScriptCommandQuery fromJson_NativeGame2dScriptCommandQuery(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dScriptCommandQuery::kOmitted_kind);
             }
         }
         else if (key == "queryId") {
             if (val.is_string()) {
                 out.queryId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dScriptCommandQuery::kOmitted_queryId);
             }
         }
         else if (key == "origin") {
             if (val.is_object()) {
                 out.origin = fromJson_NativeGame2dVector(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dScriptCommandQuery::kOmitted_origin);
             }
         }
         else if (key == "direction") {
             if (val.is_object()) {
                 out.direction = fromJson_NativeGame2dVector(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dScriptCommandQuery::kOmitted_direction);
             }
         }
         else if (key == "maxDistance") {
             if (val.is_number()) {
                 out.maxDistance = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGame2dScriptCommandQuery::kOmitted_maxDistance);
             }
         }
     }
@@ -7897,19 +7897,19 @@ NativeGame2dScriptCommandQuery fromJson_NativeGame2dScriptCommandQuery(const nlo
 
 nlohmann::json toJson_NativeGame2dScriptCommandQuery(const NativeGame2dScriptCommandQuery& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandQuery::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandQuery::kOmitted_queryId)) {
         obj["queryId"] = nlohmann::json(value.queryId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandQuery::kOmitted_origin)) {
         obj["origin"] = toJson_NativeGame2dVector(value.origin);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandQuery::kOmitted_direction)) {
         obj["direction"] = toJson_NativeGame2dVector(value.direction);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandQuery::kOmitted_maxDistance)) {
         obj["maxDistance"] = nlohmann::json(value.maxDistance);
     }
     return obj;
@@ -7925,7 +7925,7 @@ NativeGame2dScriptCommandAudio fromJson_NativeGame2dScriptCommandAudio(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dScriptCommandAudio::kOmitted_kind);
             }
         }
         else if (key == "id") {
@@ -7936,7 +7936,7 @@ NativeGame2dScriptCommandAudio fromJson_NativeGame2dScriptCommandAudio(const nlo
         else if (key == "assetId") {
             if (val.is_string()) {
                 out.assetId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dScriptCommandAudio::kOmitted_assetId);
             }
         }
         else if (key == "entityId") {
@@ -7947,25 +7947,25 @@ NativeGame2dScriptCommandAudio fromJson_NativeGame2dScriptCommandAudio(const nlo
         else if (key == "volume") {
             if (val.is_number()) {
                 out.volume = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dScriptCommandAudio::kOmitted_volume);
             }
         }
         else if (key == "loop") {
             if (val.is_boolean()) {
                 out.loop = val.get<bool>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGame2dScriptCommandAudio::kOmitted_loop);
             }
         }
         else if (key == "bus") {
             if (val.is_string()) {
                 out.bus = val.get<std::string>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGame2dScriptCommandAudio::kOmitted_bus);
             }
         }
         else if (key == "music") {
             if (val.is_boolean()) {
                 out.music = val.get<bool>();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGame2dScriptCommandAudio::kOmitted_music);
             }
         }
         else if (key == "position") {
@@ -7979,28 +7979,28 @@ NativeGame2dScriptCommandAudio fromJson_NativeGame2dScriptCommandAudio(const nlo
 
 nlohmann::json toJson_NativeGame2dScriptCommandAudio(const NativeGame2dScriptCommandAudio& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandAudio::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.id.has_value()) {
         obj["id"] = nlohmann::json(*value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandAudio::kOmitted_assetId)) {
         obj["assetId"] = nlohmann::json(value.assetId);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandAudio::kOmitted_volume)) {
         obj["volume"] = nlohmann::json(value.volume);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandAudio::kOmitted_loop)) {
         obj["loop"] = nlohmann::json(value.loop);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandAudio::kOmitted_bus)) {
         obj["bus"] = nlohmann::json(value.bus);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandAudio::kOmitted_music)) {
         obj["music"] = nlohmann::json(value.music);
     }
     if (value.position.has_value()) {
@@ -8019,7 +8019,7 @@ NativeGame2dScriptCommandParticles fromJson_NativeGame2dScriptCommandParticles(c
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dScriptCommandParticles::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
@@ -8030,7 +8030,7 @@ NativeGame2dScriptCommandParticles fromJson_NativeGame2dScriptCommandParticles(c
         else if (key == "count") {
             if (val.is_number()) {
                 out.count = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dScriptCommandParticles::kOmitted_count);
             }
         }
         else if (key == "position") {
@@ -8044,13 +8044,13 @@ NativeGame2dScriptCommandParticles fromJson_NativeGame2dScriptCommandParticles(c
 
 nlohmann::json toJson_NativeGame2dScriptCommandParticles(const NativeGame2dScriptCommandParticles& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandParticles::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dScriptCommandParticles::kOmitted_count)) {
         obj["count"] = nlohmann::json(value.count);
     }
     if (value.position.has_value()) {
@@ -8193,13 +8193,13 @@ NativeGameOperationAddScene fromJson_NativeGameOperationAddScene(const nlohmann:
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationAddScene::kOmitted_kind);
             }
         }
         else if (key == "scene") {
             if (val.is_object()) {
                 out.scene = fromJson_NativeGameScene(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationAddScene::kOmitted_scene);
             }
         }
     }
@@ -8208,10 +8208,10 @@ NativeGameOperationAddScene fromJson_NativeGameOperationAddScene(const nlohmann:
 
 nlohmann::json toJson_NativeGameOperationAddScene(const NativeGameOperationAddScene& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationAddScene::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationAddScene::kOmitted_scene)) {
         obj["scene"] = toJson_NativeGameScene(value.scene);
     }
     return obj;
@@ -8227,13 +8227,13 @@ NativeGameOperationRemoveScene fromJson_NativeGameOperationRemoveScene(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationRemoveScene::kOmitted_kind);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationRemoveScene::kOmitted_sceneId);
             }
         }
     }
@@ -8242,10 +8242,10 @@ NativeGameOperationRemoveScene fromJson_NativeGameOperationRemoveScene(const nlo
 
 nlohmann::json toJson_NativeGameOperationRemoveScene(const NativeGameOperationRemoveScene& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemoveScene::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemoveScene::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
     return obj;
@@ -8261,19 +8261,19 @@ NativeGameOperationAddEntity fromJson_NativeGameOperationAddEntity(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationAddEntity::kOmitted_kind);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationAddEntity::kOmitted_sceneId);
             }
         }
         else if (key == "entity") {
             if (val.is_object()) {
                 out.entity = fromJson_NativeGameEntity(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameOperationAddEntity::kOmitted_entity);
             }
         }
     }
@@ -8282,13 +8282,13 @@ NativeGameOperationAddEntity fromJson_NativeGameOperationAddEntity(const nlohman
 
 nlohmann::json toJson_NativeGameOperationAddEntity(const NativeGameOperationAddEntity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationAddEntity::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationAddEntity::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameOperationAddEntity::kOmitted_entity)) {
         obj["entity"] = toJson_NativeGameEntity(value.entity);
     }
     return obj;
@@ -8304,19 +8304,19 @@ NativeGameOperationUpdateEntity fromJson_NativeGameOperationUpdateEntity(const n
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationUpdateEntity::kOmitted_kind);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationUpdateEntity::kOmitted_sceneId);
             }
         }
         else if (key == "entity") {
             if (val.is_object()) {
                 out.entity = fromJson_NativeGameEntity(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameOperationUpdateEntity::kOmitted_entity);
             }
         }
     }
@@ -8325,13 +8325,13 @@ NativeGameOperationUpdateEntity fromJson_NativeGameOperationUpdateEntity(const n
 
 nlohmann::json toJson_NativeGameOperationUpdateEntity(const NativeGameOperationUpdateEntity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationUpdateEntity::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationUpdateEntity::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameOperationUpdateEntity::kOmitted_entity)) {
         obj["entity"] = toJson_NativeGameEntity(value.entity);
     }
     return obj;
@@ -8347,19 +8347,19 @@ NativeGameOperationRemoveEntity fromJson_NativeGameOperationRemoveEntity(const n
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationRemoveEntity::kOmitted_kind);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationRemoveEntity::kOmitted_sceneId);
             }
         }
         else if (key == "entityId") {
             if (val.is_string()) {
                 out.entityId = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameOperationRemoveEntity::kOmitted_entityId);
             }
         }
     }
@@ -8368,13 +8368,13 @@ NativeGameOperationRemoveEntity fromJson_NativeGameOperationRemoveEntity(const n
 
 nlohmann::json toJson_NativeGameOperationRemoveEntity(const NativeGameOperationRemoveEntity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemoveEntity::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemoveEntity::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemoveEntity::kOmitted_entityId)) {
         obj["entityId"] = nlohmann::json(value.entityId);
     }
     return obj;
@@ -8390,25 +8390,25 @@ NativeGameOperationCloneEntity fromJson_NativeGameOperationCloneEntity(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationCloneEntity::kOmitted_kind);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationCloneEntity::kOmitted_sceneId);
             }
         }
         else if (key == "entityId") {
             if (val.is_string()) {
                 out.entityId = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameOperationCloneEntity::kOmitted_entityId);
             }
         }
         else if (key == "newId") {
             if (val.is_string()) {
                 out.newId = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameOperationCloneEntity::kOmitted_newId);
             }
         }
     }
@@ -8417,16 +8417,16 @@ NativeGameOperationCloneEntity fromJson_NativeGameOperationCloneEntity(const nlo
 
 nlohmann::json toJson_NativeGameOperationCloneEntity(const NativeGameOperationCloneEntity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationCloneEntity::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationCloneEntity::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameOperationCloneEntity::kOmitted_entityId)) {
         obj["entityId"] = nlohmann::json(value.entityId);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameOperationCloneEntity::kOmitted_newId)) {
         obj["newId"] = nlohmann::json(value.newId);
     }
     return obj;
@@ -8442,13 +8442,13 @@ NativeGameOperationAddPrefab fromJson_NativeGameOperationAddPrefab(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationAddPrefab::kOmitted_kind);
             }
         }
         else if (key == "prefab") {
             if (val.is_object()) {
                 out.prefab = fromJson_NativeGamePrefab(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationAddPrefab::kOmitted_prefab);
             }
         }
     }
@@ -8457,10 +8457,10 @@ NativeGameOperationAddPrefab fromJson_NativeGameOperationAddPrefab(const nlohman
 
 nlohmann::json toJson_NativeGameOperationAddPrefab(const NativeGameOperationAddPrefab& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationAddPrefab::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationAddPrefab::kOmitted_prefab)) {
         obj["prefab"] = toJson_NativeGamePrefab(value.prefab);
     }
     return obj;
@@ -8476,13 +8476,13 @@ NativeGameOperationRemovePrefab fromJson_NativeGameOperationRemovePrefab(const n
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationRemovePrefab::kOmitted_kind);
             }
         }
         else if (key == "prefabId") {
             if (val.is_string()) {
                 out.prefabId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationRemovePrefab::kOmitted_prefabId);
             }
         }
     }
@@ -8491,10 +8491,10 @@ NativeGameOperationRemovePrefab fromJson_NativeGameOperationRemovePrefab(const n
 
 nlohmann::json toJson_NativeGameOperationRemovePrefab(const NativeGameOperationRemovePrefab& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemovePrefab::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemovePrefab::kOmitted_prefabId)) {
         obj["prefabId"] = nlohmann::json(value.prefabId);
     }
     return obj;
@@ -8510,13 +8510,13 @@ NativeGameOperationSetScript fromJson_NativeGameOperationSetScript(const nlohman
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationSetScript::kOmitted_kind);
             }
         }
         else if (key == "script") {
             if (val.is_object()) {
                 out.script = fromJson_NativeGameScript(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationSetScript::kOmitted_script);
             }
         }
     }
@@ -8525,10 +8525,10 @@ NativeGameOperationSetScript fromJson_NativeGameOperationSetScript(const nlohman
 
 nlohmann::json toJson_NativeGameOperationSetScript(const NativeGameOperationSetScript& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationSetScript::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationSetScript::kOmitted_script)) {
         obj["script"] = toJson_NativeGameScript(value.script);
     }
     return obj;
@@ -8544,13 +8544,13 @@ NativeGameOperationRemoveScript fromJson_NativeGameOperationRemoveScript(const n
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationRemoveScript::kOmitted_kind);
             }
         }
         else if (key == "scriptId") {
             if (val.is_string()) {
                 out.scriptId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationRemoveScript::kOmitted_scriptId);
             }
         }
     }
@@ -8559,10 +8559,10 @@ NativeGameOperationRemoveScript fromJson_NativeGameOperationRemoveScript(const n
 
 nlohmann::json toJson_NativeGameOperationRemoveScript(const NativeGameOperationRemoveScript& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemoveScript::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemoveScript::kOmitted_scriptId)) {
         obj["scriptId"] = nlohmann::json(value.scriptId);
     }
     return obj;
@@ -8578,13 +8578,13 @@ NativeGameOperationSetAsset fromJson_NativeGameOperationSetAsset(const nlohmann:
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationSetAsset::kOmitted_kind);
             }
         }
         else if (key == "asset") {
             if (val.is_object()) {
                 out.asset = fromJson_NativeGameAsset(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationSetAsset::kOmitted_asset);
             }
         }
     }
@@ -8593,10 +8593,10 @@ NativeGameOperationSetAsset fromJson_NativeGameOperationSetAsset(const nlohmann:
 
 nlohmann::json toJson_NativeGameOperationSetAsset(const NativeGameOperationSetAsset& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationSetAsset::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationSetAsset::kOmitted_asset)) {
         obj["asset"] = toJson_NativeGameAsset(value.asset);
     }
     return obj;
@@ -8612,13 +8612,13 @@ NativeGameOperationRemoveAsset fromJson_NativeGameOperationRemoveAsset(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationRemoveAsset::kOmitted_kind);
             }
         }
         else if (key == "assetId") {
             if (val.is_string()) {
                 out.assetId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationRemoveAsset::kOmitted_assetId);
             }
         }
     }
@@ -8627,10 +8627,10 @@ NativeGameOperationRemoveAsset fromJson_NativeGameOperationRemoveAsset(const nlo
 
 nlohmann::json toJson_NativeGameOperationRemoveAsset(const NativeGameOperationRemoveAsset& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemoveAsset::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationRemoveAsset::kOmitted_assetId)) {
         obj["assetId"] = nlohmann::json(value.assetId);
     }
     return obj;
@@ -8646,13 +8646,13 @@ NativeGameOperationSetInputActions fromJson_NativeGameOperationSetInputActions(c
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationSetInputActions::kOmitted_kind);
             }
         }
         else if (key == "inputActions") {
             if (val.is_array()) {
                 out.inputActions = [&]() { std::vector<NativeGameInputAction> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameInputAction(el)); } return v; }();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationSetInputActions::kOmitted_inputActions);
             }
         }
     }
@@ -8661,10 +8661,10 @@ NativeGameOperationSetInputActions fromJson_NativeGameOperationSetInputActions(c
 
 nlohmann::json toJson_NativeGameOperationSetInputActions(const NativeGameOperationSetInputActions& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationSetInputActions::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationSetInputActions::kOmitted_inputActions)) {
         obj["inputActions"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.inputActions)) { a.push_back(toJson_NativeGameInputAction(el)); } return a; }();
     }
     return obj;
@@ -8680,13 +8680,13 @@ NativeGameOperationSetTitle fromJson_NativeGameOperationSetTitle(const nlohmann:
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationSetTitle::kOmitted_kind);
             }
         }
         else if (key == "title") {
             if (val.is_string()) {
                 out.title = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationSetTitle::kOmitted_title);
             }
         }
     }
@@ -8695,10 +8695,10 @@ NativeGameOperationSetTitle fromJson_NativeGameOperationSetTitle(const nlohmann:
 
 nlohmann::json toJson_NativeGameOperationSetTitle(const NativeGameOperationSetTitle& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationSetTitle::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationSetTitle::kOmitted_title)) {
         obj["title"] = nlohmann::json(value.title);
     }
     return obj;
@@ -8714,13 +8714,13 @@ NativeGameOperationReplaceDocument fromJson_NativeGameOperationReplaceDocument(c
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameOperationReplaceDocument::kOmitted_kind);
             }
         }
         else if (key == "document") {
             if (val.is_object()) {
                 out.document = fromJson_NativeGame3dDocument(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameOperationReplaceDocument::kOmitted_document);
             }
         }
     }
@@ -8729,10 +8729,10 @@ NativeGameOperationReplaceDocument fromJson_NativeGameOperationReplaceDocument(c
 
 nlohmann::json toJson_NativeGameOperationReplaceDocument(const NativeGameOperationReplaceDocument& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameOperationReplaceDocument::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameOperationReplaceDocument::kOmitted_document)) {
         obj["document"] = toJson_NativeGame3dDocument(value.document);
     }
     return obj;
@@ -8860,19 +8860,19 @@ NativeGameTransaction fromJson_NativeGameTransaction(const nlohmann::json& obj) 
         if (key == "requestId") {
             if (val.is_string()) {
                 out.requestId = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameTransaction::kOmitted_requestId);
             }
         }
         else if (key == "expectedRevision") {
             if (val.is_number()) {
                 out.expectedRevision = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameTransaction::kOmitted_expectedRevision);
             }
         }
         else if (key == "operations") {
             if (val.is_array()) {
                 out.operations = [&]() { std::vector<NativeGameOperation> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameOperation(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameTransaction::kOmitted_operations);
             }
         }
     }
@@ -8881,13 +8881,13 @@ NativeGameTransaction fromJson_NativeGameTransaction(const nlohmann::json& obj) 
 
 nlohmann::json toJson_NativeGameTransaction(const NativeGameTransaction& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameTransaction::kOmitted_requestId)) {
         obj["requestId"] = nlohmann::json(value.requestId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameTransaction::kOmitted_expectedRevision)) {
         obj["expectedRevision"] = nlohmann::json(value.expectedRevision);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameTransaction::kOmitted_operations)) {
         obj["operations"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.operations)) { a.push_back(toJson_NativeGameOperation(el)); } return a; }();
     }
     return obj;
@@ -8903,13 +8903,13 @@ NativeGame2dOperationSetAsset fromJson_NativeGame2dOperationSetAsset(const nlohm
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dOperationSetAsset::kOmitted_kind);
             }
         }
         else if (key == "asset") {
             if (val.is_object()) {
                 out.asset = fromJson_NativeGame2dAsset(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dOperationSetAsset::kOmitted_asset);
             }
         }
     }
@@ -8918,10 +8918,10 @@ NativeGame2dOperationSetAsset fromJson_NativeGame2dOperationSetAsset(const nlohm
 
 nlohmann::json toJson_NativeGame2dOperationSetAsset(const NativeGame2dOperationSetAsset& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationSetAsset::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationSetAsset::kOmitted_asset)) {
         obj["asset"] = toJson_NativeGame2dAsset(value.asset);
     }
     return obj;
@@ -8937,13 +8937,13 @@ NativeGame2dOperationAddScene fromJson_NativeGame2dOperationAddScene(const nlohm
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dOperationAddScene::kOmitted_kind);
             }
         }
         else if (key == "scene") {
             if (val.is_object()) {
                 out.scene = fromJson_NativeGame2dScene(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dOperationAddScene::kOmitted_scene);
             }
         }
     }
@@ -8952,10 +8952,10 @@ NativeGame2dOperationAddScene fromJson_NativeGame2dOperationAddScene(const nlohm
 
 nlohmann::json toJson_NativeGame2dOperationAddScene(const NativeGame2dOperationAddScene& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationAddScene::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationAddScene::kOmitted_scene)) {
         obj["scene"] = toJson_NativeGame2dScene(value.scene);
     }
     return obj;
@@ -8971,19 +8971,19 @@ NativeGame2dOperationAddEntity fromJson_NativeGame2dOperationAddEntity(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dOperationAddEntity::kOmitted_kind);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dOperationAddEntity::kOmitted_sceneId);
             }
         }
         else if (key == "entity") {
             if (val.is_object()) {
                 out.entity = fromJson_NativeGame2dEntity(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dOperationAddEntity::kOmitted_entity);
             }
         }
     }
@@ -8992,13 +8992,13 @@ NativeGame2dOperationAddEntity fromJson_NativeGame2dOperationAddEntity(const nlo
 
 nlohmann::json toJson_NativeGame2dOperationAddEntity(const NativeGame2dOperationAddEntity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationAddEntity::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationAddEntity::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationAddEntity::kOmitted_entity)) {
         obj["entity"] = toJson_NativeGame2dEntity(value.entity);
     }
     return obj;
@@ -9014,19 +9014,19 @@ NativeGame2dOperationUpdateEntity fromJson_NativeGame2dOperationUpdateEntity(con
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dOperationUpdateEntity::kOmitted_kind);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dOperationUpdateEntity::kOmitted_sceneId);
             }
         }
         else if (key == "entity") {
             if (val.is_object()) {
                 out.entity = fromJson_NativeGame2dEntity(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dOperationUpdateEntity::kOmitted_entity);
             }
         }
     }
@@ -9035,13 +9035,13 @@ NativeGame2dOperationUpdateEntity fromJson_NativeGame2dOperationUpdateEntity(con
 
 nlohmann::json toJson_NativeGame2dOperationUpdateEntity(const NativeGame2dOperationUpdateEntity& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationUpdateEntity::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationUpdateEntity::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationUpdateEntity::kOmitted_entity)) {
         obj["entity"] = toJson_NativeGame2dEntity(value.entity);
     }
     return obj;
@@ -9057,13 +9057,13 @@ NativeGame2dOperationAddPrefab fromJson_NativeGame2dOperationAddPrefab(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dOperationAddPrefab::kOmitted_kind);
             }
         }
         else if (key == "prefab") {
             if (val.is_object()) {
                 out.prefab = fromJson_NativeGame2dPrefab(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dOperationAddPrefab::kOmitted_prefab);
             }
         }
     }
@@ -9072,10 +9072,10 @@ NativeGame2dOperationAddPrefab fromJson_NativeGame2dOperationAddPrefab(const nlo
 
 nlohmann::json toJson_NativeGame2dOperationAddPrefab(const NativeGame2dOperationAddPrefab& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationAddPrefab::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationAddPrefab::kOmitted_prefab)) {
         obj["prefab"] = toJson_NativeGame2dPrefab(value.prefab);
     }
     return obj;
@@ -9091,13 +9091,13 @@ NativeGame2dOperationReplaceDocument fromJson_NativeGame2dOperationReplaceDocume
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dOperationReplaceDocument::kOmitted_kind);
             }
         }
         else if (key == "document") {
             if (val.is_object()) {
                 out.document = fromJson_NativeGame2dDocument(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dOperationReplaceDocument::kOmitted_document);
             }
         }
     }
@@ -9106,10 +9106,10 @@ NativeGame2dOperationReplaceDocument fromJson_NativeGame2dOperationReplaceDocume
 
 nlohmann::json toJson_NativeGame2dOperationReplaceDocument(const NativeGame2dOperationReplaceDocument& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationReplaceDocument::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dOperationReplaceDocument::kOmitted_document)) {
         obj["document"] = toJson_NativeGame2dDocument(value.document);
     }
     return obj;
@@ -9237,19 +9237,19 @@ NativeGame2dTransaction fromJson_NativeGame2dTransaction(const nlohmann::json& o
         if (key == "requestId") {
             if (val.is_string()) {
                 out.requestId = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame2dTransaction::kOmitted_requestId);
             }
         }
         else if (key == "expectedRevision") {
             if (val.is_number()) {
                 out.expectedRevision = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGame2dTransaction::kOmitted_expectedRevision);
             }
         }
         else if (key == "operations") {
             if (val.is_array()) {
                 out.operations = [&]() { std::vector<NativeGame2dOperation> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dOperation(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGame2dTransaction::kOmitted_operations);
             }
         }
     }
@@ -9258,13 +9258,13 @@ NativeGame2dTransaction fromJson_NativeGame2dTransaction(const nlohmann::json& o
 
 nlohmann::json toJson_NativeGame2dTransaction(const NativeGame2dTransaction& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame2dTransaction::kOmitted_requestId)) {
         obj["requestId"] = nlohmann::json(value.requestId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGame2dTransaction::kOmitted_expectedRevision)) {
         obj["expectedRevision"] = nlohmann::json(value.expectedRevision);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGame2dTransaction::kOmitted_operations)) {
         obj["operations"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.operations)) { a.push_back(toJson_NativeGame2dOperation(el)); } return a; }();
     }
     return obj;
@@ -9280,26 +9280,26 @@ NativeGameEventOption0 fromJson_NativeGameEventOption0(const nlohmann::json& obj
         if (key == "a") {
             if (val.is_string()) {
                 out.a = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEventOption0::kOmitted_a);
             }
         }
         else if (key == "b") {
             if (val.is_string()) {
                 out.b = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEventOption0::kOmitted_b);
             }
         }
         else if (key == "sensor") {
             if (val.is_boolean()) {
                 out.sensor = val.get<bool>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameEventOption0::kOmitted_sensor);
             }
         }
         else if (key == "phase") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGameEventOption0Phase(val.get_ref<const std::string&>())) {
                     out.phase = *parsed;
-                    out.omittedFields_.reset(3);
+                    out.omittedFields_.reset(NativeGameEventOption0::kOmitted_phase);
                 }
             }
         }
@@ -9319,16 +9319,16 @@ NativeGameEventOption0 fromJson_NativeGameEventOption0(const nlohmann::json& obj
 
 nlohmann::json toJson_NativeGameEventOption0(const NativeGameEventOption0& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEventOption0::kOmitted_a)) {
         obj["a"] = nlohmann::json(value.a);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEventOption0::kOmitted_b)) {
         obj["b"] = nlohmann::json(value.b);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameEventOption0::kOmitted_sensor)) {
         obj["sensor"] = nlohmann::json(value.sensor);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameEventOption0::kOmitted_phase)) {
         obj["phase"] = nlohmann::json(std::string(toJsonString(value.phase)));
     }
     if (value.normalX.has_value()) {
@@ -9350,13 +9350,13 @@ NativeGameEventOption1 fromJson_NativeGameEventOption1(const nlohmann::json& obj
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEventOption1::kOmitted_kind);
             }
         }
         else if (key == "name") {
             if (val.is_string()) {
                 out.name = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEventOption1::kOmitted_name);
             }
         }
         else if (key == "data") {
@@ -9373,10 +9373,10 @@ NativeGameEventOption1 fromJson_NativeGameEventOption1(const nlohmann::json& obj
 
 nlohmann::json toJson_NativeGameEventOption1(const NativeGameEventOption1& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEventOption1::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEventOption1::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
     }
     if (value.data.has_value()) {
@@ -9398,13 +9398,13 @@ NativeGameEventOption2 fromJson_NativeGameEventOption2(const nlohmann::json& obj
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEventOption2::kOmitted_kind);
             }
         }
         else if (key == "entityId") {
             if (val.is_string()) {
                 out.entityId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEventOption2::kOmitted_entityId);
             }
         }
     }
@@ -9413,10 +9413,10 @@ NativeGameEventOption2 fromJson_NativeGameEventOption2(const nlohmann::json& obj
 
 nlohmann::json toJson_NativeGameEventOption2(const NativeGameEventOption2& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEventOption2::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEventOption2::kOmitted_entityId)) {
         obj["entityId"] = nlohmann::json(value.entityId);
     }
     return obj;
@@ -9432,13 +9432,13 @@ NativeGameEventOption3 fromJson_NativeGameEventOption3(const nlohmann::json& obj
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameEventOption3::kOmitted_kind);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameEventOption3::kOmitted_sceneId);
             }
         }
     }
@@ -9447,10 +9447,10 @@ NativeGameEventOption3 fromJson_NativeGameEventOption3(const nlohmann::json& obj
 
 nlohmann::json toJson_NativeGameEventOption3(const NativeGameEventOption3& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameEventOption3::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameEventOption3::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
     return obj;
@@ -9510,19 +9510,19 @@ NativePresentationEventOption0 fromJson_NativePresentationEventOption0(const nlo
         if (key == "generation") {
             if (val.is_number()) {
                 out.generation = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativePresentationEventOption0::kOmitted_generation);
             }
         }
         else if (key == "tick") {
             if (val.is_number()) {
                 out.tick = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativePresentationEventOption0::kOmitted_tick);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativePresentationEventOption0::kOmitted_id);
             }
         }
         else if (key == "entityId") {
@@ -9533,13 +9533,13 @@ NativePresentationEventOption0 fromJson_NativePresentationEventOption0(const nlo
         else if (key == "presentationType") {
             if (val.is_string()) {
                 out.presentationType = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativePresentationEventOption0::kOmitted_presentationType);
             }
         }
         else if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativePresentationEventOption0::kOmitted_kind);
             }
         }
         else if (key == "emitter") {
@@ -9558,22 +9558,22 @@ NativePresentationEventOption0 fromJson_NativePresentationEventOption0(const nlo
 
 nlohmann::json toJson_NativePresentationEventOption0(const NativePresentationEventOption0& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption0::kOmitted_generation)) {
         obj["generation"] = nlohmann::json(value.generation);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption0::kOmitted_tick)) {
         obj["tick"] = nlohmann::json(value.tick);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption0::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption0::kOmitted_presentationType)) {
         obj["presentationType"] = nlohmann::json(value.presentationType);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption0::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
     if (value.emitter.has_value()) {
@@ -9619,19 +9619,19 @@ NativePresentationEventOption1 fromJson_NativePresentationEventOption1(const nlo
         if (key == "generation") {
             if (val.is_number()) {
                 out.generation = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativePresentationEventOption1::kOmitted_generation);
             }
         }
         else if (key == "tick") {
             if (val.is_number()) {
                 out.tick = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativePresentationEventOption1::kOmitted_tick);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativePresentationEventOption1::kOmitted_id);
             }
         }
         else if (key == "entityId") {
@@ -9642,43 +9642,43 @@ NativePresentationEventOption1 fromJson_NativePresentationEventOption1(const nlo
         else if (key == "presentationType") {
             if (val.is_string()) {
                 out.presentationType = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativePresentationEventOption1::kOmitted_presentationType);
             }
         }
         else if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativePresentationEventOption1::kOmitted_kind);
             }
         }
         else if (key == "assetId") {
             if (val.is_string()) {
                 out.assetId = val.get<std::string>();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativePresentationEventOption1::kOmitted_assetId);
             }
         }
         else if (key == "volume") {
             if (val.is_number()) {
                 out.volume = val.get<double>();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativePresentationEventOption1::kOmitted_volume);
             }
         }
         else if (key == "loop") {
             if (val.is_boolean()) {
                 out.loop = val.get<bool>();
-                out.omittedFields_.reset(7);
+                out.omittedFields_.reset(NativePresentationEventOption1::kOmitted_loop);
             }
         }
         else if (key == "bus") {
             if (val.is_string()) {
                 out.bus = val.get<std::string>();
-                out.omittedFields_.reset(8);
+                out.omittedFields_.reset(NativePresentationEventOption1::kOmitted_bus);
             }
         }
         else if (key == "music") {
             if (val.is_boolean()) {
                 out.music = val.get<bool>();
-                out.omittedFields_.reset(9);
+                out.omittedFields_.reset(NativePresentationEventOption1::kOmitted_music);
             }
         }
         else if (key == "position") {
@@ -9695,37 +9695,37 @@ NativePresentationEventOption1 fromJson_NativePresentationEventOption1(const nlo
 
 nlohmann::json toJson_NativePresentationEventOption1(const NativePresentationEventOption1& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption1::kOmitted_generation)) {
         obj["generation"] = nlohmann::json(value.generation);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption1::kOmitted_tick)) {
         obj["tick"] = nlohmann::json(value.tick);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption1::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption1::kOmitted_presentationType)) {
         obj["presentationType"] = nlohmann::json(value.presentationType);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption1::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption1::kOmitted_assetId)) {
         obj["assetId"] = nlohmann::json(value.assetId);
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption1::kOmitted_volume)) {
         obj["volume"] = nlohmann::json(value.volume);
     }
-    if (!value.omittedFields_.test(7)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption1::kOmitted_loop)) {
         obj["loop"] = nlohmann::json(value.loop);
     }
-    if (!value.omittedFields_.test(8)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption1::kOmitted_bus)) {
         obj["bus"] = nlohmann::json(value.bus);
     }
-    if (!value.omittedFields_.test(9)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption1::kOmitted_music)) {
         obj["music"] = nlohmann::json(value.music);
     }
     if (value.position.has_value()) {
@@ -9747,19 +9747,19 @@ NativePresentationEventOption2 fromJson_NativePresentationEventOption2(const nlo
         if (key == "generation") {
             if (val.is_number()) {
                 out.generation = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativePresentationEventOption2::kOmitted_generation);
             }
         }
         else if (key == "tick") {
             if (val.is_number()) {
                 out.tick = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativePresentationEventOption2::kOmitted_tick);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativePresentationEventOption2::kOmitted_id);
             }
         }
         else if (key == "entityId") {
@@ -9770,19 +9770,19 @@ NativePresentationEventOption2 fromJson_NativePresentationEventOption2(const nlo
         else if (key == "presentationType") {
             if (val.is_string()) {
                 out.presentationType = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativePresentationEventOption2::kOmitted_presentationType);
             }
         }
         else if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativePresentationEventOption2::kOmitted_kind);
             }
         }
         else if (key == "voiceId") {
             if (val.is_string()) {
                 out.voiceId = val.get<std::string>();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativePresentationEventOption2::kOmitted_voiceId);
             }
         }
     }
@@ -9791,25 +9791,25 @@ NativePresentationEventOption2 fromJson_NativePresentationEventOption2(const nlo
 
 nlohmann::json toJson_NativePresentationEventOption2(const NativePresentationEventOption2& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption2::kOmitted_generation)) {
         obj["generation"] = nlohmann::json(value.generation);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption2::kOmitted_tick)) {
         obj["tick"] = nlohmann::json(value.tick);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption2::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption2::kOmitted_presentationType)) {
         obj["presentationType"] = nlohmann::json(value.presentationType);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption2::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption2::kOmitted_voiceId)) {
         obj["voiceId"] = nlohmann::json(value.voiceId);
     }
     return obj;
@@ -9825,19 +9825,19 @@ NativePresentationEventOption3 fromJson_NativePresentationEventOption3(const nlo
         if (key == "generation") {
             if (val.is_number()) {
                 out.generation = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativePresentationEventOption3::kOmitted_generation);
             }
         }
         else if (key == "tick") {
             if (val.is_number()) {
                 out.tick = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativePresentationEventOption3::kOmitted_tick);
             }
         }
         else if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativePresentationEventOption3::kOmitted_id);
             }
         }
         else if (key == "entityId") {
@@ -9848,19 +9848,19 @@ NativePresentationEventOption3 fromJson_NativePresentationEventOption3(const nlo
         else if (key == "presentationType") {
             if (val.is_string()) {
                 out.presentationType = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativePresentationEventOption3::kOmitted_presentationType);
             }
         }
         else if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativePresentationEventOption3::kOmitted_kind);
             }
         }
         else if (key == "count") {
             if (val.is_number()) {
                 out.count = detail::toInt64(val);
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativePresentationEventOption3::kOmitted_count);
             }
         }
         else if (key == "position") {
@@ -9872,25 +9872,25 @@ NativePresentationEventOption3 fromJson_NativePresentationEventOption3(const nlo
 
 nlohmann::json toJson_NativePresentationEventOption3(const NativePresentationEventOption3& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption3::kOmitted_generation)) {
         obj["generation"] = nlohmann::json(value.generation);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption3::kOmitted_tick)) {
         obj["tick"] = nlohmann::json(value.tick);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption3::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
     if (value.entityId.has_value()) {
         obj["entityId"] = nlohmann::json(*value.entityId);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption3::kOmitted_presentationType)) {
         obj["presentationType"] = nlohmann::json(value.presentationType);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption3::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativePresentationEventOption3::kOmitted_count)) {
         obj["count"] = nlohmann::json(value.count);
     }
     if (value.position.has_value()) {
@@ -9957,45 +9957,45 @@ NativeSaveRequestSave fromJson_NativeSaveRequestSave(const nlohmann::json& obj) 
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeSaveRequestSave::kOmitted_kind);
             }
         }
         else if (key == "scope") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeSaveScope(val.get_ref<const std::string&>())) {
                     out.scope = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.omittedFields_.reset(NativeSaveRequestSave::kOmitted_scope);
                 }
             }
         }
         else if (key == "slot") {
             if (val.is_string()) {
                 out.slot = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeSaveRequestSave::kOmitted_slot);
             }
         }
         else if (key == "data") {
             if (val.is_object()) {
                 out.data = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeSaveRequestSave::kOmitted_data);
             }
         }
         else if (key == "generation") {
             if (val.is_number()) {
                 out.generation = detail::toInt64(val);
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeSaveRequestSave::kOmitted_generation);
             }
         }
         else if (key == "tick") {
             if (val.is_number()) {
                 out.tick = detail::toInt64(val);
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeSaveRequestSave::kOmitted_tick);
             }
         }
         else if (key == "sequence") {
             if (val.is_number()) {
                 out.sequence = detail::toInt64(val);
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeSaveRequestSave::kOmitted_sequence);
             }
         }
     }
@@ -10004,25 +10004,25 @@ NativeSaveRequestSave fromJson_NativeSaveRequestSave(const nlohmann::json& obj) 
 
 nlohmann::json toJson_NativeSaveRequestSave(const NativeSaveRequestSave& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeSaveRequestSave::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeSaveRequestSave::kOmitted_scope)) {
         obj["scope"] = nlohmann::json(std::string(toJsonString(value.scope)));
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeSaveRequestSave::kOmitted_slot)) {
         obj["slot"] = nlohmann::json(value.slot);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeSaveRequestSave::kOmitted_data)) {
         obj["data"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.data)) { o[mk] = toJson(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeSaveRequestSave::kOmitted_generation)) {
         obj["generation"] = nlohmann::json(value.generation);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeSaveRequestSave::kOmitted_tick)) {
         obj["tick"] = nlohmann::json(value.tick);
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeSaveRequestSave::kOmitted_sequence)) {
         obj["sequence"] = nlohmann::json(value.sequence);
     }
     return obj;
@@ -10038,39 +10038,39 @@ NativeSaveRequestLoad fromJson_NativeSaveRequestLoad(const nlohmann::json& obj) 
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeSaveRequestLoad::kOmitted_kind);
             }
         }
         else if (key == "scope") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeSaveScope(val.get_ref<const std::string&>())) {
                     out.scope = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.omittedFields_.reset(NativeSaveRequestLoad::kOmitted_scope);
                 }
             }
         }
         else if (key == "slot") {
             if (val.is_string()) {
                 out.slot = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeSaveRequestLoad::kOmitted_slot);
             }
         }
         else if (key == "generation") {
             if (val.is_number()) {
                 out.generation = detail::toInt64(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeSaveRequestLoad::kOmitted_generation);
             }
         }
         else if (key == "tick") {
             if (val.is_number()) {
                 out.tick = detail::toInt64(val);
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeSaveRequestLoad::kOmitted_tick);
             }
         }
         else if (key == "sequence") {
             if (val.is_number()) {
                 out.sequence = detail::toInt64(val);
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeSaveRequestLoad::kOmitted_sequence);
             }
         }
     }
@@ -10079,22 +10079,22 @@ NativeSaveRequestLoad fromJson_NativeSaveRequestLoad(const nlohmann::json& obj) 
 
 nlohmann::json toJson_NativeSaveRequestLoad(const NativeSaveRequestLoad& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeSaveRequestLoad::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeSaveRequestLoad::kOmitted_scope)) {
         obj["scope"] = nlohmann::json(std::string(toJsonString(value.scope)));
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeSaveRequestLoad::kOmitted_slot)) {
         obj["slot"] = nlohmann::json(value.slot);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeSaveRequestLoad::kOmitted_generation)) {
         obj["generation"] = nlohmann::json(value.generation);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeSaveRequestLoad::kOmitted_tick)) {
         obj["tick"] = nlohmann::json(value.tick);
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeSaveRequestLoad::kOmitted_sequence)) {
         obj["sequence"] = nlohmann::json(value.sequence);
     }
     return obj;
@@ -10144,19 +10144,19 @@ NativeFrame2DQueryResultsItem fromJson_NativeFrame2DQueryResultsItem(const nlohm
         if (key == "queryId") {
             if (val.is_string()) {
                 out.queryId = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeFrame2DQueryResultsItem::kOmitted_queryId);
             }
         }
         else if (key == "ownerId") {
             if (val.is_string()) {
                 out.ownerId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeFrame2DQueryResultsItem::kOmitted_ownerId);
             }
         }
         else if (key == "hit") {
             if (val.is_boolean()) {
                 out.hit = val.get<bool>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeFrame2DQueryResultsItem::kOmitted_hit);
             }
         }
         else if (key == "entityId") {
@@ -10183,13 +10183,13 @@ NativeFrame2DQueryResultsItem fromJson_NativeFrame2DQueryResultsItem(const nlohm
 
 nlohmann::json toJson_NativeFrame2DQueryResultsItem(const NativeFrame2DQueryResultsItem& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeFrame2DQueryResultsItem::kOmitted_queryId)) {
         obj["queryId"] = nlohmann::json(value.queryId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeFrame2DQueryResultsItem::kOmitted_ownerId)) {
         obj["ownerId"] = nlohmann::json(value.ownerId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeFrame2DQueryResultsItem::kOmitted_hit)) {
         obj["hit"] = nlohmann::json(value.hit);
     }
     if (value.entityId.has_value()) {
@@ -10217,25 +10217,25 @@ NativeFrame2DLogsItem fromJson_NativeFrame2DLogsItem(const nlohmann::json& obj) 
         if (key == "entityId") {
             if (val.is_string()) {
                 out.entityId = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeFrame2DLogsItem::kOmitted_entityId);
             }
         }
         else if (key == "behaviorId") {
             if (val.is_string()) {
                 out.behaviorId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeFrame2DLogsItem::kOmitted_behaviorId);
             }
         }
         else if (key == "tick") {
             if (val.is_number()) {
                 out.tick = detail::toInt64(val);
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeFrame2DLogsItem::kOmitted_tick);
             }
         }
         else if (key == "message") {
             if (val.is_string()) {
                 out.message = val.get<std::string>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeFrame2DLogsItem::kOmitted_message);
             }
         }
     }
@@ -10244,16 +10244,16 @@ NativeFrame2DLogsItem fromJson_NativeFrame2DLogsItem(const nlohmann::json& obj) 
 
 nlohmann::json toJson_NativeFrame2DLogsItem(const NativeFrame2DLogsItem& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeFrame2DLogsItem::kOmitted_entityId)) {
         obj["entityId"] = nlohmann::json(value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeFrame2DLogsItem::kOmitted_behaviorId)) {
         obj["behaviorId"] = nlohmann::json(value.behaviorId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeFrame2DLogsItem::kOmitted_tick)) {
         obj["tick"] = nlohmann::json(value.tick);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeFrame2DLogsItem::kOmitted_message)) {
         obj["message"] = nlohmann::json(value.message);
     }
     return obj;
@@ -10269,25 +10269,25 @@ NativeFrameEntity2DTouching fromJson_NativeFrameEntity2DTouching(const nlohmann:
         if (key == "up") {
             if (val.is_boolean()) {
                 out.up = val.get<bool>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeFrameEntity2DTouching::kOmitted_up);
             }
         }
         else if (key == "down") {
             if (val.is_boolean()) {
                 out.down = val.get<bool>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeFrameEntity2DTouching::kOmitted_down);
             }
         }
         else if (key == "left") {
             if (val.is_boolean()) {
                 out.left = val.get<bool>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeFrameEntity2DTouching::kOmitted_left);
             }
         }
         else if (key == "right") {
             if (val.is_boolean()) {
                 out.right = val.get<bool>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeFrameEntity2DTouching::kOmitted_right);
             }
         }
     }
@@ -10296,16 +10296,16 @@ NativeFrameEntity2DTouching fromJson_NativeFrameEntity2DTouching(const nlohmann:
 
 nlohmann::json toJson_NativeFrameEntity2DTouching(const NativeFrameEntity2DTouching& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2DTouching::kOmitted_up)) {
         obj["up"] = nlohmann::json(value.up);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2DTouching::kOmitted_down)) {
         obj["down"] = nlohmann::json(value.down);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2DTouching::kOmitted_left)) {
         obj["left"] = nlohmann::json(value.left);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2DTouching::kOmitted_right)) {
         obj["right"] = nlohmann::json(value.right);
     }
     return obj;
@@ -10321,13 +10321,13 @@ NativeFrameEntity2D fromJson_NativeFrameEntity2D(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeFrameEntity2D::kOmitted_id);
             }
         }
         else if (key == "name") {
             if (val.is_string()) {
                 out.name = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeFrameEntity2D::kOmitted_name);
             }
         }
         else if (key == "parentId") {
@@ -10343,13 +10343,13 @@ NativeFrameEntity2D fromJson_NativeFrameEntity2D(const nlohmann::json& obj) {
         else if (key == "prefabOverrides") {
             if (val.is_array()) {
                 out.prefabOverrides = [&]() { std::vector<NativeGame2dPrefabOverride> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dPrefabOverride(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeFrameEntity2D::kOmitted_prefabOverrides);
             }
         }
         else if (key == "transform") {
             if (val.is_object()) {
                 out.transform = fromJson_NativeGame2dTransform(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeFrameEntity2D::kOmitted_transform);
             }
         }
         else if (key == "body2d") {
@@ -10395,19 +10395,19 @@ NativeFrameEntity2D fromJson_NativeFrameEntity2D(const nlohmann::json& obj) {
         else if (key == "props") {
             if (val.is_object()) {
                 out.props = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeFrameEntity2D::kOmitted_props);
             }
         }
         else if (key == "assetIds") {
             if (val.is_array()) {
                 out.assetIds = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeFrameEntity2D::kOmitted_assetIds);
             }
         }
         else if (key == "behaviors") {
             if (val.is_array()) {
                 out.behaviors = [&]() { std::vector<NativeGameBehavior> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameBehavior(el)); } return v; }();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeFrameEntity2D::kOmitted_behaviors);
             }
         }
         else if (key == "grounded") {
@@ -10456,10 +10456,10 @@ NativeFrameEntity2D fromJson_NativeFrameEntity2D(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeFrameEntity2D(const NativeFrameEntity2D& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2D::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2D::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
     }
     if (value.parentId.has_value()) {
@@ -10468,10 +10468,10 @@ nlohmann::json toJson_NativeFrameEntity2D(const NativeFrameEntity2D& value) {
     if (value.prefabId.has_value()) {
         obj["prefabId"] = nlohmann::json(*value.prefabId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2D::kOmitted_prefabOverrides)) {
         obj["prefabOverrides"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.prefabOverrides)) { a.push_back(toJson_NativeGame2dPrefabOverride(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2D::kOmitted_transform)) {
         obj["transform"] = toJson_NativeGame2dTransform(value.transform);
     }
     if (value.body2d.has_value()) {
@@ -10498,13 +10498,13 @@ nlohmann::json toJson_NativeFrameEntity2D(const NativeFrameEntity2D& value) {
     if (value.gameplay.has_value()) {
         obj["gameplay"] = toJson_NativeGameGameplay(*value.gameplay);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2D::kOmitted_props)) {
         obj["props"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.props)) { o[mk] = toJson(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2D::kOmitted_assetIds)) {
         obj["assetIds"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.assetIds)) { a.push_back(nlohmann::json(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeFrameEntity2D::kOmitted_behaviors)) {
         obj["behaviors"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.behaviors)) { a.push_back(toJson_NativeGameBehavior(el)); } return a; }();
     }
     if (value.grounded.has_value()) {
@@ -10544,31 +10544,31 @@ NativeFrame2DCamera fromJson_NativeFrame2DCamera(const nlohmann::json& obj) {
         if (key == "zoom") {
             if (val.is_number()) {
                 out.zoom = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeFrame2DCamera::kOmitted_zoom);
             }
         }
         else if (key == "width") {
             if (val.is_number()) {
                 out.width = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeFrame2DCamera::kOmitted_width);
             }
         }
         else if (key == "height") {
             if (val.is_number()) {
                 out.height = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeFrame2DCamera::kOmitted_height);
             }
         }
         else if (key == "x") {
             if (val.is_number()) {
                 out.x = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeFrame2DCamera::kOmitted_x);
             }
         }
         else if (key == "y") {
             if (val.is_number()) {
                 out.y = val.get<double>();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeFrame2DCamera::kOmitted_y);
             }
         }
     }
@@ -10577,19 +10577,19 @@ NativeFrame2DCamera fromJson_NativeFrame2DCamera(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeFrame2DCamera(const NativeFrame2DCamera& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeFrame2DCamera::kOmitted_zoom)) {
         obj["zoom"] = nlohmann::json(value.zoom);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeFrame2DCamera::kOmitted_width)) {
         obj["width"] = nlohmann::json(value.width);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeFrame2DCamera::kOmitted_height)) {
         obj["height"] = nlohmann::json(value.height);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeFrame2DCamera::kOmitted_x)) {
         obj["x"] = nlohmann::json(value.x);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeFrame2DCamera::kOmitted_y)) {
         obj["y"] = nlohmann::json(value.y);
     }
     return obj;
@@ -10646,113 +10646,113 @@ NativeFrame2D fromJson_NativeFrame2D(const nlohmann::json& obj) {
         if (key == "tick") {
             if (val.is_number()) {
                 out.tick = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_tick);
             }
         }
         else if (key == "generation") {
             if (val.is_number()) {
                 out.generation = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_generation);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_sceneId);
             }
         }
         else if (key == "events") {
             if (val.is_array()) {
                 out.events = [&]() { std::vector<NativeGameEvent> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameEvent(el)); } return v; }();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_events);
             }
         }
         else if (key == "presentationEvents") {
             if (val.is_array()) {
                 out.presentationEvents = [&]() { std::vector<NativePresentationEvent> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativePresentationEvent(el)); } return v; }();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_presentationEvents);
             }
         }
         else if (key == "hostRequests") {
             if (val.is_array()) {
                 out.hostRequests = [&]() { std::vector<NativeSaveRequest> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeSaveRequest(el)); } return v; }();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_hostRequests);
             }
         }
         else if (key == "queryResults") {
             if (val.is_array()) {
                 out.queryResults = [&]() { std::vector<NativeFrame2DQueryResultsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeFrame2DQueryResultsItem(el)); } return v; }();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_queryResults);
             }
         }
         else if (key == "music") {
             if (val.is_array()) {
                 out.music = [&]() { std::vector<NativePresentationEvent> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativePresentationEvent(el)); } return v; }();
-                out.omittedFields_.reset(7);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_music);
             }
         }
         else if (key == "score") {
             if (val.is_number()) {
                 out.score = val.get<double>();
-                out.omittedFields_.reset(8);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_score);
             }
         }
         else if (key == "health") {
             if (val.is_number()) {
                 out.health = val.get<double>();
-                out.omittedFields_.reset(9);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_health);
             }
         }
         else if (key == "logs") {
             if (val.is_array()) {
                 out.logs = [&]() { std::vector<NativeFrame2DLogsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeFrame2DLogsItem(el)); } return v; }();
-                out.omittedFields_.reset(10);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_logs);
             }
         }
         else if (key == "hud") {
             if (val.is_array()) {
                 out.hud = [&]() { std::vector<NativeGameHudWidget> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameHudWidget(el)); } return v; }();
-                out.omittedFields_.reset(11);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_hud);
             }
         }
         else if (key == "dimension") {
             if (val.is_string()) {
                 out.dimension = val.get<std::string>();
-                out.omittedFields_.reset(12);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_dimension);
             }
         }
         else if (key == "authoredOrder") {
             if (val.is_object()) {
                 out.authoredOrder = [&]() { std::map<std::string, int64_t> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, detail::toInt64(mv)); } return m; }();
-                out.omittedFields_.reset(13);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_authoredOrder);
             }
         }
         else if (key == "worldTransforms") {
             if (val.is_object()) {
                 out.worldTransforms = [&]() { std::map<std::string, NativeGame2dTransform> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_NativeGame2dTransform(mv)); } return m; }();
-                out.omittedFields_.reset(14);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_worldTransforms);
             }
         }
         else if (key == "entities") {
             if (val.is_array()) {
                 out.entities = [&]() { std::vector<NativeFrameEntity2D> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeFrameEntity2D(el)); } return v; }();
-                out.omittedFields_.reset(15);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_entities);
             }
         }
         else if (key == "camera") {
             if (val.is_object()) {
                 out.camera = fromJson_NativeFrame2DCamera(val);
-                out.omittedFields_.reset(16);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_camera);
             }
         }
         else if (key == "lighting") {
             out.lighting = fromJson_NativeFrame2DLighting(val);
-            out.omittedFields_.reset(17);
+            out.omittedFields_.reset(NativeFrame2D::kOmitted_lighting);
         }
         else if (key == "backgrounds") {
             if (val.is_array()) {
                 out.backgrounds = [&]() { std::vector<NativeGame2dSceneBackgroundsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dSceneBackgroundsItem(el)); } return v; }();
-                out.omittedFields_.reset(18);
+                out.omittedFields_.reset(NativeFrame2D::kOmitted_backgrounds);
             }
         }
     }
@@ -10761,61 +10761,61 @@ NativeFrame2D fromJson_NativeFrame2D(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeFrame2D(const NativeFrame2D& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_tick)) {
         obj["tick"] = nlohmann::json(value.tick);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_generation)) {
         obj["generation"] = nlohmann::json(value.generation);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_events)) {
         obj["events"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.events)) { a.push_back(toJson_NativeGameEvent(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_presentationEvents)) {
         obj["presentationEvents"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.presentationEvents)) { a.push_back(toJson_NativePresentationEvent(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_hostRequests)) {
         obj["hostRequests"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.hostRequests)) { a.push_back(toJson_NativeSaveRequest(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_queryResults)) {
         obj["queryResults"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.queryResults)) { a.push_back(toJson_NativeFrame2DQueryResultsItem(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(7)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_music)) {
         obj["music"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.music)) { a.push_back(toJson_NativePresentationEvent(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(8)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_score)) {
         obj["score"] = nlohmann::json(value.score);
     }
-    if (!value.omittedFields_.test(9)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_health)) {
         obj["health"] = nlohmann::json(value.health);
     }
-    if (!value.omittedFields_.test(10)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_logs)) {
         obj["logs"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.logs)) { a.push_back(toJson_NativeFrame2DLogsItem(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(11)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_hud)) {
         obj["hud"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.hud)) { a.push_back(toJson_NativeGameHudWidget(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(12)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_dimension)) {
         obj["dimension"] = nlohmann::json(value.dimension);
     }
-    if (!value.omittedFields_.test(13)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_authoredOrder)) {
         obj["authoredOrder"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.authoredOrder)) { o[mk] = nlohmann::json(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(14)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_worldTransforms)) {
         obj["worldTransforms"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.worldTransforms)) { o[mk] = toJson_NativeGame2dTransform(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(15)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_entities)) {
         obj["entities"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.entities)) { a.push_back(toJson_NativeFrameEntity2D(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(16)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_camera)) {
         obj["camera"] = toJson_NativeFrame2DCamera(value.camera);
     }
-    if (!value.omittedFields_.test(17)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_lighting)) {
         obj["lighting"] = toJson_NativeFrame2DLighting(value.lighting);
     }
-    if (!value.omittedFields_.test(18)) {
+    if (!value.omittedFields_.test(NativeFrame2D::kOmitted_backgrounds)) {
         obj["backgrounds"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.backgrounds)) { a.push_back(toJson_NativeGame2dSceneBackgroundsItem(el)); } return a; }();
     }
     return obj;
@@ -10831,25 +10831,25 @@ NativeGameUiFrameInsets fromJson_NativeGameUiFrameInsets(const nlohmann::json& o
         if (key == "top") {
             if (val.is_number()) {
                 out.top = val.get<double>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameUiFrameInsets::kOmitted_top);
             }
         }
         else if (key == "right") {
             if (val.is_number()) {
                 out.right = val.get<double>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameUiFrameInsets::kOmitted_right);
             }
         }
         else if (key == "bottom") {
             if (val.is_number()) {
                 out.bottom = val.get<double>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameUiFrameInsets::kOmitted_bottom);
             }
         }
         else if (key == "left") {
             if (val.is_number()) {
                 out.left = val.get<double>();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameUiFrameInsets::kOmitted_left);
             }
         }
     }
@@ -10858,16 +10858,16 @@ NativeGameUiFrameInsets fromJson_NativeGameUiFrameInsets(const nlohmann::json& o
 
 nlohmann::json toJson_NativeGameUiFrameInsets(const NativeGameUiFrameInsets& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameUiFrameInsets::kOmitted_top)) {
         obj["top"] = nlohmann::json(value.top);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameUiFrameInsets::kOmitted_right)) {
         obj["right"] = nlohmann::json(value.right);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameUiFrameInsets::kOmitted_bottom)) {
         obj["bottom"] = nlohmann::json(value.bottom);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameUiFrameInsets::kOmitted_left)) {
         obj["left"] = nlohmann::json(value.left);
     }
     return obj;
@@ -10883,19 +10883,19 @@ NativeGameUiFrame fromJson_NativeGameUiFrame(const nlohmann::json& obj) {
         if (key == "safeArea") {
             if (val.is_boolean()) {
                 out.safeArea = val.get<bool>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameUiFrame::kOmitted_safeArea);
             }
         }
         else if (key == "focusNavigation") {
             if (val.is_boolean()) {
                 out.focusNavigation = val.get<bool>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameUiFrame::kOmitted_focusNavigation);
             }
         }
         else if (key == "nodes") {
             if (val.is_array()) {
                 out.nodes = [&]() { std::vector<NativeGameUiTreeNodesItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameUiTreeNodesItem(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameUiFrame::kOmitted_nodes);
             }
         }
         else if (key == "focusId") {
@@ -10914,13 +10914,13 @@ NativeGameUiFrame fromJson_NativeGameUiFrame(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeGameUiFrame(const NativeGameUiFrame& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameUiFrame::kOmitted_safeArea)) {
         obj["safeArea"] = nlohmann::json(value.safeArea);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameUiFrame::kOmitted_focusNavigation)) {
         obj["focusNavigation"] = nlohmann::json(value.focusNavigation);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameUiFrame::kOmitted_nodes)) {
         obj["nodes"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.nodes)) { a.push_back(toJson_NativeGameUiTreeNodesItem(el)); } return a; }();
     }
     if (value.focusId.has_value()) {
@@ -10942,91 +10942,91 @@ NativeGameParticleSample fromJson_NativeGameParticleSample(const nlohmann::json&
         if (key == "entityId") {
             if (val.is_string()) {
                 out.entityId = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_entityId);
             }
         }
         else if (key == "emitterId") {
             if (val.is_string()) {
                 out.emitterId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_emitterId);
             }
         }
         else if (key == "position") {
             if ((val.is_array() && val.size() == 3)) {
                 out.position = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_position);
             }
         }
         else if (key == "velocity") {
             if ((val.is_array() && val.size() == 3)) {
                 out.velocity = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_velocity);
             }
         }
         else if (key == "color") {
             if ((val.is_array() && val.size() == 3)) {
                 out.color = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_color);
             }
         }
         else if (key == "opacity") {
             if (val.is_number()) {
                 out.opacity = val.get<double>();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_opacity);
             }
         }
         else if (key == "life") {
             if (val.is_number()) {
                 out.life = val.get<double>();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_life);
             }
         }
         else if (key == "size") {
             if (val.is_number()) {
                 out.size = val.get<double>();
-                out.omittedFields_.reset(7);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_size);
             }
         }
         else if (key == "rotation") {
             if (val.is_number()) {
                 out.rotation = val.get<double>();
-                out.omittedFields_.reset(8);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_rotation);
             }
         }
         else if (key == "age") {
             if (val.is_number()) {
                 out.age = val.get<double>();
-                out.omittedFields_.reset(9);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_age);
             }
         }
         else if (key == "lifetime") {
             if (val.is_number()) {
                 out.lifetime = val.get<double>();
-                out.omittedFields_.reset(10);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_lifetime);
             }
         }
         else if (key == "render") {
             out.render = fromJson_NativeGameParticleRender(val);
-            out.omittedFields_.reset(11);
+            out.omittedFields_.reset(NativeGameParticleSample::kOmitted_render);
         }
         else if (key == "blend") {
             if (val.is_string()) {
                 if (const auto parsed = fromJsonString_NativeGameParticleSampleBlend(val.get_ref<const std::string&>())) {
                     out.blend = *parsed;
-                    out.omittedFields_.reset(12);
+                    out.omittedFields_.reset(NativeGameParticleSample::kOmitted_blend);
                 }
             }
         }
         else if (key == "unlit") {
             if (val.is_boolean()) {
                 out.unlit = val.get<bool>();
-                out.omittedFields_.reset(13);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_unlit);
             }
         }
         else if (key == "softness") {
             if (val.is_number()) {
                 out.softness = val.get<double>();
-                out.omittedFields_.reset(14);
+                out.omittedFields_.reset(NativeGameParticleSample::kOmitted_softness);
             }
         }
     }
@@ -11035,49 +11035,49 @@ NativeGameParticleSample fromJson_NativeGameParticleSample(const nlohmann::json&
 
 nlohmann::json toJson_NativeGameParticleSample(const NativeGameParticleSample& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_entityId)) {
         obj["entityId"] = nlohmann::json(value.entityId);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_emitterId)) {
         obj["emitterId"] = nlohmann::json(value.emitterId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_position)) {
         obj["position"] = [&]() { const auto& tup = (value.position); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_velocity)) {
         obj["velocity"] = [&]() { const auto& tup = (value.velocity); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_color)) {
         obj["color"] = [&]() { const auto& tup = (value.color); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_opacity)) {
         obj["opacity"] = nlohmann::json(value.opacity);
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_life)) {
         obj["life"] = nlohmann::json(value.life);
     }
-    if (!value.omittedFields_.test(7)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_size)) {
         obj["size"] = nlohmann::json(value.size);
     }
-    if (!value.omittedFields_.test(8)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_rotation)) {
         obj["rotation"] = nlohmann::json(value.rotation);
     }
-    if (!value.omittedFields_.test(9)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_age)) {
         obj["age"] = nlohmann::json(value.age);
     }
-    if (!value.omittedFields_.test(10)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_lifetime)) {
         obj["lifetime"] = nlohmann::json(value.lifetime);
     }
-    if (!value.omittedFields_.test(11)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_render)) {
         obj["render"] = toJson_NativeGameParticleRender(value.render);
     }
-    if (!value.omittedFields_.test(12)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_blend)) {
         obj["blend"] = nlohmann::json(std::string(toJsonString(value.blend)));
     }
-    if (!value.omittedFields_.test(13)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_unlit)) {
         obj["unlit"] = nlohmann::json(value.unlit);
     }
-    if (!value.omittedFields_.test(14)) {
+    if (!value.omittedFields_.test(NativeGameParticleSample::kOmitted_softness)) {
         obj["softness"] = nlohmann::json(value.softness);
     }
     return obj;
@@ -11093,13 +11093,13 @@ NativeFrameEntity3DVisualModel fromJson_NativeFrameEntity3DVisualModel(const nlo
         if (key == "kind") {
             if (val.is_string()) {
                 out.kind = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeFrameEntity3DVisualModel::kOmitted_kind);
             }
         }
         else if (key == "assetId") {
             if (val.is_string()) {
                 out.assetId = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeFrameEntity3DVisualModel::kOmitted_assetId);
             }
         }
         else if (key == "cameraRelative") {
@@ -11138,10 +11138,10 @@ NativeFrameEntity3DVisualModel fromJson_NativeFrameEntity3DVisualModel(const nlo
 
 nlohmann::json toJson_NativeFrameEntity3DVisualModel(const NativeFrameEntity3DVisualModel& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeFrameEntity3DVisualModel::kOmitted_kind)) {
         obj["kind"] = nlohmann::json(value.kind);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeFrameEntity3DVisualModel::kOmitted_assetId)) {
         obj["assetId"] = nlohmann::json(value.assetId);
     }
     if (value.cameraRelative.has_value()) {
@@ -11209,7 +11209,7 @@ NativeGame3dVisualOverride fromJson_NativeGame3dVisualOverride(const nlohmann::j
         if (key == "rotation") {
             if ((val.is_array() && val.size() == 4)) {
                 out.rotation = std::array<double, 4>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>(), val.at(3).get<double>()};
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeGame3dVisualOverride::kOmitted_rotation);
             }
         }
     }
@@ -11218,7 +11218,7 @@ NativeGame3dVisualOverride fromJson_NativeGame3dVisualOverride(const nlohmann::j
 
 nlohmann::json toJson_NativeGame3dVisualOverride(const NativeGame3dVisualOverride& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeGame3dVisualOverride::kOmitted_rotation)) {
         obj["rotation"] = [&]() { const auto& tup = (value.rotation); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); a.push_back(nlohmann::json(std::get<3>(tup))); return a; }();
     }
     return obj;
@@ -11234,13 +11234,13 @@ NativeFrameEntity3D fromJson_NativeFrameEntity3D(const nlohmann::json& obj) {
         if (key == "id") {
             if (val.is_string()) {
                 out.id = val.get<std::string>();
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeFrameEntity3D::kOmitted_id);
             }
         }
         else if (key == "name") {
             if (val.is_string()) {
                 out.name = val.get<std::string>();
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeFrameEntity3D::kOmitted_name);
             }
         }
         else if (key == "parentId") {
@@ -11256,7 +11256,7 @@ NativeFrameEntity3D fromJson_NativeFrameEntity3D(const nlohmann::json& obj) {
         else if (key == "prefabOverrides") {
             if (val.is_array()) {
                 out.prefabOverrides = [&]() { std::vector<NativeGamePrefabOverride> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGamePrefabOverride(el)); } return v; }();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeFrameEntity3D::kOmitted_prefabOverrides);
             }
         }
         else if (key == "body") {
@@ -11306,25 +11306,25 @@ NativeFrameEntity3D fromJson_NativeFrameEntity3D(const nlohmann::json& obj) {
         else if (key == "transform") {
             if (val.is_object()) {
                 out.transform = fromJson_NativeGameTransform(val);
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeFrameEntity3D::kOmitted_transform);
             }
         }
         else if (key == "props") {
             if (val.is_object()) {
                 out.props = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeFrameEntity3D::kOmitted_props);
             }
         }
         else if (key == "assetIds") {
             if (val.is_array()) {
                 out.assetIds = [&]() { std::vector<std::string> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(el.get<std::string>()); } return v; }();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeFrameEntity3D::kOmitted_assetIds);
             }
         }
         else if (key == "behaviors") {
             if (val.is_array()) {
                 out.behaviors = [&]() { std::vector<NativeGameBehavior> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameBehavior(el)); } return v; }();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeFrameEntity3D::kOmitted_behaviors);
             }
         }
         else if (key == "grounded") {
@@ -11358,10 +11358,10 @@ NativeFrameEntity3D fromJson_NativeFrameEntity3D(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeFrameEntity3D(const NativeFrameEntity3D& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeFrameEntity3D::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeFrameEntity3D::kOmitted_name)) {
         obj["name"] = nlohmann::json(value.name);
     }
     if (value.parentId.has_value()) {
@@ -11370,7 +11370,7 @@ nlohmann::json toJson_NativeFrameEntity3D(const NativeFrameEntity3D& value) {
     if (value.prefabId.has_value()) {
         obj["prefabId"] = nlohmann::json(*value.prefabId);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeFrameEntity3D::kOmitted_prefabOverrides)) {
         obj["prefabOverrides"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.prefabOverrides)) { a.push_back(toJson_NativeGamePrefabOverride(el)); } return a; }();
     }
     if (value.body.has_value()) {
@@ -11403,16 +11403,16 @@ nlohmann::json toJson_NativeFrameEntity3D(const NativeFrameEntity3D& value) {
     if (value.particles.has_value()) {
         obj["particles"] = toJson_NativeGameParticles(*value.particles);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeFrameEntity3D::kOmitted_transform)) {
         obj["transform"] = toJson_NativeGameTransform(value.transform);
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeFrameEntity3D::kOmitted_props)) {
         obj["props"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.props)) { o[mk] = toJson(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeFrameEntity3D::kOmitted_assetIds)) {
         obj["assetIds"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.assetIds)) { a.push_back(nlohmann::json(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeFrameEntity3D::kOmitted_behaviors)) {
         obj["behaviors"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.behaviors)) { a.push_back(toJson_NativeGameBehavior(el)); } return a; }();
     }
     if (value.grounded.has_value()) {
@@ -11501,79 +11501,79 @@ NativeFrame3D fromJson_NativeFrame3D(const nlohmann::json& obj) {
         if (key == "tick") {
             if (val.is_number()) {
                 out.tick = detail::toInt64(val);
-                out.omittedFields_.reset(0);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_tick);
             }
         }
         else if (key == "generation") {
             if (val.is_number()) {
                 out.generation = detail::toInt64(val);
-                out.omittedFields_.reset(1);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_generation);
             }
         }
         else if (key == "sceneId") {
             if (val.is_string()) {
                 out.sceneId = val.get<std::string>();
-                out.omittedFields_.reset(2);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_sceneId);
             }
         }
         else if (key == "events") {
             if (val.is_array()) {
                 out.events = [&]() { std::vector<NativeGameEvent> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameEvent(el)); } return v; }();
-                out.omittedFields_.reset(3);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_events);
             }
         }
         else if (key == "presentationEvents") {
             if (val.is_array()) {
                 out.presentationEvents = [&]() { std::vector<NativePresentationEvent> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativePresentationEvent(el)); } return v; }();
-                out.omittedFields_.reset(4);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_presentationEvents);
             }
         }
         else if (key == "hostRequests") {
             if (val.is_array()) {
                 out.hostRequests = [&]() { std::vector<NativeSaveRequest> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeSaveRequest(el)); } return v; }();
-                out.omittedFields_.reset(5);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_hostRequests);
             }
         }
         else if (key == "queryResults") {
             if (val.is_array()) {
                 out.queryResults = [&]() { std::vector<NativeFrame2DQueryResultsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeFrame2DQueryResultsItem(el)); } return v; }();
-                out.omittedFields_.reset(6);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_queryResults);
             }
         }
         else if (key == "music") {
             if (val.is_array()) {
                 out.music = [&]() { std::vector<NativePresentationEvent> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativePresentationEvent(el)); } return v; }();
-                out.omittedFields_.reset(7);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_music);
             }
         }
         else if (key == "score") {
             if (val.is_number()) {
                 out.score = val.get<double>();
-                out.omittedFields_.reset(8);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_score);
             }
         }
         else if (key == "health") {
             if (val.is_number()) {
                 out.health = val.get<double>();
-                out.omittedFields_.reset(9);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_health);
             }
         }
         else if (key == "logs") {
             if (val.is_array()) {
                 out.logs = [&]() { std::vector<NativeFrame2DLogsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeFrame2DLogsItem(el)); } return v; }();
-                out.omittedFields_.reset(10);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_logs);
             }
         }
         else if (key == "hud") {
             if (val.is_array()) {
                 out.hud = [&]() { std::vector<NativeGameHudWidget> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameHudWidget(el)); } return v; }();
-                out.omittedFields_.reset(11);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_hud);
             }
         }
         else if (key == "dimension") {
             if (val.is_string()) {
                 out.dimension = val.get<std::string>();
-                out.omittedFields_.reset(12);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_dimension);
             }
         }
         else if (key == "environment") {
@@ -11594,41 +11594,41 @@ NativeFrame3D fromJson_NativeFrame3D(const nlohmann::json& obj) {
         else if (key == "particles") {
             if (val.is_array()) {
                 out.particles = [&]() { std::vector<NativeGameParticleSample> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameParticleSample(el)); } return v; }();
-                out.omittedFields_.reset(13);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_particles);
             }
         }
         else if (key == "authoredOrder") {
             if (val.is_object()) {
                 out.authoredOrder = [&]() { std::map<std::string, int64_t> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, detail::toInt64(mv)); } return m; }();
-                out.omittedFields_.reset(14);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_authoredOrder);
             }
         }
         else if (key == "worldTransforms") {
             if (val.is_object()) {
                 out.worldTransforms = [&]() { std::map<std::string, NativeGameTransform> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_NativeGameTransform(mv)); } return m; }();
-                out.omittedFields_.reset(15);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_worldTransforms);
             }
         }
         else if (key == "entities") {
             if (val.is_array()) {
                 out.entities = [&]() { std::vector<NativeFrameEntity3D> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeFrameEntity3D(el)); } return v; }();
-                out.omittedFields_.reset(16);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_entities);
             }
         }
         else if (key == "camera") {
             out.camera = fromJson_NativeFrame3DCamera(val);
-            out.omittedFields_.reset(17);
+            out.omittedFields_.reset(NativeFrame3D::kOmitted_camera);
         }
         else if (key == "lighting") {
             if (val.is_object()) {
                 out.lighting = fromJson_NativeFrame3DLighting(val);
-                out.omittedFields_.reset(18);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_lighting);
             }
         }
         else if (key == "backgrounds") {
             if (val.is_array()) {
                 out.backgrounds = [&]() { std::vector<NativeGame2dSceneBackgroundsItem> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGame2dSceneBackgroundsItem(el)); } return v; }();
-                out.omittedFields_.reset(19);
+                out.omittedFields_.reset(NativeFrame3D::kOmitted_backgrounds);
             }
         }
     }
@@ -11637,43 +11637,43 @@ NativeFrame3D fromJson_NativeFrame3D(const nlohmann::json& obj) {
 
 nlohmann::json toJson_NativeFrame3D(const NativeFrame3D& value) {
     nlohmann::json obj = nlohmann::json::object();
-    if (!value.omittedFields_.test(0)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_tick)) {
         obj["tick"] = nlohmann::json(value.tick);
     }
-    if (!value.omittedFields_.test(1)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_generation)) {
         obj["generation"] = nlohmann::json(value.generation);
     }
-    if (!value.omittedFields_.test(2)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_sceneId)) {
         obj["sceneId"] = nlohmann::json(value.sceneId);
     }
-    if (!value.omittedFields_.test(3)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_events)) {
         obj["events"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.events)) { a.push_back(toJson_NativeGameEvent(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(4)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_presentationEvents)) {
         obj["presentationEvents"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.presentationEvents)) { a.push_back(toJson_NativePresentationEvent(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(5)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_hostRequests)) {
         obj["hostRequests"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.hostRequests)) { a.push_back(toJson_NativeSaveRequest(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(6)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_queryResults)) {
         obj["queryResults"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.queryResults)) { a.push_back(toJson_NativeFrame2DQueryResultsItem(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(7)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_music)) {
         obj["music"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.music)) { a.push_back(toJson_NativePresentationEvent(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(8)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_score)) {
         obj["score"] = nlohmann::json(value.score);
     }
-    if (!value.omittedFields_.test(9)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_health)) {
         obj["health"] = nlohmann::json(value.health);
     }
-    if (!value.omittedFields_.test(10)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_logs)) {
         obj["logs"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.logs)) { a.push_back(toJson_NativeFrame2DLogsItem(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(11)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_hud)) {
         obj["hud"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.hud)) { a.push_back(toJson_NativeGameHudWidget(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(12)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_dimension)) {
         obj["dimension"] = nlohmann::json(value.dimension);
     }
     if (value.environment.has_value()) {
@@ -11685,25 +11685,25 @@ nlohmann::json toJson_NativeFrame3D(const NativeFrame3D& value) {
     if (value.ui.has_value()) {
         obj["ui"] = toJson_NativeGameUiFrame(*value.ui);
     }
-    if (!value.omittedFields_.test(13)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_particles)) {
         obj["particles"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.particles)) { a.push_back(toJson_NativeGameParticleSample(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(14)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_authoredOrder)) {
         obj["authoredOrder"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.authoredOrder)) { o[mk] = nlohmann::json(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(15)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_worldTransforms)) {
         obj["worldTransforms"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.worldTransforms)) { o[mk] = toJson_NativeGameTransform(mv); } return o; }();
     }
-    if (!value.omittedFields_.test(16)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_entities)) {
         obj["entities"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.entities)) { a.push_back(toJson_NativeFrameEntity3D(el)); } return a; }();
     }
-    if (!value.omittedFields_.test(17)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_camera)) {
         obj["camera"] = toJson_NativeFrame3DCamera(value.camera);
     }
-    if (!value.omittedFields_.test(18)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_lighting)) {
         obj["lighting"] = toJson_NativeFrame3DLighting(value.lighting);
     }
-    if (!value.omittedFields_.test(19)) {
+    if (!value.omittedFields_.test(NativeFrame3D::kOmitted_backgrounds)) {
         obj["backgrounds"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.backgrounds)) { a.push_back(toJson_NativeGame2dSceneBackgroundsItem(el)); } return a; }();
     }
     return obj;
