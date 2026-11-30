@@ -70,6 +70,7 @@ if(BUILD_TESTING)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
   add_test(NAME native-game-worker COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/worker_test.py $<TARGET_FILE:game-worker>)
   find_program(GAME_NODE_EXECUTABLE NAMES node REQUIRED)
+  add_test(NAME native-game-no-internal-json COMMAND ${GAME_NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-internal-json.mjs)
   add_test(NAME native-game-blacksite-fixtures COMMAND ${GAME_NODE_EXECUTABLE} --test
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/blacksite/adapt.test.mjs
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/blacksite/lossless-glb.test.mjs

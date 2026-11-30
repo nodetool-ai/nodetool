@@ -22,7 +22,6 @@ static void initializePostFXResources() {
 }
 namespace nodetool::game {
 namespace {
-constexpr quint64 MaxTargetBytes = 512ULL * 1024 * 1024;
 struct alignas(16) Uniforms {
   std::array<float, 16> clip{};
   std::array<float, 4> metrics{}, p0{}, p1{}, p2{};

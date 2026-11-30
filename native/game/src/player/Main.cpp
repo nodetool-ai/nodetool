@@ -486,7 +486,7 @@ int main(int argc, char **argv) {
           capture(item, control, window, {width, height},
                   parser.value("capture"), benchmarkFrames, captureTimings);
       // Boundary egress: serialize typed reports to CLI JSON.
-      auto report = renderReportToBoundaryJson(item.reportTyped());
+      auto report = boundary::renderReportToBoundaryJson(item.reportTyped());
       const auto latestFrame = mailbox->latestTyped();
       report["committedTick"] = latestFrame ? frameTick(*latestFrame) : 0ULL;
       report["restoreVerified"] = parser.isSet("verify-restore");
@@ -616,7 +616,7 @@ int main(int argc, char **argv) {
     simulation.request_stop();
     simulation.join();
     // Boundary egress: serialize final report and recorded inputs to JSON.
-    auto finalReport = renderReportToBoundaryJson(item.reportTyped());
+    auto finalReport = boundary::renderReportToBoundaryJson(item.reportTyped());
     finalReport["audio"] =
         serializeAudioReport(typedAudioReport, typedSaveReport);
     const auto committed = mailbox->latestTyped();

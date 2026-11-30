@@ -92,7 +92,7 @@ QImage capture(GameViewport &item, QQuickRenderControl &control,
 std::shared_ptr<PreparedModel> quad(ModelMaterial material,
                                     std::array<float, 4> color = {1, 1, 1, 1}) {
   auto model = std::make_shared<PreparedModel>();
-  model->source = {{"nodes", Json::array({Json::object()})}};
+  model->source = {{"nodes", AssetJson::array({AssetJson::object()})}};
   model->materials.push_back(material);
   ModelPrimitive primitive;
   primitive.material = 0;

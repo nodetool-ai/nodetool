@@ -1,4 +1,5 @@
 #include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include "document/Document.h"
 #include "render/GameViewport.h"
 #include <QCommandLineParser>
@@ -249,7 +250,7 @@ int main(int argc, char **argv) {
     const int status = capture(viewport, control, window, {width, height},
                                parser.value("capture"), benchmark, timings);
     // Boundary egress: serialize typed report to JSON.
-    auto report = renderReportToBoundaryJson(viewport.reportTyped());
+    auto report = boundary::renderReportToBoundaryJson(viewport.reportTyped());
     report["measurement"] = "controlled-presentation-only";
     report["frameTimings"] = timings;
     report["sourceFrameDigest"] = frameDigest;

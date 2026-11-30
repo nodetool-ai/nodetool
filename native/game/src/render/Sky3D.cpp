@@ -16,8 +16,8 @@
 
 namespace nodetool::game {
 namespace {
-constexpr int CubeSize = 256, AtlasWidth = 768, AtlasHeight = 1024, MaxMip = 8,
-              LodCount = 11, GgxSamples = 256;
+constexpr int CubeSize = 256, AtlasWidth = 768, AtlasHeight = 1024,
+              LodCount = 11;
 float linear(double value) {
   return value <= .04045 ? value / 12.92
                          : std::pow((value + .055) / 1.055, 2.4);

@@ -1,3 +1,5 @@
+#include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include "render/Scene3D.h"
 #include <QGuiApplication>
 #include <QImage>
@@ -12,6 +14,7 @@
 
 static void initializeShaders() { Q_INIT_RESOURCE(game_pbr_shaders); }
 using namespace nodetool::game;
+using Json = nlohmann::json;
 namespace {
 void require(bool condition, const char *message) {
   if (!condition) {
@@ -119,8 +122,11 @@ void exercise(QRhi *rhi) {
     QRhiCommandBuffer *commands = nullptr;
     require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
             "Lifetime frame starts");
-    const auto report = renderer.render(rhi, commands, target.get(), document,
-                                        frame, models, images, fonts);
+    const auto typedDoc = schema::fromJson_NativeGame3dDocument(document);
+    const auto typedFrame = schema::fromJson_NativeFrame3D(frame);
+    const auto report = boundary::renderReportToBoundaryJson(
+        renderer.renderTyped(rhi, commands, target.get(), typedDoc, typedFrame,
+                             models, images, fonts));
     QRhiReadbackResult readback;
     if (index < 2) {
       auto *updates = rhi->nextResourceUpdateBatch();

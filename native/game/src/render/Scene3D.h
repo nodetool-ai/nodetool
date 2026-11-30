@@ -7,7 +7,6 @@
 #include "render/Scene2D.h"
 #include <map>
 #include <memory>
-#include <nlohmann/json_fwd.hpp>
 #include <rhi/qrhi.h>
 
 namespace nodetool::game {
@@ -31,5 +30,4 @@ private:
   struct State;
   std::unique_ptr<State> state_;
 };
-nlohmann::json renderReportToBoundaryJson(const RenderReport &report);
 } // namespace nodetool::game

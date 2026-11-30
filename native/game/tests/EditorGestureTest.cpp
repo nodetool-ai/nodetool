@@ -1,3 +1,5 @@
+#include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include "editor/EditorController.h"
 #include <QGuiApplication>
 #include <QCryptographicHash>
@@ -58,8 +60,16 @@ private slots:
     QVERIFY(QTest::qWaitForWindowExposed(window));
     auto *viewport = qobject_cast<GameViewport *>(visualChild(window->contentItem(), "editorViewport"));
     QVERIFY(viewport);
-    QVERIFY(!editor.mailbox()->latest()->contains("worldTransforms"));
-    QTRY_VERIFY_WITH_TIMEOUT((viewport->update(), viewport->report().value("vertices", 0) >= 6 || !viewport->renderError().isEmpty()), 10000);
+    auto latestFrameJson = [&]() {
+      const auto f = editor.mailbox()->latestTyped();
+      return f ? schema::toJson(*f) : Json::object();
+    };
+    QVERIFY(!latestFrameJson().contains("worldTransforms"));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (viewport->update(),
+         boundary::renderReportToJson(viewport->reportTyped()).value("vertices", 0) >= 6 ||
+             !viewport->renderError().isEmpty()),
+        10000);
     QVERIFY2(viewport->renderError().isEmpty(), qPrintable(viewport->renderError()));
     const auto whiteCenter = [&]() {
       viewport->update();
@@ -82,16 +92,16 @@ private slots:
     QVERIFY(initialCenter >= 0);
     QVERIFY(editor.start());
     QVERIFY(editor.step());
-    QVERIFY(editor.mailbox()->latest()->contains("worldTransforms"));
+    QVERIFY(latestFrameJson().contains("worldTransforms"));
     editor.stop();
-    QVERIFY(!editor.mailbox()->latest()->contains("worldTransforms"));
+    QVERIFY(!latestFrameJson().contains("worldTransforms"));
     QVERIFY(std::abs(whiteCenter() - initialCenter) < 1.);
     QVERIFY2(viewport->renderError().isEmpty(), qPrintable(viewport->renderError()));
     editor.select("parent");
     QVERIFY(editor.beginDrag("translate"));
     editor.previewDrag(2, 0, 0, 0);
-    QVERIFY(!editor.mailbox()->latest()->contains("worldTransforms"));
-    QCOMPARE(editor.mailbox()->latest()->at("entities")[0].at("transform").at("x"), Json(3));
+    QVERIFY(!latestFrameJson().contains("worldTransforms"));
+    QCOMPARE(latestFrameJson().at("entities")[0].at("transform").at("x"), Json(3));
     QVERIFY(whiteCenter() > initialCenter + 10);
     QVERIFY2(viewport->renderError().isEmpty(), qPrintable(viewport->renderError()));
     QVERIFY(editor.endDrag());

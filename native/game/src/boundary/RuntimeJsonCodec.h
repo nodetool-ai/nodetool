@@ -65,5 +65,6 @@ Json hudLayoutToJson(const HudLayout3D &layout);
 
 RenderReport renderReportFromJson(const Json &value);
 Json renderReportToJson(const RenderReport &report);
+Json renderReportToBoundaryJson(const RenderReport &report);
 
 } // namespace nodetool::game::boundary

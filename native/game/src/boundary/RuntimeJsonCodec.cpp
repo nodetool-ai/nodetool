@@ -649,4 +649,16 @@ Json renderReportToJson(const RenderReport &report) {
   return out;
 }
 
+Json renderReportToBoundaryJson(const RenderReport &report) {
+  Json out = renderReportToJson(report);
+  if (out.contains("__skyDetails")) {
+    if (out.contains("sky") && out["sky"].is_object() &&
+        out["__skyDetails"].is_object()) {
+      out["sky"].update(out["__skyDetails"]);
+    }
+    out.erase("__skyDetails");
+  }
+  return out;
+}
+
 } // namespace nodetool::game::boundary

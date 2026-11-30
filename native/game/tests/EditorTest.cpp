@@ -215,11 +215,14 @@ private slots:
     QVERIFY(editor.start());
     editor.setAction("right", true);
     QVERIFY(editor.step());
-    const auto moved = editor.mailbox()->latest()->at("entities")[0].at("transform").at("x").get<double>();
+    const auto latest2d = [&]() -> const schema::NativeFrame2D & {
+      return std::get<schema::NativeFrame2D>(*editor.mailbox()->latestTyped());
+    };
+    const auto moved = latest2d().entities[0].transform.x;
     QVERIFY(moved > 0);
     editor.setAction("right", false);
     QVERIFY(editor.step());
-    QCOMPARE(editor.mailbox()->latest()->at("entities")[0].at("transform").at("x").get<double>(), moved);
+    QCOMPARE(latest2d().entities[0].transform.x, moved);
   }
   void dimension2DTransformsAndConflicts() {
     auto doc = fixture();
@@ -232,10 +235,9 @@ private slots:
     QVERIFY(editor.is2D());
     QVERIFY(editor.beginDrag("translate"));
     editor.previewDrag(1.1, 2.1, 0, .25);
-    QCOMPARE(editor.mailbox()
-                 ->latest()
-                 ->at("entities")[0]["transform"]["x"]
-                 .get<double>(),
+    QCOMPARE(std::get<schema::NativeFrame2D>(*editor.mailbox()->latestTyped())
+                 .entities[0]
+                 .transform.x,
              1.0);
     QVERIFY(editor.endDrag());
     QCOMPARE(editor.document()["scenes"][0]["entities"][0]["transform"]["y"]
@@ -256,7 +258,9 @@ private slots:
             .get<double>(),
         1.75);
     editor.navigateCamera(2, 3, 0);
-    QCOMPARE(editor.mailbox()->latest()->at("camera")["x"].get<double>(), 2.0);
+    QCOMPARE(std::get<schema::NativeFrame2D>(*editor.mailbox()->latestTyped())
+                 .camera.x,
+             2.0);
     QVERIFY(editor.beginDrag("translate"));
     editor.previewDrag(5, 0, 0, 0);
     editor.dispatch({{"operation", "transaction"},

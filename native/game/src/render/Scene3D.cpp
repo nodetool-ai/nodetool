@@ -4,7 +4,6 @@
 #include "Effects3D.h"
 #include "PostFX3D.h"
 #include "Sky3D.h"
-#include "boundary/RuntimeJsonCodec.h"
 #include <QBuffer>
 #include <QColor>
 #include <QFile>
@@ -1951,17 +1950,5 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   setExtra("height", std::to_string(s.size.height()));
   setExtra("pipeline", "\"linear-hdr-pbr\"");
   return report;
-}
-
-nlohmann::json renderReportToBoundaryJson(const RenderReport &report) {
-  nlohmann::json out = boundary::renderReportToJson(report);
-  if (out.contains("__skyDetails")) {
-    if (out.contains("sky") && out["sky"].is_object() &&
-        out["__skyDetails"].is_object()) {
-      out["sky"].update(out["__skyDetails"]);
-    }
-    out.erase("__skyDetails");
-  }
-  return out;
 }
 } // namespace nodetool::game
