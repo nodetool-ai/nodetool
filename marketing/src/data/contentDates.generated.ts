@@ -7,8 +7,8 @@ export const contentDates: {
 } = {
   "routes": {
     "/agents": {
-      "date": "2026-11-21",
-      "hash": "4bb19192b76ad026"
+      "date": "2026-11-30",
+      "hash": "5a884b654269fb46"
     },
     "/marketing": {
       "date": "2026-11-21",
@@ -43,8 +43,8 @@ export const contentDates: {
       "hash": "f6cbe1983f0825ce"
     },
     "/studio": {
-      "date": "2026-11-25",
-      "hash": "8e308c65ad58cc32"
+      "date": "2026-11-30",
+      "hash": "b31d05521682e99a"
     },
     "/storyboards": {
       "date": "2026-11-21",
