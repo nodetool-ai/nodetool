@@ -322,6 +322,9 @@ export function createReplicateNodeClass(
     }
     if (field.min !== undefined) propOptions.min = field.min;
     if (field.max !== undefined) propOptions.max = field.max;
+    // Manifest fields say whether they are required. Without an explicit
+    // `required: false`, node-sdk derives an empty media input as required.
+    if (assetKindOf(field.propType) !== null) propOptions.required = false;
 
     registerDeclaredProperty(ReplicateNodeClass, field.name, propOptions);
   }

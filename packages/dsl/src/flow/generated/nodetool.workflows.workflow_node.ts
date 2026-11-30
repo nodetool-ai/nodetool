@@ -11,8 +11,10 @@ export type WorkflowInputs = {
 };
 
 export interface WorkflowOutputs {
+  [name: string]: any;
 }
 
+/** Execute a sub-workflow. Select a workflow to populate its inputs and outputs dynamically. */
 export function workflow(inputs: WorkflowInputs): Promise<WorkflowOutputs> {
   return callNode<WorkflowOutputs>("nodetool.workflows.workflow_node.Workflow", inputs);
 }

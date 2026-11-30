@@ -26,6 +26,11 @@ import {
   staticImportSpecifiers,
   type CodeBodyStatement
 } from "@nodetool-ai/node-sdk";
+import {
+  formatDslTypeErrors,
+  importsGraphDsl,
+  typecheckDslProgram
+} from "./typecheck-dsl.js";
 
 /** Longest description the one-line tier prints (the summary schema caps at 160). */
 export const MAX_PACKAGE_DESCRIPTION = MAX_SANDBOX_DESCRIPTION;
@@ -119,7 +124,15 @@ export function packagePromptLines(
 }
 
 export type ActionModuleMount =
-  | { ok: true; modules?: SandboxModuleResolution }
+  | {
+      ok: true;
+      modules?: SandboxModuleResolution;
+      /**
+       * Type errors in a `@nodetool-ai/sandbox-dsl` program. The action still
+       * runs; the executor shows these beside its observation.
+       */
+      typeWarnings?: string;
+    }
   | { ok: false; error: string };
 
 /**
@@ -214,6 +227,20 @@ export function mountActionModules(
   }
   const unknown = unknownPackExports(parsed.statements, resolution);
   if (unknown !== undefined) return { ok: false, error: unknown };
+  // A graph program is checked against the DSL pack's declarations: a missing
+  // required input or a mis-typed wire is a compiler error with a line and a
+  // column. The errors are warnings for now: the action still runs, and the
+  // observation carries them. A host that cannot check skips it.
+  if (importsGraphDsl(specifiers)) {
+    const typed = typecheckDslProgram(code);
+    if (typed.status === "errors") {
+      return {
+        ok: true,
+        modules: resolution,
+        typeWarnings: formatDslTypeErrors(typed.diagnostics)
+      };
+    }
+  }
   return { ok: true, modules: resolution };
 }
 

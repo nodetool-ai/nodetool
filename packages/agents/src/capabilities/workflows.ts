@@ -24,7 +24,10 @@ import { importPack } from "@nodetool-ai/node-catalog";
 
 import { libraryMatchIds, ownedRowsInOrder } from "./library-matches.js";
 import { randomUUID } from "node:crypto";
-import type { GraphValidationReport } from "@nodetool-ai/node-sdk";
+import type {
+  GraphValidationIssue,
+  GraphValidationReport
+} from "@nodetool-ai/node-sdk";
 import type { Workflow as WorkflowRow } from "@nodetool-ai/models";
 import {
   NO_EXAMPLES,
@@ -182,6 +185,8 @@ interface CodeErrorReport {
   status: string;
   error: string;
   logs?: string[];
+  /** Type errors found in the program before it was evaluated. */
+  issues?: GraphValidationIssue[];
 }
 
 async function listExampleWorkflows(
@@ -837,7 +842,9 @@ const validateWorkflow: CapabilityExport = {
 
     // A legacy graph program can be checked in the form it was authored in
     // rather than hand-translated to JSON first.
+    let typeIssues: GraphValidationIssue[] = [];
     if (code.trim()) {
+      typeIssues = await dslTypeIssues(code);
       const { evaluateGraphDsl } = await import("../graph-dsl.js");
       const evaluated = await evaluateGraphDsl(code);
       if (!evaluated.graph) {
@@ -845,6 +852,7 @@ const validateWorkflow: CapabilityExport = {
           status: "code_error",
           error: evaluated.error ?? "Program produced no graph."
         };
+        if (typeIssues.length > 0) failure.issues = typeIssues;
         if (evaluated.logs?.length) failure.logs = evaluated.logs;
         return failure;
       }
@@ -946,10 +954,44 @@ const validateWorkflow: CapabilityExport = {
     }
 
     const report = validateGraph(checked, registryView, { availableSecrets });
+    if (typeIssues.length > 0) {
+      report.issues.unshift(...typeIssues);
+      report.counts.warnings += typeIssues.length;
+    }
     await reportMissingDocuments(run, checked, report);
     return await withSecretRemediation(run, report);
   }
 };
+
+/**
+ * One `type_error` warning per compiler error in a `@nodetool-ai/sandbox-dsl`
+ * program, with the program's own line and column. None when the program
+ * type-checks, imports no DSL module, or the host cannot check it. Warnings,
+ * not errors, while the check is new: they do not set `ok` false.
+ */
+async function dslTypeIssues(code: string): Promise<GraphValidationIssue[]> {
+  const { parseCodeBody, staticImportSpecifiers } = await import(
+    "@nodetool-ai/node-sdk"
+  );
+  const parsed = parseCodeBody(code);
+  if ("error" in parsed) return [];
+  const { importsGraphDsl, typecheckDslProgram } = await import(
+    "../codeact/typecheck-dsl.js"
+  );
+  if (!importsGraphDsl(staticImportSpecifiers(parsed.statements))) return [];
+  const typed = typecheckDslProgram(code);
+  if (typed.status !== "errors") return [];
+  return typed.diagnostics.map((diagnostic) => {
+    const issue: GraphValidationIssue & { line: number; column: number } = {
+      severity: "warning",
+      code: "type_error",
+      line: diagnostic.line,
+      column: diagnostic.column,
+      message: `line ${diagnostic.line}:${diagnostic.column} ${diagnostic.message} (TS${diagnostic.code})`
+    };
+    return issue;
+  });
+}
 
 /**
  * Add a `missing_document` error for each node property that names a

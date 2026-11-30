@@ -1560,6 +1560,7 @@ export class TextToSpeechNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: {
       type: "audio",
       uri: "",

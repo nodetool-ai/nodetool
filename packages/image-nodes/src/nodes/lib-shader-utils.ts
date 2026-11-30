@@ -474,6 +474,7 @@ export function extraImageProp(
 ): PropOptions {
   return {
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",

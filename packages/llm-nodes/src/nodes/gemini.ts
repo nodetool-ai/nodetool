@@ -364,6 +364,7 @@ export class ImageGenerationNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",
@@ -674,6 +675,7 @@ export class ImageToVideoGeminiNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",

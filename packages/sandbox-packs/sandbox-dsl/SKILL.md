@@ -19,18 +19,38 @@ graph out of type strings.
 
 ```js
 import { workflow } from "@nodetool-ai/sandbox-dsl";
-import { stringInput } from "@nodetool-ai/sandbox-dsl/nodetool.input";
-import { resize } from "@nodetool-ai/sandbox-dsl/nodetool.image";
+import { imageInput } from "@nodetool-ai/sandbox-dsl/nodetool.input";
+import { resizeImage } from "@nodetool-ai/sandbox-dsl/nodetool.image";
 import { output } from "@nodetool-ai/sandbox-dsl/nodetool.output";
 
-const prompt = stringInput({ name: "prompt", value: "a fox in snow" });
-const smaller = resize({ width: 256, height: 256 });
+const source = imageInput({ name: "photo" });
+const smaller = resizeImage({ image: source.output(), width: 256, height: 256 });
 return workflow(output({ name: "image", value: smaller.output() }));
 ```
 
 `workflow()` returns `{ nodes, edges }` in the kernel shape — nodes carry
 `{id, type, properties}`, edges carry `{id, source, sourceHandle, target,
 targetHandle}`. Hand that straight to `validate_workflow` or `create_workflow`.
+
+## Type errors
+
+Every node function is declared with that node's inputs and outputs, and the
+host type-checks an action that imports this pack. A required input left out,
+an input the node does not have, a slot it does not output, or an output wired
+into an input of another type comes back in the observation's `typeWarnings`,
+with its line and column. The action still runs, so the graph it builds is
+the broken one:
+
+```
+line 3:29 Argument of type '{ width: number; }' is not assignable to
+parameter of type 'ResizeImageInputs'. Property 'image' is missing …
+```
+
+Fix every type warning before you validate, save or run the graph. A media
+input (image, audio, video, document) that the node cannot run without is
+required: pass a value or wire an output into it. A `*_model` input takes the
+`ref` of a `find_model` result for that capability. `validate_workflow({ code
+})` reports the same errors as `type_error` warnings.
 
 ## Check it, save it, run it
 
@@ -83,7 +103,7 @@ A node function returns a reference. `ref.output()` is the default output slot;
 is wired for you:
 
 ```js
-const wired = resize({ image: source.output(), width: 512 });
+const wired = resizeImage({ image: source.output(), width: 512 });
 ```
 
 A `list[...]` input takes an array of handles — one edge per element, and the
@@ -105,7 +125,7 @@ and names the slots it has. A slot the node does not have throws the same way.
 
 ## Ids
 
-Ids are assigned from the node type: `resize`, `resize_2`, `string_input`. They
+Ids are assigned from the node type: `resize_image`, `resize_image_2`, `string_input`. They
 are stable for a given program, so a later edit can name one — but the generated
 wrappers take inputs and nothing else, so a program cannot choose an id.
 
@@ -114,7 +134,8 @@ wrappers take inputs and nothing else, so a program cannot choose an id.
 ```js
 import * as dsl from "@nodetool-ai/sandbox-dsl";
 
-const smaller = dsl.image.resize({ width: 256, height: 256 });
+const source = dsl.input.imageInput({ name: "photo" });
+const smaller = dsl.image.resizeImage({ image: source.output(), width: 256, height: 256 });
 return dsl.workflow(dsl.output.output({ name: "image", value: smaller.output() }));
 ```
 

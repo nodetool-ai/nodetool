@@ -13,6 +13,7 @@ export type PreviewInputs = {
 export interface PreviewOutputs {
 }
 
+/** Preview values inside the workflow graph */
 export function preview(inputs: PreviewInputs): Promise<PreviewOutputs> {
   return callNode<PreviewOutputs>("nodetool.workflows.base_node.Preview", inputs);
 }
