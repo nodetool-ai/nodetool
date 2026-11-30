@@ -87,6 +87,12 @@ const ALLOWED: ReadonlyArray<{ file: string; why: string }> = [
     file: "packages/websocket/src/fake-runtime.ts",
     why: "fake provider implementation, called through the seam like any provider"
   },
+  // The eval runner makes stand-in input files from the fake provider before
+  // a run starts; nothing is generated or billed.
+  {
+    file: "packages/cli-harness/src/evals/graph-runner.ts",
+    why: "fake input files for --fake-media eval runs, made before the run"
+  },
   // The seam itself.
   { file: "packages/runtime/src/context.ts", why: "the seam's dispatch" },
   {

@@ -152,3 +152,47 @@ describe("ExecutionSession — messages", () => {
     expect(seen.filter((t) => t === "job_update").length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("ExecutionSession — inner graph resolver", () => {
+  const graph = {
+    nodes: [{ id: "v", type: "nodetool.input.Value", properties: {} }],
+    edges: []
+  };
+
+  it("gives a context without one the run's own resolver", async () => {
+    // Subgraph and Group nodes run their inner graph through it, and failed
+    // under every host that built a context without one.
+    const context = new ProcessingContext({ jobId: "inner", userId: "test-user" });
+    expect(context.resolveExecutor).toBeNull();
+    const session = await ExecutionSession.create({
+      graph,
+      registry: buildTestRegistry(),
+      bridgeFactory: NO_BRIDGE,
+      params: { v: 1 },
+      context
+    });
+    await session.result;
+    const executor = context.resolveExecutor?.({
+      id: "inner-double",
+      type: "test.execution.Double"
+    });
+    expect(executor).toBeDefined();
+  });
+
+  it("keeps a resolver the host set", async () => {
+    const context = new ProcessingContext({ jobId: "inner-own", userId: "test-user" });
+    const own = (): never => {
+      throw new Error("host resolver");
+    };
+    context.setResolveExecutor(own);
+    const session = await ExecutionSession.create({
+      graph,
+      registry: buildTestRegistry(),
+      bridgeFactory: NO_BRIDGE,
+      params: { v: 1 },
+      context
+    });
+    await session.result;
+    expect(context.resolveExecutor).toBe(own);
+  });
+});

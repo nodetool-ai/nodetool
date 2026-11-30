@@ -89,6 +89,8 @@ export interface GraphRunResult {
 export type GraphRunner = (input: {
   graph: GraphData;
   params: Record<string, unknown>;
+  /** Wakes the graph's trigger node (see {@link GraphE2eCase.triggerPayload}). */
+  triggerPayload?: unknown;
   timeoutMs?: number;
   signal?: AbortSignal;
 }) => Promise<GraphRunResult>;
@@ -96,8 +98,17 @@ export type GraphRunner = (input: {
 export interface GraphE2eExpectations {
   /** Output names the run must produce (one output each). */
   requiredOutputNames?: string[];
+  /**
+   * Groups of outputs on exclusive branches (an `If` or `Decision`'s
+   * `if_true` / `if_false`). A run takes one branch, so each group needs at
+   * least one of its outputs, non-empty.
+   */
+  oneOfOutputNames?: string[][];
   minOutputs?: number;
-  /** No output may be null/undefined/empty-string. */
+  /**
+   * No output may be null/undefined/empty-string. With
+   * `requiredOutputNames`, only those outputs are checked.
+   */
   requireNonEmptyOutputs?: boolean;
   /**
    * Exact value a named output must carry. `requiredOutputPatterns` matches
@@ -153,6 +164,11 @@ export interface GraphE2eEvalCase {
   modelKinds?: string[];
   /** Inputs whose value is a media file (`package://`, `file://`, `asset://`). */
   mediaInputs?: string[];
+  /**
+   * The event that wakes the graph's trigger node, for a trigger-driven
+   * case. The runner delivers it to the first trigger node it finds.
+   */
+  triggerPayload?: unknown;
   /**
    * Skip the LLM judge — for cases whose outputs are fully pinned down by
    * `requiredOutputPatterns` (pure string mechanics, exact arithmetic).
@@ -274,6 +290,30 @@ export function classifyRunFailure(message: string): RunFailureKind {
   if (PROVIDER_FAILURE.test(message)) return "provider";
   if (NETWORK_FAILURE.test(message)) return "network";
   return "graph";
+}
+
+/**
+ * The case's params with every unselected language model filled with the
+ * run's. An example's `LanguageModelInput` ships empty because its user picks
+ * the model; a case has no user, and the run refuses an unselected model.
+ */
+export function withRunLanguageModel(
+  params: Record<string, unknown>,
+  run: { providerId: string; modelId: string }
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(params)) {
+    const ref = isObjectLike(value) ? (value as Record<string, unknown>) : null;
+    out[name] =
+      ref && ref["type"] === "language_model" && !ref["id"]
+        ? { ...ref, provider: run.providerId, id: run.modelId, name: run.modelId }
+        : value;
+  }
+  return out;
+}
+
+function isMediaClass(cls: CapabilityClass): boolean {
+  return cls === "image" || cls === "audio" || cls === "video";
 }
 
 /** The capability class a case falls in; see {@link CapabilityClass}. */
@@ -401,6 +441,14 @@ export interface RunGraphE2eEvalOptions {
    */
   allowUnsetModels?: boolean;
   /**
+   * The run's media came from a fake provider (`--fake-media`): tiny valid
+   * files, not real generations. An image, video or audio case then cannot be
+   * judged on its outputs, so its goal is decided by the output checks plus
+   * the graph judge's review of the design. So is a case whose media inputs
+   * were replaced by fake files. Text cases are judged as usual.
+   */
+  fakeMedia?: boolean;
+  /**
    * Preamble placed before the authoring knowledge (`authorGraph`'s
    * `systemPrompt`). An A/B of a skill or a prompt change passes it here.
    */
@@ -493,6 +541,23 @@ export function checkRunOutputs(
     });
   }
 
+  for (const group of expect.oneOfOutputNames ?? []) {
+    const hit = group.find(
+      (name) =>
+        Object.prototype.hasOwnProperty.call(byName, name) &&
+        outputText(byName[name]).trim().length > 0
+    );
+    checks.push({
+      name: `output:${group.join("|")}`,
+      pass: hit !== undefined,
+      detail: hit
+        ? undefined
+        : `run produced none of the branch outputs ${group.join(", ")} (got: ${
+            Object.keys(byName).join(", ") || "none"
+          })`
+    });
+  }
+
   for (const [name, expected] of Object.entries(expect.expectedOutputs ?? {})) {
     const present = Object.prototype.hasOwnProperty.call(byName, name);
     const pass = present && matchesExactly(byName[name], expected);
@@ -517,7 +582,12 @@ export function checkRunOutputs(
   }
 
   if (expect.requireNonEmptyOutputs) {
+    // With named outputs, only those count. A run also reports the unwired
+    // slots of its leaf nodes (a Director's `narration`, a trigger's `path`),
+    // and an empty one of those is not a result the case asked for.
+    const named = expect.requiredOutputNames;
     const empty = Object.entries(byName)
+      .filter(([name]) => !named || named.includes(name))
       .filter(([, v]) => outputText(v).trim().length === 0)
       .map(([name]) => name);
     checks.push({
@@ -724,18 +794,26 @@ async function runCase(
     // that choice — so an authored graph is only runnable once the run policy is
     // stamped on, which is what makes a planned graph runnable at all.
     // Without this every LLM step dies on "Select a model".
-    runnableGraph = applyRunPolicy(graph, {
+    const runModel = {
       providerId: opts.executionProviderId ?? opts.provider.provider,
       modelId: opts.executionModel ?? opts.model
-    });
+    };
+    runnableGraph = applyRunPolicy(graph, runModel);
     try {
-      run = await opts.runGraph({
+      const runInput: Parameters<GraphRunner>[0] = {
         graph: runnableGraph,
-        params: evalCase.params ?? evalCase.inputs ?? {},
+        params: withRunLanguageModel(
+          evalCase.params ?? evalCase.inputs ?? {},
+          runModel
+        ),
         timeoutMs:
           evalCase.timeoutMs ?? opts.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS,
         signal: opts.signal
-      });
+      };
+      if (evalCase.triggerPayload !== undefined) {
+        runInput.triggerPayload = evalCase.triggerPayload;
+      }
+      run = await opts.runGraph(runInput);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       error ??= message;
@@ -771,6 +849,18 @@ async function runCase(
   let goalDetail: string | undefined;
   if (!run?.ok) {
     goalDetail = graph ? "run did not complete" : "no graph to run";
+  } else if (
+    opts.fakeMedia &&
+    (isMediaClass(capabilityClassOf(evalCase)) ||
+      (evalCase.mediaInputs?.length ?? 0) > 0)
+  ) {
+    const checksPass = outputChecks.every((c) => c.pass);
+    goalAchieved = checksPass && graphJudge?.sound === true;
+    goalDetail = goalAchieved
+      ? "fake media: output checks pass and the graph judge calls the design sound"
+      : !checksPass
+        ? "output checks failed"
+        : "fake media: the graph judge did not call the design sound";
   } else if (evalCase.skipJudge) {
     // Judge-free case: the output checks pin the result down exactly. They are
     // already in `checks` and scored there, so no `goal-achieved` check is

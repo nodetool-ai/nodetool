@@ -77,8 +77,8 @@ function isRerankResults<T>(
  * Turn any asset-ref values in a template's variable bag into their
  * `asset://<id>.<ext>` token so a wired image / audio / video / document
  * expands like an inline `@`-mention instead of rendering as `"[object
- * Object]"`. Non-asset values take the string form the renderer would have
- * given them anyway; `null`/`undefined` stay absent so they render as "".
+ * Object]"`. Other objects and lists render as JSON, scalars as their string
+ * form; `null`/`undefined` stay absent so they render as "".
  *
  * The bag arrives as the dynamic-input map the node already holds: a wire value
  * has no type narrower than `unknown`, and a `Record` would promise callers a
@@ -87,8 +87,23 @@ function isRerankResults<T>(
 function tokenizeAssetVars(vars: ReadonlyMap<string, unknown>): TemplateVars {
   const out: TemplateVars = {};
   for (const [key, value] of vars) {
-    out[key] =
-      assetRefToPromptToken(value) ?? (value == null ? undefined : String(value));
+    const token = assetRefToPromptToken(value);
+    if (token !== null) {
+      out[key] = token;
+    } else if (value == null) {
+      out[key] = undefined;
+    } else if (isObjectLike(value)) {
+      // An object or list renders as JSON. `String()` gave "[object Object]",
+      // so a webhook body wired into a template reached the model as that.
+      try {
+        out[key] = JSON.stringify(value);
+      } catch {
+        // A cycle has no JSON form.
+        out[key] = String(value);
+      }
+    } else {
+      out[key] = String(value);
+    }
   }
   return out;
 }

@@ -113,6 +113,21 @@ cloud or CI machine sees local providers such as `node_llama_cpp` as
 configured even when no model is downloaded, so an unrestricted run can author
 a graph around a model that cannot load.
 
+`--fake-media` runs image, video, speech, music, transcription and embedding
+steps against a no-cost provider (`cli-harness/src/evals/fake-media-provider.ts`)
+that returns tiny valid files. The author finds its models through
+`find_model` under the id `eval_media`, and the runner serves every provider a
+graph selects from it, except the `--model-providers` list (or `-p`), so
+Agent steps still produce real text. Media inputs that point at
+`package://` files are replaced by fake files of the same kind, so the suite
+runs on a machine without `npm run media:pull`. A case with a media capability
+or a replaced input is judged on its output checks and the graph judge, since
+fake outputs say nothing about the goal.
+
+A case whose graph starts at a trigger carries a `triggerPayload`, and the
+runner delivers it to the authored graph's first trigger node. A webhook case
+without one completes with no outputs.
+
 Each case costs inference twice — the run, then the judge — so it is the most
 expensive suite here. A full pass on `claude_agent_sdk`/`sonnet` runs ~$0.07.
 
@@ -159,7 +174,7 @@ is the example's description plus its input and output contract. It is scored
 by validate, run and judge, never by similarity to the reference graph. Each
 case carries the reference graph's node types (`referenceNodeTypes`, read only
 by the graph judge), its model kinds (`modelKinds`) and the inputs that are
-media files (`mediaInputs`, which need `npm run media:pull`).
+media files (`mediaInputs`, which need `npm run media:pull` or `--fake-media`).
 
 ```bash
 npm run generate:graph-example-cases --workspace=packages/agents            # rewrite the cases

@@ -151,6 +151,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "modelKinds": [
       "language_model"
     ],
+    "triggerPayload": {
+      "method": "POST",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "query": {},
+      "body": {
+        "event": "payment.failed",
+        "order_id": "A-1042",
+        "customer": "dana@example.com",
+        "amount": 129,
+        "reason": "card declined"
+      }
+    },
     "referenceNodeTypes": [
       "nodetool.agents.Agent",
       "nodetool.code.Code",
@@ -633,9 +647,13 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     },
     "expect": {
       "requiredOutputNames": [
-        "approved_image",
-        "rejected_image",
         "review_note"
+      ],
+      "oneOfOutputNames": [
+        [
+          "approved_image",
+          "rejected_image"
+        ]
       ],
       "requireNonEmptyOutputs": true
     }
@@ -672,9 +690,13 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     },
     "expect": {
       "requiredOutputNames": [
-        "approved_video",
-        "rejected_video",
         "review_note"
+      ],
+      "oneOfOutputNames": [
+        [
+          "approved_video",
+          "rejected_video"
+        ]
       ],
       "requireNonEmptyOutputs": true
     }
@@ -1615,14 +1637,24 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "objective": "Turn creator and product references plus one short script into a continuous 15-second testimonial with native voice and lip-sync.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- creator_image (image) — Image 1: vertical reference showing the creator, setting, and wardrobe without the product\n- product_image (image) — Image 2: clean product reference used only for the brief middle proof beat\n- script (string) — Exact words the video model should voice\n- product (string) — Product description used for the brief middle proof beat\n\nIt ends in output nodes named exactly: video.",
     "goal": "Turn creator and product references plus one short script into a continuous 15-second testimonial with native voice and lip-sync. Every named output (video) holds the result the description promises for the given inputs.",
     "inputs": {
-      "creator_image": null,
-      "product_image": null,
+      "creator_image": {
+        "type": "image",
+        "uri": "package://nodetool-base/recipe-inputs/coffee.jpg"
+      },
+      "product_image": {
+        "type": "image",
+        "uri": "package://nodetool-base/recipe-inputs/coffee.jpg"
+      },
       "script": "I did not expect a travel cup to fix my mornings, but this one did. The lid never leaks in my bag, the finish feels great, and my coffee stays hot through my first meeting. I use it every day.",
       "product": "Olive Travel Cup: a matte muted-olive cup with a charcoal lid"
     },
     "needsModelProviders": true,
     "modelKinds": [
       "video_model"
+    ],
+    "mediaInputs": [
+      "creator_image",
+      "product_image"
     ],
     "referenceNodeTypes": [
       "nodetool.image.ImagesToList",
@@ -2362,12 +2394,18 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "name": "",
       "price": "",
       "descriptor": "",
-      "photo": null
+      "photo": {
+        "type": "image",
+        "uri": "package://nodetool-base/recipe-inputs/coffee.jpg"
+      }
     },
     "needsModelProviders": true,
     "modelKinds": [
       "image_model",
       "video_model"
+    ],
+    "mediaInputs": [
+      "photo"
     ],
     "referenceNodeTypes": [
       "nodetool.code.Code",
@@ -2903,7 +2941,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "cta": "Order a bag",
       "reference_image": {
         "type": "image",
-        "uri": ""
+        "uri": "package://nodetool-base/recipe-inputs/coffee.jpg"
       },
       "reference_role": "none",
       "reference_use": "",
@@ -2914,7 +2952,8 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "language_model"
     ],
     "mediaInputs": [
-      "product_image"
+      "product_image",
+      "reference_image"
     ],
     "referenceNodeTypes": [
       "nodetool.agents.Agent",
@@ -3877,11 +3916,17 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "objective": "A raster logo cannot be set on a billboard or embroidered. Tracing to SVG paths gives a mark that scales to any size a supplier asks for.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- photo (image) — The photo to work on\n\nIt ends in output nodes named exactly: logo_svg.",
     "goal": "A raster logo cannot be set on a billboard or embroidered. Tracing to SVG paths gives a mark that scales to any size a supplier asks for. Every named output (logo_svg) holds the result the description promises for the given inputs.",
     "inputs": {
-      "photo": null
+      "photo": {
+        "type": "image",
+        "uri": "package://nodetool-base/recipe-inputs/coffee.jpg"
+      }
     },
     "needsModelProviders": true,
     "modelKinds": [
       "image_model"
+    ],
+    "mediaInputs": [
+      "photo"
     ],
     "referenceNodeTypes": [
       "nodetool.image.Vectorize",

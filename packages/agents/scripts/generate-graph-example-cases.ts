@@ -65,6 +65,87 @@ function inputTypeLabel(type: string): string {
     .toLowerCase();
 }
 
+/**
+ * The event a webhook case is woken with. Without one the trigger never
+ * fires, the run completes with no outputs, and a correct graph fails.
+ */
+const SAMPLE_WEBHOOK_EVENT = {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  query: {},
+  body: {
+    event: "payment.failed",
+    order_id: "A-1042",
+    customer: "dana@example.com",
+    amount: 129.0,
+    reason: "card declined"
+  }
+};
+
+/**
+ * A shipped file for a media input the example leaves empty. The example asks
+ * its user for the file; a case has no user, so without one the graph reads
+ * nothing and a correct design fails. `--fake-media` replaces these with fake
+ * files of the same kind, and `npm run media:pull` fetches the real ones.
+ */
+const SAMPLE_MEDIA: Readonly<Record<string, { type: string; uri: string }>> = {
+  "nodetool.input.ImageInput": {
+    type: "image",
+    uri: "package://nodetool-base/recipe-inputs/coffee.jpg"
+  },
+  "nodetool.input.VideoInput": {
+    type: "video",
+    uri: "package://nodetool-base/recipe-inputs/latte.mp4"
+  },
+  "nodetool.input.AudioInput": {
+    type: "audio",
+    uri: "package://nodetool-base/recipe-inputs/voice.wav"
+  }
+};
+
+function sampleMediaFor(
+  nodeType: string,
+  value: unknown
+): { type: string; uri: string } | undefined {
+  const sample = SAMPLE_MEDIA[nodeType];
+  if (!sample) return undefined;
+  const uri = value && typeof value === "object" ? (value as Record<string, unknown>)["uri"] : undefined;
+  return typeof uri === "string" && uri.length > 0 ? undefined : { ...sample };
+}
+
+/**
+ * Output nodes fed straight from an `if_true` / `if_false` handle, grouped by
+ * the branching node. A run takes one branch, so requiring every output of a
+ * group fails a correct graph whichever way the branch goes.
+ */
+function exclusiveBranchOutputs(
+  nodes: ReadonlyArray<Record<string, unknown>>,
+  edges: ReadonlyArray<Record<string, unknown>>
+): { branchGroups: string[][]; branchOutputs: Set<string> } {
+  const nameOf = new Map<string, string>();
+  for (const node of nodes) {
+    const name = props(node)["name"];
+    if (String(node["type"]).startsWith("nodetool.output.") && typeof name === "string") {
+      nameOf.set(String(node["id"]), name);
+    }
+  }
+  const groups = new Map<string, Set<string>>();
+  for (const edge of edges) {
+    const handle = edge["sourceHandle"];
+    if (handle !== "if_true" && handle !== "if_false") continue;
+    const name = nameOf.get(String(edge["target"]));
+    if (!name) continue;
+    const source = String(edge["source"]);
+    const group = groups.get(source) ?? new Set<string>();
+    group.add(name);
+    groups.set(source, group);
+  }
+  const branchGroups = [...groups.values()]
+    .filter((group) => group.size > 1)
+    .map((group) => [...group].sort());
+  return { branchGroups, branchOutputs: new Set(branchGroups.flat()) };
+}
+
 function buildCase(file: string): GraphExampleEvalCase | null {
   const workflow = JSON.parse(readFileSync(join(EXAMPLES_DIR, file), "utf8")) as Record<string, unknown>;
   const doc = exampleDocumentFromWorkflow(workflow);
@@ -90,7 +171,7 @@ function buildCase(file: string): GraphExampleEvalCase | null {
     const p = props(node);
     const name = p["name"];
     if (typeof name !== "string" || !name) continue;
-    inputs[name] = p["value"] ?? null;
+    inputs[name] = sampleMediaFor(String(node["type"]), p["value"]) ?? p["value"] ?? null;
     const description = typeof p["description"] === "string" && p["description"] ? ` — ${p["description"]}` : "";
     inputLines.push(`- ${name} (${inputTypeLabel(String(node["type"]))})${description}`);
   }
@@ -115,6 +196,10 @@ function buildCase(file: string): GraphExampleEvalCase | null {
       return typeof uri === "string" && uri.length > 0;
     })
     .map(([name]) => name);
+  const { branchGroups, branchOutputs } = exclusiveBranchOutputs(nodes, edges);
+  const triggerPayload = doc.nodeTypes.includes("nodetool.triggers.WebhookTrigger")
+    ? SAMPLE_WEBHOOK_EVENT
+    : undefined;
   return {
     id: `ex-${slug(doc.name)}`,
     description: doc.name,
@@ -128,6 +213,7 @@ function buildCase(file: string): GraphExampleEvalCase | null {
     ...(needs.modelKinds.length > 0 ? { needsModelProviders: true } : {}),
     ...(needs.modelKinds.length > 0 ? { modelKinds: needs.modelKinds } : {}),
     ...(mediaInputs.length > 0 ? { mediaInputs } : {}),
+    ...(triggerPayload ? { triggerPayload } : {}),
     referenceNodeTypes,
     expectGraph: {
       ...(inputLines.length > 0 ? { requiredInputNames: Object.keys(inputs) } : {}),
@@ -135,7 +221,8 @@ function buildCase(file: string): GraphExampleEvalCase | null {
       requireWired: true
     },
     expect: {
-      requiredOutputNames: outputNames,
+      requiredOutputNames: outputNames.filter((name) => !branchOutputs.has(name)),
+      ...(branchGroups.length > 0 ? { oneOfOutputNames: branchGroups } : {}),
       requireNonEmptyOutputs: true
     }
   };

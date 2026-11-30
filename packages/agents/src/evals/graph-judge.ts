@@ -68,7 +68,10 @@ nodetool.code.Code, nodetool.output.Output) and properties. An edge carries one
 output handle of a node into one input property of another. Input nodes receive
 the caller's runtime parameters by their "name"; output nodes publish results
 by their "name". Models are picked at run time, so an empty model field is not
-a problem.
+a problem. A list-typed property (such as "reference_images" or an
+ImageToImage "image") accepts several edges, and each edge adds one item. A
+single value wired into a list property becomes a one-item list. Neither is a
+wiring fault.
 
 Decide whether the graph, run with working providers and the declared inputs,
 would do what the objective asks. Judge the design: the right kinds of nodes,

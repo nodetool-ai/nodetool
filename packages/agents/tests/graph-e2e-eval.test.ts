@@ -633,3 +633,67 @@ describe("judgeGoalAchievement", () => {
     expect(verdict.error).toContain("parseable");
   });
 });
+
+describe("withRunLanguageModel", () => {
+  it("fills an unselected language model param with the run's model", async () => {
+    const { withRunLanguageModel } = await import("../src/evals/graph-e2e-eval.js");
+    const params = withRunLanguageModel(
+      {
+        model: { type: "language_model", provider: "", id: "", name: "" },
+        picked: { type: "language_model", provider: "openai", id: "gpt-5", name: "GPT-5" },
+        image: { type: "image_model", provider: "", id: "" },
+        text: "hello"
+      },
+      { providerId: "claude_agent_sdk", modelId: "sonnet" }
+    );
+    expect(params["model"]).toMatchObject({ provider: "claude_agent_sdk", id: "sonnet" });
+    expect(params["picked"]).toMatchObject({ provider: "openai", id: "gpt-5" });
+    expect(params["image"]).toMatchObject({ id: "" });
+    expect(params["text"]).toBe("hello");
+  });
+});
+
+describe("outputs-non-empty with named outputs", () => {
+  it("ignores an empty leaf slot the case did not name", () => {
+    const checks = checkRunOutputs(
+      {
+        ok: true,
+        status: "completed",
+        outputs: [
+          { name: "summary", value: "A payment failed." },
+          { name: "path", value: "" }
+        ]
+      },
+      { requiredOutputNames: ["summary"], requireNonEmptyOutputs: true }
+    );
+    expect(checks.find((c) => c.name === "outputs-non-empty")?.pass).toBe(true);
+  });
+
+  it("still fails an empty named output", () => {
+    const checks = checkRunOutputs(
+      { ok: true, status: "completed", outputs: [{ name: "summary", value: "" }] },
+      { requiredOutputNames: ["summary"], requireNonEmptyOutputs: true }
+    );
+    expect(checks.find((c) => c.name === "outputs-non-empty")?.pass).toBe(false);
+  });
+});
+
+describe("oneOfOutputNames", () => {
+  const expectations = { oneOfOutputNames: [["approved", "rejected"]] };
+
+  it("passes when the run took either branch", () => {
+    const checks = checkRunOutputs(
+      { ok: true, status: "completed", outputs: [{ name: "rejected", value: "clip" }] },
+      expectations
+    );
+    expect(checks.find((c) => c.name === "output:approved|rejected")?.pass).toBe(true);
+  });
+
+  it("fails when neither branch produced a value", () => {
+    const checks = checkRunOutputs(
+      { ok: true, status: "completed", outputs: [{ name: "note", value: "why" }] },
+      expectations
+    );
+    expect(checks.find((c) => c.name === "output:approved|rejected")?.pass).toBe(false);
+  });
+});

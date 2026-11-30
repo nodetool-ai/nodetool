@@ -200,6 +200,11 @@ not carry, with `include_provider_nodes: true` on `search_nodes`.
 - **Assets**: `{type: "image|audio|video|document", uri: "..."}`
 - **Models**: `language_model`, `image_model`, `video_model`, `embedding_model`, `tts_model`
 
+A `list[image]` input, such as `ImageToImage.image`, takes one image (the run
+wraps it in a one-item list) or several edges, one per item. A single `image`
+input does not take a list: pick one item first, or use `ForEach` to run the
+node once per item.
+
 Edges enforce type compatibility. Use `any` for flexible connections. Search
 with `input_type` / `output_type` (`"str"`, `"image"`, `"list"`, …) to find a
 node that fits a handle.

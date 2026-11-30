@@ -44,6 +44,8 @@ interface EvalCliOptions {
   modelProviders?: string;
   /** `--allow-unset-models`: an unselected model does not fail the authoring verdict. */
   allowUnsetModels?: boolean;
+  /** `--fake-media`: serve image, video and audio generation from a no-cost fake provider. */
+  fakeMedia?: boolean;
   /** Caller preamble for the planner suites; `--bare-prompt` clears it. */
   systemPrompt?: string;
   /** commander negated flag: `--no-agent-prompt` sets this to false. */
@@ -113,6 +115,14 @@ interface EvalRunDeps {
   split?: "dev" | "held-out" | "all";
   /** `--allow-unset-models` for `graph-e2e` and `graph-examples`. */
   allowUnsetModels?: boolean;
+  /** `--fake-media`: the fake provider, also in {@link providers}. */
+  fakeProvider?: BaseProvider;
+  /**
+   * With `--fake-media`, the provider ids a run still calls for real: the
+   * `--model-providers` list, else the authoring provider. The fake serves
+   * every other provider a graph selects.
+   */
+  realProviderIds?: string[];
 }
 
 /** What the graph suites hand `authorGraph` to enable example retrieval. */
@@ -407,11 +417,16 @@ const graphE2eSuite: EvalSuite = {
       model: deps.model,
       registry: deps.registry,
       providers: deps.providers,
-      runGraph: await createEvalGraphRunner(),
+      runGraph: await createEvalGraphRunner({
+        fakeProvider: deps.fakeProvider,
+        realProviderIds: deps.realProviderIds,
+        languageModel: { providerId: deps.providerId, modelId: deps.model }
+      }),
       cases,
       timeoutMs: deps.timeoutMs,
       systemPrompt: deps.systemPrompt,
       allowUnsetModels: deps.allowUnsetModels,
+      fakeMedia: deps.fakeProvider !== undefined,
       onEvent: deps.onEvent
     };
     // Without this the judge is the run's own provider/model grading itself.
@@ -480,11 +495,16 @@ const graphExamplesSuite: EvalSuite = {
       model: deps.model,
       registry: deps.registry,
       providers: deps.providers,
-      runGraph: await createEvalGraphRunner(),
+      runGraph: await createEvalGraphRunner({
+        fakeProvider: deps.fakeProvider,
+        realProviderIds: deps.realProviderIds,
+        languageModel: { providerId: deps.providerId, modelId: deps.model }
+      }),
       cases,
       timeoutMs: deps.timeoutMs,
       systemPrompt: deps.systemPrompt,
       allowUnsetModels: deps.allowUnsetModels,
+      fakeMedia: deps.fakeProvider !== undefined,
       onEvent: deps.onEvent
     };
     if (deps.judge) {
@@ -1139,6 +1159,17 @@ async function runSuite(suite: EvalSuite, opts: EvalCliOptions): Promise<void> {
     if (opts.allowUnsetModels) {
       runOptions.allowUnsetModels = true;
     }
+    if (opts.fakeMedia) {
+      const { createFakeMediaProvider } = await import(
+        "../evals/fake-media-provider.js"
+      );
+      const fake = createFakeMediaProvider();
+      runOptions.fakeProvider = fake;
+      runOptions.realProviderIds = opts.modelProviders
+        ? opts.modelProviders.split(",").map((id) => id.trim()).filter(Boolean)
+        : [opts.provider];
+      runOptions.providers = { ...(runOptions.providers ?? {}), [fake.provider]: fake };
+    }
     if (opts.split !== undefined) {
       if (opts.split !== "dev" && opts.split !== "held-out" && opts.split !== "all") {
         throw new Error(`--split must be dev, held-out or all (got "${opts.split}")`);
@@ -1245,6 +1276,10 @@ export function registerEvalCommand(program: Command): void {
       .option(
         "--no-find-model",
         "Run without configured model providers (skips model-dependent cases)"
+      )
+      .option(
+        "--fake-media",
+        "graph-e2e, graph-examples: serve image, video, speech and music from a no-cost fake provider so media cases run end to end; their goal is judged on the graph, not the fake outputs"
       )
       .option(
         "--allow-unset-models",
