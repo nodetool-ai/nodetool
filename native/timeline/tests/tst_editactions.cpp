@@ -2,6 +2,7 @@
 // differential cannot reach: native refusals that must be atomic (a linked
 // unit, a group tree) and the media-track ownership guard on drops.
 #include "edit/EditActions.h"
+#include "edit/MusicMoveClip.h"
 #include "edit/groups/GroupOps.h"
 #include "edit/clipboard/RawDocument.h"
 #include "edit/clipboard/ClipboardOps.h"
@@ -740,6 +741,60 @@ private slots:
         QCOMPARE(clipTrackId(result[0].toObject()), QStringLiteral("destination"));
         QCOMPARE(clipStartMs(result[1].toObject()), 7000.0);
         QCOMPARE(clipTrackId(result[1].toObject()), QStringLiteral("other"));
+    }
+    void typedMoveClipMatchesJsonMove_data() {
+        QTest::addColumn<QJsonObject>("payload");
+        QTest::newRow("startMs") << QJsonObject{{"clipId", "a"}, {"startMs", 500}};
+        QTest::newRow("bar-and-track") << QJsonObject{{"clipId", "a"}, {"atBar", 4}, {"trackId", "destination"}};
+        QTest::newRow("before-zero") << QJsonObject{{"clipId", "b"}, {"startMs", 0}};
+        QTest::newRow("unlinked") << QJsonObject{{"clipId", "a"}, {"startMs", 100}, {"linked", false}};
+        QTest::newRow("by-name") << QJsonObject{{"clip", "Lead"}, {"startMs", 9000}};
+        QTest::newRow("group-child") << QJsonObject{{"clipId", "g"}, {"startMs", 12000}};
+        QTest::newRow("same-place") << QJsonObject{{"clipId", "a"}, {"startMs", 2000}};
+        QTest::newRow("no-clip") << QJsonObject{{"clipId", "missing"}, {"startMs", 1}};
+        QTest::newRow("locked-member") << QJsonObject{{"clipId", "locked-a"}, {"startMs", 1}};
+        QTest::newRow("locked-track") << QJsonObject{{"clipId", "a"}, {"trackId", "frozen"}};
+        QTest::newRow("bar-and-ms") << QJsonObject{{"clipId", "a"}, {"atBar", 2}, {"startMs", 1}};
+    }
+    void typedMoveClipMatchesJsonMove() {
+        QFETCH(QJsonObject, payload);
+        auto source = clip("a", "aud", 2000, 2000, "audio");
+        auto partner = clip("b", "other", 1000, 2000, "audio");
+        source.insert("linkId", "L"); partner.insert("linkId", "L");
+        auto lead = clip("lead", "aud", 6000, 1000, "audio"); lead.insert("name", "Lead");
+        auto group = clip("g", "aud", 10000, 3000, "group");
+        auto child = clip("child", "aud", 10500, 1000, "audio"); child.insert("parentId", "g");
+        auto lockedSource = clip("locked-a", "aud", 20000, 1000, "audio");
+        auto lockedPartner = clip("locked-b", "aud", 22000, 1000, "audio");
+        lockedSource.insert("linkId", "M"); lockedPartner.insert("linkId", "M"); lockedPartner.insert("locked", true);
+        const QJsonObject raw{
+            {"id", "doc"}, {"name", "doc"},
+            {"tempo", QJsonObject{{"bpm", 120}, {"offsetMs", 0}, {"timeSignature", QJsonObject{{"beatsPerBar", 4}, {"beatUnit", 4}}}}},
+            {"clips", QJsonArray{source, partner, lead, group, child, lockedSource, lockedPartner}},
+            {"tracks", QJsonArray{QJsonObject{{"id", "aud"}, {"type", "audio"}}, QJsonObject{{"id", "other"}, {"type", "audio"}},
+                QJsonObject{{"id", "destination"}, {"type", "audio"}}, QJsonObject{{"id", "frozen"}, {"type", "audio"}, {"locked", true}}}}};
+        const auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(raw));
+        QString jsonError, typedError;
+        QJsonObject json;
+        nt::schema::Root typed;
+        try { json = applyMusicClipEdit(raw, "move_clip", payload); } catch (const OpError& error) { jsonError = error.what(); }
+        try { typed = applyMusicMoveClip(root, payload); } catch (const OpError& error) { typedError = error.what(); }
+        QCOMPARE(typedError, jsonError);
+        if (!jsonError.isEmpty()) { return; }
+        // The typed move returns null when it changes nothing.
+        const auto clips = (typed ? typed : root)->clips;
+        const auto expected = json.value("clips").toArray();
+        QCOMPARE(qsizetype(clips.size()), expected.size());
+        for (std::size_t i = 0; i < clips.size(); ++i) {
+            const auto want = expected[qsizetype(i)].toObject();
+            QCOMPARE(clips[i]->idOr(), clipId(want));
+            QCOMPARE(clips[i]->startMsOr(), clipStartMs(want));
+            QCOMPARE(clips[i]->trackIdOr(), clipTrackId(want));
+            // An unmoved clip keeps its box.
+            if (clipStartMs(want) == root->clips[i]->startMsOr() && clipTrackId(want) == root->clips[i]->trackIdOr()) {
+                QCOMPARE(&clips[i].get(), &root->clips[i].get());
+            }
+        }
     }
     void musicTrimKeepsLinkedEdges_data() {
         QTest::addColumn<QString>("mode");

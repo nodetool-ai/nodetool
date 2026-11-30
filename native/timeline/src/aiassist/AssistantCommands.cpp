@@ -930,10 +930,11 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
         const auto payload = editPayload(*command, prepared, *editor, m_model);
         if (edit.isTyped()) {
             const app::Edit checked(app::TypedEdit(
-                [&editError, &validNoop, &edit](const schema::Root& before, const QJsonObject& input) -> app::EditResult {
+                [&editError, &validNoop, &edit, &id](const schema::Root& before, const QJsonObject& input) -> app::EditResult {
                     try {
                         auto result = edit(before, input);
-                        validNoop = !result.root || result.root == before;
+                        // A move that changes nothing is a failure, as it was in the JSON form of move_clip.
+                        validNoop = (!result.root || result.root == before) && id != u"move_clip";
                         return result;
                     } catch (const std::exception& error) {
                         editError = QString::fromUtf8(error.what());

@@ -122,7 +122,7 @@
       "crossings": 16,
       "dataChangedRows": 24,
       "delegateCreations": 0,
-      "jsonParses": 16,
+      "jsonParses": 0,
       "listenersCalled": 3488,
       "localSerializations": 0,
       "markerSignals": 14,
@@ -133,7 +133,7 @@
       "sourceSignals": 46,
       "timelineSignals": 0,
       "valueTypeWriteBacks": 0,
-      "bytesKeptPerUndoStep": 3760,
+      "bytesKeptPerUndoStep": 3488,
       "snapshotClipsKeptPerUndoStep": 0
     },
     "note_patch": {

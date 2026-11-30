@@ -3,6 +3,7 @@
 #include "ai/Take.h"
 #include "app/EditRegistry.h"
 #include "edit/ClipOps.h"
+#include "edit/MusicMoveClip.h"
 #include "music/MusicRange.h"
 #include "music/MusicTime.h"
 
@@ -419,12 +420,21 @@ const bool sectionEditsRegistered = [] {
 }();
 
 const bool clipEditsRegistered = [] {
-    for (const auto* operation : {"loop_clip", "duplicate_clip", "move_clip", "split_clip", "trim_clip", "join_clips", "set_clip_params", "music.setAutoCrossfade", "set_tempo"}) {
+    for (const auto* operation : {"loop_clip", "duplicate_clip", "split_clip", "trim_clip", "join_clips", "set_clip_params", "music.setAutoCrossfade", "set_tempo"}) {
         const auto name = QString::fromLatin1(operation);
         nt::app::registerEdit(name, [name](QJsonObject raw, const QJsonObject& payload) {
             return nt::edit::applyMusicClipEdit(std::move(raw), name, payload);
         });
     }
+    // A move changes start times and one track id, so it edits the typed rows and parses no clip.
+    nt::app::registerEdit(QStringLiteral("move_clip"), nt::app::BuiltinClipEdit{
+        QStringLiteral("move_clip"),
+        [](const QString& name, QJsonObject raw, const QJsonObject& payload) {
+            return nt::edit::applyMusicClipEdit(std::move(raw), name, payload);
+        },
+        [](const QString&, const nt::schema::Root& root, const QJsonObject& payload) {
+            return nt::app::EditResult{nt::edit::applyMusicMoveClip(root, payload), {}};
+        }});
     return true;
 }();
 
