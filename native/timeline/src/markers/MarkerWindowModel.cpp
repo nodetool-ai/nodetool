@@ -130,8 +130,9 @@ void MarkerWindowModel::refresh() {
     }
     // Zoom and scroll preserve order and retain every surviving delegate.
     // A marker time edit can reorder rows, so reset only that exceptional case.
-    QSet<QString> present;
-    for (const auto& row:m_rows) { present.insert(row.id); }
+    // The rows left after the removals are the previous rows that are wanted, and
+    // every id below comes from `next`, so the previous ids answer for them.
+    const auto& present=previousIds;
     std::size_t retained=0;
     for (const auto& row:next) {
         if (present.contains(row.id) && m_rows[retained++].id!=row.id) {

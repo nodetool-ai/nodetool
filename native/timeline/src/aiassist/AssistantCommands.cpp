@@ -22,12 +22,15 @@
 #include "wiring/w/SceneItems.h"
 #include <QBuffer>
 #include <QJsonArray>
+#include <QSet>
 #include <QRegularExpression>
+#include <QTimer>
 #include <QUndoStack>
 #include <QVariantList>
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <functional>
 #include <optional>
 
 namespace nt::aiassist {
@@ -303,6 +306,62 @@ QJsonArray effectsIn(const QJsonObject& raw, const QJsonObject& payload) {
     return raw.value("master").toObject().value("effects").toArray();
 }
 
+// lockedUserTargetIds (edit/EditActions.h) for the named clips only, on the typed rows. With
+// Linked Selection on, a clip is locked when a clip of its link group, its group descendants
+// included, is locked or is on a locked track. With it off, only the clip and its track count.
+bool anyTargetLocked(const schema::Document& doc, const QStringList& ids, bool linked) {
+    if (ids.isEmpty()) { return false; }
+    QSet<QString> lockedTracks;
+    for (const auto& track : doc.tracks) {
+        if (track->lockedOr()) { lockedTracks.insert(track->idOr()); }
+    }
+    const auto blocked = [&lockedTracks](const schema::TimelineClip& clip) {
+        return clip.lockedOr() || lockedTracks.contains(clip.trackIdOr());
+    };
+    if (!linked) {
+        return std::ranges::any_of(doc.clips, [&](const auto& box) { return ids.contains(box->idOr()) && blocked(box.get()); });
+    }
+    // A clip with no link group and no children is its own unit, so no index is needed.
+    std::vector<const schema::TimelineClip*> targets;
+    for (const auto& box : doc.clips) {
+        if (ids.contains(box->idOr())) { targets.push_back(&box.get()); }
+    }
+    if (std::ranges::none_of(targets, [](const auto* clip) { return !clip->linkIdOr().isEmpty() || clip->mediaTypeOr() == u"group"; })) {
+        return std::ranges::any_of(targets, [&blocked](const auto* clip) { return blocked(*clip); });
+    }
+    QHash<QString, std::size_t> byId;
+    QHash<QString, std::vector<std::size_t>> byLink;
+    QHash<QString, std::vector<std::size_t>> childrenByParent;
+    byId.reserve(static_cast<qsizetype>(doc.clips.size()));
+    for (std::size_t i = 0; i < doc.clips.size(); ++i) {
+        const auto& clip = doc.clips[i].get();
+        byId.insert(clip.idOr(), i);
+        if (const auto link = clip.linkIdOr(); !link.isEmpty()) { byLink[link].push_back(i); }
+        if (const auto parent = clip.parentIdOr(); !parent.isEmpty()) { childrenByParent[parent].push_back(i); }
+    }
+    for (const auto& target : ids) {
+        const auto found = byId.constFind(target);
+        if (found == byId.cend()) { continue; }
+        std::vector<std::size_t> pending{*found};
+        QSet<QString> unit;
+        while (!pending.empty()) {
+            const auto& clip = doc.clips[pending.back()].get();
+            pending.pop_back();
+            const auto id = clip.idOr();
+            if (unit.contains(id)) { continue; }
+            unit.insert(id);
+            if (blocked(clip)) { return true; }
+            if (const auto link = clip.linkIdOr(); !link.isEmpty()) {
+                for (const auto j : byLink.value(link)) { pending.push_back(j); }
+            }
+            if (clip.mediaTypeOr() == u"group") {
+                for (const auto j : childrenByParent.value(id)) { pending.push_back(j); }
+            }
+        }
+    }
+    return false;
+}
+
 // The parameters of one call, checked before anything changes.
 struct Prepared {
     std::optional<QStringList> selection;
@@ -317,7 +376,9 @@ struct Prepared {
     QJsonObject payload;
     QString error;
 };
-Prepared prepare(const Command& command, const QJsonObject& params, const QJsonObject& raw, const QJsonArray& markers) {
+// `raw` encodes the document JSON on the first call. Only an effect id and a text style read it.
+Prepared prepare(const Command& command, const QJsonObject& params, const schema::Document& doc,
+                 const std::function<const QJsonObject&()>& raw) {
     Prepared out;
     for (auto it = params.begin(); it != params.end(); ++it) {
         if (std::ranges::none_of(command.params, [&](const Param& param) { return param.name == it.key(); })) {
@@ -327,9 +388,30 @@ Prepared prepare(const Command& command, const QJsonObject& params, const QJsonO
             return out;
         }
     }
-    const auto clipIds = idsIn(raw.value("clips").toArray());
-    const auto trackIds = idsIn(raw.value("tracks").toArray());
-    const auto markerIds = idsIn(markers);
+    // The id lists, built on the first parameter that names a resource of that kind.
+    std::optional<QStringList> clipIdList, trackIdList, markerIdList;
+    const auto clipIds = [&]() -> const QStringList& {
+        if (!clipIdList) {
+            clipIdList.emplace();
+            clipIdList->reserve(static_cast<qsizetype>(doc.clips.size()));
+            for (const auto& clip : doc.clips) { clipIdList->append(clip->idOr()); }
+        }
+        return *clipIdList;
+    };
+    const auto trackIds = [&]() -> const QStringList& {
+        if (!trackIdList) {
+            trackIdList.emplace();
+            for (const auto& track : doc.tracks) { trackIdList->append(track->idOr()); }
+        }
+        return *trackIdList;
+    };
+    const auto markerIds = [&]() -> const QStringList& {
+        if (!markerIdList) {
+            markerIdList.emplace();
+            for (const auto& marker : doc.markers) { markerIdList->append(marker.idOr()); }
+        }
+        return *markerIdList;
+    };
     const auto oneId = [&out](const QJsonValue& value, const QStringList& ids, const QString& noun, const QString& name) -> QString {
         if (!value.isString()) {
             out.error = name + " must be a string id.";
@@ -385,9 +467,9 @@ Prepared prepare(const Command& command, const QJsonObject& params, const QJsonO
             break;
         }
         switch (param.kind) {
-        case ParamKind::Selection: out.selection = manyIds(value, clipIds, "Clip", param.name); break;
-        case ParamKind::EditClip: out.editClip = oneId(value, clipIds, "Clip", param.name); break;
-        case ParamKind::GapTrack: out.gapTrack = oneId(value, trackIds, "Track", param.name); break;
+        case ParamKind::Selection: out.selection = manyIds(value, clipIds(), "Clip", param.name); break;
+        case ParamKind::EditClip: out.editClip = oneId(value, clipIds(), "Clip", param.name); break;
+        case ParamKind::GapTrack: out.gapTrack = oneId(value, trackIds(), "Track", param.name); break;
         case ParamKind::EditEdge:
             if (!param.choices.contains(value.toString())) { out.error = QStringLiteral("%1 must be one of %2.").arg(param.name, param.choices.join(", ")); }
             out.editEdge = value.toString();
@@ -396,23 +478,23 @@ Prepared prepare(const Command& command, const QJsonObject& params, const QJsonO
         case ParamKind::RangeIn: out.rangeIn = number; break;
         case ParamKind::RangeOut: out.rangeOut = number; break;
         case ParamKind::GapTime: out.gapTime = number; break;
-        case ParamKind::ContextClip: out.context.insert(key, oneId(value, clipIds, "Clip", param.name)); break;
-        case ParamKind::ContextTrack: out.context.insert(key, oneId(value, trackIds, "Track", param.name)); break;
+        case ParamKind::ContextClip: out.context.insert(key, oneId(value, clipIds(), "Clip", param.name)); break;
+        case ParamKind::ContextTrack: out.context.insert(key, oneId(value, trackIds(), "Track", param.name)); break;
         case ParamKind::ContextTime: out.context.insert(key, *number); break;
         case ParamKind::ContextMarker: {
-            const auto id = oneId(value, markerIds, "Marker", param.name);
+            const auto id = oneId(value, markerIds(), "Marker", param.name);
             if (!out.error.isEmpty()) { return out; }
             out.context.insert(key, id);
-            for (const auto& marker : markers) {
-                if (marker.toObject().value("id").toString() == id) { out.context.insert("timeMs", marker.toObject().value("timeMs").toDouble()); }
+            for (const auto& marker : doc.markers) {
+                if (marker.idOr() == id) { out.context.insert("timeMs", marker.timeMsOr()); }
             }
             break;
         }
-        case ParamKind::ClipId: out.payload.insert(key, oneId(value, clipIds, "Clip", param.name)); break;
-        case ParamKind::ClipIds: out.payload.insert(key, QJsonArray::fromStringList(manyIds(value, clipIds, "Clip", param.name))); break;
-        case ParamKind::TrackId: out.payload.insert(key, oneId(value, trackIds, "Track", param.name)); break;
-        case ParamKind::TrackIds: out.payload.insert(key, QJsonArray::fromStringList(manyIds(value, trackIds, "Track", param.name))); break;
-        case ParamKind::MarkerIds: out.payload.insert(key, QJsonArray::fromStringList(manyIds(value, markerIds, "Marker", param.name))); break;
+        case ParamKind::ClipId: out.payload.insert(key, oneId(value, clipIds(), "Clip", param.name)); break;
+        case ParamKind::ClipIds: out.payload.insert(key, QJsonArray::fromStringList(manyIds(value, clipIds(), "Clip", param.name))); break;
+        case ParamKind::TrackId: out.payload.insert(key, oneId(value, trackIds(), "Track", param.name)); break;
+        case ParamKind::TrackIds: out.payload.insert(key, QJsonArray::fromStringList(manyIds(value, trackIds(), "Track", param.name))); break;
+        case ParamKind::MarkerIds: out.payload.insert(key, QJsonArray::fromStringList(manyIds(value, markerIds(), "Marker", param.name))); break;
         case ParamKind::Number: out.payload.insert(key, *number); break;
         case ParamKind::NullableNumber:
             out.payload.insert(key, value.isNull() ? QJsonValue(QJsonValue::Null) : QJsonValue(*number));
@@ -446,7 +528,7 @@ Prepared prepare(const Command& command, const QJsonObject& params, const QJsonO
             out.payload.insert(key, value);
             break;
         case ParamKind::EffectId: {
-            const auto id = oneId(value, idsIn(effectsIn(raw, out.payload)), "Effect", param.name);
+            const auto id = oneId(value, idsIn(effectsIn(raw(), out.payload)), "Effect", param.name);
             out.payload.insert(key, id);
             break;
         }
@@ -465,7 +547,7 @@ Prepared prepare(const Command& command, const QJsonObject& params, const QJsonO
                 const auto changes = patch.value("textStyle").toObject();
                 out.error = textStyleError(changes);
                 QJsonObject style;
-                for (const auto& row : raw.value("clips").toArray()) {
+                for (const auto& row : raw().value("clips").toArray()) {
                     if (row.toObject().value("id") == out.payload.value("clipId")) { style = row.toObject().value("textStyle").toObject(); }
                 }
                 if (style.isEmpty() && out.error.isEmpty()) { out.error = "Only a text clip has a textStyle."; }
@@ -642,7 +724,14 @@ AssistantCommands::~AssistantCommands() {
     m_encoder.waitForDone();
     QCoreApplication::removePostedEvents(this, QEvent::MetaCall);
 }
-void AssistantCommands::setEditor(QObject* editor) { m_editor = editor; }
+void AssistantCommands::setEditor(QObject* editor) {
+    m_editor = editor;
+    // The first reply builds the summary of every clip and marker. Build them when the event
+    // loop is idle after the editor opens, so the first Assistant edit costs no more than the next.
+    QTimer::singleShot(0, this, [this] {
+        if (auto* gestures = this->gestures()) { state(*gestures); }
+    });
+}
 ClipGestureController* AssistantCommands::gestures() const {
     auto* root = qobject_cast<QQuickItem*>(m_editor);
     return root ? qobject_cast<ClipGestureController*>(nt::wiring::w::findItem(root, QStringLiteral("clipGestures"))) : nullptr;
@@ -701,6 +790,7 @@ bool AssistantCommands::handles(const QString& name) {
            nt::music::assistant::handles(name);
 }
 QVariantMap AssistantCommands::execute(const QString& name, const QVariantMap& args, const QString& callId) {
+    m_replyState.reset();
     const auto json = QJsonObject::fromVariantMap(args);
     if (!json.value("timeline_id").isString() || !resolveId(json.value("timeline_id").toString(), {timelineId()})) {
         return failure("This timeline is not open in the editor.").toVariantMap();
@@ -768,38 +858,90 @@ QVariantMap AssistantCommands::execute(const QString& name, const QVariantMap& a
         result = nt::music::assistant::run(name, json, m_model, *nt::music::MusicJobs::forTimeline(&m_model), editState);
     }
     else { result = failure("This native editor does not implement that capability."); }
-    return result.toVariantMap();
+    auto reply = result.toVariantMap();
+    if (m_replyState) {
+        reply.insert("state", *std::exchange(m_replyState, std::nullopt));
+    }
+    return reply;
 }
-QJsonObject AssistantCommands::state(ClipGestureController& gestures) const {
+QVariantMap AssistantCommands::state(ClipGestureController& gestures) const {
     const auto& doc = m_model.timeline().document();
-    QJsonArray clips;
-    for (const auto& box : doc.clips) {
-        const auto& clip = box.get();
-        QJsonObject summary{{"id", clip.idOr()}, {"trackId", clip.trackIdOr()}, {"name", clip.nameOr()}, {"mediaType", clip.mediaTypeOr()},
-                            {"startMs", clip.startMsOr()}, {"durationMs", clip.durationMsOr()}};
-        if (clip.inPointMs) { summary.insert("inPointMs", *clip.inPointMs); }
-        if (clip.outPointMs) { summary.insert("outPointMs", *clip.outPointMs); }
-        if (clip.loopLengthMs) { summary.insert("loopLengthMs", *clip.loopLengthMs); }
-        if (clip.transpose) { summary.insert("transpose", static_cast<qint64>(*clip.transpose)); }
-        if (clip.velocityOffset) { summary.insert("velocityOffset", static_cast<qint64>(*clip.velocityOffset)); }
-        if (clip.quantize) { summary.insert("quantize", clip.quantize->get().toJson()); }  // json-boundary: assistant reply payload
-        if (clip.labelColor) { summary.insert("labelColor", *clip.labelColor); }
-        clips.append(summary);
+    const auto sameNode = [](const auto& a, const auto& b) { return &a.get() == &b.get(); };
+    if (!std::equal(m_summaryClipRows.begin(), m_summaryClipRows.end(), doc.clips.begin(), doc.clips.end(), sameNode)) {
+        const auto summaryOf = [this](const nt::schema::Box<nt::schema::TimelineClip>& box) {
+            const auto& clip = box.get();
+            const auto id = clip.idOr();
+            if (const auto cached = m_clipSummaries.constFind(id); cached != m_clipSummaries.cend() && &cached->node.get() == &clip) {
+                return cached->value;
+            }
+            QJsonObject summary{{"id", id}, {"trackId", clip.trackIdOr()}, {"name", clip.nameOr()}, {"mediaType", clip.mediaTypeOr()},
+                                {"startMs", clip.startMsOr()}, {"durationMs", clip.durationMsOr()}};
+            if (clip.inPointMs) { summary.insert("inPointMs", *clip.inPointMs); }
+            if (clip.outPointMs) { summary.insert("outPointMs", *clip.outPointMs); }
+            if (clip.loopLengthMs) { summary.insert("loopLengthMs", *clip.loopLengthMs); }
+            if (clip.transpose) { summary.insert("transpose", static_cast<qint64>(*clip.transpose)); }
+            if (clip.velocityOffset) { summary.insert("velocityOffset", static_cast<qint64>(*clip.velocityOffset)); }
+            if (clip.quantize) { summary.insert("quantize", clip.quantize->get().toJson()); }  // json-boundary: assistant reply payload
+            if (clip.labelColor) { summary.insert("labelColor", *clip.labelColor); }
+            QVariant value = summary.toVariantMap();
+            m_clipSummaries.insert(id, {box, value});
+            return value;
+        };
+        if (m_summaryClipRows.size() == doc.clips.size()) {
+            // The same rows in the same order: replace only the rows whose node changed.
+            auto old = m_summaryClipRows.begin();
+            qsizetype index = 0;
+            for (const auto& box : doc.clips) {
+                if (!sameNode(*old, box)) { m_summaryClips[index] = summaryOf(box); }
+                ++old;
+                ++index;
+            }
+        } else {
+            QVariantList clips;
+            clips.reserve(static_cast<qsizetype>(doc.clips.size()));
+            for (const auto& box : doc.clips) { clips.append(summaryOf(box)); }
+            m_summaryClips = std::move(clips);
+        }
+        m_summaryClipRows = doc.clips;
+        // Drop the summaries of removed clips once they outnumber the clips.
+        if (m_clipSummaries.size() > 2 * static_cast<qsizetype>(doc.clips.size()) + 64) {
+            QHash<QString, ClipSummary> kept;
+            for (const auto& box : doc.clips) {
+                if (const auto found = m_clipSummaries.constFind(box->idOr()); found != m_clipSummaries.cend()) { kept.insert(found.key(), *found); }
+            }
+            m_clipSummaries = std::move(kept);
+        }
+    }
+    if (!m_summaryMarkerRows || !(*m_summaryMarkerRows == doc.markers)) {
+        QHash<QString, std::pair<nt::schema::TimelineMarker, QVariant>> summaries;
+        summaries.reserve(static_cast<qsizetype>(doc.markers.size()));
+        QVariantList markers;
+        markers.reserve(static_cast<qsizetype>(doc.markers.size()));
+        for (const auto& marker : doc.markers) {
+            const auto id = marker.idOr();
+            QVariant value;
+            if (const auto cached = m_markerSummaries.constFind(id); cached != m_markerSummaries.cend() && cached->first == marker) {
+                value = cached->second;
+            } else {
+                value = marker.toJson().toVariantMap();  // json-boundary: assistant reply payload
+            }
+            summaries.insert(id, {marker, value});
+            markers.append(value);
+        }
+        m_markerSummaries = std::move(summaries);
+        m_summaryMarkers = std::move(markers);
+        m_summaryMarkerRows = doc.markers;
     }
     QJsonArray tracks;
     for (const auto& box : doc.tracks) {
         const auto& track = box.get();
         tracks.append(QJsonObject{{"id", track.idOr()}, {"name", track.nameOr()}, {"type", track.typeOr()}});
     }
-    QJsonArray markers;
-    for (const auto& marker : doc.markers) { markers.append(marker.toJson()); }  // json-boundary: assistant reply payload
     QJsonObject out{{"timeline_id", timelineId()},
                     {"playheadMs", m_clock.currentTimeMs()},
                     {"durationMs", m_model.durationMs()},
                     {"selectedClipIds", QJsonArray::fromStringList(gestures.selection())},
-                    {"tracks", tracks},
-                    {"clips", clips},
-                    {"markers", markers}};
+                    {"tracks", tracks}};
     if (doc.tempo) { out.insert("tempo", doc.tempo->get().toJson()); }  // json-boundary: assistant reply payload
     if (doc.music) {
         out.insert("music", doc.music->get().toJson());  // json-boundary: assistant reply payload
@@ -813,7 +955,10 @@ QJsonObject AssistantCommands::state(ClipGestureController& gestures) const {
         if (view->rangeInMs() >= 0) { out.insert("inMs", view->rangeInMs()); }
         if (view->rangeOutMs() >= 0) { out.insert("outMs", view->rangeOutMs()); }
     }
-    return out;
+    auto map = out.toVariantMap();
+    map.insert("clips", m_summaryClips);
+    map.insert("markers", m_summaryMarkers);
+    return map;
 }
 QJsonObject AssistantCommands::listCommands(const QJsonObject& args) {
     auto* editor = gestures();
@@ -846,11 +991,16 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
     if (editor->trimMode()->active()) { return failure("The person is in trim mode. Try again when they leave it."); }
     // A recording pass amends one undo entry with every take switch.
     if (auto* takes = TakeSwitcher::forTimeline(&m_model); takes && takes->recording()) { return failure("The person is recording take switches. Try again when they stop."); }
-    const auto before = m_model.documentObject();  // json-boundary: prepare() takes a JSON document
     const auto beforeRoot = m_model.documentSnapshot();
+    // The document JSON, for the parameter kinds and JUCE commands that read it.
+    std::optional<QJsonObject> beforeJson;
+    const auto before = [&]() -> const QJsonObject& {
+        if (!beforeJson) { beforeJson = m_model.documentObject(); }  // json-boundary: effect ids, text styles and JUCE commands read JSON
+        return *beforeJson;
+    };
     auto params = args.value("params").toObject();
     if (id == u"join_clips" && !params.contains("clips")) { params.insert("clips", QJsonArray::fromStringList(editor->selection())); }
-    const auto prepared = prepare(*command, params, before, m_model.markersJson());  // json-boundary: prepare() takes JSON
+    const auto prepared = prepare(*command, params, *beforeRoot, before);
     if (!prepared.error.isEmpty()) { return failure(prepared.error); }
     if (command->runs == Runs::Query) {
         if (id == u"audio.getCpuStats") {
@@ -862,25 +1012,16 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
                     {"dropouts", m_clock.audioDropouts()},
                     {"stopOnOverload", m_clock.stopOnAudioOverload()}};
         }
-        return nt::midi::juceInstrumentQuery(id, before, prepared.payload);
+        return nt::midi::juceInstrumentQuery(id, before(), prepared.payload);
     }
     if (id == u"instrument.setJuce" || id == u"instrument.setJuceParameters" || id == u"instrument.setJuceState") {
-        const auto error = nt::midi::validateJuceInstrumentEdit(id, before, prepared.payload);
+        const auto error = nt::midi::validateJuceInstrumentEdit(id, before(), prepared.payload);
         if (!error.isEmpty()) { return failure(error); }
     }
     // A raw edit doesn't know about locks, and an action may check only the clip's. The panels and
     // menus check them before calling.
-    const auto anyLocked = [&before, editor](const QStringList& ids) {
-        const auto doc = nt::edit::structure::editDocument(before);
-        if (editor->linkedSelection()) {
-            const auto locked = nt::edit::lockedUserTargetIds(doc);
-            return std::ranges::any_of(ids, [&](const QString& id) { return locked.contains(id); });
-        }
-        // With Linked Selection off, a command changes only the clips it names.
-        const auto lockedTracks = nt::edit::lockedTrackIds(doc);
-        return std::ranges::any_of(doc.clips, [&](const QJsonObject& clip) {
-            return ids.contains(nt::edit::clipId(clip)) && (clip.value("locked").toBool() || lockedTracks.contains(nt::edit::clipTrackId(clip)));
-        });
+    const auto anyLocked = [&beforeRoot, editor](const QStringList& ids) {
+        return anyTargetLocked(*beforeRoot, ids, editor->linkedSelection());
     };
     const QString lockedReason = QStringLiteral("That clip or its track is locked. Unlock it first.");
     auto statePatch = prepared.payload;
@@ -966,10 +1107,10 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
             const QString error = m_editor ? m_editor->property("manualSaveError").toString() : QString();
             return failure(error.isEmpty() ? QStringLiteral("Could not save the document.") : error);
         }
+        m_replyState = state(*editor);
         return {{"ok", true}, {"command", id}, {"changed", false},
                 {"undo", QJsonObject{{"added", false}, {"canUndo", stack->canUndo()},
-                                     {"canRedo", stack->canRedo()}, {"undoCount", stack->index()}}},
-                {"state", state(*editor)}};
+                                     {"canRedo", stack->canRedo()}, {"undoCount", stack->index()}}}};
     }
     const bool changed = m_model.documentSnapshot() != beforeRoot;
     if (id == u"join_clips" && changed) {
@@ -1003,7 +1144,8 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
     }
     QJsonObject undo{{"added", added > 0}, {"canUndo", stack->canUndo()}, {"canRedo", stack->canRedo()}, {"undoCount", stack->index()}};
     if (stack->canUndo()) { undo.insert("entry", stack->undoText()); }
-    QJsonObject result{{"ok", true}, {"command", id}, {"changed", changed}, {"undo", undo}, {"state", state(*editor)}};
+    QJsonObject result{{"ok", true}, {"command", id}, {"changed", changed}, {"undo", undo}};
+    m_replyState = state(*editor);
     if (id == u"join_clips") {
         const auto targets = prepared.payload.value("clips").toArray();
         QJsonArray converted;

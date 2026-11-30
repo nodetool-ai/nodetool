@@ -8,6 +8,7 @@
 // (MIT OR Apache-2.0, see licenses/FilmCraft-MIT.txt).
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
+#include <QHash>
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
@@ -15,6 +16,7 @@
 #include <QStringList>
 #include <QThreadPool>
 #include <QVariantMap>
+#include <optional>
 #include <stop_token>
 
 class ClipGestureController;
@@ -58,7 +60,9 @@ private:
     ClipGestureController* gestures() const;
     FrameCapture* capture() const;
     QString timelineId() const;
-    QJsonObject state(ClipGestureController& gestures) const;
+    // The reply state as the Assistant reads it. It reuses the summary of each clip node and
+    // the marker list while they stay the same, so a reply re-encodes only the rows that changed.
+    QVariantMap state(ClipGestureController& gestures) const;
     QJsonObject listCommands(const QJsonObject& args);
     QJsonObject runCommand(const QJsonObject& args);
     QJsonObject readScopes(const QJsonObject& args, const QString& callId);
@@ -69,5 +73,21 @@ private:
     ScopesController* m_scopes = nullptr;
     std::stop_source m_pluginStop;
     QThreadPool m_encoder;
+    // state() caches, by clip id: the clip node a summary was built from, and the summary.
+    struct ClipSummary {
+        nt::schema::Box<nt::schema::TimelineClip> node;
+        QVariant value;
+    };
+    mutable QHash<QString, ClipSummary> m_clipSummaries;
+    // The clip and marker rows the cached lists were built from.
+    mutable nt::schema::Rows<nt::schema::TimelineClip> m_summaryClipRows;
+    mutable QVariantList m_summaryClips;
+    mutable std::optional<nt::schema::List<nt::schema::TimelineMarker>> m_summaryMarkerRows;
+    mutable QVariantList m_summaryMarkers;
+    // The marker summaries by marker id, with the marker each was built from.
+    mutable QHash<QString, std::pair<nt::schema::TimelineMarker, QVariant>> m_markerSummaries;
+    // runCommand's reply state. execute adds it to the reply map, so the clip list is
+    // not converted from JSON on each reply.
+    std::optional<QVariantMap> m_replyState;
 };
 }

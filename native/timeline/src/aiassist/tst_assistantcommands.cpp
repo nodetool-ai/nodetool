@@ -830,6 +830,29 @@ for line in sys.stdin:
         QCOMPARE(model.undoStack()->count(), 2);
         QVERIFY(clip(groupId).isEmpty());
     }
+    void replyStateFollowsEachEdit() {
+        // The reply reuses the summaries of unchanged rows. Each reply must show the current rows.
+        const auto startOf = [](const QVariantMap& result, const QString& id) {
+            for (const auto& value : result.value("state").toMap().value("clips").toList()) {
+                if (value.toMap().value("id") == id) { return value.toMap().value("startMs").toDouble(); }
+            }
+            return -1.0;
+        };
+        const auto markerCount = [](const QVariantMap& result) { return result.value("state").toMap().value("markers").toList().size(); };
+        const double start = clip(CLIP_B).value("startMs").toDouble();
+        const auto moved = run("move_clip", {{"clipId", CLIP_B}, {"startMs", start + 1000}});
+        QVERIFY2(moved.value("ok").toBool(), qPrintable(moved.value("error").toString()));
+        QCOMPARE(startOf(moved, CLIP_B), start + 1000);
+        const auto added = run("markers.add", {{"timeMs", 4321.0}, {"label", "Cue"}});
+        QVERIFY2(added.value("ok").toBool(), qPrintable(added.value("error").toString()));
+        QCOMPARE(markerCount(added), markerCount(moved) + 1);
+        QCOMPARE(startOf(added, CLIP_B), start + 1000);
+        const auto undone = run("undo");
+        QVERIFY2(undone.value("ok").toBool(), qPrintable(undone.value("error").toString()));
+        QCOMPARE(markerCount(undone), markerCount(moved));
+        const auto undoneMove = run("undo");
+        QCOMPARE(startOf(undoneMove, CLIP_B), start);
+    }
     void playheadParameterSeeksFirst() {
         const int clipsBefore = model.clipCount();
         const auto result = run("splitAtPlayhead", {{"clip_ids", QStringList{CLIP_A}}, {"atMs", 500.0}});

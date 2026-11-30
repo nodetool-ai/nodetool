@@ -3,11 +3,23 @@
 #include "music/MusicDocument.h"
 #include "music/MusicPlan.h"
 #include "music/MusicRange.h"
+#include "model/DocumentFields.h"
 
 #include <QJsonArray>
 
 #include <algorithm>
 #include <cmath>
+
+namespace {
+// The tempo and music objects of the document. sequenceTempo, tempoKey, isMusicSequence and
+// promptHistory read nothing else, so a track or clip edit encodes no clip for them.
+QJsonObject tempoAndMusic(const TimelineModel* timeline) {
+    if (!timeline) { return {}; }
+    const auto& doc = timeline->timeline().document();
+    return {{QStringLiteral("tempo"), nt::doc::tempoJson(doc)},  // json-boundary: the music helpers read a JSON sequence
+            {QStringLiteral("music"), doc.music ? QJsonValue((*doc.music)->toJson()) : doc.extras.value(u"music")}};
+}
+}  // namespace
 
 MusicSequenceState::MusicSequenceState(QObject* parent) : QObject(parent) {}
 
@@ -35,13 +47,15 @@ void MusicSequenceState::setTimeline(TimelineModel* timeline) {
 }
 
 void MusicSequenceState::refresh() {
-    // json-boundary: sequenceTempo, tempoKey, isTempoLocked, isMusicSequence and promptHistory read a JSON sequence
-    const QJsonObject raw = m_timeline ? m_timeline->documentObject() : QJsonObject{};  // json-boundary: tempo, key, lock, music and prompt helpers read a JSON sequence
+    const QJsonObject raw = tempoAndMusic(m_timeline);
     bool video = false;
+    // isTempoLocked: an audio clip locks the tempo.
+    bool locked = false;
     if (m_timeline) {
         for (const auto& track : m_timeline->timeline().document().tracks) {
             video = video || track->typeOr() == u"video";
         }
+        locked = std::ranges::any_of(m_timeline->timeline().document().clips, [](const auto& clip) { return clip->mediaTypeOr() == u"audio"; });
     }
     QString tempoText;
     QString tempoChip;
@@ -62,7 +76,6 @@ void MusicSequenceState::refresh() {
             tempoText += QStringLiteral(" · ") + keyText;
         }
     }
-    const bool locked = nt::music::isTempoLocked(raw);
     const bool music = nt::music::isMusicSequence(raw);
     const double crossfade = m_timeline && m_timeline->timeline().document().music
         ? (*m_timeline->timeline().document().music)->autoCrossfadeMsOr(10) : 10.0;
@@ -88,7 +101,7 @@ void MusicSequenceState::refresh() {
 }
 
 QString MusicSequenceState::barLabel(double frame) const {
-    const auto tempo = m_timeline ? nt::music::sequenceTempo(m_timeline->documentObject()) : std::nullopt;  // json-boundary: sequenceTempo reads a JSON sequence
+    const auto tempo = m_timeline ? nt::music::sequenceTempo(tempoAndMusic(m_timeline)) : std::nullopt;
     if (!tempo || !std::isfinite(frame)) {
         return {};
     }
@@ -96,7 +109,7 @@ QString MusicSequenceState::barLabel(double frame) const {
 }
 
 QString MusicSequenceState::positionLabel(double ms) const {
-    const auto tempo = m_timeline ? nt::music::sequenceTempo(m_timeline->documentObject()) : std::nullopt;  // json-boundary: sequenceTempo reads a JSON sequence
+    const auto tempo = m_timeline ? nt::music::sequenceTempo(tempoAndMusic(m_timeline)) : std::nullopt;
     if (!tempo || !std::isfinite(ms)) {
         return {};
     }
@@ -104,7 +117,7 @@ QString MusicSequenceState::positionLabel(double ms) const {
 }
 
 double MusicSequenceState::adjacentBarMs(double ms, int direction) const {
-    const auto tempo = m_timeline ? nt::music::sequenceTempo(m_timeline->documentObject()) : std::nullopt;  // json-boundary: sequenceTempo reads a JSON sequence
+    const auto tempo = m_timeline ? nt::music::sequenceTempo(tempoAndMusic(m_timeline)) : std::nullopt;
     if (!tempo || !std::isfinite(ms) || direction == 0) {
         return ms;
     }
@@ -131,7 +144,7 @@ double MusicSequenceState::adjacentBarMs(double ms, int direction) const {
 }
 
 double MusicSequenceState::snapMs(double ms, const QString& rulerDivision) const {
-    const auto tempo = m_timeline ? nt::music::sequenceTempo(m_timeline->documentObject()) : std::nullopt;  // json-boundary: sequenceTempo reads a JSON sequence
+    const auto tempo = m_timeline ? nt::music::sequenceTempo(tempoAndMusic(m_timeline)) : std::nullopt;
     if (!tempo || !std::isfinite(ms)) {
         return ms;
     }

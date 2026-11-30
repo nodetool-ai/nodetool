@@ -1800,7 +1800,12 @@ bool ClipGestureController::runBuiltinAction(const QString& action, bool autoRep
             return true;
         }
     }
-    const QJsonArray before = m_timeline->clipsJson();
+    // The clip JSON before the edit, for the actions that compare or commit it. Any other
+    // action, such as an undo, encodes no clip list.
+    static const QSet<QString> beforeActions{"copy", "cut", "paste", "pasteInsert", "duplicate", "duplicateWithGap",
+                                             "groupClips", "ungroupClips", "pasteAttributes", "deleteSelected",
+                                             "rippleDeleteSelected", "splitAtPlayhead", "cutAllTracks"};
+    const QJsonArray before = beforeActions.contains(action) ? m_timeline->clipsJson() : QJsonArray{};
     const bool scoped = context.contains("clipIds") &&
         (action == u"splitAtPlayhead" || action == u"duplicate" || action == u"deleteSelected");
     const QStringList actionSelection = scoped ? context.value("clipIds").toStringList() : m_selection;
