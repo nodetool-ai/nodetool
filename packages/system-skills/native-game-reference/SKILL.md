@@ -379,14 +379,22 @@ one before it. Within a tick they run in this order:
 5. Due timers, in the order they were scheduled.
 6. `onFixedUpdate` or `onUpdate`. They are aliases. Define one of them.
 
-`onDestroy` runs alone in the tick after the entity despawns. It may return
-only `hud`, `emit`, `spawn`, `despawn`, `sceneTransition`, `log`, `assert`, `save` and `load` commands. A scene
-transition in the legacy TypeScript runtime discards behavior state without calling
-`onDestroy`. Native C++ scene transitions run outgoing `onDestroy` hooks before
-committing the transition, preserving their behavior state during the hook. A
-same-tick despawn and transition destroys each outgoing behavior once. Function
-scripts run only as updates and are not called during native destruction. After a
-successful native destruction, the behavior's state and timers are released.
+In the legacy TypeScript runtime, `onDestroy` runs alone in the tick after the
+entity despawns, may return only `hud`, `emit`, `spawn`, `despawn`,
+`sceneTransition`, `log`, `assert`, `save`, and `load` commands, and a scene
+transition discards behavior state without calling `onDestroy`.
+
+In the Native C++ runtime, despawning an entity cascades through its `parentId`
+descendants in a bounded two-phase flush (up to 16 rounds per tick, throwing
+`resource_limit` if exceeded). Phase 1 runs `onDestroy` on the same tick in
+child-before-parent order while `world.get()` still resolves the intact
+hierarchy. Phase 2 detaches and removes children before parents and releases
+their behavior state and timers. Despawns emitted from `onDestroy` resolve in
+subsequent flush rounds on the same tick. Native scene transitions run outgoing
+`onDestroy` hooks before committing the transition, preserving behavior state
+during the hook, and a same-tick despawn plus transition destroys each outgoing
+behavior once. Function scripts run only as updates and are not called during
+native destruction.
 
 `after(ticks, name)` calls the object's method `name` once, `ticks` ticks
 later. `every(ticks, name)` calls it every `ticks` ticks. `ticks` is an

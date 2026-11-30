@@ -502,6 +502,136 @@ int main() {
       expectError([&] { s.step(); });
       require(s.frame()["tick"] == 2, "stale ID reuse fails before commit");
     }
+    {
+      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      // 3D parent-child-grandchild cascade despawn: intact Phase 1 queries,
+      // same-tick child-before-parent teardown, and no VisualHierarchy3D orphan error.
+      auto controller = entity("controller");
+      controller["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "controller"}}});
+      auto parent = entity("parent", {1, 0, 0});
+      parent["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "node"}}});
+      auto child = entity("child", {0, 1, 0});
+      child["parentId"] = "parent";
+      child["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "node"}}});
+      auto grandchild = entity("grandchild", {0, 0, 1});
+      grandchild["parentId"] = "child";
+      grandchild["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "node"}}});
+      auto bystander = entity("bystander", {5, 0, 0});
+      auto doc = document(
+          Json::array({controller, parent, child, grandchild, bystander}),
+          Json::array({
+              {{"id", "controller"},
+               {"source", "({onStart(i){i.command({kind:'despawn',entityId:'parent'});}})"}},
+              {{"id", "node"},
+               {"source",
+                "({onStart(i){i.state.tag=i.entityId;after(50,'noop');},"
+                "onDestroy(i){"
+                "if(!i.world.get('parent')||!i.world.get('child')||!i.world.get('grandchild'))throw Error('hierarchy missing in Phase 1');"
+                "log(i.entityId);"
+                "i.command({kind:'score',amount:1});"
+                "},noop(){}})"}}}));
+      Session cascade(doc);
+      const auto before = cascade.snapshot();
+      const auto frame = cascade.step();
+      require(frame.at("tick") == 1 && frame.at("score") == 3,
+              "3D cascade despawn runs onDestroy for parent and descendants on same tick");
+      require(frame.at("entities").size() == 2 &&
+                  frame.at("entities")[0].at("id") == "bystander" &&
+                  frame.at("entities")[1].at("id") == "controller",
+              "3D cascade despawn removes parent, child, and grandchild without orphan errors");
+      require(frame.at("logs").size() == 3 &&
+                  frame.at("logs")[0].at("entityId") == "grandchild" &&
+                  frame.at("logs")[1].at("entityId") == "child" &&
+                  frame.at("logs")[2].at("entityId") == "parent",
+              "3D cascade onDestroy runs strictly children before parents");
+      const auto after = cascade.snapshot();
+      require(after.at("removed").empty(), "Two-phase flush leaves removed queue empty");
+      for (const auto *field : {"states", "timers", "started"}) {
+        require(!after.at(field).contains("parent/b") &&
+                    !after.at(field).contains("child/b") &&
+                    !after.at(field).contains("grandchild/b"),
+                "3D cascade teardown releases all descendant behavior state and timers");
+      }
+      cascade.restore(before);
+      auto replayed = cascade.step();
+      replayed["generation"] = frame.at("generation");
+      require(replayed == frame, "3D cascade teardown replays identically from checkpoint");
+    }
+    {
+      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      // Multi-round cascading despawns emitted from onDestroy resolve on the same tick.
+      auto mkChainEntity = [](int idx) {
+        auto e = entity("c" + std::to_string(idx));
+        e["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "chain"}}});
+        return e;
+      };
+      Json ents = Json::array();
+      for (int i = 0; i < 3; ++i) { ents.push_back(mkChainEntity(i)); }
+      auto doc = document(
+          ents,
+          Json::array({{{"id", "chain"},
+                        {"source",
+                         "({onStart(i){if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
+                         "onDestroy(i){"
+                         "if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c1'});"
+                         "if(i.entityId==='c1')i.command({kind:'despawn',entityId:'c2'});"
+                         "i.command({kind:'score',amount:2});"
+                         "}})"}}}));
+      Session multiRound(doc);
+      const auto frame = multiRound.step();
+      require(frame.at("entities").empty() && frame.at("score") == 6,
+              "Multi-round cascading despawns resolve on the same tick");
+    }
+    {
+      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      // Exceeding 16 flush rounds throws resource_limit and rolls back atomically.
+      Json ents = Json::array();
+      for (int i = 0; i <= 16; ++i) {
+        auto e = entity("c" + std::to_string(i));
+        e["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "chain"}}});
+        ents.push_back(std::move(e));
+      }
+      auto doc = document(
+          ents,
+          Json::array({{{"id", "chain"},
+                        {"source",
+                         "({onStart(i){if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
+                         "onDestroy(i){"
+                         "const n=Number(i.entityId.slice(1));"
+                         "if(n<16)i.command({kind:'despawn',entityId:'c'+(n+1)});"
+                         "i.command({kind:'score',amount:1});"
+                         "}})"}}}));
+      Session overflow(doc);
+      const auto before = overflow.snapshot();
+      std::string code;
+      try { overflow.step(); } catch (const Error &err) { code = err.code; }
+      require(code == "resource_limit",
+              "Cascading despawns beyond 16 rounds fail with resource_limit");
+      require(overflow.snapshot() == before,
+              "Flush round overflow rolls back entire tick atomically");
+    }
+    {
+      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      // Phase 1 onDestroy failure rolls back the entire tick atomically.
+      auto controller = entity("controller");
+      controller["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "controller"}}});
+      auto parent = entity("parent");
+      auto child = entity("child");
+      child["parentId"] = "parent";
+      child["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "boom"}}});
+      auto doc = document(
+          Json::array({controller, parent, child}),
+          Json::array({
+              {{"id", "controller"},
+               {"source", "({onStart(i){i.command({kind:'score',amount:10});i.command({kind:'despawn',entityId:'parent'});}})"}},
+              {{"id", "boom"},
+               {"source", "({onDestroy(i){throw Error('destroy failed');}})"}}}));
+      Session failing(doc);
+      const auto before = failing.snapshot();
+      expectError([&] { failing.step(); });
+      require(failing.snapshot() == before,
+              "Failed Phase 1 onDestroy rolls back score and hierarchy mutations");
+    }
     std::cout << "Native session simulation, scripting, Jolt, restoration and "
                  "failure cases passed\n";
     return 0;

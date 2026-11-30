@@ -240,6 +240,39 @@ int main() {
       try { failed.step(); } catch (const Error&) { rejected = true; }
       require(rejected && failed.frame().at("tick") == 0 && failed.snapshot().at("entities") == beforeFailure.at("entities"), "Invalid spawned ancestry rolls back movement and gameplay changes");
     }
+    {
+      auto cascadeDoc = document();
+      cascadeDoc["scripts"] = Json::array({
+        {{"id", "controller"}, {"source", "({onStart(i){i.command({kind:'despawn',entityId:'parent'});}})"}},
+        {{"id", "node"}, {"source",
+          "({onStart(i){i.state.id=i.entityId;after(20,'noop');},"
+          "onDestroy(i){"
+          "if(!i.world.get('parent')||!i.world.get('child')||!i.world.get('grandchild'))throw Error('2D hierarchy missing in Phase 1');"
+          "log(i.entityId);"
+          "i.command({kind:'score',amount:1});"
+          "},noop(){}})"}}
+      });
+      cascadeDoc["scenes"][0]["entities"] = Json::array({
+        {{"id", "controller"}, {"transform", {{"x", 0}, {"y", 0}}}, {"behaviors", Json::array({{{"id", "b"}, {"scriptId", "controller"}}})}},
+        {{"id", "parent"}, {"transform", {{"x", 2}, {"y", 0}}}, {"behaviors", Json::array({{{"id", "b"}, {"scriptId", "node"}}})}},
+        {{"id", "child"}, {"parentId", "parent"}, {"transform", {{"x", 0}, {"y", 1}}}, {"behaviors", Json::array({{{"id", "b"}, {"scriptId", "node"}}})}},
+        {{"id", "grandchild"}, {"parentId", "child"}, {"transform", {{"x", 0}, {"y", 1}}}, {"behaviors", Json::array({{{"id", "b"}, {"scriptId", "node"}}})}},
+        {{"id", "survivor"}, {"transform", {{"x", -3}, {"y", 0}}}}
+      });
+      Session cascade2d(cascadeDoc);
+      const auto before = cascade2d.snapshot();
+      const auto frame = cascade2d.step();
+      require(frame.at("tick") == 1 && frame.at("score") == 3, "2D cascade despawn fires onDestroy for parent and descendants on same tick");
+      require(frame.at("entities").size() == 2 && frame.at("entities")[0].at("id") == "controller" && frame.at("entities")[1].at("id") == "survivor", "2D cascade despawn removes subtree without throwing Invalid 2D parent hierarchy");
+      require(frame.at("logs").size() == 3 && frame.at("logs")[0].at("entityId") == "grandchild" && frame.at("logs")[1].at("entityId") == "child" && frame.at("logs")[2].at("entityId") == "parent", "2D cascade onDestroy runs strictly children before parents");
+      const auto after = cascade2d.snapshot();
+      for (const auto *field : {"states", "timers", "started"}) {
+        require(!after.at(field).contains("parent/b") && !after.at(field).contains("child/b") && !after.at(field).contains("grandchild/b"), "2D cascade teardown releases descendant behavior state and timers");
+      }
+      cascade2d.restore(before);
+      auto replayed = cascade2d.step(); replayed["generation"] = frame.at("generation");
+      require(replayed == frame, "2D cascade teardown replays identically from checkpoint");
+    }
     std::cout << "2D session passed\n";
   } catch (const Error& error) { std::cerr << error.path << ": " << error.what() << '\n'; return 1; } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

@@ -140,6 +140,71 @@ void finiteTree(const Json &value, std::size_t depth = 0) {
     }
   }
 }
+constexpr int kMaxFlushRounds = 16;
+
+// Collects all entities reachable from `roots` via `parentId` links and returns
+// their indices in `entities` ordered strictly children-before-parents
+// (descending hierarchy depth, then reverse entity ID for deterministic order).
+std::vector<std::size_t> collectCascadeDestroyOrder(
+    const Json &entities,
+    const std::vector<std::string> &roots) {
+  if (roots.empty() || entities.empty()) { return {}; }
+  std::unordered_map<std::string_view, std::size_t> byId;
+  std::unordered_map<std::string_view, std::vector<std::size_t>> children;
+  byId.reserve(entities.size());
+  for (std::size_t i = 0; i < entities.size(); ++i) {
+    const auto &id = entities[i].at("id").get_ref<const std::string &>();
+    byId.emplace(id, i);
+    if (const auto pIt = entities[i].find("parentId");
+        pIt != entities[i].end() && pIt->is_string()) {
+      children[pIt->get_ref<const std::string &>()].push_back(i);
+    }
+  }
+  std::vector<bool> visited(entities.size(), false);
+  std::vector<std::size_t> queue;
+  for (const auto &rootId : roots) {
+    const auto found = byId.find(rootId);
+    if (found != byId.end() && !visited[found->second]) {
+      visited[found->second] = true;
+      queue.push_back(found->second);
+    }
+  }
+  for (std::size_t head = 0; head < queue.size(); ++head) {
+    const std::size_t idx = queue[head];
+    const auto &id = entities[idx].at("id").get_ref<const std::string &>();
+    if (const auto cIt = children.find(id); cIt != children.end()) {
+      for (const std::size_t childIdx : cIt->second) {
+        if (!visited[childIdx]) {
+          visited[childIdx] = true;
+          queue.push_back(childIdx);
+        }
+      }
+    }
+  }
+  if (queue.empty()) { return {}; }
+
+  std::vector<std::size_t> depths(entities.size(), 0);
+  for (const std::size_t idx : queue) {
+    std::size_t depth = 0;
+    std::size_t cursor = idx;
+    while (depth < entities.size()) {
+      const auto pIt = entities[cursor].find("parentId");
+      if (pIt == entities[cursor].end() || !pIt->is_string()) { break; }
+      const auto parentFound = byId.find(pIt->get_ref<const std::string &>());
+      if (parentFound == byId.end()) { break; }
+      ++depth;
+      cursor = parentFound->second;
+    }
+    depths[idx] = depth;
+  }
+
+  std::sort(queue.begin(), queue.end(), [&](std::size_t a, std::size_t b) {
+    if (depths[a] != depths[b]) { return depths[a] > depths[b]; }
+    return entities[a].at("id").get_ref<const std::string &>() >
+           entities[b].at("id").get_ref<const std::string &>();
+  });
+  return queue;
+}
 } // namespace
 std::string_view Session::buildIdentity() noexcept { return Build; }
 Session::Session(Json document, std::uint32_t seed)
@@ -435,9 +500,11 @@ Json Session::step(const Json &input) {
         }
       }
     }
+    std::unordered_set<std::string> destroyedThisTick;
     const bool leavingScene = std::any_of(commands.begin(), commands.end(), [](const Json &command) { return command.at("kind") == "transition"; });
     if (leavingScene) {
       for (const auto &e : entities_) {
+        destroyedThisTick.insert(e.at("id").get<std::string>());
         for (const auto &b : e.value("behaviors", Json::array())) {
           checkCancellation();
           if (std::chrono::steady_clock::now() > scriptDeadline) {
@@ -641,9 +708,71 @@ Json Session::step(const Json &input) {
 
     checkCancellation();
 
+    // Determine if any post-physics structural flush step can throw (e.g., Phase 1 onDestroy
+    // scripts, cascading despawns, active camera despawn, or parented spawn against a despawn).
+    bool mightThrowPostPhysics = false;
+    {
+      std::vector<std::string> candidateDespawnRoots;
+      for (const auto &c : structural) {
+        if (c.at("kind") == "despawn") {
+          candidateDespawnRoots.push_back(c.at("entityId").get<std::string>());
+        }
+      }
+      for (const auto &e : entities_) {
+        const auto gIt = e.find("gameplay");
+        if (gIt == e.end() || !gIt->is_object()) { continue; }
+        const auto &g = *gIt;
+        bool mayDespawn = g.value("collectible", false);
+        if (!mayDespawn) {
+          if (const auto ltIt = g.find("lifetimeTicks"); ltIt != g.end()) {
+            if (e.value("runtimeAge", 0ULL) + 1 >= ltIt->get<std::uint64_t>()) {
+              mayDespawn = true;
+            }
+          }
+        }
+        if (mayDespawn) {
+          candidateDespawnRoots.push_back(e.at("id").get<std::string>());
+        }
+      }
+      if (!candidateDespawnRoots.empty()) {
+        for (const auto &spawned : preExpandedSpawns) {
+          if (spawned.contains("parentId")) {
+            mightThrowPostPhysics = true;
+            break;
+          }
+        }
+        if (!mightThrowPostPhysics) {
+          std::string activeCamId;
+          if (!is2D_) {
+            if (firstPersonCamera_.has_value()) {
+              activeCamId = firstPersonCamera_->targetId;
+            } else {
+              for (const auto &scene : document_.at("scenes")) {
+                if (scene.at("id") == sceneId_) {
+                  activeCamId = scene.value("activeCameraId", std::string{});
+                  break;
+                }
+              }
+            }
+          }
+          for (const std::size_t idx : collectCascadeDestroyOrder(entities_, candidateDespawnRoots)) {
+            const auto &e = entities_[idx];
+            if (const auto bIt = e.find("behaviors"); bIt != e.end() && !bIt->empty()) {
+              mightThrowPostPhysics = true;
+              break;
+            }
+            if (!activeCamId.empty() && e.at("id").get_ref<const std::string &>() == activeCamId) {
+              mightThrowPostPhysics = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+
     // Only capture a full physics checkpoint lazily when post-validation mutations can still throw
-    // (scene transition cancellation or imperative physics commands).
-    if (!transition.empty() || !stagedPhysicsCommands.empty()) {
+    // (scene transition cancellation, imperative physics commands, or Phase 1 onDestroy flush).
+    if (!transition.empty() || !stagedPhysicsCommands.empty() || mightThrowPostPhysics) {
       rb.fullCheckpoint = captureCheckpoint();
       rb.fullCheckpoint["rngState"] = rb.rng;
       if (!rb.cameraState.empty()) { rb.fullCheckpoint["cameraState"] = rb.cameraState; }
@@ -741,15 +870,239 @@ Json Session::step(const Json &input) {
         nextEvents.push_back({{"kind", "collected"}, {"entityId", e.at("id")}});
       }
     }
-    if (!structural.empty() || !preExpandedSpawns.empty()) {
-      for (const auto &c : structural) {
-        if (c.at("kind") == "despawn") {
-          auto e = std::find_if(
-              entities_.begin(), entities_.end(),
-              [&](const Json &v) { return v.at("id") == c.at("entityId"); });
-          if (e != entities_.end()) {
-            removed_.push_back(*e);
-            entities_.erase(e);
+    std::size_t totalCommands = commands.size();
+    bool structureChanged = !preExpandedSpawns.empty();
+    auto applyFlushCommand = [&](const Json &c, std::vector<std::string> *nextDespawns) {
+      const auto kind = c.at("kind").get<std::string>();
+      const auto id = c.value("entityId", std::string{});
+      if (kind == "despawn") {
+        if (nextDespawns) { nextDespawns->push_back(id); }
+      } else if (kind == "spawn") {
+        const auto &e = c.at("entity");
+        const auto &eid = e.at("id").get_ref<const std::string &>();
+        if (usedIds_.contains(eid) || pendingSpawnIds.contains(eid) ||
+            std::any_of(entities_.begin(), entities_.end(),
+                        [&](const Json &v) { return v.at("id") == eid; })) {
+          throw Error("command_error", "Spawn id already exists");
+        }
+        Json created = validateAndExpandSpawnEntity(document_, entities_, e);
+        for (auto &item : created) {
+          const auto &cid = item.at("id").get_ref<const std::string &>();
+          if (usedIds_.contains(cid) || !pendingSpawnIds.insert(cid).second) {
+            throw Error("command_error", "Spawn id was already used in this session");
+          }
+          item["spawnTick"] = tick_ + 1;
+          preExpandedSpawns.push_back(std::move(item));
+        }
+        structureChanged = true;
+      } else if (kind == "score") {
+        score_ += c.at("amount").get<double>();
+      } else if (kind == "emit") {
+        nextEvents.push_back(c);
+      } else if (kind == "transition") {
+        const auto target = c.at("sceneId").get<std::string>();
+        if (std::none_of(
+                document_["scenes"].begin(), document_["scenes"].end(),
+                [&](const Json &s) { return s.at("id") == target; })) {
+          throw Error("command_error", "Unknown target scene");
+        }
+        transition = target;
+      } else if (kind == "save" || kind == "load") {
+        if (hostRequests_.size() >= 4) {
+          throw Error("resource_limit", "At most four save requests per tick");
+        }
+        validateSaveSlot(c.at("scope"), c.at("slot"));
+        if (kind == "save") { validateSaveData(c.at("data")); }
+        auto request = c;
+        request["tick"] = tick_ + 1;
+        request["sequence"] = hostRequests_.size();
+        hostRequests_.push_back(std::move(request));
+      } else if (kind == "ui") {
+        const auto widgetId = c.at("id").get<std::string>();
+        const Json *widget = nullptr;
+        if (document_.contains("ui")) {
+          for (const auto &node : document_.at("ui").at("nodes")) {
+            if (node.at("id") == widgetId) { widget = &node; break; }
+          }
+        }
+        if (!widget) { throw Error("command_error", "Unknown UI widget", "ui/" + widgetId); }
+        for (const auto *field : {"text", "value", "max", "visible"}) {
+          if (!c.contains(field)) { continue; }
+          if ((std::string(field) == "text" && widget->at("kind") != "text") ||
+              ((std::string(field) == "value" || std::string(field) == "max") && widget->at("kind") != "bar")) {
+            throw Error("command_error", "UI override does not match widget kind", "ui/" + widgetId);
+          }
+          uiOverrides_[widgetId][field] = c.at(field);
+        }
+      } else if (kind == "emitParticles") {
+        auto event = c;
+        event["presentationType"] = "emitter";
+        event["kind"] = "particles";
+        event["generation"] = generation_;
+        event["tick"] = tick_ + 1;
+        event["id"] = std::to_string(tick_ + 1) + ":" + std::to_string(presentation_.size());
+        presentation_.push_back(std::move(event));
+      } else if (kind == "audio" || kind == "stopAudio" || kind == "particles") {
+        Json p = c;
+        p["presentationType"] = kind == "stopAudio" ? "audio" : kind;
+        p["kind"] = kind == "audio" ? "play" : kind == "stopAudio" ? "stop" : "emit";
+        p["generation"] = generation_;
+        p["tick"] = tick_ + 1;
+        p["id"] = c.value("id", std::to_string(tick_ + 1) + ":" + std::to_string(presentation_.size()));
+        if (kind == "audio") { p["bus"] = c.value("bus", std::string("sfx")); }
+        if (kind == "audio" && c.value("music", false)) {
+          p["startTick"] = tick_ + 1;
+          music_.erase(std::remove_if(music_.begin(), music_.end(),
+                                      [&](const Json &m) { return m.at("id") == p.at("id"); }),
+                       music_.end());
+          if (music_.size() >= 128) { throw Error("resource_limit", "Continuing music limit exceeded"); }
+          music_.push_back(p);
+        }
+        if (kind == "stopAudio") {
+          music_.erase(std::remove_if(music_.begin(), music_.end(),
+                                      [&](const Json &m) { return m.at("id") == c.at("voiceId"); }),
+                       music_.end());
+        }
+        presentation_.push_back(std::move(p));
+      } else if (kind == "health") {
+        auto found = std::find_if(entities_.begin(), entities_.end(),
+                                  [&](const Json &v) { return v.at("id") == id; });
+        if (found == entities_.end()) { throw Error("command_error", "Unknown health entity"); }
+        const double delta = c.at("amount").get<double>();
+        const auto gIt = found->find("gameplay");
+        const double cur = (gIt != found->end() && gIt->is_object()) ? gIt->value("health", 100.) : 100.;
+        (*found)["gameplay"]["health"] = std::clamp(cur + delta, 0., 1'000'000.);
+      } else if (kind == "query") {
+        auto result = physics_->query(c);
+        result["ownerId"] = id;
+        queries_.push_back(std::move(result));
+      } else if (kind == "setPosition" || kind == "setVelocity" || kind == "applyImpulse") {
+        physics_->command(c);
+      } else if (kind == "playAnimation" || kind == "setVisual") {
+        auto found = std::find_if(entities_.begin(), entities_.end(),
+                                  [&](const Json &v) { return v.at("id") == id; });
+        if (found == entities_.end()) { throw Error("command_error", "Unknown visual entity"); }
+        if (!is2D_) {
+          if (kind != "setVisual" || found->contains("body") || found->contains("collider") || found->contains("character")) {
+            throw Error("command_error", "3D visual rotation requires a nonphysical entity");
+          }
+          const auto rotation = c.at("rotation").get<Quaternion>();
+          double norm = 0;
+          for (const auto value : rotation) { norm += value * value; }
+          if (std::abs(norm - 1.) > .0001) { throw Error("command_error", "Visual rotation quaternion must be normalized"); }
+          (*found)["visualOverride"]["rotation"] = rotation;
+        } else {
+          if (!found->contains("sprite")) { throw Error("command_error", "Unknown sprite entity"); }
+          if (kind == "playAnimation") {
+            const auto clip = c.at("clip").get<std::string>();
+            if (!found->contains("animator") || !found->at("animator").value("clips", Json::object()).contains(clip)) {
+              throw Error("command_error", "Unknown animation clip");
+            }
+            (*found)["animation"] = clip;
+            (*found)["animationTick"] = tick_ + 1;
+          } else {
+            const Json visualPatch = c.at("visual");
+            for (auto property = visualPatch.begin(); property != visualPatch.end(); ++property) {
+              (*found)["visualOverride"][property.key()] = property.value();
+            }
+          }
+        }
+      } else {
+        throw Error("command_error", "Unsupported command: " + kind);
+      }
+    };
+
+    std::vector<std::string> pendingDespawnRoots;
+    for (const auto &c : structural) {
+      if (c.at("kind") == "despawn") {
+        pendingDespawnRoots.push_back(c.at("entityId").get<std::string>());
+      }
+    }
+
+    int flushRound = 0;
+    while (!pendingDespawnRoots.empty()) {
+      const auto toDestroy = collectCascadeDestroyOrder(entities_, pendingDespawnRoots);
+      pendingDespawnRoots.clear();
+      if (toDestroy.empty()) { break; }
+      if (flushRound >= kMaxFlushRounds) {
+        throw Error("resource_limit", "Structural flush exceeded 16 rounds");
+      }
+      ++flushRound;
+
+      // Phase 1: invoke onDestroy while the complete hierarchy is still intact and queryable.
+      bool roundHasBehaviors = false;
+      for (const std::size_t idx : toDestroy) {
+        const auto &e = entities_[idx];
+        const auto &eid = e.at("id").get_ref<const std::string &>();
+        if (destroyedThisTick.contains(eid)) { continue; }
+        if (const auto bIt = e.find("behaviors"); bIt != e.end() && !bIt->empty()) {
+          roundHasBehaviors = true;
+          break;
+        }
+      }
+      if (roundHasBehaviors) {
+        const ScriptWorld flushWorld(entities_);
+        Json flushCommands = Json::array();
+        for (const std::size_t idx : toDestroy) {
+          const auto &e = entities_[idx];
+          const auto &eid = e.at("id").get_ref<const std::string &>();
+          if (destroyedThisTick.contains(eid)) { continue; }
+          const auto bIt = e.find("behaviors");
+          if (bIt == e.end() || bIt->empty()) { continue; }
+          for (const auto &b : *bIt) {
+            checkCancellation();
+            if (std::chrono::steady_clock::now() > scriptDeadline) {
+              throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
+            }
+            auto result = invoke(e, b, input, flushWorld, {{"destroy", true}});
+            for (auto c : result.value("commands", Json::array())) {
+              const auto kind = c.value("kind", std::string{});
+              if (!c.contains("entityId") && kind != "emit" && kind != "save" && kind != "load") {
+                c["entityId"] = e.at("id");
+              }
+              flushCommands.push_back(std::move(c));
+              if (++totalCommands > 4096) {
+                throw Error("resource_limit", "Tick command limit exceeded");
+              }
+            }
+          }
+        }
+        if (std::chrono::steady_clock::now() > scriptDeadline) {
+          throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
+        }
+        for (const auto &c : flushCommands) {
+          applyFlushCommand(c, &pendingDespawnRoots);
+        }
+      }
+
+      // Phase 2: detach and erase children before parents, releasing behavior state/timers/started.
+      std::vector<bool> eraseMask(entities_.size(), false);
+      for (const std::size_t idx : toDestroy) {
+        const auto &e = entities_[idx];
+        destroyedThisTick.insert(e.at("id").get<std::string>());
+        if (const auto bIt = e.find("behaviors"); bIt != e.end() && !bIt->empty()) {
+          for (const auto &b : *bIt) {
+            const auto k = key(e, b);
+            states_.erase(k);
+            timers_.erase(k);
+            started_.erase(k);
+          }
+        }
+        eraseMask[idx] = true;
+      }
+      Json surviving = Json::array();
+      for (std::size_t i = 0; i < entities_.size(); ++i) {
+        if (!eraseMask[i]) { surviving.push_back(std::move(entities_[i])); }
+      }
+      entities_ = std::move(surviving);
+      structureChanged = true;
+    }
+
+    if (structureChanged) {
+      for (const auto &spawned : preExpandedSpawns) {
+        if (const auto pIt = spawned.find("parentId"); pIt != spawned.end() && pIt->is_string()) {
+          if (destroyedThisTick.contains(pIt->get_ref<const std::string &>())) {
+            throw Error("command_error", "Spawned entity parent was despawned");
           }
         }
       }
@@ -764,6 +1117,43 @@ Json Session::step(const Json &input) {
                    b.at("id").get_ref<const std::string &>();
           });
       physics_->reconcile(entities_);
+    }
+    if (!transition.empty() && !leavingScene) {
+      std::vector<std::string> survivingIds;
+      survivingIds.reserve(entities_.size());
+      for (const auto &e : entities_) {
+        survivingIds.push_back(e.at("id").get<std::string>());
+      }
+      const auto outgoingOrder = collectCascadeDestroyOrder(entities_, survivingIds);
+      const ScriptWorld outgoingWorld(entities_);
+      Json outgoingCommands = Json::array();
+      for (const std::size_t idx : outgoingOrder) {
+        const auto &e = entities_[idx];
+        const auto &eid = e.at("id").get_ref<const std::string &>();
+        if (destroyedThisTick.contains(eid)) { continue; }
+        const auto bIt = e.find("behaviors");
+        if (bIt == e.end() || bIt->empty()) { continue; }
+        for (const auto &b : *bIt) {
+          checkCancellation();
+          if (std::chrono::steady_clock::now() > scriptDeadline) {
+            throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
+          }
+          auto result = invoke(e, b, input, outgoingWorld, {{"destroy", true}});
+          for (auto c : result.value("commands", Json::array())) {
+            const auto kind = c.value("kind", std::string{});
+            if (!c.contains("entityId") && kind != "emit" && kind != "save" && kind != "load") {
+              c["entityId"] = e.at("id");
+            }
+            outgoingCommands.push_back(std::move(c));
+            if (++totalCommands > 4096) {
+              throw Error("resource_limit", "Tick command limit exceeded");
+            }
+          }
+        }
+      }
+      for (const auto &c : outgoingCommands) {
+        applyFlushCommand(c, nullptr);
+      }
     }
     if (!transition.empty()) {
       openScene(transition);
