@@ -229,6 +229,8 @@ type CallTool = (
 
 interface ActionObservation {
   ok: boolean;
+  /** Type errors in a graph program; the action ran regardless. */
+  typeWarnings?: string;
   result?: unknown;
   error?: string;
   stack?: string;
@@ -746,6 +748,9 @@ export function createChatCodeActSession(
       ok: outcome.success,
       toolCalls: action.calls
     };
+    if (mount.typeWarnings !== undefined) {
+      observation.typeWarnings = mount.typeWarnings;
+    }
     if (outcome.success) {
       if (outcome.result !== undefined) observation.result = outcome.result;
     } else {

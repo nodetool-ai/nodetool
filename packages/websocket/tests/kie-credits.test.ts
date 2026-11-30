@@ -146,4 +146,18 @@ describe("GET /api/kie/credits", () => {
     );
     expect(res.statusCode).toBe(200);
   });
+
+  it("withholds the operator's env key on the cloud profile", async () => {
+    mockSecret(null);
+    process.env.KIE_API_KEY = "operator-kie-key";
+    vi.stubEnv("NODETOOL_NODE_PROFILE", "cloud");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      const res = await app.inject({ method: "GET", url: "/api/kie/credits" });
+      expect(res.statusCode).toBe(204);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

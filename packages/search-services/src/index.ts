@@ -131,6 +131,8 @@ export {
 } from "./enrich.js";
 export {
   EMBED_BUDGET_LEASE,
+  EMBED_CHUNK_ATTEMPTS,
+  EMBED_TEXT_MAX_CHARS,
   EMBED_JOB_PREFIX,
   runEmbedPass,
   unembeddedChunkCount,

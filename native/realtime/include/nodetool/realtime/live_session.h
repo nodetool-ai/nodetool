@@ -122,16 +122,20 @@ public:
     // F12). The anchor is the stream frame the last device callback started
     // with, heard one output latency after that callback, so silence written
     // for an underrun and frames dropped by a flush do not move the clock.
+    // While the device is stopped the position holds at the rendered frames.
     double predictAudioSeconds(double presentationSeconds) const;
     // Queues a plan for the prepare thread, which loads, validates and
     // publishes it. A rejected plan leaves the active plan running.
     void update(std::string planJson);
     LiveStats stats() const;
     std::optional<Diagnostic> lastRejection() const;
-    // True once the audio render thread runs a plan with this revision.
+    // True once the audio render thread runs a plan with this revision. While
+    // the device is stopped, once it took the plan.
     bool waitForRevision(std::uint64_t revision, std::chrono::milliseconds timeout) const;
-    // Writes a param (section 11.1). False when the slot is outside the table
-    // or the value has 0 or more than 4 lanes. The latest value wins.
+    // Writes a param (section 11.1). False when the slot is outside the table,
+    // the value has 0 or more than 4 lanes, or a lane is not finite. The
+    // latest value wins. An audio param outside the float range keeps its
+    // last value and counts in `nonFiniteSamples`.
     bool setParam(std::uint32_t slot, std::span<const double> lanes);
     // Queues an event for the audio render thread (section 10.3). False when
     // the queue is full and the event was dropped.
@@ -139,8 +143,13 @@ public:
     // The tables a render thread reads (WP14). Valid while the session lives.
     const ParamTable& params() const;
     const AudioAppliedTable& audioApplied() const;
-    // Tests only: what the device reports on a reroute.
-    void simulateDeviceChangeForTest();
+    // Tests only: what the device reports on a reroute, with the output
+    // latency of the device it rerouted to when one is given.
+    void simulateDeviceChangeForTest(std::optional<double> outputLatencySeconds = std::nullopt);
+    // Tests only: stops and restarts the device's callbacks. The backend
+    // reports each as it reports a device that stops on its own and resumes.
+    bool stopDeviceForTest();
+    bool startDeviceForTest();
 
 private:
     // Shared with the session's two threads, which hold a weak_ptr and lock

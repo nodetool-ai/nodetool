@@ -462,7 +462,9 @@ it("pins every CI checkout and preserves complete target, budget, and aggregate 
     }
   }
   expect(jobs.plan.steps.find((step) => step.id === "plan").env.BASE).toBe("${{ steps.base.outputs.base }}");
-  expect(jobs.plan.steps.find((step) => step.id === "base").run).toBe('node scripts/mutation-ci.mjs base "$PREVIOUS"');
+  const baseStep = jobs.plan.steps.find((step) => step.id === "base");
+  expect(baseStep.run).toBe('node scripts/mutation-ci.mjs base $REQUIRED "$PREVIOUS"');
+  expect(baseStep.env.REQUIRED).toBe("${{ steps.previous.outputs.required }}");
   expect(jobs.plan.permissions).toEqual({ contents: "read", actions: "read", packages: "read" });
   // A successful dispatched run moves the base too, so a dispatch with a
   // recent `base` clears a backlog left by failed days.
@@ -511,10 +513,28 @@ it("diffs against the previous successful head, or the last commit before the wi
   expect(run("rev-parse", "HEAD")).toBe(today);
   expect(resolveBase(repo, unrelated, since)).toBe(yesterday);
   expect(resolveBase(repo, "", "2019-01-01T00:00:00Z")).toBe(old);
+  // A base a person requested must resolve: no silent fall back to the window.
+  expect(resolveBase(repo, old, since, { required: true })).toBe(old);
+  expect(resolveBase(repo, "", since, { required: true })).toBe(yesterday);
+  expect(() => resolveBase(repo, "0".repeat(40), since, { required: true })).toThrow(/Requested base/);
+  expect(() => resolveBase(repo, "not-a-ref", since, { required: true })).toThrow(/Requested base/);
+  expect(() => resolveBase(repo, unrelated, since, { required: true })).toThrow(/Requested base/);
+  expect(() => resolveBase(repo, "--all", since, { required: true })).toThrow(/Requested base/);
   const output = join(repo, "github-output");
   writeFileSync(output, "");
   execFileSync(process.execPath, [helper, "base", yesterday], { cwd: repo, env: { ...process.env, GITHUB_OUTPUT: output } });
   expect(readFileSync(output, "utf8")).toBe(`base=${yesterday}\n`);
+  execFileSync(process.execPath, [helper, "base", "--required", old], { cwd: repo, env: { ...process.env, GITHUB_OUTPUT: output } });
+  expect(readFileSync(output, "utf8")).toBe(`base=${yesterday}\nbase=${old}\n`);
+  expect(() =>
+    execFileSync(process.execPath, [helper, "base", "--required", "not-a-ref"], { cwd: repo, stdio: "pipe", env: { ...process.env, GITHUB_OUTPUT: output } })
+  ).toThrow(/Requested base/);
+  expect(readFileSync(output, "utf8")).toBe(`base=${yesterday}\nbase=${old}\n`);
+
+  const workflow = yaml.load(readFileSync(new URL("../../.github/workflows/mutation-changed.yml", import.meta.url), "utf8"));
+  const steps = workflow.jobs.plan.steps;
+  expect(steps.find((step) => step.id === "previous").run).toContain('echo "required=--required"');
+  expect(steps.find((step) => step.id === "base").run).toContain('mutation-ci.mjs base $REQUIRED "$PREVIOUS"');
 });
 
 

@@ -321,6 +321,13 @@ export const useTimelineAgentBridge = (
         const assets = new Map<string, TimelineOpAsset | null>();
         const ids = new Map<string, string[]>();
         let positions = new Map<string, number>();
+        /** Reference renders of this edit, by the picture they show. */
+        const references = new Map<
+          string,
+          ReturnType<typeof renderReferenceAsset>
+        >();
+        /** The revision each set had when this edit last read it. */
+        const assetRevisions = new Map<string, string | null>();
         const context: TimelineOpContext = {
           newId: (kind) => {
             const index = positions.get(kind) ?? 0;
@@ -360,13 +367,34 @@ export const useTimelineAgentBridge = (
             return resolved;
           },
           // The browser renders a Blockout reference itself, through the
-          // three.js session the preview uses.
-          renderModel3DReference: (request) =>
-            renderReferenceAsset(request.clip, request.sequence, request.pass),
+          // three.js session the preview uses. The op runs again when the
+          // document changed under it, and a render takes long enough for
+          // that to happen: a run that asks for the picture an earlier run
+          // of this edit rendered gets that video, not a second one.
+          renderModel3DReference: (request) => {
+            const key = JSON.stringify([
+              request.clip.id,
+              request.pass,
+              request.dependencyHash,
+              assetRevisions.get(request.clip.currentAssetId ?? "") ?? null
+            ]);
+            let rendered = references.get(key);
+            if (!rendered) {
+              rendered = renderReferenceAsset(
+                request.clip,
+                request.sequence,
+                request.pass
+              );
+              references.set(key, rendered);
+            }
+            return rendered;
+          },
           // Read fresh, not from the cache: the set is saved in place.
           model3dAssetRevision: async (assetId) => {
             const asset = await useAssetStore.getState().get(assetId);
-            return asset.updated_at ?? null;
+            const revision = asset.updated_at ?? null;
+            assetRevisions.set(assetId, revision);
+            return revision;
           },
           ...opContextOverrides
         };

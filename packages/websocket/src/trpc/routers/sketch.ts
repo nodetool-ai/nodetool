@@ -372,7 +372,25 @@ export const sketchRouter = router({
     .output(imageDocumentResponse)
     .query(async ({ ctx, input }) => {
       const doc = await loadOwned(ctx.userId, input.id, "viewer");
-      return doc.toResponse();
+      const response = doc.toResponse();
+      if (
+        doc.user_id === ctx.userId ||
+        mayReadHistory(await effectiveAccess(ctx.userId ?? "", "sketch", doc.id))
+      ) {
+        return response;
+      }
+      // A layer's generations are history (AC26): `versions.list` refuses
+      // this caller, so the document does not carry them either.
+      return {
+        ...response,
+        document: {
+          ...response.document,
+          layerBindings: response.document.layerBindings.map((binding) => ({
+            ...binding,
+            versions: []
+          }))
+        }
+      };
     }),
 
   create: protectedProcedure

@@ -12,8 +12,12 @@
  * that it closes, so it can write the edits it holds in memory to the local
  * drafts store (FR11, AC77). It closes once it answers, or after
  * CLOSE_GRACE_MS. Its cloud requests are refused from the account change on,
- * and only its drafts calls on this computer still go through. A document
- * asked for before the page is ready waits here until the page takes it.
+ * and only its drafts calls on this computer still go through. The window is
+ * destroyed, not asked to close: a page with unsaved documents refuses a close
+ * request in `beforeunload`, and Electron then leaves the window open. A
+ * document asked for before the page is ready waits here until the page takes
+ * it. A document asked for while the old window writes its drafts waits until
+ * that window is gone.
  */
 import type { CloudAccountState, CloudDocumentRef, CloudWindowOpenResult, CloudWindowOrigin } from "./types.d";
 
@@ -27,7 +31,8 @@ export interface WindowLike {
   restore(): void;
   show(): void;
   focus(): void;
-  close(): void;
+  /** Closes the window at once. The page is not asked and cannot refuse. */
+  destroy(): void;
   loadURL(url: string): void;
   send(document: CloudDocumentRef): void;
   /** Tells the page that the window closes. */
@@ -72,6 +77,8 @@ export class CloudWindow {
   private pending: CloudDocumentRef[] = [];
   /** Set while a ready page writes its drafts before the window closes: cancels the grace timer. */
   private cancelClose: (() => void) | null = null;
+  /** Documents asked for while the window writes its drafts. They open once it is gone. */
+  private queued: CloudDocumentRef[] = [];
   /**
    * Every page this launch opened as a cloud window, closed ones included.
    * Electron never reuses a webContents id within a process, so the set
@@ -102,6 +109,13 @@ export class CloudWindow {
       this.window.focus();
       return { ok: true };
     }
+    if (this.window && !this.window.isDestroyed() && this.cancelClose) {
+      // The old window still writes its drafts. Closing it now would refuse those writes.
+      if (this.queued.length < MAX_PENDING_DOCUMENTS) {
+        this.queued.push(document);
+      }
+      return { ok: true };
+    }
     const url = this.deps.appUrl();
     if (!url) {
       return { ok: false, error: "STARTING" };
@@ -115,7 +129,7 @@ export class CloudWindow {
     this.pending = [document];
     window.onClosed(() => {
       if (this.window === window) {
-        this.forget();
+        this.windowClosed();
       }
     });
     window.loadURL(url);
@@ -191,6 +205,7 @@ export class CloudWindow {
   }
 
   dispose(): void {
+    this.queued = [];
     this.closeWindow();
   }
 
@@ -202,11 +217,31 @@ export class CloudWindow {
     }
   }
 
+  /**
+   * Destroys the window. Its `closed` event forgets it, so a window that is
+   * still on screen is never forgotten.
+   */
   private closeWindow(): void {
     const window = this.window;
-    this.forget();
     if (window && !window.isDestroyed()) {
-      window.close();
+      window.destroy();
+    }
+    if (this.window === window) {
+      // No window, or one that was already gone: no `closed` event follows.
+      this.windowClosed();
+    }
+  }
+
+  /** The window is gone: its state is dropped and the documents that waited for it open. */
+  private windowClosed(): void {
+    this.forget();
+    const queued = this.queued;
+    this.queued = [];
+    for (const document of queued) {
+      if (!this.open(document).ok) {
+        this.deps.log("A cloud document asked for while the window closed was not opened", "warn");
+        break;
+      }
     }
   }
 

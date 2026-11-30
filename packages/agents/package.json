@@ -63,7 +63,8 @@
     "turndown": "^7.2.2",
     "@nodetool-ai/presets": "*",
     "@nodetool-ai/pack-core": "*",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "devDependencies": {
     "@llamaindex/liteparse": "^1.5.2",
@@ -81,7 +82,6 @@
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^2.4.5",
     "tesseract.js": "^7.0.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^5.0.1",
     "@napi-rs/canvas": "^0.1.65",
     "@mediabunny/server": "1.54.0"

@@ -392,6 +392,8 @@ interface ActionObservation {
   finished?: boolean;
   /** Why `finished` is false, when the action looked like it finished. */
   note?: string;
+  /** Type errors in a graph program; the action ran regardless. */
+  typeWarnings?: string;
   error?: string;
   stack?: string;
   /** Set when this program was already run and failed the same way. */
@@ -1114,6 +1116,9 @@ export class CodeActExecutor {
           }
           if (note !== undefined) {
             observation.note = note;
+          }
+          if (mount.typeWarnings !== undefined) {
+            observation.typeWarnings = mount.typeWarnings;
           }
           if (repeated) {
             observation.error =

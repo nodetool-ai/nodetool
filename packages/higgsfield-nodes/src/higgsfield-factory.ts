@@ -1,5 +1,5 @@
 import { loadPackageAssetJson } from "@nodetool-ai/config";
-import { applyContentCardBody, BaseNode, classifyFields, defaultForPropType, isNumber, isRecord, propertyOf, registerDeclaredProperty } from "@nodetool-ai/node-sdk";
+import { applyContentCardBody, assetKindOf, BaseNode, classifyFields, defaultForPropType, isNumber, isRecord, propertyOf, registerDeclaredProperty } from "@nodetool-ai/node-sdk";
 import type { NodeClass, NodeValue, PropOptions } from "@nodetool-ai/node-sdk";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { higgsfieldOutputUrls } from "@nodetool-ai/runtime";
@@ -87,6 +87,9 @@ export function createHiggsfieldNodeClass(spec: HiggsfieldManifestEntry): NodeCl
     if (field.values) options.values = field.values;
     if (field.min !== undefined) options.min = field.min;
     if (field.max !== undefined) options.max = field.max;
+    // Manifest fields say whether they are required. Without an explicit
+    // `required: false`, node-sdk derives an empty media input as required.
+    if (assetKindOf(field.type) !== null) options.required = false;
     registerDeclaredProperty(Node, field.name, options);
   }
   // SAFETY: nodeType, title and description are the NodeClass statics, installed above with defineProperties, which TypeScript does not see on the class expression.

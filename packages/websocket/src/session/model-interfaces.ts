@@ -1,5 +1,8 @@
 import { Asset, getSecret, Message, Setting, Thread } from "@nodetool-ai/models";
-import { getDefaultAssetsPath } from "@nodetool-ai/config";
+import {
+  getDefaultAssetsPath,
+  isServerEnvOnlySetting
+} from "@nodetool-ai/config";
 import {
   ProcessingContext as RuntimeProcessingContext,
   type ProcessingContextModelInterfaces,
@@ -28,6 +31,10 @@ import { createTempUrlResolver } from "../lib/temp-url-resolver.js";
 export function serverModelInterfaces(): ProcessingContextModelInterfaces {
   return {
     getSetting: async ({ userId, key }) => {
+      // A program the host starts is the operator's to name on a shared
+      // server: a user's stored row is never read, and the caller falls back
+      // to the environment.
+      if (isServerEnvOnlySetting(key)) return null;
       const setting = await Setting.find(userId, key);
       return setting && setting.value.length > 0 ? setting.value : null;
     },

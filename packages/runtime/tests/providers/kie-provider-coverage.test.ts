@@ -506,6 +506,21 @@ describe("KieProvider — textToVideo", () => {
     });
   });
 
+  it("passes the caller's abort signal to every request of the job", async () => {
+    const { fetchMock } = mockKieFlow();
+    const p = new KieProvider({ KIE_API_KEY: "k" });
+    const controller = new AbortController();
+    await p.textToVideo({
+      prompt: "a wave",
+      model: { id: "veo/fast", name: "Veo", provider: "kie" },
+      signal: controller.signal
+    });
+    const signals = fetchMock.mock.calls.map(([, init]) => (init as RequestInit | undefined)?.signal);
+    expect(signals.length).toBeGreaterThanOrEqual(3);
+    controller.abort();
+    expect(signals.map((signal) => signal?.aborted)).toEqual(signals.map(() => true));
+  });
+
   it("throws when the prompt is missing", async () => {
     mockKieFlow();
     const p = new KieProvider({ KIE_API_KEY: "k" });
@@ -580,6 +595,21 @@ describe("KieProvider — textToMusic (Suno)", () => {
       model: "V6",
       callBackUrl: "https://nodetool.ai/kie-callback"
     });
+  });
+
+  it("passes the caller's abort signal to every request of the Suno task", async () => {
+    const { fetchMock } = mockSunoFlow();
+    const p = new KieProvider({ KIE_API_KEY: "k" });
+    const controller = new AbortController();
+    await p.textToMusic({
+      prompt: "a calm piano tune",
+      model: { id: "generate-music", name: "Generate Music", provider: "kie" },
+      signal: controller.signal
+    });
+    const signals = fetchMock.mock.calls.map(([, init]) => init?.signal);
+    expect(signals.length).toBeGreaterThanOrEqual(3);
+    controller.abort();
+    expect(signals.map((signal) => signal?.aborted)).toEqual(signals.map(() => true));
   });
 
   it("uses custom mode when lyrics are supplied", async () => {
@@ -904,6 +934,59 @@ describe("KieProvider — music editing (Suno upload endpoints)", () => {
     await expect(
       p.musicInpaint(mp3, { model, mode: "layer", startSeconds: 1 })
     ).rejects.toThrow("time window");
+  });
+
+  it("passes the caller's abort signal to the upload, the submit and the download", async () => {
+    const calls = [
+      (p: KieProvider, signal: AbortSignal) =>
+        p.musicCover(mp3, {
+          model: { id: "upload-and-cover-audio", name: "c", provider: "kie" },
+          prompt: "x",
+          signal
+        }),
+      (p: KieProvider, signal: AbortSignal) =>
+        p.musicExtend(mp3, {
+          model: { id: "upload-and-extend-audio", name: "e", provider: "kie" },
+          prompt: "x",
+          continueAtSeconds: 3,
+          signal
+        }),
+      (p: KieProvider, signal: AbortSignal) =>
+        p.musicInpaint(mp3, {
+          model: { id: "add-vocals", name: "v", provider: "kie" },
+          mode: "layer",
+          prompt: "x",
+          signal
+        })
+    ];
+    for (const call of calls) {
+      const { fetchMock } = mockSunoFlow();
+      const { p, upload } = provider();
+      const controller = new AbortController();
+      await call(p, controller.signal);
+      const signals = [
+        upload.mock.calls[0]![0].signal,
+        ...fetchMock.mock.calls.map(([, init]) => init?.signal)
+      ];
+      expect(signals.length).toBeGreaterThanOrEqual(3);
+      controller.abort();
+      expect(signals.map((signal) => signal?.aborted)).toEqual(signals.map(() => true));
+    }
+  });
+
+  it("stops before the upload when the run is already cancelled", async () => {
+    const { fetchMock } = mockSunoFlow();
+    const p = new KieProvider({ KIE_API_KEY: "k" });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      p.musicCover(mp3, {
+        model: { id: "upload-and-cover-audio", name: "c", provider: "kie" },
+        prompt: "x",
+        signal: controller.signal
+      })
+    ).rejects.toThrow();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/v1/generate"))).toEqual([]);
   });
 
   it("refuses an edit endpoint for text-to-music and the wrong task", async () => {

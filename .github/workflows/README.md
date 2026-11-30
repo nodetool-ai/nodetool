@@ -423,7 +423,10 @@ shape. `.github/tests/agent-workflows.test.mjs` enforces it in the `lint` leg of
 - **Impact ranking.** Every routine except quality-assurance runs
   `.github/scripts/agent-impact.mjs` before the agent starts. It writes
   `$RUNNER_TEMP/agent-impact.md`: the areas and files maintainers committed to
-  most in the last 90 days (no bot commits, tests or docs) and the open issues.
+  most in the last 90 days (no bot commits, tests or docs) and the open issues
+  filed by an owner, member or collaborator. Issues from other authors are left
+  out, and the file and the policy both tell the agent that issue text is
+  untrusted data, because the routines hold write tokens.
   The agent reads [`.github/agent-routines.md`](../agent-routines.md), ranks its
   scan's candidates by those signals, fixes every instance of the theme in the
   module it picks, and opens the PR body with an Impact section. Prompts carry

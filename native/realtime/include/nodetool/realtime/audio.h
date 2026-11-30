@@ -53,32 +53,49 @@ private:
 // `commit`, so a rejected plan cannot replace the block a running plan uses.
 // `collect` drops staged blocks and removes the entries no plan names, after
 // the prepare thread destroyed the last such plan.
+//
+// The smoothing memory of an audio param (the last value its ramp or one-pole
+// filter rendered) follows the param in the same way, keyed by graph node and
+// field. Without it a new plan would start the ramp at the plan's value and
+// step away from a value the host wrote.
 class AudioStateStore {
 public:
+    // One param's smoothing memory. The store owns it and each plan that
+    // reads the param shares it, for the reason AudioStateBlock is shared.
+    // Only the audio render thread reads or writes the value, through the
+    // plan it runs.
+    using ParamMemory = std::shared_ptr<float>;
+
     // Returns the committed block for `key`, or a new uninitialized block of
     // `bytes` with `created` set. A committed block of another size is kept
     // until commit replaces it.
     std::shared_ptr<AudioStateBlock> acquire(const std::string& key, std::size_t bytes, bool& created);
+    // Returns the committed smoothing memory for `key`, or new memory that
+    // holds `initial` with `created` set. Staged like a new block.
+    ParamMemory acquireParam(const std::string& key, float initial, bool& created);
     // The plan that acquired the staged blocks was accepted: they become the
     // blocks later plans link.
     void commit();
     // The plan was rejected: forgets the staged blocks.
-    void discard() noexcept { m_staged.clear(); }
+    void discard() noexcept { m_staged.clear(); m_stagedParams.clear(); }
     // Discards staged blocks and removes the entries that only the store
-    // references. Returns the count removed.
+    // references. Returns the count of state blocks removed.
     std::size_t collect();
+    // The committed state blocks. Smoothing memory is not counted.
     std::size_t size() const noexcept { return m_blocks.size(); }
 
 private:
     std::unordered_map<std::string, std::shared_ptr<AudioStateBlock>> m_blocks;
     std::vector<std::pair<std::string, std::shared_ptr<AudioStateBlock>>> m_staged;
+    std::unordered_map<std::string, ParamMemory> m_params;
+    std::vector<std::pair<std::string, ParamMemory>> m_stagedParams;
 };
 
 struct AudioPrepareOptions {
     std::size_t maxBytes = std::size_t{256} * 1024 * 1024;
     unsigned maxEvents = 4096;
-    // Borrowed for the call. When set, nodes link state by key instead of
-    // owning fresh state.
+    // Borrowed for the call. When set, nodes and smoothed params link state
+    // by key instead of owning fresh state.
     AudioStateStore* states = nullptr;
 };
 

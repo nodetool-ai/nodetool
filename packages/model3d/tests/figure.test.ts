@@ -497,6 +497,80 @@ describe("figure posing operations", () => {
     expect(listScene(file.json)[0].figure?.keys).toBeUndefined();
   });
 
+  /** The joint a channel of `animation` drives, by its part name. */
+  const drivenJoints = (file: Model3DFile, animation: { channels?: unknown }): Set<unknown> =>
+    new Set(
+      (animation.channels as { target: { node: number } }[]).map(
+        (channel) => file.json.nodes?.[channel.target.node]?.extras?.["nodetool_figure_part"]
+      )
+    );
+
+  /** A set whose one figure is keyed, as another document `add_model` reads. */
+  const keyedFigureSet = (): Model3DFile =>
+    parseModel3D(
+      serializeModel3D(
+        fresh([
+          { op: "add_object", kind: "figure", name: "Extra" },
+          { op: "key_figure_pose", target: "Extra", atMs: 0 },
+          { op: "key_figure_pose", target: "Extra", atMs: 1000, pose: "sit" }
+        ])
+      )
+    );
+
+  it("keeps an imported figure's animation when another figure with the same id is keyed", () => {
+    const source = keyedFigureSet();
+    const file = fresh([{ op: "add_object", kind: "figure", name: "Hero" }]);
+    // Both figures were the first node of their document: the same id.
+    expect(listScene(file.json)[0].id).toBe(listScene(source.json)[0].id);
+    applyOperations(file, [{ op: "add_model", model: "extra" }], {
+      models: new Map([["extra", source]])
+    });
+    expect(file.json.animations).toHaveLength(1);
+    const imported = file.json.animations?.[0];
+
+    applyOperations(file, [
+      { op: "key_figure_pose", target: "Hero", atMs: 0 },
+      { op: "key_figure_pose", target: "Hero", atMs: 500, pose: "sit" }
+    ]);
+    expect(file.json.animations).toHaveLength(2);
+    expect(file.json.animations).toContain(imported);
+
+    applyOperations(file, [{ op: "key_figure_pose", target: "Hero", clear: true }]);
+    expect(file.json.animations).toEqual([imported]);
+    expect(validateModel3D(file.json).errors).toEqual([]);
+  });
+
+  it("replaces an imported figure's own animation when it is keyed again", () => {
+    const source = keyedFigureSet();
+    const file = fresh([{ op: "add_object", kind: "plane", name: "Ground" }]);
+    applyOperations(file, [{ op: "add_model", model: "extra" }], {
+      models: new Map([["extra", source]])
+    });
+    const id = "Extra";
+
+    applyOperations(file, [{ op: "key_figure_pose", target: id, atMs: 2000 }]);
+    // One animation drives the joints, not the imported one and a second.
+    expect(file.json.animations).toHaveLength(1);
+    expect(drivenJoints(file, file.json.animations?.[0] ?? {}).size).toBe(FIGURE_JOINTS.length);
+
+    applyOperations(file, [{ op: "key_figure_pose", target: id, clear: true }]);
+    expect(file.json.animations).toBeUndefined();
+  });
+
+  it("finds a figure's animation without its owner extra", () => {
+    const file = fresh([
+      { op: "add_object", kind: "figure" },
+      { op: "key_figure_pose", target: "Figure", atMs: 0 },
+      { op: "key_figure_pose", target: "Figure", atMs: 1000, pose: "sit" }
+    ]);
+    // Another writer may save the animation without its extras.
+    delete file.json.animations?.[0].extras;
+    applyOperations(file, [{ op: "key_figure_pose", target: "Figure", atMs: 2000 }]);
+    expect(file.json.animations).toHaveLength(1);
+    applyOperations(file, [{ op: "key_figure_pose", target: "Figure", clear: true }]);
+    expect(file.json.animations).toBeUndefined();
+  });
+
   it("rebuilds a figure saved with the earlier joint names on its next edit", () => {
     const file = fresh([
       { op: "add_object", kind: "figure", pose: "walk" },

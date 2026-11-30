@@ -490,6 +490,7 @@ const DESCRIPTORS: readonly Desc[] = [
         name: "image1",
         options: {
           type: "image",
+          required: false,
           default: {
             type: "image",
             uri: "",
@@ -505,6 +506,7 @@ const DESCRIPTORS: readonly Desc[] = [
         name: "image2",
         options: {
           type: "image",
+          required: false,
           default: {
             type: "image",
             uri: "",
@@ -520,6 +522,7 @@ const DESCRIPTORS: readonly Desc[] = [
         name: "mask",
         options: {
           type: "image",
+          required: false,
           default: {
             type: "image",
             uri: "",

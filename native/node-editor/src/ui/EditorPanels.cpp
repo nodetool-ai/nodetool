@@ -124,6 +124,7 @@ void EditorWindow::initializePanels() {
     projectFiles_.setProject(projectFolder_.projectId());
     projectFiles_.setFolder(projectFolder_.workspaceId(), projectFolder_.revealable() ? projectFolder_.folderPath() : QString());
     // The project lock decides whether the tab is read-only.
+    versions_.setLockReason(projectFolder_.lock()->readOnly() ? projectFolder_.lock()->message() : QString());
     schedulePanelChanged();
   });
   connect(&projectFiles_, &files::ProjectFiles::changeFailed, this, [this](const QString &message) { notify("error", message); });

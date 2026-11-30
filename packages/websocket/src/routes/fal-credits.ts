@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { Secret } from "@nodetool-ai/models";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 import {
   isNonBlankString,
   isNumber,
@@ -68,7 +69,7 @@ const falCreditsRoute: FastifyPluginAsync = async (app) => {
         console.error("[fal-credits] decryption failed:", err);
       }
     }
-    apiKey ??= process.env.FAL_API_KEY ?? null;
+    apiKey ??= readCredentialEnv("FAL_API_KEY") ?? null;
 
     if (!apiKey) {
       console.info("[fal-credits] no FAL_API_KEY (db secret or env); returning 204");

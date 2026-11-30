@@ -42,4 +42,30 @@ describe("document transformers", () => {
     const markdown = "| a \\| b | C:\\\\dir |\n| --- | --- |\n| 1 | 2 |";
     expect(roundTrip(markdown)).toBe(markdown);
   });
+
+  it("reads an upper-case task mark as checked", () => {
+    expect(roundTrip("- [X] done")).toBe("- [x] done");
+  });
+
+  it("keeps a paragraph line that starts like a block a paragraph", () => {
+    for (const markdown of [
+      "\\# not a heading",
+      "\\- not a list",
+      "\\+ not a list",
+      "1\\. not a list",
+      "2\\) not a list",
+      "\\> not a quote"
+    ]) {
+      expect(roundTrip(markdown)).toBe(markdown);
+    }
+  });
+
+  it("leaves a mark inside a line alone", () => {
+    const markdown = "a # b - c 1. d > e and #hashtag";
+    expect(roundTrip(markdown)).toBe(markdown);
+  });
+
+  it("reads a rule of any length", () => {
+    expect(roundTrip("----------")).toBe("---");
+  });
 });

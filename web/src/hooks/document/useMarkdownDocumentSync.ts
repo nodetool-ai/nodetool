@@ -16,7 +16,7 @@
  *   draft wins where both changed a block and the outside value is listed in
  *   the conflict banner (ADR 0001).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { CLEAR_HISTORY_COMMAND, type LexicalEditor } from "lexical";
 import {
   convertOutsideWrite,
@@ -92,6 +92,18 @@ async function readAsset(id: string): Promise<{ asset: Asset; text: string }> {
 const isConflict = (error: unknown): boolean =>
   /modified since last read/i.test(getErrorMessage(error));
 
+/**
+ * The Markdown source view of the editor, which holds its own copy of the
+ * text. The sync needs both directions: text typed there but not applied yet
+ * is part of the draft, and a draft an outside write replaced must show there.
+ */
+export interface MarkdownSourceView {
+  /** Apply text typed in the source view that the draft does not hold yet. */
+  flushPending: () => void;
+  /** Show the draft again after something other than typing replaced it. */
+  refresh: () => void;
+}
+
 interface UseMarkdownDocumentSyncResult {
   loadState: DocumentLoadState;
   status: MarkdownSaveStatus;
@@ -118,7 +130,8 @@ interface UseMarkdownDocumentSyncResult {
 export function useMarkdownDocumentSync(
   assetId: string,
   editor: LexicalEditor,
-  binding: MarkdownDocumentBinding
+  binding: MarkdownDocumentBinding,
+  sourceView?: RefObject<MarkdownSourceView | null>
 ): UseMarkdownDocumentSyncResult {
   const [loadState, setLoadState] = useState<DocumentLoadState>("loading");
   const [status, setStatus] = useState<MarkdownSaveStatus>("saved");
@@ -147,6 +160,11 @@ export function useMarkdownDocumentSync(
     const pendingNotices: Array<string | null> = [];
     const conflictKey = `document:${assetId}`;
 
+    /** Take text the source view holds that the draft does not hold yet. */
+    const flushSourceView = (): void => sourceView?.current?.flushPending();
+    /** Show the draft in the source view after something replaced it. */
+    const refreshSourceView = (): void => sourceView?.current?.refresh();
+
     const load = (document: MarkdownBlockDocument): void => {
       binding.load(editor, document);
       editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
@@ -173,6 +191,8 @@ export function useMarkdownDocumentSync(
     const reload = async (): Promise<void> => {
       const { asset: next, text } = await readAsset(assetId);
       if (disposed) return;
+      // Text still waiting in the source view makes the draft dirty.
+      flushSourceView();
       if (isDirty()) {
         await mergeExternal(next, text);
         return;
@@ -182,19 +202,24 @@ export function useMarkdownDocumentSync(
       base = converted.document;
       adopt(next);
       load(converted.document);
+      refreshSourceView();
       showChanges(mergeBlockChanges(changesRef.current, incoming));
       queryClient.setQueryData(textAssetKey(assetId), text);
       setStatus("reloaded");
     };
 
-    /** Merge a server copy into the dirty draft, per block. */
+    /**
+     * Merge a server copy into the dirty draft, per block. This also runs for
+     * the save that closing the tab starts: the editor is unmounted then, but
+     * the draft must still merge or its last edits are lost to the conflict.
+     */
     const mergeExternal = async (fetched?: Asset, fetchedText?: string): Promise<void> => {
       let next = fetched;
       let text = fetchedText;
       if (!next || text === undefined) {
         ({ asset: next, text } = await readAsset(assetId));
       }
-      if (disposed) return;
+      if (!disposed) flushSourceView();
       const remote = convertOutsideWrite(base, text, { kind: "outside" }, newDocumentId).document;
       const local = binding.serialize(editor.getEditorState());
       const merged = mergeBlockDocuments(base, local, remote);
@@ -209,11 +234,13 @@ export function useMarkdownDocumentSync(
       base = merged.nextBase;
       adopt(next);
       load(merged.document);
+      if (!disposed) refreshSourceView();
       showChanges(mergeBlockChanges(changesRef.current, incoming));
       // The draft still differs from the server where it refused a block.
       editVersion++;
       controllerRef.current?.markDirty();
-      if (merged.conflicts.length === 0) return;
+      // After the tab closed nobody can answer a conflict: the draft wins.
+      if (merged.conflicts.length === 0 || disposed) return;
       const conflicts: MergeConflict[] = merged.conflicts.map((conflict) => ({
         unit: {
           kind: "block",
@@ -238,6 +265,7 @@ export function useMarkdownDocumentSync(
                   )
                 : [...draft.blocks, ...remote.blocks.filter((block) => block.id === blockId)];
           load({ ...draft, blocks });
+          refreshSourceView();
           editVersion++;
           controllerRef.current?.markDirty();
         },
@@ -337,8 +365,15 @@ export function useMarkdownDocumentSync(
     revertRef.current = (blockId) => {
       const change = changesRef.current.find((entry) => entry.blockId === blockId);
       if (!change || loadStateRef.current !== "ready") return;
-      // A revert is the user's own edit: it stays on the undo stack.
-      binding.load(editor, revertBlockChange(binding.serialize(editor.getEditorState()), change));
+      flushSourceView();
+      // A revert is the user's own edit: it stays on the undo stack. Only the
+      // reverted block's nodes are replaced, so undoing it restores nodes the
+      // binding still knows and the other blocks keep their source bytes.
+      binding.replaceBlocks(
+        editor,
+        revertBlockChange(binding.serialize(editor.getEditorState()), change)
+      );
+      refreshSourceView();
       editVersion++;
       controller.markDirty();
       showChanges(changesRef.current.filter((entry) => entry.blockId !== blockId));
@@ -377,6 +412,8 @@ export function useMarkdownDocumentSync(
     })();
 
     return () => {
+      // The source view's own cleanup runs after this one: take its text now.
+      flushSourceView();
       disposed = true;
       unwatchServer();
       unwatchEdits();
@@ -388,7 +425,7 @@ export function useMarkdownDocumentSync(
       changesRef.current = [];
       ownWriteRef.current = false;
     };
-  }, [assetId, editor, binding]);
+  }, [assetId, editor, binding, sourceView]);
 
   const expectOwnWrite = useCallback(() => {
     ownWriteRef.current = true;
@@ -398,26 +435,41 @@ export function useMarkdownDocumentSync(
     ownWriteRef.current = false;
   }, []);
 
+  // The functions below only read refs. They keep one identity for the life
+  // of the hook, so a consumer's effect or timer that depends on one does not
+  // restart on every render.
+  const flush = useCallback(async (): Promise<void> => {
+    await controllerRef.current?.flush();
+  }, []);
+  const applySource = useCallback(
+    (source: string): void => sourceRef.current?.apply(source),
+    []
+  );
+  const getSource = useCallback((): string => sourceRef.current?.get() ?? "", []);
+  const revertChange = useCallback(
+    (blockId: string): void => revertRef.current?.(blockId),
+    []
+  );
+  const dismissChanges = useCallback((blockIds?: readonly string[]): void => {
+    const next = blockIds
+      ? changesRef.current.filter((change) => !blockIds.includes(change.blockId))
+      : [];
+    changesRef.current = next;
+    setChanges(next);
+  }, []);
+
   return {
     loadState,
     status,
     asset,
-    flush: async () => {
-      await controllerRef.current?.flush();
-    },
-    applySource: (source) => sourceRef.current?.apply(source),
-    getSource: () => sourceRef.current?.get() ?? "",
+    flush,
+    applySource,
+    getSource,
     changes,
-    revertChange: (blockId) => revertRef.current?.(blockId),
+    revertChange,
     expectOwnWrite,
     cancelOwnWrite,
-    dismissChanges: (blockIds) => {
-      const next = blockIds
-        ? changesRef.current.filter((change) => !blockIds.includes(change.blockId))
-        : [];
-      changesRef.current = next;
-      setChanges(next);
-    }
+    dismissChanges
   };
 }
 

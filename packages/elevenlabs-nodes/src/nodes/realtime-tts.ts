@@ -11,6 +11,7 @@ import type {
   StreamingOutputs
 } from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 import { VOICE_ID_MAP } from "../elevenlabs-base.js";
 
 export class RealtimeTextToSpeechNode extends BaseNode {
@@ -203,7 +204,7 @@ export class RealtimeTextToSpeechNode extends BaseNode {
   ): Promise<void> {
     // Inject secrets manually since run() bypasses _injectSecrets
     let apiKey = (await context?.getSecret("ELEVENLABS_API_KEY")) || "";
-    if (!apiKey) apiKey = process.env.ELEVENLABS_API_KEY || "";
+    if (!apiKey) apiKey = readCredentialEnv("ELEVENLABS_API_KEY") || "";
     if (!apiKey) throw new Error("ELEVENLABS_API_KEY is not configured");
 
     const voiceId = String(this.voice_id ?? VOICE_ID_MAP.Aria);

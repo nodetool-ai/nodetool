@@ -827,6 +827,59 @@ async function readGridSnapshot(): Promise<GridSnapshot> {
   })()`);
 }
 
+/**
+ * What the reused project's grid held before this request submitted. Tiles in
+ * it belong to earlier requests, so the wait for this request's result
+ * ignores them whether they later finish or fail.
+ */
+interface GridBaseline {
+  urls: ReadonlySet<string>;
+  mediaIds: ReadonlySet<string>;
+  /** Failed tiles with no media ID, counted per kind and text. */
+  failed: ReadonlyMap<string, number>;
+  pendingCount: number;
+  tileCount: number;
+}
+
+function failedTileKey(tile: TileSnapshot): string {
+  return `${tile.kind}\n${tile.failedText ?? ""}`;
+}
+
+/**
+ * Read the grid as the baseline for one request. A pending tile with no media
+ * ID cannot be told apart from the tile this request is about to add, so the
+ * read waits for such tiles to settle first and fails before any credits are
+ * spent when they do not.
+ */
+async function readGridBaseline(timeoutMs: number, signal?: AbortSignal): Promise<GridBaseline> {
+  const started = Date.now();
+  let grid = await readGridSnapshot();
+  while (grid.tiles.some((tile) => tile.pending && tile.mediaId === null)) {
+    if (Date.now() - started > timeoutMs) {
+      throw new Error(
+        `Google Flow is still running an earlier generation after ${timeoutMs / 1000}s. Wait for it to finish and try again`
+      );
+    }
+    await sleep(IMAGE_POLL_INTERVAL_MS, signal);
+    await assertNoBlockingChallenge();
+    grid = await readGridSnapshot();
+  }
+  const failed = new Map<string, number>();
+  for (const tile of grid.tiles) {
+    if (tile.failedText && tile.mediaId === null) {
+      const key = failedTileKey(tile);
+      failed.set(key, (failed.get(key) ?? 0) + 1);
+    }
+  }
+  return {
+    urls: new Set(grid.tiles.map((t) => t.baseUrl).filter((u): u is string => Boolean(u))),
+    mediaIds: new Set(grid.tiles.map((t) => t.mediaId).filter((id): id is string => Boolean(id))),
+    failed,
+    pendingCount: grid.pendingCount,
+    tileCount: grid.tiles.length
+  };
+}
+
 /** Type `prompt` into Flow's ProseMirror composer and click Start generation with a trusted CDP click. */
 async function submitPrompt(prompt: string, beforePendingCount: number, beforeTileCount: number): Promise<void> {
   await evaluate(`/*nt:flow:type*/ (() => {
@@ -876,8 +929,7 @@ async function submitPrompt(prompt: string, beforePendingCount: number, beforeTi
 /** Wait until a newly generated image or video tile completes, then return its base `/asb/` URL. */
 async function awaitGeneratedAsset(
   kind: "image" | "video",
-  beforeUrls: ReadonlySet<string>,
-  beforeMediaIds: ReadonlySet<string>,
+  baseline: GridBaseline,
   timeoutMs: number,
   signal?: AbortSignal
 ): Promise<string> {
@@ -896,15 +948,23 @@ async function awaitGeneratedAsset(
       failures = 0;
       if (grid.snackbar) lastSnackbar = grid.snackbar;
 
-      // Completed tile matching our kind whose URL or media ID was not present before submit.
+      // A tile of our kind that the baseline does not account for is this
+      // request's: a failure fails it, a completed one is its result.
+      const staleFailed = new Map(baseline.failed);
       for (const tile of grid.tiles) {
         if (tile.kind !== kind) continue;
+        if (tile.mediaId !== null && baseline.mediaIds.has(tile.mediaId)) continue;
         if (tile.failedText) {
+          const key = failedTileKey(tile);
+          const stale = tile.mediaId === null ? (staleFailed.get(key) ?? 0) : 0;
+          if (stale > 0) {
+            staleFailed.set(key, stale - 1);
+            continue;
+          }
           throw new Error(`Google Flow ${kind} generation failed: ${tile.failedText}`);
         }
         const isFresh =
-          (tile.baseUrl !== null && !beforeUrls.has(tile.baseUrl)) ||
-          (tile.mediaId !== null && !beforeMediaIds.has(tile.mediaId));
+          tile.mediaId !== null || (tile.baseUrl !== null && !baseline.urls.has(tile.baseUrl));
         if (!isFresh) continue;
 
         // Images render their full `/asb/` img URL as soon as ready (even while the
@@ -1122,19 +1182,12 @@ export class GoogleFlowProvider extends BaseProvider {
       await clearComposerAttachments();
       await attachIngredientImages(images);
 
-      const before = await readGridSnapshot();
-      const beforeUrls = new Set(
-        before.tiles.map((t) => t.baseUrl).filter((u): u is string => Boolean(u))
-      );
-      const beforeIds = new Set(
-        before.tiles.map((t) => t.mediaId).filter((id): id is string => Boolean(id))
-      );
+      const before = await readGridBaseline(IMAGE_TIMEOUT_MS, options.signal);
 
-      await submitPrompt(text, before.pendingCount, before.tiles.length);
+      await submitPrompt(text, before.pendingCount, before.tileCount);
       const baseUrl = await awaitGeneratedAsset(
         "image",
-        beforeUrls,
-        beforeIds,
+        before,
         IMAGE_TIMEOUT_MS,
         options.signal
       );
@@ -1195,19 +1248,12 @@ export class GoogleFlowProvider extends BaseProvider {
         await attachIngredientImages(options.ingredientImages);
       }
 
-      const before = await readGridSnapshot();
-      const beforeUrls = new Set(
-        before.tiles.map((t) => t.baseUrl).filter((u): u is string => Boolean(u))
-      );
-      const beforeIds = new Set(
-        before.tiles.map((t) => t.mediaId).filter((id): id is string => Boolean(id))
-      );
+      const before = await readGridBaseline(timeoutMs, options.signal);
 
-      await submitPrompt(text, before.pendingCount, before.tiles.length);
+      await submitPrompt(text, before.pendingCount, before.tileCount);
       const baseUrl = await awaitGeneratedAsset(
         "video",
-        beforeUrls,
-        beforeIds,
+        before,
         timeoutMs,
         options.signal
       );

@@ -1,6 +1,7 @@
 #include "nodetool/realtime/params.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace nt::realtime {
 
@@ -13,6 +14,9 @@ std::uint64_t ParamTable::writeIfChanged(std::size_t slot, std::span<const doubl
 
 std::uint64_t ParamTable::store(std::size_t slot, std::span<const double> lanes, bool onlyIfChanged) {
     if (slot >= m_size || lanes.empty() || lanes.size() > 4) { return 0; }
+    // A NaN or an infinity has no meaning for a reader, and the audio plan
+    // cannot render with one.
+    for (const double lane : lanes) { if (!std::isfinite(lane)) { return 0; } }
     ParamValue value;
     value.width = static_cast<std::uint32_t>(lanes.size());
     std::copy(lanes.begin(), lanes.end(), value.lanes.begin());

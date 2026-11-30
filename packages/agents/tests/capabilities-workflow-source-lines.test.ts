@@ -261,9 +261,9 @@ describe("telling the two forms apart", () => {
   it("routes by the pack import", () => {
     expect(isDslPackProgram(MISSING_NAME)).toBe(true);
     expect(isDslPackProgram(`import { workflow } from "${DSL}";`)).toBe(true);
-    expect(isDslPackProgram(`const a = node("x.Y", {});\nreturn graph();`)).toBe(
-      false
-    );
+    expect(
+      isDslPackProgram(`const a = node("x.Y", {});\nreturn graph();`)
+    ).toBe(false);
     // Unparsable, but the import line still says which dialect it is.
     expect(isDslPackProgram(`import { a } from "${DSL}/x";\nconst = ;`)).toBe(
       true
@@ -295,6 +295,31 @@ describe("validate_workflow({code})", () => {
     expect(
       report.issues.some((issue) => issue.code === "deprecated_program")
     ).toBe(false);
+  });
+
+  it("keeps the program's type errors beside the line-annotated issues", async () => {
+    const code = `import { workflow } from "${DSL}";
+import { string } from "${DSL}/nodetool.constant";
+import { output } from "${DSL}/nodetool.output";
+
+const greeting = string({ value: 5 });
+const out = output({ value: greeting.output() });
+return workflow(out);`;
+    const report = (await run().invoke("validate_workflow", {
+      code
+    })) as Report;
+    const typeErrors = report.issues.filter(
+      (issue) => issue.code === "type_error"
+    );
+    expect(typeErrors.length).toBeGreaterThan(0);
+    expect(typeErrors.every((issue) => issue.severity === "warning")).toBe(
+      true
+    );
+    expect(typeErrors[0].line).toBe(5);
+    const missing = report.issues.find(
+      (issue) => issue.nodeId === "output" && issue.severity === "error"
+    );
+    expect(missing?.message.startsWith("line 6: ")).toBe(true);
   });
 
   it("passes a clean program with no deprecation warning", async () => {
@@ -457,9 +482,17 @@ describe("annotateNodeLines", () => {
     const lines = { a: { line: 3, column: 1 } };
     annotateNodeLines(value, lines);
     annotateNodeLines(value, lines);
-    expect(value.issues[0]).toEqual({ nodeId: "a", message: "line 3: bad", line: 3 });
+    expect(value.issues[0]).toEqual({
+      nodeId: "a",
+      message: "line 3: bad",
+      line: 3
+    });
     expect(value.issues[1]).toEqual({ nodeId: "b", message: "fine" });
-    expect(value.run.nodes[0]).toEqual({ node_id: "a", error: "line 3: boom", line: 3 });
+    expect(value.run.nodes[0]).toEqual({
+      node_id: "a",
+      error: "line 3: boom",
+      line: 3
+    });
     expect(value.logs[0]?.content).toBe("line 3: a failed");
   });
 });

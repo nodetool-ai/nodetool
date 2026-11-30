@@ -35,6 +35,27 @@ describe("host settings", () => {
     expect(refusedHostSettingKeys(["CLAUDE_CLI_PATH"], {})).toEqual([]);
   });
 
+  it("refuses the host's program paths on a self-hosted server with sign-in", () => {
+    const oidc = { OIDC_ISSUER: "https://sso.example", OIDC_CLIENT_ID: "nodetool" };
+    const supabase = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_KEY: "k" };
+    for (const env of [oidc, supabase]) {
+      expect(
+        refusedHostSettingKeys(
+          ["BLENDER_PATH", "MANIMGX_PATH", "FONT_PATH", "OPENAI_API_KEY"],
+          env
+        )
+      ).toEqual(["BLENDER_PATH", "MANIMGX_PATH"]);
+      const listed = userSettingCatalog(env).map((def) => def.envVar);
+      expect(listed).not.toContain("BLENDER_PATH");
+      expect(listed).not.toContain("MANIMGX_PATH");
+      expect(listed).toContain("FONT_PATH");
+    }
+    expect(refusedHostSettingKeys(["BLENDER_PATH"], {})).toEqual([]);
+    expect(userSettingCatalog({}).map((def) => def.envVar)).toContain(
+      "BLENDER_PATH"
+    );
+  });
+
   it("hides every host group from the cloud catalog and keeps the rest", () => {
     const cloud = userSettingCatalog(CLOUD);
     expect(cloud.some((d) => CLOUD_HIDDEN_SETTING_GROUPS.includes(d.group))).toBe(

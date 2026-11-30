@@ -1112,7 +1112,7 @@ export class KieProvider extends BaseProvider {
         `${modelId} edits an uploaded song and cannot generate from a prompt`
       );
     }
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const meta = getManifestNodeMeta(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
     if (meta?.useSuno && meta.sunoEndpoint) {
       const input = this.buildSunoInput(modelId, params);
@@ -1201,6 +1201,7 @@ export class KieProvider extends BaseProvider {
     signal: AbortSignal | undefined
   ): Promise<Record<string, unknown>> {
     if (source.byteLength === 0) throw new Error("source audio is empty");
+    signal?.throwIfAborted();
     const uploadUrl = await this.uploadMedia({
       bytes: source,
       mimeType: params.sourceMimeType || sniffAudioMime(source),
@@ -1233,7 +1234,7 @@ export class KieProvider extends BaseProvider {
     const modelId = params.model.id;
     this.requireMusicEditModel(modelId, "music_cover");
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const input = await this.sunoUploadInput(modelId, source, params, signal);
     const instrumental = params.instrumental === true;
     input.instrumental = instrumental;
@@ -1259,7 +1260,7 @@ export class KieProvider extends BaseProvider {
       throw new Error("Suno extends forward only; extendBeforeSeconds is not supported");
     }
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     let continueAt = params.continueAtSeconds ?? undefined;
     if (continueAt == null) {
       const total = await probeDurationSec(source, { signal });
@@ -1298,7 +1299,7 @@ export class KieProvider extends BaseProvider {
       throw new Error(`KIE ${modelId} layers over the whole song; a time window is not supported`);
     }
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const input = await this.sunoUploadInput(modelId, source, params, signal);
     return this.runSuno(apiKey, modelId, input, params.timeoutSeconds, signal);
   }
@@ -1411,7 +1412,7 @@ export class KieProvider extends BaseProvider {
 
     log.debug("Kie textToVideo", { model: modelId });
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const { pollInterval, maxAttempts } = this.pollConfig(
       modelId,
       params.timeoutSeconds
@@ -1721,7 +1722,7 @@ export class KieProvider extends BaseProvider {
       throw new Error(`Kie model ${params.model.id} does not support image_to_video`);
     }
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const imageUrls = await this.uploadImages(apiKey, [image], signal);
     if (imageUrls.length === 0) {
       throw new Error("The input image is empty.");
@@ -1862,7 +1863,7 @@ export class KieProvider extends BaseProvider {
       throw new Error(`Kie model ${modelId} does not support upscale_video`);
     }
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const videoUrl = await uploadMediaBytes(apiKey, video, signal, "video");
     const fields = getModelInputFields(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
     const videoField = getModelMediaInputs(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId)

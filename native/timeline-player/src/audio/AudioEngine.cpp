@@ -337,6 +337,10 @@ struct AudioEngine::Impl {
     void onNotification(PlaybackDevice::Notification type) {
         switch (type) {
             case PlaybackDevice::Notification::Rerouted:
+                // The backend can report a reroute from inside
+                // PlaybackDevice::open, before start() holds `device`. start()
+                // reads the latency itself once `running` is set.
+                if (!running.load()) break;
                 // D21 step 3: the latency is queried again; the clock sees a
                 // new generation and re-anchors (step 4).
                 latencySec.store(queryLatency());
@@ -771,7 +775,6 @@ bool AudioEngine::start(const Options& options, std::string* error) {
     }
     d.backendName = d.device->backendName();
     d.deviceName = d.device->deviceName();
-    d.latencySec.store(d.queryLatency());
     d.driver = std::make_unique<CallbackClockDriver>(d.feed);
     d.shuttleStamp.store(0);
     d.shuttleRead.store(Impl::ShuttleRead{});
@@ -790,6 +793,9 @@ bool AudioEngine::start(const Options& options, std::string* error) {
     }
     d.worker = std::jthread([&d]() { d.workerLoop(); });
     d.running.store(true);
+    // After `running`, so a reroute that arrives from here on queries the
+    // latency itself and one that arrived earlier is covered by this read.
+    d.latencySec.store(d.queryLatency());
     d.generation.fetch_add(1);
     d.publishDevice(true);
     if (!d.device->start()) return fail("cannot start the audio device");

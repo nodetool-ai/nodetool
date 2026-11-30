@@ -21,6 +21,7 @@ extern "C" {
 #include <QThread>
 
 #include <cmath>
+#include <future>
 #include <random>
 #include <type_traits>
 
@@ -235,6 +236,28 @@ private slots:
         QCOMPARE(barcode(*f), 90);
         // A frame of A may have painted first; the frame now is B's.
         QVERIFY(d.seeks() >= 2);
+    }
+
+    // The worker seeks to the newest target when it starts a seek. A target
+    // that moved back before the seek started is decoded once: the landed
+    // frame is not dropped for a second seek to the same target.
+    void movedTargetIsSoughtOnce() {
+        std::promise<void> release;
+        FfmpegDecoder d(media("seek-360p30.mp4"), 8.0, std::nullopt, {},
+                        [held = release.get_future().share()] { held.wait(); });
+        d.frameAt(3.0);  // the worker has not started the seek to 8.0
+        release.set_value();
+        auto f = waitExact(d, 3.0);
+        QVERIFY(f);
+        QCOMPARE(std::lround(f->ptsSec * 30.0), 90L);
+        // Keep drawing past the point where the seek settles.
+        for (int i = 0; i < 100; ++i) {
+            f = d.frameAt(3.0);
+            QThread::msleep(2);
+        }
+        QVERIFY(f && d.exact());
+        QCOMPARE(std::lround(f->ptsSec * 30.0), 90L);
+        QCOMPARE(d.seeks(), 1LL);
     }
 
     void endOfStreamKeepsLastFrame() {

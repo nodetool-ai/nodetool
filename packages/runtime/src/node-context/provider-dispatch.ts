@@ -619,6 +619,7 @@ export async function dispatchCapability(
       });
     case "audio_to_audio":
       return provider.audioToAudio(params.audio as Uint8Array, {
+        signal,
         model: { id: req.model, name: req.model, provider: req.provider },
         prompt: params.prompt as string | undefined,
         voice: params.voice as string | undefined,

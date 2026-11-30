@@ -126,6 +126,7 @@ struct DeviceProbe {
     std::atomic<std::int64_t> callbacks{0};
     std::atomic<std::int64_t> allocations{0};
     std::atomic<int> started{0};
+    std::atomic<int> stopped{0};
 };
 
 // Counting starts in the first callback and stays on for the device thread, so
@@ -147,6 +148,8 @@ void render(void* user, float* out, std::uint32_t frames) {
 void notify(void* user, nt::audio::PlaybackDevice::Notification notification) {
     if (notification == nt::audio::PlaybackDevice::Notification::Started) {
         static_cast<DeviceProbe*>(user)->started.fetch_add(1);
+    } else if (notification == nt::audio::PlaybackDevice::Notification::Stopped) {
+        static_cast<DeviceProbe*>(user)->stopped.fetch_add(1);
     }
 }
 
@@ -184,6 +187,17 @@ void nullDevicePlaysAndCloses() {
     while (probe.frames.load() < 4800 && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(5ms);
     check(probe.frames.load() >= 4800, "the null device renders in real time");
     check(probe.started.load() >= 1, "the started notification arrives");
+    // stop() keeps the device: the callbacks end, the backend reports it, and start() resumes.
+    check(device->stop(), "the null device stops");
+    const auto paused = probe.callbacks.load(std::memory_order_acquire);
+    std::this_thread::sleep_for(50ms);
+    check(probe.callbacks.load() == paused, "no callback runs while stopped");
+    check(probe.stopped.load() == 1, "the stopped notification arrives");
+    const auto startsBefore = probe.started.load();
+    check(device->start(), "the null device restarts");
+    const auto resumeDeadline = std::chrono::steady_clock::now() + 5s;
+    while (probe.callbacks.load() == paused && std::chrono::steady_clock::now() < resumeDeadline) std::this_thread::sleep_for(5ms);
+    check(probe.callbacks.load() > paused && probe.started.load() == startsBefore + 1, "a restarted device renders and reports the start");
     device->close();
     const auto after = probe.callbacks.load(std::memory_order_acquire);
     std::this_thread::sleep_for(50ms);

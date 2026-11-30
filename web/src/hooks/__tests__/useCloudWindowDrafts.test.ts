@@ -5,7 +5,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { renderHook, waitFor } from "@testing-library/react";
 
-import type { DraftableEditor } from "../../lib/cloud/cloudWindowDrafts";
+import { discardCloudWindowDraft, type DraftableEditor } from "../../lib/cloud/cloudWindowDrafts";
 import { flushCloudWindow } from "../../lib/cloud/cloudWindowClosing";
 import { useCloudSyncStatusStore } from "../../stores/CloudSyncStatusStore";
 import { useCloudWindowDrafts } from "../useCloudWindowDrafts";
@@ -25,25 +25,33 @@ jest.mock("../../lib/cloud/localDraftStore", () => ({
       mockPuts.push(draft);
       return "d1";
     }
-    async accept() {
+    async accept(key: { documentId: string }, draftId: string) {
+      mockAccepted.push(`${key.documentId}:${draftId}`);
       return "deleted";
     }
     async markUnsent() {
+      return true;
+    }
+    async discard() {
+      mockDiscards.count += 1;
       return true;
     }
   }
 }));
 
 const mockPuts: string[] = [];
+const mockAccepted: string[] = [];
+const mockDiscards = { count: 0 };
 
 const editor = {
   dirty: false,
   text: "a",
+  rev: "r1",
   make(documentId: string): DraftableEditor {
     return {
       kind: "jsscript",
       documentId,
-      revision: () => "r1",
+      revision: () => editor.rev,
       dirty: () => editor.dirty,
       content: () => editor.text,
       document: () => editor.text,
@@ -78,5 +86,41 @@ describe("useCloudWindowDrafts", () => {
     await flushCloudWindow();
     expect(mockPuts).toContain("closing edit");
     unmount();
+  });
+
+  it("accepts the draft when the last save lands after the document closed", async () => {
+    editor.text = "a";
+    editor.dirty = false;
+    editor.rev = "r1";
+    mockAccepted.length = 0;
+    const { unmount } = renderHook(() => useCloudWindowDrafts("j3", makeEditor, subscribe));
+    await waitFor(() => expect(useCloudSyncStatusStore.getState().statuses["jsscript:j3"]).toBe("savedToCloud"));
+    editor.text = "last edit";
+    editor.dirty = true;
+    await flushCloudWindow();
+    unmount();
+    // An earlier test's closed document may still be followed: only j3 counts.
+    const accepted = (): string[] => mockAccepted.filter((entry) => entry.startsWith("j3:"));
+    expect(accepted()).toEqual([]);
+    editor.dirty = false;
+    editor.rev = "r2";
+    await waitFor(() => expect(accepted()).toEqual(["j3:d1"]));
+  });
+
+  it("deletes the stored draft when the person discards the closed document's edits", async () => {
+    editor.text = "a";
+    editor.dirty = false;
+    editor.rev = "r1";
+    mockDiscards.count = 0;
+    mockPuts.length = 0;
+    const { unmount } = renderHook(() => useCloudWindowDrafts("j4", makeEditor, subscribe));
+    await waitFor(() => expect(useCloudSyncStatusStore.getState().statuses["jsscript:j4"]).toBe("savedToCloud"));
+    editor.text = "thrown away";
+    editor.dirty = true;
+    await flushCloudWindow();
+    unmount();
+    await discardCloudWindowDraft("jsscript", "j4");
+    expect(mockDiscards.count).toBe(1);
+    editor.dirty = false;
   });
 });

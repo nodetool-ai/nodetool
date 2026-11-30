@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       code_health_run_id:
-        description: "Code health run whose dashboard to publish (default: the latest successful run on main)"
+        description: "Code health run whose dashboard to publish (default: the latest run on main that has one)"
         required: false
         default: ""
 
@@ -55,20 +55,28 @@ jobs:
 
       # Every Pages deploy replaces the whole site, so the code-health
       # dashboard rides along with each docs build: the artifact of the
-      # dispatching run, or of the latest successful run on main. Missing is
-      # not fatal.
+      # dispatching run, or of the latest run on main that uploaded one. That
+      # run need not be green, because code-health reports after a failed
+      # shard too. Missing is not fatal.
       - name: Add the code-health dashboard
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_RUN_ID: ${{ inputs.code_health_run_id }}
         run: |
-          run_id="$REQUESTED_RUN_ID"
-          if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
-            run_id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow code-health.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          candidates="$REQUESTED_RUN_ID"
+          if ! [[ "$candidates" =~ ^[0-9]+$ ]]; then
+            candidates=$(gh run list -R "$GITHUB_REPOSITORY" --workflow code-health.yml --branch main --status completed --limit 30 --json databaseId --jq '.[].databaseId')
           fi
-          if [ -n "$run_id" ] && gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n code-health-site -D docs/_site/code-health; then
+          found=""
+          for run_id in $candidates; do
+            if gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n code-health-site -D docs/_site/code-health 2>/dev/null; then
+              found="$run_id"
+              break
+            fi
+          done
+          if [ -n "$found" ]; then
             rm -f docs/_site/code-health/summary.md
-            echo "Added the code-health dashboard from run $run_id."
+            echo "Added the code-health dashboard from run $found."
           else
             echo "::warning::No code-health dashboard artifact found; publishing the docs without /code-health/."
           fi

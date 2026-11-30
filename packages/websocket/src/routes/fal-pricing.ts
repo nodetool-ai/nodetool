@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { Secret } from "@nodetool-ai/models";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 
 const FAL_PRICING_URL = "https://api.fal.ai/v1/models/pricing";
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -95,7 +96,7 @@ const falPricingRoute: FastifyPluginAsync = async (app) => {
         console.error("[fal-pricing] decryption failed:", err);
       }
     }
-    apiKey ??= process.env.FAL_API_KEY ?? null;
+    apiKey ??= readCredentialEnv("FAL_API_KEY") ?? null;
     if (!apiKey) {
       reply.status(204).send();
       return;

@@ -44,8 +44,21 @@ function inputType<T, Optional extends boolean = false>(
   }) as InputType<T, Optional>;
 }
 
+/** The workflow parameter descriptors {@link t} offers. */
+export interface InputTypes {
+  string(): InputType<string, false>;
+  int(): InputType<number, false>;
+  float(): InputType<number, false>;
+  boolean(): InputType<boolean, false>;
+  image(): InputType<ImageRef, false>;
+  audio(): InputType<AudioRef, false>;
+  video(): InputType<VideoRef, false>;
+  value<T = unknown>(): InputType<T, false>;
+  list<T>(item: InputType<T>): InputType<T[], false>;
+}
+
 /** Descriptors for symbolic workflow inputs. Optional values default to null. */
-export const t = Object.freeze({
+export const t: Readonly<InputTypes> = Object.freeze({
   string: () => inputType<string>("str"),
   int: () => inputType<number>("int"),
   float: () => inputType<number>("float"),

@@ -229,6 +229,79 @@ describe("FalProvider music editing", () => {
     expect(inputs[1].input.tags).toBeUndefined();
   });
 
+  it("passes the caller's abort signal to the queue job and the download", async () => {
+    const calls = [
+      (p: FalProvider, signal: AbortSignal) =>
+        p.musicCover(MP3, {
+          model: { id: "fal-ai/ace-step/audio-to-audio", name: "r", provider: "fal_ai" },
+          prompt: "x",
+          signal
+        }),
+      (p: FalProvider, signal: AbortSignal) =>
+        p.musicExtend(MP3, {
+          model: { id: "fal-ai/ace-step/audio-outpaint", name: "o", provider: "fal_ai" },
+          prompt: "x",
+          extendAfterSeconds: 5,
+          signal
+        }),
+      (p: FalProvider, signal: AbortSignal) =>
+        p.musicInpaint(MP3, {
+          model: { id: "fal-ai/ace-step/audio-inpaint", name: "i", provider: "fal_ai" },
+          prompt: "x",
+          startSeconds: 1,
+          endSeconds: 2,
+          signal
+        })
+    ];
+    for (const call of calls) {
+      const fetchMock = vi.fn(async (_url: unknown, _init?: RequestInit) => audioResponse(MP3));
+      vi.stubGlobal("fetch", fetchMock);
+      const { p } = provider();
+      const subscribe = (p as unknown as { _client: { subscribe: ReturnType<typeof vi.fn> } })._client
+        .subscribe;
+      const controller = new AbortController();
+      await call(p, controller.signal);
+      const jobSignal = subscribe.mock.calls[0]![1].abortSignal as AbortSignal | undefined;
+      const downloadSignal = fetchMock.mock.calls.at(-1)![1]?.signal;
+      controller.abort();
+      expect(jobSignal?.aborted).toBe(true);
+      expect(downloadSignal?.aborted).toBe(true);
+    }
+  });
+
+  it("does not submit a queue job for a run that is already cancelled", async () => {
+    const { p, inputs } = provider();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      p.musicCover(MP3, {
+        model: { id: "fal-ai/ace-step/audio-to-audio", name: "r", provider: "fal_ai" },
+        prompt: "x",
+        signal: controller.signal
+      })
+    ).rejects.toThrow();
+    expect(inputs).toEqual([]);
+  });
+
+  it("passes the caller's abort signal through audioToAudio, and stops when already cancelled", async () => {
+    const fetchMock = vi.fn(async (_url: unknown, _init?: RequestInit) => audioResponse(MP3));
+    vi.stubGlobal("fetch", fetchMock);
+    const { p, inputs } = provider();
+    const subscribe = (p as unknown as { _client: { subscribe: ReturnType<typeof vi.fn> } })._client
+      .subscribe;
+    const model = { id: "fal-ai/ace-step/audio-to-audio", name: "r", provider: "fal_ai" as const };
+    const controller = new AbortController();
+    await p.audioToAudio(MP3, { model, prompt: "x", signal: controller.signal });
+    const jobSignal = subscribe.mock.calls[0]![1].abortSignal as AbortSignal | undefined;
+    const downloadSignal = fetchMock.mock.calls.at(-1)![1]?.signal;
+    controller.abort();
+    expect(jobSignal?.aborted).toBe(true);
+    expect(downloadSignal?.aborted).toBe(true);
+
+    await expect(p.audioToAudio(MP3, { model, prompt: "x", signal: controller.signal })).rejects.toThrow();
+    expect(inputs).toHaveLength(1);
+  });
+
   it("refuses an endpoint that does not do the task", async () => {
     const { p } = provider();
     await expect(
@@ -284,6 +357,23 @@ describe("dispatchCapability music tasks", () => {
         params: { audio: MP3, mode: "erase" }
       })
     ).rejects.toThrow('"replace", "layer" or "extract"');
+  });
+
+  it("hands the run's abort signal to audioToAudio", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const provider = {
+      audioToAudio: async (_audio: Uint8Array, params: Record<string, unknown>) => {
+        calls.push(params);
+        return { data: MP3, mimeType: "audio/mpeg" };
+      }
+    } as unknown as BaseProvider;
+    const controller = new AbortController();
+    await dispatchCapability(
+      { signal: controller.signal } as unknown as ProviderCallHost,
+      provider,
+      { provider: "fal_ai", capability: "audio_to_audio", model: "m", params: { audio: MP3 } } as never
+    );
+    expect(calls[0]!.signal).toBe(controller.signal);
   });
 
   it("routes music_cover, music_extend and stem_separation", async () => {

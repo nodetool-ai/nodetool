@@ -128,7 +128,7 @@ nodetool secrets store OPENAI_API_KEY
 
 Keys you add in the desktop app's settings go to the same store. When a key is not in the store, the server reads the environment variable with the same name. To pass one through Claude Code, add `-e FAL_API_KEY=...` to `claude mcp add`.
 
-On a server without the desktop app or the `nodetool` CLI, put the keys in `~/.nodetool/.env`, one `NAME=value` per line. `nodetool-mcp serve` reads that file at startup, as the `nodetool` CLI does, and a variable already in the environment wins. Restrict the file with `chmod 600 ~/.nodetool/.env`. A machine without a system keychain also needs `SECRETS_MASTER_KEY` there before the secret store can be used.
+On a server without the desktop app or the `nodetool` CLI, put the keys in `~/.nodetool/.env`, one `NAME=value` per line. `nodetool-mcp serve` reads that file at startup, as the `nodetool` CLI does, and a variable already in the environment wins. It does not read `.env` or `.env.local` in the working directory, because an agent client can start it inside a repository you do not trust. Name another file with `NODETOOL_ENV_FILE`. Restrict the file with `chmod 600 ~/.nodetool/.env`. A machine without a system keychain also needs `SECRETS_MASTER_KEY` there before the secret store can be used.
 
 Tools that need no provider work without keys: node search, workflow validation, assets, and the local file tools.
 
