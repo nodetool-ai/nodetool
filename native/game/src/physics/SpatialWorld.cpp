@@ -1,7 +1,6 @@
 #include "SpatialWorld.h"
 #include "World.h"
 #include "World2D.h"
-#include "boundary/RuntimeJsonCodec.h"
 namespace nodetool::game {
 std::unique_ptr<SpatialWorld> makeSpatialWorld(const Json &entities,
     const std::string &dimension, const Json &gravity, double tickRate) {
@@ -31,8 +30,15 @@ std::unique_ptr<SpatialWorld> makeSpatialWorldTyped(
     }
     return std::make_unique<PhysicsWorld>(std::span<const RuntimeEntity3D>(typed3d));
   }
-  Json arr = Json::array();
-  for (const auto &e : entities) { arr.push_back(boundary::runtimeEntityToJson(e)); }
-  return makeSpatialWorld(arr, "2d", schema::toJson(gravity), tickRate);
+  std::vector<RuntimeEntity2D> typed2d;
+  typed2d.reserve(entities.size());
+  for (const auto &e : entities) {
+    const auto *e2d = std::get_if<RuntimeEntity2D>(&e);
+    if (!e2d) {
+      throw Error("validation_error", "2D spatial world requires 2D entities");
+    }
+    typed2d.push_back(*e2d);
+  }
+  return std::make_unique<World2D>(std::span<const RuntimeEntity2D>(typed2d), gravity, tickRate);
 }
 }
