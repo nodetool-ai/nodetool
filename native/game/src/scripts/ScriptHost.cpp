@@ -1,6 +1,7 @@
 #include "ScriptHost.h"
 #include "boundary/RuntimeJsonCodec.h"
 #include "core/JsonSave.h"
+#include "document/Schema.h"
 #include "EmbeddedCommands.h"
 extern "C" {
 #include <quickjs.h>
@@ -49,14 +50,9 @@ JSValue worldGet(JSContext* context, JSValueConst, int argc, JSValueConst* argv)
         const auto* world = static_cast<const ScriptWorld*>(JS_GetContextOpaque(context));
         const auto id = stringOf(context, argv[0]);
         if (!world) { return JS_NULL; }
-        std::string text;
-        if (const RuntimeEntity* typed = world->findTyped(id)) {
-            text = boundary::runtimeEntityToJson(*typed).dump();
-        } else if (const Json* entity = world->find(id)) {
-            text = entity->dump();
-        } else {
-            return JS_NULL;
-        }
+        const RuntimeEntity* typed = world->findTyped(id);
+        if (!typed) { return JS_NULL; }
+        const std::string text = boundary::runtimeEntityToJson(*typed).dump();
         if (text.size() > 1024 * 1024) { return JS_ThrowRangeError(context, "World entity exceeds query budget"); }
         return JS_ParseJSON(context, text.data(), text.size(), "world-entity.json");
     } catch (...) { return JS_ThrowInternalError(context, "World query failed"); }
@@ -339,14 +335,19 @@ Json scriptCallToJson(const ScriptCall& call) {
     }
     return payload;
 }
-}
-ScriptWorld::ScriptWorld(const Json& entities) {
-    if (!entities.is_array() && !entities.is_object()) { throw Error("SCRIPT_ERROR", "World view must contain entities"); }
-    if (entities.size() > 100000) { throw Error("SCRIPT_LIMIT", "World entity budget exceeded"); }
-    entities_.reserve(entities.size());
-    for (const auto& entity : entities) {
-        if (entity.is_object() && entity.contains("id") && entity.at("id").is_string()) { entities_.emplace(entity.at("id").get<std::string>(), &entity); }
+Json invokeJson(std::unique_ptr<ScriptHost::Engine>& engine, const Json& call, const ScriptWorld& world) {
+    try { return guarded(engine, call, false, &world); }
+    catch (const Error& error) {
+        auto failure = error;
+        if (!failure.hasDetails()) {
+            const Json diagnostic = {{"entityId",call.value("entityId", "")},{"behaviorId",call.value("behaviorId", "")},
+                {"sourceDigest",call.value("sourceDigest", "")},{"tick",call.value("tick", 0)}, {"message",error.what()}};
+            failure.details = schema::OpaqueJson{diagnostic.dump()};
+        }
+        throw failure;
     }
+    catch (const std::exception& error) { throw Error("SCRIPT_ERROR", error.what(), call.value("behaviorId", "script")); }
+}
 }
 ScriptWorld::ScriptWorld(std::span<const RuntimeEntity> entities) {
     if (entities.size() > 100000) { throw Error("SCRIPT_LIMIT", "World entity budget exceeded"); }
@@ -360,10 +361,6 @@ ScriptWorld::ScriptWorld(std::span<const RuntimeEntity> entities) {
         }
     }
 }
-const Json* ScriptWorld::find(const std::string& id) const {
-    const auto found = entities_.find(id);
-    return found == entities_.end() ? nullptr : found->second;
-}
 const RuntimeEntity* ScriptWorld::findTyped(const std::string& id) const {
     const auto found = typedEntities_.find(id);
     return found == typedEntities_.end() ? nullptr : found->second;
@@ -372,28 +369,10 @@ ScriptHost::ScriptHost() = default;
 ScriptHost::~ScriptHost() = default;
 ScriptHost::ScriptHost(ScriptHost&&) noexcept = default;
 ScriptHost& ScriptHost::operator=(ScriptHost&&) noexcept = default;
-Json ScriptHost::invoke(const Json& call) {
-    const auto worldData = call.value("world", Json::array());
-    const ScriptWorld world(worldData);
-    return invoke(call, world);
-}
-Json ScriptHost::invoke(const Json& call, const ScriptWorld& world) {
-    try { return guarded(engine_, call, false, &world); }
-    catch (const Error& error) {
-        auto failure = error;
-        if (!failure.hasDetails()) {
-            const Json diagnostic = {{"entityId",call.value("entityId", "")},{"behaviorId",call.value("behaviorId", "")},
-                {"sourceDigest",call.value("sourceDigest", "")},{"tick",call.value("tick", 0)}, {"message",error.what()}};
-            failure.details = schema::OpaqueJson{diagnostic.dump()};
-        }
-        throw failure;
-    }
-    catch (const std::exception& error) { throw Error("SCRIPT_ERROR", error.what(), call.value("behaviorId", "script")); }
-}
 ScriptResult ScriptHost::invokeTyped(const ScriptCall& call, const ScriptWorld& world) {
     try {
         const Json payload = scriptCallToJson(call);
-        const Json raw = invoke(payload, world);
+        const Json raw = invokeJson(engine_, payload, world);
         ScriptResult out;
         out.state = schema::fromJson_OpaqueJson(raw.at("state"));
         const bool is2D = call.dimension == "2d";

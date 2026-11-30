@@ -1,6 +1,5 @@
 #pragma once
 #include "core/RuntimeTypes.h"
-#include "document/Schema.h"
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -17,11 +16,6 @@ public:
   std::vector<schema::NativeGameParticleSample> frameTyped() const;
   ParticleSnapshot3D snapshotTyped() const;
   void restoreTyped(const ParticleSnapshot3D &saved);
-
-  void step(const Json &frame, const Json &emissions);
-  Json frame() const;
-  Json snapshot() const;
-  void restore(const Json &saved);
 
 private:
   struct State;

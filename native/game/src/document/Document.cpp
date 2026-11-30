@@ -1,5 +1,6 @@
 #include "Document.h"
 #include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include "core/VisualHierarchy3D.h"
 #include "physics/World2D.h"
 #include <algorithm>
@@ -372,8 +373,21 @@ Json validateDocument(Json document) {
                     cursor = &expanded[ids.at(cursor->at("parentId").get<std::string>())];
                 }
             }
-            const Json fallbackCamera = {{"position", {0, 0, 0}}, {"target", {0, 0, -1}}, {"up", {0, 1, 0}}, {"fov", 60}};
-            resolveVisualHierarchy3D(expanded, fallbackCamera, scene.value("activeCameraId", std::string{}));
+            schema::NativeGameFixedCamera fallbackCamera;
+            fallbackCamera.position = {0.0, 0.0, 0.0};
+            fallbackCamera.target = {0.0, 0.0, -1.0};
+            fallbackCamera.up = Vec3{0.0, 1.0, 0.0};
+            fallbackCamera.fov = 60.0;
+            if (expanded.size() > 100000) {
+                throw Error("resource_limit", "Visual hierarchy entity budget exceeded");
+            }
+            std::vector<RuntimeEntity3D> typedExpanded;
+            typedExpanded.reserve(expanded.size());
+            for (const auto &entity : expanded) {
+                checkCancellation();
+                typedExpanded.push_back(boundary::runtimeEntity3DFromJson(entity));
+            }
+            resolveVisualHierarchy3DTyped(typedExpanded, fallbackCamera, scene.value("activeCameraId", std::string{}));
             if (scene.contains("environment") && scene.at("environment").contains("sky") && scene.at("environment").at("sky").contains("sunEntityId")) {
                 const auto sun = scene.at("environment").at("sky").at("sunEntityId").get<std::string>();
                 if (!ids.contains(sun) || !expanded[ids.at(sun)].contains("light3d") || expanded[ids.at(sun)].at("light3d").at("kind") != "directional") { throw Error("validation_error", "Procedural sky sun must name a directional light", "/scenes/environment/sky/sunEntityId"); }
@@ -389,9 +403,18 @@ Json validateDocument(Json document) {
         if (!cameraTargetFound) { throw Error("validation_error", "First-person camera target does not exist in scene", "/camera/targetId"); }
         if (document.at("dimension") == "2d") {
             const auto gravity = scene.value("gravity", document.value("gravity", Json{{"x", 0}, {"y", -9.81}}));
+            if (expanded.size() > 20000) {
+                throw Error("resource_limit", "2D entity capacity exceeded");
+            }
+            std::vector<RuntimeEntity2D> typedExpanded;
+            typedExpanded.reserve(expanded.size());
+            for (const auto &entity : expanded) {
+                checkCancellation();
+                typedExpanded.push_back(boundary::runtimeEntity2DFromJson(entity));
+            }
             // Construct the same spatial backend before commit so resource limits,
             // translated coordinates and tile indexing cannot drift from admission.
-            const World2D admitted(expanded, gravity);
+            const World2D admitted(typedExpanded, schema::fromJson_NativeGame2dVector(gravity));
         }
         for (const auto& entity : expanded) {
             if (entity.at("id") == healthTarget) { healthTargetFound = true; }

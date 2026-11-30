@@ -1,4 +1,5 @@
 #include "NativeGameJsonCodec.h"
+#include "core/Error.h"
 #include "presentation/Particles3D.h"
 #include <algorithm>
 #include <cmath>
@@ -8,10 +9,42 @@
 #include <vector>
 using namespace nodetool::game;
 namespace {
+using Json = nlohmann::json;
 void require(bool value, const char *message) {
   if (!value) {
     throw std::runtime_error(message);
   }
+}
+void stepFromJson(ParticlePresentation3D &particles, const Json &frame,
+                  const Json &emissions) {
+  const auto typedFrame = schema::fromJson_NativeFrame3D(frame);
+  std::vector<schema::NativePresentationEvent> typedEmissions;
+  if (emissions.is_array()) {
+    typedEmissions.reserve(emissions.size());
+    for (const auto &event : emissions) {
+      if (event.is_object() &&
+          event.value("kind", std::string()) == "particles") {
+        typedEmissions.push_back(
+            schema::fromJson_NativePresentationEventOption0(event));
+      } else {
+        typedEmissions.push_back(schema::fromJson_NativePresentationEvent(event));
+      }
+    }
+  }
+  particles.stepTyped(typedFrame, typedEmissions);
+}
+Json frameToJson(const ParticlePresentation3D &particles) {
+  Json result = Json::array();
+  for (const auto &sample : particles.frameTyped()) {
+    result.push_back(schema::toJson(sample));
+  }
+  return result;
+}
+Json snapshotToJson(const ParticlePresentation3D &particles) {
+  return schema::toJson(particles.snapshotTyped().raw);
+}
+void restoreFromJson(ParticlePresentation3D &particles, const Json &saved) {
+  particles.restoreTyped(ParticleSnapshot3D{schema::fromJson_OpaqueJson(saved)});
 }
 Json makeFrame(std::uint64_t tick, Json entities = Json::array()) {
   Json transforms = Json::object();
@@ -244,7 +277,7 @@ void runTypedApiTests() {
   }
   require(rejected, "Unsupported typed mesh render style rejected");
 
-  // 4. Bit-for-bit parity between JSON wrapper path and direct typed path.
+  // 4. Determinism & checkpoint replay for rich decoded JSON emitter fixture.
   const Json emitterJson = {
       {"id", "parity"},
       {"rate", 30},
@@ -275,8 +308,9 @@ void runTypedApiTests() {
       {"rotation", {0.0, std::sqrt(0.5), 0.0, std::sqrt(0.5)}},
       {"scale", {1.0, 1.0, 1.0}}};
 
-  ParticlePresentation3D jsonSim;
-  ParticlePresentation3D typedSim;
+  ParticlePresentation3D simA;
+  ParticlePresentation3D simB;
+  ParticleSnapshot3D midpoint;
   for (std::uint64_t tick = 0; tick <= 6; ++tick) {
     const Json frameJson = makeFrame(tick, Json::array({jsonEntity}));
     const Json emissionsJson =
@@ -286,27 +320,24 @@ void runTypedApiTests() {
                                   {"emitter", "parity"},
                                   {"count", 2}}})
                   : Json::array();
-    jsonSim.step(frameJson, emissionsJson);
-
-    const auto frameTypedInput = schema::fromJson_NativeFrame3D(frameJson);
-    std::vector<schema::NativePresentationEvent> eventsTyped;
-    for (const auto &ev : emissionsJson) {
-      eventsTyped.push_back(schema::fromJson_NativePresentationEvent(ev));
+    stepFromJson(simA, frameJson, emissionsJson);
+    stepFromJson(simB, frameJson, emissionsJson);
+    require(simA.frameTyped() == simB.frameTyped(),
+            "Rich decoded fixture steps deterministically");
+    if (tick == 3) {
+      midpoint = simA.snapshotTyped();
     }
-    typedSim.stepTyped(frameTypedInput, eventsTyped);
-
-    const Json fromJsonPath = jsonSim.frame();
-    Json fromTypedPath = Json::array();
-    for (const auto &sample : typedSim.frameTyped()) {
-      fromTypedPath.push_back(schema::toJson(sample));
-    }
-    require(fromJsonPath == fromTypedPath,
-            "Typed and JSON paths produce identical particle samples");
   }
-  const auto snapJson = jsonSim.snapshot();
-  const auto snapTyped = typedSim.snapshotTyped();
-  require(snapJson == schema::toJson(snapTyped.raw),
-          "Typed and JSON snapshots are identical");
+  const auto snapA = simA.snapshotTyped();
+  const auto finalSamples = simA.frameTyped();
+  simB.restoreTyped(midpoint);
+  for (std::uint64_t tick = 4; tick <= 6; ++tick) {
+    stepFromJson(simB, makeFrame(tick, Json::array({jsonEntity})), Json::array());
+  }
+  require(simB.frameTyped() == finalSamples,
+          "Rich decoded fixture replays identically from midpoint snapshot");
+  require(simB.snapshotTyped() == snapA,
+          "Rich decoded fixture snapshot matches after replay");
 }
 } // namespace
 int main(int argc, char **argv) {
@@ -320,8 +351,8 @@ int main(int argc, char **argv) {
       Json counts = Json::array();
       const auto captureTicks = fixture.value("captureTicks", Json::array());
       for (const auto &frame : fixture.at("frames")) {
-        particles.step(frame, frame.value("emissions", Json::array()));
-        const auto samples = particles.frame();
+        stepFromJson(particles, frame, frame.value("emissions", Json::array()));
+        const auto samples = frameToJson(particles);
         if (!captureTicks.empty()) {
           Json byEmitter = Json::object();
           for (const auto &sample : samples) {
@@ -339,7 +370,7 @@ int main(int argc, char **argv) {
         }
       }
       std::cout << (captureTicks.empty()
-                        ? particles.frame()
+                        ? frameToJson(particles)
                         : Json{{"captures", captures}, {"counts", counts}})
                        .dump()
                 << '\n';
@@ -347,24 +378,24 @@ int main(int argc, char **argv) {
     }
     ParticlePresentation3D particles;
     const auto source = entity();
-    particles.step(makeFrame(0, Json::array({source})), Json::array());
-    require(particles.frame().empty(),
+    stepFromJson(particles, makeFrame(0, Json::array({source})), Json::array());
+    require(particles.frameTyped().empty(),
             "Tick zero initializes without advancing");
-    particles.step(makeFrame(1, Json::array({source})), Json::array());
-    require(particles.frame().size() == 1, "Rate emits once at tick one");
-    const auto first = particles.frame(), saved = particles.snapshot();
-    particles.step(makeFrame(2, Json::array({source})), Json::array());
-    const auto second = particles.frame();
+    stepFromJson(particles, makeFrame(1, Json::array({source})), Json::array());
+    require(particles.frameTyped().size() == 1, "Rate emits once at tick one");
+    const auto first = frameToJson(particles), saved = snapshotToJson(particles);
+    stepFromJson(particles, makeFrame(2, Json::array({source})), Json::array());
+    const auto second = frameToJson(particles);
     require(second.size() == 2, "Rate accumulation preserves particles");
-    particles.restore(saved);
-    require(particles.frame() == first, "Snapshot restores exact presentation");
-    particles.step(makeFrame(2, Json::array({source})), Json::array());
-    require(particles.frame() == second, "Snapshot restores random sequence");
-    particles.step(makeFrame(2, Json::array({source})), Json::array());
-    require(particles.frame() == second, "Duplicate tick does not emit twice");
+    restoreFromJson(particles, saved);
+    require(frameToJson(particles) == first, "Snapshot restores exact presentation");
+    stepFromJson(particles, makeFrame(2, Json::array({source})), Json::array());
+    require(frameToJson(particles) == second, "Snapshot restores random sequence");
+    stepFromJson(particles, makeFrame(2, Json::array({source})), Json::array());
+    require(frameToJson(particles) == second, "Duplicate tick does not emit twice");
     bool rejected = false;
     try {
-      particles.step(makeFrame(4), Json::array());
+      stepFromJson(particles, makeFrame(4), Json::array());
     } catch (const Error &) {
       rejected = true;
     }
@@ -373,12 +404,12 @@ int main(int argc, char **argv) {
     malformed["emitters"][0]["particles"][0][7] = 0;
     rejected = false;
     try {
-      particles.restore(malformed);
+      restoreFromJson(particles, malformed);
     } catch (const Error &) {
       rejected = true;
     }
     require(rejected, "Invalid lifetimes rejected");
-    require(particles.frame() == second,
+    require(frameToJson(particles) == second,
             "Failed restore leaves live state unchanged");
     ParticlePresentation3D local;
     auto attached = entity({{"id", "flash"},
@@ -397,29 +428,29 @@ int main(int argc, char **argv) {
     attached["transform"]["rotation"] = parent.at("transform").at("rotation");
     attached.erase("parentId");
     auto entities = Json::array({attached, parent});
-    local.step(makeFrame(0, entities), Json::array());
-    local.step(makeFrame(1, entities), Json::array({{{"kind", "particles"},
+    stepFromJson(local, makeFrame(0, entities), Json::array());
+    stepFromJson(local, makeFrame(1, entities), Json::array({{{"kind", "particles"},
                                                      {"entityId", "rain"},
                                                      {"emitter", "flash"},
                                                      {"count", 1}}}));
-    const auto position = local.frame().at(0).at("position");
-    require(std::abs(position.at(0).get<double>() - 2) < 1e-12 &&
-                std::abs(position.at(1).get<double>() - 5) < 1e-12,
+    const auto position = local.frameTyped().at(0).position;
+    require(std::abs(position[0] - 2.0) < 1e-12 &&
+                std::abs(position[1] - 5.0) < 1e-12,
             "Local emitters inherit parent rotation and scale");
-    local.step(makeFrame(2), Json::array());
-    require(local.frame().empty(), "Detached local particles disappear");
+    stepFromJson(local, makeFrame(2), Json::array());
+    require(local.frameTyped().empty(), "Detached local particles disappear");
     ParticlePresentation3D capped;
     auto limited =
         entity({{"id", "rain"}, {"rate", 1000}, {"maxParticles", 2}});
-    capped.step(makeFrame(0, Json::array({limited})), Json::array());
+    stepFromJson(capped, makeFrame(0, Json::array({limited})), Json::array());
     for (std::uint64_t tick = 1; tick < 100; ++tick) {
-      capped.step(makeFrame(tick, Json::array({limited})), Json::array());
+      stepFromJson(capped, makeFrame(tick, Json::array({limited})), Json::array());
     }
-    require(capped.frame().size() == 2, "Emitter storage remains bounded");
+    require(capped.frameTyped().size() == 2, "Emitter storage remains bounded");
     auto newScene = makeFrame(100);
     newScene["sceneId"] = "next";
-    capped.step(newScene, Json::array());
-    require(capped.frame().empty(), "Scene transitions clear particles");
+    stepFromJson(capped, newScene, Json::array());
+    require(capped.frameTyped().empty(), "Scene transitions clear particles");
     runTypedApiTests();
     std::cout << "Particle presentation rate, hierarchy, bounded storage, "
                  "typed API and restore passed\n";

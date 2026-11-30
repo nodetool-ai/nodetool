@@ -1,6 +1,5 @@
 #include "RuntimeJsonCodec.h"
 #include "core/Error.h"
-#include "physics/SpatialWorld.h"
 
 namespace nodetool::game::boundary {
 
@@ -651,53 +650,3 @@ Json renderReportToJson(const RenderReport &report) {
 }
 
 } // namespace nodetool::game::boundary
-
-namespace nodetool::game {
-
-void SpatialWorld::stepTyped(const std::map<std::string, MovementIntent> &intents) {
-  step(boundary::movementIntentsToJson(intents));
-}
-
-void SpatialWorld::commandTyped(const PhysicsCommand &cmd) {
-  command(boundary::physicsCommandToJson(cmd));
-}
-
-void SpatialWorld::reconcileTyped(std::span<const RuntimeEntity> ents) {
-  Json arr = Json::array();
-  for (const auto &e : ents) { arr.push_back(boundary::runtimeEntityToJson(e)); }
-  reconcile(arr);
-}
-
-std::vector<SpatialEntityState> SpatialWorld::entitiesTyped() const {
-  const Json arr = entities();
-  std::vector<SpatialEntityState> out;
-  out.reserve(arr.size());
-  const bool twoD = is2D();
-  for (const auto &item : arr) {
-    out.push_back(boundary::spatialEntityStateFromJson(item, twoD));
-  }
-  return out;
-}
-
-std::vector<ContactEvent> SpatialWorld::contactsTyped() const {
-  const Json arr = contacts();
-  std::vector<ContactEvent> out;
-  out.reserve(arr.size());
-  for (const auto &item : arr) { out.push_back(boundary::contactEventFromJson(item)); }
-  return out;
-}
-
-SpatialQueryResult SpatialWorld::queryTyped(const SpatialQuery &q) const {
-  const Json res = query(boundary::spatialQueryToJson(q));
-  return boundary::spatialQueryResultFromJson(res, is2D());
-}
-
-PhysicsSnapshot SpatialWorld::snapshotTyped() const {
-  return PhysicsSnapshot{schema::fromJson_OpaqueJson(snapshot())};
-}
-
-void SpatialWorld::restoreTyped(const PhysicsSnapshot &saved) {
-  restore(schema::toJson(saved.raw));
-}
-
-} // namespace nodetool::game

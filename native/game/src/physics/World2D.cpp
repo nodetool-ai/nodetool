@@ -1,5 +1,6 @@
 #include "World2D.h"
 #include "boundary/RuntimeJsonCodec.h"
+#include "core/Error.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -13,6 +14,7 @@
 #include <vector>
 namespace nodetool::game {
 namespace {
+using Json = nlohmann::json;
 constexpr double touchEpsilon = .001;
 constexpr std::size_t capacity = 200000;
 struct Box {
@@ -654,10 +656,6 @@ World2D::World2D(std::span<const RuntimeEntity2D> entities,
                  schema::NativeGame2dVector gravity, double tickRate)
     : impl_(std::make_unique<Impl>(entities, gravity, tickRate)) {}
 
-World2D::World2D(const Json &entities, Json gravity, double tickRate)
-    : World2D(parseEntities2D(entities),
-              schema::fromJson_NativeGame2dVector(gravity), tickRate) {}
-
 World2D::~World2D() = default;
 
 void World2D::stepTyped(const std::map<std::string, MovementIntent> &intents) {
@@ -982,10 +980,35 @@ SpatialQueryResult World2D::queryTyped(const SpatialQuery &query) const {
 }
 
 PhysicsSnapshot World2D::snapshotTyped() const {
+  const auto &w = *impl_;
+  const auto states = entitiesTyped();
+  Json entitiesJson = Json::array();
+  for (std::size_t i = 0; i < w.states.size(); ++i) {
+    Json item = boundary::runtimeEntity2DToJson(w.states[i].entity);
+    item["transform"] = schema::toJson(
+        std::get<schema::NativeGame2dTransform>(states[i].transform));
+    if (states[i].velocity.has_value()) {
+      item["velocity"] = schema::toJson(
+          std::get<schema::NativeGame2dVector>(*states[i].velocity));
+    }
+    if (states[i].touching.has_value()) {
+      item["touching"] = schema::toJson(*states[i].touching);
+    }
+    if (states[i].grounded.has_value()) {
+      item["grounded"] = *states[i].grounded;
+    }
+    entitiesJson.push_back(std::move(item));
+  }
+  Json contactsJson = Json::array();
+  for (const auto &c : contactsTyped()) {
+    Json item = boundary::contactEventToJson(c);
+    item.erase("kind");
+    contactsJson.push_back(std::move(item));
+  }
   Json snap = {
       {"dimension", "2d"},
-      {"entities", entities()},
-      {"contacts", contacts()},
+      {"entities", std::move(entitiesJson)},
+      {"contacts", std::move(contactsJson)},
       {"gravity", schema::toJson(impl_->gravity)},
       {"tickRate", 1.0 / impl_->dt},
   };
@@ -1015,76 +1038,5 @@ void World2D::restoreTyped(const PhysicsSnapshot &saved) {
     next->contactList.push_back(boundary::contactEventFromJson(c));
   }
   impl_ = std::move(next);
-}
-
-void World2D::step(const Json &intents) {
-  std::map<std::string, MovementIntent> typed;
-  if (intents.is_object()) {
-    for (const auto &[id, val] : intents.items()) {
-      if (val.is_object() && val.contains("move")) {
-        typed.emplace(id, boundary::movementIntentFromJson(val, true));
-      }
-    }
-  }
-  stepTyped(typed);
-}
-
-void World2D::command(const Json &c) {
-  commandTyped(boundary::physicsCommandFromJson(c, true));
-}
-
-void World2D::reconcile(const Json &entities) {
-  auto parsed = parseEntities2D(entities);
-  std::vector<RuntimeEntity> wrapped;
-  wrapped.reserve(parsed.size());
-  for (auto &e : parsed) {
-    wrapped.emplace_back(std::move(e));
-  }
-  reconcileTyped(wrapped);
-}
-
-Json World2D::entities() const {
-  const auto &w = *impl_;
-  const auto states = entitiesTyped();
-  Json out = Json::array();
-  for (std::size_t i = 0; i < w.states.size(); ++i) {
-    Json item = boundary::runtimeEntity2DToJson(w.states[i].entity);
-    item["transform"] = schema::toJson(
-        std::get<schema::NativeGame2dTransform>(states[i].transform));
-    if (states[i].velocity.has_value()) {
-      item["velocity"] = schema::toJson(
-          std::get<schema::NativeGame2dVector>(*states[i].velocity));
-    }
-    if (states[i].touching.has_value()) {
-      item["touching"] = schema::toJson(*states[i].touching);
-    }
-    if (states[i].grounded.has_value()) {
-      item["grounded"] = *states[i].grounded;
-    }
-    out.push_back(std::move(item));
-  }
-  return out;
-}
-
-Json World2D::contacts() const {
-  Json out = Json::array();
-  for (const auto &c : contactsTyped()) {
-    Json item = boundary::contactEventToJson(c);
-    item.erase("kind");
-    out.push_back(std::move(item));
-  }
-  return out;
-}
-
-Json World2D::query(const Json &c) const {
-  const SpatialQuery q = boundary::spatialQueryFromJson(c, true);
-  const std::uint32_t mask = c.value("mask", 0xffffffffU);
-  return boundary::spatialQueryResultToJson(impl_->queryImpl(q, mask));
-}
-
-Json World2D::snapshot() const { return schema::toJson(snapshotTyped().raw); }
-
-void World2D::restore(const Json &saved) {
-  restoreTyped(PhysicsSnapshot{schema::fromJson_OpaqueJson(saved)});
 }
 } // namespace nodetool::game

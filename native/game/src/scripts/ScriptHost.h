@@ -1,6 +1,6 @@
 #pragma once
+#include "core/Error.h"
 #include "core/RuntimeTypes.h"
-#include "document/Schema.h"
 #include <memory>
 #include <span>
 #include <string>
@@ -8,12 +8,9 @@
 namespace nodetool::game {
 class ScriptWorld {
 public:
-    explicit ScriptWorld(const Json& entities);
     explicit ScriptWorld(std::span<const RuntimeEntity> entities);
-    const Json* find(const std::string& id) const;
     const RuntimeEntity* findTyped(const std::string& id) const;
 private:
-    std::unordered_map<std::string, const Json*> entities_;
     std::unordered_map<std::string, const RuntimeEntity*> typedEntities_;
 };
 /**
@@ -28,12 +25,10 @@ public:
     ~ScriptHost();
     ScriptHost(ScriptHost&&) noexcept;
     ScriptHost& operator=(ScriptHost&&) noexcept;
-    Json invoke(const Json& call);
-    Json invoke(const Json& call, const ScriptWorld& world);
     ScriptResult invokeTyped(const ScriptCall& call, const ScriptWorld& world);
     void validateSource(const std::string& source, const std::string& scriptId);
     struct Engine;
 private:
     std::unique_ptr<Engine> engine_;
 };
-}
+} // namespace nodetool::game

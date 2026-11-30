@@ -1,4 +1,5 @@
 #include "World.h"
+#include "core/Error.h"
 
 #include <Jolt/Jolt.h>
 
@@ -18,6 +19,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
 #include <Jolt/RegisterTypes.h>
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -676,7 +678,8 @@ SpatialQueryResult PhysicsWorld::queryTyped(const SpatialQuery &query) const {
   return out;
 }
 
-Json PhysicsWorld::snapshot() const {
+PhysicsSnapshot PhysicsWorld::snapshotTyped() const {
+  using Json = nlohmann::json;
   JPH::StateRecorderImpl stream;
   impl_->world.SaveState(stream);
   Json characters = Json::object();
@@ -693,29 +696,41 @@ Json PhysicsWorld::snapshot() const {
   for (const auto &[id, body] : impl_->bodies) {
     bodyIds[id] = body.GetIndexAndSequenceNumber();
   }
-  return {{"bodyIds", bodyIds},
-          {"nextCharacterId", impl_->nextCharacterId},
-          {"world", encode(stream.GetData())},
-          {"characters", characters},
-          {"contacts", pairs}};
+  const Json snap = {{"bodyIds", bodyIds},
+                     {"nextCharacterId", impl_->nextCharacterId},
+                     {"world", encode(stream.GetData())},
+                     {"characters", characters},
+                     {"contacts", pairs}};
+  return PhysicsSnapshot{schema::OpaqueJson{snap.dump()}};
 }
 
-void PhysicsWorld::restore(const Json &saved) {
-  if (!saved.is_object() || !saved.contains("bodyIds") ||
-      !saved.at("bodyIds").is_object()) {
+void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
+  using Json = nlohmann::json;
+  if (saved.raw.raw.empty()) {
+    throw Error("snapshot_error", "Empty physics snapshot");
+  }
+  Json parsed;
+  try {
+    parsed = Json::parse(saved.raw.raw);
+  } catch (const Json::exception &err) {
+    throw Error("snapshot_error",
+                std::string("Invalid physics snapshot JSON: ") + err.what());
+  }
+  if (!parsed.is_object() || !parsed.contains("bodyIds") ||
+      !parsed.at("bodyIds").is_object()) {
     throw Error("snapshot_error", "Invalid physics snapshot");
   }
   std::map<std::string, JPH::uint32> bodyIds;
-  for (const auto &[id, rawId] : saved.at("bodyIds").items()) {
+  for (const auto &[id, rawId] : parsed.at("bodyIds").items()) {
     bodyIds[id] = rawId.get<JPH::uint32>();
   }
-  const auto nextCharacterId = saved.at("nextCharacterId").get<std::uint32_t>();
+  const auto nextCharacterId = parsed.at("nextCharacterId").get<std::uint32_t>();
   std::map<std::pair<JPH::uint32, JPH::uint32>, bool> contacts;
-  for (const auto &c : saved.value("contacts", Json::array())) {
+  for (const auto &c : parsed.value("contacts", Json::array())) {
     contacts[{c.at(0).get<JPH::uint32>(), c.at(1).get<JPH::uint32>()}] =
         c.at(2).get<bool>();
   }
-  const auto bytes = decode(saved.at("world").get<std::string>());
+  const auto bytes = decode(parsed.at("world").get<std::string>());
 
   auto next = std::make_unique<Impl>(impl_->authored, &bodyIds);
   if (next->bodies.size() != bodyIds.size()) {
@@ -736,7 +751,7 @@ void PhysicsWorld::restore(const Json &saved) {
   if (!next->world.RestoreState(stream) || stream.IsFailed()) {
     throw Error("snapshot_error", "Invalid physics world state");
   }
-  const auto &savedCharacters = saved.at("characters");
+  const auto &savedCharacters = parsed.at("characters");
   for (const auto &[id, c] : next->characters) {
     const auto data = decode(savedCharacters.at(id).get<std::string>());
     JPH::StateRecorderImpl state;
@@ -748,23 +763,5 @@ void PhysicsWorld::restore(const Json &saved) {
     }
   }
   impl_.reset(next.release());
-}
-
-PhysicsSnapshot PhysicsWorld::snapshotTyped() const {
-  return PhysicsSnapshot{schema::OpaqueJson{snapshot().dump()}};
-}
-
-void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
-  if (saved.raw.raw.empty()) {
-    throw Error("snapshot_error", "Empty physics snapshot");
-  }
-  Json parsed;
-  try {
-    parsed = Json::parse(saved.raw.raw);
-  } catch (const Json::exception &err) {
-    throw Error("snapshot_error",
-                std::string("Invalid physics snapshot JSON: ") + err.what());
-  }
-  restore(parsed);
 }
 } // namespace nodetool::game

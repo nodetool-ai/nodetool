@@ -1,5 +1,6 @@
 #include "Particles3D.h"
 #include "NativeGameJsonCodec.h"
+#include "core/Error.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -15,6 +16,7 @@
 
 namespace nodetool::game {
 namespace {
+using Json = nlohmann::json;
 constexpr std::size_t MaxParticles = 8192, MaxEmitters = 1024;
 constexpr std::size_t MaxStateBytes = 8 * 1024 * 1024;
 constexpr double SameTime = 1e-9, Seconds = 1. / 60;
@@ -735,51 +737,5 @@ void ParticlePresentation3D::restoreTyped(const ParticleSnapshot3D &saved) {
     nextState->emitters.push_back(std::move(e));
   }
   state_ = std::move(nextState);
-}
-
-void ParticlePresentation3D::step(const Json &frame, const Json &emissions) {
-  static_cast<void>(frame.at("sceneId").get<std::string>());
-  static_cast<void>(frame.at("tick").get<std::uint64_t>());
-  static_cast<void>(frame.at("worldTransforms"));
-  for (const auto &entity : frame.at("entities")) {
-    if (!entity.contains("particles")) {
-      continue;
-    }
-    for (const auto &definition : entity.at("particles").at("emitters")) {
-      validateJsonEmitter(definition);
-      static_cast<void>(definition.at("id").get<std::string>());
-    }
-  }
-  const auto typedFrame = schema::fromJson_NativeFrame3D(frame);
-  std::vector<schema::NativePresentationEvent> typedEmissions;
-  if (emissions.is_array()) {
-    typedEmissions.reserve(emissions.size());
-    for (const auto &event : emissions) {
-      if (event.is_object() &&
-          event.value("kind", std::string()) == "particles") {
-        typedEmissions.push_back(
-            schema::fromJson_NativePresentationEventOption0(event));
-      } else {
-        typedEmissions.push_back(schema::fromJson_NativePresentationEvent(event));
-      }
-    }
-  }
-  stepTyped(typedFrame, typedEmissions);
-}
-
-Json ParticlePresentation3D::frame() const {
-  Json result = Json::array();
-  for (const auto &sample : frameTyped()) {
-    result.push_back(schema::toJson(sample));
-  }
-  return result;
-}
-
-Json ParticlePresentation3D::snapshot() const {
-  return schema::toJson(snapshotTyped().raw);
-}
-
-void ParticlePresentation3D::restore(const Json &saved) {
-  restoreTyped(ParticleSnapshot3D{schema::fromJson_OpaqueJson(saved)});
 }
 } // namespace nodetool::game

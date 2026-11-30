@@ -1,5 +1,4 @@
 #include "VisualHierarchy3D.h"
-#include "boundary/RuntimeJsonCodec.h"
 #include "core/Error.h"
 #include <algorithm>
 #include <array>
@@ -184,48 +183,6 @@ Pose cameraPose(const schema::NativeGameFixedCamera &camera) {
   }
   return result;
 }
-
-// --- Legacy JSON boundary helpers ---
-
-template <std::size_t Size>
-void validateJsonTuple(const Json &value) {
-  if (!value.is_array() || value.size() != Size) {
-    throw Error("validation_error", "Invalid visual transform tuple");
-  }
-  for (std::size_t i = 0; i < Size; ++i) {
-    if (!value[i].is_number() || !std::isfinite(value[i].get<double>())) {
-      throw Error("validation_error", "Visual transforms must be finite");
-    }
-  }
-}
-
-void validateEntityJson(const Json &entity) {
-  const auto &transform = entity.at("transform");
-  validateJsonTuple<3>(transform.at("position"));
-  validateJsonTuple<3>(transform.at("scale"));
-  validateJsonTuple<4>(transform.at("rotation"));
-  const bool hasPhysics =
-      entity.contains("body") || entity.contains("collider") || entity.contains("character");
-  if (!hasPhysics && entity.contains("visualOverride") && entity.at("visualOverride").is_object() &&
-      entity.at("visualOverride").contains("rotation")) {
-    validateJsonTuple<4>(entity.at("visualOverride").at("rotation"));
-  }
-}
-
-void validateFallbackCameraJson(const Json &camera) {
-  if (!camera.is_object()) {
-    return;
-  }
-  if (camera.contains("position")) {
-    validateJsonTuple<3>(camera.at("position"));
-  }
-  if (camera.contains("target")) {
-    validateJsonTuple<3>(camera.at("target"));
-  }
-  if (camera.contains("up")) {
-    validateJsonTuple<3>(camera.at("up"));
-  }
-}
 } // namespace
 
 TypedVisualHierarchy3D resolveVisualHierarchy3DTyped(
@@ -350,41 +307,6 @@ TypedVisualHierarchy3D resolveVisualHierarchy3DTyped(
       if (auto *model = std::get_if<schema::NativeGameVisualModel>(&*entity.authored.visual)) {
         model->cameraRelative.reset();
       }
-    }
-  }
-  return result;
-}
-
-VisualHierarchy3D resolveVisualHierarchy3D(const Json &entities,
-                                           const Json &fallbackCamera,
-                                           std::string_view activeCameraId) {
-  if (!entities.is_array() || entities.size() > 100000) {
-    throw Error("resource_limit", "Visual hierarchy entity budget exceeded");
-  }
-  if (activeCameraId.empty()) {
-    validateFallbackCameraJson(fallbackCamera);
-  }
-  std::vector<RuntimeEntity3D> typedEntities;
-  typedEntities.reserve(entities.size());
-  for (std::size_t i = 0; i < entities.size(); ++i) {
-    checkCancellation();
-    validateEntityJson(entities[i]);
-    typedEntities.push_back(boundary::runtimeEntity3DFromJson(entities[i]));
-  }
-  const auto typedFallbackCamera = schema::fromJson_NativeGameFixedCamera(fallbackCamera);
-  auto typed = resolveVisualHierarchy3DTyped(typedEntities, typedFallbackCamera, activeCameraId);
-
-  VisualHierarchy3D result{entities, Json::object(), schema::toJson(typed.camera)};
-  for (std::size_t i = 0; i < typed.entities.size(); ++i) {
-    checkCancellation();
-    const auto &entity = typed.entities[i];
-    const auto resolvedTransform = schema::toJson(entity.authored.transform);
-    result.worldTransforms[entity.authored.id] = resolvedTransform;
-    result.entities[i]["transform"] = resolvedTransform;
-    result.entities[i].erase("parentId");
-    result.entities[i].erase("visualOverride");
-    if (result.entities[i].contains("visual") && result.entities[i]["visual"].is_object()) {
-      result.entities[i]["visual"].erase("cameraRelative");
     }
   }
   return result;

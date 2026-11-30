@@ -5,21 +5,10 @@
 namespace nodetool::game {
 class PhysicsWorld final : public SpatialWorld {
 public:
-  explicit PhysicsWorld(const Json &entities);
   explicit PhysicsWorld(std::span<const RuntimeEntity3D> entities);
   ~PhysicsWorld() override;
   PhysicsWorld(PhysicsWorld &&) noexcept;
   PhysicsWorld &operator=(PhysicsWorld &&) noexcept;
-
-  // Legacy JSON boundary wrappers delegating to the typed interface.
-  void step(const Json &intents) override;
-  void command(const Json &command) override;
-  void reconcile(const Json &entities) override;
-  Json entities() const override;
-  Json contacts() const override;
-  Json query(const Json &command) const override;
-  Json snapshot() const override;
-  void restore(const Json &saved) override;
 
   // Typed SpatialWorld interface (Jolt simulation without JSON on the hot path).
   void stepTyped(const std::map<std::string, MovementIntent> &intents) override;
