@@ -414,6 +414,38 @@ private slots:
     QCOMPARE(editor.document().at("title").get<std::string>(),
              std::string("Socket edit"));
   }
+  void schemaDrivenInspectorFieldsAndEdits() {
+    auto doc = fixture();
+    doc["scenes"][0]["entities"][0]["body"] = {{"type", "dynamic"}, {"mass", 2.0}};
+    doc["scenes"][0]["entities"][0]["gameplay"] = {{"collectible", false}, {"scoreValue", 5.0}};
+    EditorController editor;
+    editor.openDocument(doc);
+    editor.select("cube");
+    const auto fields = editor.selectedFields();
+    QVERIFY(!fields.isEmpty());
+    QVariantMap bodyTypeField;
+    QVariantMap transformPosField;
+    for (const auto &item : fields) {
+      const auto map = item.toMap();
+      if (map.value("path").toString() == "body.type") { bodyTypeField = map; }
+      if (map.value("path").toString() == "transform.position") { transformPosField = map; }
+    }
+    QCOMPARE(bodyTypeField.value("kind").toString(), QString("enum"));
+    QCOMPARE(bodyTypeField.value("enumValues").toStringList().size(), 3);
+    QCOMPARE(transformPosField.value("kind").toString(), QString("vec3"));
+
+    QVERIFY(!editor.editEntityField("id", QString("renamed")));
+    QVERIFY(editor.editEntityField("name", QString("Renamed Cube")));
+    QVERIFY(editor.editEntityField("transform.position", QVariantList{3.0, 4.0, 5.0}));
+    QVERIFY(editor.editEntityField("gameplay.collectible", true));
+    QCOMPARE(editor.revision(), 3ULL);
+    const auto updated = editor.document().at("scenes")[0].at("entities")[0];
+    QCOMPARE(updated.at("name").get<std::string>(), std::string("Renamed Cube"));
+    QCOMPARE(updated.at("transform").at("position")[0].get<double>(), 3.0);
+    QCOMPARE(updated.at("gameplay").at("collectible").get<bool>(), true);
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.document().at("scenes")[0].at("entities")[0].at("gameplay").at("collectible").get<bool>(), false);
+  }
 };
 QTEST_MAIN(EditorTest)
 #include "EditorTest.moc"

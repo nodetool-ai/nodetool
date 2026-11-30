@@ -1,4 +1,5 @@
 #pragma once
+#include "NativeGameTypes.h"
 #include "document/Document.h"
 #include "physics/SpatialWorld.h"
 #include "scripts/ScriptHost.h"
@@ -6,6 +7,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string_view>
 namespace nodetool::game {
@@ -27,6 +29,9 @@ public:
 private:
   Json document_, entities_, states_ = Json::object(), timers_ = Json::object(),
                              started_ = Json::object();
+  schema::NativeGameDocument typedDocument_;
+  bool is2D_ = false;
+  std::optional<schema::NativeGameFirstPersonCamera> firstPersonCamera_;
   Json music_ = Json::array();
   Json hostRequests_ = Json::array();
   Json uiOverrides_ = Json::object();

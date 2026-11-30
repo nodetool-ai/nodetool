@@ -18,6 +18,7 @@ class EditorController final : public QObject {
   Q_PROPERTY(QVariantList entities READ entities NOTIFY changed)
   Q_PROPERTY(QVariantList assets READ assets NOTIFY changed)
   Q_PROPERTY(QVariantList scripts READ scripts NOTIFY changed)
+  Q_PROPERTY(QVariantList selectedFields READ selectedFields NOTIFY changed)
   Q_PROPERTY(QVariantMap selection READ selection NOTIFY changed)
   Q_PROPERTY(QString selectedId READ selectedId WRITE select NOTIFY changed)
   Q_PROPERTY(QString diagnostic READ diagnostic NOTIFY changed)
@@ -36,6 +37,7 @@ public:
   QVariantList entities() const;
   QVariantList assets() const;
   QVariantList scripts() const;
+  QVariantList selectedFields() const;
   QVariantMap selection() const;
   QString selectedId() const { return selected_; }
   QString diagnostic() const { return diagnostic_; }
@@ -56,6 +58,7 @@ public:
   Q_INVOKABLE bool save(const QString &path = {});
   Q_INVOKABLE void select(const QString &id);
   Q_INVOKABLE bool editEntity(const QString &json);
+  Q_INVOKABLE bool editEntityField(const QString &path, const QVariant &value);
   Q_INVOKABLE bool editScript(const QString &id, const QString &source);
   Q_INVOKABLE bool transact(const QString &operations,
                             qulonglong expectedRevision);

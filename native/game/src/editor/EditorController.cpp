@@ -1,4 +1,5 @@
 #include "EditorController.h"
+#include "NativeGameReflection.h"
 #include "core/PlayerInput.h"
 #include "scripts/ScriptHost.h"
 #include <QFile>
@@ -19,6 +20,91 @@ namespace {
 QVariant variant(const Json &value) {
   return QJsonDocument::fromJson(QByteArray::fromStdString(value.dump()))
       .toVariant();
+}
+Json jsonFromVariant(const QVariant &value) {
+  const auto wrapped = QJsonDocument(QJsonObject{{"v", QJsonValue::fromVariant(value)}})
+                           .toJson(QJsonDocument::Compact);
+  return Json::parse(wrapped.toStdString()).at("v");
+}
+void appendReflectedFields(QVariantList &out,
+                           const schema::reflect::StructMeta &meta,
+                           const Json &obj, const QString &section,
+                           const QString &prefix, int depth = 0) {
+  using schema::reflect::FieldKind;
+  if (depth > 2) {
+    return;
+  }
+  for (const auto &field : meta.fields) {
+    const std::string key(field.jsonKey);
+    const bool present = obj.is_object() && obj.contains(key);
+    const QString fieldPath = prefix + QString::fromStdString(key);
+    if (field.kind == FieldKind::Struct) {
+      if (!present && field.optional) {
+        continue;
+      }
+      if (const auto nested = schema::reflect::findStructMeta(field.typeName)) {
+        const Json &sub = present && obj.at(key).is_object() ? obj.at(key) : Json::object();
+        appendReflectedFields(out, *nested, sub, QString::fromStdString(key),
+                              fieldPath + ".", depth + 1);
+      }
+      continue;
+    }
+    QString kind;
+    if (field.kind == FieldKind::String) {
+      kind = field.pattern.find('#') != std::string_view::npos ? "color" : "string";
+    } else if (field.kind == FieldKind::Int) {
+      kind = "int";
+    } else if (field.kind == FieldKind::Double) {
+      kind = "double";
+    } else if (field.kind == FieldKind::Bool) {
+      kind = "bool";
+    } else if (field.kind == FieldKind::Enum) {
+      kind = "enum";
+    } else if (field.kind == FieldKind::Tuple &&
+               (field.tupleSize == 2 || field.tupleSize == 3 || field.tupleSize == 4)) {
+      kind = field.tupleSize == 2 ? "vec2" : field.tupleSize == 3 ? "vec3" : "quat";
+    } else {
+      continue;
+    }
+    if (!present && field.optional && key != "name" && key != "parentId" && depth == 0) {
+      continue;
+    }
+    Json currentValue;
+    if (present) {
+      currentValue = obj.at(key);
+    } else if (field.hasDefault && !field.defaultJson.empty()) {
+      currentValue = Json::parse(std::string(field.defaultJson));
+    } else if (kind == "bool") {
+      currentValue = false;
+    } else if (kind == "int" || kind == "double") {
+      currentValue = 0;
+    } else if (kind == "vec2") {
+      currentValue = Json::array({0.0, 0.0});
+    } else if (kind == "vec3") {
+      currentValue = Json::array({0.0, 0.0, 0.0});
+    } else if (kind == "quat") {
+      currentValue = Json::array({0.0, 0.0, 0.0, 1.0});
+    } else {
+      currentValue = "";
+    }
+    QStringList enumValues;
+    for (const auto sv : field.enumValues) {
+      enumValues.push_back(QString::fromUtf8(sv.data(), static_cast<qsizetype>(sv.size())));
+    }
+    out.push_back(QVariantMap{
+        {"path", fieldPath},
+        {"section", section},
+        {"label", QString::fromStdString(key)},
+        {"kind", kind},
+        {"value", variant(currentValue)},
+        {"readOnly", fieldPath == "id"},
+        {"hasMin", field.hasMin},
+        {"min", field.minValue},
+        {"hasMax", field.hasMax},
+        {"max", field.maxValue},
+        {"enumValues", enumValues},
+    });
+  }
 }
 Json findEntity(const Json &doc, const QString &id) {
   for (const auto &s : doc.at("scenes")) {
@@ -476,6 +562,62 @@ bool EditorController::editEntity(const QString &text) {
     if (entity.at("id") != selected_.toStdString()) {
       throw Error("validation_error",
                   "Entity identity cannot change in the inspector");
+    }
+    commit(Json::array({{{"kind", "updateEntity"},
+                         {"sceneId", sceneFor(document(), selected_)},
+                         {"entity", entity}}}),
+           revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+QVariantList EditorController::selectedFields() const {
+  QVariantList out;
+  if (!document_ || selected_.isEmpty()) {
+    return out;
+  }
+  const auto meta = schema::reflect::findStructMeta(
+      is2D() ? "NativeGame2dEntity" : "NativeGameEntity");
+  if (!meta) {
+    return out;
+  }
+  try {
+    const auto entity = findEntity(document(), selected_);
+    appendReflectedFields(out, *meta, entity, "Entity", "");
+  } catch (...) {
+    return {};
+  }
+  return out;
+}
+bool EditorController::editEntityField(const QString &path,
+                                       const QVariant &value) {
+  try {
+    const auto segments = path.split('.', Qt::SkipEmptyParts);
+    if (segments.isEmpty()) {
+      throw Error("validation_error", "Field path cannot be empty");
+    }
+    if (segments.size() == 1 && segments[0] == "id") {
+      throw Error("validation_error",
+                  "Entity identity cannot change in the inspector");
+    }
+    auto entity = findEntity(document(), selected_);
+    Json *cursor = &entity;
+    for (qsizetype i = 0; i + 1 < segments.size(); ++i) {
+      const auto key = segments[i].toStdString();
+      if (!cursor->contains(key) || !(*cursor)[key].is_object()) {
+        (*cursor)[key] = Json::object();
+      }
+      cursor = &(*cursor)[key];
+    }
+    const auto leaf = segments.last().toStdString();
+    const Json converted = jsonFromVariant(value);
+    if (converted.is_null() ||
+        (leaf == "parentId" && converted.is_string() &&
+         converted.get<std::string>().empty())) {
+      cursor->erase(leaf);
+    } else {
+      (*cursor)[leaf] = converted;
     }
     commit(Json::array({{{"kind", "updateEntity"},
                          {"sceneId", sceneFor(document(), selected_)},

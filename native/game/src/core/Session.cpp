@@ -105,9 +105,15 @@ Session::Session(Json document, std::uint32_t seed)
 #endif
   documentDigest_ = digest(document_.dump());
   manifestDigest_ = digest(document_.at("assets").dump());
-  const auto camera = document_.value("camera", Json::object());
-  if (camera.value("kind", std::string{}) == "firstPerson") {
-    cameraState_ = {{"yaw", camera.at("yaw")}, {"pitch", camera.at("pitch")}};
+  typedDocument_ = schema::fromJson_NativeGameDocument(document_);
+  is2D_ = std::holds_alternative<schema::NativeGame2dDocument>(typedDocument_);
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&typedDocument_)) {
+    if (doc3d->camera.has_value()) {
+      if (const auto *fp = std::get_if<schema::NativeGameFirstPersonCamera>(&*doc3d->camera)) {
+        firstPersonCamera_ = *fp;
+        cameraState_ = {{"yaw", fp->yaw}, {"pitch", fp->pitch}};
+      }
+    }
   }
   for (const auto &s : document_["scripts"]) {
     scripts_.validateSource(s.at("source"), s.at("id"));
@@ -271,12 +277,13 @@ Json Session::step(const Json &input) {
   measure("checkpointMs");
   try {
     checkCancellation();
-    if (!cameraState_.empty()) {
-      const auto &camera = document_.at("camera");
-      const auto look = input.value("look", Json{{"x", 0}, {"y", 0}});
-      const double yaw = cameraState_.at("yaw").get<double>() - look.at("x").get<double>() * camera.at("sensitivity").get<double>();
+    if (firstPersonCamera_.has_value() && !cameraState_.empty()) {
+      const auto &camera = *firstPersonCamera_;
+      const double lookX = input.contains("look") ? input.at("look").at("x").get<double>() : 0.0;
+      const double lookY = input.contains("look") ? input.at("look").at("y").get<double>() : 0.0;
+      const double yaw = cameraState_.at("yaw").get<double>() - lookX * camera.sensitivity;
       cameraState_["yaw"] = std::remainder(yaw, 2 * std::acos(-1.));
-      cameraState_["pitch"] = std::clamp(cameraState_.at("pitch").get<double>() - look.at("y").get<double>() * camera.at("sensitivity").get<double>(), camera.at("minPitch").get<double>(), camera.at("maxPitch").get<double>());
+      cameraState_["pitch"] = std::clamp(cameraState_.at("pitch").get<double>() - lookY * camera.sensitivity, camera.minPitch, camera.maxPitch);
     }
     scriptCamera_ = resolveCamera(true);
     logs_ = Json::array();
@@ -550,11 +557,13 @@ Json Session::step(const Json &input) {
       queries_.push_back(result);
     }
     for (auto &e : entities_) {
-      auto g = e.value("gameplay", Json::object());
-      if (g.contains("lifetimeTicks")) {
+      const auto gIt = e.find("gameplay");
+      if (gIt == e.end() || !gIt->is_object()) { continue; }
+      const auto &g = *gIt;
+      if (const auto ltIt = g.find("lifetimeTicks"); ltIt != g.end()) {
         const auto age = e.value("runtimeAge", 0ULL) + 1;
         e["runtimeAge"] = age;
-        if (age >= g.at("lifetimeTicks").get<std::uint64_t>()) {
+        if (age >= ltIt->get<std::uint64_t>()) {
           structural.push_back({{"kind", "despawn"}, {"entityId", e.at("id")}});
         }
       }
@@ -625,9 +634,11 @@ Json Session::step(const Json &input) {
       presentation_ = Json::array();
     }
     checkCancellation();
-    std::stable_sort(
-        nextEvents.begin(), nextEvents.end(),
-        [](const Json &a, const Json &b) { return a.dump() < b.dump(); });
+    if (nextEvents.size() > 1) {
+      std::stable_sort(
+          nextEvents.begin(), nextEvents.end(),
+          [](const Json &a, const Json &b) { return a.dump() < b.dump(); });
+    }
     if (nextEvents.size() > 4096) {
       throw Error("resource_limit", "Tick event limit exceeded");
     }
@@ -975,6 +986,9 @@ void Session::adopt(Session &other) noexcept {
   manifestDigest_.swap(other.manifestDigest_);
   logs_.swap(other.logs_);
   document_.swap(other.document_);
+  typedDocument_.swap(other.typedDocument_);
+  std::swap(is2D_, other.is2D_);
+  std::swap(firstPersonCamera_, other.firstPersonCamera_);
   entities_.swap(other.entities_);
   states_.swap(other.states_);
   timers_.swap(other.timers_);

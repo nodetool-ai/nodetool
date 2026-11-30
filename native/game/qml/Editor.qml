@@ -10,6 +10,7 @@ ApplicationWindow {
  QtObject { id: tokens; readonly property color background: "#151719"; readonly property color panel: "#202326"; readonly property color text: "#e5e7eb"; readonly property color accent: "#8bb7f0"; readonly property int windowWidth:1280;readonly property int windowHeight:800;readonly property int minimumWidth:800;readonly property int minimumHeight:560;readonly property int assetHeight:150;readonly property int scriptHeight:180;readonly property int inspectorWidth:330;readonly property int hierarchyMinimum:160;readonly property int viewportMinimum:260;readonly property int inspectorMinimum:220;readonly property int selectionBorder:2;readonly property real dragPixelsPerUnit:50;readonly property real cameraPixelsPerUnit:100;readonly property color transparent:"transparent";readonly property int gap: 8; readonly property int padding: 16; readonly property int panelWidth: 260; readonly property int toolbarHeight: 48; readonly property int diagnosticHeight: 90 }
  palette.window: tokens.background; palette.windowText: tokens.text; palette.base: tokens.panel; palette.text: tokens.text; palette.button: tokens.panel; palette.buttonText: tokens.text; palette.highlight: tokens.accent
  property string transformTool: "translate"
+ property string inspectorMode: "fields"
  property real snap: 0.25
  property bool closingConfirmed: false
  onClosing: function(event) { if(editor.dirty && !closingConfirmed) {event.accepted=false;closeDialog.open()} }
@@ -70,12 +71,41 @@ ApplicationWindow {
     }
    }
    ColumnLayout {SplitView.preferredWidth:tokens.inspectorWidth;SplitView.minimumWidth:tokens.inspectorMinimum
-    Label {text:(editor.is2D?"2D inspector":"3D inspector")+" · entity JSON";Layout.leftMargin:tokens.padding}
-    ScrollView {Layout.fillWidth:true;Layout.fillHeight:true
-     TextArea {id:inspector;objectName:"entityInspector";text:{editor.revision;editor.selectedId;return editor.selectedJson()}
-wrapMode:TextEdit.NoWrap;selectByMouse:true;Accessible.name:"Selected entity properties"}
+    RowLayout {Layout.fillWidth:true;Layout.leftMargin:tokens.padding;Layout.rightMargin:tokens.gap
+     Label {text:(editor.is2D?"2D inspector":"3D inspector");Layout.fillWidth:true}
+     Button {text:"Fields";checkable:true;checked:root.inspectorMode==="fields";onClicked:root.inspectorMode="fields"}
+     Button {text:"JSON";checkable:true;checked:root.inspectorMode==="json";onClicked:root.inspectorMode="json"}
     }
-    Button {text:editor.playing?"Apply and restart play":"Apply properties";enabled:editor.selectedId.length>0;onClicked:editor.editEntity(inspector.text)}
+    StackLayout {Layout.fillWidth:true;Layout.fillHeight:true;currentIndex:root.inspectorMode==="json"?1:0
+     ListView {id:schemaInspector;objectName:"schemaInspector";Layout.fillWidth:true;Layout.fillHeight:true;clip:true;spacing:tokens.gap;model:editor.selectedFields
+      section.property:"section"
+      section.delegate:Label {required property string section;text:section;font.bold:true;color:tokens.accent;leftPadding:tokens.padding;topPadding:tokens.gap}
+      delegate:Item {id:fieldRow;required property var modelData;width:ListView.view.width;implicitHeight:rowCol.implicitHeight+tokens.gap
+       ColumnLayout {id:rowCol;anchors.left:parent.left;anchors.right:parent.right;anchors.leftMargin:tokens.padding;anchors.rightMargin:tokens.gap;spacing:2
+        Label {text:fieldRow.modelData.label;color:tokens.text}
+        CheckBox {visible:fieldRow.modelData.kind==="bool";checked:Boolean(fieldRow.modelData.value);enabled:!fieldRow.modelData.readOnly;onToggled:editor.editEntityField(fieldRow.modelData.path,checked)}
+        ComboBox {visible:fieldRow.modelData.kind==="enum";Layout.fillWidth:true;model:fieldRow.modelData.enumValues;currentIndex:Math.max(0,fieldRow.modelData.enumValues.indexOf(String(fieldRow.modelData.value)));enabled:!fieldRow.modelData.readOnly;onActivated:function(idx){editor.editEntityField(fieldRow.modelData.path,fieldRow.modelData.enumValues[idx])}}
+        RowLayout {visible:fieldRow.modelData.kind==="vec2"||fieldRow.modelData.kind==="vec3"||fieldRow.modelData.kind==="quat";Layout.fillWidth:true;spacing:4
+         Repeater {model:fieldRow.modelData.kind==="vec2"?2:fieldRow.modelData.kind==="vec3"?3:4
+          TextField {required property int index;Layout.fillWidth:true;text:Array.isArray(fieldRow.modelData.value)&&index<fieldRow.modelData.value.length?String(fieldRow.modelData.value[index]):"0";onEditingFinished:function(){const next=Array.isArray(fieldRow.modelData.value)?fieldRow.modelData.value.slice():[0,0,0,1];const n=Number(text);if(Number.isFinite(n)){next[index]=n;editor.editEntityField(fieldRow.modelData.path,next)}}}
+         }
+        }
+        RowLayout {visible:fieldRow.modelData.kind==="color";Layout.fillWidth:true;spacing:tokens.gap
+         Rectangle {implicitWidth:20;implicitHeight:20;radius:3;color:String(fieldRow.modelData.value).startsWith("#")?String(fieldRow.modelData.value):tokens.panel;border.color:tokens.text;border.width:1}
+         TextField {Layout.fillWidth:true;text:String(fieldRow.modelData.value);readOnly:fieldRow.modelData.readOnly;onEditingFinished:editor.editEntityField(fieldRow.modelData.path,text)}
+        }
+        TextField {visible:fieldRow.modelData.kind==="string"||fieldRow.modelData.kind==="int"||fieldRow.modelData.kind==="double";Layout.fillWidth:true;text:String(fieldRow.modelData.value);readOnly:fieldRow.modelData.readOnly;onEditingFinished:function(){if(fieldRow.modelData.kind==="int"||fieldRow.modelData.kind==="double"){const n=Number(text);if(Number.isFinite(n)){editor.editEntityField(fieldRow.modelData.path,fieldRow.modelData.kind==="int"?Math.trunc(n):n)}}else{editor.editEntityField(fieldRow.modelData.path,text)}}}
+       }
+      }
+     }
+     ColumnLayout {Layout.fillWidth:true;Layout.fillHeight:true;spacing:tokens.gap
+      ScrollView {Layout.fillWidth:true;Layout.fillHeight:true
+       TextArea {id:inspector;objectName:"entityInspector";text:{editor.revision;editor.selectedId;return editor.selectedJson()}
+wrapMode:TextEdit.NoWrap;selectByMouse:true;Accessible.name:"Selected entity properties"}
+      }
+      Button {text:editor.playing?"Apply and restart play":"Apply properties";enabled:editor.selectedId.length>0;onClicked:editor.editEntity(inspector.text)}
+     }
+    }
     Label {text:"Gameplay script";Layout.leftMargin:tokens.padding}
     ComboBox {id:scripts;Layout.fillWidth:true;model:editor.scripts;textRole:"id";Accessible.name:"Gameplay script"}
     ScrollView {Layout.fillWidth:true;Layout.preferredHeight:tokens.scriptHeight;TextArea {id:scriptSource;objectName:"scriptSource";text:{editor.revision;return editor.source(scripts.currentText)}

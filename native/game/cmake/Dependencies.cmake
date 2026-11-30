@@ -11,7 +11,10 @@ add_library(game_quickjs STATIC
   ${quickjs_SOURCE_DIR}/quickjs.c ${quickjs_SOURCE_DIR}/dtoa.c
   ${quickjs_SOURCE_DIR}/libregexp.c ${quickjs_SOURCE_DIR}/libunicode.c
   ${quickjs_SOURCE_DIR}/cutils.c)
-target_include_directories(game_quickjs SYSTEM PUBLIC ${quickjs_SOURCE_DIR})
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/quickjs-include")
+configure_file(${quickjs_SOURCE_DIR}/quickjs.h "${CMAKE_BINARY_DIR}/quickjs-include/quickjs.h" COPYONLY)
+target_include_directories(game_quickjs PRIVATE ${quickjs_SOURCE_DIR})
+target_include_directories(game_quickjs SYSTEM INTERFACE "${CMAKE_BINARY_DIR}/quickjs-include")
 if(MSVC)
   target_compile_options(game_quickjs PRIVATE /w)
 else()

@@ -1,0 +1,947 @@
+/**
+ * Qt-free portable C++20 + `nlohmann::json` code & `constexpr` reflection
+ * emitter consuming the shared Zod v4 IR (`zod-cpp-ir.ts`).
+ *
+ * Emits:
+ * - Typed C++20 structs/enums/variants with `fromJson` / `toJson` (`*.h`, `*.cpp`)
+ * - Header-only `constexpr` field/struct/enum reflection descriptors (`*Reflection.h`)
+ * - Skipped refinement manifest (`skipped-refinements.json`)
+ *
+ * Zero Qt dependencies: compiles under `Portable.cmake`, headless workers, and
+ * Emscripten WASM.
+ */
+
+import {
+  cppStringLiteral,
+  formatDouble,
+  getStructLiteralFields,
+  type EnumDecl,
+  type FieldDecl,
+  type StructDecl,
+  type TypeIR,
+  type VariantDecl,
+  type WalkResult
+} from "./zod-cpp-ir.js";
+
+export interface PortableEmitOptions {
+  headerFileName: string;
+  reflectionFileName: string;
+  namespaceName: string;
+  sourceLabel: string;
+  regenerateCommand: string;
+  validationPolicy?: string;
+}
+
+export interface GeneratedPortableCppFiles {
+  header: string;
+  source: string;
+  reflectionHeader: string;
+  skippedRefinementsJson: string;
+}
+
+export function portableCppTypeOf(t: TypeIR): string {
+  switch (t.kind) {
+    case "string":
+      return "std::string";
+    case "number":
+      return t.isInt ? "int64_t" : "double";
+    case "boolean":
+      return "bool";
+    case "enum":
+    case "struct":
+    case "variant":
+      return t.name;
+    case "indirect":
+      return `std::shared_ptr<const ${t.name}>`;
+    case "array": {
+      const vec = `std::vector<${portableCppTypeOf(t.element)}>`;
+      return t.shared ? `std::shared_ptr<const ${vec}>` : vec;
+    }
+    case "map":
+      return `std::map<std::string, ${portableCppTypeOf(t.value)}>`;
+    case "tuple": {
+      if (
+        t.items.length > 0 &&
+        t.items.every((item) => portableCppTypeOf(item) === portableCppTypeOf(t.items[0]))
+      ) {
+        return `std::array<${portableCppTypeOf(t.items[0])}, ${t.items.length}>`;
+      }
+      return `std::tuple<${t.items.map(portableCppTypeOf).join(", ")}>`;
+    }
+    case "jsonValue":
+      return "nlohmann::json";
+    case "nullable":
+      return `std::optional<${portableCppTypeOf(t.inner)}>`;
+    case "custom":
+      return t.cppType ?? "nlohmann::json";
+  }
+}
+
+function fieldCppTypeOf(f: FieldDecl): string {
+  const baseCpp = portableCppTypeOf(f.typeNode);
+  if (f.nullable && f.optional) {
+    return `std::optional<Nullable<${baseCpp}>>`;
+  }
+  if (f.optional || f.nullable) {
+    return `std::optional<${baseCpp}>`;
+  }
+  return baseCpp;
+}
+
+function formatScalarDefault(
+  value: unknown,
+  typeNode: TypeIR,
+  enums: readonly EnumDecl[]
+): string | undefined {
+  if (typeNode.kind === "string" && typeof value === "string") {
+    return `std::string(${cppStringLiteral(value)})`;
+  }
+  if (typeNode.kind === "number" && typeof value === "number" && Number.isFinite(value)) {
+    return typeNode.isInt ? `${Math.trunc(value)}` : formatDouble(value);
+  }
+  if (typeNode.kind === "boolean" && typeof value === "boolean") {
+    return value ? "true" : "false";
+  }
+  if (typeNode.kind === "enum" && typeof value === "string") {
+    const decl = enums.find((e) => e.name === typeNode.name);
+    const entry = decl?.entries.find((en) => en.jsonValue === value);
+    if (entry) return `${typeNode.name}::${entry.cppName}`;
+  }
+  return undefined;
+}
+
+function formatPortableDefaultExpr(
+  f: FieldDecl,
+  enums: readonly EnumDecl[]
+): string | undefined {
+  if (!f.hasDefault || f.defaultValue === undefined || typeof f.defaultValue === "function") {
+    return undefined;
+  }
+  const value = f.defaultValue;
+  const baseCpp = portableCppTypeOf(f.typeNode);
+
+  if (value === null && f.nullable) {
+    return f.optional ? `Nullable<${baseCpp}>{std::nullopt}` : "std::nullopt";
+  }
+
+  let expr = formatScalarDefault(value, f.typeNode, enums);
+
+  if (expr === undefined && f.typeNode.kind === "array" && Array.isArray(value) && value.length === 0) {
+    expr = f.typeNode.shared
+      ? `std::make_shared<const std::vector<${portableCppTypeOf(f.typeNode.element)}>>()`
+      : "{}";
+  } else if (
+    expr === undefined &&
+    f.typeNode.kind === "map" &&
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === 0
+  ) {
+    expr = "{}";
+  } else if (
+    expr === undefined &&
+    f.typeNode.kind === "tuple" &&
+    Array.isArray(value) &&
+    value.length === f.typeNode.items.length
+  ) {
+    const parts: string[] = [];
+    let ok = true;
+    for (let i = 0; i < f.typeNode.items.length; i++) {
+      const part = formatScalarDefault(value[i], f.typeNode.items[i], enums);
+      if (part === undefined) {
+        ok = false;
+        break;
+      }
+      parts.push(part);
+    }
+    if (ok) {
+      expr = `${baseCpp}{${parts.join(", ")}}`;
+    }
+  }
+
+  if (expr === undefined) return undefined;
+  if (f.nullable && f.optional) return `Nullable<${baseCpp}>{${expr}}`;
+  return expr;
+}
+
+function getUniqueVariantOptions(
+  v: VariantDecl
+): Array<{ cppType: string; typeNode: TypeIR }> {
+  const unique: Array<{ cppType: string; typeNode: TypeIR }> = [];
+  const seen = new Set<string>();
+  for (const opt of v.options) {
+    const t = portableCppTypeOf(opt.typeNode);
+    if (!seen.has(t)) {
+      seen.add(t);
+      unique.push({ cppType: t, typeNode: opt.typeNode });
+    }
+  }
+  if (!seen.has("nlohmann::json")) {
+    unique.push({ cppType: "nlohmann::json", typeNode: { kind: "jsonValue" } });
+  }
+  return unique;
+}
+
+function emitStructHeader(
+  out: string[],
+  s: StructDecl,
+  enums: readonly EnumDecl[]
+): void {
+  out.push(`struct ${s.name} {`);
+  for (const f of s.fields) {
+    const cppType = fieldCppTypeOf(f);
+    const defaultExpr = formatPortableDefaultExpr(f, enums);
+    if (defaultExpr !== undefined) {
+      out.push(`    ${cppType} ${f.cppName} = ${defaultExpr};`);
+    } else if (f.sharedCollection && !f.optional && !f.nullable) {
+      const elemType =
+        f.typeNode.kind === "array" ? portableCppTypeOf(f.typeNode.element) : "nlohmann::json";
+      out.push(
+        `    ${cppType} ${f.cppName} = std::make_shared<const std::vector<${elemType}>>();`
+      );
+    } else {
+      out.push(`    ${cppType} ${f.cppName}{};`);
+    }
+  }
+  out.push("    nlohmann::json extras = nlohmann::json::object();");
+  if (s.nonOptionalCount > 0) {
+    out.push(`    std::bitset<${s.nonOptionalCount}> omittedFields_{};`);
+  }
+  out.push("");
+  out.push(`    static ${s.name} fromJson(const nlohmann::json& obj);`);
+  out.push("    nlohmann::json toJson() const;");
+  out.push("};", "");
+}
+
+function emitVariantHeader(out: string[], v: VariantDecl): void {
+  const unique = getUniqueVariantOptions(v);
+  out.push(`using ${v.name} = std::variant<${unique.map((u) => u.cppType).join(", ")}>;`);
+  out.push(`${v.name} fromJson_${v.name}(const nlohmann::json& val);`);
+  out.push(`nlohmann::json toJson_${v.name}(const ${v.name}& val);`);
+  out.push("");
+}
+
+function emitEnumSource(out: string[], e: EnumDecl): void {
+  out.push(`std::string_view toJsonString(${e.name} value) noexcept {`);
+  out.push("    switch (value) {");
+  for (const entry of e.entries) {
+    out.push(`    case ${e.name}::${entry.cppName}: return ${cppStringLiteral(entry.jsonValue)};`);
+  }
+  out.push("    }");
+  out.push('    return "";');
+  out.push("}", "");
+
+  out.push(`std::optional<${e.name}> fromJsonString_${e.name}(std::string_view value) noexcept {`);
+  for (const entry of e.entries) {
+    out.push(`    if (value == ${cppStringLiteral(entry.jsonValue)}) return ${e.name}::${entry.cppName};`);
+  }
+  out.push("    return std::nullopt;");
+  out.push("}", "");
+}
+
+function emitDiscriminatorCheck(
+  varExpr: string,
+  value: string | number | boolean
+): string {
+  if (typeof value === "string") {
+    return `${varExpr}.is_string() && ${varExpr}.get_ref<const std::string&>() == ${cppStringLiteral(value)}`;
+  }
+  if (typeof value === "boolean") {
+    return `${varExpr}.is_boolean() && ${varExpr}.get<bool>() == ${value ? "true" : "false"}`;
+  }
+  return `${varExpr}.is_number() && ${varExpr}.get<double>() == ${formatDouble(value)}`;
+}
+
+function emitJsonTypePredicate(varName: string, t: TypeIR): string {
+  switch (t.kind) {
+    case "string":
+    case "enum":
+      return `${varName}.is_string()`;
+    case "number":
+      return `${varName}.is_number()`;
+    case "boolean":
+      return `${varName}.is_boolean()`;
+    case "struct":
+    case "indirect":
+    case "map":
+      return `${varName}.is_object()`;
+    case "array":
+      return `${varName}.is_array()`;
+    case "tuple":
+      return `(${varName}.is_array() && ${varName}.size() == ${t.items.length})`;
+    default:
+      return "true";
+  }
+}
+
+function emitFromJsonValueExpr(expr: string, t: TypeIR): string {
+  switch (t.kind) {
+    case "string":
+      return t.trim
+        ? `detail::trimString(${expr}.get_ref<const std::string&>())`
+        : `${expr}.get<std::string>()`;
+    case "number":
+      return t.isInt ? `detail::toInt64(${expr})` : `${expr}.get<double>()`;
+    case "boolean":
+      return `${expr}.get<bool>()`;
+    case "enum":
+      return `fromJsonString_${t.name}(${expr}.get_ref<const std::string&>()).value_or(${t.name}{})`;
+    case "struct":
+      return `${t.name}::fromJson(${expr})`;
+    case "indirect":
+      return `std::make_shared<const ${t.name}>(${t.name}::fromJson(${expr}))`;
+    case "variant":
+      return `fromJson_${t.name}(${expr})`;
+    case "jsonValue":
+      return expr;
+    case "custom":
+      return t.meta.fromJson ? `${t.meta.fromJson}(${expr})` : expr;
+    case "nullable":
+      return `${expr}.is_null() ? std::nullopt : std::optional<${portableCppTypeOf(t.inner)}>(${emitFromJsonValueExpr(expr, t.inner)})`;
+    case "array": {
+      const elemCpp = portableCppTypeOf(t.element);
+      const buildVec = `[&]() { std::vector<${elemCpp}> v; v.reserve(${expr}.size()); for (const auto& el : ${expr}) { v.push_back(${emitFromJsonValueExpr("el", t.element)}); } return v; }()`;
+      return t.shared
+        ? `std::make_shared<const std::vector<${elemCpp}>>(${buildVec})`
+        : buildVec;
+    }
+    case "map": {
+      const valCpp = portableCppTypeOf(t.value);
+      return `[&]() { std::map<std::string, ${valCpp}> m; for (const auto& [mk, mv] : ${expr}.items()) { m.emplace(mk, ${emitFromJsonValueExpr("mv", t.value)}); } return m; }()`;
+    }
+    case "tuple": {
+      const tupleType = portableCppTypeOf(t);
+      const elems = t.items.map((item, i) => emitFromJsonValueExpr(`${expr}.at(${i})`, item)).join(", ");
+      return `${tupleType}{${elems}}`;
+    }
+  }
+}
+
+function emitToJsonValueExpr(expr: string, t: TypeIR): string {
+  switch (t.kind) {
+    case "string":
+    case "boolean":
+    case "number":
+      return `nlohmann::json(${expr})`;
+    case "enum":
+      return `nlohmann::json(std::string(toJsonString(${expr})))`;
+    case "struct":
+      return `(${expr}).toJson()`;
+    case "indirect":
+      return `[&]() { const auto& p = (${expr}); return p ? p->toJson() : nlohmann::json(nullptr); }()`;
+    case "variant":
+      return `toJson_${t.name}(${expr})`;
+    case "jsonValue":
+      return expr;
+    case "custom":
+      return t.meta.toJson ? `${t.meta.toJson}(${expr})` : expr;
+    case "nullable":
+      return `[&]() { const auto& opt = (${expr}); return opt.has_value() ? ${emitToJsonValueExpr("*opt", t.inner)} : nlohmann::json(nullptr); }()`;
+    case "array": {
+      if (t.shared) {
+        return `[&]() { nlohmann::json a = nlohmann::json::array(); const auto& ptr = (${expr}); if (ptr) { for (const auto& el : *ptr) { a.push_back(${emitToJsonValueExpr("el", t.element)}); } } return a; }()`;
+      }
+      return `[&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (${expr})) { a.push_back(${emitToJsonValueExpr("el", t.element)}); } return a; }()`;
+    }
+    case "map":
+      return `[&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (${expr})) { o[mk] = ${emitToJsonValueExpr("mv", t.value)}; } return o; }()`;
+    case "tuple": {
+      const appends = t.items
+        .map((item, i) => `a.push_back(${emitToJsonValueExpr(`std::get<${i}>(tup)`, item)});`)
+        .join(" ");
+      return `[&]() { const auto& tup = (${expr}); nlohmann::json a = nlohmann::json::array(); ${appends} return a; }()`;
+    }
+  }
+}
+
+function emitVariantSource(
+  out: string[],
+  v: VariantDecl,
+  structByName: ReadonlyMap<string, StructDecl>
+): void {
+  out.push(`${v.name} fromJson_${v.name}(const nlohmann::json& val) {`);
+  if (v.discriminator) {
+    out.push("    if (val.is_object()) {");
+    out.push(`        const auto discIt = val.find(${cppStringLiteral(v.discriminator)});`);
+    out.push("        if (discIt != val.end()) {");
+    out.push("            const auto& disc = *discIt;");
+    for (const opt of v.options) {
+      if (opt.discriminatorValue === undefined) continue;
+      out.push(`            if (${emitDiscriminatorCheck("disc", opt.discriminatorValue)}) {`);
+      out.push(`                return ${emitFromJsonValueExpr("val", opt.typeNode)};`);
+      out.push("            }");
+    }
+    out.push("        }");
+    out.push("    }");
+  } else {
+    const ordered = [...v.options].sort((a, b) => {
+      const score = (t: TypeIR): number => {
+        if (t.kind === "struct") {
+          const decl = structByName.get(t.name);
+          return decl && getStructLiteralFields(decl).length > 0 ? 0 : 1;
+        }
+        return 0;
+      };
+      return score(a.typeNode) - score(b.typeNode);
+    });
+
+    for (const opt of ordered) {
+      const t = opt.typeNode;
+      if (t.kind === "enum") {
+        out.push("    if (val.is_string()) {");
+        out.push(
+          `        if (const auto parsed = fromJsonString_${t.name}(val.get_ref<const std::string&>())) {`
+        );
+        out.push("            return *parsed;");
+        out.push("        }");
+        out.push("    }");
+      } else if (t.kind === "variant") {
+        out.push("    {");
+        out.push(`        auto parsed = fromJson_${t.name}(val);`);
+        out.push("        if (!std::holds_alternative<nlohmann::json>(parsed)) {");
+        out.push("            return parsed;");
+        out.push("        }");
+        out.push("    }");
+      } else if (t.kind === "struct") {
+        const decl = structByName.get(t.name);
+        const literals = decl ? getStructLiteralFields(decl) : [];
+        if (literals.length > 0) {
+          out.push("    if (val.is_object()) {");
+          const checks = literals
+            .map(
+              (lit) =>
+                `(val.contains(${cppStringLiteral(lit.jsonKey)}) && ${emitDiscriminatorCheck(`val.at(${cppStringLiteral(lit.jsonKey)})`, lit.value)})`
+            )
+            .join(" && ");
+          out.push(`        if (${checks}) {`);
+          out.push(`            return ${t.name}::fromJson(val);`);
+          out.push("        }");
+          out.push("    }");
+        } else {
+          out.push(`    if (val.is_object()) { return ${t.name}::fromJson(val); }`);
+        }
+      } else {
+        const cond = emitJsonTypePredicate("val", t);
+        out.push(`    if (${cond}) { return ${emitFromJsonValueExpr("val", t)}; }`);
+      }
+    }
+  }
+  out.push("    return val;");
+  out.push("}", "");
+
+  const unique = getUniqueVariantOptions(v);
+  out.push(`nlohmann::json toJson_${v.name}(const ${v.name}& val) {`);
+  out.push("    return std::visit([](const auto& item) -> nlohmann::json {");
+  out.push("        using T = std::decay_t<decltype(item)>;");
+  unique.forEach((opt, idx) => {
+    const branch = idx === 0 ? "if constexpr" : "else if constexpr";
+    out.push(`        ${branch} (std::is_same_v<T, ${opt.cppType}>) {`);
+    out.push(`            return ${emitToJsonValueExpr("item", opt.typeNode)};`);
+    out.push("        }");
+  });
+  out.push("        return nlohmann::json(nullptr);");
+  out.push("    }, val);");
+  out.push("}", "");
+}
+
+function emitTypedValueAssign(
+  out: string[],
+  f: FieldDecl,
+  indent: string,
+  assignParsed: (parsedExpr: string, extraIndent: string) => void
+): void {
+  if (f.typeNode.kind === "enum") {
+    out.push(`${indent}if (val.is_string()) {`);
+    out.push(
+      `${indent}    if (const auto parsed = fromJsonString_${f.typeNode.name}(val.get_ref<const std::string&>())) {`
+    );
+    assignParsed("*parsed", `${indent}        `);
+    out.push(`${indent}    } else {`);
+    out.push(`${indent}        out.extras[key] = val;`);
+    out.push(`${indent}    }`);
+    out.push(`${indent}} else {`);
+    out.push(`${indent}    out.extras[key] = val;`);
+    out.push(`${indent}}`);
+    return;
+  }
+
+  const pred = emitJsonTypePredicate("val", f.typeNode);
+  if (pred === "true") {
+    assignParsed(emitFromJsonValueExpr("val", f.typeNode), indent);
+  } else {
+    out.push(`${indent}if (${pred}) {`);
+    assignParsed(emitFromJsonValueExpr("val", f.typeNode), `${indent}    `);
+    out.push(`${indent}} else {`);
+    out.push(`${indent}    out.extras[key] = val;`);
+    out.push(`${indent}}`);
+  }
+}
+
+function emitFieldParseBody(out: string[], f: FieldDecl): void {
+  const indent = "            ";
+  const baseCpp = portableCppTypeOf(f.typeNode);
+  const clearOmitted =
+    f.nonOptionalBitIndex !== undefined
+      ? `out.omittedFields_.reset(${f.nonOptionalBitIndex});`
+      : "";
+
+  const assignParsed = (parsedExpr: string, extraIndent: string): void => {
+    if (f.optional && f.nullable) {
+      out.push(`${extraIndent}out.${f.cppName} = Nullable<${baseCpp}>{${parsedExpr}};`);
+    } else {
+      out.push(`${extraIndent}out.${f.cppName} = ${parsedExpr};`);
+    }
+    if (clearOmitted) {
+      out.push(`${extraIndent}${clearOmitted}`);
+    }
+  };
+
+  if (f.nullable) {
+    out.push(`${indent}if (val.is_null()) {`);
+    if (f.optional) {
+      out.push(`${indent}    out.${f.cppName} = Nullable<${baseCpp}>{std::nullopt};`);
+    } else {
+      out.push(`${indent}    out.${f.cppName} = std::nullopt;`);
+      if (clearOmitted) {
+        out.push(`${indent}    ${clearOmitted}`);
+      }
+    }
+    out.push(`${indent}} else {`);
+    emitTypedValueAssign(out, f, `${indent}    `, assignParsed);
+    out.push(`${indent}}`);
+  } else {
+    emitTypedValueAssign(out, f, indent, assignParsed);
+  }
+}
+
+function emitStructSource(out: string[], s: StructDecl): void {
+  out.push(`${s.name} ${s.name}::fromJson(const nlohmann::json& obj) {`);
+  out.push(`    ${s.name} out;`);
+  if (s.nonOptionalCount > 0) {
+    out.push("    out.omittedFields_.set();");
+  }
+  out.push("    if (!obj.is_object()) { return out; }");
+  out.push("    for (const auto& [key, val] : obj.items()) {");
+
+  if (s.fields.length === 0) {
+    out.push("        out.extras[key] = val;");
+  } else {
+    s.fields.forEach((f, idx) => {
+      const branch = idx === 0 ? "if" : "else if";
+      out.push(`        ${branch} (key == ${cppStringLiteral(f.jsonKey)}) {`);
+      emitFieldParseBody(out, f);
+      out.push("        }");
+    });
+    out.push("        else {");
+    out.push("            out.extras[key] = val;");
+    out.push("        }");
+  }
+
+  out.push("    }");
+  out.push("    return out;");
+  out.push("}", "");
+
+  out.push(`nlohmann::json ${s.name}::toJson() const {`);
+  out.push("    nlohmann::json obj = extras.is_object() ? extras : nlohmann::json::object();");
+  for (const f of s.fields) {
+    if (f.optional && f.nullable) {
+      out.push(`    if (${f.cppName}.has_value()) {`);
+      out.push(`        if (${f.cppName}->value.has_value()) {`);
+      out.push(
+        `            obj[${cppStringLiteral(f.jsonKey)}] = ${emitToJsonValueExpr(`*${f.cppName}->value`, f.typeNode)};`
+      );
+      out.push("        } else {");
+      out.push(`            obj[${cppStringLiteral(f.jsonKey)}] = nullptr;`);
+      out.push("        }");
+      out.push("    }");
+    } else if (f.optional) {
+      out.push(`    if (${f.cppName}.has_value()) {`);
+      out.push(
+        `        obj[${cppStringLiteral(f.jsonKey)}] = ${emitToJsonValueExpr(`*${f.cppName}`, f.typeNode)};`
+      );
+      out.push("    }");
+    } else if (f.nullable) {
+      out.push(`    if (!omittedFields_.test(${f.nonOptionalBitIndex})) {`);
+      out.push(`        if (${f.cppName}.has_value()) {`);
+      out.push(
+        `            obj[${cppStringLiteral(f.jsonKey)}] = ${emitToJsonValueExpr(`*${f.cppName}`, f.typeNode)};`
+      );
+      out.push("        } else {");
+      out.push(`            obj[${cppStringLiteral(f.jsonKey)}] = nullptr;`);
+      out.push("        }");
+      out.push("    }");
+    } else {
+      out.push(`    if (!omittedFields_.test(${f.nonOptionalBitIndex})) {`);
+      out.push(
+        `        obj[${cppStringLiteral(f.jsonKey)}] = ${emitToJsonValueExpr(f.cppName, f.typeNode)};`
+      );
+      out.push("    }");
+    }
+  }
+  out.push("    return obj;");
+  out.push("}", "");
+}
+
+function reflectKindOf(t: TypeIR): string {
+  switch (t.kind) {
+    case "string":
+      return "FieldKind::String";
+    case "number":
+      return t.isInt ? "FieldKind::Int" : "FieldKind::Double";
+    case "boolean":
+      return "FieldKind::Bool";
+    case "enum":
+      return "FieldKind::Enum";
+    case "struct":
+      return "FieldKind::Struct";
+    case "indirect":
+      return "FieldKind::Indirect";
+    case "variant":
+      return "FieldKind::Variant";
+    case "array":
+      return "FieldKind::Array";
+    case "map":
+      return "FieldKind::Map";
+    case "tuple":
+      return "FieldKind::Tuple";
+    case "jsonValue":
+      return "FieldKind::JsonValue";
+    case "nullable":
+      return reflectKindOf(t.inner);
+    case "custom":
+      return "FieldKind::Custom";
+  }
+}
+
+function reflectTypeNameOf(t: TypeIR): string {
+  switch (t.kind) {
+    case "enum":
+    case "struct":
+    case "indirect":
+    case "variant":
+      return t.name;
+    case "array":
+      return reflectTypeNameOf(t.element);
+    case "map":
+      return reflectTypeNameOf(t.value);
+    case "nullable":
+      return reflectTypeNameOf(t.inner);
+    case "tuple":
+      return t.items.length > 0 ? reflectTypeNameOf(t.items[0]) : "";
+    case "number":
+      return t.isInt ? "int64_t" : "double";
+    case "string":
+      return "string";
+    case "boolean":
+      return "bool";
+    case "custom":
+      return t.cppType ?? "json";
+    default:
+      return "json";
+  }
+}
+
+function serializeDefaultJson(f: FieldDecl): string {
+  if (!f.hasDefault || f.defaultValue === undefined || typeof f.defaultValue === "function") {
+    return "";
+  }
+  try {
+    return JSON.stringify(f.defaultValue);
+  } catch {
+    return "";
+  }
+}
+
+function emitReflectionHeader(walk: WalkResult, opts: PortableEmitOptions): string {
+  const out: string[] = [
+    "// GENERATED FILE — DO NOT EDIT.",
+    `// Source of truth: ${opts.sourceLabel}`,
+    `// Regenerate with: ${opts.regenerateCommand}`,
+    "",
+    "#pragma once",
+    "",
+    "#include <array>",
+    "#include <cstdint>",
+    "#include <optional>",
+    "#include <span>",
+    "#include <string_view>",
+    "",
+    `namespace ${opts.namespaceName}::reflect {`,
+    "",
+    "enum class FieldKind {",
+    "    String,",
+    "    Int,",
+    "    Double,",
+    "    Bool,",
+    "    Enum,",
+    "    Struct,",
+    "    Indirect,",
+    "    Variant,",
+    "    Array,",
+    "    Map,",
+    "    Tuple,",
+    "    JsonValue,",
+    "    Custom,",
+    "};",
+    "",
+    "struct FieldMeta {",
+    "    std::string_view jsonKey;",
+    "    std::string_view cppName;",
+    "    FieldKind kind;",
+    "    std::string_view typeName;",
+    "    bool optional;",
+    "    bool nullable;",
+    "    bool hasDefault;",
+    "    std::string_view defaultJson;",
+    "    bool hasMin;",
+    "    double minValue;",
+    "    bool minExclusive;",
+    "    bool hasMax;",
+    "    double maxValue;",
+    "    bool maxExclusive;",
+    "    int64_t minLength;",
+    "    int64_t maxLength;",
+    "    int64_t tupleSize;",
+    "    std::string_view pattern;",
+    "    std::span<const std::string_view> enumValues;",
+    "};",
+    "",
+    "struct EnumMeta {",
+    "    std::string_view name;",
+    "    std::span<const std::string_view> values;",
+    "};",
+    "",
+    "struct StructMeta {",
+    "    std::string_view name;",
+    "    bool isStrict;",
+    "    std::span<const FieldMeta> fields;",
+    "};",
+    "",
+    "namespace detail {"
+  ];
+
+  const enumMap = new Map<string, EnumDecl>(walk.enums.map((e) => [e.name, e]));
+
+  for (const e of walk.enums) {
+    if (e.entries.length === 0) {
+      out.push(`inline constexpr std::span<const std::string_view> kEnum_${e.name}{};`);
+    } else {
+      const vals = e.entries.map((en) => `std::string_view(${cppStringLiteral(en.jsonValue)})`).join(", ");
+      out.push(
+        `inline constexpr std::array<std::string_view, ${e.entries.length}> kEnum_${e.name} = {${vals}};`
+      );
+    }
+  }
+  if (walk.enums.length > 0) out.push("");
+
+  for (const s of walk.structs) {
+    if (s.fields.length === 0) {
+      out.push(`inline constexpr std::span<const FieldMeta> kFields_${s.name}{};`);
+      continue;
+    }
+    out.push(`inline constexpr std::array<FieldMeta, ${s.fields.length}> kFields_${s.name} = {{`);
+    for (const f of s.fields) {
+      const defJson = serializeDefaultJson(f);
+      const hasMin = f.constraints.min !== undefined;
+      const hasMax = f.constraints.max !== undefined;
+      const minLen = f.constraints.exactLength ?? f.constraints.minLength ?? -1;
+      const maxLen = f.constraints.exactLength ?? f.constraints.maxLength ?? -1;
+      const tupleSize = f.typeNode.kind === "tuple" ? f.typeNode.items.length : -1;
+      const enumSpan =
+        f.typeNode.kind === "enum" && enumMap.has(f.typeNode.name)
+          ? `kEnum_${f.typeNode.name}`
+          : "std::span<const std::string_view>{}";
+      out.push(
+        `    {${cppStringLiteral(f.jsonKey)}, ${cppStringLiteral(f.cppName)}, ${reflectKindOf(f.typeNode)}, ${cppStringLiteral(reflectTypeNameOf(f.typeNode))}, ${f.optional ? "true" : "false"}, ${f.nullable ? "true" : "false"}, ${defJson.length > 0 ? "true" : "false"}, ${cppStringLiteral(defJson)}, ${hasMin ? "true" : "false"}, ${formatDouble(f.constraints.min ?? 0)}, ${f.constraints.minExclusive ? "true" : "false"}, ${hasMax ? "true" : "false"}, ${formatDouble(f.constraints.max ?? 0)}, ${f.constraints.maxExclusive ? "true" : "false"}, ${Math.trunc(minLen)}, ${Math.trunc(maxLen)}, ${tupleSize}, ${cppStringLiteral(f.constraints.pattern ?? "")}, ${enumSpan}},`
+      );
+    }
+    out.push("}};");
+  }
+  out.push("");
+
+  if (walk.enums.length === 0) {
+    out.push("inline constexpr std::span<const EnumMeta> kAllEnums{};");
+  } else {
+    out.push(`inline constexpr std::array<EnumMeta, ${walk.enums.length}> kAllEnums = {{`);
+    for (const e of walk.enums) {
+      out.push(`    {${cppStringLiteral(e.name)}, kEnum_${e.name}},`);
+    }
+    out.push("}};");
+  }
+  out.push("");
+
+  if (walk.structs.length === 0) {
+    out.push("inline constexpr std::span<const StructMeta> kAllStructs{};");
+  } else {
+    out.push(`inline constexpr std::array<StructMeta, ${walk.structs.length}> kAllStructs = {{`);
+    for (const s of walk.structs) {
+      out.push(
+        `    {${cppStringLiteral(s.name)}, ${s.isStrict ? "true" : "false"}, kFields_${s.name}},`
+      );
+    }
+    out.push("}};");
+  }
+
+  out.push(
+    "}  // namespace detail",
+    "",
+    "constexpr std::span<const EnumMeta> allEnums() noexcept { return detail::kAllEnums; }",
+    "constexpr std::span<const StructMeta> allStructs() noexcept { return detail::kAllStructs; }",
+    "",
+    "constexpr std::optional<EnumMeta> findEnumMeta(std::string_view name) noexcept {",
+    "    for (const auto& entry : detail::kAllEnums) {",
+    "        if (entry.name == name) return entry;",
+    "    }",
+    "    return std::nullopt;",
+    "}",
+    "",
+    "constexpr std::optional<StructMeta> findStructMeta(std::string_view name) noexcept {",
+    "    for (const auto& entry : detail::kAllStructs) {",
+    "        if (entry.name == name) return entry;",
+    "    }",
+    "    return std::nullopt;",
+    "}",
+    "",
+    `}  // namespace ${opts.namespaceName}::reflect`,
+    ""
+  );
+
+  return out.join("\n");
+}
+
+export function emitPortableCpp(
+  walk: WalkResult,
+  opts: PortableEmitOptions
+): GeneratedPortableCppFiles {
+  const h: string[] = [];
+  const cpp: string[] = [];
+  const structByName = new Map<string, StructDecl>(walk.structs.map((s) => [s.name, s]));
+  const policy = opts.validationPolicy ?? "validation-only; Schema.cpp enforces strict ingress validation";
+
+  const banner = [
+    "// GENERATED FILE — DO NOT EDIT.",
+    `// Source of truth: ${opts.sourceLabel}`,
+    `// Regenerate with: ${opts.regenerateCommand}`,
+    ""
+  ];
+
+  h.push(...banner);
+  h.push(`// Skipped refinements (${policy}): ${walk.skippedRefinements.length}`);
+  for (const [idx, ref] of walk.skippedRefinements.entries()) {
+    h.push(
+      `//   ${idx + 1}. ${ref.path} (${ref.schemaName}, def=${ref.defType}): ${ref.kind}#${ref.index}`
+    );
+  }
+  h.push("");
+
+  h.push(
+    "#pragma once",
+    "",
+    "#include <nlohmann/json.hpp>",
+    "",
+    "#include <array>",
+    "#include <bitset>",
+    "#include <cstdint>",
+    "#include <map>",
+    "#include <memory>",
+    "#include <optional>",
+    "#include <string>",
+    "#include <string_view>",
+    "#include <tuple>",
+    "#include <type_traits>",
+    "#include <variant>",
+    "#include <vector>",
+    "",
+    `namespace ${opts.namespaceName} {`,
+    "",
+    "// Distinguishes an omitted optional key from an explicit JSON null.",
+    "template <typename T>",
+    "struct Nullable {",
+    "    std::optional<T> value;",
+    "    bool operator==(const Nullable&) const = default;",
+    "};",
+    ""
+  );
+
+  for (const s of walk.structs) {
+    h.push(`struct ${s.name};`);
+  }
+  if (walk.structs.length > 0) h.push("");
+
+  for (const e of walk.enums) {
+    h.push(`enum class ${e.name} {`);
+    for (const entry of e.entries) {
+      h.push(`    ${entry.cppName},`);
+    }
+    h.push("};");
+    h.push(`std::string_view toJsonString(${e.name} value) noexcept;`);
+    h.push(`std::optional<${e.name}> fromJsonString_${e.name}(std::string_view value) noexcept;`);
+    h.push("");
+  }
+
+  for (const item of walk.decls) {
+    if (item.kind === "struct") {
+      emitStructHeader(h, item.decl, walk.enums);
+    } else {
+      emitVariantHeader(h, item.decl);
+    }
+  }
+
+  h.push(`}  // namespace ${opts.namespaceName}`, "");
+
+  cpp.push(...banner);
+  cpp.push(`#include "${opts.headerFileName}"`, "");
+  cpp.push("#include <cctype>");
+  cpp.push("#include <cmath>", "");
+  cpp.push(`namespace ${opts.namespaceName} {`, "");
+  cpp.push(
+    "namespace detail {",
+    "[[maybe_unused]] inline std::string trimString(std::string_view sv) {",
+    "    size_t start = 0;",
+    "    while (start < sv.size() && std::isspace(static_cast<unsigned char>(sv[start]))) ++start;",
+    "    size_t end = sv.size();",
+    "    while (end > start && std::isspace(static_cast<unsigned char>(sv[end - 1]))) --end;",
+    "    return std::string(sv.substr(start, end - start));",
+    "}",
+    "[[maybe_unused]] inline int64_t toInt64(const nlohmann::json& v) {",
+    "    if (v.is_number_integer()) return v.get<int64_t>();",
+    "    if (v.is_number_unsigned()) return static_cast<int64_t>(v.get<uint64_t>());",
+    "    return static_cast<int64_t>(v.get<double>());",
+    "}",
+    "}  // namespace detail",
+    ""
+  );
+
+  for (const e of walk.enums) {
+    emitEnumSource(cpp, e);
+  }
+  for (const item of walk.decls) {
+    if (item.kind === "struct") {
+      emitStructSource(cpp, item.decl);
+    } else {
+      emitVariantSource(cpp, item.decl, structByName);
+    }
+  }
+
+  cpp.push(`}  // namespace ${opts.namespaceName}`, "");
+
+  const skippedRefinementsJson =
+    JSON.stringify(
+      {
+        source: opts.sourceLabel,
+        policy,
+        count: walk.skippedRefinements.length,
+        refinements: walk.skippedRefinements
+      },
+      null,
+      2
+    ) + "\n";
+
+  return {
+    header: h.join("\n"),
+    source: cpp.join("\n"),
+    reflectionHeader: emitReflectionHeader(walk, opts),
+    skippedRefinementsJson
+  };
+}
