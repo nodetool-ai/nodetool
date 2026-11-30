@@ -6,13 +6,22 @@
 #include <regex>
 namespace nodetool::game {
 namespace {
-thread_local std::function<void()> cancellationCheck;
-thread_local unsigned recoveryDepth = 0;
+std::function<void()> &cancellationCheckSlot() {
+    static thread_local std::function<void()> slot;
+    return slot;
 }
-void setCancellationCheck(std::function<void()> check) { cancellationCheck = std::move(check); }
-void checkCancellation() { if (recoveryDepth == 0 && cancellationCheck) { cancellationCheck(); } }
-CancellationRecoveryScope::CancellationRecoveryScope() noexcept { ++recoveryDepth; }
-CancellationRecoveryScope::~CancellationRecoveryScope() { --recoveryDepth; }
+unsigned &recoveryDepthSlot() noexcept {
+    static thread_local unsigned depth = 0;
+    return depth;
+}
+}
+void setCancellationCheck(std::function<void()> check) { cancellationCheckSlot() = std::move(check); }
+void checkCancellation() {
+    auto &check = cancellationCheckSlot();
+    if (recoveryDepthSlot() == 0 && check) { check(); }
+}
+CancellationRecoveryScope::CancellationRecoveryScope() noexcept { ++recoveryDepthSlot(); }
+CancellationRecoveryScope::~CancellationRecoveryScope() { --recoveryDepthSlot(); }
 namespace {
 [[noreturn]] void invalid(const std::string& path, const std::string& message) {
     throw Error("validation_error", message, path);

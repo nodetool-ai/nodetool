@@ -34,6 +34,8 @@ namespace {
 using V4 = std::array<float, 4>;
 constexpr int MaxDraws = 4096, MaxShadows = 28, MaxLights = 32;
 constexpr std::size_t MeshByteBudget = 128 * 1024 * 1024,
+                      DynamicMeshByteBudget = 32ULL * 1024ULL * 1024ULL,
+                      MaxDynamicMeshEntries = 256,
                       TexturePixelBudget = 64 * 1024 * 1024,
                       TextureByteBudget = 256 * 1024 * 1024;
 constexpr std::uint64_t PostFXMaxTargetBytes = 512ULL * 1024 * 1024;
@@ -386,6 +388,9 @@ struct Scene3D::State {
     int vertexCount = 0, indexCount = 0;
     QVector3D center;
     std::size_t bytes = 0;
+    bool dynamic = false;
+    std::uint64_t lastUsedFrame = 0;
+    std::uint64_t lastUsedOrder = 0;
   };
   std::map<std::string, Texture> textures;
   std::map<const ModelImage *, std::string> imageKeys;
@@ -397,7 +402,9 @@ struct Scene3D::State {
   std::unique_ptr<QRhiShaderResourceBindings> copyBindings, hudBindings;
   std::shared_ptr<const SceneModels3D> models;
   std::shared_ptr<const RenderImages> images;
-  std::size_t meshBytes = 0, texturePixels = 0, textureBytes = 0;
+  std::size_t meshBytes = 0, dynamicMeshBytes = 0, dynamicMeshCount = 0,
+              dynamicMeshAllocations = 0, texturePixels = 0, textureBytes = 0;
+  std::uint64_t frameIndex = 0, dynamicAccessOrder = 0;
   bool defaultsUploaded = false;
   QRhiTexture *copiedTexture = nullptr;
   PostFX3D post;
@@ -413,7 +420,14 @@ struct Scene3D::State {
   std::size_t skyBuilds = 0;
   Decals3D decals;
   Effects3D effects;
-  std::set<std::string> dynamicMeshes;
+  struct DynamicCacheScope {
+    std::string documentId;
+    std::int64_t documentRevision = 0;
+    std::string sceneId;
+    std::int64_t generation = 0;
+    bool operator==(const DynamicCacheScope &) const = default;
+  };
+  std::optional<DynamicCacheScope> dynamicCacheScope;
   struct Draw {
     Mesh *mesh = nullptr;
     MaterialUniform material;
@@ -878,6 +892,46 @@ struct Scene3D::State {
     texturePixels += pixels;
     textures.emplace(id, std::move(target));
   }
+  void clearDynamicMeshes() {
+    for (auto entry = meshes.begin(); entry != meshes.end();) {
+      if (entry->second.dynamic) {
+        meshBytes -= entry->second.bytes;
+        dynamicMeshBytes -= entry->second.bytes;
+        --dynamicMeshCount;
+        entry = meshes.erase(entry);
+      } else {
+        ++entry;
+      }
+    }
+  }
+  bool evictOldestUnusedDynamicMesh() {
+    auto victim = meshes.end();
+    for (auto it = meshes.begin(); it != meshes.end(); ++it) {
+      if (!it->second.dynamic || it->second.lastUsedFrame >= frameIndex) {
+        continue;
+      }
+      if (victim == meshes.end() ||
+          it->second.lastUsedOrder < victim->second.lastUsedOrder) {
+        victim = it;
+      }
+    }
+    if (victim == meshes.end()) {
+      return false;
+    }
+    meshBytes -= victim->second.bytes;
+    dynamicMeshBytes -= victim->second.bytes;
+    --dynamicMeshCount;
+    meshes.erase(victim);
+    return true;
+  }
+  void trimDynamicMeshes() {
+    while (dynamicMeshCount > MaxDynamicMeshEntries ||
+           dynamicMeshBytes > DynamicMeshByteBudget) {
+      if (!evictOldestUnusedDynamicMesh()) {
+        break;
+      }
+    }
+  }
   Mesh &mesh(const std::string &id, const std::vector<Vertex3D> &vertices,
              const std::vector<std::uint32_t> &indices,
              QRhiResourceUpdateBatch *update) {
@@ -887,7 +941,15 @@ struct Scene3D::State {
     }
     const std::size_t bytes = vertices.size() * sizeof(Vertex3D) +
                               indices.size() * sizeof(std::uint32_t);
-    if (vertices.empty() || bytes > MeshByteBudget - meshBytes) {
+    if (vertices.empty() || bytes > MeshByteBudget) {
+      throw Error("resource_limit", "Scene GPU mesh cache budget exceeded");
+    }
+    while (bytes > MeshByteBudget - meshBytes) {
+      if (!evictOldestUnusedDynamicMesh()) {
+        break;
+      }
+    }
+    if (bytes > MeshByteBudget - meshBytes) {
       throw Error("resource_limit", "Scene GPU mesh cache budget exceeded");
     }
     Mesh result;
@@ -929,7 +991,6 @@ struct Scene3D::State {
                     const std::vector<Vertex3D> &vertices,
                     const std::vector<std::uint32_t> &indices,
                     QRhiResourceUpdateBatch *updates) {
-    dynamicMeshes.insert(key);
     const auto bytes = vertices.size() * sizeof(Vertex3D) +
                        indices.size() * sizeof(std::uint32_t);
     auto found = meshes.find(key);
@@ -937,17 +998,33 @@ struct Scene3D::State {
         (found->second.vertexCount != int(vertices.size()) ||
          found->second.indexCount != int(indices.size()))) {
       meshBytes -= found->second.bytes;
+      if (found->second.dynamic) {
+        dynamicMeshBytes -= found->second.bytes;
+        --dynamicMeshCount;
+      }
       meshes.erase(found);
       found = meshes.end();
     }
     if (found == meshes.end()) {
-      if (vertices.empty() || bytes > MeshByteBudget - meshBytes) {
+      if (vertices.empty() || bytes > MeshByteBudget) {
+        throw Error("resource_limit", "Scene dynamic mesh budget exceeded");
+      }
+      while (bytes > MeshByteBudget - meshBytes ||
+             dynamicMeshCount >= MaxDynamicMeshEntries ||
+             bytes > DynamicMeshByteBudget ||
+             dynamicMeshBytes > DynamicMeshByteBudget - bytes) {
+        if (!evictOldestUnusedDynamicMesh()) {
+          break;
+        }
+      }
+      if (bytes > MeshByteBudget - meshBytes) {
         throw Error("resource_limit", "Scene dynamic mesh budget exceeded");
       }
       Mesh result;
       result.vertexCount = int(vertices.size());
       result.indexCount = int(indices.size());
       result.bytes = bytes;
+      result.dynamic = true;
       result.vertices.reset(
           rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
                          int(vertices.size() * sizeof(Vertex3D))));
@@ -964,8 +1041,13 @@ struct Scene3D::State {
         updates->uploadStaticBuffer(result.indices.get(), indices.data());
       }
       meshBytes += bytes;
+      dynamicMeshBytes += bytes;
+      ++dynamicMeshCount;
+      ++dynamicMeshAllocations;
       found = meshes.emplace(key, std::move(result)).first;
     }
+    found->second.lastUsedFrame = frameIndex;
+    found->second.lastUsedOrder = ++dynamicAccessOrder;
     updates->updateDynamicBuffer(found->second.vertices.get(), 0,
                                  int(vertices.size() * sizeof(Vertex3D)),
                                  vertices.data());
@@ -1303,6 +1385,9 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
     s.textures.clear();
     s.imageKeys.clear();
     s.meshBytes = 0;
+    s.dynamicMeshBytes = 0;
+    s.dynamicMeshCount = 0;
+    s.dynamicCacheScope.reset();
     s.texturePixels = 0;
     s.textureBytes = 0;
     s.defaultsUploaded = false;
@@ -1310,6 +1395,15 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
     s.images = images;
     s.decals.clear();
   }
+  const std::string activeSceneId =
+      frame.sceneId.empty() ? document.initialSceneId : frame.sceneId;
+  const State::DynamicCacheScope dynamicScope{document.id, document.revision,
+                                              activeSceneId, frame.generation};
+  if (!s.dynamicCacheScope.has_value() || *s.dynamicCacheScope != dynamicScope) {
+    s.clearDynamicMeshes();
+    s.dynamicCacheScope = dynamicScope;
+  }
+  ++s.frameIndex;
   auto *update = rhi->nextResourceUpdateBatch();
   QImage white(1, 1, QImage::Format_RGBA8888);
   white.fill(Qt::white);
@@ -1496,7 +1590,6 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   skyCamera.far = far;
   s.sky.prepareBackground(update, s.hdrPass.get(), skyCamera);
   s.draws.clear();
-  s.dynamicMeshes.clear();
   const auto append = [&](State::Mesh &mesh, MaterialUniform m,
                           const ModelMaterial &source, const std::string &asset,
                           bool cast, bool decal = false) {
@@ -1787,15 +1880,7 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
     draw.depth = batch.depth;
     draw.additive = batch.additive;
   }
-  for (auto entry = s.meshes.begin(); entry != s.meshes.end();) {
-    if (entry->first.starts_with("dynamic:") &&
-        !s.dynamicMeshes.contains(entry->first)) {
-      s.meshBytes -= entry->second.bytes;
-      entry = s.meshes.erase(entry);
-    } else {
-      ++entry;
-    }
-  }
+  s.trimDynamicMeshes();
   s.planShadows(scene, env, orderedEntities, view, projection, world, update);
   QByteArray materials(int(s.draws.size()) * s.materialStride, 0);
   for (const auto &draw : s.draws) {
@@ -1913,13 +1998,15 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
            "{\"builds\":" + std::to_string(s.skyBuilds) +
                ",\"textureBytes\":" + std::to_string(skyTexBytes) +
                ",\"enabled\":" + (skyReport.iblReady ? "true" : "false") +
-               ",\"maxMip\":8,\"ggxSamples\":32}");
+               ",\"maxMip\":" + std::to_string(Sky3D::MaxMip) +
+               ",\"ggxSamples\":" + std::to_string(Sky3D::GgxSamples) + "}");
   setExtra("shadowTextureBytes",
            std::to_string(shadowBytes(s.directionalDepth) +
                           shadowBytes(s.pointDepth)));
   setExtra("scenePipelineCount",
            std::to_string(s.pipelines.size() + s.shadowPipelines.size()));
   setExtra("sceneMeshCount", std::to_string(s.meshes.size()));
+  setExtra("dynamicMeshAllocations", std::to_string(s.dynamicMeshAllocations));
   setExtra("sceneImageTextureCount", std::to_string(s.textures.size()));
   setExtra("camera", formatCameraJson(camera));
   setExtra("vertices", std::to_string(triangles * 3));

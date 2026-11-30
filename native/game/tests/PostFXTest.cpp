@@ -307,6 +307,183 @@ private slots:
     QCOMPARE(resetReport, PostFXReport3D{});
     QCOMPARE(post.completedPasses(), 0);
   }
+
+  void sanitizeNanAndInfHdr() {
+    initializeShaders();
+    auto testRhi = createTestRhi();
+    auto &rhi = testRhi.rhi;
+    QVERIFY2(rhi != nullptr, "PostFX NaN/Inf tests require a real OpenGL QRhi");
+
+    PostFX3D post;
+    constexpr int width = 128, height = 96;
+    std::vector<qfloat16> cleanLogical(std::size_t(width) * height * 4);
+    for (int y = 0; y < height; ++y) {
+      for (int x = 0; x < width; ++x) {
+        const bool hotspot = x >= 8 && x < 16 && y >= 8 && y < 16;
+        const std::array<float, 4> color{
+            hotspot ? 6.0f : 0.15f, hotspot ? 4.0f : 0.20f,
+            hotspot ? 2.0f : 0.25f, 1.0f};
+        for (int c = 0; c < 4; ++c) {
+          cleanLogical[(std::size_t(y) * width + x) * 4 + c] = qfloat16(color[c]);
+        }
+      }
+    }
+
+    auto zeroedLogical = cleanLogical;
+    auto corruptLogical = cleanLogical;
+    const auto setHalfPixel = [](std::vector<qfloat16> &buf, int x, int y, quint16 bits) {
+      const qfloat16 value = std::bit_cast<qfloat16>(bits);
+      for (int c = 0; c < 3; ++c) {
+        buf[(std::size_t(y) * width + x) * 4 + c] = value;
+      }
+      buf[(std::size_t(y) * width + x) * 4 + 3] = qfloat16(1.0f);
+    };
+    constexpr int nanX = 40, nanY = 32;
+    constexpr int posInfX = 88, posInfY = 64;
+    constexpr int negInfX = 64, negInfY = 48;
+    setHalfPixel(zeroedLogical, nanX, nanY, quint16(0x0000));
+    setHalfPixel(zeroedLogical, posInfX, posInfY, quint16(0x0000));
+    setHalfPixel(zeroedLogical, negInfX, negInfY, quint16(0x0000));
+    setHalfPixel(corruptLogical, nanX, nanY, quint16(0x7e00));       // IEEE-754 binary16 qNaN
+    setHalfPixel(corruptLogical, posInfX, posInfY, quint16(0x7c00)); // IEEE-754 binary16 +Inf
+    setHalfPixel(corruptLogical, negInfX, negInfY, quint16(0xfc00)); // IEEE-754 binary16 -Inf
+
+    std::unique_ptr<QRhiTexture> input(
+        rhi->newTexture(QRhiTexture::RGBA16F, {width, height}));
+    QVERIFY(input->create());
+
+    auto renderBuffer = [&](const std::vector<qfloat16> &logical,
+                            const schema::NativeGameEnvironment3D &env) -> QImage {
+      auto physical = logical;
+      if (rhi->isYUpInFramebuffer()) {
+        for (int y = 0; y < height; ++y) {
+          std::copy_n(logical.data() + std::size_t(y) * width * 4,
+                      std::size_t(width) * 4,
+                      physical.data() + std::size_t(height - 1 - y) * width * 4);
+        }
+      }
+      QRhiCommandBuffer *cb = nullptr;
+      if (rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess) {
+        return {};
+      }
+      auto *upload = rhi->nextResourceUpdateBatch();
+      upload->uploadTexture(
+          input.get(),
+          QRhiTextureUploadDescription({QRhiTextureUploadEntry(
+              0, 0,
+              QRhiTextureSubresourceUploadDescription(QByteArray(
+                  reinterpret_cast<const char *>(physical.data()),
+                  qsizetype(physical.size() * sizeof(qfloat16)))))}));
+      cb->resourceUpdate(upload);
+      auto *output = post.renderTyped(rhi.get(), cb, input.get(), {width, height}, env);
+      QRhiReadbackResult result;
+      auto *read = rhi->nextResourceUpdateBatch();
+      read->readBackTexture(QRhiReadbackDescription(output), &result);
+      cb->resourceUpdate(read);
+      if (rhi->endOffscreenFrame() != QRhi::FrameOpSuccess) {
+        return {};
+      }
+      rhi->finish();
+      QImage image(reinterpret_cast<const uchar *>(result.data.constData()),
+                   width, height, QImage::Format_RGBA8888);
+      image = image.copy();
+      if (rhi->isYUpInFramebuffer()) {
+        image = image.flipped(Qt::Vertical);
+      }
+      return image;
+    };
+
+    schema::NativeGameEnvironment3D tonemapEnv;
+    tonemapEnv.postProcessing.enabled = true;
+    tonemapEnv.postProcessing.toneMapping = "agx";
+    tonemapEnv.postProcessing.antialias = "smaa";
+    tonemapEnv.postProcessing.exposure = 1.0;
+
+    schema::NativeGameEnvironment3D bloomEnv = tonemapEnv;
+    bloomEnv.postProcessing.bloom =
+        schema::NativeGameEnvironment3DPostProcessingBloom{
+            .threshold = 0.45, .softness = 0.1, .radius = 0.3, .intensity = 0.65};
+
+    const QImage cleanBloom = renderBuffer(cleanLogical, bloomEnv);
+    const QImage zeroedBloom = renderBuffer(zeroedLogical, bloomEnv);
+    const QImage corruptBloom = renderBuffer(corruptLogical, bloomEnv);
+    const QImage cleanTone = renderBuffer(cleanLogical, tonemapEnv);
+    const QImage zeroedTone = renderBuffer(zeroedLogical, tonemapEnv);
+    const QImage corruptTone = renderBuffer(corruptLogical, tonemapEnv);
+    QVERIFY(!cleanBloom.isNull());
+    QVERIFY(!zeroedBloom.isNull());
+    QVERIFY(!corruptBloom.isNull());
+    QVERIFY(!cleanTone.isNull());
+    QVERIFY(!zeroedTone.isNull());
+    QVERIFY(!corruptTone.isNull());
+
+    const auto nearCorrupt = [&](int x, int y, int radius) {
+      return (std::abs(x - nanX) <= radius && std::abs(y - nanY) <= radius) ||
+             (std::abs(x - posInfX) <= radius && std::abs(y - posInfY) <= radius) ||
+             (std::abs(x - negInfX) <= radius && std::abs(y - negInfY) <= radius);
+    };
+
+    // Baseline background must be a non-black, non-saturated midtone so both
+    // NaN black-out and +Inf white blow-out regressions are detectable.
+    const QColor refMid = cleanBloom.pixelColor(nanX + 8, nanY);
+    QVERIFY2(refMid.red() > 30 && refMid.red() < 220 &&
+                 refMid.green() > 30 && refMid.green() < 220 &&
+                 refMid.blue() > 30 && refMid.blue() < 220,
+             "Baseline midtone must be strictly between black and white");
+
+    for (int y = 0; y < height; ++y) {
+      for (int x = 0; x < width; ++x) {
+        // Non-finite pixels must sanitize identically to finite 0.0 everywhere,
+        // including at the corrupt pixel coordinates themselves.
+        const QColor zb = zeroedBloom.pixelColor(x, y);
+        const QColor cb = corruptBloom.pixelColor(x, y);
+        const int bloomZeroDiff = std::max({std::abs(zb.red() - cb.red()),
+                                            std::abs(zb.green() - cb.green()),
+                                            std::abs(zb.blue() - cb.blue())});
+        QVERIFY2(bloomZeroDiff <= 1,
+                 qPrintable(QString("Sanitized bloom pixel (%1,%2) differed from zeroed reference by %3")
+                                .arg(x)
+                                .arg(y)
+                                .arg(bloomZeroDiff)));
+
+        const QColor zt = zeroedTone.pixelColor(x, y);
+        const QColor ct = corruptTone.pixelColor(x, y);
+        const int toneZeroDiff = std::max({std::abs(zt.red() - ct.red()),
+                                           std::abs(zt.green() - ct.green()),
+                                           std::abs(zt.blue() - ct.blue())});
+        QVERIFY2(toneZeroDiff <= 1,
+                 qPrintable(QString("Sanitized tonemap pixel (%1,%2) differed from zeroed reference by %3")
+                                .arg(x)
+                                .arg(y)
+                                .arg(toneZeroDiff)));
+
+        if (!nearCorrupt(x, y, 4)) {
+          const QColor a = cleanBloom.pixelColor(x, y);
+          const int diff = std::max({std::abs(a.red() - cb.red()),
+                                     std::abs(a.green() - cb.green()),
+                                     std::abs(a.blue() - cb.blue())});
+          QVERIFY2(diff <= 3,
+                   qPrintable(QString("Bloom pixel (%1,%2) diverged from clean baseline by %3")
+                                  .arg(x)
+                                  .arg(y)
+                                  .arg(diff)));
+        }
+        if (!nearCorrupt(x, y, 3)) {
+          const QColor a = cleanTone.pixelColor(x, y);
+          const int diff = std::max({std::abs(a.red() - ct.red()),
+                                     std::abs(a.green() - ct.green()),
+                                     std::abs(a.blue() - ct.blue())});
+          QVERIFY2(diff <= 2,
+                   qPrintable(QString("Tonemap pixel (%1,%2) diverged from clean baseline by %3")
+                                  .arg(x)
+                                  .arg(y)
+                                  .arg(diff)));
+        }
+      }
+    }
+
+    post.reset();
+  }
 };
 QTEST_MAIN(PostFXTest)
 #include "PostFXTest.moc"

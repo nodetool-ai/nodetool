@@ -1,4 +1,6 @@
 #include "render/GameViewport.h"
+#include "render/Scene3D.h"
+#include "render/Sky3D.h"
 #include "NativeGameJsonCodec.h"
 #include "boundary/RuntimeJsonCodec.h"
 #include <QBuffer>
@@ -8,6 +10,7 @@
 #include <QMouseEvent>
 #include <QTemporaryDir>
 #include <QtTest>
+static void initializePbrShaders() { Q_INIT_RESOURCE(game_pbr_shaders); }
 using namespace nodetool::game;
 using Json = nlohmann::json;
 class RenderTest final : public QObject {
@@ -695,6 +698,195 @@ private slots:
       QCOMPARE(reportJson.at("pointLights").get<std::size_t>(), std::size_t(0));
       QCOMPARE(reportJson.at("preparedImages").get<std::size_t>(), std::size_t(1));
     }
+  }
+  void scene3dRetainsHiddenDynamicMeshAndReportsGgxSamples() {
+    initializePbrShaders();
+    QRhiNullInitParams nullParams;
+    std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::Null, &nullParams));
+    QVERIFY(bool(rhi));
+
+    std::unique_ptr<QRhiTexture> colorTex(rhi->newTexture(
+        QRhiTexture::RGBA8, {64, 64}, 1, QRhiTexture::RenderTarget));
+    QVERIFY(colorTex->create());
+    QRhiTextureRenderTargetDescription rtDesc{
+        QRhiColorAttachment(colorTex.get())};
+    std::unique_ptr<QRhiTextureRenderTarget> target(
+        rhi->newTextureRenderTarget(rtDesc));
+    std::unique_ptr<QRhiRenderPassDescriptor> pass(
+        target->newCompatibleRenderPassDescriptor());
+    target->setRenderPassDescriptor(pass.get());
+    QVERIFY(target->create());
+
+    auto skinnedModel = std::make_shared<PreparedModel>();
+    skinnedModel->source = {{"nodes", AssetJson::array({AssetJson::object()})}};
+    ModelPrimitive prim;
+    for (const auto &pos : std::array<std::array<float, 3>, 3>{
+             {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}}}) {
+      ModelVertex v;
+      v.position = pos;
+      v.normal = {0.0f, 0.0f, 1.0f};
+      v.joints = {0, 0, 0, 0};
+      v.weights = {1.0f, 0.0f, 0.0f, 0.0f};
+      prim.vertices.push_back(v);
+    }
+    prim.indices = {0, 1, 2};
+    skinnedModel->meshes = {{prim}};
+    ModelNode node;
+    node.local = identityMatrix();
+    node.mesh = 0;
+    node.skin = 0;
+    skinnedModel->nodes.push_back(node);
+    skinnedModel->roots = {0};
+    ModelSkin skin;
+    skin.joints = {0};
+    skin.inverseBind = {identityMatrix()};
+    skinnedModel->skins.push_back(skin);
+
+    auto models = std::make_shared<SceneModels3D>();
+    (*models)["hero-model"] = skinnedModel;
+    auto images = std::make_shared<RenderImages>();
+    auto fonts = std::make_shared<RenderFonts>();
+
+    schema::NativeGame3dDocument doc;
+    doc.schemaVersion = 5;
+    doc.engine = "native-cpp-1";
+    doc.dimension = "3d";
+    doc.id = "dynamic-cache-doc";
+    doc.title = "Dynamic Cache Test";
+    doc.revision = 1;
+    doc.initialSceneId = "main";
+
+    schema::NativeGameEnvironment3D env;
+    env.background = "#000000";
+    env.ambient.color = "#ffffff";
+    env.ambient.intensity = 1.0;
+    env.sky = schema::NativeGameEnvironment3DSkyProcedural{
+        .kind = "procedural",
+        .turbidity = 2.0,
+        .rayleigh = 1.0,
+        .groundColor = "#202020"};
+    env.shadows.enabled = false;
+    env.postProcessing.enabled = true;
+    env.postProcessing.toneMapping = "agx";
+    env.postProcessing.antialias = "smaa";
+    env.postProcessing.exposure = 1.0;
+
+    auto makeSkinnedEntity = [](const std::string &id) {
+      schema::NativeFrameEntity3D entity;
+      entity.id = id;
+      schema::NativeFrameEntity3DVisualModel vis;
+      vis.kind = "model";
+      vis.assetId = "hero-model";
+      entity.visual = vis;
+      return entity;
+    };
+
+    schema::NativeFrame3D frame;
+    frame.dimension = "3d";
+    frame.tick = 1;
+    frame.generation = 1;
+    frame.sceneId = "main";
+    frame.environment = env;
+    schema::NativeGameFixedCamera cam;
+    cam.position = {0.0, 0.0, 5.0};
+    cam.target = {0.0, 0.0, 0.0};
+    cam.near = 0.1;
+    cam.far = 50.0;
+    frame.camera = cam;
+    frame.entities = {makeSkinnedEntity("hero")};
+
+    Scene3D scene3d;
+    const auto renderFrame = [&](const schema::NativeGame3dDocument &d,
+                                 const schema::NativeFrame3D &f) {
+      QRhiCommandBuffer *cb = nullptr;
+      const auto began = rhi->beginOffscreenFrame(&cb);
+      if (began != QRhi::FrameOpSuccess) {
+        throw Error("render", "beginOffscreenFrame failed");
+      }
+      const RenderReport r =
+          scene3d.renderTyped(rhi.get(), cb, target.get(), d, f, models, images, fonts);
+      const auto ended = rhi->endOffscreenFrame();
+      if (ended != QRhi::FrameOpSuccess) {
+        throw Error("render", "endOffscreenFrame failed");
+      }
+      return r;
+    };
+
+    // Frame 1: skinned entity visible -> allocates 1 dynamic mesh and reports Sky3D::GgxSamples.
+    const RenderReport r1 = renderFrame(doc, frame);
+    QCOMPARE(r1.entitiesRendered, std::size_t(1));
+    QCOMPARE(std::stoull(r1.extras.at("sceneMeshCount").raw), std::size_t(1));
+    const std::size_t heroBytes = std::stoull(r1.extras.at("meshBytes").raw);
+    QVERIFY(heroBytes > 0);
+    QCOMPARE(std::stoull(r1.extras.at("dynamicMeshAllocations").raw), std::size_t(1));
+    const Json boundary1 = boundary::renderReportToBoundaryJson(r1);
+    QCOMPARE(boundary1.at("sky").at("ggxSamples").get<int>(), Sky3D::GgxSamples);
+    QCOMPARE(boundary1.at("sky").at("maxMip").get<int>(), Sky3D::MaxMip);
+
+    // Frame 2: hide entity for a frame -> cached dynamic mesh must be retained.
+    frame.tick = 2;
+    frame.entities.clear();
+    const RenderReport r2 = renderFrame(doc, frame);
+    QCOMPARE(r2.entitiesRendered, std::size_t(0));
+    QCOMPARE(std::stoull(r2.extras.at("sceneMeshCount").raw), std::size_t(1));
+    QCOMPARE(std::stoull(r2.extras.at("meshBytes").raw), heroBytes);
+    QCOMPARE(std::stoull(r2.extras.at("dynamicMeshAllocations").raw), std::size_t(1));
+
+    // Frame 3: re-show entity -> reuses cached entry with zero new allocations.
+    frame.tick = 3;
+    frame.entities = {makeSkinnedEntity("hero")};
+    const RenderReport r3 = renderFrame(doc, frame);
+    QCOMPARE(r3.entitiesRendered, std::size_t(1));
+    QCOMPARE(std::stoull(r3.extras.at("sceneMeshCount").raw), std::size_t(1));
+    QCOMPARE(std::stoull(r3.extras.at("meshBytes").raw), heroBytes);
+    QCOMPARE(std::stoull(r3.extras.at("dynamicMeshAllocations").raw), std::size_t(1));
+
+    // Frame 4: scene change -> evicts stale dynamic meshes from the old scene.
+    frame.tick = 4;
+    frame.sceneId = "level-2";
+    frame.entities.clear();
+    const RenderReport r4 = renderFrame(doc, frame);
+    QCOMPARE(std::stoull(r4.extras.at("sceneMeshCount").raw), std::size_t(0));
+    QCOMPARE(std::stoull(r4.extras.at("meshBytes").raw), std::size_t(0));
+
+    // Frame 5: document revision change -> also evicts dynamic meshes.
+    frame.tick = 5;
+    frame.entities = {makeSkinnedEntity("hero")};
+    const RenderReport r5 = renderFrame(doc, frame);
+    QCOMPARE(std::stoull(r5.extras.at("sceneMeshCount").raw), std::size_t(1));
+    QCOMPARE(std::stoull(r5.extras.at("dynamicMeshAllocations").raw), std::size_t(2));
+
+    doc.revision = 2;
+    frame.tick = 6;
+    frame.entities.clear();
+    const RenderReport r6 = renderFrame(doc, frame);
+    QCOMPARE(std::stoull(r6.extras.at("sceneMeshCount").raw), std::size_t(0));
+    QCOMPARE(std::stoull(r6.extras.at("meshBytes").raw), std::size_t(0));
+
+    // Cap breach: creating >256 distinct dynamic meshes across frames evicts
+    // least-recently-used hidden entries while keeping recent ones cached.
+    std::size_t allocsBeforeLru = std::stoull(r6.extras.at("dynamicMeshAllocations").raw);
+    for (int i = 0; i < 260; ++i) {
+      frame.tick = 10 + i;
+      frame.entities = {makeSkinnedEntity("mob-" + std::to_string(i))};
+      const RenderReport r = renderFrame(doc, frame);
+      QVERIFY(std::stoull(r.extras.at("sceneMeshCount").raw) <= std::size_t(256));
+    }
+    const std::size_t allocsAfterCap = allocsBeforeLru + 260;
+
+    // Most recently used entry ("mob-259") must still be cached (hit).
+    frame.tick = 300;
+    frame.entities = {makeSkinnedEntity("mob-259")};
+    const RenderReport hitReport = renderFrame(doc, frame);
+    QCOMPARE(std::stoull(hitReport.extras.at("dynamicMeshAllocations").raw),
+             allocsAfterCap);
+
+    // Oldest evicted entry ("mob-0") must re-allocate (miss).
+    frame.tick = 301;
+    frame.entities = {makeSkinnedEntity("mob-0")};
+    const RenderReport missReport = renderFrame(doc, frame);
+    QCOMPARE(std::stoull(missReport.extras.at("dynamicMeshAllocations").raw),
+             allocsAfterCap + 1);
   }
 };
 int main(int argc, char **argv) {

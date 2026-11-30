@@ -10,6 +10,11 @@ layout(binding=3) uniform sampler2D t2;
 layout(binding=4) uniform sampler2D t3;
 layout(binding=5) uniform sampler2D t4;
 vec4 sampleRT(sampler2D tex,vec2 uv){return texture(tex,vec2(uv.x,metrics.z>0.5?uv.y:1.0-uv.y));}
+vec3 sanitizeHdr(vec3 c){
+ uvec3 bits=floatBitsToUint(c);
+ bvec3 nonFinite=equal(bits&uvec3(0x7f800000u),uvec3(0x7f800000u));
+ return clamp(mix(c,vec3(0.0),nonFinite),vec3(0.0),vec3(65504.0));
+}
 vec3 agx(vec3 color){
  const mat3 to2020=mat3(vec3(.6274,.0691,.0164),vec3(.3293,.9195,.0880),vec3(.0433,.0113,.8956));
  const mat3 toSRGB=mat3(vec3(1.6605,-.1246,-.0182),vec3(-.5876,1.1329,-.1006),vec3(-.0728,-.0083,1.1187));
@@ -25,10 +30,10 @@ vec3 agx(vec3 color){
 vec3 srgb(vec3 value){return mix(pow(value,vec3(.41666))*1.055-vec3(.055),value*12.92,lessThanEqual(value,vec3(.0031308)));}
 void main(){
  int operation=int(p0.x);
- if(operation==0){vec4 texel=sampleRT(t0,vUv);float l=dot(texel.rgb,vec3(.2126,.7152,.0722));outColor=texel*smoothstep(p1.x,p1.x+p2.w,l);}
+ if(operation==0){vec4 texel=sampleRT(t0,vUv);vec3 rgb=sanitizeHdr(texel.rgb);float l=dot(rgb,vec3(.2126,.7152,.0722));outColor=vec4(rgb,texel.a)*smoothstep(p1.x,p1.x+p2.w,l);}
  else if(operation==1){vec3 sum=sampleRT(t0,vUv).rgb*weights[0].x;for(int i=1;i<22;i++){if(i>=int(p0.y))break;vec2 offset=p0.zw*metrics.xy*float(i);sum+=(sampleRT(t0,vUv+offset).rgb+sampleRT(t0,vUv-offset).rgb)*weights[i].x;}outColor=vec4(sum,1.0);}
  else if(operation==2){vec3 bloom=vec3(0.0);float factors[5]=float[5](1.,.8,.6,.4,.2);bloom+=mix(factors[0],1.2-factors[0],p1.w)*sampleRT(t0,vUv).rgb;bloom+=mix(factors[1],1.2-factors[1],p1.w)*sampleRT(t1,vUv).rgb;bloom+=mix(factors[2],1.2-factors[2],p1.w)*sampleRT(t2,vUv).rgb;bloom+=mix(factors[3],1.2-factors[3],p1.w)*sampleRT(t3,vUv).rgb;bloom+=mix(factors[4],1.2-factors[4],p1.w)*sampleRT(t4,vUv).rgb;bloom*=3.0*p1.z;outColor=vec4(bloom,max(bloom.r,max(bloom.g,bloom.b)));}
- else if(operation==3){outColor=sampleRT(t0,vUv)+sampleRT(t1,vUv);}
- else if(operation==4){vec4 texel=sampleRT(t0,vUv);outColor=vec4(srgb(agx(texel.rgb)),texel.a);}
+ else if(operation==3){vec4 base=sampleRT(t0,vUv);vec4 bloom=sampleRT(t1,vUv);outColor=vec4(sanitizeHdr(base.rgb)+sanitizeHdr(bloom.rgb),base.a+bloom.a);}
+ else if(operation==4){vec4 texel=sampleRT(t0,vUv);outColor=vec4(srgb(agx(sanitizeHdr(texel.rgb))),texel.a);}
  else {vec4 texel=sampleRT(t0,vUv);float d=length(vUv-vec2(.5))*1.41421356;float shade=smoothstep(p2.y,p2.y+p2.z,d);outColor=vec4(texel.rgb*(1.0-p2.x*shade),texel.a);}
 }
