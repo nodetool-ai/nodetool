@@ -1,12 +1,15 @@
 #include "World2D.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <optional>
 #include <set>
 #include <tuple>
+#include <variant>
 #include <vector>
 namespace nodetool::game {
 namespace {
@@ -54,13 +57,27 @@ std::optional<Hit> sweep(Box a, Box b, double dx, double dy, bool sensor) {
   }
   return xe >= ye ? Hit{entry, -sign(dx), 0} : Hit{entry, 0, -sign(dy)};
 }
-double number(const Json &j, const char *key, double fallback = 0) {
-  const double n = j.value(key, fallback);
+double finiteBound(double n) {
   if (!std::isfinite(n) || std::abs(n) > 1000000) {
     throw Error("validation_error",
                 "2D spatial value exceeds finite world bounds");
   }
   return n;
+}
+std::vector<RuntimeEntity2D> parseEntities2D(const Json &entities) {
+  if (!entities.is_array()) {
+    throw Error("validation_error", "2D entities must be an array");
+  }
+  if (entities.size() > 20000) {
+    throw Error("resource_limit", "2D entity capacity exceeded");
+  }
+  std::vector<RuntimeEntity2D> out;
+  out.reserve(entities.size());
+  for (const auto &e : entities) {
+    checkCancellation();
+    out.push_back(boundary::runtimeEntity2DFromJson(e));
+  }
+  return out;
 }
 struct Grid {
   static constexpr double size = 4;
@@ -158,15 +175,23 @@ struct Grid {
 } // namespace
 struct World2D::Impl {
   struct State {
-    Json authored;
+    RuntimeEntity2D entity;
     std::string id;
     double x = 0, y = 0, vx = 0, vy = 0, parentX = 0, parentY = 0;
+    double gravityScale = 1.0;
+    double halfW = 0, halfH = 0;
+    std::uint32_t colliderCategory = 1U;
+    std::uint32_t colliderMask = 0xffffffffU;
+    bool hasBody = false;
+    bool isStaticBody = false;
+    bool actor = false;
+    bool hasCollider = false;
+    bool colliderSensor = false;
+    bool colliderOneWay = false;
+    bool hasTilemap = false;
     bool hasPhysicalDescendant = false;
-    bool actor = false, active = true;
-    Box box() const {
-      auto c = authored.value("collider2d", Json::object());
-      return {x, y, c.value("width", 0.) / 2, c.value("height", 0.) / 2};
-    }
+    bool active = true;
+    Box box() const { return {x, y, halfW, halfH}; }
   };
   struct Obstacle {
     std::size_t owner = 0;
@@ -181,46 +206,66 @@ struct World2D::Impl {
   std::vector<std::vector<std::size_t>> owned;
   Grid grid;
   Grid actorIndex;
-  Json contactList = Json::array();
-  std::map<std::pair<std::string, std::string>, Json> pairs;
-  Json gravity;
+  std::vector<ContactEvent> contactList;
+  std::map<std::pair<std::string, std::string>, ContactEvent> pairs;
+  schema::NativeGame2dVector gravity;
   double dt;
-  explicit Impl(const Json &entities, Json g, double rate)
-      : gravity(std::move(g)), dt(1 / rate) {
+  explicit Impl(std::span<const RuntimeEntity2D> entities,
+                schema::NativeGame2dVector g, double rate)
+      : gravity(g), dt(1.0 / rate) {
     if (!std::isfinite(rate) || rate < 1 || rate > 1000) {
       throw Error("validation_error", "Invalid 2D tick rate");
     }
-    number(gravity, "x");
-    number(gravity, "y");
+    finiteBound(gravity.x);
+    finiteBound(gravity.y);
     if (entities.size() > 20000) {
       throw Error("resource_limit", "2D entity capacity exceeded");
     }
+    states.reserve(entities.size());
     for (const auto &e : entities) {
       checkCancellation();
       State s;
-      s.authored = e;
-      s.id = e.at("id");
-      auto t = e.at("transform");
-      s.x = number(t, "x");
-      s.y = number(t, "y");
-      if (e.contains("collider2d")) {
-        const auto &c = e["collider2d"];
-        if (number(c, "width") <= 0 || number(c, "height") <= 0) {
+      s.entity = e;
+      s.id = e.authored.id;
+      const auto &t = e.authored.transform;
+      s.x = finiteBound(t.x);
+      s.y = finiteBound(t.y);
+      if (e.authored.collider2d.has_value()) {
+        const auto &c = *e.authored.collider2d;
+        const double width = finiteBound(c.width);
+        const double height = finiteBound(c.height);
+        if (width <= 0 || height <= 0) {
           throw Error("validation_error", "Invalid 2D collider dimensions");
         }
+        s.hasCollider = true;
+        s.halfW = width / 2.0;
+        s.halfH = height / 2.0;
+        s.colliderSensor = c.sensor;
+        s.colliderOneWay = c.oneWay.value_or(false);
+        s.colliderCategory = static_cast<std::uint32_t>(c.category);
+        s.colliderMask = static_cast<std::uint32_t>(c.mask);
       }
-      s.active = e.value("active", true);
-      auto body = e.value("body2d", Json::object());
-      number(body, "gravityScale", 1.);
-      s.actor = body.value("type", std::string()) == "kinematic";
-      auto v =
-          e.value("velocity", body.value("velocity", Json{{"x", 0}, {"y", 0}}));
-      s.vx = number(v, "x");
-      s.vy = number(v, "y");
-      if ((e.contains("body2d") || e.contains("collider2d") ||
-           e.contains("tilemap")) &&
-          (t.value("rotation", 0.) != 0 || t.value("scaleX", 1.) != 1 ||
-           t.value("scaleY", 1.) != 1)) {
+      s.active = true;
+      if (e.authored.body2d.has_value()) {
+        const auto &body = *e.authored.body2d;
+        s.hasBody = true;
+        s.gravityScale = finiteBound(body.gravityScale.value_or(1.0));
+        const bool hasType = !body.omittedFields_.test(0);
+        s.actor =
+            hasType && body.type == schema::NativeGame2dEntityBody2dType::Kinematic;
+        s.isStaticBody =
+            hasType && body.type == schema::NativeGame2dEntityBody2dType::Static;
+      }
+      if (e.velocity.has_value()) {
+        s.vx = finiteBound(e.velocity->x);
+        s.vy = finiteBound(e.velocity->y);
+      } else if (e.authored.body2d.has_value()) {
+        s.vx = finiteBound(e.authored.body2d->velocity.x);
+        s.vy = finiteBound(e.authored.body2d->velocity.y);
+      }
+      s.hasTilemap = e.authored.tilemap.has_value();
+      if ((s.hasBody || s.hasCollider || s.hasTilemap) &&
+          (t.rotation != 0.0 || t.scaleX != 1.0 || t.scaleY != 1.0)) {
         throw Error("validation_error",
                     "2D physics requires identity rotation and scale");
       }
@@ -234,11 +279,11 @@ struct World2D::Impl {
     std::vector<std::optional<std::size_t>> parents(states.size());
     std::vector<unsigned> visited(states.size());
     std::vector<std::size_t> order;
+    order.reserve(states.size());
     for (std::size_t i = 0; i < states.size(); ++i) {
       checkCancellation();
-      if (states[i].authored.contains("parentId")) {
-        auto it =
-            ids.find(states[i].authored.at("parentId").get<std::string>());
+      if (states[i].entity.authored.parentId.has_value()) {
+        auto it = ids.find(*states[i].entity.authored.parentId);
         if (it == ids.end()) {
           throw Error("validation_error", "Missing 2D parent");
         }
@@ -266,18 +311,16 @@ struct World2D::Impl {
     for (auto i : order) {
       checkCancellation();
       auto &state = states[i];
-      auto t = state.authored.at("transform");
-      unsafe[i] = t.value("rotation", 0.) != 0 || t.value("scaleX", 1.) != 1 ||
-                  t.value("scaleY", 1.) != 1;
-      moving[i] = state.actor || state.vx != 0 || state.vy != 0;
+      const auto &t = state.entity.authored.transform;
+      unsafe[i] = t.rotation != 0.0 || t.scaleX != 1.0 || t.scaleY != 1.0;
+      moving[i] = state.actor || state.vx != 0.0 || state.vy != 0.0;
       if (parents[i]) {
         auto p = *parents[i];
         const auto &parent = states[p];
         state.parentX = parent.x;
         state.parentY = parent.y;
-        bool physical = state.authored.contains("body2d") ||
-                        state.authored.contains("collider2d") ||
-                        state.authored.contains("tilemap");
+        const bool physical =
+            state.hasBody || state.hasCollider || state.hasTilemap;
         if (physical && (unsafe[p] || moving[p])) {
           throw Error(
               "validation_error",
@@ -288,14 +331,13 @@ struct World2D::Impl {
       }
       state.x += state.parentX;
       state.y += state.parentY;
-      number(Json{{"x", state.x}, {"y", state.y}}, "x");
-      number(Json{{"x", state.x}, {"y", state.y}}, "y");
+      finiteBound(state.x);
+      finiteBound(state.y);
     }
     for (auto it = order.rbegin(); it != order.rend(); ++it) {
       auto i = *it;
-      bool physical = states[i].authored.contains("body2d") ||
-                      states[i].authored.contains("collider2d") ||
-                      states[i].authored.contains("tilemap");
+      const bool physical =
+          states[i].hasBody || states[i].hasCollider || states[i].hasTilemap;
       if (parents[i] && (physical || states[i].hasPhysicalDescendant)) {
         states[*parents[i]].hasPhysicalDescendant = true;
       }
@@ -304,8 +346,7 @@ struct World2D::Impl {
     for (std::size_t i = 0; i < states.size(); ++i) {
       checkCancellation();
       build(i);
-      if (states[i].active && states[i].actor &&
-          states[i].authored.contains("collider2d")) {
+      if (states[i].active && states[i].actor && states[i].hasCollider) {
         actorIndex.insert(i, states[i].box());
       }
     }
@@ -336,36 +377,38 @@ struct World2D::Impl {
     if (!s.active || s.actor) {
       return;
     }
-    const auto &e = s.authored;
-    if (e.contains("collider2d")) {
-      const auto &c = e["collider2d"];
+    if (s.hasCollider) {
       add({i,
-           {0, 0, number(c, "width") / 2, number(c, "height") / 2},
-           e.value("body2d", Json::object()).value("type", std::string()) ==
-               "static",
-           c.value("sensor", false),
-           c.value("oneWay", false),
+           {0.0, 0.0, s.halfW, s.halfH},
+           s.isStaticBody,
+           s.colliderSensor,
+           s.colliderOneWay,
            0,
-           c.value("category", 1U),
-           c.value("mask", 0xffffffffU)});
+           s.colliderCategory,
+           s.colliderMask});
     }
-    if (!e.contains("tilemap")) {
+    if (!s.hasTilemap) {
       return;
     }
-    const auto &t = e["tilemap"];
+    const auto &t = *s.entity.authored.tilemap;
+    const bool defaultSolid = t.solid.value_or(false);
+    const std::uint32_t tileCategory =
+        static_cast<std::uint32_t>(t.category.value_or(1));
+    const std::uint32_t tileMask =
+        static_cast<std::uint32_t>(t.mask.value_or(0xffffffffLL));
     const auto start = obstacles.size();
-    for (const auto &tile : t.at("tiles")) {
+    for (const auto &tile : t.tiles) {
       checkCancellation();
-      if (tile.value("solid", t.value("solid", false))) {
+      if (tile.solid.value_or(defaultSolid)) {
         add({i,
-             {number(tile, "x"), number(tile, "y"), number(tile, "width") / 2,
-              number(tile, "height") / 2},
+             {finiteBound(tile.x), finiteBound(tile.y),
+              finiteBound(tile.width) / 2.0, finiteBound(tile.height) / 2.0},
              true,
              false,
-             tile.value("oneWay", false),
+             tile.oneWay.value_or(false),
              0,
-             t.value("category", 1U),
-             t.value("mask", 0xffffffffU)});
+             tileCategory,
+             tileMask});
       }
     }
     for (auto j = start; j < obstacles.size(); ++j) {
@@ -405,36 +448,41 @@ struct World2D::Impl {
   }
   bool collide(std::size_t s, const Obstacle &o) const {
     const auto &a = states[s];
-    if (!a.active || o.owner == s || !a.authored.contains("collider2d")) {
+    if (!a.active || o.owner == s || !a.hasCollider) {
       return false;
     }
-    auto c = a.authored["collider2d"];
-    return (c.value("mask", 0xffffffffU) & o.category) != 0 &&
-           (o.mask & c.value("category", 1U)) != 0;
+    return (a.colliderMask & o.category) != 0 &&
+           (o.mask & a.colliderCategory) != 0;
   }
   void record(std::size_t a, std::size_t b, Hit h, bool sensor) {
-    auto key = std::minmax(states[a].id, states[b].id);
+    std::pair<std::string, std::string> key =
+        states[a].id < states[b].id
+            ? std::pair<std::string, std::string>{states[a].id, states[b].id}
+            : std::pair<std::string, std::string>{states[b].id, states[a].id};
     if (!pairs.contains(key)) {
       if (pairs.size() >= 10000) {
         throw Error("resource_limit", "2D contact capacity exceeded");
       }
-      pairs[key] = {{"a", states[a].id},
-                    {"b", states[b].id},
-                    {"sensor", sensor},
-                    {"normalX", h.x},
-                    {"normalY", h.y}};
+      ContactEvent ev;
+      ev.kind = "contact";
+      ev.a = states[a].id;
+      ev.b = states[b].id;
+      ev.sensor = sensor;
+      ev.normalX = h.x;
+      ev.normalY = h.y;
+      pairs.emplace(std::move(key), std::move(ev));
     }
   }
   Hit move(std::size_t i, double dx, double dy,
            std::optional<std::size_t> exclude = {}) {
     auto &s = states[i];
-    if (!s.authored.contains("collider2d")) {
+    if (!s.hasCollider) {
       s.x += dx;
       s.y += dy;
       return {};
     }
     Hit blocked;
-    const bool sensor = s.authored["collider2d"].value("sensor", false);
+    const bool sensor = s.colliderSensor;
     for (int pass = 0; pass < 2 && (dx != 0 || dy != 0); ++pass) {
       struct Found {
         std::size_t i;
@@ -493,19 +541,21 @@ struct World2D::Impl {
     }
     return blocked;
   }
-  Json touching(std::size_t i) const {
-    Json out = {
-        {"down", false}, {"up", false}, {"left", false}, {"right", false}};
+  schema::NativeFrameEntity2DTouching touching(std::size_t i) const {
+    schema::NativeFrameEntity2DTouching out;
+    out.up = false;
+    out.down = false;
+    out.left = false;
+    out.right = false;
     const auto &s = states[i];
-    if (!s.authored.contains("collider2d") ||
-        s.authored["collider2d"].value("sensor", false)) {
+    if (!s.hasCollider || s.colliderSensor) {
       return out;
     }
     auto a = s.box(), grown = a;
     grown.w += touchEpsilon;
     grown.h += touchEpsilon;
     for (auto j : grid.query(grown)) {
-      auto &o = obstacles[j];
+      const auto &o = obstacles[j];
       if (!o.solid || o.sensor || !collide(i, o)) {
         continue;
       }
@@ -513,30 +563,104 @@ struct World2D::Impl {
       auto x = std::min(a.x + a.w, b.x + b.w) - std::max(a.x - a.w, b.x - b.w),
            y = std::min(a.y + a.h, b.y + b.h) - std::max(a.y - a.h, b.y - b.h);
       if (x > touchEpsilon && std::abs(a.y - a.h - b.y - b.h) <= touchEpsilon) {
-        out["down"] = true;
+        out.down = true;
       }
       if (o.oneWay) {
         continue;
       }
       if (x > touchEpsilon && std::abs(a.y + a.h - b.y + b.h) <= touchEpsilon) {
-        out["up"] = true;
+        out.up = true;
       }
       if (y > touchEpsilon && !(o.internal & 2) &&
           std::abs(a.x - a.w - b.x - b.w) <= touchEpsilon) {
-        out["left"] = true;
+        out.left = true;
       }
       if (y > touchEpsilon && !(o.internal & 1) &&
           std::abs(a.x + a.w - b.x + b.w) <= touchEpsilon) {
-        out["right"] = true;
+        out.right = true;
       }
     }
     return out;
   }
+  SpatialQueryResult queryImpl(const SpatialQuery &q,
+                               std::uint32_t mask = 0xffffffffU) const {
+    const auto *origin = std::get_if<schema::NativeGame2dVector>(&q.origin);
+    const auto *direction =
+        std::get_if<schema::NativeGame2dVector>(&q.direction);
+    if (!origin || !direction) {
+      throw Error("command_error", "Invalid 2D ray");
+    }
+    const double x = finiteBound(origin->x), y = finiteBound(origin->y),
+                 vx = finiteBound(direction->x), vy = finiteBound(direction->y),
+                 length = std::hypot(vx, vy),
+                 distance = finiteBound(q.maxDistance);
+    if (length == 0 || distance < 0) {
+      throw Error("command_error", "Invalid 2D ray");
+    }
+    const double dx = vx / length * distance, dy = vy / length * distance;
+    double best = 2.0;
+    std::string id;
+    auto test = [&](Box b, const std::string &name) {
+      double low = 0.0, high = 1.0;
+      for (auto [p, v, lo, hi] : {std::tuple(x, dx, b.x - b.w, b.x + b.w),
+                                  std::tuple(y, dy, b.y - b.h, b.y + b.h)}) {
+        if (v == 0) {
+          if (p < lo || p > hi) {
+            return;
+          }
+        } else {
+          double a = (lo - p) / v, z = (hi - p) / v;
+          if (a > z) {
+            std::swap(a, z);
+          }
+          low = std::max(low, a);
+          high = std::min(high, z);
+          if (low > high) {
+            return;
+          }
+        }
+      }
+      if (low < best || (low == best && name < id)) {
+        best = low;
+        id = name;
+      }
+    };
+    for (auto j : grid.query(swept({x, y, 0, 0}, dx, dy))) {
+      const auto &o = obstacles[j];
+      if ((o.category & mask) != 0) {
+        test(box(j), states[o.owner].id);
+      }
+    }
+    for (auto i : actorIndex.query(swept({x, y, 0, 0}, dx, dy))) {
+      const auto &s = states[i];
+      if (s.active && s.actor && s.hasCollider && (s.colliderCategory & mask)) {
+        test(s.box(), s.id);
+      }
+    }
+    SpatialQueryResult out;
+    out.queryId = q.queryId;
+    out.ownerId = q.ownerId;
+    out.hit = best <= 1.0;
+    if (out.hit) {
+      out.entityId = id;
+      out.fraction = best;
+      out.position = schema::NativeGame2dVector{x + dx * best, y + dy * best};
+    }
+    return out;
+  }
 };
+
+World2D::World2D(std::span<const RuntimeEntity2D> entities,
+                 schema::NativeGame2dVector gravity, double tickRate)
+    : impl_(std::make_unique<Impl>(entities, gravity, tickRate)) {}
+
 World2D::World2D(const Json &entities, Json gravity, double tickRate)
-    : impl_(std::make_unique<Impl>(entities, std::move(gravity), tickRate)) {}
+    : World2D(parseEntities2D(entities),
+              schema::fromJson_NativeGame2dVector(gravity), tickRate) {}
+
 World2D::~World2D() = default;
-void World2D::step(const Json &intents) {
+
+void World2D::stepTyped(const std::map<std::string, MovementIntent> &intents) {
   auto &w = *impl_;
   w.pairs.clear();
   std::vector<std::size_t> actors;
@@ -547,18 +671,18 @@ void World2D::step(const Json &intents) {
     starts[i] = s.box();
     if (s.actor && s.active) {
       actors.push_back(i);
-      auto in = intents.value(s.id, Json::object());
-      if (in.contains("move")) {
-        const auto &m = in["move"];
-        s.vx = number(m, "x");
-        s.vy = number(m, "y");
+      if (auto it = intents.find(s.id); it != intents.end()) {
+        if (const auto *m =
+                std::get_if<schema::NativeGame2dVector>(&it->second.move)) {
+          s.vx = finiteBound(m->x);
+          s.vy = finiteBound(m->y);
+        }
       }
-      const double scale = number(s.authored["body2d"], "gravityScale", 1.);
-      s.vx += number(w.gravity, "x") * scale * w.dt;
-      s.vy += number(w.gravity, "y") * scale * w.dt;
-      number(Json{{"x", s.vx}, {"y", s.vy}}, "x");
-      number(Json{{"x", s.vx}, {"y", s.vy}}, "y");
-      if (s.authored.contains("collider2d")) {
+      s.vx += w.gravity.x * s.gravityScale * w.dt;
+      s.vy += w.gravity.y * s.gravityScale * w.dt;
+      finiteBound(s.vx);
+      finiteBound(s.vy);
+      if (s.hasCollider) {
         actorGrid.insert(i, s.box());
       }
     }
@@ -570,9 +694,7 @@ void World2D::step(const Json &intents) {
   std::map<std::size_t, Carry> carries;
   for (std::size_t p = 0; p < w.states.size(); ++p) {
     auto &platform = w.states[p];
-    if (!platform.active || platform.actor ||
-        platform.authored.value("body2d", Json::object())
-                .value("type", std::string()) != "static" ||
+    if (!platform.active || platform.actor || !platform.isStaticBody ||
         (platform.vx == 0 && platform.vy == 0)) {
       continue;
     }
@@ -589,8 +711,7 @@ void World2D::step(const Json &intents) {
     }
     for (auto i : candidates) {
       const auto a = w.states[i].box();
-      if (carries.contains(i) ||
-          w.states[i].authored["collider2d"].value("sensor", false)) {
+      if (carries.contains(i) || w.states[i].colliderSensor) {
         continue;
       }
       auto nearby = a;
@@ -613,15 +734,15 @@ void World2D::step(const Json &intents) {
     }
     platform.x += dx;
     platform.y += dy;
-    number(Json{{"x", platform.x}, {"y", platform.y}}, "x");
-    number(Json{{"x", platform.x}, {"y", platform.y}}, "y");
+    finiteBound(platform.x);
+    finiteBound(platform.y);
     for (auto o : w.owned[p]) {
       w.grid.insert(o, w.box(o));
     }
     for (auto i : candidates) {
       auto &s = w.states[i];
       if ((carries.contains(i) && carries.at(i).platform == p) ||
-          s.authored["collider2d"].value("sensor", false)) {
+          s.colliderSensor) {
         continue;
       }
       for (auto o : w.grid.query(swept(s.box(), dx, dy))) {
@@ -659,9 +780,9 @@ void World2D::step(const Json &intents) {
     if (blocked.y * s.vy < 0) {
       s.vy = 0;
     }
-    number(Json{{"x", s.x}}, "x");
-    number(Json{{"y", s.y}}, "y");
-    if (s.authored.contains("collider2d")) {
+    finiteBound(s.x);
+    finiteBound(s.y);
+    if (s.hasCollider) {
       actorGrid.insert(i, s.box());
     }
   }
@@ -669,14 +790,14 @@ void World2D::step(const Json &intents) {
   // scans.
   Grid motion;
   for (auto i : actors) {
-    if (w.states[i].authored.contains("collider2d")) {
+    if (w.states[i].hasCollider) {
       motion.insert(i, swept(starts[i], w.states[i].x - starts[i].x,
                              w.states[i].y - starts[i].y));
     }
   }
   for (auto i : actors) {
     auto &s = w.states[i];
-    if (!s.authored.contains("collider2d")) {
+    if (!s.hasCollider) {
       continue;
     }
     const auto a = s.box();
@@ -685,12 +806,11 @@ void World2D::step(const Json &intents) {
         continue;
       }
       const auto &b = w.states[j];
-      const auto ac = s.authored["collider2d"], bc = b.authored["collider2d"];
-      if (!(ac.value("mask", 0xffffffffU) & bc.value("category", 1U)) ||
-          !(bc.value("mask", 0xffffffffU) & ac.value("category", 1U))) {
+      if (!(s.colliderMask & b.colliderCategory) ||
+          !(b.colliderMask & s.colliderCategory)) {
         continue;
       }
-      bool sensor = ac.value("sensor", false) || bc.value("sensor", false);
+      const bool sensor = s.colliderSensor || b.colliderSensor;
       auto h =
           sweep(starts[i], starts[j], s.x - starts[i].x - b.x + starts[j].x,
                 s.y - starts[i].y - b.y + starts[j].y, sensor);
@@ -716,151 +836,97 @@ void World2D::step(const Json &intents) {
         const bool x = gx >= gy;
         w.record(i, o.owner,
                  {0, x ? sign(a.x - b.x) : 0, x ? 0 : sign(a.y - b.y)},
-                 o.sensor || s.authored["collider2d"].value("sensor", false));
+                 o.sensor || s.colliderSensor);
       }
     }
     checkCancellation();
   }
-  w.contactList = Json::array();
+  w.contactList.clear();
+  w.contactList.reserve(w.pairs.size());
   for (const auto &[key, c] : w.pairs) {
     (void)key;
     w.contactList.push_back(c);
   }
 }
-void World2D::command(const Json &c) {
+
+void World2D::commandTyped(const PhysicsCommand &command) {
   auto &w = *impl_;
-  const auto id = c.at("entityId").get<std::string>();
-  auto it = w.ids.find(id);
-  if (it == w.ids.end()) {
-    throw Error("command_error", "Unknown 2D entity: " + id);
-  }
-  auto &s = w.states[it->second];
-  const auto kind = c.at("kind").get<std::string>();
-  if (kind == "setPosition") {
-    const auto &p = c.at("position");
-    if (s.hasPhysicalDescendant) {
-      throw Error("command_error",
-                  "Moving 2D physics ancestors are unsupported");
-    }
-    s.x = number(p, "x") + s.parentX;
-    s.y = number(p, "y") + s.parentY;
-    number(Json{{"x", s.x}, {"y", s.y}}, "x");
-    number(Json{{"x", s.x}, {"y", s.y}}, "y");
-    if (s.active && s.actor && s.authored.contains("collider2d")) {
-      w.actorIndex.insert(it->second, s.box());
-    }
-    for (auto o : w.owned[it->second]) {
-      w.grid.insert(o, w.box(o));
-    }
-  } else if (kind == "setVelocity") {
-    if (!s.authored.contains("body2d")) {
-      throw Error("command_error", "2D velocity requires a body");
-    }
-    if (s.hasPhysicalDescendant) {
-      throw Error("command_error",
-                  "Moving 2D physics ancestors are unsupported");
-    }
-    const auto &v = c.at("velocity");
-    s.vx = number(v, "x");
-    s.vy = number(v, "y");
-  } else {
-    throw Error("command_error", "Unsupported 2D spatial command: " + kind);
-  }
-}
-Json World2D::entities() const {
-  Json out = Json::array();
-  const auto &w = *impl_;
-  for (std::size_t i = 0; i < w.states.size(); ++i) {
-    const auto &s = w.states[i];
-    auto e = s.authored;
-    e["transform"]["x"] = s.x - s.parentX;
-    e["transform"]["y"] = s.y - s.parentY;
-    e["velocity"] = {{"x", s.vx}, {"y", s.vy}};
-    e["touching"] = w.touching(i);
-    e["grounded"] = e["touching"]["down"];
-    out.push_back(std::move(e));
-  }
-  return out;
-}
-Json World2D::contacts() const { return impl_->contactList; }
-Json World2D::query(const Json &c) const {
-  const auto &w = *impl_;
-  const auto &origin = c.at("origin");
-  const auto &direction = c.at("direction");
-  const double x = number(origin, "x"), y = number(origin, "y"),
-               vx = number(direction, "x"), vy = number(direction, "y"),
-               length = std::hypot(vx, vy),
-               distance = number(c, "maxDistance", 100);
-  if (length == 0 || distance < 0) {
-    throw Error("command_error", "Invalid 2D ray");
-  }
-  double dx = vx / length * distance, dy = vy / length * distance, best = 2;
-  std::string id;
-  auto test = [&](Box b, const std::string &name) {
-    double low = 0, high = 1;
-    for (auto [p, v, lo, hi] : {std::tuple(x, dx, b.x - b.w, b.x + b.w),
-                                std::tuple(y, dy, b.y - b.h, b.y + b.h)}) {
-      if (v == 0) {
-        if (p < lo || p > hi) {
-          return;
+  std::visit(
+      [&](const auto &cmd) {
+        using T = std::decay_t<decltype(cmd)>;
+        if constexpr (std::is_same_v<
+                          T, schema::NativeGame2dScriptCommandSetPosition>) {
+          if (!cmd.entityId.has_value()) {
+            throw Error("command_error", "Missing 2D entityId");
+          }
+          if (cmd.omittedFields_.test(1)) {
+            throw Error("command_error", "Missing 2D position");
+          }
+          const auto &id = *cmd.entityId;
+          auto it = w.ids.find(id);
+          if (it == w.ids.end()) {
+            throw Error("command_error", "Unknown 2D entity: " + id);
+          }
+          auto &s = w.states[it->second];
+          if (s.hasPhysicalDescendant) {
+            throw Error("command_error",
+                        "Moving 2D physics ancestors are unsupported");
+          }
+          s.x = finiteBound(cmd.position.x) + s.parentX;
+          s.y = finiteBound(cmd.position.y) + s.parentY;
+          finiteBound(s.x);
+          finiteBound(s.y);
+          if (s.active && s.actor && s.hasCollider) {
+            w.actorIndex.insert(it->second, s.box());
+          }
+          for (auto o : w.owned[it->second]) {
+            w.grid.insert(o, w.box(o));
+          }
+        } else if constexpr (std::is_same_v<
+                                 T,
+                                 schema::NativeGame2dScriptCommandSetVelocity>) {
+          if (!cmd.entityId.has_value()) {
+            throw Error("command_error", "Missing 2D entityId");
+          }
+          if (cmd.omittedFields_.test(1)) {
+            throw Error("command_error", "Missing 2D velocity");
+          }
+          const auto &id = *cmd.entityId;
+          auto it = w.ids.find(id);
+          if (it == w.ids.end()) {
+            throw Error("command_error", "Unknown 2D entity: " + id);
+          }
+          auto &s = w.states[it->second];
+          if (!s.hasBody) {
+            throw Error("command_error", "2D velocity requires a body");
+          }
+          if (s.hasPhysicalDescendant) {
+            throw Error("command_error",
+                        "Moving 2D physics ancestors are unsupported");
+          }
+          s.vx = finiteBound(cmd.velocity.x);
+          s.vy = finiteBound(cmd.velocity.y);
+        } else {
+          throw Error("command_error",
+                      "Unsupported 2D spatial command: " + cmd.kind);
         }
-      } else {
-        double a = (lo - p) / v, z = (hi - p) / v;
-        if (a > z) {
-          std::swap(a, z);
-        }
-        low = std::max(low, a);
-        high = std::min(high, z);
-        if (low > high) {
-          return;
-        }
-      }
-    }
-    if (low < best || (low == best && name < id)) {
-      best = low;
-      id = name;
-    }
-  };
-  for (auto j : w.grid.query(swept({x, y, 0, 0}, dx, dy))) {
-    const auto &o = w.obstacles[j];
-    if ((o.category & c.value("mask", 0xffffffffU)) != 0) {
-      test(w.box(j), w.states[o.owner].id);
-    }
-  }
-  for (auto i : w.actorIndex.query(swept({x, y, 0, 0}, dx, dy))) {
-    const auto &s = w.states[i];
-    if (s.active && s.actor && s.authored.contains("collider2d") &&
-        (s.authored["collider2d"].value("category", 1U) &
-         c.value("mask", 0xffffffffU))) {
-      test(s.box(), s.id);
-    }
-  }
-  Json out = {{"queryId", c.at("queryId")}, {"hit", best <= 1}};
-  if (best <= 1) {
-    out["entityId"] = id;
-    out["fraction"] = best;
-    out["position"] = {{"x", x + dx * best}, {"y", y + dy * best}};
-  }
-  return out;
+      },
+      command);
 }
-Json World2D::snapshot() const {
-  return {{"dimension", "2d"},
-          {"entities", entities()},
-          {"contacts", impl_->contactList},
-          {"gravity", impl_->gravity},
-          {"tickRate", 1 / impl_->dt}};
-}
-void World2D::restore(const Json &saved) {
-  if (saved.at("dimension") != "2d") {
-    throw Error("snapshot_error", "Invalid 2D spatial snapshot");
+
+void World2D::reconcileTyped(std::span<const RuntimeEntity> entities) {
+  std::vector<RuntimeEntity2D> typedEntities;
+  typedEntities.reserve(entities.size());
+  for (const auto &entry : entities) {
+    const auto *e2d = std::get_if<RuntimeEntity2D>(&entry);
+    if (!e2d) {
+      throw Error("validation_error",
+                  "World2D reconcile requires 2D runtime entities");
+    }
+    typedEntities.push_back(*e2d);
   }
-  auto next = std::make_unique<Impl>(saved.at("entities"), saved.at("gravity"),
-                                     saved.at("tickRate"));
-  next->contactList = saved.at("contacts");
-  impl_ = std::move(next);
-}
-void World2D::reconcile(const Json &entities) {
-  auto next = std::make_unique<Impl>(entities, impl_->gravity, 1 / impl_->dt);
+  auto next =
+      std::make_unique<Impl>(typedEntities, impl_->gravity, 1.0 / impl_->dt);
   for (auto &s : next->states) {
     auto old = impl_->ids.find(s.id);
     if (old != impl_->ids.end()) {
@@ -876,11 +942,149 @@ void World2D::reconcile(const Json &entities) {
   }
   for (std::size_t i = 0; i < next->states.size(); ++i) {
     auto &s = next->states[i];
-    if (s.active && s.actor && s.authored.contains("collider2d")) {
+    if (s.active && s.actor && s.hasCollider) {
       next->actorIndex.insert(i, s.box());
     }
   }
   next->contactList = impl_->contactList;
   impl_ = std::move(next);
+}
+
+std::vector<SpatialEntityState> World2D::entitiesTyped() const {
+  const auto &w = *impl_;
+  std::vector<SpatialEntityState> out;
+  out.reserve(w.states.size());
+  for (std::size_t i = 0; i < w.states.size(); ++i) {
+    const auto &s = w.states[i];
+    SpatialEntityState state;
+    state.id = s.id;
+    auto transform = s.entity.authored.transform;
+    transform.x = s.x - s.parentX;
+    transform.y = s.y - s.parentY;
+    transform.omittedFields_.reset(0);
+    transform.omittedFields_.reset(1);
+    state.transform = transform;
+    state.velocity = schema::NativeGame2dVector{s.vx, s.vy};
+    const auto touch = w.touching(i);
+    state.touching = touch;
+    state.grounded = touch.down;
+    out.push_back(std::move(state));
+  }
+  return out;
+}
+
+std::vector<ContactEvent> World2D::contactsTyped() const {
+  return impl_->contactList;
+}
+
+SpatialQueryResult World2D::queryTyped(const SpatialQuery &query) const {
+  return impl_->queryImpl(query, 0xffffffffU);
+}
+
+PhysicsSnapshot World2D::snapshotTyped() const {
+  Json snap = {
+      {"dimension", "2d"},
+      {"entities", entities()},
+      {"contacts", contacts()},
+      {"gravity", schema::toJson(impl_->gravity)},
+      {"tickRate", 1.0 / impl_->dt},
+  };
+  return PhysicsSnapshot{schema::fromJson_OpaqueJson(snap)};
+}
+
+void World2D::restoreTyped(const PhysicsSnapshot &saved) {
+  Json parsed;
+  try {
+    parsed = schema::toJson(saved.raw);
+  } catch (const std::exception &) {
+    throw Error("snapshot_error", "Invalid 2D spatial snapshot");
+  }
+  if (!parsed.is_object() || !parsed.contains("dimension") ||
+      parsed.at("dimension") != "2d" || !parsed.contains("entities") ||
+      !parsed.contains("gravity") || !parsed.contains("tickRate") ||
+      !parsed.at("tickRate").is_number() || !parsed.contains("contacts") ||
+      !parsed.at("contacts").is_array()) {
+    throw Error("snapshot_error", "Invalid 2D spatial snapshot");
+  }
+  auto typedEntities = parseEntities2D(parsed.at("entities"));
+  auto gravity = schema::fromJson_NativeGame2dVector(parsed.at("gravity"));
+  const double tickRate = parsed.at("tickRate").get<double>();
+  auto next = std::make_unique<Impl>(typedEntities, gravity, tickRate);
+  next->contactList.reserve(parsed.at("contacts").size());
+  for (const auto &c : parsed.at("contacts")) {
+    next->contactList.push_back(boundary::contactEventFromJson(c));
+  }
+  impl_ = std::move(next);
+}
+
+void World2D::step(const Json &intents) {
+  std::map<std::string, MovementIntent> typed;
+  if (intents.is_object()) {
+    for (const auto &[id, val] : intents.items()) {
+      if (val.is_object() && val.contains("move")) {
+        typed.emplace(id, boundary::movementIntentFromJson(val, true));
+      }
+    }
+  }
+  stepTyped(typed);
+}
+
+void World2D::command(const Json &c) {
+  commandTyped(boundary::physicsCommandFromJson(c, true));
+}
+
+void World2D::reconcile(const Json &entities) {
+  auto parsed = parseEntities2D(entities);
+  std::vector<RuntimeEntity> wrapped;
+  wrapped.reserve(parsed.size());
+  for (auto &e : parsed) {
+    wrapped.emplace_back(std::move(e));
+  }
+  reconcileTyped(wrapped);
+}
+
+Json World2D::entities() const {
+  const auto &w = *impl_;
+  const auto states = entitiesTyped();
+  Json out = Json::array();
+  for (std::size_t i = 0; i < w.states.size(); ++i) {
+    Json item = boundary::runtimeEntity2DToJson(w.states[i].entity);
+    item["transform"] = schema::toJson(
+        std::get<schema::NativeGame2dTransform>(states[i].transform));
+    if (states[i].velocity.has_value()) {
+      item["velocity"] = schema::toJson(
+          std::get<schema::NativeGame2dVector>(*states[i].velocity));
+    }
+    if (states[i].touching.has_value()) {
+      item["touching"] = schema::toJson(*states[i].touching);
+    }
+    if (states[i].grounded.has_value()) {
+      item["grounded"] = *states[i].grounded;
+    }
+    out.push_back(std::move(item));
+  }
+  return out;
+}
+
+Json World2D::contacts() const {
+  Json out = Json::array();
+  for (const auto &c : contactsTyped()) {
+    Json item = boundary::contactEventToJson(c);
+    item.erase("kind");
+    out.push_back(std::move(item));
+  }
+  return out;
+}
+
+Json World2D::query(const Json &c) const {
+  const SpatialQuery q = boundary::spatialQueryFromJson(c, true);
+  const std::uint32_t mask = c.value("mask", 0xffffffffU);
+  return boundary::spatialQueryResultToJson(impl_->queryImpl(q, mask));
+}
+
+Json World2D::snapshot() const { return schema::toJson(snapshotTyped().raw); }
+
+void World2D::restore(const Json &saved) {
+  restoreTyped(PhysicsSnapshot{schema::fromJson_OpaqueJson(saved)});
 }
 } // namespace nodetool::game
