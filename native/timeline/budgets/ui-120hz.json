@@ -61,16 +61,16 @@
     },
     "clip_drag": {
       "clipSignals": 0,
-      "crossings": 108,
+      "crossings": 9,
       "dataChangedRows": 50,
       "delegateCreations": 1,
       "jsonParses": 0,
-      "listenersCalled": 3328,
+      "listenersCalled": 705,
       "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
       "objectCreations": 248,
-      "payloadBytes": 313188,
+      "payloadBytes": 26099,
       "saveHashes": 0,
       "sourceSignals": 11,
       "timelineSignals": 0,
@@ -84,7 +84,7 @@
       "dataChangedRows": 0,
       "delegateCreations": 0,
       "jsonParses": 0,
-      "listenersCalled": 362,
+      "listenersCalled": 52,
       "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
@@ -100,16 +100,16 @@
     },
     "model_change": {
       "clipSignals": 0,
-      "crossings": 222,
+      "crossings": 16,
       "dataChangedRows": 24,
       "delegateCreations": 0,
-      "jsonParses": 8,
-      "listenersCalled": 14752,
+      "jsonParses": 0,
+      "listenersCalled": 3488,
       "localSerializations": 0,
       "markerSignals": 14,
       "menuItemCreations": 0,
       "objectCreations": 64,
-      "payloadBytes": 823221,
+      "payloadBytes": 3248,
       "saveHashes": 0,
       "sourceSignals": 46,
       "timelineSignals": 0,
@@ -119,16 +119,16 @@
     },
     "agent": {
       "clipSignals": 0,
-      "crossings": 222,
+      "crossings": 16,
       "dataChangedRows": 24,
       "delegateCreations": 0,
-      "jsonParses": 24,
-      "listenersCalled": 15704,
+      "jsonParses": 16,
+      "listenersCalled": 3488,
       "localSerializations": 0,
       "markerSignals": 14,
       "menuItemCreations": 0,
       "objectCreations": 64,
-      "payloadBytes": 823914,
+      "payloadBytes": 3248,
       "saveHashes": 0,
       "sourceSignals": 46,
       "timelineSignals": 0,
@@ -142,7 +142,7 @@
       "dataChangedRows": 0,
       "delegateCreations": 0,
       "jsonParses": 0,
-      "listenersCalled": 14280,
+      "listenersCalled": 2560,
       "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
@@ -161,7 +161,7 @@
       "dataChangedRows": 0,
       "delegateCreations": 0,
       "jsonParses": 0,
-      "listenersCalled": 14280,
+      "listenersCalled": 2560,
       "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
@@ -181,7 +181,7 @@
       "dataChangedRows": 0,
       "delegateCreations": 0,
       "jsonParses": 0,
-      "listenersCalled": 40120,
+      "listenersCalled": 7360,
       "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
@@ -198,108 +198,108 @@
     "model_change": {
       "0": {
         "jsonParses": 0,
-        "listenersCalled": 333,
+        "listenersCalled": 57,
         "dataChangedRows": 0
       },
       "1": {
         "jsonParses": 0,
-        "listenersCalled": 624,
+        "listenersCalled": 120,
         "dataChangedRows": 0
       },
       "2": {
-        "jsonParses": 1,
-        "listenersCalled": 333,
+        "jsonParses": 0,
+        "listenersCalled": 136,
         "dataChangedRows": 3
       },
       "3": {
         "jsonParses": 0,
-        "listenersCalled": 333,
+        "listenersCalled": 71,
         "dataChangedRows": 0
       },
       "4": {
         "jsonParses": 0,
-        "listenersCalled": 299,
+        "listenersCalled": 67,
         "dataChangedRows": 0
       }
     },
     "agent": {
       "0": {
         "jsonParses": 1,
-        "listenersCalled": 333,
+        "listenersCalled": 57,
         "dataChangedRows": 0
       },
       "1": {
         "jsonParses": 0,
-        "listenersCalled": 760,
+        "listenersCalled": 120,
         "dataChangedRows": 0
       },
       "2": {
-        "jsonParses": 1,
-        "listenersCalled": 333,
+        "jsonParses": 0,
+        "listenersCalled": 136,
         "dataChangedRows": 3
       },
       "3": {
         "jsonParses": 1,
-        "listenersCalled": 333,
+        "listenersCalled": 71,
         "dataChangedRows": 0
       },
       "4": {
         "jsonParses": 0,
-        "listenersCalled": 299,
+        "listenersCalled": 67,
         "dataChangedRows": 0
       }
     },
     "note_patch": {
       "0": {
         "jsonParses": 0,
-        "listenersCalled": 357,
+        "listenersCalled": 184,
         "dataChangedRows": 0
       },
       "1": {
         "jsonParses": 0,
-        "listenersCalled": 357,
+        "listenersCalled": 184,
         "dataChangedRows": 0
       },
       "2": {
         "jsonParses": 0,
-        "listenersCalled": 357,
+        "listenersCalled": 184,
         "dataChangedRows": 0
       },
       "3": {
         "jsonParses": 0,
-        "listenersCalled": 357,
+        "listenersCalled": 184,
         "dataChangedRows": 0
       },
       "4": {
         "jsonParses": 0,
-        "listenersCalled": 357,
+        "listenersCalled": 184,
         "dataChangedRows": 0
       }
     },
     "agent_note_patch": {
       "0": {
         "jsonParses": 0,
-        "listenersCalled": 357,
+        "listenersCalled": 64,
         "dataChangedRows": 0
       },
       "1": {
         "jsonParses": 0,
-        "listenersCalled": 357,
+        "listenersCalled": 64,
         "dataChangedRows": 0
       },
       "2": {
         "jsonParses": 0,
-        "listenersCalled": 357,
+        "listenersCalled": 64,
         "dataChangedRows": 0
       },
       "3": {
         "jsonParses": 0,
-        "listenersCalled": 357,
+        "listenersCalled": 64,
         "dataChangedRows": 0
       },
       "4": {
         "jsonParses": 0,
-        "listenersCalled": 357,
+        "listenersCalled": 64,
         "dataChangedRows": 0
       }
     }
