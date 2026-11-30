@@ -890,7 +890,9 @@ Item {
         TimelineModel model;
         PlaybackClock clock;
         const auto loaded = nt::loadTimelineFile(root.filePath("myproj/Timelines/first.timeline.json"));
-        QVERIFY2(loaded.timeline.has_value(), qPrintable(loaded.error));
+        if (!loaded.timeline) {
+            QFAIL(qPrintable(loaded.error));
+        }
         model.setTimeline(*loaded.timeline);
         const nt::server::AssetCacheRoot cacheRoot(parentDir.filePath("cache"));
         nt::server::TimelineSession session(model, clock, cacheRoot);
@@ -931,7 +933,9 @@ Item {
         PlaybackClock clock;
         auto parsed = nt::parseTimelineJson(
             R"({"id":"t1","name":"First Cut","projectId":"p1","width":640,"height":360,"fps":30,"durationMs":6000,"updatedAt":"2026-01-01T00:00:00.000Z","tracks":[],"clips":[],"markers":[]})");
-        QVERIFY(parsed.timeline);
+        if (!parsed.timeline) {
+            QFAIL("timeline JSON did not parse");
+        }
         model.setTimeline(std::move(*parsed.timeline));
         nt::server::TimelineSession session(model, clock, cacheRoot);
         session.attachInitialServer(QStringLiteral("2026-01-01T00:00:00.000Z"));
@@ -977,7 +981,9 @@ Item {
         TimelineModel model;
         PlaybackClock clock;
         const auto loaded = nt::loadTimelineFile(path);
-        QVERIFY2(loaded.timeline.has_value(), qPrintable(loaded.error));
+        if (!loaded.timeline) {
+            QFAIL(qPrintable(loaded.error));
+        }
         model.setTimeline(*loaded.timeline);
         QVERIFY(!model.readOnly());
 
@@ -996,7 +1002,9 @@ Item {
         QTRY_COMPARE(model.timelineId(), QStringLiteral("t2"));
         QTRY_VERIFY(!session.switching());
         const auto saved = nt::loadTimelineFile(path);
-        QVERIFY2(saved.timeline.has_value(), qPrintable(saved.error));
+        if (!saved.timeline) {
+            QFAIL(qPrintable(saved.error));
+        }
         QCOMPARE(saved.timeline->raw, edited);
     }
 };
