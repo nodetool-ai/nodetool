@@ -11,100 +11,6 @@ namespace {
 bool sounding(const QString& type) {
     return type == "audio" || type == "video" || type == "midi";
 }
-QString parseShape(const QJsonValue& value) {
-    const auto shape = value.toString();
-    return shape == "sCurve" || shape == "plus3dB" || shape == "minus3dB" ? shape : QStringLiteral("linear");
-}
-QJsonObject editClipAudio(QJsonObject raw, const QJsonObject& payload, bool grip) {
-    const auto field = payload.value("field").toString();
-    const auto input = payload.value("value");
-    const bool shape = field == "fadeInShape" || field == "fadeOutShape";
-    if (!shape && field != "volumeDb" && field != "fadeInMs" && field != "fadeOutMs") {
-        return raw;
-    }
-    if (!shape && (!input.isDouble() || !std::isfinite(input.toDouble()))) {
-        return raw;
-    }
-    auto clips = raw.value("clips").toArray();
-    const auto id = payload.value("clipId").toString();
-    for (qsizetype i = 0; i < clips.size(); ++i) {
-        auto clip = clips[i].toObject();
-        if (clip.value("id").toString() != id || !sounding(clip.value("mediaType").toString())) {
-            continue;
-        }
-        // A locked clip or a clip on a locked track keeps its levels and fades.
-        if (clip.value("locked").toBool()) {
-            return raw;
-        }
-        for (const auto& track : raw.value("tracks").toArray()) {
-            if (track.toObject().value("id") == clip.value("trackId") && track.toObject().value("locked").toBool()) {
-                return raw;
-            }
-        }
-        QJsonValue value;
-        if (shape) {
-            value = parseShape(input);
-        } else if (field == "volumeDb") {
-            value = input;
-        } else {
-            const auto other = field == "fadeInMs" ? "fadeOutMs" : "fadeInMs";
-            const auto maximum = grip
-                ? clip.value("durationMs").toDouble() - std::max(0.0, clip.value(other).toDouble())
-                : std::floor(clip.value("durationMs").toDouble() / 2);
-            value = std::clamp(input.toDouble(), 0.0, std::max(0.0, maximum));
-        }
-        clip.insert(field, value);
-        clips[i] = clip;
-        break;
-    }
-    raw.insert("clips", clips);
-    return raw;
-}
-QJsonObject setClipsGain(QJsonObject raw, const QJsonObject& payload) {
-    const auto db = payload.value("db");
-    if (!db.isDouble() || !std::isfinite(db.toDouble())) {
-        return raw;
-    }
-    const auto mode = payload.value("mode").toString();
-    if (mode != "set" && mode != "adjust") {
-        return raw;
-    }
-    QSet<QString> selected;
-    for (const auto& id : payload.value("selectedIds").toArray()) {
-        selected.insert(id.toString());
-    }
-    QSet<QString> lockedTracks;
-    for (const auto& value : raw.value("tracks").toArray()) {
-        const auto track = value.toObject();
-        if (track.value("locked").toBool()) {
-            lockedTracks.insert(track.value("id").toString());
-        }
-    }
-    auto clips = raw.value("clips").toArray();
-    for (qsizetype i = 0; i < clips.size(); ++i) {
-        auto clip = clips[i].toObject();
-        if (!selected.contains(clip.value("id").toString()) || !sounding(clip.value("mediaType").toString())
-                || clip.value("locked").toBool() || lockedTracks.contains(clip.value("trackId").toString())) {
-            continue;
-        }
-        const auto previous = clip.value("volumeDb").toDouble();
-        const auto next = std::clamp(mode == "set" ? db.toDouble() : previous + db.toDouble(), -120.0, 24.0);
-        if (previous != next) {
-            clip.insert("volumeDb", next);
-            clips[i] = clip;
-        }
-    }
-    raw.insert("clips", clips);
-    return raw;
-}
-[[maybe_unused]] const bool registeredGain = nt::app::registerEdit("setClipsGain", setClipsGain);
-[[maybe_unused]] const bool registered = nt::app::registerEdit("setClipAudio",
-    [](QJsonObject raw, const QJsonObject& payload) { return editClipAudio(std::move(raw), payload, false); });
-[[maybe_unused]] const bool registeredGrip = nt::app::registerEdit("setClipFadeGrip",
-    [](QJsonObject raw, const QJsonObject& payload) {
-        const auto field = payload.value("field").toString();
-        return field == "fadeInMs" || field == "fadeOutMs" ? editClipAudio(std::move(raw), payload, true) : raw;
-    });
 }
 void ClipAudio::setTimeline(TimelineModel* timeline) {
     if (m_timeline == timeline) {
@@ -140,11 +46,17 @@ void ClipAudio::beginFade(const QString& clipId, const QString& edge) {
 }
 void ClipAudio::previewFade(double value) {
     if (!m_timeline || m_beforeClip.isEmpty() || m_generation != generation() || !std::isfinite(value)) { return; }
-    const auto raw = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     m_fadeValue = value;
     m_previewed = true;
-    m_timeline->replaceClips(editClipAudio(raw, {{"clipId", m_beforeClip.value("id")},
-        {"field", m_fadeField}, {"value", value}}, true).value("clips").toArray());
+    const auto root = m_timeline->documentSnapshot();
+    const auto edited = nt::app::findEdit("setClipFadeGrip")(root, {{"clipId", m_beforeClip.value("id")},
+        {"field", m_fadeField}, {"value", value}});
+    if (!edited.root) { return; }
+    QJsonArray changed;
+    for (std::size_t i = 0; i < edited.root->clips.size(); ++i) {
+        if (&edited.root->clips[i].get() != &root->clips[i].get()) { changed.append(edited.root->clips[i]->toJson()); }  // json-boundary: TimelineModel::patchClips takes JSON
+    }
+    m_timeline->patchClips(changed);
 }
 void ClipAudio::finishFade() {
     const auto before = std::exchange(m_beforeClip, {});

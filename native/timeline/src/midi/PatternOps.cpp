@@ -3155,6 +3155,16 @@ static StepPatternOpOutcome runStepPatternOpImpl(const QJsonObject& document, co
     return fail(QStringLiteral("Unsupported step sequencer tool \"%1\".").arg(name));
 }
 
+app::Edit stepPatternEdit(std::function<QJsonObject(const QJsonObject&)> run) {
+    return app::Edit([run = std::move(run)](const schema::Root& root, const QJsonObject&) -> app::EditResult {
+        // json-bridge: the step pattern library (this file, PatternExpand.cpp) edits JSON. The whole document crosses.
+        const QJsonObject before = root ? root->toJson() : QJsonObject{};
+        const QJsonObject after = run(before);
+        if (after == before) { return {}; }
+        return {app::parseAndReconcileFromRaw(root, before, after), {}};
+    });
+}
+
 StepPatternOpOutcome runStepPatternOp(const QJsonObject& document, const QString& name, const QJsonObject& args) {
     auto out = runStepPatternOpImpl(document, name, args);
     const auto op = canonicalStepPatternOp(name);

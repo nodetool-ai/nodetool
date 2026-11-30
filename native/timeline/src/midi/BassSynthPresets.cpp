@@ -4,7 +4,7 @@
 // FableSynth is published under PolyForm Noncommercial 1.0.0. Its author, who
 // also maintains NodeTool, contributes this code to NodeTool under NodeTool's
 // licence (AGPL-3.0).
-#include "model/TimelineJson.h"
+#include "model/generated/TimelineSchema.h"
 #include "midi/BassSynthPresets.h"
 
 #include <QJsonValue>
@@ -208,48 +208,125 @@ QStringList bassPresetIds() {
     return ids;
 }
 
-QJsonObject bassParamsToJson(const BassSynthParams& p, const QString& presetId) {
-    QJsonObject obj{
-        {QStringLiteral("type"), QStringLiteral("bass")},
-        {QStringLiteral("waveform"), QString::fromUtf8(bassWaveformName(p.waveform))},
-        {QStringLiteral("pulseWidth"), static_cast<double>(p.pulseWidth)},
-        {QStringLiteral("semitones"), p.semitones},
-        {QStringLiteral("fine"), static_cast<double>(p.fine)},
-        {QStringLiteral("oscLevel"), static_cast<double>(p.oscLevel)},
-        {QStringLiteral("hardSync"), p.hardSync},
-        {QStringLiteral("syncSemitones"), static_cast<double>(p.syncSemitones)},
-        {QStringLiteral("analogDrift"), static_cast<double>(p.analogDrift)},
-        {QStringLiteral("subShape"), QString::fromUtf8(bassSubShapeName(p.subShape))},
-        {QStringLiteral("subOctave"), p.subOctave},
-        {QStringLiteral("subLevel"), static_cast<double>(p.subLevel)},
-        {QStringLiteral("cutoffHz"), static_cast<double>(p.cutoffHz)},
-        {QStringLiteral("resonance"), static_cast<double>(p.resonance)},
-        {QStringLiteral("drive"), static_cast<double>(p.drive)},
-        {QStringLiteral("filterEnvAmount"), static_cast<double>(p.filterEnvAmount)},
-        {QStringLiteral("keyTrack"), static_cast<double>(p.keyTrack)},
-        {QStringLiteral("filterAttackMs"), static_cast<double>(p.filterAttackMs)},
-        {QStringLiteral("filterDecayMs"), static_cast<double>(p.filterDecayMs)},
-        {QStringLiteral("filterSustain"), static_cast<double>(p.filterSustain)},
-        {QStringLiteral("filterReleaseMs"), static_cast<double>(p.filterReleaseMs)},
-        {QStringLiteral("ampEnv"), QJsonObject{
-            {QStringLiteral("attackMs"), static_cast<double>(p.attackMs)},
-            {QStringLiteral("decayMs"), static_cast<double>(p.decayMs)},
-            {QStringLiteral("sustain"), static_cast<double>(p.sustain)},
-            {QStringLiteral("releaseMs"), static_cast<double>(p.releaseMs)},
-        }},
-        {QStringLiteral("accentAmount"), static_cast<double>(p.accentAmount)},
-        {QStringLiteral("accentVelocity"), p.accentVelocity},
-        {QStringLiteral("slideMs"), static_cast<double>(p.slideMs)},
-        {QStringLiteral("retrigger"), p.retrigger},
-        {QStringLiteral("saturation"), static_cast<double>(p.saturation)},
-        {QStringLiteral("gainDb"), static_cast<double>(p.gainDb)},
-    };
+schema::MidiInstrumentBass bassParamsToTyped(const BassSynthParams& p, const QString& presetId) {
+    schema::MidiInstrumentBass out;
+    out.type = QStringLiteral("bass");
     if (!presetId.isEmpty()) {
-        obj.insert(QStringLiteral("preset"), presetId);
+        out.preset = presetId;
     }
-    return nt::normalizeMidiInstrument(obj);
+    out.waveform = schema::fromJsonString_MidiInstrumentBassWaveform(QString::fromUtf8(bassWaveformName(p.waveform)));
+    out.pulseWidth = static_cast<double>(p.pulseWidth);
+    out.semitones = p.semitones;
+    out.fine = static_cast<double>(p.fine);
+    out.oscLevel = static_cast<double>(p.oscLevel);
+    out.hardSync = p.hardSync;
+    out.syncSemitones = static_cast<double>(p.syncSemitones);
+    out.analogDrift = static_cast<double>(p.analogDrift);
+    out.subShape = schema::fromJsonString_MidiInstrumentBassSubShape(QString::fromUtf8(bassSubShapeName(p.subShape)))
+                       .value_or(schema::MidiInstrumentBassSubShape::Sine);
+    out.subOctave = p.subOctave;
+    out.subLevel = static_cast<double>(p.subLevel);
+    out.cutoffHz = static_cast<double>(p.cutoffHz);
+    out.resonance = static_cast<double>(p.resonance);
+    out.drive = static_cast<double>(p.drive);
+    out.filterEnvAmount = static_cast<double>(p.filterEnvAmount);
+    out.keyTrack = static_cast<double>(p.keyTrack);
+    out.filterAttackMs = static_cast<double>(p.filterAttackMs);
+    out.filterDecayMs = static_cast<double>(p.filterDecayMs);
+    out.filterSustain = static_cast<double>(p.filterSustain);
+    out.filterReleaseMs = static_cast<double>(p.filterReleaseMs);
+    out.ampEnv.attackMs = static_cast<double>(p.attackMs);
+    out.ampEnv.decayMs = static_cast<double>(p.decayMs);
+    out.ampEnv.sustain = static_cast<double>(p.sustain);
+    out.ampEnv.releaseMs = static_cast<double>(p.releaseMs);
+    out.accentAmount = static_cast<double>(p.accentAmount);
+    out.accentVelocity = p.accentVelocity;
+    out.slideMs = static_cast<double>(p.slideMs);
+    out.retrigger = p.retrigger;
+    out.saturation = static_cast<double>(p.saturation);
+    out.gainDb = static_cast<double>(p.gainDb);
+    // The analog bass has no wavetable position or filter type of its own. The
+    // schema defaults match the load-time normalization.
+    out.table = schema::MidiWavetableName::Prime;
+    out.position = p.waveform == BassWaveform::Square ? 1.0
+                   : p.waveform == BassWaveform::Triangle ? 0.33
+                   : 0.66;
+    out.filterType = schema::MidiFilterType::Lp24;
+    return out;
 }
 
+QJsonObject bassParamsToJson(const BassSynthParams& p, const QString& presetId) {
+    return schema::toJson_MidiInstrument(bassParamsToTyped(p, presetId)).toObject();
+}
+
+BassSynthParams bassParamsFromTyped(const schema::MidiInstrumentBass& in) {
+    BassSynthParams p{};
+    if (in.preset && !in.preset->isEmpty()) {
+        if (const auto* preset = findBassPreset(in.preset->toStdString())) {
+            p = preset->params;
+        }
+    }
+    const auto bounded = [](double value, double fallback, double lo, double hi) {
+        return std::isfinite(value) ? std::clamp(value, lo, hi) : fallback;
+    };
+    const auto optional = [&](const std::optional<double>& value, double fallback, double lo, double hi) {
+        return value ? bounded(*value, fallback, lo, hi) : fallback;
+    };
+
+    if (in.waveform) {
+        if (const auto wf = tryParseBassWaveform(schema::toJsonString(*in.waveform).toStdString())) {
+            p.waveform = *wf;
+        }
+    } else if (in.table == schema::MidiWavetableName::Pulse) {
+        p.waveform = BassWaveform::Square;
+    } else if (in.table == schema::MidiWavetableName::Bloom) {
+        p.waveform = BassWaveform::Triangle;
+    } else {
+        p.waveform = BassWaveform::Saw;
+    }
+
+    p.pulseWidth = static_cast<float>(optional(in.pulseWidth, p.pulseWidth, 0.05, 0.95));
+    p.semitones = static_cast<int>(std::llround(bounded(in.semitones, p.semitones, -24.0, 24.0)));
+    p.fine = static_cast<float>(optional(in.fine, p.fine, -100.0, 100.0));
+    p.oscLevel = static_cast<float>(optional(in.oscLevel, p.oscLevel, 0.0, 1.2));
+    if (in.hardSync) p.hardSync = *in.hardSync;
+    p.syncSemitones = static_cast<float>(optional(in.syncSemitones, p.syncSemitones, 0.0, 36.0));
+    p.analogDrift = static_cast<float>(optional(in.analogDrift, p.analogDrift, 0.0, 1.0));
+    if (const auto sub = tryParseBassSubShape(schema::toJsonString(in.subShape).toStdString())) {
+        p.subShape = *sub;
+    }
+    p.subOctave = static_cast<int>(std::llround(bounded(static_cast<double>(in.subOctave), p.subOctave, -2.0, -1.0)));
+    p.subLevel = static_cast<float>(bounded(in.subLevel, p.subLevel, 0.0, 1.0));
+    p.cutoffHz = static_cast<float>(bounded(in.cutoffHz, p.cutoffHz, 20.0, 18000.0));
+    p.resonance = static_cast<float>(bounded(in.resonance, p.resonance, 0.0, 1.0));
+    p.drive = static_cast<float>(bounded(in.drive, p.drive, 0.0, 1.0));
+    p.filterEnvAmount = static_cast<float>(bounded(in.filterEnvAmount, p.filterEnvAmount, -5.0, 5.0));
+    p.keyTrack = static_cast<float>(bounded(in.keyTrack, p.keyTrack, 0.0, 1.0));
+    p.filterAttackMs = static_cast<float>(bounded(in.filterAttackMs, p.filterAttackMs, 0.5, 500.0));
+    p.filterDecayMs = static_cast<float>(bounded(in.filterDecayMs, p.filterDecayMs, 5.0, 4000.0));
+    p.filterSustain = static_cast<float>(optional(in.filterSustain, p.filterSustain, 0.0, 1.0));
+    p.filterReleaseMs = static_cast<float>(optional(in.filterReleaseMs, p.filterReleaseMs, 5.0, 2000.0));
+    p.attackMs = static_cast<float>(bounded(in.ampEnv.attackMs, p.attackMs, 0.5, 500.0));
+    p.decayMs = static_cast<float>(bounded(in.ampEnv.decayMs, p.decayMs, 5.0, 4000.0));
+    p.sustain = static_cast<float>(bounded(in.ampEnv.sustain, p.sustain, 0.0, 1.0));
+    p.releaseMs = static_cast<float>(bounded(in.ampEnv.releaseMs, p.releaseMs, 5.0, 2000.0));
+    p.accentAmount = static_cast<float>(bounded(in.accentAmount, p.accentAmount, 0.0, 1.0));
+    p.accentVelocity = static_cast<int>(std::llround(bounded(static_cast<double>(in.accentVelocity), p.accentVelocity, 1.0, 127.0)));
+    p.slideMs = static_cast<float>(bounded(in.slideMs, p.slideMs, 0.0, 500.0));
+    if (in.retrigger) p.retrigger = *in.retrigger;
+    p.saturation = static_cast<float>(optional(in.saturation, p.saturation, 0.0, 1.0));
+    p.gainDb = static_cast<float>(bounded(in.gainDb, p.gainDb, -60.0, 12.0));
+
+    // Legacy `fableParams` overrides on imported web documents.
+    if (in.fableParams && in.fableParams->isObject()) {  // json-boundary: fableParams is an opaque legacy import blob in the schema
+        const QJsonObject fp = in.fableParams->toObject();
+        p.oscLevel = static_cast<float>(readBounded(fp, "osc.level", p.oscLevel, 0.0, 1.2));
+        p.fine = static_cast<float>(readBounded(fp, "osc.fine", p.fine, -100.0, 100.0));
+    }
+    return p;
+}
+
+// json-boundary: tolerant parse of a QML property or a legacy web instrument object
 BassSynthParams bassParamsFromJson(const QJsonObject& instrument) {
     BassSynthParams p{};
     const QString presetId = instrument.value(u"preset").toString();

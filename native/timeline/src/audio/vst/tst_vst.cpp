@@ -3,6 +3,7 @@
 // NodeToolVstHost scanning of both instruments and effects, offline rendering of
 // MIDI clips through ToneInstrument.vst3, and offline processing of audio tracks
 // and master bus through GainEffect.vst3 (with bypass, wet/dry, and built-in chaining).
+#include "../../../tests/JsonTestEdit.h"
 #include "../../../tests/RequireValue.h"
 #include "audio/NodeJson.h"
 #include "audio/AudioEngine.h"
@@ -251,7 +252,7 @@ for line in sys.stdin:
         QSignalSpy restored(client.get(), &VstHostClient::stateRestored);
         host.followTimeline(&timeline);
         const auto editEffect = [&](const QJsonObject& patch) {
-            return timeline.applyEdit("Plugin edit", patch, [kind](QJsonObject document, const QJsonObject& fields) {
+            return timeline.applyEdit("Plugin edit", patch, nt::test::jsonTestEdit([kind](QJsonObject document, const QJsonObject& fields) {
                 auto tracks = document.value("tracks").toArray();
                 auto track = kind == "master-effect" ? document.value("master").toObject() : tracks[0].toObject();
                 auto effects = track.value("effects").toArray();
@@ -266,7 +267,7 @@ for line in sys.stdin:
                     document.insert("tracks", tracks);
                 }
                 return document;
-            });
+            }));
         };
         const auto editState = [&](const QJsonValue& state) {
             return kind == "instrument"

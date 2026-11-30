@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+namespace nt::schema { struct ModalMidiInstrument; }
+
 namespace nt::midi {
 
 struct ModalPreset {
@@ -31,6 +33,12 @@ struct ModalPreset {
 
 // Ordered list of all factory preset IDs (for AssistantCommandTable choices & QML).
 [[nodiscard]] QStringList modalPresetIds();
+
+// Maps engine parameters to the typed `track.instrument` of a modal synth.
+[[nodiscard]] schema::ModalMidiInstrument modalParamsToTyped(const ModalSynthParams& params, const QString& presetId = {});
+
+// Maps a typed modal instrument to engine parameters. Preset inheritance applies.
+[[nodiscard]] ModalSynthParams modalParamsFromTyped(const schema::ModalMidiInstrument& instrument);
 
 // Serializes modal synth parameters to the canonical timeline `track.instrument` JSON object
 // (`type: "modal"`).

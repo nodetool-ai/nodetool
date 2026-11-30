@@ -9,14 +9,6 @@
 
 namespace nt::midi {
 
-// Document edit `bass.setPreset`: loads one of the curated analog bass presets
-// onto a MIDI track (`{ trackId, preset }`).
-QJsonObject setBassPresetEdit(QJsonObject doc, const QJsonObject& payload);
-
-// Document edit `bass.setParams`: patches any subset of analog bass parameters
-// onto a MIDI track's bass instrument (`{ trackId, ... }`).
-QJsonObject setBassParamsEdit(QJsonObject doc, const QJsonObject& payload);
-
 // Registers `bass.setPreset` and `bass.setParams` in `nt::app::registerEdit`.
 void registerBassEdits();
 

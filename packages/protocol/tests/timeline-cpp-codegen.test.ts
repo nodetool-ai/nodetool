@@ -372,6 +372,17 @@ describe("timeline C++ walker, policy, and strict gate", () => {
     expect(transBody.indexOf("ClipTransitionOption1::fromJson")).toBeGreaterThan(
       transBody.indexOf("fromJson_ClipTransitionOption0")
     );
+
+    // patchClip writes arbitrary clip keys through applyPatch: the fromJson rules per key,
+    // a cold field through editCold, JSON null as a removal, an unknown key in extras.
+    expect(files.header).toContain("void applyPatch(TimelineClip& out, const QJsonObject& patch);");
+    const patchStart = files.source.indexOf("void applyPatch(TimelineClip& out");
+    const patchBody = files.source.slice(patchStart, files.source.indexOf("\n}\n", patchStart));
+    expect(patchBody).toContain("out.extras.remove(key);");
+    expect(patchBody).toMatch(/key == QStringLiteral\("linkId"\)\) \{\n {12}out\.editCold\(\[&\]\(TimelineClipCold& cold\) \{/);
+    expect(patchBody).toContain("out.startMs = defaults_.startMs; out.setOmitted(Field::StartMs);");
+    expect(patchBody).toMatch(/else if \(!val\.isNull\(\)\) \{\n {12}out\.extras\.insert\(key, val\);/);
+    expect(files.source.match(/^void applyPatch\(/gm)).toHaveLength(1);
   });
 
   it("fails the check on a deliberate schema change (added field or added refinement)", () => {

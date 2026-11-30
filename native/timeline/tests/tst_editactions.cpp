@@ -2,7 +2,9 @@
 // differential cannot reach: native refusals that must be atomic (a linked
 // unit, a group tree) and the media-track ownership guard on drops.
 #include "edit/EditActions.h"
+#include "MusicEditRun.h"
 #include "edit/MusicMoveClip.h"
+#include "edit/MusicTypedClip.h"
 #include "edit/TimingEdits.h"
 #include "edit/groups/GroupOps.h"
 #include "edit/clipboard/RawDocument.h"
@@ -63,7 +65,7 @@ private slots:
         c.insert("inPointMs", 0);
         c.insert("outPointMs", 2000);
         c.insert("animations", sourceAnchoredAnimation());
-        const auto result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params",
+        const auto result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params",
             {{"target", "a"}, {"durationMs", 500}, {"outPointMs", 2000}});
         const auto frames = result.value("clips").toArray()[0].toObject().value("animations").toArray()[0]
             .toObject().value("custom").toObject().value("curves").toArray()[0].toObject().value("keyframes").toArray();
@@ -73,13 +75,13 @@ private slots:
     void clipParamsOversizedShape() {
         const auto c = clip("a", "v1", 0, 1000, "shape");
         QJsonObject result;
-        try { result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params",
+        try { result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params",
             {{"target", "a"}, {"shapeStyle", QJsonObject{{"kind", "rect"}, {"width", 2.5}, {"height", 3}}}}); }
         catch (const OpError& error) { QFAIL(error.what()); }
         const auto style = result.value("clips").toArray()[0].toObject().value("shapeStyle").toObject();
         QCOMPARE(style.value("width").toDouble(), 2.5);
         QCOMPARE(style.value("height").toDouble(), 3.0);
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(result, "set_clip_params",
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(result, "set_clip_params",
             {{"target", "a"}, {"shapeStyle", QJsonObject{{"kind", "rect"}, {"width", -1}}}}));
     }
     void clipParamsStylePatchKeepsSavedValues_data() {
@@ -96,7 +98,7 @@ private slots:
         const QJsonObject patch = kind == u"fontSizePx" ? QJsonObject{{"target", "a"}, {kind, 72}}
             : QJsonObject{{"target", "a"}, {kind, QJsonObject{{"color", "blue"}}}};
         QJsonObject result;
-        try { result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", patch); }
+        try { result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", patch); }
         catch (const OpError& error) { QFAIL(error.what()); }
         const auto next = result.value("clips").toArray()[0].toObject();
         const auto style = kind == u"captionStyle" ? next.value("caption").toObject().value("style").toObject()
@@ -104,7 +106,7 @@ private slots:
         QCOMPARE(style.value(kind == u"captionStyle" ? "bottomMarginFrac" : "maxWidthFrac").toDouble(), 1.5);
         QCOMPARE(style.value(kind == u"fontSizePx" ? "fontSizePx" : "color"), kind == u"fontSizePx" ? QJsonValue(72) : QJsonValue("blue"));
         if (kind != u"fontSizePx") {
-            QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(result, "set_clip_params",
+            QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(result, "set_clip_params",
                 {{"target", "a"}, {kind, QJsonObject{{kind == u"captionStyle" ? "bottomMarginFrac" : "maxWidthFrac", 1.5}}}}));
         }
     }
@@ -114,11 +116,11 @@ private slots:
         c.insert("speedMultiplier", 2);
         QJsonObject raw{{"clips", QJsonArray{c}}};
         try {
-            raw = applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"inPointMs", 1500}});
+            raw = runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"inPointMs", 1500}});
             const auto slipped = raw.value("clips").toArray()[0].toObject();
             QCOMPARE(slipped.value("patternPhaseTicks").toDouble(), 2880.0);
             QCOMPARE(slipped.value("outPointMs").toDouble(), 2000.0);
-            raw = applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"durationMs", 500}});
+            raw = runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"durationMs", 500}});
             const auto trimmed = raw.value("clips").toArray()[0].toObject();
             QCOMPARE(trimmed.value("patternPhaseTicks").toDouble(), 2880.0);
             QCOMPARE(trimmed.value("outPointMs").toDouble(), 1000.0);
@@ -133,7 +135,7 @@ private slots:
         partner.insert("linkId", "pair");
         const QJsonObject raw{{"clips", QJsonArray{group, child, partner}}};
         for (bool linked : {true, false}) {
-            const auto result = applyMusicClipEdit(raw, "set_clip_params", {{"target", "g"}, {"durationMs", 1000}, {"linked", linked}});
+            const auto result = runMusicEdit(raw, "set_clip_params", {{"target", "g"}, {"durationMs", 1000}, {"linked", linked}});
             const auto clips = result.value("clips").toArray();
             QCOMPARE(clips[0].toObject().value("durationMs").toDouble(), 1000.0);
             QCOMPARE(clips[1].toObject().value("durationMs").toDouble(), 1000.0);
@@ -150,7 +152,7 @@ private slots:
             partner.insert("linkId", "pair-" + id);
             clips.append(child); clips.append(partner);
         }
-        const auto result = applyMusicClipEdit({{"clips", clips}}, "set_clip_params", {{"target", "g"}, {"durationMs", 1000}});
+        const auto result = runMusicEdit({{"clips", clips}}, "set_clip_params", {{"target", "g"}, {"durationMs", 1000}});
         const auto next = result.value("clips").toArray();
         QCOMPARE(next.size(), clips.size());
         for (const auto& value : next) { QCOMPARE(value.toObject().value("durationMs").toDouble(), 1000.0); }
@@ -161,7 +163,7 @@ private slots:
         child.insert("parentId", "g"); child.insert("linkId", "pair");
         auto partner = clip("b", "a1", 0, 2000, "audio");
         partner.insert("linkId", "pair");
-        const auto result = applyMusicClipEdit({{"clips", QJsonArray{group, child, partner}}}, "set_clip_params", {{"target", "g"}, {"durationMs", 1000}});
+        const auto result = runMusicEdit({{"clips", QJsonArray{group, child, partner}}}, "set_clip_params", {{"target", "g"}, {"durationMs", 1000}});
         QCOMPARE(result.value("clips").toArray()[2].toObject().value("durationMs").toDouble(), 1000.0);
     }
     void reviewOptionalTextResetAndValidStyles() {
@@ -173,10 +175,10 @@ private slots:
             reset.insert(QLatin1String(key), QJsonValue::Null);
         }
         c.insert("textStyle", style);
-        const auto result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "a"}, {"textStyle", reset}, {"maxSourceDurationMs", 2000}});
+        const auto result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "a"}, {"textStyle", reset}, {"maxSourceDurationMs", 2000}});
         QCOMPARE(result.value("clips").toArray()[0].toObject().value("textStyle").toObject(), (QJsonObject{{"text", "Title"}, {"fontSizePx", 40}, {"color", "white"}}));
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(result, "set_clip_params", {{"target", "a"}, {"textStyle", QJsonObject{{"text", QJsonValue::Null}}}}));
-        const auto valid = applyMusicClipEdit(result, "set_clip_params", {{"target", "a"}, {"borderRadius", 0}, {"textStyle", QJsonObject{
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(result, "set_clip_params", {{"target", "a"}, {"textStyle", QJsonObject{{"text", QJsonValue::Null}}}}));
+        const auto valid = runMusicEdit(result, "set_clip_params", {{"target", "a"}, {"borderRadius", 0}, {"textStyle", QJsonObject{
             {"fontFamily", "Inter"}, {"fontStyle", "italic"}, {"verticalAlign", "top"}, {"maxWidthFrac", 1}, {"fontWeight", 600}, {"lineHeight", 1.2},
             {"shadow", QJsonObject{{"color", "black"}, {"blurPx", 0}, {"offsetX", -4}, {"offsetY", -2}}}}}});
         QCOMPARE(valid.value("clips").toArray()[0].toObject().value("textStyle").toObject().value("fontFamily").toString(), QString("Inter"));
@@ -244,7 +246,7 @@ private slots:
         QFETCH(QJsonObject, expected);
         QFETCH(bool, reject);
         try {
-            for (const auto& patch : patches) { raw = applyMusicClipEdit(raw, "set_clip_params", patch.toObject()); }
+            for (const auto& patch : patches) { raw = runMusicEdit(raw, "set_clip_params", patch.toObject()); }
             QVERIFY2(!reject, "Invalid edit was accepted");
             for (auto it = expected.begin(); it != expected.end(); ++it) {
                 QJsonObject actual;
@@ -282,12 +284,12 @@ private slots:
         c.insert("textStyle", QJsonObject{{"text", "Title"}, {"fontSizePx", 40}, {"color", "white"}});
         c.insert("caption", QJsonObject{{"words", QJsonArray{}}});
         patch.insert("target", "a");
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", patch));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", patch));
     }
     void reviewC21CropKeepsNoPicture() {
         const QJsonObject raw{{"clips", QJsonArray{clip("a", "v1", 0, 1000)}}};
         try {
-            applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"crop", QJsonObject{{"left", 0.8}, {"right", 0.2}, {"top", 0}, {"bottom", 0}}}});
+            runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"crop", QJsonObject{{"left", 0.8}, {"right", 0.2}, {"top", 0}, {"bottom", 0}}}});
             QFAIL("Empty crop accepted");
         } catch (const OpError& error) { QCOMPARE(QString(error.what()), QString("Crop keeps no picture")); }
     }
@@ -299,7 +301,7 @@ private slots:
         b.insert("speedMultiplier", 2);
         a.insert("animations", sourceAnchoredAnimation());
         b.insert("animations", sourceAnchoredAnimation());
-        const auto result = applyMusicClipEdit({{"clips", QJsonArray{a, b}}}, "set_clip_params",
+        const auto result = runMusicEdit({{"clips", QJsonArray{a, b}}}, "set_clip_params",
                                               {{"target", "a"}, {"inPointMs", 1000}});
         const auto clips = result.value("clips").toArray();
         for (qsizetype i = 0; i < clips.size(); ++i) {
@@ -329,20 +331,20 @@ private slots:
             QJsonObject{{"t", 1}, {"sourceMs", 1000}}}}};
         if (linkedRemap) { b.insert("timeRemap", remap); }
         else { a.insert("timeRemap", remap); }
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit({{"clips", QJsonArray{a, b}}},
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit({{"clips", QJsonArray{a, b}}},
             "set_clip_params", {{"target", "a"}, {"inPointMs", 500}}));
     }
     void clipParamsSourceWindow() {
         auto c = clip("a", "a", 0, 2000, "audio");
         c.insert("inPointMs", 0); c.insert("outPointMs", 2000);
         QJsonObject result;
-        try { result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "a"}, {"inPointMs", 500}}); }
+        try { result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "a"}, {"inPointMs", 500}}); }
         catch (const OpError& error) { QFAIL(error.what()); }
         const auto next = result.value("clips").toArray()[0].toObject();
         QCOMPARE(next.value("inPointMs").toDouble(), 500.0);
         QCOMPARE(next.value("outPointMs").toDouble(), 2500.0);
         QCOMPARE(next.value("durationMs").toDouble(), 2000.0);
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(result, "set_clip_params", {{"target", "a"}, {"outPointMs", 400}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(result, "set_clip_params", {{"target", "a"}, {"outPointMs", 400}}));
     }
     void clipParamsReslicesLinkedMedia() {
         auto a = clip("a", "v", 0, 1000);
@@ -351,7 +353,7 @@ private slots:
         const QJsonObject track{{"id", "tracking"}, {"clipId", "a"}, {"samples", QJsonArray{
             QJsonObject{{"sourceMs", 0}, {"x", 0}}, QJsonObject{{"sourceMs", 2000}, {"x", 20}}}}};
         const QJsonObject raw{{"clips", QJsonArray{a, b}}, {"mediaTracks", QJsonArray{track}}};
-        const auto result = applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"inPointMs", 500}});
+        const auto result = runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"inPointMs", 500}});
         const auto partner = result.value("clips").toArray()[1].toObject();
         QCOMPARE(partner.value("inPointMs").toDouble(), 1000.0);
         QCOMPARE(partner.value("outPointMs").toDouble(), 2000.0);
@@ -360,7 +362,7 @@ private slots:
         QCOMPARE(sliced.value("sourceStartMs").toDouble(), 500.0);
         QCOMPARE(sliced.value("sourceEndMs").toDouble(), 1500.0);
         QCOMPARE(sliced.value("samples").toArray()[0].toObject().value("x").toDouble(), 5.0);
-        const auto explicitWindow = applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"durationMs", 750}, {"inPointMs", 250}, {"outPointMs", 1000}});
+        const auto explicitWindow = runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"durationMs", 750}, {"inPointMs", 250}, {"outPointMs", 1000}});
         const auto explicitPartner = explicitWindow.value("clips").toArray()[1].toObject();
         QCOMPARE(explicitPartner.value("durationMs").toDouble(), 250.0);
         QCOMPARE(explicitPartner.value("inPointMs").toDouble(), 500.0);
@@ -368,15 +370,15 @@ private slots:
         const auto next = explicitWindow.value("clips").toArray()[0].toObject();
         QCOMPARE(next.value("inPointMs").toDouble(), 250.0);
         QCOMPARE(next.value("outPointMs").toDouble(), 1000.0);
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"outPointMs", 2001}, {"maxSourceDurationMs", 2000}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"outPointMs", 2001}, {"maxSourceDurationMs", 2000}}));
         b.insert("locked", true);
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit({{"clips", QJsonArray{a, b}}}, "set_clip_params", {{"target", "a"}, {"inPointMs", 500}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit({{"clips", QJsonArray{a, b}}}, "set_clip_params", {{"target", "a"}, {"inPointMs", 500}}));
     }
     void clipParamsSlipsPastPreviousOut() {
         auto c = clip("a", "v", 0, 1000, "audio");
         c.insert("outPointMs", 1000);
         QJsonObject result;
-        try { result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "a"}, {"inPointMs", 1000}}); }
+        try { result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "a"}, {"inPointMs", 1000}}); }
         catch (const OpError& error) { QFAIL(error.what()); }
         QCOMPARE(result.value("clips").toArray()[0].toObject().value("outPointMs").toDouble(), 2000.0);
     }
@@ -388,7 +390,7 @@ private slots:
             c.insert("linkId", "pair"); clips.append(c);
             tracks.append(QJsonObject{{"id", "track-" + id}, {"clipId", id}, {"samples", QJsonArray{}}});
         }
-        const auto result = applyMusicClipEdit({{"clips", clips}, {"mediaTracks", tracks}}, "set_clip_params", {{"target", "0"}, {"inPointMs", 250}});
+        const auto result = runMusicEdit({{"clips", clips}, {"mediaTracks", tracks}}, "set_clip_params", {{"target", "0"}, {"inPointMs", 250}});
         QCOMPARE(result.value("mediaTracks").toArray().size(), 10000);
         QCOMPARE(result.value("mediaTracks").toArray().last().toObject().value("sourceStartMs").toDouble(), 250.0);
         QCOMPARE(result.value("clips").toArray().last().toObject().value("outPointMs").toDouble(), 1250.0);
@@ -396,7 +398,7 @@ private slots:
     void clipParamsSlipIgnoresInactiveLoopWindow() {
         auto c = clip("a", "v", 0, 1000, "audio");
         c.insert("loopLengthMs", 2000);
-        const auto result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "a"}, {"inPointMs", 250}});
+        const auto result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "a"}, {"inPointMs", 250}});
         QCOMPARE(result.value("clips").toArray()[0].toObject().value("outPointMs").toDouble(), 1250.0);
     }
     void clipParamsGroupDuration() {
@@ -404,7 +406,7 @@ private slots:
         auto child = clip("child", "v", 500, 1500);
         child.insert("parentId", "g");
         QJsonObject result;
-        try { result = applyMusicClipEdit({{"clips", QJsonArray{g, child}}}, "set_clip_params", {{"target", "g"}, {"durationMs", 1000}}); }
+        try { result = runMusicEdit({{"clips", QJsonArray{g, child}}}, "set_clip_params", {{"target", "g"}, {"durationMs", 1000}}); }
         catch (const OpError& error) { QFAIL(error.what()); }
         QCOMPARE(result.value("clips").toArray()[0].toObject().value("durationMs").toDouble(), 1000.0);
         QCOMPARE(result.value("clips").toArray()[1].toObject().value("durationMs").toDouble(), 500.0);
@@ -414,7 +416,7 @@ private slots:
         c.insert("transform", QJsonObject{{"position", QJsonObject{{"x", 10}, {"y", 20}}}});
         const QJsonObject crop{{"left", 0.1}, {"right", 0.2}, {"top", 0}, {"bottom", 0}};
         QJsonObject result;
-        try { result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "v"},
+        try { result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "v"},
             {"transform", QJsonObject{{"position", QJsonObject{{"x", 30}}}}}, {"crop", crop}, {"blendMode", "multiply"}, {"borderRadius", 8}}); }
         catch (const OpError& error) { QFAIL(error.what()); }
         const auto next = result.value("clips").toArray()[0].toObject();
@@ -423,15 +425,15 @@ private slots:
         QCOMPARE(next.value("crop").toObject(), crop);
         QCOMPARE(next.value("blendMode").toString(), QString("multiply"));
         QCOMPARE(next.value("borderRadius").toDouble(), 8.0);
-        const auto cleared = applyMusicClipEdit(result, "set_clip_params", {{"target", "v"}, {"crop", QJsonValue::Null}});
+        const auto cleared = runMusicEdit(result, "set_clip_params", {{"target", "v"}, {"crop", QJsonValue::Null}});
         QVERIFY(!cleared.value("clips").toArray()[0].toObject().contains("crop"));
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(result, "set_clip_params", {{"target", "v"}, {"crop", QJsonObject{{"left", 0.8}, {"right", 0.2}, {"top", 0}, {"bottom", 0}}}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(result, "set_clip_params", {{"target", "v"}, {"crop", QJsonObject{{"left", 0.8}, {"right", 0.2}, {"top", 0}, {"bottom", 0}}}}));
     }
     void clipParamsTextStyles() {
         auto c = clip("t", "v", 0, 1000, "text");
         c.insert("textStyle", QJsonObject{{"text", "Title"}, {"fontSizePx", 40}, {"color", "red"}});
         QJsonObject result;
-        try { result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "t"}, {"fontSizePx", 72},
+        try { result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "t"}, {"fontSizePx", 72},
             {"textStyle", QJsonObject{{"color", "blue"}, {"strikethrough", true}, {"stroke", QJsonObject{{"color", "white"}, {"widthPx", 2}}}}}}); }
         catch (const OpError& error) { QFAIL(error.what()); }
         const auto style = result.value("clips").toArray()[0].toObject().value("textStyle").toObject();
@@ -440,14 +442,14 @@ private slots:
         QCOMPARE(style.value("color").toString(), QString("blue"));
         QVERIFY(style.value("strikethrough").toBool());
         QCOMPARE(style.value("stroke").toObject().value("widthPx").toDouble(), 2.0);
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit({{"clips", QJsonArray{clip("v", "v", 0, 1000)}}}, "set_clip_params", {{"target", "v"}, {"fontSizePx", 72}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit({{"clips", QJsonArray{clip("v", "v", 0, 1000)}}}, "set_clip_params", {{"target", "v"}, {"fontSizePx", 72}}));
     }
     void clipParamsShapeAndCaptionStyles() {
         auto c = clip("s", "v", 0, 1000, "shape");
         c.insert("caption", QJsonObject{{"words", QJsonArray{QJsonObject{{"text", "Hello"}, {"startMs", 0}, {"endMs", 500}}}}});
         const QJsonObject captionStyle{{"fontFamily", "Inter"}, {"fontSizeFrac", 0.05}, {"color", "yellow"}};
         QJsonObject result;
-        try { result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "s"},
+        try { result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "s"},
             {"shapeStyle", QJsonObject{{"kind", "line"}}}, {"captionStyle", captionStyle}}); }
         catch (const OpError& error) { QFAIL(error.what()); }
         const auto next = result.value("clips").toArray()[0].toObject();
@@ -455,7 +457,7 @@ private slots:
         QCOMPARE(next.value("shapeStyle").toObject().value("strokeWidthPx").toDouble(), 8.0);
         QCOMPARE(next.value("caption").toObject().value("style").toObject(), captionStyle);
         QCOMPARE(next.value("caption").toObject().value("words"), c.value("caption").toObject().value("words"));
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit({{"clips", QJsonArray{clip("v", "v", 0, 1000)}}}, "set_clip_params", {{"target", "v"}, {"captionStyle", captionStyle}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit({{"clips", QJsonArray{clip("v", "v", 0, 1000)}}}, "set_clip_params", {{"target", "v"}, {"captionStyle", captionStyle}}));
     }
     void clipParamsRejectsMalformedStyles_data() {
         QTest::addColumn<QJsonObject>("patch");
@@ -469,7 +471,7 @@ private slots:
         auto c = clip("t", "v", 0, 1000, "text");
         c.insert("textStyle", QJsonObject{{"text", "Title"}, {"fontSizePx", 40}, {"color", "white"}});
         c.insert("caption", QJsonObject{{"words", QJsonArray{}}});
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "t"}, {"patch", patch}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"target", "t"}, {"patch", patch}}));
     }
     void clipParamsMovesAndTrimsLinkedClips() {
         auto a = clip("a", "a", 1000, 2000, "audio");
@@ -479,7 +481,7 @@ private slots:
             QJsonObject{{"id", "a"}, {"type", "audio"}}, QJsonObject{{"id", "b"}, {"type", "audio"}},
             QJsonObject{{"id", "c"}, {"type", "audio"}}}}};
         QJsonObject result;
-        try { result = applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"startMs", 500},
+        try { result = runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"startMs", 500},
             {"trackId", "c"}, {"durationMs", 1000}, {"name", "Short"}}); }
         catch (const OpError& error) { QFAIL(error.what()); }
         const auto clips = result.value("clips").toArray();
@@ -492,13 +494,13 @@ private slots:
         QCOMPARE(clips[0].toObject().value("trackId").toString(), QString("c"));
         QCOMPARE(clips[1].toObject().value("trackId").toString(), QString("b"));
         QCOMPARE(clips[0].toObject().value("name").toString(), QString("Short"));
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"durationMs", 0}}));
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"startMs", -1}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"durationMs", 0}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"startMs", -1}}));
     }
     void clipParamsCanLockAfterChangingTiming() {
         const QJsonObject raw{{"clips", QJsonArray{clip("a", "a", 1000, 2000, "audio")}}};
         QJsonObject result;
-        try { result = applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"durationMs", 1000}, {"locked", true}}); }
+        try { result = runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"durationMs", 1000}, {"locked", true}}); }
         catch (const OpError& error) { QFAIL(error.what()); }
         const auto c = result.value("clips").toArray()[0].toObject();
         QVERIFY(c.value("locked").toBool());
@@ -511,7 +513,7 @@ private slots:
         a.insert("outPointMs", 2000); b.insert("outPointMs", 2000);
         const QJsonObject raw{{"clips", QJsonArray{a, b}}};
         QJsonObject result;
-        try { result = applyMusicClipEdit(raw, "set_clip_params", {{"target", "a"}, {"speedMultiplier", 2}}); }
+        try { result = runMusicEdit(raw, "set_clip_params", {{"target", "a"}, {"speedMultiplier", 2}}); }
         catch (const OpError& error) { QFAIL(error.what()); }
         for (const auto& value : result.value("clips").toArray()) {
             const auto c = value.toObject();
@@ -520,7 +522,7 @@ private slots:
             QCOMPARE(c.value("outPointMs").toDouble(), 2000.0);
         }
         b.insert("locked", true);
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit({{"clips", QJsonArray{a, b}}},
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit({{"clips", QJsonArray{a, b}}},
             "set_clip_params", {{"target", "a"}, {"speedMultiplier", 2}}));
     }
     void clipboardSplitsUseProjectTempoAndOrigin_data() {
@@ -536,7 +538,9 @@ private slots:
         const QJsonObject raw{{"clips", QJsonArray{c}}, {"tracks", QJsonArray{QJsonObject{{"id", "m"}, {"type", "midi"}}}},
             {"tempo", QJsonObject{{"bpm", 90}, {"offsetMs", 125}}}};
         clipboard::copyClipsToClipboard({clip("paste", "m", 0, 100, "midi")});
-        const auto result = clipboard::applyClipboardEdit("paste", raw, {{"atMs", 50}, {"mode", mode}});
+        const auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(raw));
+        const auto res = clipboard::applyClipboardEditTyped("paste", root, {{"atMs", 50}, {"mode", mode}});
+        const auto result = (res.root ? res.root : root)->toJson();
         clipboard::clearClipClipboard();
         const auto clips = result.value("clips").toArray();
         QJsonObject left, right;
@@ -566,7 +570,7 @@ private slots:
         auto b = clip("b", "m", nextStart, 2000, "midi");
         a.insert("pattern", pattern); b.insert("pattern", pattern);
         QJsonArray joined;
-        try { joined = applyMusicClipEdit({{"clips", QJsonArray{a, b}}}, "join_clips", {{"clips", QJsonArray{"a", "b"}}}).value("clips").toArray(); }
+        try { joined = runMusicEdit({{"clips", QJsonArray{a, b}}}, "join_clips", {{"clips", QJsonArray{"a", "b"}}}).value("clips").toArray(); }
         catch (const OpError& error) { QFAIL(error.what()); }
         QCOMPARE(joined.size(), 1);
         QCOMPARE(joined[0].toObject().contains("pattern"), keepsPattern);
@@ -579,7 +583,7 @@ private slots:
             auto c = clip(id, "m", i * 10, 10, "midi"); c.insert("notes", QJsonArray{});
             clips.append(c); ids.append(id);
         }
-        const auto joined = applyMusicClipEdit({{"clips", clips}}, "join_clips", {{"clips", ids}}).value("clips").toArray();
+        const auto joined = runMusicEdit({{"clips", clips}}, "join_clips", {{"clips", ids}}).value("clips").toArray();
         QCOMPARE(joined.size(), 1);
         QCOMPARE(joined[0].toObject().value("durationMs").toDouble(), 20000.0);
     }
@@ -611,7 +615,7 @@ private slots:
         auto c = clip("m", "m", 0, 2000, "midi");
         const QJsonArray notes{QJsonObject{{"id", "n"}, {"pitch", 60}, {"velocity", 90}, {"startTick", 100}, {"durationTick", 240}}};
         c.insert("notes", notes);
-        const auto result = applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params",
+        const auto result = runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params",
             {{"clipId", "m"}, {"transpose", 12}, {"velocityOffset", -20}, {"quantize", QJsonObject{{"grid", "1/16"}, {"strength", 100}}}});
         const auto changed = result.value("clips").toArray()[0].toObject();
         QCOMPARE(changed.value("transpose").toInt(), 12);
@@ -623,7 +627,7 @@ private slots:
         a.insert("transpose", 12); b.insert("transpose", -12);
         const QJsonArray notes{QJsonObject{{"id", "n"}, {"pitch", 60}, {"velocity", 90}, {"startTick", 0}, {"durationTick", 240}}};
         a.insert("notes", notes); b.insert("notes", notes);
-        const auto joined = applyMusicClipEdit({{"clips", QJsonArray{a, b}}}, "join_clips", {{"clips", QJsonArray{"a", "b"}}}).value("clips").toArray()[0].toObject();
+        const auto joined = runMusicEdit({{"clips", QJsonArray{a, b}}}, "join_clips", {{"clips", QJsonArray{"a", "b"}}}).value("clips").toArray()[0].toObject();
         QVERIFY(!joined.contains("transpose"));
         QCOMPARE(joined.value("notes").toArray()[0].toObject().value("pitch").toInt(), 72);
         QCOMPARE(joined.value("notes").toArray()[1].toObject().value("pitch").toInt(), 48);
@@ -635,25 +639,25 @@ private slots:
         b.insert("inPointMs", 1000);
         const QJsonObject raw{{"clips", QJsonArray{a, b}}};
         const QJsonObject params{{"clips", QJsonArray{"a", "b"}}};
-        const auto joined = applyMusicClipEdit(raw, "join_clips", params).value("clips").toArray();
+        const auto joined = runMusicEdit(raw, "join_clips", params).value("clips").toArray();
         QCOMPARE(joined.size(), 1);
         QCOMPARE(joined[0].toObject().value("durationMs").toDouble(), 2000.0);
         b.insert("currentAssetId", "other");
         try {
-            applyMusicClipEdit({{"clips", QJsonArray{a, b}}}, "join_clips", params);
+            runMusicEdit({{"clips", QJsonArray{a, b}}}, "join_clips", params);
             QFAIL("Different sources must need a bounce");
         } catch (const OpError& error) { QVERIFY(QString::fromUtf8(error.what()).contains("needs bounce")); }
         b.insert("currentAssetId", "source"); b.insert("locked", true);
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit({{"clips", QJsonArray{a, b}}}, "join_clips", params));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit({{"clips", QJsonArray{a, b}}}, "join_clips", params));
     }
     void regionParamsRefuseInvalidValuesAtomically() {
         auto c = clip("m", "m", 0, 2000, "midi");
         const QJsonObject raw{{"clips", QJsonArray{c}}};
         for (double value : {49.0, -49.0, 1.5}) {
-            QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(raw, "set_clip_params", {{"clipId", "m"}, {"transpose", value}}));
+            QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "set_clip_params", {{"clipId", "m"}, {"transpose", value}}));
         }
         c.insert("mediaType", "audio");
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"clipId", "m"}, {"transpose", 12}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit({{"clips", QJsonArray{c}}}, "set_clip_params", {{"clipId", "m"}, {"transpose", 12}}));
     }
     void joinMidiRebasesControllersAndFitsExpression() {
         auto a = clip("a", "m", 1000, 500, "midi");
@@ -666,7 +670,7 @@ private slots:
             QJsonObject{{"id", "p1"}, {"tick", 480}, {"value", 64}}, QJsonObject{{"id", "p2"}, {"tick", 960}, {"value", 100}}}}}});
         b.insert("controllers", QJsonArray{QJsonObject{{"id", "cc-b"}, {"kind", "cc"}, {"cc", 1}, {"points", QJsonArray{
             QJsonObject{{"id", "p3"}, {"tick", 0}, {"value", 32}}}}}});
-        const auto joined = applyMusicClipEdit({{"clips", QJsonArray{a, b}}}, "join_clips", {{"clips", QJsonArray{"a", "b"}}}).value("clips").toArray()[0].toObject();
+        const auto joined = runMusicEdit({{"clips", QJsonArray{a, b}}}, "join_clips", {{"clips", QJsonArray{"a", "b"}}}).value("clips").toArray()[0].toObject();
         const auto notes = joined.value("notes").toArray();
         QCOMPARE(notes[0].toObject().value("startTick").toInt(), 0);
         QCOMPARE(notes[0].toObject().value("durationTick").toInt(), 960);
@@ -688,7 +692,7 @@ private slots:
         auto b = clip("b", "m", 2000, 500, "midi");
         a.insert("controllers", QJsonArray{QJsonObject{{"id", "lane"}, {"kind", "cc"}, {"cc", 1}, {"points", QJsonArray{
             QJsonObject{{"id", "point"}, {"tick", 1920}, {"value", 100}}}}}});
-        const auto joined = applyMusicClipEdit({{"clips", QJsonArray{a, b}}}, "join_clips", {{"clips", QJsonArray{"a", "b"}}}).value("clips").toArray()[0].toObject();
+        const auto joined = runMusicEdit({{"clips", QJsonArray{a, b}}}, "join_clips", {{"clips", QJsonArray{"a", "b"}}}).value("clips").toArray()[0].toObject();
         QVERIFY(joined.value("controllers").toArray().isEmpty());
     }
     void joinMidiKeepsGapAndRebasesNotes() {
@@ -696,7 +700,7 @@ private slots:
         auto b = clip("b", "m", 2000, 500, "midi");
         a.insert("notes", QJsonArray{QJsonObject{{"id", "n1"}, {"pitch", 60}, {"velocity", 90}, {"startTick", 0}, {"durationTick", 240}}});
         b.insert("notes", QJsonArray{QJsonObject{{"id", "n2"}, {"pitch", 64}, {"velocity", 80}, {"startTick", 0}, {"durationTick", 240}}});
-        const auto after = applyMusicClipEdit({{"clips", QJsonArray{a, b}}}, "join_clips", {{"clips", QJsonArray{"b", "a"}}});
+        const auto after = runMusicEdit({{"clips", QJsonArray{a, b}}}, "join_clips", {{"clips", QJsonArray{"b", "a"}}});
         QVERIFY(!after.contains("selectedClipIds"));
         const auto result = after.value("clips").toArray();
         QCOMPARE(result.size(), 1);
@@ -719,7 +723,8 @@ private slots:
             source.insert("animations", QJsonArray{QJsonObject{{"id", "anim"}, {"preset", "custom"}, {"role", "emphasis"},
                 {"params", QJsonObject{{"keyframed", true}}}, {"custom", QJsonObject{{"curves", curves}}}}});
         } else { source.insert("paramCurves", curves); }
-        const auto copies = expandMusicLoops({{"clips", QJsonArray{source}}}).value("clips").toArray();
+        QJsonArray copies;
+        for (const auto& copy : nt::edit::mclip::unrollClip(nt::schema::TimelineClip::fromJson(source), 120, 0)) { copies.append(copy.toJson()); }
         QCOMPARE(copies.size(), 3);
         for (qsizetype i = 0; i < copies.size(); ++i) {
             const auto copy = copies[i].toObject();
@@ -737,7 +742,7 @@ private slots:
         const QJsonObject raw{{"clips", QJsonArray{source, partner}}, {"tracks", QJsonArray{
             QJsonObject{{"id", "aud"}, {"type", "audio"}}, QJsonObject{{"id", "other"}, {"type", "audio"}},
             QJsonObject{{"id", "destination"}, {"type", "audio"}}}}};
-        const auto result = applyMusicClipEdit(raw, "move_clip", {{"clipId", "a"}, {"atBar", 4}, {"trackId", "destination"}}).value("clips").toArray();
+        const auto result = runMusicEdit(raw, "move_clip", {{"clipId", "a"}, {"atBar", 4}, {"trackId", "destination"}}).value("clips").toArray();
         QCOMPARE(clipStartMs(result[0].toObject()), 6000.0);
         QCOMPARE(clipTrackId(result[0].toObject()), QStringLiteral("destination"));
         QCOMPARE(clipStartMs(result[1].toObject()), 7000.0);
@@ -778,7 +783,7 @@ private slots:
         QString jsonError, typedError;
         QJsonObject json;
         nt::schema::Root typed;
-        try { json = applyMusicClipEdit(raw, "move_clip", payload); } catch (const OpError& error) { jsonError = error.what(); }
+        try { json = runMusicEdit(raw, "move_clip", payload); } catch (const OpError& error) { jsonError = error.what(); }
         try { typed = applyMusicMoveClip(root, payload); } catch (const OpError& error) { typedError = error.what(); }
         QCOMPARE(typedError, jsonError);
         if (!jsonError.isEmpty()) { return; }
@@ -809,8 +814,8 @@ private slots:
         if (mode == "locked") { partner.insert("locked", true); }
         const QJsonObject raw{{"clips", QJsonArray{source, partner}}, {"tracks", QJsonArray{QJsonObject{{"id", "aud"}}, QJsonObject{{"id", "other"}}}}};
         const QJsonObject payload = mode == "head" ? QJsonObject{{"clipId", "a"}, {"startMs", 3000}} : QJsonObject{{"clipId", "a"}, {"atBar", 3}};
-        if (mode == "locked") { QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(raw, "trim_clip", payload)); return; }
-        const auto result = applyMusicClipEdit(raw, "trim_clip", payload).value("clips").toArray();
+        if (mode == "locked") { QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "trim_clip", payload)); return; }
+        const auto result = runMusicEdit(raw, "trim_clip", payload).value("clips").toArray();
         QCOMPARE(clipStartMs(result[1].toObject()), mode == "head" ? 3000.0 : 2000.0);
         QCOMPARE(clipDurationMs(result[1].toObject()), mode == "head" ? 3000.0 : 2000.0);
     }
@@ -842,8 +847,8 @@ private slots:
         source.insert("loopLengthMs", 2000);
         const QJsonObject raw{{"clips", QJsonArray{source}}, {"tracks", QJsonArray{QJsonObject{{"id", "aud"}}}}};
         const QJsonObject payload{{"clipId", "a"}, {"startMs", mode == "empty" ? 8000 : mode == "past-first-window" ? 4500 : 1800}};
-        if (mode != "extend") { QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(raw, "trim_clip", payload)); return; }
-        const auto clips = applyMusicClipEdit(raw, "trim_clip", payload).value("clips").toArray();
+        if (mode != "extend") { QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "trim_clip", payload)); return; }
+        const auto clips = runMusicEdit(raw, "trim_clip", payload).value("clips").toArray();
         QCOMPARE(clips.size(), 3);
         QCOMPARE(clipStartMs(clips[0].toObject()), 1800.0);
         QCOMPARE(clipDurationMs(clips[0].toObject()), 2200.0);
@@ -863,9 +868,9 @@ private slots:
         const QJsonObject payload{{"atMs", 0}, {"content", QJsonObject{{"lengthMs", 1000},
             {"clips", QJsonArray{clip("copy", "abcdef012345", 0, 1000, "audio")}}}}};
         if (locked) {
-            QVERIFY_THROWS_EXCEPTION(OpError, applySectionEdit(raw, "paste_range", payload));
+            QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "paste_range", payload));
         } else {
-            const auto result = applySectionEdit(raw, "paste_range", payload).value("clips").toArray();
+            const auto result = runMusicEdit(raw, "paste_range", payload).value("clips").toArray();
             QCOMPARE(result.size(), 1);
             QCOMPARE(result[0].toObject().value("trackId"), QJsonValue(trackId));
         }
@@ -884,14 +889,14 @@ private slots:
             {"tracks", QJsonArray{QJsonObject{{"id", "a"}}, QJsonObject{{"id", "b"}}}}};
         const QJsonObject payload = insert ? QJsonObject{{"atMs", 2000}, {"ms", 1000}, {"trackIds", QJsonArray{"b"}}} :
             QJsonObject{{"fromMs", 1000}, {"toMs", 2000}, {"trackIds", QJsonArray{"b"}}};
-        const auto result = applySectionEdit(raw, insert ? "insert_time" : "delete_time", payload);
+        const auto result = runMusicEdit(raw, insert ? "insert_time" : "delete_time", payload);
         QCOMPARE(result.value("clips").toArray()[0].toObject().value("linkId"), QJsonValue("legacy"));
     }
     void repeatDoesNotCreateASingletonLink() {
         auto source = clip("a", "a", 0, 2000, "audio");
         source.insert("linkId", "legacy");
         const QJsonObject raw{{"clips", QJsonArray{source}}, {"tracks", QJsonArray{QJsonObject{{"id", "a"}}}}};
-        const auto clips = applyMusicClipEdit(raw, "duplicate_clip", {{"clipId", "a"}, {"count", 1}}).value("clips").toArray();
+        const auto clips = runMusicEdit(raw, "duplicate_clip", {{"clipId", "a"}, {"count", 1}}).value("clips").toArray();
         QCOMPARE(clips[0].toObject().value("linkId"), QJsonValue("legacy"));
         QVERIFY(!clips[1].toObject().contains("linkId"));
     }
@@ -901,14 +906,14 @@ private slots:
         source.insert("inPointMs", 0);
         source.insert("outPointMs", 2000);
         const QJsonObject raw{{"clips", QJsonArray{source}}, {"tracks", QJsonArray{QJsonObject{{"id", "aud"}}}}};
-        QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(raw, "trim_clip", {{"clipId", "a"}, {"durationMs", 4000}, {"maxSourceDurationMs", 2000}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "trim_clip", {{"clipId", "a"}, {"durationMs", 4000}, {"maxSourceDurationMs", 2000}}));
     }
 
     void splitMusicAliasKeepsCrossingTail() {
         auto source = clip("a", "m", 0, 1000, "midi");
         source.insert("notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 60}, {"startTick", 0}, {"durationTick", 1920}}});
         const QJsonObject raw{{"clips", QJsonArray{source}}, {"tracks", QJsonArray{QJsonObject{{"id", "m"}}}}};
-        const auto result = applyMusicClipEdit(raw, "split_clip", {{"clipId", "a"}, {"atMs", 500}, {"crossing", "split"}}).value("clips").toArray();
+        const auto result = runMusicEdit(raw, "split_clip", {{"clipId", "a"}, {"atMs", 500}, {"crossing", "split"}}).value("clips").toArray();
         QCOMPARE(result.size(), 2);
         const auto notes = result[1].toObject().value("notes").toArray();
         QCOMPARE(notes.size(), 1);
@@ -921,7 +926,7 @@ private slots:
         source.insert("outPointMs", 4000);
         const QJsonObject raw{{"clips", QJsonArray{source}}, {"tracks", QJsonArray{QJsonObject{{"id", "aud"}}}}};
         QJsonObject result;
-        QVERIFY_THROWS_NO_EXCEPTION(result = applyMusicClipEdit(raw, "trim_clip", {{"clipId", "a"}, {"durationMs", 2000}}));
+        QVERIFY_THROWS_NO_EXCEPTION(result = runMusicEdit(raw, "trim_clip", {{"clipId", "a"}, {"durationMs", 2000}}));
         QCOMPARE(clipDurationMs(result.value("clips").toArray()[0].toObject()), 2000.0);
     }
     void splitMusicActionUnrollsAsOneResult() {
@@ -940,7 +945,7 @@ private slots:
     void sectionTrackIdsMustBeAnArray() {
         const QJsonObject raw{{"clips", QJsonArray{clip("a", "t", 4000, 1000, "audio")}},
             {"tracks", QJsonArray{QJsonObject{{"id", "t"}}}}};
-        QVERIFY_THROWS_EXCEPTION(OpError, applySectionEdit(raw, "insert_time", {{"atMs", 0}, {"ms", 1000}, {"trackIds", "t"}}));
+        QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "insert_time", {{"atMs", 0}, {"ms", 1000}, {"trackIds", "t"}}));
     }
 
     void scopedSectionEditsKeepGroupsEnclosingChildren_data() {
@@ -956,7 +961,7 @@ private slots:
         const QJsonObject raw{{"clips", QJsonArray{group, child}}, {"tracks", QJsonArray{QJsonObject{{"id", "groups"}}, QJsonObject{{"id", "aud"}}}}};
         const QJsonObject payload = insert ? QJsonObject{{"atMs", 2000}, {"ms", 2000}, {"trackIds", QJsonArray{"aud"}}} :
             QJsonObject{{"fromMs", 0}, {"toMs", 4000}, {"trackIds", QJsonArray{"aud"}}};
-        const auto result = applySectionEdit(raw, insert ? "insert_time" : "delete_time", payload).value("clips").toArray();
+        const auto result = runMusicEdit(raw, insert ? "insert_time" : "delete_time", payload).value("clips").toArray();
         QCOMPARE(clipStartMs(result[0].toObject()), insert ? 0.0 : 2000.0);
         QCOMPARE(clipDurationMs(result[0].toObject()), insert ? 6000.0 : 7000.0);
         if (insert) {
@@ -970,7 +975,7 @@ private slots:
             chain.append(child);
             auto large = raw;
             large.insert("clips", chain);
-            const auto expanded = applySectionEdit(large, "insert_time", payload).value("clips").toArray();
+            const auto expanded = runMusicEdit(large, "insert_time", payload).value("clips").toArray();
             QCOMPARE(clipDurationMs(expanded[0].toObject()), 6000.0);
         }
     }
@@ -1005,7 +1010,7 @@ private slots:
             copiedMedia.insert("samples", QJsonArray{QJsonObject{{"sourceMs", 0}, {"x", 0}}, QJsonObject{{"sourceMs", 2000}, {"x", 2}}});
             payload = {{"atMs", 2000}, {"content", QJsonObject{{"lengthMs", 2000}, {"clips", QJsonArray{copy}}, {"mediaTracks", QJsonArray{copiedMedia}}}}};
         }
-        const auto result = operation == "split_clip" ? applyMusicClipEdit(raw, operation, payload) : applySectionEdit(raw, operation, payload);
+        const auto result = operation == "split_clip" ? runMusicEdit(raw, operation, payload) : runMusicEdit(raw, operation, payload);
         const auto resources = result.value("mediaTracks").toArray();
         if (operation == "delete_time") {
             QCOMPARE(resources.size(), 0);
@@ -1059,12 +1064,12 @@ private slots:
         const QJsonObject raw{{"clips", QJsonArray{clip(first, "t", 0, 1000, "audio")}},
             {"tracks", QJsonArray{QJsonObject{{"id", "t"}}}}};
         QJsonObject result;
-        QVERIFY_THROWS_NO_EXCEPTION(result = applyMusicClipEdit(raw, "loop_clip", {{"clipId", "abcdef012345"}, {"times", 2}}));
+        QVERIFY_THROWS_NO_EXCEPTION(result = runMusicEdit(raw, "loop_clip", {{"clipId", "abcdef012345"}, {"times", 2}}));
         QCOMPARE(result.value("clips").toArray()[0].toObject().value("durationMs").toDouble(), 2000.0);
         auto ambiguous = raw;
         ambiguous.insert("clips", QJsonArray{clip(first, "t", 0, 1000, "audio"), clip(second, "t", 2000, 1000, "audio")});
         bool refused = false;
-        try { applyMusicClipEdit(ambiguous, "loop_clip", {{"clipId", "abcdef012345"}, {"times", 2}}); }
+        try { runMusicEdit(ambiguous, "loop_clip", {{"clipId", "abcdef012345"}, {"times", 2}}); }
         catch (const OpError& e) { refused = QString::fromUtf8(e.what()).contains("ambiguous", Qt::CaseInsensitive); }
         QVERIFY(refused);
     }
@@ -1074,12 +1079,12 @@ private slots:
         const QJsonObject raw{{"clips", QJsonArray{clip("a", first, 4000, 1000, "audio")}},
             {"tracks", QJsonArray{QJsonObject{{"id", first}}}}};
         QJsonObject result;
-        QVERIFY_THROWS_NO_EXCEPTION(result = applySectionEdit(raw, "insert_time", {{"atMs", 0}, {"ms", 1000}, {"trackIds", QJsonArray{"abcdef012345"}}}));
+        QVERIFY_THROWS_NO_EXCEPTION(result = runMusicEdit(raw, "insert_time", {{"atMs", 0}, {"ms", 1000}, {"trackIds", QJsonArray{"abcdef012345"}}}));
         QCOMPARE(result.value("clips").toArray()[0].toObject().value("startMs").toDouble(), 5000.0);
         auto ambiguous = raw;
         ambiguous.insert("tracks", QJsonArray{QJsonObject{{"id", first}}, QJsonObject{{"id", second}}});
         bool refused = false;
-        try { applySectionEdit(ambiguous, "insert_time", {{"atMs", 0}, {"ms", 1000}, {"trackIds", QJsonArray{"abcdef012345"}}}); }
+        try { runMusicEdit(ambiguous, "insert_time", {{"atMs", 0}, {"ms", 1000}, {"trackIds", QJsonArray{"abcdef012345"}}}); }
         catch (const OpError& e) { refused = QString::fromUtf8(e.what()).contains("ambiguous", Qt::CaseInsensitive); }
         QVERIFY(refused);
     }
@@ -1097,7 +1102,7 @@ private slots:
         else { track.insert("chords", QJsonArray{QJsonObject{{"id", "c"}, {"startTick", 0}, {"durationTick", 7680}}}); }
         const QJsonObject raw{{"tracks", QJsonArray{track}}, {"clips", QJsonArray{}}};
         bool refused = false;
-        try { applySectionEdit(raw, "delete_time", {{"fromMs", 1000}, {"toMs", 3000}}); }
+        try { runMusicEdit(raw, "delete_time", {{"fromMs", 1000}, {"toMs", 3000}}); }
         catch (const OpError& e) { refused = QString::fromUtf8(e.what()).contains("Locked track"); }
         QVERIFY(refused);
     }
@@ -1113,10 +1118,10 @@ private slots:
         QJsonObject payload = mode == "through-origin" ? QJsonObject{{"fromMs", 500}, {"toMs", 2500}} : QJsonObject{{"fromMs", 0}, {"toMs", 1000}};
         if (mode == "scoped-refusal") {
             payload.insert("trackIds", QJsonArray{"t"});
-            QVERIFY_THROWS_EXCEPTION(OpError, applySectionEdit(raw, "delete_time", payload));
+            QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "delete_time", payload));
             return;
         }
-        const auto result = applySectionEdit(raw, "delete_time", payload);
+        const auto result = runMusicEdit(raw, "delete_time", payload);
         QCOMPARE(result.value("tempo").toObject().value("offsetMs").toDouble(), mode == "through-origin" ? 500.0 : 1000.0);
         const auto chord = result.value("tracks").toArray()[0].toObject().value("chords").toArray()[0].toObject();
         QCOMPARE(chord.value("startTick").toDouble(), 0.0);
@@ -1135,7 +1140,7 @@ private slots:
         const QJsonObject raw{{"clips", QJsonArray{a, b}}, {"tracks", QJsonArray{QJsonObject{{"id", "a"}}, QJsonObject{{"id", "b"}}}}};
         QJsonObject payload{{"atMs", 2000}, {"ms", 1000}};
         if (restricted) { payload.insert("trackIds", QJsonArray{"a"}); }
-        const auto result = applySectionEdit(raw, "insert_time", payload).value("clips").toArray();
+        const auto result = runMusicEdit(raw, "insert_time", payload).value("clips").toArray();
         if (restricted) {
             QVERIFY(!result[1].toObject().contains("linkId"));
             QCOMPARE(result[0].toObject().value("linkId"), result[2].toObject().value("linkId"));
@@ -1179,12 +1184,12 @@ private slots:
         QString action = operation;
         if (operation == "mixed-time") {
             payload.insert("startMs", 1000);
-            QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(raw, "move_clip", payload));
+            QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "move_clip", payload));
             return;
         }
         if (operation == "trim-tail") { action = "trim_clip"; }
         if (operation == "trim-head") { action = "trim_clip"; payload = {{"clipId", "a"}, {"startMs", 3000}}; }
-        const auto result = applyMusicClipEdit(raw, action, payload).value("clips").toArray();
+        const auto result = runMusicEdit(raw, action, payload).value("clips").toArray();
         if (operation == "split_clip") {
             QCOMPARE(result.size(), 2);
             QCOMPARE(clipStartMs(result[1].toObject()), 4000.0);
@@ -1212,10 +1217,10 @@ private slots:
         if (type == "midi") { c.insert("notes", QJsonArray{QJsonObject{{"id", "n"}, {"startTick", 0}, {"durationTick", 5000}}}); }
         const QJsonObject raw{{"clips", QJsonArray{c}}, {"tracks", QJsonArray{QJsonObject{{"id", "aud"}}}}};
         QJsonObject result;
-        if (operation == "split_clip") { result = applyMusicClipEdit(raw, operation, {{"clipId", "loop"}, {"atMs", 3000}}); }
-        else if (operation == "trim-head") { result = applyMusicClipEdit(raw, "trim_clip", {{"clipId", "loop"}, {"startMs", 1000}}); }
-        else if (operation == "insert_time") { result = applySectionEdit(raw, operation, {{"atMs", 3000}, {"ms", 1000}}); }
-        else { result = applySectionEdit(raw, operation, {{"fromMs", 1000}, {"toMs", 5000}}); }
+        if (operation == "split_clip") { result = runMusicEdit(raw, operation, {{"clipId", "loop"}, {"atMs", 3000}}); }
+        else if (operation == "trim-head") { result = runMusicEdit(raw, "trim_clip", {{"clipId", "loop"}, {"startMs", 1000}}); }
+        else if (operation == "insert_time") { result = runMusicEdit(raw, operation, {{"atMs", 3000}, {"ms", 1000}}); }
+        else { result = runMusicEdit(raw, operation, {{"fromMs", 1000}, {"toMs", 5000}}); }
         const auto pieces = result.value("clips").toArray();
         QCOMPARE(pieces.size(), operation == "duplicate_range" ? 7 : operation == "trim-head" ? 3 : 4);
         for (const auto& value : pieces) { QVERIFY(!value.toObject().contains("loopLengthMs")); }
@@ -1246,10 +1251,10 @@ private slots:
         if (mode == "at-bar-beat") { payload.insert("atBar", 2); payload.insert("beat", 2); }
         if (mode == "invalid-count" || mode == "null-count") {
             payload.insert("count", mode == "null-count" ? QJsonValue(QJsonValue::Null) : QJsonValue(0));
-            QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(raw, "duplicate_clip", payload));
+            QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "duplicate_clip", payload));
             return;
         }
-        const auto result = applyMusicClipEdit(raw, "duplicate_clip", payload).value("clips").toArray();
+        const auto result = runMusicEdit(raw, "duplicate_clip", payload).value("clips").toArray();
         QCOMPARE(result.size(), 4);
         QSet<QString> ids;
         for (qsizetype i = 0; i < result.size(); ++i) {
@@ -1266,7 +1271,7 @@ private slots:
                 family.append(child);
             }
             const QJsonObject large{{"clips", family}, {"tracks", raw.value("tracks")}};
-            const auto copied = applyMusicClipEdit(large, "duplicate_clip", {{"clipId", "root"}, {"count", 1}}).value("clips").toArray();
+            const auto copied = runMusicEdit(large, "duplicate_clip", {{"clipId", "root"}, {"count", 1}}).value("clips").toArray();
             QCOMPARE(copied.size(), 20002);
             QCOMPARE(copied.last().toObject().value("parentId"), copied[10001].toObject().value("id"));
         }
@@ -1287,8 +1292,8 @@ private slots:
         QJsonObject payload{{"clipId", "a"}, {"times", 3}};
         if (mode == "untilBar") { payload = {{"clipId", "a"}, {"untilBar", 3}}; }
         if (mode == "remove") { payload = {{"clipId", "a"}, {"loopLengthMs", QJsonValue::Null}}; }
-        if (mode == "locked") { QVERIFY_THROWS_EXCEPTION(OpError, applyMusicClipEdit(raw, "loop_clip", payload)); return; }
-        const auto result = applyMusicClipEdit(raw, "loop_clip", payload).value("clips").toArray()[0].toObject();
+        if (mode == "locked") { QVERIFY_THROWS_EXCEPTION(OpError, runMusicEdit(raw, "loop_clip", payload)); return; }
+        const auto result = runMusicEdit(raw, "loop_clip", payload).value("clips").toArray()[0].toObject();
         if (mode == "remove") { QVERIFY(!result.contains("loopLengthMs")); }
         else {
             QCOMPARE(result.value("durationMs").toDouble(), 3000.0);
@@ -1297,7 +1302,7 @@ private slots:
         QCOMPARE(result.value("outPointMs").toDouble(), 1200.0);
         if (mode == "times") {
             payload.insert("times", 2.5);
-            const auto partial = applyMusicClipEdit(raw, "loop_clip", payload).value("clips").toArray()[0].toObject();
+            const auto partial = runMusicEdit(raw, "loop_clip", payload).value("clips").toArray()[0].toObject();
             QCOMPARE(clipDurationMs(partial), 2500.0);
             QCOMPARE(partial.value("loopLengthMs").toDouble(), 1000.0);
         }
@@ -1318,12 +1323,12 @@ private slots:
         const QJsonObject payload{{"atBar", 3}, {"content", content}, {"mode", mode == "insert" ? "insert" : "overwrite"}};
         if (mode.startsWith("locked")) {
             bool refused = false;
-            try { applySectionEdit(raw, "paste_range", payload); }
+            try { runMusicEdit(raw, "paste_range", payload); }
             catch (const OpError& e) { refused = QString::fromUtf8(e.what()).contains(mode == "locked-clip" ? "Vox" : "Audio"); }
             QVERIFY(refused);
             return;
         }
-        const auto result = applySectionEdit(raw, "paste_range", payload);
+        const auto result = runMusicEdit(raw, "paste_range", payload);
         const auto clips = result.value("clips").toArray();
         QCOMPARE(clips.size(), 4);
         double tailEnd = 0;
@@ -1354,7 +1359,7 @@ private slots:
             {"automation", QJsonArray{QJsonObject{{"id", "lane"}, {"points", QJsonArray{
                 QJsonObject{{"timeMs", 0}, {"value", 0}}, QJsonObject{{"timeMs", 8000}, {"value", 8}}}}}}}}}},
             {"markers", QJsonArray{QJsonObject{{"id", "k"}, {"timeMs", 2500}}}}};
-        const auto result = applySectionEdit(raw, "duplicate_range", {{"fromBar", 2}, {"toBar", 3}});
+        const auto result = runMusicEdit(raw, "duplicate_range", {{"fromBar", 2}, {"toBar", 3}});
         const auto copied = result.value("clips").toArray();
         QCOMPARE(copied.size(), 3);
         QList<double> starts;
@@ -1388,7 +1393,7 @@ private slots:
                 QJsonObject{{"timeMs", 0}, {"value", 0}}, QJsonObject{{"timeMs", 4000}, {"value", 4}}}}}}}};
         const QJsonObject raw{{"clips", QJsonArray{}}, {"tracks", QJsonArray{track}},
             {"markers", QJsonArray{QJsonObject{{"id", "k"}, {"timeMs", 5000}}}}};
-        const auto result = applySectionEdit(raw, "delete_time", {{"fromMs", 1000}, {"toMs", 3000}});
+        const auto result = runMusicEdit(raw, "delete_time", {{"fromMs", 1000}, {"toMs", 3000}});
         QCOMPARE(result.value("markers").toArray()[0].toObject().value("timeMs").toDouble(), 3000.0);
         const auto changed = result.value("tracks").toArray()[0].toObject();
         const auto chords = changed.value("chords").toArray();
@@ -1418,7 +1423,7 @@ private slots:
             {"tracks", QJsonArray{QJsonObject{{"id", "keys"}}, QJsonObject{{"id", "aud"}}}}};
         if (mode == "locked-cut") {
             bool refused = false;
-            try { applySectionEdit(raw, "delete_time", {{"fromMs", 4500}, {"toMs", 5000}}); }
+            try { runMusicEdit(raw, "delete_time", {{"fromMs", 4500}, {"toMs", 5000}}); }
             catch (const OpError& e) { refused = QString::fromUtf8(e.what()).contains("Vox"); }
             QVERIFY(refused);
             return;
@@ -1426,7 +1431,7 @@ private slots:
         QJsonObject payload{{"fromBar", 2}, {"toBar", 3}};
         if (mode == "restricted") { payload.insert("trackIds", QJsonArray{"aud"}); }
         if (mode == "locked-after") { payload = {{"fromMs", 0}, {"toMs", 2000}}; }
-        const auto result = applySectionEdit(raw, "delete_time", payload).value("clips").toArray();
+        const auto result = runMusicEdit(raw, "delete_time", payload).value("clips").toArray();
         QCOMPARE(result.last().toObject().value("startMs").toDouble(), 2000.0);
         if (mode == "all") {
             QCOMPARE(result.size(), 3);
@@ -1444,7 +1449,7 @@ private slots:
             {"markers", QJsonArray{QJsonObject{{"id", "k"}, {"timeMs", 5000}}}},
             {"tracks", QJsonArray{QJsonObject{{"id", "aud"}, {"automation", QJsonArray{QJsonObject{{"id", "lane"}, {"points", points}}}}},
                 QJsonObject{{"id", "chd"}, {"chords", QJsonArray{QJsonObject{{"id", "c"}, {"startTick", 3840}, {"durationTick", 3840}}}}}}}};
-        const auto result = applySectionEdit(raw, "insert_time", {{"atMs", 2000}, {"ms", 2000}});
+        const auto result = runMusicEdit(raw, "insert_time", {{"atMs", 2000}, {"ms", 2000}});
         QCOMPARE(result.value("markers").toArray()[0].toObject().value("timeMs").toDouble(), 7000.0);
         QCOMPARE(result.value("clips").toArray()[0].toObject().value("startMs").toDouble(), 6000.0);
         const auto tracks = result.value("tracks").toArray();
@@ -1455,7 +1460,7 @@ private slots:
         QCOMPARE(ramp[2].toObject().value("timeMs").toDouble(), 4000.0);
         QCOMPARE(ramp[1].toObject().value("value").toDouble(), -1.5);
         QCOMPARE(ramp[2].toObject().value("value").toDouble(), -1.5);
-        const auto restricted = applySectionEdit(raw, "insert_time", {{"atMs", 2000}, {"ms", 2000}, {"trackIds", QJsonArray{"aud"}}});
+        const auto restricted = runMusicEdit(raw, "insert_time", {{"atMs", 2000}, {"ms", 2000}, {"trackIds", QJsonArray{"aud"}}});
         QCOMPARE(restricted.value("markers"), raw.value("markers"));
         QCOMPARE(restricted.value("tracks").toArray()[1], raw.value("tracks").toArray()[1]);
     }
@@ -1465,7 +1470,7 @@ private slots:
         midi.insert("notes", QJsonArray{QJsonObject{{"id", "n"}, {"startTick", 7680}, {"durationTick", 480}}});
         const QJsonObject raw{{"clips", QJsonArray{midi, clip("a", "aud", 4000, 2000, "audio")}},
             {"tracks", QJsonArray{QJsonObject{{"id", "keys"}}, QJsonObject{{"id", "aud"}}}}};
-        const auto result = applySectionEdit(raw, "insert_time", {{"atBar", 3}, {"bars", 1}});
+        const auto result = runMusicEdit(raw, "insert_time", {{"atBar", 3}, {"bars", 1}});
         const auto clips = result.value("clips").toArray();
         QCOMPARE(clips.size(), 3);
         QCOMPARE(clips[0].toObject().value("durationMs").toDouble(), 4000.0);
@@ -1476,7 +1481,7 @@ private slots:
         QJsonArray many;
         for (int i = 0; i < 10000; ++i) { many.append(clip(QStringLiteral("clip-%1").arg(i), "aud", 0, 8000, "audio")); }
         const QJsonObject large{{"clips", many}, {"tracks", raw.value("tracks")}};
-        QCOMPARE(applySectionEdit(large, "insert_time", {{"atMs", 4000}, {"ms", 2000}}).value("clips").toArray().size(), 20000);
+        QCOMPARE(runMusicEdit(large, "insert_time", {{"atMs", 4000}, {"ms", 2000}}).value("clips").toArray().size(), 20000);
     }
 
     void splitActionUsesDocumentTempoAndCrossing() {

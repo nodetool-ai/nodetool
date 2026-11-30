@@ -1,3 +1,4 @@
+#include "../../tests/JsonTestEdit.h"
 #include "wiring/WiringFixture.h"
 #include "app/PanelRegistry.h"
 #include <QAbstractItemModelTester>
@@ -69,7 +70,7 @@ private slots:
         QVERIFY(rows.hasEnabledEffects());
         QSignalSpy reset(&rows, &QAbstractItemModel::modelReset);
         QSignalSpy changed(&rows, &QAbstractItemModel::dataChanged);
-        QVERIFY(model.applyEdit("a9.effect", {}, [](QJsonObject raw, const QJsonObject&) {
+        QVERIFY(model.applyEdit("a9.effect", {}, nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             auto tracks = raw.value("tracks").toArray();
             for (int i = 0; i < tracks.size(); ++i) {
                 auto track = tracks[i].toObject();
@@ -83,7 +84,7 @@ private slots:
             }
             raw.insert("tracks", tracks);
             return raw;
-        }));
+        })));
         QCOMPARE(reset.count(), 0);
         QCOMPARE(changed.count(), 1);
         QCOMPARE(changed[0][0].value<QModelIndex>().row(), 1);

@@ -3,6 +3,7 @@
 #include "aiassist/AssistantCommands.h"
 #include "midi/JuceInstrumentEdits.h"
 #include "aiassist/AssistDocument.h"
+#include "aiassist/StoryEdits.h"
 #include "aiassist/AssistantCommandTable.h"
 #include "app/EditRegistry.h"
 #include "app/MenuRegistry.h"
@@ -47,7 +48,7 @@ constexpr int MAX_FRAME_HEIGHT = 1920;
 constexpr int FRAME_JPEG_QUALITY = 85;
 
 // One undo entry for a command that pushed several.
-[[maybe_unused]] const bool foldedRegistered = app::registerEdit("assistant.foldedCommand", [](QJsonObject, const QJsonObject& payload) { return payload.value("document").toObject(); });
+[[maybe_unused]] const bool foldedRegistered = app::registerEdit("assistant.foldedCommand", typed::foldedCommand);
 
 QJsonObject failure(const QString& error) { return {{"ok", false}, {"error", error}}; }
 QString stripped(QString label) {
@@ -1069,32 +1070,19 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
         if (!edit) { return disabled("The edit is unavailable."); }
         // Keep the registry callable intact so typed edits reach the typed root path.
         const auto payload = editPayload(*command, prepared, *editor, m_model);
-        if (edit.isTyped()) {
-            const app::Edit checked(app::TypedEdit(
-                [&editError, &validNoop, &edit, &id](const schema::Root& before, const QJsonObject& input) -> app::EditResult {
-                    try {
-                        auto result = edit(before, input);
-                        // A move that changes nothing is a failure, as it was in the JSON form of move_clip.
-                        validNoop = (!result.root || result.root == before) && id != u"move_clip";
-                        return result;
-                    } catch (const std::exception& error) {
-                        editError = QString::fromUtf8(error.what());
-                        throw;
-                    }
-                }));
-            ran = m_model.applyEdit(id, payload, checked) != 0;
-        } else {
-            // The transform runs synchronously. Undo retains its root result, not these references.
-            ran = m_model.applyEdit(id, payload,
-                [&editError, &edit, &validNoop, &id](QJsonObject raw, const QJsonObject& payload) {
-                    try {
-                        auto result = edit(raw, payload);
-                        validNoop = result == raw && (id == u"set_clip_params" || id == u"music.setAutoCrossfade" || id == u"set_tempo" || id.startsWith(u"automation.") || id == u"setTrackAutomationMode");
-                        return result;
-                    }
-                    catch (const std::exception& error) { editError = QString::fromUtf8(error.what()); throw; }
-                }) != 0;
-        }
+        const app::Edit checked(app::TypedEdit(
+            [&editError, &validNoop, &edit, &id](const schema::Root& before, const QJsonObject& input) -> app::EditResult {
+                try {
+                    auto result = edit(before, input);
+                    // A move that changes nothing is a failure, as it was in the JSON form of move_clip.
+                    validNoop = (!result.root || result.root == before) && id != u"move_clip";
+                    return result;
+                } catch (const std::exception& error) {
+                    editError = QString::fromUtf8(error.what());
+                    throw;
+                }
+            }));
+        ran = m_model.applyEdit(id, payload, checked) != 0;
         if (!editError.isEmpty()) { return disabled(editError); }
         ran = ran || (validNoop && !m_model.readOnly());
     } else {

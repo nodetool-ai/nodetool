@@ -13,10 +13,6 @@ namespace nt::midi {
 // or an empty object when the type or preset is unknown.
 [[nodiscard]] QJsonObject builtinInstrument(const QString& type, const QString& preset = {});
 
-// Edit `instrument.setBuiltin` {trackId, type, preset?}: replaces a MIDI track's instrument with a
-// built-in one. Unknown types, locked tracks and non-MIDI tracks leave the document unchanged.
-QJsonObject setBuiltinInstrumentEdit(QJsonObject doc, const QJsonObject& payload);
-
 // Registers `instrument.setBuiltin` in `nt::app::registerEdit`.
 void registerInstrumentEdits();
 

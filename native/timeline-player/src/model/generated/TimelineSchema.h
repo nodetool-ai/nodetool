@@ -8319,6 +8319,11 @@ struct TimelineClip {
     int64_t patternPhaseTicksOr(int64_t fallback_ = 0) const { return cold_.get().patternPhaseTicks.has_value() ? int64_t(*cold_.get().patternPhaseTicks) : static_cast<int64_t>(extras.value(QLatin1StringView("patternPhaseTicks")).toInteger(fallback_)); }
 };
 
+// Writes each key of `patch` into its field with the rules of `fromJson`: a cold field through
+// `editCold`, the omitted bit kept current, an unknown key or a value of the wrong type in
+// `extras`. JSON null removes the key (the web's `undefined`). The patch is the JSON boundary.
+void applyPatch(TimelineClip& out, const QJsonObject& patch);
+
 struct TimelineMarker {
     QString id{};
     double timeMs{};

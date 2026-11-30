@@ -6,6 +6,8 @@
 #include "midi/BassSynthEdits.h"
 #include "midi/BassSynthPresets.h"
 #include "app/EditRegistry.h"
+#include "midi/InstrumentTypedEdits.h"
+#include "midi/TrackInstrumentEdit.h"
 
 #include <QJsonArray>
 #include <QJsonValue>
@@ -50,112 +52,66 @@ bool applyBoolParam(const QJsonObject& payload, const char* key, bool& target) {
 
 }  // namespace
 
-QJsonObject setBassPresetEdit(QJsonObject doc, const QJsonObject& payload) {
-    const QString trackId = payload.value(u"trackId").toString();
+nt::app::EditResult setBassPresetEdit(const schema::Root& root, const QJsonObject& payload) {
     const QString presetId = payload.value(u"preset").toString();
-    if (trackId.isEmpty() || presetId.isEmpty()) return doc;
+    if (presetId.isEmpty()) { return {}; }
     const auto* preset = findBassPreset(presetId.toStdString());
-    if (!preset) return doc;
-
-    const QJsonObject nextInstrument = bassParamsToJson(preset->params, presetId);
-    auto tracks = doc.value(u"tracks").toArray();
-    bool changed = false;
-    for (qsizetype i = 0; i < tracks.size(); ++i) {
-        auto track = tracks[i].toObject();
-        if (track.value(u"id").toString() != trackId) continue;
-        if (track.value(u"type").toString() != u"midi" || track.value(u"locked").toBool()) {
-            return doc;
-        }
-        if (track.value(u"instrument").toObject() == nextInstrument) {
-            return doc;
-        }
-        track.insert(u"instrument", nextInstrument);
-        tracks[i] = track;
-        changed = true;
-        break;
-    }
-    if (changed) {
-        doc.insert(u"tracks", tracks);
-    }
-    return doc;
+    if (!preset) { return {}; }
+    const schema::MidiInstrument next = bassParamsToTyped(preset->params, presetId);
+    return editTrackInstrument(root, payload.value(u"trackId").toString(),
+        [&](const schema::MidiInstrument*) { return std::optional(next); });
 }
 
-QJsonObject setBassParamsEdit(QJsonObject doc, const QJsonObject& payload) {
-    const QString trackId = payload.value(u"trackId").toString();
-    if (trackId.isEmpty()) return doc;
+nt::app::EditResult setBassParamsEdit(const schema::Root& root, const QJsonObject& payload) {
+    return editTrackInstrument(root, payload.value(u"trackId").toString(),
+        [&](const schema::MidiInstrument* currentInst) -> std::optional<schema::MidiInstrument> {
+            const auto* bass = instrumentAs<schema::MidiInstrumentBass>(currentInst);
+            BassSynthParams params = bass ? bassParamsFromTyped(*bass) : BassSynthParams{};
+            QString presetId = bass ? bass->preset.value_or(QString{}) : QString{};
 
-    auto tracks = doc.value(u"tracks").toArray();
-    bool changed = false;
-    for (qsizetype i = 0; i < tracks.size(); ++i) {
-        auto track = tracks[i].toObject();
-        if (track.value(u"id").toString() != trackId) continue;
-        if (track.value(u"type").toString() != u"midi" || track.value(u"locked").toBool()) {
-            return doc;
-        }
-
-        const QJsonObject currentInst = track.value(u"instrument").toObject();
-        BassSynthParams params = currentInst.value(u"type").toString() == u"bass"
-            ? bassParamsFromJson(currentInst)
-            : BassSynthParams{};
-        QString presetId = currentInst.value(u"type").toString() == u"bass"
-            ? currentInst.value(u"preset").toString()
-            : QString{};
-
-        bool anyPatched = false;
-        if (const QJsonValue v = payload.value(u"waveform"); v.isString()) {
+            bool anyPatched = false;
+            if (const QJsonValue v = payload.value(u"waveform"); v.isString()) {
             if (const auto next = tryParseBassWaveform(v.toString().toStdString()); next && *next != params.waveform) {
                 params.waveform = *next;
                 anyPatched = true;
             }
-        }
-        if (const QJsonValue v = payload.value(u"subShape"); v.isString()) {
+            }
+            if (const QJsonValue v = payload.value(u"subShape"); v.isString()) {
             if (const auto next = tryParseBassSubShape(v.toString().toStdString()); next && *next != params.subShape) {
                 params.subShape = *next;
                 anyPatched = true;
             }
-        }
-        anyPatched |= applyDoubleParam(payload, "pulseWidth", params.pulseWidth, 0.05, 0.95);
-        anyPatched |= applyIntParam(payload, "semitones", params.semitones, -24, 24);
-        anyPatched |= applyDoubleParam(payload, "fine", params.fine, -100.0, 100.0);
-        anyPatched |= applyDoubleParam(payload, "oscLevel", params.oscLevel, 0.0, 1.2);
-        anyPatched |= applyBoolParam(payload, "hardSync", params.hardSync);
-        anyPatched |= applyDoubleParam(payload, "syncSemitones", params.syncSemitones, 0.0, 36.0);
-        anyPatched |= applyDoubleParam(payload, "analogDrift", params.analogDrift, 0.0, 1.0);
-        anyPatched |= applyIntParam(payload, "subOctave", params.subOctave, -2, -1);
-        anyPatched |= applyDoubleParam(payload, "subLevel", params.subLevel, 0.0, 1.0);
-        anyPatched |= applyDoubleParam(payload, "cutoffHz", params.cutoffHz, 20.0, 18000.0);
-        anyPatched |= applyDoubleParam(payload, "resonance", params.resonance, 0.0, 1.0);
-        anyPatched |= applyDoubleParam(payload, "drive", params.drive, 0.0, 1.0);
-        anyPatched |= applyDoubleParam(payload, "filterEnvAmount", params.filterEnvAmount, -5.0, 5.0);
-        anyPatched |= applyDoubleParam(payload, "keyTrack", params.keyTrack, 0.0, 1.0);
-        anyPatched |= applyDoubleParam(payload, "filterAttackMs", params.filterAttackMs, 0.5, 500.0);
-        anyPatched |= applyDoubleParam(payload, "filterDecayMs", params.filterDecayMs, 5.0, 4000.0);
-        anyPatched |= applyDoubleParam(payload, "filterSustain", params.filterSustain, 0.0, 1.0);
-        anyPatched |= applyDoubleParam(payload, "filterReleaseMs", params.filterReleaseMs, 5.0, 2000.0);
-        anyPatched |= applyDoubleParam(payload, "attackMs", params.attackMs, 0.5, 500.0);
-        anyPatched |= applyDoubleParam(payload, "decayMs", params.decayMs, 5.0, 4000.0);
-        anyPatched |= applyDoubleParam(payload, "sustain", params.sustain, 0.0, 1.0);
-        anyPatched |= applyDoubleParam(payload, "releaseMs", params.releaseMs, 5.0, 2000.0);
-        anyPatched |= applyDoubleParam(payload, "accentAmount", params.accentAmount, 0.0, 1.0);
-        anyPatched |= applyIntParam(payload, "accentVelocity", params.accentVelocity, 1, 127);
-        anyPatched |= applyDoubleParam(payload, "slideMs", params.slideMs, 0.0, 500.0);
-        anyPatched |= applyBoolParam(payload, "retrigger", params.retrigger);
-        anyPatched |= applyDoubleParam(payload, "saturation", params.saturation, 0.0, 1.0);
-        anyPatched |= applyDoubleParam(payload, "gainDb", params.gainDb, -60.0, 12.0);
-
-        const QJsonObject nextInstrument = bassParamsToJson(params, anyPatched ? QString{} : presetId);
-        if (currentInst == nextInstrument) {
-            return doc;
-        }
-        track.insert(u"instrument", nextInstrument);
-        tracks[i] = track;
-        changed = true;
-        break;
-    }
-    if (changed) {
-        doc.insert(u"tracks", tracks);
-    }
-    return doc;
+            }
+            anyPatched |= applyDoubleParam(payload, "pulseWidth", params.pulseWidth, 0.05, 0.95);
+            anyPatched |= applyIntParam(payload, "semitones", params.semitones, -24, 24);
+            anyPatched |= applyDoubleParam(payload, "fine", params.fine, -100.0, 100.0);
+            anyPatched |= applyDoubleParam(payload, "oscLevel", params.oscLevel, 0.0, 1.2);
+            anyPatched |= applyBoolParam(payload, "hardSync", params.hardSync);
+            anyPatched |= applyDoubleParam(payload, "syncSemitones", params.syncSemitones, 0.0, 36.0);
+            anyPatched |= applyDoubleParam(payload, "analogDrift", params.analogDrift, 0.0, 1.0);
+            anyPatched |= applyIntParam(payload, "subOctave", params.subOctave, -2, -1);
+            anyPatched |= applyDoubleParam(payload, "subLevel", params.subLevel, 0.0, 1.0);
+            anyPatched |= applyDoubleParam(payload, "cutoffHz", params.cutoffHz, 20.0, 18000.0);
+            anyPatched |= applyDoubleParam(payload, "resonance", params.resonance, 0.0, 1.0);
+            anyPatched |= applyDoubleParam(payload, "drive", params.drive, 0.0, 1.0);
+            anyPatched |= applyDoubleParam(payload, "filterEnvAmount", params.filterEnvAmount, -5.0, 5.0);
+            anyPatched |= applyDoubleParam(payload, "keyTrack", params.keyTrack, 0.0, 1.0);
+            anyPatched |= applyDoubleParam(payload, "filterAttackMs", params.filterAttackMs, 0.5, 500.0);
+            anyPatched |= applyDoubleParam(payload, "filterDecayMs", params.filterDecayMs, 5.0, 4000.0);
+            anyPatched |= applyDoubleParam(payload, "filterSustain", params.filterSustain, 0.0, 1.0);
+            anyPatched |= applyDoubleParam(payload, "filterReleaseMs", params.filterReleaseMs, 5.0, 2000.0);
+            anyPatched |= applyDoubleParam(payload, "attackMs", params.attackMs, 0.5, 500.0);
+            anyPatched |= applyDoubleParam(payload, "decayMs", params.decayMs, 5.0, 4000.0);
+            anyPatched |= applyDoubleParam(payload, "sustain", params.sustain, 0.0, 1.0);
+            anyPatched |= applyDoubleParam(payload, "releaseMs", params.releaseMs, 5.0, 2000.0);
+            anyPatched |= applyDoubleParam(payload, "accentAmount", params.accentAmount, 0.0, 1.0);
+            anyPatched |= applyIntParam(payload, "accentVelocity", params.accentVelocity, 1, 127);
+            anyPatched |= applyDoubleParam(payload, "slideMs", params.slideMs, 0.0, 500.0);
+            anyPatched |= applyBoolParam(payload, "retrigger", params.retrigger);
+            anyPatched |= applyDoubleParam(payload, "saturation", params.saturation, 0.0, 1.0);
+            anyPatched |= applyDoubleParam(payload, "gainDb", params.gainDb, -60.0, 12.0);
+            return schema::MidiInstrument(bassParamsToTyped(params, anyPatched ? QString{} : presetId));
+        });
 }
 
 void registerBassEdits() {

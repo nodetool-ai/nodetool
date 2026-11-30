@@ -1,6 +1,8 @@
 #include "app/EditRegistry.h"
 #include "edit/EditActions.h"
+#include "edit/StructureEdits.h"
 #include "edit/TimingEdits.h"
+#include "edit/TypedEdits.h"
 #include <QJsonArray>
 #include <QUuid>
 #include <algorithm>
@@ -8,68 +10,87 @@
 
 namespace {
 using namespace nt::edit;
-QStringList ids(const QJsonObject& payload) {
-    QStringList out;
-    for (const auto& id : payload.value("selectedIds").toArray()) {
-        out.append(id.toString());
-    }
-    if (out.isEmpty() && payload.contains("clipId")) {
-        out.append(payload.value("clipId").toString());
-    }
-    return out;
-}
-EditDoc document(const QJsonObject& raw) {
-    EditDoc doc;
-    for (const auto& clip : raw.value("clips").toArray()) {
-        doc.clips.push_back(clip.toObject());
-    }
-    for (const auto& value : raw.value("tracks").toArray()) {
-        const auto track = value.toObject();
-        doc.tracks.push_back(
-            {track.value("id").toString(), track.value("type").toString(), track.value("locked").toBool()});
-    }
-    for (const auto& value : raw.value("mediaTracks").toArray()) {
-        doc.clipsWithMediaTracks.insert(value.toObject().value("clipId").toString());
-    }
-    return doc;
-}
-QJsonObject clipEdit(const QString& name, QJsonObject raw, const QJsonObject& p) {
-    auto doc = document(raw);
-    doc.bpm = raw.value("tempo").toObject().value("bpm").toDouble(120);
-    doc.splitCrossing = p.value("crossing").toString(QStringLiteral("shorten"));
-    const auto id = p.value("clipId").toString();
-    const auto selected = ids(p);
+// The clip structure edits on the typed rows (edit/StructureEdits.h). Each copies
+// the rule of the EditActions function that it replaced.
+nt::app::EditResult clipEdit(const QString& name, const nt::schema::Root& root, const QJsonObject& p) {
+    namespace st = nt::edit::structural;
+    if (!root) { return {}; }
+    const DocIndex index(root);
+    const auto work = st::workOf(root);
+    const auto owners = st::mediaOwnerIds(*root);
+    const auto selected = selectionIds(p);
     const IdSet selectedSet(selected.begin(), selected.end());
-    auto clips = doc.clips;
-    if (name == "splitClipAtTime") {
-        clips = splitClipAtTime(doc, id, p.value("atMs").toDouble());
-    } else if (name == "splitSelectedAtPlayhead") {
-        clips = splitSelectedAtPlayhead(doc, p.value("timeMs").toDouble(), selected).clips;
-    } else if (name == "deleteSelected") {
-        clips = deleteSelected(doc, selectedSet);
-    } else if (name == "rippleDeleteSelected") {
-        clips = rippleDeleteSelected(doc, selectedSet);
-    } else if (name == "resolveDropAction") {
-        clips = resolveDropAction(doc, selectedSet, p.value("mode").toString());
+    st::Work out = work;
+    if (name == u"splitClipAtTime") {
+        const auto id = p.value(u"clipId").toString();
+        if (!index.editable(id, true, false)) { return {}; }
+        out = st::splitClipsLinkAware(work, p.value(u"atMs").toDouble(), {id}, owners, st::tempoBpm(*root),
+                                      p.value(u"crossing").toString(QStringLiteral("shorten")), 0);
+    } else if (name == u"splitSelectedAtPlayhead") {
+        const double timeMs = p.value(u"timeMs").toDouble();
+        QStringList requested;
+        for (std::size_t i = 0; i < index.clipCount(); ++i) {
+            const auto& c = index.clipAt(i);
+            const bool wanted = !selectedSet.empty() ? selectedSet.count(c.id) > 0 : !index.lockedTrackIds().count(c.trackIdOr());
+            if (wanted && timeMs > c.startMsOr() && timeMs < clipEndMs(c)) { requested.append(c.id); }
+        }
+        const IdSet targets = index.editableTargets(IdSet(requested.begin(), requested.end()), true, false);
+        QStringList targetList;
+        for (const auto& id : requested) {
+            if (targets.count(id)) { targetList.append(id); }
+        }
+        out = st::splitClipsLinkAware(work, timeMs, targetList, owners, st::tempoBpm(*root),
+                                      p.value(u"crossing").toString(QStringLiteral("shorten")), 0);
+    } else if (name == u"deleteSelected" || name == u"rippleDeleteSelected") {
+        const IdSet editable = index.editableTargets(st::withoutGroups(index, selectedSet), true, true);
+        if (editable.empty()) { return {}; }
+        if (name == u"deleteSelected") {
+            out = st::removeClipsLinkAware(work, editable);
+        } else {
+            std::vector<const st::Clip*> removed;
+            for (std::size_t i = 0; i < index.clipCount(); ++i) {
+                if (editable.count(index.clipAt(i).id)) { removed.push_back(&index.clipAt(i)); }
+            }
+            RippleOptions options;
+            options.lockedTrackIds = index.lockedTrackIds();
+            options.lockedClipIds = index.lockedTargetIds();
+            out = st::rippleDelete(root, removed, st::removeClipsLinkAware(work, editable), options);
+        }
+    } else if (name == u"resolveDropAction") {
+        if (p.value(u"mode").toString() == u"overlap") { return {}; }
+        const IdSet locked = index.lockedTargetIds();
+        IdSet moved;
+        for (const auto& id : selectedSet) {
+            if (!locked.count(id)) { moved.insert(id); }
+        }
+        if (moved.empty()) { return {}; }
+        RippleOptions options;
+        options.lockedTrackIds = index.lockedTrackIds();
+        options.lockedClipIds = locked;
+        options.bpm = st::tempoBpm(*root);
+        out = st::resolveDrop(root, work, moved, p.value(u"mode").toString(), options);
+        // A drop that would split or remove a clip owning a media track keeps an overlap instead.
+        if (!owners.empty()) {
+            IdSet kept;
+            for (const auto& box : out) { kept.insert(box->id); }
+            for (const auto& box : work) {
+                if (owners.count(box->id) && !kept.count(box->id)) { return {}; }
+            }
+        }
     }
-    QJsonArray result;
-    for (const auto& clip : clips) {
-        result.append(clip);
-    }
-    raw.insert("clips", result);
-    return raw;
+    return {st::rootOf(root, out), {}};
 }
 
 const bool registered = [] {
     for (const auto& name : QStringList{
              "splitClipAtTime", "splitSelectedAtPlayhead", "deleteSelected", "rippleDeleteSelected", "resolveDropAction"}) {
-        nt::app::registerEdit(name, nt::app::BuiltinClipEdit{name, &clipEdit, nullptr});
+        nt::app::registerEdit(name, nt::app::BuiltinClipEdit{name, &clipEdit});
     }
     // The trim and timing edits run on the typed rows (TimingEdits.h).
     for (const auto& name : QStringList{
              "moveClip", "moveSelectedClips", "nudge", "trimClipStart", "trimClipEnd", "rippleTrimClipStart",
              "rippleTrimClipEnd", "rollClipEdge", "rateStretchClip", "slideClip", "slipClip"}) {
-        nt::app::registerEdit(name, nt::app::BuiltinClipEdit{name, nullptr, &nt::edit::timing::builtinEdit});
+        nt::app::registerEdit(name, nt::app::BuiltinClipEdit{name, &nt::edit::timing::builtinEdit});
     }
     nt::app::registerEdit("addMarker", nt::app::TypedEdit([](const nt::schema::Root& root, const QJsonObject& payload) -> nt::app::EditResult {
         if (!root) { return {}; }

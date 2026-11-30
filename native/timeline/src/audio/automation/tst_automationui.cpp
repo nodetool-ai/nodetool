@@ -671,7 +671,7 @@ lane: ({id:"virtual-pan",target:{kind:"mixer",param:"pan"},points:[]}) })"));
     void masterPayloadV10() {
         QJsonObject captured;
         const auto original=nt::app::edits().value("setMasterVolume");
-        nt::app::edits()["setMasterVolume"]=[&captured,original](QJsonObject raw,const QJsonObject& payload) { captured=payload; return original(std::move(raw),payload); };
+        nt::app::edits()["setMasterVolume"]=[&captured,original](const nt::schema::Root& root,const QJsonObject& payload) { captured=payload; return original(root,payload); };
         const auto restore=qScopeGuard([original] { nt::app::edits()["setMasterVolume"]=original; });
         AutomationController controller; controller.setTimeline(&model); controller.master=true; controller.trackId="recycled";
         controller.commitMixer("volumeDb",-12);

@@ -1,4 +1,6 @@
 #include "edit/EditActions.h"
+#include "edit/MusicTypedClip.h"
+#include "edit/TimingEdits.h"
 
 #include <QHash>
 #include <QJsonArray>
@@ -289,10 +291,10 @@ ClipList splitClipsLinkAware(const ClipList& clips, double atMs, const QStringLi
     for (const auto& clip : clips) {
         const double period = clip.value("loopLengthMs").toDouble();
         if (toSplit.contains(clipId(clip)) && period > 0 && period < clipDurationMs(clip)) {
-            const auto raw = expandMusicLoops({{"clips", QJsonArray{clip}}, {"tempo", QJsonObject{{"bpm", bpm}, {"offsetMs", gridOffsetMs}}}});
-            for (const auto& value : raw.value("clips").toArray()) {
-                prepared.push_back(value.toObject());
-                preparedTargets.append(clipId(value.toObject()));
+            // json-boundary: the JSON op layer unrolls the loop with the typed rule.
+            for (const auto& copy : mclip::unrollClip(schema::TimelineClip::fromJson(clip), bpm, gridOffsetMs)) {
+                prepared.push_back(copy.toJson());  // json-boundary: back to the JSON op layer
+                preparedTargets.append(copy.idOr());
             }
             unrolled = true;
         } else { prepared.push_back(clip); }
@@ -436,10 +438,19 @@ ClipList trimClipStart(const EditDoc& doc, const QString& id, double deltaMs, bo
         QJsonArray tracks;
         for (const auto& track : doc.tracks) { tracks.append(QJsonObject{{"id", track.id}, {"type", track.type}, {"locked", track.locked}}); }
         try {
-            const auto result = applyMusicClipEdit({{"clips", clips}, {"tracks", tracks}, {"tempo", QJsonObject{{"bpm", doc.bpm}, {"offsetMs", doc.gridOffsetMs}}}},
-                "trim_clip", {{"clipId", id}, {"startMs", clipStartMs(primary) - deltaMs}, {"linked", linked}});
+            // json-boundary: the JSON op layer runs the typed trim_clip on its clips.
+            const auto root = std::make_shared<const schema::Document>(schema::Document::fromJson(
+                {{"clips", clips}, {"tracks", tracks}, {"tempo", QJsonObject{{"bpm", doc.bpm}, {"offsetMs", doc.gridOffsetMs}}}}));
+            const auto result = timing::trimMusicClip(root, {{"clipId", id}, {"startMs", clipStartMs(primary) - deltaMs}, {"linked", linked}});
+            if (!result) { return doc.clips; }
+            // An unchanged clip keeps its box: it keeps its JSON too.
+            QHash<const schema::TimelineClip*, std::size_t> kept;
+            for (std::size_t i = 0; i < root->clips.size(); ++i) { kept.insert(&root->clips[i].get(), i); }
             ClipList next;
-            for (const auto& clip : result.value("clips").toArray()) { next.push_back(clip.toObject()); }
+            for (const auto& clip : result->clips) {
+                const auto same = kept.constFind(&clip.get());
+                next.push_back(same != kept.cend() ? doc.clips[*same] : clip->toJson());  // json-boundary: back to the JSON op layer
+            }
             return next;
         } catch (const OpError&) { return doc.clips; }
     }

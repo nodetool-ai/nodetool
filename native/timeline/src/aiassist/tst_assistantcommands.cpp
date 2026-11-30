@@ -314,7 +314,7 @@ for line in sys.stdin:
         qInfo().noquote() << "JSON adapter edits:" << json.size() << "of"
                           << nt::app::edits().size() + nt::app::editOverrides().size();
         qInfo().noquote() << json.join(u' ');
-        constexpr qsizetype kJsonEditCeiling = 168;
+        constexpr qsizetype kJsonEditCeiling = 0;
         QVERIFY2(json.size() <= kJsonEditCeiling, qPrintable(QString::number(json.size())));
     }
 
@@ -1515,7 +1515,7 @@ for line in sys.stdin:
     void aRealNewRegistrationFailsTheAudit() {
         QVERIFY(nt::wiring::registerKeyAction({"test.newCommand", "New command", {}, [](ClipGestureController&, const QVariantMap&) { return true; }}));
         QVERIFY(nt::aiassist::auditCommands().unlisted.contains("test.newCommand"));
-        QVERIFY(nt::app::registerEdit("test.newEdit", [](QJsonObject raw, const QJsonObject&) { return raw; }));
+        QVERIFY(nt::app::registerEdit("test.newEdit", [](const nt::schema::Root&, const QJsonObject&) { return nt::app::EditResult{}; }));
         QVERIFY(nt::aiassist::auditCommands().unlisted.contains("test.newEdit"));
     }
 };

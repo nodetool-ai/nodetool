@@ -1,7 +1,7 @@
 // Ported from RipplerX (https://github.com/tiagolr/ripplerx) at commit 11683a6.
 // Copyright (C) 2025 tiagolr (tilr) — GNU General Public License v3.0 (GPL-3.0).
 // Compatible with NodeTool's AGPL-3.0; see native/timeline/licenses/GPL-3.0.txt.
-#include "model/TimelineJson.h"
+#include "model/generated/TimelineSchema.h"
 #include "midi/modal/ModalPresets.h"
 
 #include <QJsonValue>
@@ -396,94 +396,202 @@ QStringList modalPresetIds() {
     return ids;
 }
 
-QJsonObject modalParamsToJson(const ModalSynthParams& p, const QString& presetId) {
-    QJsonObject obj;
-    obj.insert(u"type", QStringLiteral("modal"));
+schema::ModalMidiInstrument modalParamsToTyped(const ModalSynthParams& p, const QString& presetId) {
+    schema::ModalMidiInstrument out;
+    out.type = QStringLiteral("modal");
     if (!presetId.isEmpty()) {
-        obj.insert(u"preset", presetId);
+        out.preset = schema::fromJsonString_ModalPresetIdEnum(presetId);
     }
-
-    obj.insert(u"malletMix", static_cast<double>(p.malletMix));
-    obj.insert(u"malletRes", static_cast<double>(p.malletRes));
-    obj.insert(u"malletStiff", static_cast<double>(p.malletStiff));
-    obj.insert(u"velMalletMix", static_cast<double>(p.velMalletMix));
-    obj.insert(u"velMalletRes", static_cast<double>(p.velMalletRes));
-    obj.insert(u"velMalletStiff", static_cast<double>(p.velMalletStiff));
-
-    obj.insert(u"noiseOsc", static_cast<double>(p.noiseOsc));
-    obj.insert(u"noiseMix", static_cast<double>(p.noiseMix));
-    obj.insert(u"noiseRes", static_cast<double>(p.noiseRes));
-    obj.insert(u"noiseFilterMode", QString::fromUtf8(modal::noiseFilterModeName(p.noiseFilterMode)));
-    obj.insert(u"noiseFilterFreq", static_cast<double>(p.noiseFilterFreq));
-    obj.insert(u"noiseFilterQ", static_cast<double>(p.noiseFilterQ));
-    obj.insert(u"noiseAttackMs", static_cast<double>(p.noiseAttackMs));
-    obj.insert(u"noiseDecayMs", static_cast<double>(p.noiseDecayMs));
-    obj.insert(u"noiseSustain", static_cast<double>(p.noiseSustain));
-    obj.insert(u"noiseReleaseMs", static_cast<double>(p.noiseReleaseMs));
-    obj.insert(u"noiseAttackTension", static_cast<double>(p.noiseAttackTension));
-    obj.insert(u"noiseDecayTension", static_cast<double>(p.noiseDecayTension));
-    obj.insert(u"noiseReleaseTension", static_cast<double>(p.noiseReleaseTension));
-    obj.insert(u"velNoiseMix", static_cast<double>(p.velNoiseMix));
-    obj.insert(u"velNoiseRes", static_cast<double>(p.velNoiseRes));
-    obj.insert(u"velNoiseFreq", static_cast<double>(p.velNoiseFreq));
-    obj.insert(u"velNoiseQ", static_cast<double>(p.velNoiseQ));
-    obj.insert(u"velNoiseAttack", static_cast<double>(p.velNoiseAttack));
-    obj.insert(u"velNoiseDecay", static_cast<double>(p.velNoiseDecay));
-    obj.insert(u"velNoiseSustain", static_cast<double>(p.velNoiseSustain));
-    obj.insert(u"velNoiseRelease", static_cast<double>(p.velNoiseRelease));
-
-    obj.insert(u"aOn", p.a.on);
-    obj.insert(u"aModel", QString::fromUtf8(modal::modalModelName(p.a.model)));
-    obj.insert(u"aPartials", modal::sanitizePartialCount(p.a.partials));
-    obj.insert(u"aDecay", static_cast<double>(p.a.decay));
-    obj.insert(u"aDamp", static_cast<double>(p.a.damp));
-    obj.insert(u"aTone", static_cast<double>(p.a.tone));
-    obj.insert(u"aHit", static_cast<double>(p.a.hit));
-    obj.insert(u"aRelease", static_cast<double>(p.a.release));
-    obj.insert(u"aInharm", static_cast<double>(p.a.inharm));
-    obj.insert(u"aRatio", static_cast<double>(p.a.ratio));
-    obj.insert(u"aCut", static_cast<double>(p.a.cut));
-    obj.insert(u"aRadius", static_cast<double>(p.a.radius));
-    obj.insert(u"aCoarse", static_cast<double>(p.a.coarse));
-    obj.insert(u"aFine", static_cast<double>(p.a.fine));
-    obj.insert(u"velADecay", static_cast<double>(p.a.velDecay));
-    obj.insert(u"velAHit", static_cast<double>(p.a.velHit));
-    obj.insert(u"velAInharm", static_cast<double>(p.a.velInharm));
-    obj.insert(u"velADamp", static_cast<double>(p.a.velDamp));
-    obj.insert(u"velATone", static_cast<double>(p.a.velTone));
-
-    obj.insert(u"bOn", p.b.on);
-    obj.insert(u"bModel", QString::fromUtf8(modal::modalModelName(p.b.model)));
-    obj.insert(u"bPartials", modal::sanitizePartialCount(p.b.partials));
-    obj.insert(u"bDecay", static_cast<double>(p.b.decay));
-    obj.insert(u"bDamp", static_cast<double>(p.b.damp));
-    obj.insert(u"bTone", static_cast<double>(p.b.tone));
-    obj.insert(u"bHit", static_cast<double>(p.b.hit));
-    obj.insert(u"bRelease", static_cast<double>(p.b.release));
-    obj.insert(u"bInharm", static_cast<double>(p.b.inharm));
-    obj.insert(u"bRatio", static_cast<double>(p.b.ratio));
-    obj.insert(u"bCut", static_cast<double>(p.b.cut));
-    obj.insert(u"bRadius", static_cast<double>(p.b.radius));
-    obj.insert(u"bCoarse", static_cast<double>(p.b.coarse));
-    obj.insert(u"bFine", static_cast<double>(p.b.fine));
-    obj.insert(u"velBDecay", static_cast<double>(p.b.velDecay));
-    obj.insert(u"velBHit", static_cast<double>(p.b.velHit));
-    obj.insert(u"velBInharm", static_cast<double>(p.b.velInharm));
-    obj.insert(u"velBDamp", static_cast<double>(p.b.velDamp));
-    obj.insert(u"velBTone", static_cast<double>(p.b.velTone));
-
-    obj.insert(u"coupling", QString::fromUtf8(modal::modalCouplingName(p.coupling)));
-    obj.insert(u"abMix", static_cast<double>(p.abMix));
-    obj.insert(u"abSplit", static_cast<double>(p.abSplit));
-    obj.insert(u"gainDb", static_cast<double>(p.gainDb));
-    obj.insert(u"pitchBendRange", p.pitchBendRange);
-    obj.insert(u"stereoizer", p.stereoizer);
-    obj.insert(u"polyphony", p.polyphony);
-    obj.insert(u"reuseVoices", p.reuseVoices);
-    obj.insert(u"fadeoutRepeats", p.fadeoutRepeats);
-    return nt::normalizeMidiInstrument(obj);
+    // Float parameters can round just below the schema minima, so each value takes its bound.
+    const auto bound = [](float value, double lo) { return std::max(lo, static_cast<double>(value)); };
+    out.malletMix = static_cast<double>(p.malletMix);
+    out.malletRes = static_cast<double>(p.malletRes);
+    out.malletStiff = static_cast<double>(p.malletStiff);
+    out.velMalletMix = static_cast<double>(p.velMalletMix);
+    out.velMalletRes = static_cast<double>(p.velMalletRes);
+    out.velMalletStiff = static_cast<double>(p.velMalletStiff);
+    out.noiseOsc = static_cast<double>(p.noiseOsc);
+    out.noiseMix = static_cast<double>(p.noiseMix);
+    out.noiseRes = static_cast<double>(p.noiseRes);
+    out.noiseFilterFreq = static_cast<double>(p.noiseFilterFreq);
+    out.noiseFilterQ = bound(p.noiseFilterQ, 0.707);
+    out.noiseAttackMs = static_cast<double>(p.noiseAttackMs);
+    out.noiseDecayMs = static_cast<double>(p.noiseDecayMs);
+    out.noiseSustain = static_cast<double>(p.noiseSustain);
+    out.noiseReleaseMs = static_cast<double>(p.noiseReleaseMs);
+    out.noiseAttackTension = static_cast<double>(p.noiseAttackTension);
+    out.noiseDecayTension = static_cast<double>(p.noiseDecayTension);
+    out.noiseReleaseTension = static_cast<double>(p.noiseReleaseTension);
+    out.velNoiseMix = static_cast<double>(p.velNoiseMix);
+    out.velNoiseRes = static_cast<double>(p.velNoiseRes);
+    out.velNoiseFreq = static_cast<double>(p.velNoiseFreq);
+    out.velNoiseQ = static_cast<double>(p.velNoiseQ);
+    out.velNoiseAttack = static_cast<double>(p.velNoiseAttack);
+    out.velNoiseDecay = static_cast<double>(p.velNoiseDecay);
+    out.velNoiseSustain = static_cast<double>(p.velNoiseSustain);
+    out.velNoiseRelease = static_cast<double>(p.velNoiseRelease);
+    out.abMix = static_cast<double>(p.abMix);
+    out.abSplit = bound(p.abSplit, 0.01);
+    out.gainDb = static_cast<double>(p.gainDb);
+    out.noiseFilterMode = schema::fromJsonString_ModalNoiseFilterModeEnum(QString::fromUtf8(modal::noiseFilterModeName(p.noiseFilterMode)));
+    out.coupling = schema::fromJsonString_ModalCouplingEnum(QString::fromUtf8(modal::modalCouplingName(p.coupling)));
+    out.pitchBendRange = p.pitchBendRange;
+    out.stereoizer = p.stereoizer;
+    out.polyphony = p.polyphony;
+    out.reuseVoices = p.reuseVoices;
+    out.fadeoutRepeats = p.fadeoutRepeats;
+    out.aOn = p.a.on;
+    out.aModel = schema::fromJsonString_ModalModelEnum(QString::fromUtf8(modal::modalModelName(p.a.model)));
+    out.aPartials = modal::sanitizePartialCount(p.a.partials);
+    out.aDecay = bound(p.a.decay, 0.01);
+    out.aDamp = static_cast<double>(p.a.damp);
+    out.aTone = static_cast<double>(p.a.tone);
+    out.aHit = bound(p.a.hit, 0.02);
+    out.aRelease = bound(p.a.release, 0.001);
+    out.aInharm = static_cast<double>(p.a.inharm);
+    out.aRatio = bound(p.a.ratio, 0.1);
+    out.aCut = static_cast<double>(p.a.cut);
+    out.aRadius = static_cast<double>(p.a.radius);
+    out.aCoarse = static_cast<double>(p.a.coarse);
+    out.aFine = static_cast<double>(p.a.fine);
+    out.velADecay = static_cast<double>(p.a.velDecay);
+    out.velAHit = static_cast<double>(p.a.velHit);
+    out.velAInharm = static_cast<double>(p.a.velInharm);
+    out.velADamp = static_cast<double>(p.a.velDamp);
+    out.velATone = static_cast<double>(p.a.velTone);
+    out.bOn = p.b.on;
+    out.bModel = schema::fromJsonString_ModalModelEnum(QString::fromUtf8(modal::modalModelName(p.b.model)));
+    out.bPartials = modal::sanitizePartialCount(p.b.partials);
+    out.bDecay = bound(p.b.decay, 0.01);
+    out.bDamp = static_cast<double>(p.b.damp);
+    out.bTone = static_cast<double>(p.b.tone);
+    out.bHit = bound(p.b.hit, 0.02);
+    out.bRelease = bound(p.b.release, 0.001);
+    out.bInharm = static_cast<double>(p.b.inharm);
+    out.bRatio = bound(p.b.ratio, 0.1);
+    out.bCut = static_cast<double>(p.b.cut);
+    out.bRadius = static_cast<double>(p.b.radius);
+    out.bCoarse = static_cast<double>(p.b.coarse);
+    out.bFine = static_cast<double>(p.b.fine);
+    out.velBDecay = static_cast<double>(p.b.velDecay);
+    out.velBHit = static_cast<double>(p.b.velHit);
+    out.velBInharm = static_cast<double>(p.b.velInharm);
+    out.velBDamp = static_cast<double>(p.b.velDamp);
+    out.velBTone = static_cast<double>(p.b.velTone);
+    return out;
 }
 
+QJsonObject modalParamsToJson(const ModalSynthParams& p, const QString& presetId) {
+    return schema::toJson_MidiInstrument(modalParamsToTyped(p, presetId)).toObject();
+}
+
+ModalSynthParams modalParamsFromTyped(const schema::ModalMidiInstrument& in) {
+    ModalSynthParams p{};
+    if (in.preset) {
+        if (const auto* preset = findModalPreset(schema::toJsonString(*in.preset).toStdString())) {
+            p = preset->params;
+        }
+    }
+    const auto num = [](const std::optional<double>& value, float& dst, double lo, double hi) {
+        if (value && std::isfinite(*value)) dst = static_cast<float>(std::clamp(*value, lo, hi));
+    };
+    num(in.malletMix, p.malletMix, 0, 1);
+    num(in.malletRes, p.malletRes, 0, 1);
+    num(in.malletStiff, p.malletStiff, 100, 5000);
+    num(in.velMalletMix, p.velMalletMix, -1, 1);
+    num(in.velMalletRes, p.velMalletRes, -1, 1);
+    num(in.velMalletStiff, p.velMalletStiff, -1, 1);
+    num(in.noiseOsc, p.noiseOsc, 0, 1);
+    num(in.noiseMix, p.noiseMix, 0, 1);
+    num(in.noiseRes, p.noiseRes, 0, 1);
+    num(in.noiseFilterFreq, p.noiseFilterFreq, 20, 20000);
+    num(in.noiseFilterQ, p.noiseFilterQ, 0.707, 4);
+    num(in.noiseAttackMs, p.noiseAttackMs, 1, 20000);
+    num(in.noiseDecayMs, p.noiseDecayMs, 1, 20000);
+    num(in.noiseSustain, p.noiseSustain, 0, 1);
+    num(in.noiseReleaseMs, p.noiseReleaseMs, 1, 20000);
+    num(in.noiseAttackTension, p.noiseAttackTension, -1, 1);
+    num(in.noiseDecayTension, p.noiseDecayTension, -1, 1);
+    num(in.noiseReleaseTension, p.noiseReleaseTension, -1, 1);
+    num(in.velNoiseMix, p.velNoiseMix, -1, 1);
+    num(in.velNoiseRes, p.velNoiseRes, -1, 1);
+    num(in.velNoiseFreq, p.velNoiseFreq, -1, 1);
+    num(in.velNoiseQ, p.velNoiseQ, -1, 1);
+    num(in.velNoiseAttack, p.velNoiseAttack, -1, 1);
+    num(in.velNoiseDecay, p.velNoiseDecay, -1, 1);
+    num(in.velNoiseSustain, p.velNoiseSustain, -1, 1);
+    num(in.velNoiseRelease, p.velNoiseRelease, -1, 1);
+    num(in.abMix, p.abMix, 0, 1);
+    num(in.abSplit, p.abSplit, 0.01, 1);
+    num(in.gainDb, p.gainDb, -24, 24);
+    if (in.noiseFilterMode) {
+        if (const auto parsed = modal::tryNoiseFilterModeFromName(schema::toJsonString(*in.noiseFilterMode).toStdString())) {
+            p.noiseFilterMode = *parsed;
+        }
+    }
+    if (in.coupling) {
+        if (const auto parsed = modal::tryModalCouplingFromName(schema::toJsonString(*in.coupling).toStdString())) {
+            p.coupling = *parsed;
+        }
+    }
+    const auto count = [](const std::optional<int64_t>& value, int fallback, double lo, double hi) {
+        return value ? static_cast<int>(std::llround(std::clamp(static_cast<double>(*value), lo, hi))) : fallback;
+    };
+    if (in.pitchBendRange) p.pitchBendRange = count(in.pitchBendRange, p.pitchBendRange, 1.0, 24.0);
+    if (in.stereoizer) p.stereoizer = *in.stereoizer;
+    if (in.polyphony) p.polyphony = count(in.polyphony, p.polyphony, 1.0, 16.0);
+    if (in.reuseVoices) p.reuseVoices = *in.reuseVoices;
+    if (in.fadeoutRepeats) p.fadeoutRepeats = *in.fadeoutRepeats;
+    if (in.aOn) p.a.on = *in.aOn;
+    if (in.aModel) {
+        if (const auto parsed = modal::tryModalModelFromName(schema::toJsonString(*in.aModel).toStdString())) {
+            p.a.model = *parsed;
+        }
+    }
+    p.a.partials = modal::sanitizePartialCount(count(in.aPartials, p.a.partials, 1.0, 64.0));
+    num(in.aDecay, p.a.decay, 0.01, 100);
+    num(in.aDamp, p.a.damp, -1, 1);
+    num(in.aTone, p.a.tone, -1, 1);
+    num(in.aHit, p.a.hit, 0.02, 0.5);
+    num(in.aRelease, p.a.release, 0.001, 1);
+    num(in.aInharm, p.a.inharm, 0, 1);
+    num(in.aRatio, p.a.ratio, 0.1, 10);
+    num(in.aCut, p.a.cut, -1, 1);
+    num(in.aRadius, p.a.radius, 0, 1);
+    num(in.aCoarse, p.a.coarse, -48, 48);
+    num(in.aFine, p.a.fine, -99, 99);
+    num(in.velADecay, p.a.velDecay, -1, 1);
+    num(in.velAHit, p.a.velHit, -1, 1);
+    num(in.velAInharm, p.a.velInharm, -1, 1);
+    num(in.velADamp, p.a.velDamp, -1, 1);
+    num(in.velATone, p.a.velTone, -1, 1);
+    if (in.bOn) p.b.on = *in.bOn;
+    if (in.bModel) {
+        if (const auto parsed = modal::tryModalModelFromName(schema::toJsonString(*in.bModel).toStdString())) {
+            p.b.model = *parsed;
+        }
+    }
+    p.b.partials = modal::sanitizePartialCount(count(in.bPartials, p.b.partials, 1.0, 64.0));
+    num(in.bDecay, p.b.decay, 0.01, 100);
+    num(in.bDamp, p.b.damp, -1, 1);
+    num(in.bTone, p.b.tone, -1, 1);
+    num(in.bHit, p.b.hit, 0.02, 0.5);
+    num(in.bRelease, p.b.release, 0.001, 1);
+    num(in.bInharm, p.b.inharm, 0, 1);
+    num(in.bRatio, p.b.ratio, 0.1, 10);
+    num(in.bCut, p.b.cut, -1, 1);
+    num(in.bRadius, p.b.radius, 0, 1);
+    num(in.bCoarse, p.b.coarse, -48, 48);
+    num(in.bFine, p.b.fine, -99, 99);
+    num(in.velBDecay, p.b.velDecay, -1, 1);
+    num(in.velBHit, p.b.velHit, -1, 1);
+    num(in.velBInharm, p.b.velInharm, -1, 1);
+    num(in.velBDamp, p.b.velDamp, -1, 1);
+    num(in.velBTone, p.b.velTone, -1, 1);
+    return p;
+}
+
+// json-boundary: tolerant parse of a QML property or a legacy instrument object
 ModalSynthParams modalParamsFromJson(const QJsonObject& obj) {
     ModalSynthParams p{};
     if (const QJsonValue pv = obj.value(u"preset"); pv.isString()) {

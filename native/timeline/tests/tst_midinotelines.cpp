@@ -1,6 +1,7 @@
 // The note lines of a midi clip: the geometry for a trimmed clip, a clip of
 // 2000 notes, and the drawing item that rebuilds only when its inputs change.
 #include "RequireValue.h"
+#include "JsonTestEdit.h"
 #include "app/EditRegistry.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
@@ -188,14 +189,14 @@ class TestMidiNoteLines : public QObject {
     }
     void theItemRebuildsOnlyWhenItsInputsChange() {
         // A stand-in for the piano roll's midi.setNotes edit.
-        nt::app::registerEdit("test.setNotes", [](QJsonObject doc, const QJsonObject& payload) {
+        nt::app::registerEdit("test.setNotes", nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject& payload) {
             QJsonArray clips = doc["clips"].toArray();
             QJsonObject clip = clips[0].toObject();
             clip["notes"] = payload["notes"];
             clips[0] = clip;
             doc["clips"] = clips;
             return doc;
-        });
+        }));
         TimelineModel model;
         const QJsonObject raw{
             {"id", "tl"}, {"name", "Song"}, {"fps", 30}, {"width", 1920}, {"height", 1080}, {"durationMs", 4000},

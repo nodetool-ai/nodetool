@@ -1,3 +1,4 @@
+#include "../../tests/JsonTestEdit.h"
 #include "../../tests/RequireValue.h"
 #include "../../tests/TestAssetCacheRoot.h"
 #include "app/EditRegistry.h"
@@ -1064,14 +1065,14 @@ QtObject {
     // F28: a tempo-only or track-only edit reloads the panel.
     void tempoAndTrackEditsReload() {
         QCOMPARE(playingStep("k", 600.0), 4);
-        model.applyEdit(QStringLiteral("Tempo"), {}, [](QJsonObject doc, const QJsonObject&) {
+        model.applyEdit(QStringLiteral("Tempo"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             auto tempo = doc["tempo"].toObject();
             tempo["bpm"] = 60;
             doc["tempo"] = tempo;
             return doc;
-        });
+        }));
         QCOMPARE(playingStep("k", 600.0), 2);
-        model.applyEdit(QStringLiteral("Track"), {}, [](QJsonObject doc, const QJsonObject&) {
+        model.applyEdit(QStringLiteral("Track"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             auto tracks = doc["tracks"].toArray();
             auto track = tracks[0].toObject();
             track["name"] = "Beats";
@@ -1079,7 +1080,7 @@ QtObject {
             tracks[0] = track;
             doc["tracks"] = tracks;
             return doc;
-        });
+        }));
         QCOMPARE(sequencer()->property("trackName").toString(), QStringLiteral("Beats"));
         QVERIFY(!sequencer()->property("editable").toBool());
     }
@@ -1211,14 +1212,14 @@ QtObject {
 
     // Add Row lists the parameters of the track's insert effects.
     void addRowListsInsertEffectParameters() {
-        model.applyEdit(QStringLiteral("Add Effect"), {}, [](QJsonObject doc, const QJsonObject&) {
+        model.applyEdit(QStringLiteral("Add Effect"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             auto tracks = doc["tracks"].toArray();
             auto t = tracks[0].toObject();
             t["effects"] = QJsonArray{QJsonObject{{"id", "fx1"}, {"type", "eq3"}, {"enabled", true}}};
             tracks[0] = t;
             doc["tracks"] = tracks;
             return doc;
-        });
+        }));
         QVariantList choices;
         QString groupId;
         for (const auto& g : sequencer()->property("addRowGroups").toList()) {

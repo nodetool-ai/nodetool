@@ -10,6 +10,9 @@
 
 #include "music/MusicPlan.h"
 
+#include "model/DocumentEdit.h"
+#include "model/generated/TimelineSchema.h"
+
 #include <QJsonObject>
 #include <QString>
 #include <QVariantMap>
@@ -52,5 +55,9 @@ inline constexpr std::array<std::array<int, 2>, 4> kMusicSignatures{{{2, 4}, {3,
 // sequence with no tempo object, a tonic outside kMusicKeyTonics, a mode other
 // than "major" or "minor", or the key the tempo already holds.
 [[nodiscard]] QJsonObject setTempoKey(QJsonObject document, const QJsonObject& payload);
+
+// `setTrackRole` and `setTempoKey` on the typed document. A null root: no change.
+[[nodiscard]] app::EditResult setTrackRoleEdit(const schema::Root& root, const QJsonObject& payload);
+[[nodiscard]] app::EditResult setTempoKeyEdit(const schema::Root& root, const QJsonObject& payload);
 
 } // namespace nt::music

@@ -1,4 +1,5 @@
 #pragma once
+#include "model/DocumentEdit.h"
 #include "preview/crop/Reframe.h"
 
 namespace nt::reframe {
@@ -7,6 +8,7 @@ QJsonObject addReframeKeyframe(QJsonObject reframe, const QJsonObject& keyframe)
 QJsonObject clearReframe(QJsonObject clip);
 QJsonObject sourcePointToReframeViewport(double x, double y, const QJsonObject& geometry);
 QJsonObject reframeViewportPointToSource(double x, double y, const QJsonObject& geometry);
-QJsonObject edit(QJsonObject document, const QString& action, const QJsonObject& payload);
+// The reframe and crop edits (setClipCropEdge, setClipReframeSubject, addClipReframeKeyframe, clearClipReframe).
+nt::app::EditResult editTyped(const nt::schema::Root& root, const QString& action, const QJsonObject& payload);
 QJsonValue evaluate(const QJsonObject& request);
 }

@@ -1,6 +1,8 @@
 #include "midi/SamplerEdits.h"
 
 #include "app/EditRegistry.h"
+#include "midi/InstrumentTypedEdits.h"
+#include "midi/TrackInstrumentEdit.h"
 #include "midi/MultisampleSampler.h"
 
 #include <QJsonArray>
@@ -114,36 +116,21 @@ bool patchZoneFields(const QJsonObject& payload, SamplerZoneSpec& z) {
     return changed;
 }
 
+// Runs `mutate` on the decoded sampler spec of a track. It returns false for no change.
 template <typename Fn>
-QJsonObject editSamplerTrack(QJsonObject doc, const QString& trackId, Fn&& mutate) {
-    if (trackId.isEmpty()) return doc;
-    auto tracks = doc.value(u"tracks").toArray();
-    for (qsizetype i = 0; i < tracks.size(); ++i) {
-        auto track = tracks[i].toObject();
-        if (track.value(u"id").toString() != trackId) continue;
-        if (track.value(u"type").toString() != u"midi" || track.value(u"locked").toBool()) {
-            return doc;
-        }
-        const QJsonObject currentInst = track.value(u"instrument").toObject();
-        SamplerInstrumentSpec spec = (currentInst.value(u"type").toString() == u"sampler")
-            ? samplerSpecFromJson(currentInst)
-            : SamplerInstrumentSpec{};
-        if (!mutate(spec)) return doc;
-        const QJsonObject nextInst = samplerSpecToJson(spec);
-        if (currentInst == nextInst) return doc;
-        track.insert(u"instrument", nextInst);
-        tracks[i] = track;
-        doc.insert(u"tracks", tracks);
-        return doc;
-    }
-    return doc;
+nt::app::EditResult editSamplerTrack(const schema::Root& root, const QString& trackId, Fn&& mutate) {
+    return editTrackInstrument(root, trackId, [&](const schema::MidiInstrument* currentInst) -> std::optional<schema::MidiInstrument> {
+        const auto* sampler = instrumentAs<schema::SamplerMidiInstrument>(currentInst);
+        SamplerInstrumentSpec spec = sampler ? samplerSpecFromTyped(*sampler) : SamplerInstrumentSpec{};
+        if (!mutate(spec)) { return std::nullopt; }
+        return schema::MidiInstrument(samplerSpecToTyped(spec));
+    });
 }
 
 }  // namespace
 
-QJsonObject setSamplerParamsEdit(QJsonObject doc, const QJsonObject& payload) {
-    const QString trackId = payload.value(u"trackId").toString();
-    return editSamplerTrack(std::move(doc), trackId, [&](SamplerInstrumentSpec& spec) {
+nt::app::EditResult setSamplerParamsEdit(const schema::Root& root, const QJsonObject& payload) {
+    return editSamplerTrack(root, payload.value(u"trackId").toString(), [&](SamplerInstrumentSpec& spec) {
         bool changed = false;
         changed |= applyBool(payload, u"oneShot", spec.params.oneShot);
         changed |= applyFloat(payload, u"attackMs", spec.params.attackMs, 0.0, 10000.0);
@@ -159,13 +146,15 @@ QJsonObject setSamplerParamsEdit(QJsonObject doc, const QJsonObject& payload) {
     });
 }
 
-QJsonObject setSamplerZonesEdit(QJsonObject doc, const QJsonObject& payload) {
-    const QString trackId = payload.value(u"trackId").toString();
-    if (!payload.value(u"zones").isArray()) return doc;
-    return editSamplerTrack(std::move(doc), trackId, [&](SamplerInstrumentSpec& spec) {
-        QJsonObject temp = samplerSpecToJson(spec);
-        temp.insert(u"zones", payload.value(u"zones").toArray());
-        auto parsedZones = samplerSpecFromJson(temp).zones;
+nt::app::EditResult setSamplerZonesEdit(const schema::Root& root, const QJsonObject& payload) {
+    if (!payload.value(u"zones").isArray()) { return {}; }
+    return editSamplerTrack(root, payload.value(u"trackId").toString(), [&](SamplerInstrumentSpec& spec) {
+        // json-boundary: the zones arrive as payload objects
+        const QJsonArray zoneObjects = payload.value(u"zones").toArray();
+        std::vector<SamplerZoneSpec> parsedZones;
+        for (qsizetype i = 0; i < zoneObjects.size() && parsedZones.size() < 64; ++i) {
+            parsedZones.push_back(samplerZoneFromJson(zoneObjects.at(i).toObject(), i));
+        }
         for (const auto& z : parsedZones) {
             if (z.assetId.empty() && z.mediaPath.empty()) return false;
         }
@@ -174,9 +163,8 @@ QJsonObject setSamplerZonesEdit(QJsonObject doc, const QJsonObject& payload) {
     });
 }
 
-QJsonObject addSamplerZoneEdit(QJsonObject doc, const QJsonObject& payload) {
-    const QString trackId = payload.value(u"trackId").toString();
-    return editSamplerTrack(std::move(doc), trackId, [&](SamplerInstrumentSpec& spec) {
+nt::app::EditResult addSamplerZoneEdit(const schema::Root& root, const QJsonObject& payload) {
+    return editSamplerTrack(root, payload.value(u"trackId").toString(), [&](SamplerInstrumentSpec& spec) {
         if (spec.zones.size() >= 64) return false;
         SamplerZoneSpec z;
         const QString idStr = payload.value(u"id").toString();
@@ -191,11 +179,10 @@ QJsonObject addSamplerZoneEdit(QJsonObject doc, const QJsonObject& payload) {
     });
 }
 
-QJsonObject updateSamplerZoneEdit(QJsonObject doc, const QJsonObject& payload) {
-    const QString trackId = payload.value(u"trackId").toString();
+nt::app::EditResult updateSamplerZoneEdit(const schema::Root& root, const QJsonObject& payload) {
     const std::string zoneId = payload.value(u"zoneId").toString().toStdString();
-    if (zoneId.empty()) return doc;
-    return editSamplerTrack(std::move(doc), trackId, [&](SamplerInstrumentSpec& spec) {
+    if (zoneId.empty()) { return {}; }
+    return editSamplerTrack(root, payload.value(u"trackId").toString(), [&](SamplerInstrumentSpec& spec) {
         for (auto& z : spec.zones) {
             if (z.id == zoneId) {
                 SamplerZoneSpec next = z;
@@ -209,11 +196,10 @@ QJsonObject updateSamplerZoneEdit(QJsonObject doc, const QJsonObject& payload) {
     });
 }
 
-QJsonObject removeSamplerZoneEdit(QJsonObject doc, const QJsonObject& payload) {
-    const QString trackId = payload.value(u"trackId").toString();
+nt::app::EditResult removeSamplerZoneEdit(const schema::Root& root, const QJsonObject& payload) {
     const std::string zoneId = payload.value(u"zoneId").toString().toStdString();
-    if (zoneId.empty()) return doc;
-    return editSamplerTrack(std::move(doc), trackId, [&](SamplerInstrumentSpec& spec) {
+    if (zoneId.empty()) { return {}; }
+    return editSamplerTrack(root, payload.value(u"trackId").toString(), [&](SamplerInstrumentSpec& spec) {
         const std::size_t before = spec.zones.size();
         std::erase_if(spec.zones, [&](const SamplerZoneSpec& z) { return z.id == zoneId; });
         return spec.zones.size() != before;

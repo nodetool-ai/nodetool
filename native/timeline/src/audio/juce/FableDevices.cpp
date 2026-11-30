@@ -37,6 +37,7 @@ ParamInfo choice(const char* pid, const char* label, std::vector<std::string> op
 }
 
 // ---- BL-1: bass.setParams, keys as in BassSynthEdits.cpp ----
+// json-boundary: the Fable editor reads the instrument as a QML property object
 FableDevice makeBass() {
     FableDevice d{QStringLiteral("bass"), {}};
     const auto add = [&](ParamInfo info, auto field, QJsonValue (*encode)(double) = asNumber) {
@@ -87,6 +88,7 @@ FableDevice makeBass() {
 }
 
 // ---- WT-1: wavetable.setParams, camel keys in document units ----
+// json-boundary: the Fable editor reads the instrument as a QML property object
 FableDevice makeWavetable() {
     FableDevice d{QStringLiteral("wavetable"), {}};
     const auto add = [&](ParamInfo info, auto field, QJsonValue (*encode)(double) = asNumber) {

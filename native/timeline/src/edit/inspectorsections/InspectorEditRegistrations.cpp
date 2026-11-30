@@ -1,32 +1,40 @@
 #include "app/EditRegistry.h"
+#include "edit/ClipChromeEdits.h"
 #include "edit/TimingEdits.h"
 #include "edit/clipboard/RawDocument.h"
 #include "scene/ParamCurves.h"
 
+#include <QSet>
+
 namespace {
 using namespace nt::edit;
-QJsonObject patchClip(QJsonObject raw, const QJsonObject& payload) {
-    auto clips = raw.value("clips").toArray();
-    for (qsizetype i = 0; i < clips.size(); ++i) {
-        auto clip = clips[i].toObject();
-        if (clipId(clip) != payload.value("clipId").toString()) { continue; }
-        const auto patch = payload.value("patch").toObject();
-        for (auto it = patch.begin(); it != patch.end(); ++it) {
-            // JSON null represents the web's `undefined` for optional fields.
-            if (it.value().isNull()) { clip.remove(it.key()); }
-            else { clip.insert(it.key(), it.value()); }
+// A patch writes any clip key. `applyPatch` decodes each key into its field with the rules
+// of `fromJson`: the payload is the JSON boundary, the clip stays typed.
+nt::app::EditResult patchClip(const nt::schema::Root& root, const QJsonObject& payload) {
+    const auto at = nt::edit::chrome::findClipRow(root, payload.value("clipId").toString());
+    if (!at) { return {}; }
+    auto clip = root->clips[*at].get();
+    const auto patch = payload.value("patch").toObject();
+    nt::schema::applyPatch(clip, patch);
+    nt::edit::chrome::normalizeClipDefaults(clip);
+    // Keys go with the effect they belong to. An undo brings both back.
+    if (patch.contains("effects") && (clip.paramCurves || clip.extras.contains(QStringLiteral("paramCurves")))) {
+        QSet<QString> ids;
+        if (clip.effects) {
+            for (const auto& effect : *clip.effects) { ids.insert(nt::edit::chrome::effectId(effect)); }
         }
-        // Keys go with the effect they belong to. An undo brings both back.
-        if (patch.contains("effects") && clip.contains("paramCurves")) {
-            const auto curves = nt::scene::withoutOrphanEffectCurves(clip.value("paramCurves").toArray(), clip.value("effects").toArray());
-            if (curves.isEmpty()) { clip.remove("paramCurves"); }
-            else { clip.insert("paramCurves", curves); }
+        nt::schema::List<nt::schema::AnimationPropertyCurve> kept;
+        if (clip.paramCurves) {
+            for (const auto& curve : *clip.paramCurves) {
+                const auto name = nt::scene::parseEffectCurveName(curve.propertyOr());
+                if (!name || ids.contains(name->effectId)) { kept = kept.push_back(curve); }
+            }
         }
-        clips[i] = clip;
-        break;
+        nt::schema::dropExtrasKey(clip.extras, QStringLiteral("paramCurves"));
+        if (kept.empty()) { clip.paramCurves.reset(); }
+        else if (kept.size() != clip.paramCurves->size()) { clip.paramCurves = std::move(kept); }
     }
-    raw.insert("clips", clips);
-    return raw;
+    return {nt::edit::chrome::replaceClipRow(root, *at, std::move(clip)), {}};
 }
 const bool registered = [] {
     nt::app::registerEdit("patchClip", patchClip);

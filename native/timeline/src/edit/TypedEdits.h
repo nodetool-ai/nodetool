@@ -212,6 +212,14 @@ bool sectionLocked(const schema::Document& doc, const schema::TimelineClip& clip
 
 // ── group 4 ──
 
+// animation/sourceCurves.ts isSourceAnchoredAnimation: a custom animation on the source clock.
+bool isSourceAnchoredClipAnimation(const schema::ClipAnimation& animation);
+// keyframes.ts isKeyframeAnimation: a keyframed custom emphasis with no delay.
+bool isKeyframeClipAnimation(const schema::ClipAnimation& animation);
+// sourceCurves.ts sliceSourceAnimation: the curves cut to the source window [fromMs, toMs].
+schema::ClipAnimation sliceSourceClipAnimation(const schema::ClipAnimation& animation, double fromMs, double toMs,
+                                               double clipDurationMs);
+
 // ── group 5 ──
 
 // ── group 6 ──

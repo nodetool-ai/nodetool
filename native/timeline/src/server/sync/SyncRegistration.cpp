@@ -57,6 +57,6 @@ const bool registered = [] {
         });
         return true;
     });
-    return nt::app::registerEdit(QStringLiteral("acceptExternalUnit"), nt::server::sync::applyAcceptedUnit);
+    return nt::app::registerEdit(QStringLiteral("acceptExternalUnit"), nt::server::sync::acceptExternalUnit);
 }();
 } // namespace

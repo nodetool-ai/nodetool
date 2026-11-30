@@ -2,12 +2,12 @@
 #include "edit/tracks/TrackEdits.h"
 
 namespace {
-const bool add = nt::app::registerEdit("addTrack", nt::tracks::addTrack);
-const bool insert = nt::app::registerEdit("insertTrack", nt::tracks::insertTrack);
-const bool duplicate = nt::app::registerEdit("duplicateTrack", nt::tracks::duplicateTrack);
-const bool remove = nt::app::registerEdit("removeTrack", nt::tracks::removeTrack);
-const bool addText = nt::app::registerEdit("addTextOnTop", nt::tracks::addTextOnTop);
-const bool reorder = nt::app::registerEdit("reorderTracks", nt::tracks::reorderTracks);
+const bool add = nt::app::registerEdit("addTrack", nt::tracks::addTrackEdit);
+const bool insert = nt::app::registerEdit("insertTrack", nt::tracks::insertTrackEdit);
+const bool duplicate = nt::app::registerEdit("duplicateTrack", nt::tracks::duplicateTrackEdit);
+const bool remove = nt::app::registerEdit("removeTrack", nt::tracks::removeTrackEdit);
+const bool addText = nt::app::registerEdit("addTextOnTop", nt::tracks::addTextOnTopEdit);
+const bool reorder = nt::app::registerEdit("reorderTracks", nt::tracks::reorderTracksEdit);
 const bool patches = [] {
     for (const auto& field : {"name", "heightPx", "visible", "locked", "muted", "solo"}) {
         const auto name = QString::fromLatin1(field);

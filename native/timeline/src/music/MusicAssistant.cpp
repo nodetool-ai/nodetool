@@ -142,11 +142,11 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
             if (model.readOnly()) return failure(QStringLiteral("This timeline is read-only."));
             if (outcome.nextDocument != model.documentObject() &&  // json-boundary: compares JSON documents
                 model.applyEdit(QStringLiteral("Edit Step Pattern"), {},
-                    [&outcome, &name, &args](QJsonObject before, const QJsonObject&) {
+                    nt::midi::stepPatternEdit([&outcome, &name, &args](const QJsonObject& before) {
                         outcome = nt::midi::runStepPatternOp(before, name, args);
                         if (!outcome.ok) throw std::runtime_error(outcome.error.toStdString());
                         return outcome.nextDocument;
-                    }) == 0) {
+                    })) == 0) {
                 return failure(QStringLiteral("Could not apply step sequencer edit."));
             }
         }

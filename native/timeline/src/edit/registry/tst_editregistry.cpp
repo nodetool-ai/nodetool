@@ -3,6 +3,7 @@
 #include "edit/groups/GroupOps.h"
 #include "edit/targeting/TrackTargeting.h"
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <QtTest>
 
@@ -153,12 +154,11 @@ private slots:
         auto explicitPayload = payload(action);
         explicitPayload.insert("untargetedTrackIds", QJsonArray{});
         explicitPayload.insert("syncLockOffTrackIds", QJsonArray{"A2"});
-        // The ripple trims of a group are typed: compare the registry entry with a direct call.
-        const auto expected = action.startsWith(u"rippleTrim")
-            ? nt::app::applyTypedToRaw(before, [&](const nt::schema::Root& root) {
-                  return nt::edit::timing::overrideEdit(action, root, explicitPayload);
-              })
-            : nt::edit::groups::applyGroupEdit(action, before, explicitPayload);
+        // The group edits are typed: compare the registry entry with a direct call of the group path.
+        const auto expected = nt::app::applyTypedToRaw(before, [&](const nt::schema::Root& root) {
+            return action.startsWith(u"rippleTrim") ? nt::edit::timing::overrideEdit(action, root, explicitPayload)
+                                                    : nt::edit::groups::rippleDeleteSelected(root, explicitPayload);
+        });
         QVERIFY(expected != before);
         const auto edit = nt::app::findEdit(action);
         QVERIFY(edit);
@@ -183,8 +183,54 @@ private slots:
             QCOMPARE(trackClips(after, "A2"), trackClips(before, "A2"));
         }
     }
+    // A typed delete writes no field that it does not change: each other clip keeps
+    // its box and its bytes, through the typed entry and through the legacy entry.
+    void deleteKeepsOtherClipBytes_data() {
+        QTest::addColumn<QString>("action");
+        QTest::addColumn<QString>("target");
+        for (const auto& action : {"deleteSelected", "rippleDeleteSelected"}) {
+            QTest::newRow(qPrintable(QString(action) + "/first")) << QString(action) << "edit";
+            QTest::newRow(qPrintable(QString(action) + "/middle")) << QString(action) << "earlyAudio";
+        }
+    }
+    void deleteKeepsOtherClipBytes() {
+        QFETCH(QString, action);
+        QFETCH(QString, target);
+        nt::targeting::TrackTargeting::current().setTrackSyncLocked("A2", false);
+        const auto raw = document();
+        const QJsonObject p{{"selectedIds", QJsonArray{target}}, {"syncLockOffTrackIds", QJsonArray{"A2"}},
+                            {"untargetedTrackIds", QJsonArray{}}};
+        const auto edit = nt::app::findEdit(action);
+        QVERIFY(edit);
+        // The typed entry on a document that keeps its omitted fields absent.
+        const auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(raw));
+        const auto result = edit(root, p);
+        QVERIFY(result.root);
+        QCOMPARE(result.root->clips.size(), root->clips.size() - 1);
+        const auto bytes = [](const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); };
+        const auto rawClips = raw.value("clips").toArray();
+        for (const auto& box : result.root->clips) {
+            const auto it = std::find_if(rawClips.begin(), rawClips.end(),
+                                         [&](const auto& v) { return v.toObject().value("id") == box->id; });
+            QVERIFY(it != rawClips.end());
+            if (startOf(raw, box->id) != box->startMsOr()) { continue; }  // the ripple moved it
+            QCOMPARE(bytes(box->toJson()), bytes(it->toObject()));
+            const auto old = std::find_if(root->clips.begin(), root->clips.end(), [&](const auto& b) { return b->id == box->id; });
+            QVERIFY2(&old->get() == &box.get(), qPrintable(box->id));
+        }
+        // The legacy entry keeps the raw bytes of each clip that the edit did not change.
+        const auto after = edit(raw, p);
+        for (const auto& value : after.value("clips").toArray()) {
+            const auto c = value.toObject();
+            if (startOf(raw, c.value("id").toString()) != c.value("startMs").toDouble()) { continue; }
+            const auto it = std::find_if(rawClips.begin(), rawClips.end(),
+                                         [&](const auto& v) { return v.toObject().value("id") == c.value("id"); });
+            QVERIFY(it != rawClips.end());
+            QCOMPARE(bytes(c), bytes(it->toObject()));
+        }
+    }
     void refusalsAreRecordedAndWarned() {
-        const auto edit = [](QJsonObject raw, const QJsonObject&) { return raw; };
+        const auto edit = [](const nt::schema::Root&, const QJsonObject&) { return nt::app::EditResult{}; };
         const auto initial = nt::app::editRefusals().size();
         for (const bool override : {false, true}) {
             const QString name = override ? "test.override" : "test.register";

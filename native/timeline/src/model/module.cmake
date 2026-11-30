@@ -25,6 +25,8 @@ function(nt_model_tests)
     add_test(NAME json_calls_ratchet COMMAND node ${CMAKE_CURRENT_SOURCE_DIR}/tests/ratchets/json-calls.mjs)
     # Rule 7: a JSON view of the typed document needs a `json-boundary` comment.
     add_test(NAME json_views_ratchet COMMAND node ${CMAKE_CURRENT_SOURCE_DIR}/tests/ratchets/json-views.mjs)
+    # The typed edits hold no JSON conversion: the count only falls, to 0.
+    add_test(NAME edit_json_ratchet COMMAND node ${CMAKE_CURRENT_SOURCE_DIR}/tests/ratchets/edit-json.mjs)
     nt_qt_test(tst_timelinejson LIBS timeline_core timeline_decode Qt6::Test
         DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 

@@ -5,6 +5,8 @@
 // preparation, atomic zone swap without allocation or glitch, document round trip,
 // zero audio-thread allocations (TestAllocationCounter.h), and a polyphonic CPU bound.
 
+#include "midi/InstrumentTypedEdits.h"
+#include "app/EditRegistry.h"
 #include "audio/NodeJson.h"
 #include "../../tests/RequireValue.h"
 #include "audio/Mixer.h"
@@ -36,6 +38,25 @@
 #include <vector>
 
 using namespace nt::midi;
+
+namespace {
+// The edits take a typed root. These overloads run them on a JSON document, as the old edits did.
+QJsonObject setSamplerParamsEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::setSamplerParamsEdit)(std::move(doc), payload);
+}
+QJsonObject addSamplerZoneEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::addSamplerZoneEdit)(std::move(doc), payload);
+}
+QJsonObject updateSamplerZoneEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::updateSamplerZoneEdit)(std::move(doc), payload);
+}
+QJsonObject removeSamplerZoneEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::removeSamplerZoneEdit)(std::move(doc), payload);
+}
+QJsonObject setSamplerZonesEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::setSamplerZonesEdit)(std::move(doc), payload);
+}
+}  // namespace
 
 namespace {
 

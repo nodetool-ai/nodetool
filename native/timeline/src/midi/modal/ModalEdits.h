@@ -7,14 +7,6 @@
 
 namespace nt::midi {
 
-// Document edit `modal.setPreset`: loads one of the factory modal synth presets
-// onto a MIDI track (`{ trackId, preset }`).
-QJsonObject setModalPresetEdit(QJsonObject doc, const QJsonObject& payload);
-
-// Document edit `modal.setParams`: patches any subset of modal synth parameters
-// onto a MIDI track's modal instrument (`{ trackId, ... }`).
-QJsonObject setModalParamsEdit(QJsonObject doc, const QJsonObject& payload);
-
 // Registers `modal.setPreset` and `modal.setParams` in `nt::app::registerEdit`.
 void registerModalEdits();
 

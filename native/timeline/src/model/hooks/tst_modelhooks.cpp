@@ -1,4 +1,5 @@
 #include "model/DocumentJsonView.h"
+#include "../../../tests/JsonTestEdit.h"
 #include "model/TimelineModel.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineJson.h"
@@ -37,7 +38,7 @@ private slots:
     void throwingEditLeavesDocument() {
         TimelineModel model;
         model.setTimeline(document());
-        QVERIFY(nt::app::registerEdit("hooks.throws", [](QJsonObject, const QJsonObject&) -> QJsonObject {
+        QVERIFY(nt::app::registerEdit("hooks.throws", [](const nt::schema::Root&, const QJsonObject&) -> nt::app::EditResult {
             throw std::runtime_error("cannot apply");
         }));
         const auto before = model.documentObject();  // json-boundary: whole-document comparison
@@ -61,9 +62,9 @@ private slots:
     void undoneSettlementDoesNotChangeCurrentDocument() {
         TimelineModel model;
         model.setTimeline(document());
-        QVERIFY(nt::app::registerEdit("hooks.drop", [](QJsonObject raw, const QJsonObject&) {
+        QVERIFY(nt::app::registerEdit("hooks.drop", nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             raw.insert("clips", QJsonArray{droppedClip()}); return raw;
-        }));
+        })));
         const auto token = model.applyEdit("hooks.drop", {});
         QVERIFY(token);
         auto settled = model.documentObject();  // json-boundary: whole-document comparison
@@ -122,9 +123,9 @@ private slots:
     void tokenPreservesCppAndQmlTruthiness() {
         TimelineModel model;
         model.setTimeline(document());
-        QVERIFY(nt::app::registerEdit("hooks.rename", [](QJsonObject raw, const QJsonObject& payload) {
+        QVERIFY(nt::app::registerEdit("hooks.rename", nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject& payload) {
             raw.insert("name", payload.value("name")); return raw;
-        }));
+        })));
         bool cppResult = model.applyEdit("hooks.rename", {{"name", "cpp"}});
         QVERIFY(cppResult);
         QJSEngine engine;

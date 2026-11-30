@@ -1,6 +1,7 @@
 // TimelineModel change notification costs: which edits reset the track rows,
 // bump the takes revision or mark every clip changed.
 #include "model/TimelineJson.h"
+#include "JsonTestEdit.h"
 #include "model/DocumentFields.h"
 #include "app/EditRegistry.h"
 #include "model/DocumentDiff.h"
@@ -194,10 +195,10 @@ private slots:
     void settlementValidationParsesAreMeasured() {
         TimelineModel model;
         load(model);
-        const auto token = model.applyEdit("Rename", {}, [](QJsonObject raw, const QJsonObject&) {
+        const auto token = model.applyEdit("Rename", {}, nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             raw.insert("name", "Renamed");
             return raw;
-        });
+        }));
         QVERIFY(token);
         struct Parses final : TimelineModel::MeasurementObserver {
             mutable int count = 0;
@@ -259,7 +260,7 @@ private slots:
 
         QSignalSpy nameField(model.documentFieldNotifier("name"), &ChangeKeyNotifier::changed);
         QSignalSpy tempoField(model.documentFieldNotifier("tempo"), &ChangeKeyNotifier::changed);
-        QVERIFY(model.applyEdit("test.rename", {}, [](QJsonObject doc, const QJsonObject&) { doc.insert("name", "renamed"); return doc; }));
+        QVERIFY(model.applyEdit("test.rename", {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) { doc.insert("name", "renamed"); return doc; })));
         QCOMPARE(nameField.size(), 1);
         QCOMPARE(tempoField.size(), 0);
         model.undoStack()->undo();
@@ -306,7 +307,7 @@ private slots:
         TimelineModel model; const auto parsed = nt::parseTimeline(raw); QVERIFY(parsed.timeline); model.setTimeline(*parsed.timeline);
         QVERIFY(model.applyEdit("midi.moveNotes", {{"clipId", "clip-0-0"}, {"notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 62}}}}}));
         QSignalSpy changed(&model, &TimelineModel::changed);
-        QVERIFY(model.applyEdit("test.rename", {}, [](QJsonObject raw, const QJsonObject&) { raw.insert("name", "renamed"); return raw; }));
+        QVERIFY(model.applyEdit("test.rename", {}, nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) { raw.insert("name", "renamed"); return raw; })));
         QCOMPARE(changed.size(), 1);
         const auto delta = qvariant_cast<ChangeSet>(changed[0][0]);
         QVERIFY(delta.clips.isEmpty());
@@ -518,7 +519,7 @@ private slots:
             json.setTimeline(*parsed.timeline);
             QSignalSpy typedChanges(&model, &TimelineModel::changed);
             QSignalSpy jsonChanges(&json, &TimelineModel::changed);
-            const nt::app::Edit jsonOracle([name = it.key()](QJsonObject docRaw, const QJsonObject& p) {
+            const nt::app::Edit jsonOracle = nt::test::jsonTestEdit([name = it.key()](QJsonObject docRaw, const QJsonObject& p) {
                 return nt::midi::patchClipNotes(name, std::move(docRaw), p);
             });
             QVERIFY(model.applyEdit(it.key(), payload));
@@ -719,7 +720,7 @@ private slots:
         for (const auto& name : names) {
             const auto registered = nt::app::findEdit(name);
             QVERIFY(registered && registered.isTyped());
-            const nt::app::Edit jsonEdit([name](QJsonObject docRaw, const QJsonObject& p) {
+            const nt::app::Edit jsonEdit = nt::test::jsonTestEdit([name](QJsonObject docRaw, const QJsonObject& p) {
                 return nt::midi::patchClipNotes(name, std::move(docRaw), p);
             });
             auto payload = fixtures.value(name);
@@ -777,9 +778,9 @@ private slots:
             typed.undoStack()->redo(); json.undoStack()->redo(); parity();
             // Restore a common note fixture through the JSON fallback, retaining
             // the accumulated history rather than resetting between edit names.
-            const auto reset = [clip](QJsonObject doc, const QJsonObject&) {
+            const auto reset = nt::test::jsonTestEdit([clip](QJsonObject doc, const QJsonObject&) {
                 auto rows = doc.value("clips").toArray(); rows[0] = clip; doc.insert("clips", rows); return doc;
-            };
+            });
             QVERIFY(typed.applyEdit("session.resetNotes", {}, reset));
             QVERIFY(json.applyEdit("session.resetNotes", {}, reset));
             parity();
@@ -788,7 +789,7 @@ private slots:
         while (typed.undoStack()->canUndo()) { typed.undoStack()->undo(); json.undoStack()->undo(); parity(); }
         while (typed.undoStack()->canRedo()) { typed.undoStack()->redo(); json.undoStack()->redo(); parity(); }
         typed.undoStack()->undo(); json.undoStack()->undo(); parity();
-        const auto branch = [](QJsonObject doc, const QJsonObject&) { doc.insert("name", "new branch"); return doc; };
+        const auto branch = nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) { doc.insert("name", "new branch"); return doc; });
         QVERIFY(typed.applyEdit("session.branch", {}, branch));
         QVERIFY(json.applyEdit("session.branch", {}, branch));
         parity();
@@ -799,7 +800,7 @@ private slots:
     void closedDocumentRootExpires() {
         TimelineModel model;
         load(model);
-        QVERIFY(model.applyEdit("test.rename", {}, [](QJsonObject doc, const QJsonObject&) { doc.insert("name", "edited"); return doc; }));
+        QVERIFY(model.applyEdit("test.rename", {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) { doc.insert("name", "edited"); return doc; })));
         model.undoStack()->clear();
         std::weak_ptr<const nt::schema::Document> closed = model.documentSnapshot();
         QVERIFY(!model.documentJson().isEmpty());
@@ -819,7 +820,7 @@ private slots:
         load(model);
         for (int i = 0; i < 100; ++i) {
             const auto name = QStringLiteral("edit %1").arg(i);
-            QVERIFY(model.applyEdit("test.rename", {}, [name](QJsonObject doc, const QJsonObject&) { doc.insert("name", name); return doc; }));
+            QVERIFY(model.applyEdit("test.rename", {}, nt::test::jsonTestEdit([name](QJsonObject doc, const QJsonObject&) { doc.insert("name", name); return doc; })));
         }
         QCOMPARE(model.undoStack()->count(), 100);
         const auto before = model.undoHistoryClipBytes();
@@ -914,7 +915,7 @@ private slots:
     void duplicateClipCachePreservesParsedValues() {
         TimelineModel model;
         load(model);
-        QVERIFY(model.applyEdit("duplicate-cache-test", {}, [](QJsonObject raw, const QJsonObject&) {
+        QVERIFY(model.applyEdit("duplicate-cache-test", {}, nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             auto clips = raw["clips"].toArray();
             auto clip = clips[0].toObject();
             clip["name"] = "Duplicate";
@@ -922,7 +923,7 @@ private slots:
             clips.append(clip);
             raw["clips"] = clips;
             return raw;
-        }));
+        })));
         const auto raw = model.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
         auto parsed = nt::parseTimeline(raw);
         if (!parsed.timeline) { QFAIL("Fixture must parse"); }
@@ -1322,14 +1323,14 @@ private slots:
         QVERIFY(exact.moveClip("clip-0-0", 100));
         QVERIFY(debug.moveClip("clip-0-0", 100));
         compare();
-        const auto renameTrack = [](QJsonObject raw, const QJsonObject&) {
+        const auto renameTrack = nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             auto tracks = raw.value("tracks").toArray();
             auto track = tracks[0].toObject();
             track["name"] = "Renamed";
             tracks[0] = track;
             raw["tracks"] = tracks;
             return raw;
-        };
+        });
         QVERIFY(exact.applyEdit("Rename", {}, renameTrack));
         QVERIFY(debug.applyEdit("Rename", {}, renameTrack));
         compare();
@@ -1540,7 +1541,7 @@ private slots:
 
     // O2: non-clip edits validate only touched parts without parsing clips;
     // invalid non-clip and clip edits are still rejected.
-    void nonClipEditsValidateWithoutParsingClips() {
+    void editsValidateWithoutAParsePhase() {
         QJsonArray tracks;
         QJsonArray clips;
         for (int t = 0; t < 16; ++t) {
@@ -1584,27 +1585,24 @@ private slots:
         const auto parses = std::make_shared<ParseCounter>();
         QVERIFY(model.setMeasurementObserver(parses));
 
-        // Track rename: 1 non-clip parse (cached into replaceDocument), 0 clip parses.
-        QCOMPARE(model.clipValidationParses(), quint64{0});
-        QVERIFY(model.applyEdit(QStringLiteral("Rename Track"), {}, [](QJsonObject doc, const QJsonObject&) {
+        // No edit runs a model parse: each edit returns a typed root, and the model validates it.
+        QVERIFY(model.applyEdit(QStringLiteral("Rename Track"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             auto ts = doc.value("tracks").toArray();
             auto t0 = ts[0].toObject();
             t0.insert("name", "Renamed 0");
             ts[0] = t0;
             doc.insert("tracks", ts);
             return doc;
-        }));
-        QCOMPARE(model.clipValidationParses(), quint64{0});
-        QCOMPARE(parses->count, 1);
+        })));
+        QCOMPARE(parses->count, 0);
 
-        // Master mixer edit: 1 non-clip parse, 0 clip parses.
+        // Master mixer edit.
         parses->count = 0;
-        QVERIFY(model.applyEdit(QStringLiteral("Master Gain"), {}, [](QJsonObject doc, const QJsonObject&) {
+        QVERIFY(model.applyEdit(QStringLiteral("Master Gain"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             doc.insert("master", QJsonObject{{"volumeDb", -3.0}});
             return doc;
-        }));
-        QCOMPARE(model.clipValidationParses(), quint64{0});
-        QCOMPARE(parses->count, 1);
+        })));
+        QCOMPARE(parses->count, 0);
 
         // Music prompt history, autoCrossfade, key-only tempo, markers, projectId: 0 parses.
         parses->count = 0;
@@ -1613,59 +1611,55 @@ private slots:
         QVERIFY(model.applyEdit(QStringLiteral("set_tempo"), {{"key", QJsonObject{{"tonic", "D"}, {"mode", "minor"}}}}));
         QVERIFY(model.setProjectId(QStringLiteral("proj-o2")));
         QVERIFY(!model.addMarker(500.0, QStringLiteral("Intro")).isEmpty());
-        QCOMPARE(model.clipValidationParses(), quint64{0});
         QCOMPARE(parses->count, 0);
 
-        // Undo/redo of non-clip edits never parse clips.
+        // Undo/redo never parse.
         while (model.undoStack()->canUndo()) { model.undoStack()->undo(); }
         while (model.undoStack()->canRedo()) { model.undoStack()->redo(); }
-        QCOMPARE(model.clipValidationParses(), quint64{0});
+        QCOMPARE(parses->count, 0);
 
-        // Invalid non-clip edits are still rejected without parsing clips.
-        QVERIFY(!model.applyEdit(QStringLiteral("Bad Track Type"), {}, [](QJsonObject doc, const QJsonObject&) {
+        // Invalid non-clip edits are rejected.
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Track Type"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             auto ts = doc.value("tracks").toArray();
             auto t0 = ts[0].toObject();
             t0.insert("type", "bogus");
             ts[0] = t0;
             doc.insert("tracks", ts);
             return doc;
-        }));
-        QVERIFY(!model.applyEdit(QStringLiteral("Drop Used Track"), {}, [](QJsonObject doc, const QJsonObject&) {
+        })));
+        QVERIFY(!model.applyEdit(QStringLiteral("Drop Used Track"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             auto ts = doc.value("tracks").toArray();
             ts.removeFirst();
             doc.insert("tracks", ts);
             return doc;
-        }));
-        QVERIFY(!model.applyEdit(QStringLiteral("Bad Master Mode"), {}, [](QJsonObject doc, const QJsonObject&) {
+        })));
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Master Mode"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             doc.insert("master", QJsonObject{{"automationMode", "invalid"}});
             return doc;
-        }));
-        QVERIFY(!model.applyEdit(QStringLiteral("Bad Fps"), {}, [](QJsonObject doc, const QJsonObject&) {
+        })));
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Fps"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             doc.insert("fps", 0.0);
             return doc;
-        }));
-        QVERIFY(!model.applyEdit(QStringLiteral("Bad Color Version"), {}, [](QJsonObject doc, const QJsonObject&) {
+        })));
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Color Version"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             doc.insert("workingColorSpaceVersion", 2);
             return doc;
-        }));
-        QVERIFY(!model.applyEdit(QStringLiteral("Bad Markers"), {}, [](QJsonObject doc, const QJsonObject&) {
+        })));
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Markers"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             doc.insert("markers", "not-an-array");
             return doc;
-        }));
-        QCOMPARE(model.clipValidationParses(), quint64{0});
+        })));
 
-        // Clip edits keep full clip validation and reject invalid clips.
-        QVERIFY(!model.applyEdit(QStringLiteral("Bad Clip Media"), {}, [](QJsonObject doc, const QJsonObject&) {
+        // Invalid clips are rejected.
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Clip Media"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             auto cs = doc.value("clips").toArray();
             auto c0 = cs[0].toObject();
             c0.insert("mediaType", "unknown");
             cs[0] = c0;
             doc.insert("clips", cs);
             return doc;
-        }));
-        QVERIFY(model.clipValidationParses() > 0);
-        const auto parsesBeforeMulti = model.clipValidationParses();
-        QVERIFY(!model.applyEdit(QStringLiteral("Bad Multi-Key Clip"), {}, [](QJsonObject doc, const QJsonObject&) {
+        })));
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Multi-Key Clip"), {}, nt::test::jsonTestEdit([](QJsonObject doc, const QJsonObject&) {
             doc.insert("durationMs", 40000.0);
             auto cs = doc.value("clips").toArray();
             auto c0 = cs[0].toObject();
@@ -1673,8 +1667,8 @@ private slots:
             cs[0] = c0;
             doc.insert("clips", cs);
             return doc;
-        }));
-        QVERIFY(model.clipValidationParses() > parsesBeforeMulti);
+        })));
+        QCOMPARE(parses->count, 0);
         QVERIFY(model.clearMeasurementObserver());
     }
 

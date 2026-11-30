@@ -1,4 +1,5 @@
 #include "ai/GenerationController.h"
+#include "aiassist/StoryEdits.h"
 #include "model/DocumentFields.h"
 #include "ai/Take.h"
 #include "ai/WorkflowInputs.h"
@@ -39,68 +40,8 @@
 
 namespace {
 QString id() { return QUuid::createUuid().toString(QUuid::Id128); }
-QJsonObject insertClip(QJsonObject raw, const QJsonObject& payload) {
-    auto tracks = raw.value("tracks").toArray();
-    const auto type = payload.value("mediaType").toString() == u"image"
-        ? QStringLiteral("video") : payload.value("mediaType").toString();
-    QString trackId;
-    bool foundType = false;
-    for (const auto& v : tracks) {
-        const auto track = v.toObject();
-        if (track.value("type").toString() != type) continue;
-        foundType = true;
-        if (!track.value("locked").toBool()) { trackId = track.value("id").toString(); break; }
-    }
-    if (trackId.isEmpty() && foundType) return raw;
-    if (trackId.isEmpty()) {
-        trackId = nt::edit::newId();
-        tracks.append(QJsonObject{{"id", trackId}, {"type", type}, {"name", type == "video" ? "Video" : "Audio"},
-            {"index", tracks.size()}, {"visible", true}, {"locked", false}});
-        raw.insert("tracks", tracks);
-    }
-    auto clip = payload;
-    clip.insert("trackId", trackId);
-    auto clips = raw.value("clips").toArray();
-    clips.append(clip);
-    raw.insert("clips", clips);
-    return raw;
-}
-QJsonObject insertImageVideo(QJsonObject raw, const QJsonObject& payload) {
-    auto clip = payload.value("clip").toObject();
-    auto tracks = raw.value("tracks").toArray();
-    QList<QJsonObject> ordered;
-    for (const auto& value : tracks) ordered.append(value.toObject());
-    std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) {
-        return a.value("index").toInt() < b.value("index").toInt();
-    });
-    int slot = 0;
-    for (int i = 0; i < ordered.size(); ++i) if (ordered[i].value("id") == payload.value("sourceTrackId")) { slot = i; break; }
-    QString trackId;
-    if (slot > 0) {
-        const auto above = ordered[slot - 1];
-        bool occupied = false;
-        const double start = clip.value("startMs").toDouble(), end = start + clip.value("durationMs").toDouble();
-        for (const auto& value : raw.value("clips").toArray()) {
-            const auto other = value.toObject();
-            if (other.value("trackId") == above.value("id") && other.value("startMs").toDouble() < end &&
-                other.value("startMs").toDouble() + other.value("durationMs").toDouble() > start) { occupied = true; break; }
-        }
-        if (above.value("type") == "video" && !above.value("locked").toBool() && above.value("visible").toBool(true) && !occupied)
-            trackId = above.value("id").toString();
-    }
-    if (trackId.isEmpty()) {
-        trackId = nt::edit::newId();
-        ordered.insert(slot, QJsonObject{{"id", trackId}, {"type", "video"}, {"name", "Video"}, {"visible", true}, {"locked", false}});
-        tracks = {};
-        for (int i = 0; i < ordered.size(); ++i) { auto track = ordered[i]; track.insert("index", i); tracks.append(track); }
-        raw.insert("tracks", tracks);
-    }
-    clip.insert("trackId", trackId);
-    auto clips = raw.value("clips").toArray(); clips.append(clip); raw.insert("clips", clips);
-    return raw;
-}
-const bool registered = nt::app::registerEdit("ai.insertGeneration", insertClip);
-const bool imageRegistered = nt::app::registerEdit("ai.insertImageVideo", insertImageVideo);
+const bool registered = nt::app::registerEdit("ai.insertGeneration", nt::aiassist::typed::insertGeneration);
+const bool imageRegistered = nt::app::registerEdit("ai.insertImageVideo", nt::aiassist::typed::insertImageVideo);
 bool clipLocked(const TimelineModel& model, const QJsonObject& clip) {
     if (clip.value("locked").toBool()) return true;
     const auto trackId = clip.value("trackId").toString();

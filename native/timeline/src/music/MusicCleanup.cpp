@@ -17,7 +17,7 @@ const QString kContextQuery = QStringLiteral("-context-");
 constexpr int kPageSize = 500;
 
 // One undo step that removes unused takes (MusicCleanupPlan.h).
-const bool removeTakesEdit = nt::app::registerEdit("music.removeTakes", removeTakes);
+const bool removeTakesRegistered = nt::app::registerEdit("music.removeTakes", removeTakesEdit);
 
 QString removalKey(const QString& clipId, const QString& takeId) { return clipId + u'\n' + takeId; }
 

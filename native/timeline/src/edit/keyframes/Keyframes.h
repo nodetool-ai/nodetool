@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/DocumentEdit.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QStringList>
@@ -21,7 +22,8 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 QJsonValue helper(const QString& name, const QJsonArray& args);
-QJsonObject edit(QJsonObject document, const QJsonObject& payload);
+// The keyframe edits (`keyframes.<action>`) on a typed root (KeyframeRules.cpp).
+nt::app::EditResult editTyped(const nt::schema::Root& root, const QJsonObject& payload);
 const QJsonArray& rowSpecs();
 QJsonArray times(const QJsonObject& clip, const QStringList& properties = {});
 QStringList properties(const QString& row);

@@ -249,4 +249,51 @@ QJsonObject removeTakes(QJsonObject raw, const QJsonObject& payload) {
     return raw;
 }
 
+app::EditResult removeTakesEdit(const schema::Root& root, const QJsonObject& payload) {
+    if (!root) return {};
+    QHash<QString, QSet<QString>> byClip;
+    for (const auto& value : payload.value(u"takes").toArray()) {
+        const auto entry = value.toObject();
+        const auto clipId = entry.value(u"clipId").toString();
+        const auto takeId = entry.value(u"takeId").toString();
+        if (!clipId.isEmpty() && !takeId.isEmpty()) byClip[clipId].insert(takeId);
+    }
+    if (byClip.isEmpty()) return {};
+    QSet<QString> locked;
+    for (const auto& track : root->tracks) {
+        if (track->lockedOr()) locked.insert(track->idOr());
+    }
+    auto clips = root->clips;
+    bool changed = false;
+    for (std::size_t c = 0; c < root->clips.size(); ++c) {
+        auto clip = root->clips[c].get();
+        const auto wanted = byClip.constFind(clip.idOr());
+        if (wanted == byClip.cend()) continue;
+        if (clip.lockedOr() || locked.contains(clip.trackIdOr())) continue;
+        schema::List<schema::ClipVersion> versions;
+        bool removed = false;
+        const auto active = clip.activeTakeId().value_or(QString());
+        const auto current = clip.currentAssetId().value_or(QString());
+        for (const auto& version : clip.versions()) {
+            const auto id = version.idOr();
+            const auto asset = version.assetIdOr();
+            // Only an unused music take goes: never the active one.
+            const bool music = version.musicGeneration.has_value() || !version.extras.value(u"musicGeneration").toObject().isEmpty();
+            if (wanted->contains(id) && music && !id.isEmpty() && !asset.isEmpty() && id != active && asset != current) {
+                removed = true;
+            } else {
+                versions = versions.push_back(version);
+            }
+        }
+        if (!removed) continue;
+        clip.editCold([&](auto& cold) { cold.versions = versions; });
+        clip.setOmitted(schema::TimelineClip::Field::Versions, false);
+        schema::dropExtrasKey(clip.extras, QStringLiteral("versions"));
+        clips = clips.set(c, schema::Box<schema::TimelineClip>(std::move(clip)));
+        changed = true;
+    }
+    if (!changed) return {};
+    return {std::make_shared<const schema::Document>(root->withClips(std::move(clips))), {}};
+}
+
 }  // namespace nt::music

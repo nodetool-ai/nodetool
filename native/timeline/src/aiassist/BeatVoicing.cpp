@@ -2,6 +2,7 @@
 #include "preview/FfmpegSource.h"
 #include "aiassist/TranscriptBeats.h"
 #include "aiassist/AssistDocument.h"
+#include "aiassist/StoryEdits.h"
 #include "app/EditRegistry.h"
 #include "server/ServerClient.h"
 #include "server/ServerSource.h"
@@ -17,7 +18,7 @@
 #include <QJsonArray>
 #include <QUuid>
 namespace {
-const bool registeredBeatTake = nt::app::registerEdit("assist.applyBeatTake", nt::aiassist::applyTranscriptBeatTake);
+const bool registeredBeatTake = nt::app::registerEdit("assist.applyBeatTake", nt::aiassist::typed::applyBeatTake);
 QString requestId() { return QUuid::createUuid().toString(QUuid::Id128); }
 }
 BeatVoicing::BeatVoicing(const nt::server::AssetCacheRoot& cache, QObject* parent) : BeatVoicing(parent) {

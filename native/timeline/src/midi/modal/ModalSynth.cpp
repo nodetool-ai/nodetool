@@ -1,6 +1,7 @@
 // Ported from RipplerX (https://github.com/tiagolr/ripplerx) at commit 11683a6.
 // Copyright (C) 2025 tiagolr (tilr) — GNU General Public License v3.0 (GPL-3.0).
 // Compatible with NodeTool's AGPL-3.0; see native/timeline/licenses/GPL-3.0.txt.
+#include "midi/InstrumentAccess.h"
 #include "midi/modal/ModalSynth.h"
 #include "audio/NodeJson.h"
 #include "model/DocumentFields.h"
@@ -1745,8 +1746,8 @@ void ModalSynth::renderBlock(std::span<float> stereo, std::span<const NoteEvent>
 ModalSynthProcessor::ModalSynthProcessor(const Timeline& timeline, const Track& track)
     : timelineRaw_(nt::doc::documentJson(timeline)) {  // json-boundary: timelineRaw_ is the document JSON for extractMidiNoteEvents
     id = "instrument";
-    const QJsonObject instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
-    synth_.setParams(modalParamsFromJson(instrument));
+    const auto* modal = instrumentAs<schema::ModalMidiInstrument>(instrumentOf(track.node.get()));
+    synth_.setParams(modal ? modalParamsFromTyped(*modal) : ModalSynthParams{});
 
     const double maxGainDb = 20.0 * std::log10(static_cast<double>(std::numeric_limits<float>::max()) / 4.0);
     const double documentBpm = nt::doc::tempoBpm(timeline.document());

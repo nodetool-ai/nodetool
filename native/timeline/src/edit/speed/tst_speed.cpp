@@ -188,8 +188,10 @@ class TestSpeed : public QObject {
                                  {"startMs", 0}, {"durationMs", 1000}, {"speedMultiplier", 1}};
         const QJsonObject raw{{"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}}}},
                               {"clips", QJsonArray{target}}};
-        const auto result = nt::edit::clipboard::applyClipboardEdit("pasteClipAttributes", raw,
+        const auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(raw));
+        const auto res = nt::edit::clipboard::applyClipboardEditTyped("pasteClipAttributes", root,
             {{"source", source}, {"selectedIds", QJsonArray{"target"}}, {"groups", QJsonArray{"speed"}}});
+        const auto result = (res.root ? res.root : root)->toJson();
         const auto retimed = result.value("clips").toArray().first().toObject();
         QCOMPARE(retimed.value("speedMultiplier").toDouble(), 2.0);
         QCOMPARE(retimed.value("durationMs").toDouble(), 500.0);
@@ -582,10 +584,15 @@ int main(int argc, char** argv) {
         for (const auto& value : QJsonDocument::fromJson(input.readAll()).array()) {
             const auto request = value.toObject();
             const auto action = request.value("action").toString();
-            const nt::app::Edit edit = action == "retimeClipSpeed" ? nt::app::Edit(nt::speed::retimeClipSpeed)
-                                                                  : nt::app::findEdit(action);
             const auto raw = request.value("doc").toObject();
-            results.append(edit ? edit(raw, request.value("payload").toObject()) : raw);
+            const auto payload = request.value("payload").toObject();
+            // retimeClipSpeed is a JSON op of the conformance oracle, not a registered edit.
+            if (action == "retimeClipSpeed") {
+                results.append(nt::speed::retimeClipSpeed(raw, payload));
+                continue;
+            }
+            const nt::app::Edit edit = nt::app::findEdit(action);
+            results.append(edit ? edit(raw, payload) : raw);
         }
         QFile output;
         if (!output.open(stdout, QIODevice::WriteOnly)) {

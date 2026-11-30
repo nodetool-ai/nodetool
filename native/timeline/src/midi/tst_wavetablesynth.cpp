@@ -18,6 +18,8 @@
 // 14. WavetableSynthProcessor (BlockProcessor contract: MIDI stream, seek, automation, zero alloc)
 // 15. WavetableEdits (wavetable.setPreset, wavetable.setParams)
 
+#include "midi/InstrumentTypedEdits.h"
+#include "app/EditRegistry.h"
 #include "../../tests/RequireValue.h"
 #include "app/EditRegistry.h"
 #include "audio/Mixer.h"
@@ -43,6 +45,16 @@
 #include <vector>
 
 using namespace nt::midi;
+
+namespace {
+// The edits take a typed root. These overloads run them on a JSON document, as the old edits did.
+QJsonObject setWavetablePresetEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::setWavetablePresetEdit)(std::move(doc), payload);
+}
+QJsonObject setWavetableParamsEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::setWavetableParamsEdit)(std::move(doc), payload);
+}
+}  // namespace
 
 namespace {
 

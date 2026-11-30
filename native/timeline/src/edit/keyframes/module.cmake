@@ -1,4 +1,5 @@
-nt_sources(core src/edit/keyframes/Keyframes.h src/edit/keyframes/Keyframes.cpp)
+nt_sources(core src/edit/keyframes/Keyframes.h src/edit/keyframes/Keyframes.cpp
+    src/edit/keyframes/KeyframeSpecs.h src/edit/keyframes/KeyframeRules.cpp)
 nt_qml_sources(src/edit/keyframes/KeyframeEdits.cpp
     src/edit/keyframes/ClipInspectorController.h src/edit/keyframes/ClipInspectorController.cpp)
 function(nt_keyframe_tests)

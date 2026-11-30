@@ -8,6 +8,8 @@
 // sample-accurate BlockProcessor MIDI, zero audio-thread allocations, and
 // 16-voice CPU bound.
 
+#include "midi/InstrumentTypedEdits.h"
+#include "app/EditRegistry.h"
 #include "audio/Mixer.h"
 #if defined(__SANITIZE_THREAD__)
 #define NT_MODAL_TSAN 1
@@ -48,6 +50,16 @@
 #include <vector>
 
 using namespace nt::midi;
+
+namespace {
+// The edits take a typed root. These overloads run them on a JSON document, as the old edits did.
+QJsonObject setModalPresetEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::setModalPresetEdit)(std::move(doc), payload);
+}
+QJsonObject setModalParamsEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::setModalParamsEdit)(std::move(doc), payload);
+}
+}  // namespace
 using namespace nt::midi::modal;
 
 namespace nt::midi::modal {

@@ -530,7 +530,7 @@ QVariantMap StepSequencerController::runOps(const QVariantList& ops) {
     }
     if (m_timeline->readOnly()) return failWith(tr("This timeline is read-only."));
     nt::midi::StepPatternOpOutcome outcome;
-    const auto token = m_timeline->applyEdit(tr("Edit Step Pattern"), {}, [&outcome, &calls](QJsonObject doc, const QJsonObject&) {
+    const auto token = m_timeline->applyEdit(tr("Edit Step Pattern"), {}, nt::midi::stepPatternEdit([&outcome, &calls](QJsonObject doc) {
         for (const auto& [op, payload] : calls) {
             outcome = nt::midi::runStepPatternOp(doc, op, payload);
             if (!outcome.ok) throw std::runtime_error(outcome.error.toStdString());
@@ -538,7 +538,7 @@ QVariantMap StepSequencerController::runOps(const QVariantList& ops) {
         }
         outcome.nextDocument = doc;
         return doc;
-    });
+    }));
     if (!outcome.ok) return failWith(outcome.error);
     if (token == 0 && outcome.nextDocument != m_timeline->documentObject()) return failWith(tr("Could not apply the step sequencer edit."));
     setLastError({});

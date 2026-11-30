@@ -7,10 +7,14 @@
 // Thread affinity: application thread only. Library configuration belongs to the
 // application object. Operations reject worker-thread calls before accessing it.
 
+#include "app/EditRegistry.h"
+
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
 #include <QVariantList>
+
+#include <functional>
 
 namespace nt::midi {
 
@@ -49,5 +53,9 @@ void setUserStepPatternLibraryRoot(const QString& root);
 // Runs one op without mutating `document`. Library operations also persist files.
 [[nodiscard]] StepPatternOpOutcome runStepPatternOp(const QJsonObject& document, const QString& name,
                                                     const QJsonObject& args);
+
+// The one undo step of a step sequencer edit: a typed edit that runs `run` on
+// the JSON form of the document and reconciles the result. A refusal throws.
+[[nodiscard]] app::Edit stepPatternEdit(std::function<QJsonObject(const QJsonObject&)> run);
 
 }  // namespace nt::midi

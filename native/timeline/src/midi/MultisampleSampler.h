@@ -28,6 +28,8 @@
 #include <string_view>
 #include <vector>
 
+namespace nt::schema { struct SamplerMidiInstrument; }
+
 namespace nt::midi {
 
 enum class SamplerLoopMode : std::uint8_t {
@@ -83,9 +85,14 @@ struct SamplerInstrumentSpec {
     std::vector<SamplerZoneSpec> zones;
 };
 
-// Document JSON round-trip (matches packages/timeline & packages/protocol).
+// Typed mapping between the document's sampler instrument and the engine spec.
+[[nodiscard]] SamplerInstrumentSpec samplerSpecFromTyped(const schema::SamplerMidiInstrument& instrument);
+[[nodiscard]] schema::SamplerMidiInstrument samplerSpecToTyped(const SamplerInstrumentSpec& spec);
+
+// JSON forms for a QML property, a command payload and tests.
 [[nodiscard]] SamplerInstrumentSpec samplerSpecFromJson(const QJsonObject& instrument);
 [[nodiscard]] QJsonObject samplerSpecToJson(const SamplerInstrumentSpec& spec);
+[[nodiscard]] SamplerZoneSpec samplerZoneFromJson(const QJsonObject& zone, qsizetype index);
 
 // Decoded interleaved stereo float32 PCM buffer produced off the audio thread.
 struct DecodedAudioBuffer {

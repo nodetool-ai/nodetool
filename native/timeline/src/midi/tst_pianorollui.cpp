@@ -1,3 +1,4 @@
+#include "../../tests/JsonTestEdit.h"
 #include "../../tests/RequireValue.h"
 #include "../../tests/TestAssetCacheRoot.h"
 #include "model/TimelineJson.h"
@@ -728,7 +729,7 @@ Item {
             QCOMPARE(window->activeFocusItem(), &outside);
         }
         if (trigger == "delete") {
-            QVERIFY(model.applyEdit("test.delete", {}, [](QJsonObject raw, const QJsonObject&) { raw.insert("clips", QJsonArray{}); return raw; }));
+            QVERIFY(model.applyEdit("test.delete", {}, nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) { raw.insert("clips", QJsonArray{}); return raw; })));
             QQmlExpression empty(QQmlEngine::contextForObject(panel), panel, "allIds().length === 0");
             QVERIFY(empty.evaluate().toBool());
             QVERIFY(panel->property("selectedIds").toStringList().isEmpty());
@@ -773,6 +774,55 @@ Item {
         QTest::mouseRelease(window.get(), Qt::LeftButton, Qt::NoModifier, start + QPoint(200, 0));
         QTRY_VERIFY(notes()[0].toObject()["startTick"].toInt() > startTick);
         QCOMPARE(model.undoStack()->count(), before + 1);
+    }
+
+    void arrowKeysMoveTheSelectionAsOneTypedEditEach() {
+        const QJsonArray values{
+            QJsonObject{{"id", "a"}, {"pitch", 60}, {"velocity", 42}, {"startTick", 960}, {"durationTick", 480}, {"channel", 2}},
+            QJsonObject{{"id", "b"}, {"pitch", 126}, {"velocity", 90}, {"startTick", 0}, {"durationTick", 480}},
+            QJsonObject{{"id", "c"}, {"pitch", 64}, {"velocity", 70}, {"startTick", 480}, {"durationTick", 480}}};
+        QVERIFY(model.applyEdit("midi.setNotes", {{"clipId", "c"}, {"notes", values}}));
+        auto* panel = item("panel");
+        panel->setProperty("selectedIds", QStringList{"a", "b"});
+        panel->forceActiveFocus();
+        QTRY_VERIFY(panel->hasActiveFocus());
+        // The inspector reads the earliest note and the mixed channel without a note list.
+        QCOMPARE(panel->property("shownVelocity").toInt(), 90);
+        QCOMPARE(panel->property("channelState").toMap().value("mixed").toBool(), true);
+        const auto pitchOf = [&](const QString& id) {
+            for (const auto& value : notes()) { if (value.toObject()["id"].toString() == id) { return value.toObject()["pitch"].toInt(); } }
+            return -1;
+        };
+        const auto fieldOf = [&](const QString& id, const char* field) {
+            for (const auto& value : notes()) { if (value.toObject()["id"].toString() == id) { return value.toObject()[QLatin1String(field)].toInt(); } }
+            return -1;
+        };
+        const int before = model.undoStack()->count();
+        QTest::keyClick(window.get(), Qt::Key_Up, Qt::AltModifier);
+        QCOMPARE(pitchOf("a"), 61); QCOMPARE(pitchOf("b"), 127); QCOMPARE(pitchOf("c"), 64);
+        QCOMPARE(model.undoStack()->count(), before + 1);
+        // b is at 127: the selection keeps its shape, and no undo entry is written.
+        QTest::keyClick(window.get(), Qt::Key_Up, Qt::AltModifier);
+        QCOMPARE(pitchOf("a"), 61);
+        QCOMPARE(model.undoStack()->count(), before + 1);
+        QTest::keyClick(window.get(), Qt::Key_Down, Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(pitchOf("a"), 49); QCOMPARE(pitchOf("b"), 115);
+        // Option moves by one tick. b starts at tick 0, so a move to the left is refused.
+        QTest::keyClick(window.get(), Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(fieldOf("b", "startTick"), 0);
+        QCOMPARE(model.undoStack()->count(), before + 2);
+        QTest::keyClick(window.get(), Qt::Key_Right, Qt::AltModifier);
+        QCOMPARE(fieldOf("a", "startTick"), 961); QCOMPARE(fieldOf("b", "startTick"), 1); QCOMPARE(fieldOf("c", "startTick"), 480);
+        QTest::keyClick(window.get(), Qt::Key_Left, Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(fieldOf("a", "durationTick"), 479); QCOMPARE(fieldOf("c", "durationTick"), 480);
+        // The toolbar actions take the same path.
+        QVERIFY(QMetaObject::invokeMethod(panel, "runAction", Q_ARG(QVariant, QVariant(QStringLiteral("octaveUp")))));
+        QCOMPARE(pitchOf("a"), 61); QCOMPARE(pitchOf("b"), 127);
+        QCOMPARE(model.undoStack()->count(), before + 5);
+        model.undoStack()->undo();
+        QCOMPARE(pitchOf("a"), 49); QCOMPARE(pitchOf("b"), 115);
+        QCOMPARE(panel->property("selectedIds").toStringList(), QStringList({"a", "b"}));
+        QCOMPARE(fieldOf("a", "channel"), 2);
     }
 
     void mKeyTogglesMuteOfSelectedNotes() {

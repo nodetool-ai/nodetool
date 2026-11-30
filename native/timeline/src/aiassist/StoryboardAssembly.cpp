@@ -1,4 +1,5 @@
 #include "aiassist/StoryboardAssembly.h"
+#include "aiassist/StoryEdits.h"
 #include <QHash>
 #include <QSet>
 #include <QUuid>
@@ -207,5 +208,57 @@ StoryboardAssemblyResult assembleStoryboard(const QJsonObject& existing, const Q
     }
     result.document.insert("width", width); result.document.insert("height", height);
     return result;
+}
+}
+namespace nt::aiassist::typed {
+using app::EditResult;
+using schema::Box;
+using schema::TimelineClip;
+
+EditResult assembleStoryboard(const schema::Root& root, const QJsonObject& payload) {
+    const auto board = payload.value("board").toObject();
+    const auto script = payload.value("script").toObject();
+    const auto boardId = board.value("id").toString();
+    if (boardId.isEmpty()) { return {}; }
+    for (const auto& item : root->storyboardMaterializations().value_or(schema::List<schema::TimelineSequenceResponseStoryboardMaterializationsItem>{})) {
+        if (item.boardIdOr() == boardId) { return {}; }
+    }
+    for (const auto& box : root->clips) {
+        if (box->storyboardBoardIdOr() == boardId && !box->storyboardElementIdOr().isEmpty()) { return {}; }
+    }
+    // The new layers come from the payload alone, so the JSON builder runs on an empty timeline.
+    const auto built = nt::aiassist::assembleStoryboard(QJsonObject{{"clips", QJsonArray{}}, {"tracks", QJsonArray{}}, {"storyboardMaterializations", QJsonArray{}}}, board, script);
+    if (!built.error.isEmpty()) { return {}; }
+    const auto scriptId = script.value("id").toString();
+    const bool linked = !scriptId.isEmpty() && !board.value("document").toObject().value("screenplay").toObject().value("script_id").toString().isEmpty();
+    // `board` is the board response here, as the caller passes it.
+    QSet<QString> ownedTracks, foreignTracks;
+    std::vector<Box<TimelineClip>> clips;
+    for (const auto& value : built.document.value("clips").toArray()) { clips.push_back(Box<TimelineClip>(newClip(value.toObject()))); }
+    std::vector<Box<schema::TimelineTrack>> tracks;
+    for (const auto& value : built.document.value("tracks").toArray()) { tracks.push_back(newTrack(value.toObject())); }
+    std::vector<Box<TimelineClip>> foreign;
+    for (const auto& box : root->clips) {
+        const auto& item = box.get();
+        const bool owned = item.storyboardBoardIdOr() == boardId || (linked && item.scriptIdOr() == scriptId);
+        if (owned) { ownedTracks.insert(item.trackIdOr()); }
+        else { foreignTracks.insert(item.trackIdOr()); foreign.push_back(box); }
+    }
+    for (const auto& box : root->tracks) {
+        const auto id = box->idOr();
+        if (foreignTracks.contains(id) || !ownedTracks.contains(id)) { tracks.push_back(box); }
+    }
+    for (std::size_t i = 0; i < tracks.size(); ++i) {
+        if (!tracks[i]->has(schema::TimelineTrack::Field::Index) || tracks[i]->index != static_cast<int64_t>(i)) {
+            tracks[i] = Box<schema::TimelineTrack>(tracks[i]->withIndex(static_cast<int64_t>(i)));
+        }
+    }
+    clips.insert(clips.end(), foreign.begin(), foreign.end());
+    double duration = built.document.value("durationMs").toDouble();
+    for (const auto& box : foreign) { duration = std::max(duration, box->startMsOr() + box->durationMsOr()); }
+    auto next = root->withTracks(schema::Rows<schema::TimelineTrack>(tracks.begin(), tracks.end()))
+                    .withClips(schema::Rows<TimelineClip>(clips.begin(), clips.end()))
+                    .withDurationMs(duration).withWidth(built.document.value("width").toDouble()).withHeight(built.document.value("height").toDouble());
+    return finish(root, std::move(next));
 }
 }

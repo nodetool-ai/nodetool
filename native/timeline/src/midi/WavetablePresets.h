@@ -15,6 +15,8 @@
 #include <string_view>
 #include <vector>
 
+namespace nt::schema { struct MidiInstrumentWavetable; }
+
 namespace nt::midi {
 
 struct WavetablePreset {
@@ -33,6 +35,14 @@ struct WavetablePreset {
 
 // Ordered list of all factory preset IDs (for AssistantCommandTable choices & QML).
 [[nodiscard]] QStringList wavetablePresetIds();
+
+// Maps engine parameters to the typed `track.instrument` of a wavetable synth.
+// Every field is set and clamped, as the load-time normalization leaves it.
+[[nodiscard]] schema::MidiInstrumentWavetable wavetableParamsToTyped(const WavetableSynthParams& params, const QString& presetId = {});
+
+// Maps a typed wavetable instrument to engine parameters. Preset inheritance
+// and the legacy `fableParams` overrides apply.
+[[nodiscard]] WavetableSynthParams wavetableParamsFromTyped(const schema::MidiInstrumentWavetable& instrument);
 
 // Serializes synth parameters into the canonical timeline `track.instrument` JSON object
 // (`type: "wavetable"`), preserving web-compatible top-level fields and extended WT-1 fields.

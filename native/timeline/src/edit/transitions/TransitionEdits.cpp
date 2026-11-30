@@ -1,6 +1,9 @@
 #include "TransitionEdits.h"
 #include "TransitionHandle.h"
 #include "edit/ClipOps.h"
+#include "edit/ClipChromeEdits.h"
+#include "edit/TypedEdits.h"
+#include <map>
 #include <QJsonArray>
 #include <QSet>
 #include <algorithm>
@@ -9,59 +12,6 @@
 
 namespace nt::edit::transitions {
 namespace {
-struct Cut {
-    QJsonArray clips;
-    QSet<QString> lockedTracks;
-    QSet<QString> blockedLinks;
-    qsizetype incoming = -1;
-    qsizetype previous = -1;
-
-    Cut(const QJsonObject& doc, const QString& id) : clips(doc.value("clips").toArray()) {
-        for (const auto& value : doc.value("tracks").toArray()) {
-            const auto track = value.toObject();
-            if (track.value("locked").toBool()) { lockedTracks.insert(track.value("id").toString()); }
-        }
-        for (qsizetype i = 0; i < clips.size(); ++i) {
-            const auto clip = clips[i].toObject();
-            if (clipId(clip) == id) { incoming = i; }
-            if (locked(clip) && clip.contains("linkId")) { blockedLinks.insert(clip.value("linkId").toString()); }
-        }
-        if (incoming < 0) { return; }
-        const auto target = clips[incoming].toObject();
-        for (qsizetype i = 0; i < clips.size(); ++i) {
-            const auto c = clips[i].toObject();
-            if (clipId(c) == id || clipTrackId(c) != clipTrackId(target) || clipStartMs(c) >= clipStartMs(target)
-                || clipEndMs(c) < clipStartMs(target) - 1) { continue; }
-            if (previous < 0 || clipEndMs(c) > clipEndMs(clips[previous].toObject())) { previous = i; }
-        }
-    }
-    bool locked(const QJsonObject& clip) const {
-        return clip.value("locked").toBool() || lockedTracks.contains(clipTrackId(clip));
-    }
-    bool editable() const { return incoming >= 0 && !locked(clips[incoming].toObject()); }
-    void grow(double wanted, const QJsonObject& sourceCaps) {
-        if (previous < 0 || wanted <= 0) { return; }
-        const auto prev = clips[previous].toObject();
-        const auto target = clips[incoming].toObject();
-        const double missing = wanted - std::max(0.0, clipEndMs(prev) - clipStartMs(target));
-        if (missing <= 0) { return; }
-        // Check the whole link group for locks, even members with another out-point.
-        if (locked(prev) || (prev.contains("linkId") && blockedLinks.contains(prev.value("linkId").toString()))) { return; }
-        QJsonArray grown = clips;
-        for (qsizetype i = 0; i < clips.size(); ++i) {
-            const auto c = clips[i].toObject();
-            const bool linked = prev.contains("linkId") && c.value("linkId") == prev.value("linkId")
-                && std::abs(clipEndMs(c) - clipEndMs(prev)) <= 1;
-            if (i != previous && !linked) { continue; }
-            if (locked(c)) { return; }
-            const auto cap = sourceCaps.value(clipId(c));
-            auto next = extendHandle(c, missing, cap.isDouble() ? std::optional<double>(cap.toDouble()) : std::nullopt);
-            if (!next) { return; }
-            grown[i] = *next;
-        }
-        clips = grown;
-    }
-};
 QJsonObject buildTransition(const QString& mode, const QJsonObject& previous) {
     if (mode == "none") { return {{"type", "crossfade"}, {"durationMs", 0}}; }
     QJsonObject next{{"type", mode}, {"durationMs", previous.value("durationMs").toDouble() > 0 ? previous.value("durationMs").toDouble() : 500}};
@@ -74,56 +24,146 @@ QJsonObject buildTransition(const QString& mode, const QJsonObject& previous) {
     return next;
 }
 }
-QJsonObject setTransitionDuration(QJsonObject document, const QJsonObject& payload) {
-    Cut cut(document, payload.value("clipId").toString());
+// ── typed edits ──
+namespace {
+using nt::schema::TimelineClip;
+using nt::schema::Root;
+using nt::edit::chrome::replaceClipRow;
+
+// The `transitionIn` object of a clip as the JSON edits read it (cold field, else an undecoded extras value).
+QJsonValue transitionValue(const TimelineClip& clip) {
+    if (clip.transitionIn()) { return nt::schema::toJson_ClipTransition(clip.transitionIn()->get()); }
+    return clip.extras.value("transitionIn");
+}
+void writeTransition(TimelineClip& clip, const std::optional<QJsonObject>& transition) {
+    clip.editCold([&](auto& cold) {
+        if (transition) {
+            cold.transitionIn = nt::schema::Box<nt::schema::ClipTransition>(nt::schema::fromJson_ClipTransition(*transition));
+        } else {
+            cold.transitionIn.reset();
+        }
+    });
+    nt::schema::dropExtrasKey(clip.extras, QStringLiteral("transitionIn"));
+}
+// The cut at an incoming clip: the last clip with the id, and the previous clip on its track.
+struct TypedCut {
+    Root root;
+    QSet<QString> blockedLinks;
+    std::optional<std::size_t> incoming;
+    std::optional<std::size_t> previous;
+
+    TypedCut(const Root& r, const QString& id) : root(r) {
+        for (std::size_t i = 0; i < root->clips.size(); ++i) {
+            const auto& clip = root->clips[i].get();
+            if (clip.idOr() == id) { incoming = i; }
+            const auto link = nt::edit::linkIdValue(clip);
+            if (locked(clip) && !link.isUndefined()) { blockedLinks.insert(link.toString()); }
+        }
+        if (!incoming) { return; }
+        const auto& target = clip(*incoming);
+        for (std::size_t i = 0; i < root->clips.size(); ++i) {
+            const auto& c = clip(i);
+            if (c.idOr() == id || c.trackIdOr() != target.trackIdOr() || c.startMsOr() >= target.startMsOr()
+                || nt::edit::clipEndMs(c) < target.startMsOr() - 1) { continue; }
+            if (!previous || nt::edit::clipEndMs(c) > nt::edit::clipEndMs(clip(*previous))) { previous = i; }
+        }
+    }
+    const TimelineClip& clip(std::size_t i) const { return root->clips[i].get(); }
+    bool locked(const TimelineClip& c) const { return nt::edit::chrome::clipOrTrackLocked(root, c); }
+    bool editable() const { return incoming && !locked(clip(*incoming)); }
+    // The clips that the growth of the previous clip's handle changes, by index. Empty: no growth.
+    std::map<std::size_t, TimelineClip> grow(double wanted, const QJsonObject& sourceCaps) const {
+        std::map<std::size_t, TimelineClip> grown;
+        if (!previous || wanted <= 0) { return grown; }
+        const auto& prev = clip(*previous);
+        const auto& target = clip(*incoming);
+        const double missing = wanted - std::max(0.0, nt::edit::clipEndMs(prev) - target.startMsOr());
+        if (missing <= 0) { return grown; }
+        // Check the whole link group for locks, even members with another out-point.
+        const auto prevLink = nt::edit::linkIdValue(prev);
+        if (locked(prev) || (!prevLink.isUndefined() && blockedLinks.contains(prevLink.toString()))) { return grown; }
+        for (std::size_t i = 0; i < root->clips.size(); ++i) {
+            const auto& c = clip(i);
+            const bool linked = !prevLink.isUndefined() && nt::edit::linkIdValue(c) == prevLink
+                && std::abs(nt::edit::clipEndMs(c) - nt::edit::clipEndMs(prev)) <= 1;
+            if (i != *previous && !linked) { continue; }
+            if (locked(c)) { return {}; }
+            const auto cap = sourceCaps.value(c.idOr());
+            auto next = extendHandle(c, missing, cap.isDouble() ? std::optional<double>(cap.toDouble()) : std::nullopt);
+            if (!next) { return {}; }
+            grown.insert_or_assign(i, std::move(*next));
+        }
+        return grown;
+    }
+};
+// The root with the grown clips and the incoming clip replaced. Null: no change.
+Root commitCut(const TypedCut& cut, std::map<std::size_t, TimelineClip> changes, std::size_t incoming, TimelineClip target) {
+    changes.insert_or_assign(incoming, std::move(target));
+    auto doc = *cut.root;
+    bool any = false;
+    for (auto& [i, clip] : changes) {
+        const auto& old = cut.clip(i);
+        if (clip == old) { continue; }
+        if (clip.cold_ == old.cold_) { clip.cold_ = old.cold_; }
+        doc.clips = doc.clips.set(i, nt::schema::Box<TimelineClip>(std::move(clip)));
+        any = true;
+    }
+    if (!any) { return {}; }
+    doc.setOmitted(nt::schema::Document::Field::Clips, false);
+    return std::make_shared<const nt::schema::Document>(std::move(doc));
+}
+}  // namespace
+
+nt::app::EditResult setTransitionDurationTyped(const Root& root, const QJsonObject& payload) {
+    TypedCut cut(root, payload.value("clipId").toString());
     const auto value = payload.value("durationMs");
-    if (!cut.editable() || !value.isDouble() || !std::isfinite(value.toDouble())) { return document; }
-    auto target = cut.clips[cut.incoming].toObject();
-    const double maximum = cut.previous < 0 ? clipDurationMs(target)
-        : std::min(clipDurationMs(target), clipDurationMs(cut.clips[cut.previous].toObject()));
+    if (!cut.editable() || !value.isDouble() || !std::isfinite(value.toDouble())) { return {}; }
+    const auto& original = cut.clip(*cut.incoming);
+    const double maximum = !cut.previous ? original.durationMsOr(0)
+        : std::min(original.durationMsOr(0), cut.clip(*cut.previous).durationMsOr(0));
     const double wanted = std::max(0.0, std::min(value.toDouble(), maximum));
-    cut.grow(wanted, payload.value("sourceCaps").toObject());
-    auto transition = target.value("transitionIn").toObject();
+    auto grown = cut.grow(wanted, payload.value("sourceCaps").toObject());
+    auto transition = transitionValue(original).toObject();
     if (transition.value("durationMs").toDouble() <= 0) { transition = {{"type", "crossfade"}}; }
     transition.insert("durationMs", wanted);
-    target.insert("transitionIn", transition);
-    cut.clips[cut.incoming] = target;
-    document.insert("clips", cut.clips);
-    return document;
+    auto target = original;
+    writeTransition(target, transition);
+    return {commitCut(cut, std::move(grown), *cut.incoming, std::move(target)), {}};
 }
-QJsonObject removeTransition(QJsonObject document, const QJsonObject& payload) {
-    Cut cut(document, payload.value("clipId").toString());
-    if (!cut.editable()) { return document; }
-    auto target = cut.clips[cut.incoming].toObject();
-    target.remove("transitionIn"); cut.clips[cut.incoming] = target;
-    document.insert("clips", cut.clips);
-    return document;
+
+nt::app::EditResult removeTransitionTyped(const Root& root, const QJsonObject& payload) {
+    TypedCut cut(root, payload.value("clipId").toString());
+    if (!cut.editable()) { return {}; }
+    auto target = cut.clip(*cut.incoming);
+    writeTransition(target, std::nullopt);
+    return {replaceClipRow(root, *cut.incoming, std::move(target)), {}};
 }
-QJsonObject setClipTransition(QJsonObject document, const QJsonObject& payload) {
-    Cut cut(document, payload.value("clipId").toString());
-    if (!cut.editable()) { return document; }
-    auto target = cut.clips[cut.incoming].toObject();
+
+nt::app::EditResult setClipTransitionTyped(const Root& root, const QJsonObject& payload) {
+    TypedCut cut(root, payload.value("clipId").toString());
+    if (!cut.editable()) { return {}; }
+    auto target = cut.clip(*cut.incoming);
     if (payload.contains("mode")) {
         const auto mode = payload.value("mode").toString();
-        if (mode == "auto") { return removeTransition(document, payload); }
+        if (mode == "auto") { return removeTransitionTyped(root, payload); }
         static const QSet<QString> modes{"none", "crossfade", "dipToColor", "wipe", "push", "slide", "zoom"};
-        if (!modes.contains(mode)) { return document; }
-        const auto next = buildTransition(mode, target.value("transitionIn").toObject());
-        target.insert("transitionIn", next); cut.clips[cut.incoming] = target;
-        document.insert("clips", cut.clips);
-        return setTransitionDuration(document, {{"clipId", payload.value("clipId")}, {"durationMs", next.value("durationMs")},
-                                                {"sourceCaps", payload.value("sourceCaps")}});
+        if (!modes.contains(mode)) { return {}; }
+        const auto next = buildTransition(mode, transitionValue(target).toObject());
+        writeTransition(target, next);
+        const auto changed = replaceClipRow(root, *cut.incoming, std::move(target));
+        const auto sized = setTransitionDurationTyped(changed ? changed : root, {{"clipId", payload.value("clipId")}, {"durationMs", next.value("durationMs")},
+                                                                                 {"sourceCaps", payload.value("sourceCaps")}});
+        return {sized.root ? sized.root : changed, {}};
     }
-    if (!target.value("transitionIn").isObject()) { return document; }
-    auto next = target.value("transitionIn").toObject();
+    if (!transitionValue(target).isObject()) { return {}; }
+    auto next = transitionValue(target).toObject();
     const auto patch = payload.value("patch").toObject();
     for (auto it = patch.begin(); it != patch.end(); ++it) {
         // JSON null represents the component's undefined easing when it clears the field.
         if (it.key() == "easing" && (it.value().isNull() || it.value().toString().trimmed().isEmpty())) { next.remove(it.key()); }
         else { next.insert(it.key(), it.value()); }
     }
-    target.insert("transitionIn", next); cut.clips[cut.incoming] = target;
-    document.insert("clips", cut.clips);
-    return document;
+    writeTransition(target, next);
+    return {replaceClipRow(root, *cut.incoming, std::move(target)), {}};
 }
 }

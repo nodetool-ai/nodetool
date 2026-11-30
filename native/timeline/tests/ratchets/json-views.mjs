@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CEILING = 499;
+const CEILING = 496;
 const FIELD_READ_CEILING = 125;
 
 const native = join(dirname(fileURLToPath(import.meta.url)), "../../..");

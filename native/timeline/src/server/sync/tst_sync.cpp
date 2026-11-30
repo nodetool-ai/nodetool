@@ -25,6 +25,12 @@
 using namespace nt::server::sync;
 
 namespace {
+// The typed acceptExternalUnit on a JSON document: the result, or the input when nothing changes.
+QJsonObject acceptTyped(const QJsonObject& raw, const QJsonObject& conflict) {
+    const auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(raw));
+    const auto result = acceptExternalUnit(root, conflict);
+    return result.root ? result.root->toJson() : raw;
+}
 class WsFixture : public QObject {
 public:
     QWebSocketServer server{"sync", QWebSocketServer::NonSecureMode};
@@ -330,7 +336,7 @@ private slots:
         QJsonObject conflict{{"kind", kind}, {"id", kind == "field" ? "fps" : "a"}, {"reason", "edited"},
             {"external", kind == "field" ? QJsonValue(60) : kind == "document" ? QJsonValue(document()) : QJsonValue(incoming)}};
         if (kind == "document") { auto value = document(); value["fps"] = 60; conflict["external"] = value; conflict["reason"] = "replaced"; }
-        const auto applied = applyAcceptedUnit(raw, conflict);
+        const auto applied = acceptTyped(raw, conflict);
         if (kind == "field" || kind == "document") {
             QCOMPARE(applied["fps"], QJsonValue(60));
         } else {
@@ -343,13 +349,13 @@ private slots:
             QVERIFY(found);
             conflict["external"] = QJsonValue::Null;
             conflict["reason"] = "deleted";
-            const auto removed = applyAcceptedUnit(applied, conflict)[field].toArray();
+            const auto removed = acceptTyped(applied, conflict)[field].toArray();
             for (const auto& item : removed) {
                 QVERIFY(item.toObject()["id"] != "a");
             }
         }
         conflict["reason"] = "dangling";
-        QCOMPARE(applyAcceptedUnit(raw, conflict), raw);
+        QCOMPARE(acceptTyped(raw, conflict), raw);
     }
 
     void acceptedClipRemovesAbsentFields() {
@@ -359,7 +365,7 @@ private slots:
             {"linkId", "old-link"}, {"effects", QJsonArray{QJsonObject{{"type", "blur"}}}}};
         raw["clips"] = QJsonArray{local};
         const QJsonObject incoming{{"id", "a"}, {"trackId", "v"}, {"name", "Server"}};
-        const auto applied = applyAcceptedUnit(raw, {{"kind", "clip"}, {"id", "a"},
+        const auto applied = acceptTyped(raw, {{"kind", "clip"}, {"id", "a"},
             {"reason", "edited"}, {"external", incoming}});
         QCOMPARE(applied["clips"].toArray()[0].toObject(), incoming);
     }
@@ -401,7 +407,7 @@ private slots:
         if (kind == "locked-clip") {
             raw["tracks"] = QJsonArray{QJsonObject{{"id", "t"}, {"type", "video"}, {"locked", true}}};
         }
-        const auto applied = applyAcceptedUnit(raw, {{"kind", unitKind}, {"id", id}, {"reason", "deleted"}, {"external", QJsonValue::Null}});
+        const auto applied = acceptTyped(raw, {{"kind", unitKind}, {"id", id}, {"reason", "deleted"}, {"external", QJsonValue::Null}});
         if (kind == "track") {
             QVERIFY(applied["tracks"].toArray().isEmpty());
             QVERIFY(applied["clips"].toArray().isEmpty());
@@ -1067,7 +1073,7 @@ private slots:
         QFETCH(QJsonValue, setup);
         auto raw = document();
         raw["setup"] = QJsonObject{{"stage", "review"}, {"brief", "Local film"}};
-        const auto applied = applyAcceptedUnit(raw, {{"kind", "field"}, {"id", "setup"},
+        const auto applied = acceptTyped(raw, {{"kind", "field"}, {"id", "setup"},
                                                      {"reason", "edited"}, {"external", setup}});
         if (setup.isObject()) {
             QCOMPARE(applied["setup"], setup);

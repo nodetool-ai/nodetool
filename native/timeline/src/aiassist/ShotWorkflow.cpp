@@ -50,9 +50,9 @@ struct AcceptanceGuard {
     ~AcceptanceGuard() { QObject::disconnect(changed); QObject::disconnect(destroyed); }
 };
 const bool registered = [] {
-    nt::app::registerEdit("shot.link", nt::aiassist::linkShot);
-    nt::app::registerEdit("shot.insertDerived", nt::aiassist::insertDerivedClip);
-    nt::app::registerEdit("shot.accept", nt::aiassist::syncStoryboardShot);
+    nt::app::registerEdit("shot.link", nt::aiassist::typed::linkShot);
+    nt::app::registerEdit("shot.insertDerived", nt::aiassist::typed::insertDerivedClip);
+    nt::app::registerEdit("shot.accept", nt::aiassist::typed::syncStoryboardShot);
     return true;
 }();
 }
@@ -296,11 +296,16 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
         acceptance->destroyed = connect(model, &QObject::destroyed, this, [weak] {
             if (const auto state = weak.lock()) { state->current.store(false); }
         });
-        const auto after = nt::aiassist::syncStoryboardShot(m_timeline->documentObject() /* json-boundary: syncStoryboardShot is a JSON edit */, localEdit.value("payload").toObject());
+        const auto& root = m_timeline->root();
+        const auto after = nt::aiassist::typed::syncStoryboardShot(root, localEdit.value("payload").toObject()).root;
         const auto assetId = localEdit.value("payload").toObject().value("assetId");
-        QHash<QString, QJsonObject> before;
-        for (const auto& clip : m_timeline->timeline().clips) { before.insert(clip.node.get().idOr(), m_timeline->clipObject(clip)); }  // json-boundary: compared with the JSON clips of syncStoryboardShot
-        for (const auto& value : after.value("clips").toArray()) { const auto raw = value.toObject(); if (raw.value("currentAssetId") == assetId && raw != before.value(raw.value("id").toString())) { mediaClips.append(raw); } }
+        // A clip the edit changed has a new box. Its JSON goes to the media resolver.
+        QHash<QString, const nt::schema::TimelineClip*> before;
+        for (const auto& clip : root->clips) { before.insert(clip->idOr(), &clip.get()); }
+        for (const auto& clip : after ? after->clips : root->clips) {
+            if (before.value(clip->idOr()) == &clip.get() || clip->currentAssetIdOr() != assetId.toString()) { continue; }
+            mediaClips.append(clip->toJson());  // json-boundary: the media resolver takes clip JSON
+        }
     }
     const auto target = *m_target; const auto call = m_call; const auto candidate = m_candidate; const auto shotId = m_shotId; const auto kind = m_kind; const auto generation = m_generation; const auto epoch = m_epoch; const auto model = m_timeline; const QPointer<ShotWorkflow> guard(this);
     m_state = "saving"; emit changed();

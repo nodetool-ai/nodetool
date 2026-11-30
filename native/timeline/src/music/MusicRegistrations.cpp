@@ -25,8 +25,8 @@
 #include <cstdio>
 
 namespace {
-const bool roleEdit = nt::app::registerEdit("music.setTrackRole", nt::music::setTrackRole);
-const bool keyEdit = nt::app::registerEdit("music.setKey", nt::music::setTempoKey);
+const bool roleEdit = nt::app::registerEdit("music.setTrackRole", nt::music::setTrackRoleEdit);
+const bool keyEdit = nt::app::registerEdit("music.setKey", nt::music::setTempoKeyEdit);
 
 // TimelineDocumentActions.qml holds the dialog, beside the controller that creates and opens.
 QQuickItem* documentActions(const QVariantMap& context) {

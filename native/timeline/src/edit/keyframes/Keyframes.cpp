@@ -1,4 +1,5 @@
 #include "Keyframes.h"
+#include "KeyframeSpecs.h"
 #include "scene/Animation.h"
 #include "scene/ParamCurves.h"
 
@@ -14,6 +15,166 @@
 #include <vector>
 
 namespace nt::keyframes {
+namespace spec {
+namespace {
+constexpr double kUnbounded = std::numeric_limits<double>::infinity();
+}  // namespace
+bool multiply(const QString& p) {
+    return QStringList{"scale", "scaleX", "scaleY", "opacity", "saturation", "contrast", "cameraZoom"}.contains(p);
+}
+bool replace(const QString& p) {
+    return QStringList{"positionX", "positionY", "anchorX",      "anchorY",     "trimStart", "trimEnd",
+                       "wipeProgress", "perspective", "cropLeft", "cropRight", "cropTop", "cropBottom", "borderRadius"}
+               .contains(p) ||
+           p.startsWith("effect:");
+}
+double identity(const QString& p) { return multiply(p) ? 1 : 0; }
+double compose(const QString& p, double base, double value) {
+    return multiply(p) ? base * value : replace(p) ? value : base + value;
+}
+std::optional<double> inverse(const QString& p, double base, double composed) {
+    if (multiply(p)) {
+        return base == 0 ? std::nullopt : std::optional<double>(composed / base);
+    }
+    return replace(p) ? composed : composed - base;
+}
+// The video effect parameters a stopwatch can key, with the values and bounds the Effects catalog
+// (src/edit/clipeffects/ClipEffectsCatalog.js) gives them. tst_effectcontrols.qml compares the two.
+// Left out: the Color panel's grades, and the analysis settings of Stabilization and Deflicker,
+// which are only read when the analysis runs.
+constexpr EffectParam kEffectParams[] = {
+    {"denoise", "lumaStrength", 0, 0, 1},
+    {"denoise", "chromaStrength", 0, 0, 1},
+    {"denoise", "temporalStrength", 0, 0, 1},
+    {"denoise", "radius", 2, 1, 4, true},
+    {"stabilize", "strength", 1, 0, 1},
+    {"stabilize", "maxZoom", 1.1, 1, 1.5},
+    {"deflicker", "strength", 1, 0, 1},
+    {"deband", "strength", 0, 0, 1},
+    {"deband", "range", 16, 1, 64, true},
+    {"deband", "threshold", 0.02, 0, 0.1},
+    {"deband", "dither", 0.5, 0, 1},
+    {"secondaryColor", "hueCenter", 0, 0, 360},
+    {"secondaryColor", "hueWidth", 180, 0, 180},
+    {"secondaryColor", "hueSoftness", 15, 0, 180},
+    {"secondaryColor", "saturationMin", 0, 0, 1},
+    {"secondaryColor", "saturationMax", 1, 0, 1},
+    {"secondaryColor", "lightnessMin", 0, 0, 1},
+    {"secondaryColor", "lightnessMax", 1, 0, 1},
+    {"secondaryColor", "rangeSoftness", 0.1, 0, 1},
+    {"secondaryColor", "hueShift", 0, -180, 180},
+    {"secondaryColor", "saturation", 1, 0, 4},
+    {"secondaryColor", "lightness", 0, -1, 1},
+    {"exposure", "exposure", 0, -5, 5},
+    {"exposure", "rolloff", 0, 0, 1},
+    {"exposure", "whites", 0, -2, 2},
+    {"exposure", "blacks", 0, -1, 1},
+    {"blur", "radius", 8, 0, 20},
+    {"glow", "radius", 8, 0, kUnbounded},
+    {"glow", "intensity", 1, 0, 2},
+    {"dropShadow", "offsetX", 8, -kUnbounded, kUnbounded},
+    {"dropShadow", "offsetY", 8, -kUnbounded, kUnbounded},
+    {"dropShadow", "blur", 12, 0, kUnbounded},
+    {"dropShadow", "opacity", 1, 0, 1},
+    {"sharpen", "amount", 0.5, 0, 2},
+    {"sharpen", "radius", 1, 0, kUnbounded},
+    {"chromaKey", "tolerance", 0.2, 0, 1},
+    {"chromaKey", "softness", 0.1, 0, 1},
+    {"chromaKey", "spill", 0.5, 0, 1},
+    {"levels", "inBlack", 0, 0, 1},
+    {"levels", "inWhite", 1, 0, 1},
+    {"levels", "gamma", 1, 0.01, kUnbounded},
+    {"levels", "outBlack", 0, 0, 1},
+    {"levels", "outWhite", 1, 0, 1},
+    {"grain", "amount", 0.25, 0, 1},
+    {"grain", "size", 1, 1, 16},
+    {"grain", "roughness", 0.5, 0, 1},
+    {"grain", "softness", 0.25, 0, 1},
+    {"grain", "colorAmount", 0, 0, 1},
+    {"pixelate", "cellSize", 8, 1, 128},
+    {"posterize", "levels", 4, 2, 256},
+    {"directionalBlur", "radius", 8, 0, 256},
+    {"directionalBlur", "angle", 0, -180, 180},
+    {"lensDistortion", "amount", 0.5, -1, 1},
+};
+std::span<const EffectParam> effectParams() { return kEffectParams; }
+const EffectParam* findEffectParam(const QString& type, const QString& key) {
+    for (const auto& param : kEffectParams) {
+        if (type == QLatin1StringView(param.type) && key == QLatin1StringView(param.key)) {
+            return &param;
+        }
+    }
+    return nullptr;
+}
+std::vector<Input> inputs(const QString& row) {
+    if (const auto name = nt::scene::parseEffectCurveName(row)) {
+        return {{row, "effect:" + name->effectId, name->param}};
+    }
+    if (row == "position") {
+        return {{"offsetX", "position", "x"}, {"offsetY", "position", "y"}};
+    }
+    if (row == "scale") {
+        return {{"scale", "scale", "x", 1, 0.01}, {"scale", "scale", "y", 1, 0.01}};
+    }
+    if (row == "rotation") {
+        return {{"rotation", {}, "rotation"}};
+    }
+    if (row == "anchor") {
+        return {{"anchorX", "anchor", "x", 0.5, 0, 1}, {"anchorY", "anchor", "y", 0.5, 0, 1}};
+    }
+    if (row == "rotationX" || row == "rotationY") {
+        return {{row, {}, row}};
+    }
+    if (row == "perspective") {
+        return {{"perspective", {}, "perspective", 1000, 1}};
+    }
+    if (row == "depth") {
+        return {{"depthPx", {}, "depthPx"}};
+    }
+    if (row == "opacity") {
+        return {{"opacity", {}, "opacity", 1, 0, 1}};
+    }
+    if (row == "volume") {
+        return {{"volumeDb", {}, "volumeDb", 0, -60, 12}};
+    }
+    if (row == "cropLeft" || row == "cropRight" || row == "cropTop" || row == "cropBottom") {
+        return {{row, "crop", row.mid(4).toLower(), 0, 0, 0.95}};
+    }
+    if (row == "borderRadius") {
+        return {{"borderRadius", {}, "borderRadius", 0, 0, 500}};
+    }
+    if (row == "cameraOrbit") {
+        return {{"cameraAzimuth", "camera", "azimuthDeg", 45}, {"cameraElevation", "camera", "elevationDeg", 25}};
+    }
+    if (row == "cameraFov") {
+        return {{"cameraFov", "camera", "fovDeg", 35, 1, 170}};
+    }
+    if (row == "cameraZoom") {
+        return {{"cameraZoom", "camera", "zoom", 1, 0.05}};
+    }
+    return {};
+}
+// A field of the clip itself, rather than of its transform.
+bool onClip(const Input& i) { return i.property == "opacity" || i.property == "volumeDb" || i.property == "borderRadius"; }
+// The enable switch of a fixed effect. A switched-off group moves its values aside and
+// leaves the document at the identity, so every renderer draws the bypass with no change of
+// its own. The group's fields stay in `bypassedFixedEffects` until it is switched back on.
+std::optional<FixedGroup> fixedGroup(const QString& group) {
+    if (group == "motion") {
+        return FixedGroup{{"transform"},
+                          {"offsetX", "offsetY", "scale", "rotation", "anchorX", "anchorY", "rotationX", "rotationY",
+                           "perspective", "depthPx"}};
+    }
+    if (group == "opacity") {
+        return FixedGroup{{"opacity"}, {"opacity"}};
+    }
+    if (group == "volume") {
+        return FixedGroup{{"volumeDb"}, {"volumeDb"}};
+    }
+    return std::nullopt;
+}
+}  // namespace spec
+using namespace spec;
 namespace {
 const QStringList allProperties{"opacity",       "scale",           "offsetX",       "offsetY",       "rotation",
                                 "cameraAzimuth", "cameraElevation", "cameraZoom",    "cameraFov",     "cameraPosX",
@@ -88,24 +249,9 @@ double toT(const QJsonObject& clip, double ms) {
 // Keys less than half a millisecond apart are one key (keyframes.ts keyTimeTolerance).
 double tolerance(double durationMs) { return durationMs > 0 ? 0.5 / durationMs : 1e-4; }
 double tolerance(const QJsonObject& clip) { return tolerance(clip["durationMs"].toDouble()); }
-bool multiply(const QString& p) {
-    return QStringList{"scale", "scaleX", "scaleY", "opacity", "saturation", "contrast", "cameraZoom"}.contains(p);
-}
-bool replace(const QString& p) {
-    return QStringList{"positionX", "positionY", "anchorX",      "anchorY",     "trimStart", "trimEnd",
-                       "wipeProgress", "perspective", "cropLeft", "cropRight", "cropTop", "cropBottom", "borderRadius"}
-               .contains(p) ||
-           p.startsWith("effect:");
-}
-double identity(const QString& p) { return multiply(p) ? 1 : 0; }
-double compose(const QString& p, double base, double value) {
-    return multiply(p) ? base * value : replace(p) ? value : base + value;
-}
-QJsonValue inverse(const QString& p, double base, double composed) {
-    if (multiply(p)) {
-        return base == 0 ? QJsonValue(QJsonValue::Null) : QJsonValue(composed / base);
-    }
-    return replace(p) ? composed : composed - base;
+QJsonValue inverseValue(const QString& p, double base, double composed) {
+    const auto value = spec::inverse(p, base, composed);
+    return value ? QJsonValue(*value) : QJsonValue(QJsonValue::Null);
 }
 bool has(const QJsonObject& clip, const QString& p, double ms) {
     const double t = toT(clip, ms);
@@ -363,83 +509,6 @@ QJsonObject cameraStyle(const QJsonObject& clip) {
             {"lightIntensity", 1},
             {"background", QJsonObject{{"transparent", true}}}};
 }
-// The video effect parameters a stopwatch can key, with the values and bounds the Effects catalog
-// (src/edit/clipeffects/ClipEffectsCatalog.js) gives them. tst_effectcontrols.qml compares the two.
-// Left out: the Color panel's grades, and the analysis settings of Stabilization and Deflicker,
-// which are only read when the analysis runs.
-constexpr double kUnbounded = std::numeric_limits<double>::infinity();
-struct EffectParam {
-    const char* type;
-    const char* key;
-    double fallback;
-    double min;
-    double max;
-    // The schema takes only whole numbers here, so the static value has to be one.
-    bool whole = false;
-};
-constexpr EffectParam kEffectParams[] = {
-    {"denoise", "lumaStrength", 0, 0, 1},
-    {"denoise", "chromaStrength", 0, 0, 1},
-    {"denoise", "temporalStrength", 0, 0, 1},
-    {"denoise", "radius", 2, 1, 4, true},
-    {"stabilize", "strength", 1, 0, 1},
-    {"stabilize", "maxZoom", 1.1, 1, 1.5},
-    {"deflicker", "strength", 1, 0, 1},
-    {"deband", "strength", 0, 0, 1},
-    {"deband", "range", 16, 1, 64, true},
-    {"deband", "threshold", 0.02, 0, 0.1},
-    {"deband", "dither", 0.5, 0, 1},
-    {"secondaryColor", "hueCenter", 0, 0, 360},
-    {"secondaryColor", "hueWidth", 180, 0, 180},
-    {"secondaryColor", "hueSoftness", 15, 0, 180},
-    {"secondaryColor", "saturationMin", 0, 0, 1},
-    {"secondaryColor", "saturationMax", 1, 0, 1},
-    {"secondaryColor", "lightnessMin", 0, 0, 1},
-    {"secondaryColor", "lightnessMax", 1, 0, 1},
-    {"secondaryColor", "rangeSoftness", 0.1, 0, 1},
-    {"secondaryColor", "hueShift", 0, -180, 180},
-    {"secondaryColor", "saturation", 1, 0, 4},
-    {"secondaryColor", "lightness", 0, -1, 1},
-    {"exposure", "exposure", 0, -5, 5},
-    {"exposure", "rolloff", 0, 0, 1},
-    {"exposure", "whites", 0, -2, 2},
-    {"exposure", "blacks", 0, -1, 1},
-    {"blur", "radius", 8, 0, 20},
-    {"glow", "radius", 8, 0, kUnbounded},
-    {"glow", "intensity", 1, 0, 2},
-    {"dropShadow", "offsetX", 8, -kUnbounded, kUnbounded},
-    {"dropShadow", "offsetY", 8, -kUnbounded, kUnbounded},
-    {"dropShadow", "blur", 12, 0, kUnbounded},
-    {"dropShadow", "opacity", 1, 0, 1},
-    {"sharpen", "amount", 0.5, 0, 2},
-    {"sharpen", "radius", 1, 0, kUnbounded},
-    {"chromaKey", "tolerance", 0.2, 0, 1},
-    {"chromaKey", "softness", 0.1, 0, 1},
-    {"chromaKey", "spill", 0.5, 0, 1},
-    {"levels", "inBlack", 0, 0, 1},
-    {"levels", "inWhite", 1, 0, 1},
-    {"levels", "gamma", 1, 0.01, kUnbounded},
-    {"levels", "outBlack", 0, 0, 1},
-    {"levels", "outWhite", 1, 0, 1},
-    {"grain", "amount", 0.25, 0, 1},
-    {"grain", "size", 1, 1, 16},
-    {"grain", "roughness", 0.5, 0, 1},
-    {"grain", "softness", 0.25, 0, 1},
-    {"grain", "colorAmount", 0, 0, 1},
-    {"pixelate", "cellSize", 8, 1, 128},
-    {"posterize", "levels", 4, 2, 256},
-    {"directionalBlur", "radius", 8, 0, 256},
-    {"directionalBlur", "angle", 0, -180, 180},
-    {"lensDistortion", "amount", 0.5, -1, 1},
-};
-const EffectParam* findEffectParam(const QString& type, const QString& key) {
-    for (const auto& param : kEffectParams) {
-        if (type == QLatin1StringView(param.type) && key == QLatin1StringView(param.key)) {
-            return &param;
-        }
-    }
-    return nullptr;
-}
 int effectIndex(const QJsonArray& effects, const QString& id) {
     for (qsizetype i = 0; i < effects.size(); ++i) {
         if (effects[i].toObject()["id"].toString() == id) {
@@ -480,64 +549,6 @@ bool effectRowUsable(const QJsonObject& clip, const QString& row) {
     return name && findEffectParam(effectOfRow(clip, row)["type"].toString(), name->param) &&
            !effectParamHasStyleTrack(clip, name->effectId, name->param);
 }
-struct Input {
-    QString property;
-    QString group;
-    QString member;
-    double defaultValue = 0;
-    double min = -std::numeric_limits<double>::infinity();
-    double max = std::numeric_limits<double>::infinity();
-};
-std::vector<Input> inputs(const QString& row) {
-    if (const auto name = nt::scene::parseEffectCurveName(row)) {
-        return {{row, "effect:" + name->effectId, name->param}};
-    }
-    if (row == "position") {
-        return {{"offsetX", "position", "x"}, {"offsetY", "position", "y"}};
-    }
-    if (row == "scale") {
-        return {{"scale", "scale", "x", 1, 0.01}, {"scale", "scale", "y", 1, 0.01}};
-    }
-    if (row == "rotation") {
-        return {{"rotation", {}, "rotation"}};
-    }
-    if (row == "anchor") {
-        return {{"anchorX", "anchor", "x", 0.5, 0, 1}, {"anchorY", "anchor", "y", 0.5, 0, 1}};
-    }
-    if (row == "rotationX" || row == "rotationY") {
-        return {{row, {}, row}};
-    }
-    if (row == "perspective") {
-        return {{"perspective", {}, "perspective", 1000, 1}};
-    }
-    if (row == "depth") {
-        return {{"depthPx", {}, "depthPx"}};
-    }
-    if (row == "opacity") {
-        return {{"opacity", {}, "opacity", 1, 0, 1}};
-    }
-    if (row == "volume") {
-        return {{"volumeDb", {}, "volumeDb", 0, -60, 12}};
-    }
-    if (row == "cropLeft" || row == "cropRight" || row == "cropTop" || row == "cropBottom") {
-        return {{row, "crop", row.mid(4).toLower(), 0, 0, 0.95}};
-    }
-    if (row == "borderRadius") {
-        return {{"borderRadius", {}, "borderRadius", 0, 0, 500}};
-    }
-    if (row == "cameraOrbit") {
-        return {{"cameraAzimuth", "camera", "azimuthDeg", 45}, {"cameraElevation", "camera", "elevationDeg", 25}};
-    }
-    if (row == "cameraFov") {
-        return {{"cameraFov", "camera", "fovDeg", 35, 1, 170}};
-    }
-    if (row == "cameraZoom") {
-        return {{"cameraZoom", "camera", "zoom", 1, 0.05}};
-    }
-    return {};
-}
-// A field of the clip itself, rather than of its transform.
-bool onClip(const Input& i) { return i.property == "opacity" || i.property == "volumeDb" || i.property == "borderRadius"; }
 double base(const QJsonObject& clip, const Input& i) {
     if (onClip(i)) {
         return clip[i.member].toDouble(i.defaultValue);
@@ -690,7 +701,7 @@ QJsonValue commit(const QJsonObject& clip, const QString& row, int index, double
     }
     auto working = clip;
     QJsonObject patch;
-    auto kf = inverse(input.property, base(clip, input), composed);
+    auto kf = inverseValue(input.property, base(clip, input), composed);
     if (kf.isNull()) {
         const auto ts = times(clip, {input.property});
         patch = basePatch(working, input, 1);
@@ -880,82 +891,6 @@ QJsonValue easingMany(const QJsonObject& clip, const QJsonObject& payload) {
     }
     return withEasedCurves(clip, result);
 }
-// Deletes per row, as toggling each key off would: a row left with no key stops animating
-// at the value of its last key.
-QJsonValue deleteMany(const QJsonObject& clip, const QJsonObject& payload) {
-    const auto list = payload["keys"].toArray();
-    const auto selection = keySet(clip, payload["keys"]);
-    if (!selection) {
-        return QJsonValue::Null;
-    }
-    QHash<QString, std::vector<double>> rows;
-    for (const auto& item : list) {
-        const auto key = item.toObject();
-        rows[key["row"].toString()].push_back(key["atMs"].toDouble());
-    }
-    auto working = clip;
-    QJsonObject patch;
-    for (auto row = rows.begin(); row != rows.end(); ++row) {
-        const auto ps = properties(row.key());
-        auto& removing = row.value();
-        std::sort(removing.begin(), removing.end());
-        bool remaining = false;
-        for (const auto& t : times(working, ps)) {
-            const auto hit = std::lower_bound(removing.begin(), removing.end(), t.toDouble() - 0.5);
-            remaining = remaining || hit == removing.end() || std::abs(*hit - t.toDouble()) > 0.5;
-        }
-        QJsonObject step;
-        if (remaining) {
-            QJsonArray result;
-            for (const auto& value : curves(working)) {
-                auto curve = value.toObject();
-                const auto property = curve["property"].toString();
-                if (ps.contains(property)) {
-                    const auto& requests = selection->find(property).value();
-                    QJsonArray kept;
-                    for (const auto& k : curve["keyframes"].toArray()) {
-                        if (!findRequest(requests, k.toObject()["t"].toDouble(), tolerance(working))) {
-                            kept.append(k);
-                        }
-                    }
-                    curve.insert("keyframes", kept);
-                }
-                result.append(curve);
-            }
-            step = withCurves(working, result);
-        } else {
-            const auto stopped = stopwatch(working, row.key(), removing.back());
-            if (!stopped.isObject()) {
-                return QJsonValue::Null;
-            }
-            step = stopped.toObject();
-        }
-        working = merged(working, step);
-        patch = merged(patch, step);
-    }
-    return patch;
-}
-// The enable switch of a fixed effect. A switched-off group moves its values aside and
-// leaves the document at the identity, so every renderer draws the bypass with no change of
-// its own. The group's fields stay in `bypassedFixedEffects` until it is switched back on.
-struct FixedGroup {
-    QStringList fields;
-    QStringList curveProperties;
-};
-std::optional<FixedGroup> fixedGroup(const QString& group) {
-    if (group == "motion") {
-        return FixedGroup{{"transform"},
-                          {"offsetX", "offsetY", "scale", "rotation", "anchorX", "anchorY", "rotationX", "rotationY",
-                           "perspective", "depthPx"}};
-    }
-    if (group == "opacity") {
-        return FixedGroup{{"opacity"}, {"opacity"}};
-    }
-    if (group == "volume") {
-        return FixedGroup{{"volumeDb"}, {"volumeDb"}};
-    }
-    return std::nullopt;
-}
 // A clip with no keys left carries no empty `paramCurves` or `animations`.
 QJsonObject tidied(QJsonObject clip) {
     for (const auto* field : {"paramCurves", "animations"}) {
@@ -964,27 +899,6 @@ QJsonObject tidied(QJsonObject clip) {
         }
     }
     return clip;
-}
-bool rowSwitchedOff(const QJsonObject& clip, const QString& row) {
-    if (nt::scene::parseEffectCurveName(row)) {
-        return !effectOfRow(clip, row)["enabled"].toBool();
-    }
-    const auto stash = clip["bypassedFixedEffects"].toObject();
-    for (const auto* group : {"motion", "opacity", "volume"}) {
-        if (!stash.contains(group)) {
-            continue;
-        }
-        const auto spec = fixedGroup(group);
-        for (const auto& property : properties(row)) {
-            if (spec->curveProperties.contains(property)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-bool rowRefusesEdits(const QJsonObject& clip, const QString& row) {
-    return rowSwitchedOff(clip, row) || (nt::scene::parseEffectCurveName(row) && !effectRowUsable(clip, row));
 }
 QJsonObject restoredGroup(QJsonObject clip, const QJsonObject& stash) {
     for (auto i = stash.begin(); i != stash.end(); ++i) {
@@ -1009,63 +923,6 @@ QJsonObject restoredGroup(QJsonObject clip, const QJsonObject& stash) {
             all.append(curve);
         }
         clip = tidied(merged(clip, withCurves(clip, all)));
-    }
-    return clip;
-}
-std::optional<QJsonObject> bypass(QJsonObject clip, const QJsonObject& payload) {
-    const auto group = payload["group"].toString();
-    const auto spec = fixedGroup(group);
-    if (!spec || !payload["enabled"].isBool()) {
-        return std::nullopt;
-    }
-    auto stash = clip["bypassedFixedEffects"].toObject();
-    const bool off = stash.contains(group);
-    if (payload["enabled"].toBool()) {
-        if (!off) {
-            return std::nullopt;
-        }
-        clip = restoredGroup(clip, stash[group].toObject());
-        stash.remove(group);
-    } else {
-        if (off) {
-            return std::nullopt;
-        }
-        QJsonObject saved;
-        for (const auto& field : spec->fields) {
-            if (clip.contains(field)) {
-                saved.insert(field, clip[field]);
-                clip.remove(field);
-            }
-        }
-        // An animation-wide easing stays on the animation, so each saved key takes it along.
-        QJsonArray savedCurves;
-        for (const auto& value : curves(clip)) {
-            auto curve = value.toObject();
-            if (!spec->curveProperties.contains(curve["property"].toString())) {
-                continue;
-            }
-            const auto override = easingOverride(clip, curve["property"].toString());
-            if (!override.isUndefined()) {
-                QJsonArray kfs;
-                for (const auto& k : curve["keyframes"].toArray()) {
-                    auto next = k.toObject();
-                    next.insert("easing", override);
-                    kfs.append(next);
-                }
-                curve.insert("keyframes", kfs);
-            }
-            savedCurves.append(curve);
-        }
-        if (!savedCurves.isEmpty()) {
-            saved.insert("curves", savedCurves);
-            clip = tidied(merged(clip, update(clip, spec->curveProperties, "clear", 0)));
-        }
-        stash.insert(group, saved);
-    }
-    if (stash.isEmpty()) {
-        clip.remove("bypassedFixedEffects");
-    } else {
-        clip.insert("bypassedFixedEffects", stash);
     }
     return clip;
 }
@@ -1179,7 +1036,7 @@ QJsonObject effectParamSpec(const QString& type, const QString& key) {
 }
 QStringList keyableEffectParams(const QString& type) {
     QStringList keys;
-    for (const auto& param : kEffectParams) {
+    for (const auto& param : effectParams()) {
         if (type == QLatin1StringView(param.type)) {
             keys.append(QLatin1StringView(param.key));
         }
@@ -1437,7 +1294,7 @@ QJsonValue helper(const QString& name, const QJsonArray& a) {
         return compose(a[0].toString(), a[1].toDouble(), ms);
     }
     if (name == "keyframeValueForComposed") {
-        return inverse(a[0].toString(), a[1].toDouble(), ms);
+        return inverseValue(a[0].toString(), a[1].toDouble(), ms);
     }
     if (name == "keyframeTimesMs") {
         if (a.size() > 1 && a[1].isArray() && a[1].toArray().isEmpty()) {
@@ -1551,105 +1408,6 @@ QJsonValue helper(const QString& name, const QJsonArray& a) {
         return gizmo(c, a[1].toObject(), a[2]);
     }
     return QJsonValue::Null;
-}
-QJsonObject edit(QJsonObject document, const QJsonObject& payload) {
-    auto clips = document["clips"].toArray();
-    for (qsizetype i = 0; i < clips.size(); ++i) {
-        const auto c = clips[i].toObject();
-        if (c["id"] != payload["clipId"] || c["locked"].toBool()) {
-            continue;
-        }
-        for (const auto& track : document["tracks"].toArray()) {
-            if (track.toObject()["id"] == c["trackId"] && track.toObject()["locked"].toBool()) {
-                return document;
-            }
-        }
-        const auto action = payload["action"].toString();
-        const auto row = payload["row"].toString();
-        const auto at = payload.contains("atMs") ? payload["atMs"] : QJsonValue(QJsonValue::Null);
-        // A switched-off group shows its rows disabled, and Alt+K and the assistant respect that.
-        if (rowRefusesEdits(c, row)) {
-            return document;
-        }
-        // A selection can outlast the switch.
-        for (const auto& key : payload["keys"].toArray()) {
-            if (rowRefusesEdits(c, key.toObject()["row"].toString())) {
-                return document;
-            }
-        }
-        QJsonValue patch;
-        if (action == "input") {
-            patch = commit(c, row, payload["input"].toInt(),
-                           payload["value"].toDouble(std::numeric_limits<double>::quiet_NaN()), at);
-        } else if (action == "stopwatch") {
-            patch = stopwatch(c, row, at);
-        } else if (action == "toggle") {
-            patch = toggle(c, row, at);
-        } else if (action == "delete") {
-            patch = rowHas(c, row, at.toDouble()) ? toggle(c, row, at) : QJsonValue(QJsonValue::Null);
-        } else if (action == "move" || action == "easing") {
-            auto ps = properties(row);
-            if (row.isEmpty()) {
-                for (const auto& v : curves(c)) {
-                    ps.append(v.toObject()["property"].toString());
-                }
-            }
-            patch = action == "move" ? update(c, ps, "move", payload["fromMs"].toDouble(), payload["toMs"].toDouble())
-                                     : setEasing(c, ps, at.toDouble(), payload["easing"].toString());
-        } else if (action == "field") {
-            const auto field = payload["field"].toString();
-            const double value = payload["value"].toDouble(std::numeric_limits<double>::quiet_NaN());
-            if (!std::isfinite(value)) {
-                return document;
-            }
-            auto t = transform(c);
-            if (field == "anchorX" || field == "anchorY") {
-                t.insert("anchor", merged(t["anchor"].toObject(),
-                                          {{field == "anchorX" ? "x" : "y", std::clamp(value, 0.0, 1.0)}}));
-            } else if (QStringList{"rotationX", "rotationY", "depthPx", "perspective"}.contains(field)) {
-                if (field == "perspective" && value <= 0) {
-                    return document;
-                }
-                t.insert(field, value);
-            } else {
-                return document;
-            }
-            patch = QJsonObject{{"transform", t}};
-        } else if (action == "animations") {
-            patch = QJsonObject{{"animations", payload["animations"]}};
-        } else if (action == "moveMany") {
-            patch = moveMany(c, payload);
-        } else if (action == "easingMany") {
-            patch = easingMany(c, payload);
-        } else if (action == "deleteMany") {
-            patch = deleteMany(c, payload);
-        } else if (action == "bypass") {
-            if (const auto next = bypass(c, payload)) {
-                clips[i] = *next;
-                document.insert("clips", clips);
-            }
-            return document;
-        }
-        if (patch.isObject()) {
-            auto next = merged(c, patch.toObject());
-            if (next.contains("crop")) {
-                const auto crop = next["crop"].toObject();
-                if (crop["left"].toDouble() == 0 && crop["right"].toDouble() == 0 && crop["top"].toDouble() == 0 && crop["bottom"].toDouble() == 0) {
-                    next.remove("crop");
-                }
-            }
-            if (next["paramCurves"].toArray().isEmpty()) {
-                next.remove("paramCurves");
-            }
-            if (!c.contains("animations") && next["animations"].toArray().isEmpty()) {
-                next.remove("animations");
-            }
-            clips[i] = next;
-            document.insert("clips", clips);
-        }
-        return document;
-    }
-    return document;
 }
 const QJsonArray& rowSpecs() {
     static const QJsonArray specs = {

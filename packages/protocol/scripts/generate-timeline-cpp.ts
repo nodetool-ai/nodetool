@@ -1654,6 +1654,57 @@ function emitStructHeader(out: string[], s: StructDecl): void {
     out.push(line);
   }
   out.push("};", "");
+  if (PATCHABLE_STRUCTS.has(s.name)) {
+    out.push(`// Writes each key of \`patch\` into its field with the rules of \`fromJson\`: a cold field through`);
+    out.push("// `editCold`, the omitted bit kept current, an unknown key or a value of the wrong type in");
+    out.push("// `extras`. JSON null removes the key (the web's `undefined`). The patch is the JSON boundary.");
+    out.push(`void applyPatch(${s.name}& out, const QJsonObject& patch);`, "");
+  }
+}
+
+/** The structs that get a generated `applyPatch` (a patch payload writes arbitrary keys). */
+const PATCHABLE_STRUCTS = new Set(["TimelineClip"]);
+
+function emitApplyPatchSource(out: string[], s: StructDecl): void {
+  out.push(`void applyPatch(${s.name}& out, const QJsonObject& patch) {`);
+  if (s.nonOptionalCount > 0) {
+    out.push(`    using Field = ${s.name}::Field;`);
+  }
+  out.push(`    static const ${s.name} defaults_{};`);
+  out.push("    for (auto it = patch.constBegin(); it != patch.constEnd(); ++it) {");
+  out.push("        const QString& key = it.key();");
+  out.push("        const QJsonValue& val = it.value();");
+  out.push("        out.extras.remove(key);");
+  s.fields.forEach((f, idx) => {
+    const branch = idx === 0 ? "if" : "else if";
+    out.push(`        ${branch} (key == QStringLiteral(${cppStringLiteral(f.jsonKey)})) {`);
+    const reset =
+      f.nonOptionalBitIndex !== undefined ? ` out.setOmitted(${fieldEnumOf(f)});` : "";
+    if (f.cold) {
+      out.push(`            out.editCold([&](${s.coldName}& cold) {`);
+      out.push("                bool coldTouched = false;");
+      out.push("                (void)coldTouched;");
+      out.push(`                cold.${f.cppName} = ${s.coldName}::empty().${f.cppName};${reset}`);
+      out.push("                if (val.isNull()) { return; }");
+      const body: string[] = [];
+      emitFieldParseBody(body, f);
+      for (const line of body) out.push(`    ${line}`);
+      out.push("            });");
+    } else {
+      out.push(`            out.${f.cppName} = defaults_.${f.cppName};${reset}`);
+      out.push("            if (!val.isNull()) {");
+      const body: string[] = [];
+      emitFieldParseBody(body, f);
+      for (const line of body) out.push(`    ${line}`);
+      out.push("            }");
+    }
+    out.push("        }");
+  });
+  out.push(s.fields.length === 0 ? "        if (!val.isNull()) {" : "        else if (!val.isNull()) {");
+  out.push("            out.extras.insert(key, val);");
+  out.push("        }");
+  out.push("    }");
+  out.push("}", "");
 }
 
 function getUniqueVariantOptions(v: VariantDecl): Array<{ cppType: string; typeNode: TypeIR }> {
@@ -2090,6 +2141,9 @@ function emitStructSource(out: string[], s: StructDecl): void {
   out.push("    return obj;");
   out.push("}", "");
 
+  if (PATCHABLE_STRUCTS.has(s.name)) {
+    emitApplyPatchSource(out, s);
+  }
 }
 
 // ── Top-Level Generator + CLI ────────────────────────────────────────────────

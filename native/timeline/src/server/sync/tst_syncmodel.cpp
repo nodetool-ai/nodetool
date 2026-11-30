@@ -1,4 +1,5 @@
 #include "../../../tests/TestAssetCacheRoot.h"
+#include "../../../tests/JsonTestEdit.h"
 #include "app/PanelRegistry.h"
 #include "server/ServerTimelineProbe.h"
 #include "app/EditRegistry.h"
@@ -129,10 +130,10 @@ private slots:
         save.setQuitFallbackDirs({});
         QVERIFY(model.moveClip("a", 100));
         if (mode == "dirty-setup") {
-            nt::app::registerEdit("testSetSetup", [](QJsonObject raw, const QJsonObject& setup) {
+            nt::app::registerEdit("testSetSetup", nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject& setup) {
                 raw["setup"] = setup;
                 return raw;
-            });
+            }));
             QVERIFY(model.applyEdit("testSetSetup", {{"draft", true}}));
         }
         const QJsonArray ops{QJsonObject{{"tool", "ui_timeline_update_clip"},

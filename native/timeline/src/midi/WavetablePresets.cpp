@@ -5,7 +5,7 @@
 // also maintains NodeTool, contributes this code to NodeTool under NodeTool's
 // licence (AGPL-3.0).
 
-#include "model/TimelineJson.h"
+#include "model/generated/TimelineSchema.h"
 #include "midi/WavetablePresets.h"
 
 #include <QJsonValue>
@@ -449,6 +449,62 @@ void parseEnvJson(const QJsonObject& obj, P::Env& e) {
     }
 }
 
+schema::WavetableOscillator oscToTyped(const P::Osc& o) {
+    schema::WavetableOscillator out;
+    out.on = o.on;
+    out.table = schema::fromJsonString_MidiWavetableName(QString::fromUtf8(wavetableName(o.table)))
+                    .value_or(schema::MidiWavetableName::Prime);
+    out.position = static_cast<double>(o.position);
+    out.octave = o.octave;
+    out.semitones = o.semitones;
+    out.fine = static_cast<double>(o.fine);
+    out.level = std::clamp(static_cast<double>(o.level), 0.0, 1.2);
+    out.unison = o.unison;
+    out.detune = static_cast<double>(o.detune);
+    out.spread = static_cast<double>(o.spread);
+    out.blend = static_cast<double>(o.blend);
+    out.pan = static_cast<double>(o.pan);
+    return out;
+}
+
+schema::MidiEnvelope envToTyped(const P::Env& e) {
+    schema::MidiEnvelope out;
+    out.attackMs = static_cast<double>(e.attackSec) * 1000.0;
+    out.decayMs = static_cast<double>(e.decaySec) * 1000.0;
+    out.sustain = static_cast<double>(e.sustain);
+    out.releaseMs = static_cast<double>(e.releaseSec) * 1000.0;
+    return out;
+}
+
+void parseOscTyped(const schema::WavetableOscillator& in, P::Osc& o) {
+    if (in.on) o.on = *in.on;
+    o.table = wavetableIdFromName(schema::toJsonString(in.table).toStdString());
+    o.position = static_cast<float>(clampFinite(in.position, 0.0, 1.0, o.position));
+    if (in.octave) o.octave = static_cast<int>(clampFinite(static_cast<double>(*in.octave), -3.0, 3.0, o.octave));
+    const int semi = static_cast<int>(clampFinite(in.semitones, -36.0, 36.0, o.semitones));
+    if (!in.octave && std::abs(semi) >= 12) {
+        o.octave = std::clamp(semi / 12, -3, 3);
+        o.semitones = semi - o.octave * 12;
+    } else {
+        o.semitones = std::clamp(semi, -24, 24);
+    }
+    o.fine = static_cast<float>(clampFinite(in.fine, -100.0, 100.0, o.fine));
+    o.level = static_cast<float>(clampFinite(in.level, 0.0, 1.2, o.level));
+    if (!in.on) o.on = o.level > 0.0f;
+    o.unison = static_cast<int>(clampFinite(static_cast<double>(in.unison), 1.0, WavetableSynth::kMaxUnison, o.unison));
+    o.detune = static_cast<float>(clampFinite(in.detune, 0.0, 1.0, o.detune));
+    if (in.spread) o.spread = static_cast<float>(clampFinite(*in.spread, 0.0, 1.0, o.spread));
+    if (in.blend) o.blend = static_cast<float>(clampFinite(*in.blend, 0.0, 1.0, o.blend));
+    if (in.pan) o.pan = static_cast<float>(clampFinite(*in.pan, -1.0, 1.0, o.pan));
+}
+
+void parseEnvTyped(const schema::MidiEnvelope& in, P::Env& e) {
+    e.attackSec = static_cast<float>(clampFinite(in.attackMs / 1000.0, 0.001, 8.0, e.attackSec));
+    e.decaySec = static_cast<float>(clampFinite(in.decayMs / 1000.0, 0.005, 10.0, e.decaySec));
+    e.sustain = static_cast<float>(clampFinite(in.sustain, 0.0, 1.0, e.sustain));
+    e.releaseSec = static_cast<float>(clampFinite(in.releaseMs / 1000.0, 0.005, 12.0, e.releaseSec));
+}
+
 void applyFableParams(const QJsonObject& fp, P& p) {
     if (fp.isEmpty()) return;
     auto num = [&](const char* key, double lo, double hi, float& dst) {
@@ -580,55 +636,131 @@ QStringList wavetablePresetIds() {
     return ids;
 }
 
-QJsonObject wavetableParamsToJson(const WavetableSynthParams& p, const QString& presetId) {
-    QJsonObject obj{
-        {QStringLiteral("type"), QStringLiteral("wavetable")},
-        {QStringLiteral("oscA"), oscToJson(p.oscA)},
-        {QStringLiteral("oscB"), oscToJson(p.oscB)},
-        {QStringLiteral("subOn"), p.sub.on},
-        {QStringLiteral("subShape"), QString::fromUtf8(subShapeName(p.sub.shape))},
-        {QStringLiteral("subLevel"), p.sub.on ? static_cast<double>(p.sub.level) : 0.0},
-        {QStringLiteral("subOctave"), p.sub.octave},
-        {QStringLiteral("noiseOn"), p.noise.on},
-        {QStringLiteral("noiseType"), QString::fromUtf8(noiseTypeName(p.noise.type))},
-        {QStringLiteral("noiseLevel"), p.noise.on ? static_cast<double>(p.noise.level) : 0.0},
-        {QStringLiteral("filterOn"), p.filter.on},
-        {QStringLiteral("filterType"), QString::fromUtf8(p.filter.on ? filterTypeName(p.filter.type) : "none")},
-        {QStringLiteral("cutoffHz"), static_cast<double>(p.filter.cutoffHz)},
-        {QStringLiteral("resonance"), static_cast<double>(p.filter.resonance)},
-        {QStringLiteral("drive"), static_cast<double>(p.filter.drive)},
-        {QStringLiteral("filterEnvAmount"), static_cast<double>(p.filter.envAmount) * 4.0},
-        {QStringLiteral("keyTrack"), static_cast<double>(p.filter.keyTrack)},
-        {QStringLiteral("ampEnv"), envToJson(p.ampEnv)},
-        {QStringLiteral("modEnv"), envToJson(p.modEnv)},
-        {QStringLiteral("lfo"), QJsonObject{
-            {QStringLiteral("shape"), QString::fromUtf8(lfoShapeName(p.lfo.shape))},
-            {QStringLiteral("rateHz"), static_cast<double>(p.lfo.rateHz)},
-            {QStringLiteral("tempoSync"), p.lfo.tempoSync},
-            {QStringLiteral("syncDiv"), p.lfo.syncDiv},
-            {QStringLiteral("riseSec"), static_cast<double>(p.lfo.riseSec)},
-            {QStringLiteral("phase"), static_cast<double>(p.lfo.phase)},
-            {QStringLiteral("retrig"), p.lfo.retrig},
-            {QStringLiteral("toPitch"), static_cast<double>(p.lfo.toPitch)},
-            {QStringLiteral("toPos"), static_cast<double>(p.lfo.toPos)},
-            {QStringLiteral("toCutoff"), static_cast<double>(p.lfo.toCutoff)},
-        }},
-        {QStringLiteral("velToAmp"), static_cast<double>(p.velToAmp)},
-        {QStringLiteral("velToCutoff"), static_cast<double>(p.velToCutoff)},
-        {QStringLiteral("mono"), p.mono},
-        {QStringLiteral("legato"), p.legato},
-        {QStringLiteral("glideMs"), static_cast<double>(p.glideSec) * 1000.0},
-        {QStringLiteral("pitchBendRange"), static_cast<double>(p.pitchBendRange)},
-        {QStringLiteral("modWheel"), static_cast<double>(p.modWheel)},
-        {QStringLiteral("masterVolume"), static_cast<double>(p.masterVolume)},
-        {QStringLiteral("gainDb"), gainDbFromMasterVolume(p.masterVolume)},
-    };
+schema::MidiInstrumentWavetable wavetableParamsToTyped(const WavetableSynthParams& p, const QString& presetId) {
+    schema::MidiInstrumentWavetable out;
+    out.type = QStringLiteral("wavetable");
     if (!presetId.isEmpty()) {
-        obj.insert(QStringLiteral("preset"), presetId);
+        out.preset = presetId;
     }
-    return nt::normalizeMidiInstrument(obj);
+    out.oscA = oscToTyped(p.oscA);
+    out.oscB = oscToTyped(p.oscB);
+    out.subOn = p.sub.on;
+    out.subShape = schema::fromJsonString_MidiInstrumentWavetableSubShape(QString::fromUtf8(subShapeName(p.sub.shape)))
+                       .value_or(schema::MidiInstrumentWavetableSubShape::Sine);
+    out.subLevel = p.sub.on ? static_cast<double>(p.sub.level) : 0.0;
+    out.subOctave = p.sub.octave;
+    out.noiseOn = p.noise.on;
+    out.noiseType = schema::fromJsonString_MidiInstrumentWavetableNoiseType(QString::fromUtf8(noiseTypeName(p.noise.type)))
+                        .value_or(schema::MidiInstrumentWavetableNoiseType::White);
+    out.noiseLevel = p.noise.on ? static_cast<double>(p.noise.level) : 0.0;
+    out.filterOn = p.filter.on;
+    out.filterType = schema::fromJsonString_MidiFilterType(QString::fromUtf8(p.filter.on ? filterTypeName(p.filter.type) : "none"))
+                         .value_or(schema::MidiFilterType::Lp24);
+    out.cutoffHz = static_cast<double>(p.filter.cutoffHz);
+    out.resonance = static_cast<double>(p.filter.resonance);
+    out.drive = static_cast<double>(p.filter.drive);
+    out.filterEnvAmount = static_cast<double>(p.filter.envAmount) * 4.0;
+    out.keyTrack = static_cast<double>(p.filter.keyTrack);
+    out.ampEnv = envToTyped(p.ampEnv);
+    out.modEnv = envToTyped(p.modEnv);
+    schema::MidiInstrumentWavetableLfo lfo;
+    lfo.shape = schema::fromJsonString_MidiInstrumentWavetableLfoShape(QString::fromUtf8(lfoShapeName(p.lfo.shape)))
+                    .value_or(schema::MidiInstrumentWavetableLfoShape::Sine);
+    lfo.rateHz = static_cast<double>(p.lfo.rateHz);
+    lfo.tempoSync = p.lfo.tempoSync;
+    lfo.syncDiv = p.lfo.syncDiv;
+    lfo.riseSec = static_cast<double>(p.lfo.riseSec);
+    lfo.phase = static_cast<double>(p.lfo.phase);
+    lfo.retrig = p.lfo.retrig;
+    lfo.toPitch = static_cast<double>(p.lfo.toPitch);
+    lfo.toPos = static_cast<double>(p.lfo.toPos);
+    lfo.toCutoff = static_cast<double>(p.lfo.toCutoff);
+    out.lfo = schema::Box<schema::MidiInstrumentWavetableLfo>(std::move(lfo));
+    out.velToAmp = static_cast<double>(p.velToAmp);
+    out.velToCutoff = static_cast<double>(p.velToCutoff);
+    out.mono = p.mono;
+    out.legato = p.legato;
+    out.glideMs = static_cast<double>(p.glideSec) * 1000.0;
+    out.pitchBendRange = static_cast<double>(p.pitchBendRange);
+    out.modWheel = static_cast<double>(p.modWheel);
+    out.masterVolume = static_cast<double>(p.masterVolume);
+    out.gainDb = gainDbFromMasterVolume(p.masterVolume);
+    return out;
 }
 
+QJsonObject wavetableParamsToJson(const WavetableSynthParams& p, const QString& presetId) {
+    return schema::toJson_MidiInstrument(wavetableParamsToTyped(p, presetId)).toObject();
+}
+
+WavetableSynthParams wavetableParamsFromTyped(const schema::MidiInstrumentWavetable& in) {
+    WavetableSynthParams p;
+    if (in.preset) {
+        if (const auto* preset = findWavetablePreset(in.preset->toStdString())) {
+            p = preset->params;
+        }
+    }
+    parseOscTyped(in.oscA, p.oscA);
+    parseOscTyped(in.oscB, p.oscB);
+
+    p.sub.level = static_cast<float>(clampFinite(in.subLevel, 0.0, 1.0, p.sub.level));
+    p.sub.on = in.subOn ? *in.subOn : (p.sub.level > 0.0f);
+    if (in.subShape) p.sub.shape = subShapeFromName(schema::toJsonString(*in.subShape).toStdString());
+    p.sub.octave = static_cast<int>(clampFinite(static_cast<double>(in.subOctave), -2.0, 0.0, p.sub.octave));
+
+    p.noise.level = static_cast<float>(clampFinite(in.noiseLevel, 0.0, 1.0, p.noise.level));
+    p.noise.on = in.noiseOn ? *in.noiseOn : (p.noise.level > 0.0f);
+    if (in.noiseType) p.noise.type = noiseTypeFromName(schema::toJsonString(*in.noiseType).toStdString());
+
+    const auto ft = filterTypeFromName(schema::toJsonString(in.filterType).toStdString());
+    if (ft == FilterType::None) {
+        p.filter.on = false;
+    } else {
+        p.filter.type = ft;
+        p.filter.on = in.filterOn ? *in.filterOn : true;
+    }
+    p.filter.cutoffHz = static_cast<float>(clampFinite(in.cutoffHz, 20.0, 20000.0, p.filter.cutoffHz));
+    p.filter.resonance = static_cast<float>(clampFinite(in.resonance, 0.0, 0.99, p.filter.resonance));
+    p.filter.drive = static_cast<float>(clampFinite(in.drive, 0.0, 1.0, p.filter.drive));
+    // The document stores filterEnvAmount in octaves (-4..+4). The engine stores -1..+1.
+    p.filter.envAmount = static_cast<float>(clampFinite(in.filterEnvAmount * 0.25, -1.0, 1.0, p.filter.envAmount));
+    p.filter.keyTrack = static_cast<float>(clampFinite(in.keyTrack, 0.0, 1.0, p.filter.keyTrack));
+
+    parseEnvTyped(in.ampEnv, p.ampEnv);
+    parseEnvTyped(in.modEnv, p.modEnv);
+
+    if (in.lfo) {
+        const auto& lfo = in.lfo->get();
+        if (lfo.shape) p.lfo.shape = lfoShapeFromName(schema::toJsonString(*lfo.shape).toStdString());
+        if (lfo.rateHz) p.lfo.rateHz = static_cast<float>(clampFinite(*lfo.rateHz, 0.02, 30.0, p.lfo.rateHz));
+        if (lfo.tempoSync) p.lfo.tempoSync = *lfo.tempoSync;
+        if (lfo.syncDiv) p.lfo.syncDiv = static_cast<int>(clampFinite(static_cast<double>(*lfo.syncDiv), 0.0, kLfoSyncDivCount - 1, p.lfo.syncDiv));
+        if (lfo.riseSec) p.lfo.riseSec = static_cast<float>(clampFinite(*lfo.riseSec, 0.0, 5.0, p.lfo.riseSec));
+        if (lfo.phase) p.lfo.phase = static_cast<float>(clampFinite(*lfo.phase, 0.0, 1.0, p.lfo.phase));
+        if (lfo.retrig) p.lfo.retrig = *lfo.retrig;
+        if (lfo.toPitch) p.lfo.toPitch = static_cast<float>(clampFinite(*lfo.toPitch, -1.0, 1.0, p.lfo.toPitch));
+        if (lfo.toPos) p.lfo.toPos = static_cast<float>(clampFinite(*lfo.toPos, -1.0, 1.0, p.lfo.toPos));
+        if (lfo.toCutoff) p.lfo.toCutoff = static_cast<float>(clampFinite(*lfo.toCutoff, -1.0, 1.0, p.lfo.toCutoff));
+    }
+
+    if (in.velToAmp) p.velToAmp = static_cast<float>(clampFinite(*in.velToAmp, 0.0, 1.0, p.velToAmp));
+    if (in.velToCutoff) p.velToCutoff = static_cast<float>(clampFinite(*in.velToCutoff, -1.0, 1.0, p.velToCutoff));
+    if (in.mono) p.mono = *in.mono;
+    if (in.legato) p.legato = *in.legato;
+    if (in.glideMs) p.glideSec = static_cast<float>(clampFinite(*in.glideMs / 1000.0, 0.0, 2.0, p.glideSec));
+    if (in.pitchBendRange) p.pitchBendRange = static_cast<float>(clampFinite(*in.pitchBendRange, 0.0, 24.0, p.pitchBendRange));
+    if (in.modWheel) p.modWheel = static_cast<float>(clampFinite(*in.modWheel, 0.0, 1.0, p.modWheel));
+    if (in.masterVolume) {
+        p.masterVolume = static_cast<float>(clampFinite(*in.masterVolume, 0.0, 1.5, p.masterVolume));
+    } else {
+        p.masterVolume = masterVolumeFromGainDb(in.gainDb);
+    }
+    if (in.fableParams && in.fableParams->isObject()) {  // json-boundary: fableParams is an opaque legacy import blob in the schema
+        applyFableParams(in.fableParams->toObject(), p);
+    }
+    return p;
+}
+
+// json-boundary: tolerant parse of a QML property or a legacy web instrument object
 WavetableSynthParams wavetableParamsFromJson(const QJsonObject& instrument) {
     WavetableSynthParams p;
     if (instrument.value(u"preset").isString()) {

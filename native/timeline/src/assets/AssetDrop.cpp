@@ -1,6 +1,7 @@
 #include "assets/AssetDrop.h"
 #include "assets/AssetClip.h"
 #include "edit/EditActions.h"
+#include "edit/StructureEdits.h"
 #include <QJsonArray>
 #include <QSet>
 #include <algorithm>
@@ -72,100 +73,138 @@ double snapAssetDropMs(const QJsonArray& clips, const QString& trackId, double a
     return nearestEnd.value_or(atMs);
 }
 
+
 namespace {
-QJsonObject makeTrack(const QString& type, const QString& name, int index) {
-    return {{"id", nt::edit::newId()}, {"name", name}, {"type", type}, {"index", index},
-        {"visible", true}, {"locked", false}};
-}
+namespace st = nt::edit::structural;
+using nt::schema::TimelineTrack;
+using TrackBox = nt::schema::Box<TimelineTrack>;
+
+// snapAssetDropMs over typed rows.
+double snapDropMs(const nt::schema::Document& doc, const QString& trackId, double atMs, double snapMs) {
+    std::optional<double> nearestEnd;
+    for (const auto& box : doc.clips) {
+        if (box->trackIdOr() != trackId) { continue; }
+        const double start = box->startMsOr();
+        const double duration = box->durationMsOr();
+        const double end = start + duration;
+        if (atMs > start && atMs < end) { return atMs >= start + duration / 2 ? end : atMs; }
+        if (end <= atMs && atMs - end <= snapMs && (!nearestEnd || end > *nearestEnd)) { nearestEnd = end; }
+    }
+    return nearestEnd.value_or(atMs);
 }
 
-QJsonObject dropAsset(QJsonObject raw, const QJsonObject& payload) {
+// makeTrack on typed rows.
+TrackBox freshTrack(const QString& type, const QString& name, std::size_t index) {
+    TimelineTrack track;
+    track = track.withId(nt::edit::newId()).withName(name).withIndex(static_cast<int64_t>(index)).withVisible(true).withLocked(false);
+    // The type is "audio" or "video", which the schema accepts.
+    track = track.withType(*nt::schema::fromJsonString_TimelineTrackType(type));
+    return TrackBox(std::move(track));
+}
+}  // namespace
+
+nt::app::EditResult dropAssetEdit(const nt::schema::Root& root, const QJsonObject& payload) {
+    if (!root) { return {}; }
     const auto asset = payload.value("asset").toObject();
     const auto mediaType = assetMediaType(asset);
-    if (mediaType.isEmpty() || asset.value("id").toString().isEmpty()) { return raw; }
-    auto tracks = raw.value("tracks").toArray();
-    auto clips = raw.value("clips").toArray();
+    if (mediaType.isEmpty() || asset.value("id").toString().isEmpty()) { return {}; }
+    std::vector<TrackBox> tracks(root->tracks.begin(), root->tracks.end());
     auto trackId = payload.value("trackId").toString();
     const bool newTrack = trackId.isEmpty();
-    QJsonObject target;
+    TrackBox target{TimelineTrack{}};
+    bool haveTarget = false;
     if (newTrack) {
         // TimelineStore.addTrack appends through insertTrackAt, which
         // renumbers the existing rows before the new track is placed.
-        for (qsizetype i = 0; i < tracks.size(); ++i) {
-            auto track = tracks[i].toObject();
-            track.insert("index", static_cast<int>(i));
-            tracks[i] = track;
+        for (std::size_t i = 0; i < tracks.size(); ++i) {
+            const auto renumbered = tracks[i]->withIndex(static_cast<int64_t>(i));
+            if (!(renumbered == tracks[i].get())) { tracks[i] = TrackBox(renumbered); }
         }
         const QString type = mediaType == "audio" ? "audio" : "video";
-        target = makeTrack(type, type + ' ' + QString::number(tracks.size() + 1), tracks.size());
-        trackId = target.value("id").toString();
-        tracks.append(target);
+        target = freshTrack(type, type + ' ' + QString::number(tracks.size() + 1), tracks.size());
+        haveTarget = true;
+        trackId = target->idOr();
+        tracks.push_back(target);
     } else {
-        for (const auto& value : tracks) {
-            if (value.toObject().value("id").toString() == trackId) { target = value.toObject(); break; }
+        for (const auto& track : tracks) {
+            if (track->idOr() == trackId) { target = track; haveTarget = true; break; }
         }
     }
-    if (target.isEmpty() || target.value("locked").toBool() ||
-        !nt::edit::clipFitsTrack(mediaType, target.value("type").toString())) { return raw; }
+    if (!haveTarget || target->lockedOr() || !nt::edit::clipFitsTrack(mediaType, target->typeOr())) { return {}; }
     const auto mode = payload.value("mode").toString("overlap");
-    if (mode != "overlap" && mode != "overwrite" && mode != "insert") { return raw; }
-    double start = payload.contains("atBar") || payload.contains("beat")
-        ? nt::edit::resolveMusicTime(raw, payload, QStringLiteral("startMs"))
-        : std::max(0.0, std::floor(payload.value("startMs").toDouble() + 0.5));
-    if (!newTrack && mode != "overlap") {
-        start = snapAssetDropMs(clips, trackId, start, payload.value("snapMs").toDouble());
+    if (mode != "overlap" && mode != "overwrite" && mode != "insert") { return {}; }
+    double start;
+    if (payload.contains("atBar") || payload.contains("beat")) {
+        start = st::resolveMusicTime(*root, payload, QStringLiteral("startMs"));
+    } else {
+        start = std::max(0.0, std::floor(payload.value("startMs").toDouble() + 0.5));
     }
-    auto video = assetToClip(asset, trackId, start);
-    if (!video) { return raw; }
-    if (mediaType == "video" && target.value("type").toString() == "video") {
+    if (!newTrack && mode != "overlap") { start = snapDropMs(*root, trackId, start, payload.value("snapMs").toDouble()); }
+    const auto videoJson = assetToClip(asset, trackId, start);
+    if (!videoJson) { return {}; }
+    // The clip is built from the asset of the payload: a boundary, decoded once.
+    auto video = st::Clip::fromJson(*videoJson);
+    auto work = st::workOf(root);
+    if (mediaType == "video" && target->typeOr() == "video") {
         const auto linkId = nt::edit::newId();
-        video->insert("linkId", linkId);
-        const auto duration = video->value("durationMs").toDouble();
+        video = st::withLinkId(std::move(video), linkId);
+        const auto duration = video.durationMsOr();
         QSet<QString> occupiedTracks;
-        for (const auto& value : clips) {
-            const auto clip = value.toObject();
-            const double clipStart = clip.value("startMs").toDouble();
-            if (clipStart < start + duration && clipStart + clip.value("durationMs").toDouble() > start) {
-                occupiedTracks.insert(clip.value("trackId").toString());
-            }
+        for (const auto& box : root->clips) {
+            const double clipStart = box->startMsOr();
+            if (clipStart < start + duration && clipStart + box->durationMsOr() > start) { occupiedTracks.insert(box->trackIdOr()); }
         }
         QString audioTrack;
-        for (const auto& value : tracks) {
-            const auto track = value.toObject();
-            if (track.value("type").toString() != "audio" || track.value("locked").toBool()) { continue; }
-            const auto id = track.value("id").toString();
-            if (!occupiedTracks.contains(id)) { audioTrack = id; break; }
+        for (const auto& track : tracks) {
+            if (track->typeOr() != "audio" || track->lockedOr()) { continue; }
+            if (!occupiedTracks.contains(track->idOr())) { audioTrack = track->idOr(); break; }
         }
         if (audioTrack.isEmpty()) {
-            const auto track = makeTrack("audio", "Audio", tracks.size());
-            audioTrack = track.value("id").toString();
-            tracks.append(track);
+            const auto track = freshTrack("audio", "Audio", tracks.size());
+            audioTrack = track->idOr();
+            tracks.push_back(track);
         }
-        clips.append(*video);
-        clips.append(QJsonObject{{"id", nt::edit::newId()}, {"trackId", audioTrack},
-            {"name", asset.value("name").toString() + " (audio)"}, {"startMs", start},
-            {"durationMs", duration}, {"mediaType", "audio"}, {"sourceType", "imported"},
-            {"status", "generating"}, {"locked", false}, {"versions", QJsonArray{}}, {"linkId", linkId}});
+        work.emplace_back(video);
+        auto audio = st::newClip(nt::edit::newId())
+                         .withTrackId(audioTrack)
+                         .withName(asset.value("name").toString() + " (audio)")
+                         .withStartMs(start)
+                         .withDurationMs(duration)
+                         .withMediaType(nt::schema::TimelineClipMediaType::Audio)
+                         .withSourceType(nt::schema::TimelineClipSourceType::Imported)
+                         .withStatus(nt::schema::TimelineClipStatus::Generating);
+        work.emplace_back(st::withLinkId(std::move(audio), linkId));
     } else {
-        clips.append(*video);
+        work.emplace_back(video);
     }
-    nt::edit::EditDoc doc;
-    for (const auto& clip : clips) { doc.clips.push_back(clip.toObject()); }
-    for (const auto& value : tracks) {
-        const auto track = value.toObject();
-        doc.tracks.push_back({track.value("id").toString(), track.value("type").toString(), track.value("locked").toBool()});
-    }
-    for (const auto& value : raw.value("mediaTracks").toArray()) {
-        doc.clipsWithMediaTracks.insert(value.toObject().value("clipId").toString());
-    }
-    QJsonArray resolved;
-    try {
-        for (const auto& clip : nt::edit::resolveDropAction(doc, {video->value("id").toString()}, mode)) {
-            resolved.append(clip);
+    nt::schema::Rows<TimelineTrack> trackRows;
+    for (const auto& track : tracks) { trackRows = std::move(trackRows).push_back(track); }
+    const auto withTracks = std::make_shared<const nt::schema::Document>(root->withTracks(std::move(trackRows)));
+    const auto intermediate = st::materialize(withTracks, work);
+    // EditActions resolveDropAction: the document's tempo is not read here.
+    auto resolved = work;
+    if (mode != "overlap") {
+        const nt::edit::DocIndex index(intermediate);
+        const auto lockedClips = index.lockedTargetIds();
+        nt::edit::IdSet moved;
+        if (!lockedClips.count(video.id)) { moved.insert(video.id); }
+        if (!moved.empty()) {
+            nt::edit::RippleOptions options;
+            options.lockedTrackIds = index.lockedTrackIds();
+            options.lockedClipIds = lockedClips;
+            try {
+                resolved = st::resolveDrop(intermediate, work, moved, mode, options);
+            } catch (const nt::edit::OpError&) { return {}; }
+            const auto owners = st::mediaOwnerIds(*root);
+            if (!owners.empty()) {
+                nt::edit::IdSet kept;
+                for (const auto& box : resolved) { kept.insert(box->id); }
+                for (const auto& box : work) {
+                    if (owners.count(box->id) && !kept.count(box->id)) { resolved = work; break; }
+                }
+            }
         }
-    } catch (const nt::edit::OpError&) { return raw; }
-    raw.insert("tracks", tracks);
-    raw.insert("clips", resolved);
-    return raw;
+    }
+    return {st::materialize(withTracks, resolved), {}};
 }
 }

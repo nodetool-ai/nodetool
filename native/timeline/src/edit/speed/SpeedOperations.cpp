@@ -1,5 +1,7 @@
 #include "SpeedOperations.h"
 #include "edit/EditActions.h"
+#include "edit/ClipChromeEdits.h"
+#include "edit/TypedEdits.h"
 #include <QHash>
 #include <QJsonArray>
 #include <algorithm>
@@ -214,101 +216,108 @@ QJsonObject setClipSpeed(QJsonObject raw, const QJsonObject& payload) {
     }
     return withClips(raw, retime(base, members, ids, speed));
 }
-QJsonObject setClipTimeRemap(QJsonObject raw, const QJsonObject& payload) {
-    const auto doc = editDoc(raw);
+// The Speed inspector's time remap: enable, disable, clear, add, remove and patch one keyframe.
+// A refusal returns no root, as the JSON edit returned its input.
+nt::app::EditResult setClipTimeRemap(const nt::schema::Root& root, const QJsonObject& payload) {
+    using nt::schema::ClipTimeRemap;
+    using nt::schema::ClipTimeRemapKeyframesItem;
     const auto id = payload.value("clipId").toString();
-    auto clips = doc.clips;
-    const auto found = std::find_if(clips.begin(), clips.end(), [&](const auto& c) { return clipId(c) == id; });
-    if (found == clips.end() || !editableUserTargets(doc, {id}, false, false).count(id)) {
-        return raw;
-    }
-    auto& clip = *found;
+    const auto at = nt::edit::chrome::findClipRow(root, id);
+    if (!at) { return {}; }
+    nt::edit::DocIndex index(root);
+    if (!index.editable(id, false, false)) { return {}; }
+    const auto& original = root->clips[*at].get();
+    auto clip = original;
+    const auto writeRemap = [&clip](std::optional<ClipTimeRemap> remap) {
+        if (remap) {
+            clip.editCold([&](auto& cold) { cold.timeRemap = nt::schema::Box<ClipTimeRemap>(std::move(*remap)); });
+        } else if (clip.timeRemap()) {
+            clip.editCold([](auto& cold) { cold.timeRemap.reset(); });
+        }
+        nt::schema::dropExtrasKey(clip.extras, QStringLiteral("timeRemap"));
+    };
+    const auto keyframe = [](double t, double sourceMs) {
+        ClipTimeRemapKeyframesItem item;
+        item.t = t;
+        item.sourceMs = sourceMs;
+        return item;
+    };
     const auto operation = payload.value("operation").toString();
     if (operation == "clear" || operation == "disable") {
-        clip.remove("timeRemap");
+        writeRemap(std::nullopt);
     } else if (operation == "enable") {
-        if (!clip.value("timeRemap").isObject()) {
-            const double in = numberOr(clip, "inPointMs", 0);
-            clip.insert(
-                "timeRemap",
-                QJsonObject{{"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"sourceMs", in}},
-                                                     QJsonObject{{"t", 1},
-                                                                 {"sourceMs", numberOr(clip, "outPointMs",
-                                                                                       in + clipDurationMs(clip) *
-                                                                                                sourceRate(clip))}}}}});
+        // An object under `timeRemap` that did not decode (in extras) also counts as present.
+        if (!clip.timeRemap() && !clip.extras.value("timeRemap").isObject()) {
+            const double in = clip.inPointMsOr(0);
+            nt::schema::List<ClipTimeRemapKeyframesItem> frames;
+            frames = frames.push_back(keyframe(0, in));
+            frames = frames.push_back(keyframe(1, clip.outPointMsOr(in + clip.durationMsOr(0) * nt::edit::sourceRate(clip))));
+            ClipTimeRemap remap;
+            remap.keyframes = std::move(frames);
+            writeRemap(std::move(remap));
         }
     } else {
-        auto frames = clip.value("timeRemap").toObject().value("keyframes").toArray();
-        const int index = payload.value("index").toInt(-1);
+        std::vector<ClipTimeRemapKeyframesItem> frames;
+        if (clip.timeRemap()) {
+            const auto& list = clip.timeRemap()->get().keyframes;
+            frames.assign(list.begin(), list.end());
+        }
+        const int at2 = payload.value("index").toInt(-1);
         if (operation == "add") {
-            const auto last = frames.isEmpty() ? QJsonObject{} : frames.last().toObject();
+            const ClipTimeRemapKeyframesItem last = frames.empty() ? ClipTimeRemapKeyframesItem{} : frames.back();
+            const bool hasLast = !frames.empty();
             const auto taken = [&](double t) {
-                return std::any_of(frames.begin(), frames.end(),
-                                   [&](const auto& f) { return f.toObject().value("t").toDouble() == t; });
+                return std::any_of(frames.begin(), frames.end(), [&](const auto& f) { return f.tOr() == t; });
             };
-            const double candidate = std::min(1.0, last.value("t").toDouble() + 0.1);
-            const double previous = frames.size() < 2 ? 0 : frames[frames.size() - 2].toObject().value("t").toDouble();
-            const double t = taken(candidate) ? (previous + numberOr(last, "t", 1)) / 2 : candidate;
-            if (taken(t)) {
-                return raw;
-            }
-            frames.append(QJsonObject{{"t", t}, {"sourceMs", last.value("sourceMs").toDouble()}});
+            const double lastT = hasLast ? last.tOr() : 0;
+            const double candidate = std::min(1.0, lastT + 0.1);
+            const double previous = frames.size() < 2 ? 0 : frames[frames.size() - 2].tOr();
+            // numberOr(last, "t", 1): an empty `last` has no number, so 1.
+            const double t = taken(candidate) ? (previous + (hasLast ? lastT : 1)) / 2 : candidate;
+            if (taken(t)) { return {}; }
+            frames.push_back(keyframe(t, hasLast ? last.sourceMsOr() : 0));
         } else if (operation == "remove") {
-            if (index < 0 || index >= frames.size()) {
-                return raw;
-            }
-            frames.removeAt(index);
+            if (at2 < 0 || static_cast<std::size_t>(at2) >= frames.size()) { return {}; }
+            frames.erase(frames.begin() + at2);
         } else if (operation == "patch") {
-            if (index < 0 || index >= frames.size()) {
-                return raw;
-            }
-            auto frame = frames[index].toObject();
+            if (at2 < 0 || static_cast<std::size_t>(at2) >= frames.size()) { return {}; }
+            auto frame = frames[static_cast<std::size_t>(at2)];
             const auto patch = payload.value("patch").toObject();
             for (const auto& key : {QString("t"), QString("sourceMs")}) {
-                if (!patch.contains(key)) {
-                    continue;
-                }
+                if (!patch.contains(key)) { continue; }
                 const auto value = patch.value(key);
                 bool ok = value.isDouble();
                 const double number = ok ? value.toDouble() : value.toString().trimmed().toDouble(&ok);
-                if (!ok || !std::isfinite(number)) {
-                    return raw;
-                }
+                if (!ok || !std::isfinite(number)) { return {}; }
                 const double clamped = key == "t" ? std::clamp(number, 0.0, 1.0) : std::max(0.0, number);
                 if (key == "t") {
-                    for (qsizetype i = 0; i < frames.size(); ++i) {
-                        if (i != index && frames[i].toObject().value("t").toDouble() == clamped) {
-                            return raw;
-                        }
+                    for (std::size_t i = 0; i < frames.size(); ++i) {
+                        if (static_cast<int>(i) != at2 && frames[i].tOr() == clamped) { return {}; }
                     }
+                    frame = frame.withT(clamped);
+                } else {
+                    frame = frame.withSourceMs(clamped);
                 }
-                frame.insert(key, clamped);
             }
             if (patch.contains("easing")) {
                 const auto easing = patch.value("easing").toString().trimmed();
                 if (easing.isEmpty()) {
-                    frame.remove("easing");
+                    frame.easing.reset();
+                    nt::schema::dropExtrasKey(frame.extras, QStringLiteral("easing"));
                 } else {
-                    frame.insert("easing", easing);
+                    frame.easing = easing;
+                    nt::schema::dropExtrasKey(frame.extras, QStringLiteral("easing"));
                 }
             }
-            frames[index] = frame;
+            frames[static_cast<std::size_t>(at2)] = std::move(frame);
         } else {
-            return raw;
+            return {};
         }
-        ClipList ordered;
-        for (const auto& f : frames) {
-            ordered.push_back(f.toObject());
-        }
-        std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) {
-            return a.value("t").toDouble() < b.value("t").toDouble();
-        });
-        QJsonArray sorted;
-        for (const auto& f : ordered) {
-            sorted.append(f);
-        }
-        clip.insert("timeRemap", QJsonObject{{"keyframes", sorted}});
+        std::stable_sort(frames.begin(), frames.end(), [](const auto& a, const auto& b) { return a.tOr() < b.tOr(); });
+        ClipTimeRemap remap;
+        remap.keyframes = nt::schema::List<ClipTimeRemapKeyframesItem>(frames.begin(), frames.end());
+        writeRemap(std::move(remap));
     }
-    return withClips(raw, clips);
+    return {nt::edit::chrome::replaceClipRow(root, *at, std::move(clip)), {}};
 }
 } // namespace nt::speed

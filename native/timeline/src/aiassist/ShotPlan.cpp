@@ -1,6 +1,9 @@
 #include "aiassist/ShotPlan.h"
 #include "ai/catalog/ModelCatalog.h"
 #include "aiassist/AssistDocument.h"
+#include "aiassist/JsonBoundary.h"
+#include "aiassist/StoryEdits.h"
+#include "edit/TypedEdits.h"
 #include "aiassist/AgentBridge.h"
 #include "edit/EditActions.h"
 #include <QSet>
@@ -282,39 +285,8 @@ QJsonObject acceptShotCandidate(QJsonObject board, const QString& shotId, const 
 bool shotClipEditable(const QJsonObject& timeline, const QString& clipId) {
     return frozen(timeline).count(clipId) == 0;
 }
-QJsonObject linkShot(QJsonObject timeline, const QJsonObject& input) {
-    auto clips = timeline.value("clips").toArray(); QJsonObject source;
-    QStringList ids; for (const auto& value : clips) { ids.append(value.toObject().value("id").toString()); }
-    const auto resolved = resolveId(input.value("clipId").toString(), ids); if (!resolved) { return timeline; }
-    for (const auto& value : clips) { if (value.toObject().value("id").toString() == *resolved) { source = value.toObject(); break; } }
-    const auto locked = frozen(timeline);
-    if (source.isEmpty() || locked.count(source.value("id").toString()) || !source.value("scriptLineId").toString().isEmpty() || source.value("mediaType") != "video") { return timeline; }
-    const bool unlink = input.value("unlink").toBool();
-    if (!unlink && (input.value("boardId").toString().isEmpty() || input.value("shotId").toString().isEmpty())) { return timeline; }
-    for (qsizetype i = 0; i < clips.size(); ++i) {
-        auto candidate = clips.at(i).toObject();
-        const bool partner = candidate.value("id") == source.value("id") || (!source.value("linkId").toString().isEmpty() && candidate.value("linkId") == source.value("linkId") && (unlink || candidate.value("mediaType") == "audio") &&
-            (!unlink || candidate.value("storyboardShotId") == source.value("storyboardShotId")));
-        if (!partner || !candidate.value("scriptLineId").toString().isEmpty() || locked.count(candidate.value("id").toString())) { continue; }
-        if (unlink) { candidate.remove("storyboardBoardId"); candidate.remove("storyboardShotId"); }
-        else { candidate.insert("storyboardBoardId", input.value("boardId")); candidate.insert("storyboardShotId", input.value("shotId")); }
-        clips[i] = candidate;
-    }
-    timeline.insert("clips", clips); return timeline;
-}
-QJsonObject insertDerivedClip(QJsonObject timeline, const QJsonObject& input) {
-    const auto source = input.value("source").toObject(); if (source.isEmpty() || !shotClipEditable(timeline, source.value("id").toString())) { return timeline; }
-    bool exists = false;
-    for (const auto& value : timeline.value("clips").toArray()) { if (value.toObject() == source) { exists = true; break; } }
-    if (!exists) { return timeline; }
-    auto tracks = timeline.value("tracks").toArray(); qsizetype slot = 0;
-    for (qsizetype i = 0; i < tracks.size(); ++i) { if (tracks.at(i).toObject().value("id") == source.value("trackId")) { slot = i; break; } }
-    const auto trackId = id(); tracks.insert(slot, QJsonObject{{"id", trackId}, {"type", "video"}, {"name", "Derived shots"}, {"visible", true}, {"locked", false}});
-    for (qsizetype i = 0; i < tracks.size(); ++i) { auto track = tracks.at(i).toObject(); track.insert("index", static_cast<int>(i)); tracks[i] = track; }
-    auto clips = timeline.value("clips").toArray(); clips.append(QJsonObject{{"id", id()}, {"trackId", trackId}, {"name", input.value("name")}, {"startMs", source.value("startMs")}, {"durationMs", source.value("durationMs")},
-        {"mediaType", "video"}, {"sourceType", "imported"}, {"status", "draft"}, {"locked", false}, {"versions", QJsonArray{}}, {"storyboardBoardId", source.value("storyboardBoardId")}, {"storyboardShotId", input.value("shotId")}});
-    timeline.insert("tracks", tracks); timeline.insert("clips", clips); return timeline;
-}
+QJsonObject linkShot(QJsonObject timeline, const QJsonObject& input) { return typed::viaTyped(timeline, typed::linkShot, input); }
+QJsonObject insertDerivedClip(QJsonObject timeline, const QJsonObject& input) { return typed::viaTyped(timeline, typed::insertDerivedClip, input); }
 QJsonObject deriveShot(QJsonObject board, const QJsonObject& sourceClip, const QJsonArray& references, const QString& action, const QString& newShotId) {
     auto document = board.value("document").toObject(); auto shots = document.value("shots").toArray();
     for (qsizetype i = 0; i < shots.size(); ++i) {
@@ -328,5 +300,73 @@ QJsonObject deriveShot(QJsonObject board, const QJsonObject& sourceClip, const Q
         document.insert("shots", shots); board.insert("document", document); return board;
     }
     return board;
+}
+}
+namespace nt::aiassist::typed {
+using app::EditResult;
+using schema::Box;
+using schema::TimelineClip;
+namespace {
+// The key as the JSON form held it: Undefined when absent.
+QJsonValue shotIdValue(const TimelineClip& clip) {
+    return clip.storyboardShotId() ? QJsonValue(*clip.storyboardShotId()) : clip.extras.value(u"storyboardShotId");
+}
+}
+
+EditResult linkShot(const schema::Root& root, const QJsonObject& input) {
+    nt::edit::DocIndex index(root);
+    const auto resolved = resolveId(input.value("clipId").toString(), clipIds(*root));
+    if (!resolved) { return {}; }
+    const auto at = index.clipIndex(*resolved);
+    if (!at) { return {}; }
+    const auto& source = index.clipAt(*at);
+    const auto locked = index.lockedTargetIds();
+    if (locked.count(source.idOr()) || !source.scriptLineIdOr().isEmpty() || source.mediaTypeOr() != u"video") { return {}; }
+    const bool unlink = input.value("unlink").toBool();
+    if (!unlink && (input.value("boardId").toString().isEmpty() || input.value("shotId").toString().isEmpty())) { return {}; }
+    const auto link = source.linkIdOr();
+    nt::edit::ClipChanges changes(index);
+    for (std::size_t i = 0; i < index.clipCount(); ++i) {
+        const auto& candidate = index.clipAt(i);
+        const bool partner = candidate.idOr() == source.idOr() ||
+            (!link.isEmpty() && candidate.linkIdOr() == link && (unlink || candidate.mediaTypeOr() == u"audio") &&
+             (!unlink || shotIdValue(candidate) == shotIdValue(source)));
+        if (!partner || !candidate.scriptLineIdOr().isEmpty() || locked.count(candidate.idOr())) { continue; }
+        auto next = candidate;
+        const auto board = input.value("boardId").toString(), shot = input.value("shotId").toString();
+        next.editCold([&](auto& cold) {
+            if (unlink) { cold.storyboardBoardId.reset(); cold.storyboardShotId.reset(); }
+            else { cold.storyboardBoardId = board; cold.storyboardShotId = shot; }
+        });
+        schema::dropExtrasKey(next.extras, QStringLiteral("storyboardBoardId"));
+        schema::dropExtrasKey(next.extras, QStringLiteral("storyboardShotId"));
+        changes.set(i, std::move(next));
+    }
+    return {changes.commit(), {}};
+}
+
+EditResult insertDerivedClip(const schema::Root& root, const QJsonObject& input) {
+    const auto source = input.value("source").toObject();
+    nt::edit::DocIndex index(root);
+    if (source.isEmpty() || index.lockedTargetIds().count(source.value("id").toString())) { return {}; }
+    // The source clip is the one the caller observed, compared as typed clips.
+    const auto observed = newClip(source);
+    bool exists = false;
+    for (const auto& box : root->clips) { if (box.get() == observed) { exists = true; break; } }
+    if (!exists) { return {}; }
+    auto tracks = root->tracks;
+    std::size_t slot = 0;
+    for (std::size_t i = 0; i < tracks.size(); ++i) { if (QJsonValue(tracks[i]->idOr()) == source.value("trackId")) { slot = i; break; } }
+    const auto trackId = id();
+    tracks = tracks.insert(slot, newTrack({{"id", trackId}, {"type", "video"}, {"name", "Derived shots"}, {"visible", true}, {"locked", false}}));
+    for (std::size_t i = 0; i < tracks.size(); ++i) {
+        const auto& track = tracks[i].get();
+        if (!track.has(schema::TimelineTrack::Field::Index) || track.index != static_cast<int64_t>(i)) {
+            tracks = tracks.set(i, Box<schema::TimelineTrack>(track.withIndex(static_cast<int64_t>(i))));
+        }
+    }
+    const auto clip = newClip({{"id", id()}, {"trackId", trackId}, {"name", input.value("name")}, {"startMs", source.value("startMs")}, {"durationMs", source.value("durationMs")},
+        {"mediaType", "video"}, {"sourceType", "imported"}, {"status", "draft"}, {"locked", false}, {"versions", QJsonArray{}}, {"storyboardBoardId", source.value("storyboardBoardId")}, {"storyboardShotId", input.value("shotId")}});
+    return finish(root, root->withTracks(std::move(tracks)).withClips(root->clips.push_back(Box<TimelineClip>(clip))));
 }
 }

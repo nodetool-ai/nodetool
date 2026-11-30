@@ -1,6 +1,8 @@
 #include "edit/TimingEdits.h"
 
 #include "edit/EditActions.h"
+#include "edit/MusicTypedClip.h"
+#include "edit/StructureEdits.h"
 #include "edit/TypedEdits.h"
 #include "model/DocumentFields.h"
 
@@ -746,11 +748,9 @@ schema::Root trimMusicClip(const schema::Root& root, const QJsonObject& p, std::
     if (p.contains(u"durationMs") && (head || p.contains(u"atBar") || p.contains(u"endMs"))) {
         throw OpError("Send durationMs or an edge position, not both");
     }
-    // sectionTime reads only the tempo of the document.
-    const QJsonObject tempo{{QStringLiteral("tempo"), doc.tempo() ? QJsonValue(doc.tempo()->get().toJson()) : doc.extras.value(u"tempo")}};
     const double at = head ? p.value(u"startMs").toDouble(-1)
                     : p.contains(u"durationMs") ? clip->startMsOr() + p.value(u"durationMs").toDouble()
-                                                : resolveMusicTime(tempo, p, QStringLiteral("endMs"));
+                                                : structural::resolveMusicTime(doc, p, QStringLiteral("endMs"));
     const QString link = p.value(u"linked").toBool(true) ? clipLinkId(*clip) : QString();
     const double delta = head ? clip->startMsOr() - at : at - clipEndMs(*clip);
     const auto limit = maxSourceDurationMs(p);
@@ -768,12 +768,7 @@ schema::Root trimMusicClip(const schema::Root& root, const QJsonObject& p, std::
                                    (member.quantize() || member.extras.contains(u"quantize"));
         std::vector<TimelineClip> pieces;
         if (head && (isLooped(member) || bakesQuantize)) {
-            // json-bridge: the loop unroll and the quantize bake have no typed form yet. Only this clip crosses.
-            const QJsonObject one{{QStringLiteral("clips"), QJsonArray{member.toJson()}},
-                                  {QStringLiteral("tempo"), QJsonObject{{QStringLiteral("bpm"), bpm}, {QStringLiteral("offsetMs"), offset}}}};
-            for (const auto& value : expandMusicLoops(one).value(u"clips").toArray()) {
-                pieces.push_back(TimelineClip::fromJson(value.toObject()));
-            }
+            pieces = mclip::unrollClip(member, bpm, offset);
         } else {
             pieces.push_back(member);
         }

@@ -1,10 +1,20 @@
 nt_sources(core
+    src/edit/ChannelEdits.h
+    src/edit/ChannelEdits.cpp
     src/edit/ClipOps.h
     src/edit/ClipOps.cpp
     src/edit/EditActions.h
     src/edit/EditActions.cpp
+    src/edit/MusicClipEdits.h
+    src/edit/MusicClipEdits.cpp
+    src/edit/MusicTypedClip.h
+    src/edit/MusicTypedClip.cpp
+    src/edit/MusicSectionEdits.h
+    src/edit/MusicSectionEdits.cpp
     src/edit/TimingEdits.h
     src/edit/TimingEdits.cpp
+    src/edit/StructureEdits.h
+    src/edit/StructureEdits.cpp
     src/edit/TypedEdits.h
     src/edit/TypedEdits.cpp
     src/edit/Keymap.h
@@ -26,6 +36,17 @@ function(nt_edit_tests)
         DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     nt_qt_test(tst_timingedits LIBS timeline_core Qt6::Test
         DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    nt_qt_test(tst_channeledits LIBS timeline_core timeline_audio Qt6::Test
+        DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
+    nt_qt_test(tst_chromeedits LIBS timeline_core Qt6::Test
+        SOURCES tests/tst_chromeedits.cpp src/app/MenuRegistry.cpp
+            src/edit/clipaudio/ClipAudioEdits.cpp src/edit/clipaudio/AudioEffects.cpp
+            src/edit/clipeffects/ClipEffectApply.cpp src/edit/inspectorsections/InspectorEditRegistrations.cpp
+            src/edit/keyframes/KeyframeEdits.cpp src/edit/speed/SpeedRegistrations.cpp
+            src/edit/transitions/TransitionRegistrations.cpp src/preview/crop/ReframeRegistrations.cpp
+        DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    nt_qt_test(tst_keyframeedits LIBS timeline_core Qt6::Test
+        DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endfunction()
 nt_tests(nt_edit_tests)

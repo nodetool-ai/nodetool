@@ -1,4 +1,5 @@
 #include "app/EditRegistry.h"
+#include "../../tests/JsonTestEdit.h"
 #include "app/PanelRegistry.h"
 #include "app/MenuRegistry.h"
 #include "model/TimelineModel.h"
@@ -334,7 +335,7 @@ Ui.ToolbarIconButton {
         model.undoStack()->undo();
         model.undoStack()->undo();
         QCOMPARE(model.documentJson(), before);
-        nt::app::registerEdit("test.settings", [](QJsonObject raw, const QJsonObject&) {
+        nt::app::registerEdit("test.settings", nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             raw.insert("width", 1280);
             raw.insert("fps", 24);
             auto tracks = raw.value("tracks").toArray();
@@ -343,7 +344,7 @@ Ui.ToolbarIconButton {
             tracks[0] = track;
             raw.insert("tracks", tracks);
             return raw;
-        });
+        }));
         QVERIFY(model.applyEdit("test.settings", {}));
         QCOMPARE(model.canvasWidth(), 1280);
         QCOMPARE(model.fps(), 24.0);

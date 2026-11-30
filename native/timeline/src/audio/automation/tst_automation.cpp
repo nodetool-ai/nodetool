@@ -34,7 +34,9 @@ class TestAutomation : public QObject {
     Q_OBJECT
 private slots:
     void unnamedMidiTrackDefault() {
-        const auto result = nt::tracks::addTrack(QJsonObject{{"tracks", QJsonArray{}}}, {{"type", "midi"}});
+        const auto root = std::make_shared<const nt::schema::Document>(
+            nt::schema::Document::fromJson(QJsonObject{{"tracks", QJsonArray{}}}));
+        const auto result = nt::tracks::addTrackEdit(root, {{"type", "midi"}}).root->toJson();
         QCOMPARE(result.value("tracks").toArray()[0].toObject().value("name").toString(), QString("midi 1"));
     }
     void concurrentReturnSnapshotsF16() {
@@ -368,16 +370,8 @@ private slots:
         QCOMPARE(edit(base, "setMasterLimiter", {{"enabled", "false"}}), base);
     }
     void insertEdits() {
-        auto doc = edit(document(), "addTrackEffect", {{"trackId","a"},{"effect","filter"}});
-        auto fx = doc["tracks"].toArray()[0].toObject()["effects"].toArray();
-        QCOMPARE(fx.size(), 1);
-        const auto id = fx[0].toObject()["id"].toString();
-        QVERIFY(QRegularExpression("^[0-9a-f]{32}$").match(id).hasMatch());
-        QCOMPARE(fx[0].toObject()["frequency"].toDouble(), 1000.);
-        doc = edit(doc, "updateTrackEffect", {{"trackId","a"},{"effectId",id},{"patch",QJsonObject{{"q",4}}}});
-        QCOMPARE(doc["tracks"].toArray()[0].toObject()["effects"].toArray()[0].toObject()["q"].toDouble(), 4.);
-        doc = edit(doc, "removeTrackEffect", {{"trackId","a"},{"effectId",id}});
-        QVERIFY(doc["tracks"].toArray()[0].toObject()["effects"].toArray().empty());
+        // Track effects are edited by TrackEffectEdits (tst_channeledits, tst_wiringw).
+        auto doc = document();
         doc = edit(doc, "addMasterEffect", {{"effect",QJsonObject{{"id","kept"},{"type","gain"},{"gainDb",3}}}});
         QCOMPARE(doc["master"].toObject()["effects"].toArray()[0].toObject()["id"].toString(), "kept");
         doc = edit(doc, "updateMasterEffect", {{"effectId","kept"},{"patch",QJsonObject{{"enabled",false}}}});

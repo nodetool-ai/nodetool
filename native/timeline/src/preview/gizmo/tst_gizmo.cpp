@@ -1,3 +1,4 @@
+#include "../../../tests/JsonTestEdit.h"
 #include "preview/ClipFieldJson.h"
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "GizmoMath.h"
@@ -96,11 +97,11 @@ private slots:
         bind(controller, model, clock);
         QVERIFY(controller.available());
         const auto before = controller.clipCorners();
-        QVERIFY(model.applyEdit("Resize canvas", {}, [](QJsonObject raw, const QJsonObject&) {
+        QVERIFY(model.applyEdit("Resize canvas", {}, nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             raw.insert("width", 100);
             raw.insert("height", 50);
             return raw;
-        }));
+        })));
         TransformGizmoController fresh;
         bind(fresh, model, clock);
         QVERIFY(fresh.available());

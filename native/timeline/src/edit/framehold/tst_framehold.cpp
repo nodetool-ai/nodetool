@@ -34,6 +34,33 @@ QJsonObject document(bool linked = false, double speed = 1) {
     raw.insert("clips", clips);
     return raw;
 }
+// The typed frame hold edits on a JSON fixture: `doc` is the result document, or the
+// input when the edit refuses or changes nothing.
+struct Hold {
+    QJsonObject doc;
+    QStringList clipIds;
+    QString error;
+    bool unchanged = false;
+    bool ok() const { return error.isEmpty(); }
+};
+Hold held(const nt::schema::Root& root, const nt::framehold::TypedResult& result) {
+    return {(result.root ? result.root : root)->toJson(), result.clipIds, result.error, result.unchanged};
+}
+nt::schema::Root rootOf(const QJsonObject& raw) {
+    return std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(raw));
+}
+Hold addHold(const QJsonObject& raw, const QStringList& ids, double atMs) {
+    const auto root = rootOf(raw);
+    return held(root, nt::framehold::addFrameHoldTyped(root, ids, atMs));
+}
+Hold insertHold(const QJsonObject& raw, const QString& id, double atMs, double durationMs) {
+    const auto root = rootOf(raw);
+    return held(root, nt::framehold::insertFrameHoldSegmentTyped(root, id, atMs, durationMs));
+}
+Hold holdOptions(const QJsonObject& raw, const nt::framehold::OptionsRequest& request) {
+    const auto root = rootOf(raw);
+    return held(root, nt::framehold::setFrameHoldOptionsTyped(root, request));
+}
 QJsonObject byId(const QJsonObject& raw, const QString& id) {
     for (const auto& value : raw.value("clips").toArray()) {
         if (value.toObject().value("id") == id) { return value.toObject(); }
@@ -57,7 +84,7 @@ private slots:
     void addFrameHold() {
         QFETCH(double, at); QFETCH(double, rate); QFETCH(bool, linked); QFETCH(double, expectedSource);
         const auto raw = document(linked, rate);
-        const auto result = nt::framehold::addFrameHold(raw, {"c"}, at);
+        const auto result = addHold(raw, {"c"}, at);
         QVERIFY2(result.ok(), qPrintable(result.error));
         QCOMPARE(result.clipIds.size(), 1);
         const auto held = byId(result.doc, result.clipIds[0]);
@@ -144,7 +171,7 @@ private slots:
         QCOMPARE(holds, 1); QVERIFY(!videoLink.isEmpty()); QCOMPARE(videoLink, audioLink);
         model.undoStack()->undo(); QCOMPARE(model.documentJson(), before);
         model.undoStack()->redo(); QCOMPARE(model.documentJson(), after);
-        const auto shortHold = nt::framehold::insertFrameHoldSegment(document(), "c", 1000, 1);
+        const auto shortHold = insertHold(document(), "c", 1000, 1);
         QVERIFY(shortHold.ok());
         QCOMPARE(byId(shortHold.doc, shortHold.clipIds[0]).value("durationMs").toDouble(), 1000.0 / 30);
         auto blocked = raw;
@@ -167,7 +194,7 @@ private slots:
         c.insert("timeRemap", QJsonObject{{"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"sourceMs", 4000}},
             QJsonObject{{"t", 1}, {"sourceMs", 4000}}}}});
         raw.insert("clips", QJsonArray{c});
-        const auto result = nt::framehold::insertFrameHoldSegment(raw, "c", 500, 500);
+        const auto result = insertHold(raw, "c", 500, 500);
         QVERIFY2(result.ok(), qPrintable(result.error));
         const auto segment = byId(result.doc, result.clipIds.first());
         QVERIFY2(segment.value("inPointMs").toDouble() < segment.value("outPointMs").toDouble(),
@@ -181,7 +208,7 @@ private slots:
         auto a = byId(raw, "audio");
         a.insert("startMs", 0); a.insert("durationMs", 3000); a.insert("inPointMs", 0); a.insert("outPointMs", 3000); a.insert("linkId", "L");
         raw.insert("clips", QJsonArray{v, a});
-        const auto result = nt::framehold::insertFrameHoldSegment(raw, "c", 1000, 500);
+        const auto result = insertHold(raw, "c", 1000, 500);
         QVERIFY2(result.ok(), qPrintable(result.error));
         QCOMPARE(byId(result.doc, "c").value("startMs").toDouble(), 1500.0);
         const auto segment = byId(result.doc, result.clipIds.first());
@@ -231,7 +258,7 @@ private slots:
             QJsonObject{{"t", 1}, {"sourceMs", 200}}}}});
         raw.insert("clips", QJsonArray{c});
         for (const auto* mode : {"playhead", "sequenceTime", "out"}) {
-            const auto result = nt::framehold::setFrameHoldOptions(raw, {{"c"}, true, mode, 3500, 3500});
+            const auto result = holdOptions(raw, {{"c"}, true, mode, 3500, 3500});
             QVERIFY2(result.ok(), qPrintable(result.error));
             QVERIFY2(nt::framehold::sourceMsAt(byId(result.doc, "c"), 1000) <= 700, mode);
         }
@@ -243,7 +270,7 @@ private slots:
         c.insert("timeRemap", QJsonObject{{"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"sourceMs", 0}},
             QJsonObject{{"t", 1}, {"sourceMs", 0}}}}});
         raw.insert("clips", QJsonArray{c});
-        const auto result = nt::framehold::setFrameHoldOptions(raw, {{"c"}, false});
+        const auto result = holdOptions(raw, {{"c"}, false});
         QVERIFY2(result.ok(), qPrintable(result.error));
         const auto next = byId(result.doc, "c");
         QVERIFY(!next.contains("timeRemap"));
@@ -252,7 +279,7 @@ private slots:
         // At twice the speed the same window lasts half as long.
         c.insert("speedMultiplier", 2);
         raw.insert("clips", QJsonArray{c});
-        QCOMPARE(byId(nt::framehold::setFrameHoldOptions(raw, {{"c"}, false}).doc, "c").value("durationMs").toDouble(), 500.0);
+        QCOMPARE(byId(holdOptions(raw, {{"c"}, false}).doc, "c").value("durationMs").toDouble(), 500.0);
     }
     void insertAtTheStartRefusesToOrphanMotionTracking() {
         auto raw = document(true, 1);
@@ -263,7 +290,7 @@ private slots:
         raw.insert("clips", QJsonArray{v, a});
         raw.insert("mediaTracks", QJsonArray{QJsonObject{{"id", "m"}, {"clipId", "audio"}, {"sourceStartMs", 0},
             {"sourceEndMs", 1000}, {"samples", QJsonArray{}}}});
-        const auto result = nt::framehold::insertFrameHoldSegment(raw, "c", 1000, 500);
+        const auto result = insertHold(raw, "c", 1000, 500);
         QVERIFY2(!result.ok(), "the split would leave mediaTracks[].clipId dangling");
         QCOMPARE(result.doc, raw);
     }
@@ -273,7 +300,7 @@ private slots:
         c.insert("startMs", 0); c.insert("inPointMs", 0); c.insert("durationMs", 2000); c.insert("outPointMs", 2000);
         c.insert("steppedTime", QJsonObject{{"fps", 2}});
         raw.insert("clips", QJsonArray{c});
-        const auto held = nt::framehold::addFrameHold(raw, {"c"}, 400);
+        const auto held = addHold(raw, {"c"}, 400);
         QVERIFY(held.ok());
         QCOMPARE(byId(held.doc, held.clipIds.first()).value("timeRemap").toObject().value("keyframes").toArray()
             .first().toObject().value("sourceMs").toDouble(), 0.0);
@@ -284,18 +311,18 @@ private slots:
         c.remove("outPointMs"); c.remove("inPointMs");
         c.insert("startMs", 0); c.insert("durationMs", 1000);
         raw.insert("clips", QJsonArray{c});
-        const auto held = nt::framehold::setFrameHoldOptions(raw, {{"c"}, true, "in"});
+        const auto held = holdOptions(raw, {{"c"}, true, "in"});
         QVERIFY2(held.ok(), qPrintable(held.error));
         auto extended = byId(held.doc, "c");
         QCOMPARE(extended.value("outPointMs").toDouble(), 1000.0);
         extended.insert("durationMs", 6000);
         auto next = raw;
         next.insert("clips", QJsonArray{extended});
-        const auto disabled = nt::framehold::setFrameHoldOptions(next, {{"c"}, false});
+        const auto disabled = holdOptions(next, {{"c"}, false});
         QVERIFY2(disabled.ok(), qPrintable(disabled.error));
         QCOMPARE(byId(disabled.doc, "c").value("durationMs").toDouble(), 1000.0);
         // Add at the clip's first frame does the same.
-        const auto added = nt::framehold::addFrameHold(raw, {"c"}, 0);
+        const auto added = addHold(raw, {"c"}, 0);
         QVERIFY2(added.ok(), qPrintable(added.error));
         QCOMPARE(byId(added.doc, "c").value("outPointMs").toDouble(), 1000.0);
     }
@@ -305,7 +332,7 @@ private slots:
         c.insert("timeRemap", QJsonObject{{"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"sourceMs", 50}},
             QJsonObject{{"t", 1}, {"sourceMs", 50}}}}});
         raw.insert("clips", QJsonArray{c});
-        const auto result = nt::framehold::setFrameHoldOptions(raw, {{"c"}, true, "sourceTime", 0, 50});
+        const auto result = holdOptions(raw, {{"c"}, true, "sourceTime", 0, 50});
         QVERIFY(!result.ok());
         QVERIFY(result.unchanged);
         QCOMPARE(result.doc, raw);
@@ -320,7 +347,7 @@ private slots:
                 {"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"sourceMs", 0}, {"value", 0}},
                                          QJsonObject{{"t", 1}, {"sourceMs", 2000}, {"value", 200}}}}}}}}}}});
         raw.insert("clips", QJsonArray{c});
-        const auto held = nt::framehold::addFrameHold(raw, {"c"}, 400);
+        const auto held = addHold(raw, {"c"}, 400);
         QVERIFY2(held.ok(), qPrintable(held.error));
         const auto piece = byId(held.doc, held.clipIds.first());
         const auto frames = piece.value("animations").toArray().first().toObject().value("custom").toObject()
@@ -348,10 +375,10 @@ private slots:
             QJsonObject{{"t", 1}, {"sourceMs", 999}}}}});
         raw.insert("clips", QJsonArray{c});
         const nt::framehold::OptionsRequest request{{"c"}, mode != "disable", mode, 1500, 1600};
-        const auto result = nt::framehold::setFrameHoldOptions(raw, request);
+        const auto result = holdOptions(raw, request);
         QVERIFY2(result.ok(), qPrintable(result.error));
         QCOMPARE(result.clipIds, QStringList{"c"});
-        const auto repeated = nt::framehold::setFrameHoldOptions(result.doc, request);
+        const auto repeated = holdOptions(result.doc, request);
         QVERIFY(!repeated.ok()); QCOMPARE(repeated.doc, result.doc);
         const auto next = byId(result.doc, "c");
         QCOMPARE(next.value("inPointMs"), c.value("inPointMs"));
@@ -363,9 +390,9 @@ private slots:
         curve.insert("timeRemap", QJsonObject{{"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"sourceMs", 100}},
             QJsonObject{{"t", 1}, {"sourceMs", 1100}}}}});
         raw.insert("clips", QJsonArray{curve});
-        const auto disabled = nt::framehold::setFrameHoldOptions(raw, {{"c"}, false});
+        const auto disabled = holdOptions(raw, {{"c"}, false});
         QVERIFY(!disabled.ok()); QCOMPARE(disabled.doc, raw);
-        const auto curved = nt::framehold::setFrameHoldOptions(raw, {{"c"}, true, "playhead", 1500});
+        const auto curved = holdOptions(raw, {{"c"}, true, "playhead", 1500});
         QVERIFY(curved.ok()); QCOMPARE(nt::framehold::sourceMsAt(byId(curved.doc, "c"), 1600), 600.0);
     }
     void controllerAndRefusals() {
@@ -415,13 +442,13 @@ private slots:
             const double duration = reason == QString("zero") ? 0 : reason == QString("nan")
                 ? std::numeric_limits<double>::quiet_NaN() : 500;
             QVERIFY(!controller.insertSegment("c", at, duration).value("ok").toBool());
-            QVERIFY(!nt::framehold::insertFrameHoldSegment(refused, "c", at, duration).ok());
+            QVERIFY(!insertHold(refused, "c", at, duration).ok());
             QVERIFY(!model.applyEdit("frameHold.insertSegment", {{"clipId", "c"}, {"atMs", at}, {"durationMs", duration}}));
             if (reason == QString("curve")) {
                 QVERIFY(!model.applyEdit("frameHold.options", {{"clipIds", QJsonArray{"c"}}, {"enabled", false}}));
             }
             if (duration == 500) {
-                const auto add = nt::framehold::addFrameHold(refused, {"c"}, at);
+                const auto add = addHold(refused, {"c"}, at);
                 QVERIFY(!add.ok());
                 QVERIFY(!model.applyEdit("frameHold.add", {{"clipIds", QJsonArray{"c"}}, {"atMs", at}}));
                 if (reason == QString("curve")) QCOMPARE(add.error, QString("Clear the time remap on this clip first."));
@@ -435,20 +462,20 @@ private slots:
             c.insert("id", id); c.remove("linkId"); many.append(c); manyIds.append(id);
         }
         large.insert("clips", many);
-        const auto held = nt::framehold::addFrameHold(large, manyIds, 1000);
+        const auto held = addHold(large, manyIds, 1000);
         QVERIFY(held.ok()); QCOMPARE(held.clipIds.size(), 10000);
         QCOMPARE(held.doc.value("clips").toArray().size(), 10000);
         auto parsedLarge = nt::parseTimeline(large); QVERIFY(parsedLarge.timeline); model.setTimeline(*parsedLarge.timeline);
         QCOMPARE(controller.targetsAt(manyIds, 1500).size(), 10000);
     }
     void holdPlanAndEmbeddedAudio() {
-        const auto result = nt::framehold::addFrameHold(document(), {"c"}, 1000);
+        const auto result = addHold(document(), {"c"}, 1000);
         QVERIFY(result.ok());
         auto clip = byId(result.doc, result.clipIds[0]);
         QVERIFY(nt::framehold::isHold(clip));
-        const auto again = nt::framehold::addFrameHold(result.doc, result.clipIds, 1500);
+        const auto again = addHold(result.doc, result.clipIds, 1500);
         QVERIFY(again.ok()); QCOMPARE(nt::framehold::sourceMsAt(byId(again.doc, again.clipIds[0]), 1800), 200.0);
-        const auto inserted = nt::framehold::insertFrameHoldSegment(result.doc, result.clipIds[0], 1500, 100);
+        const auto inserted = insertHold(result.doc, result.clipIds[0], 1500, 100);
         QVERIFY(inserted.ok()); QCOMPARE(nt::framehold::sourceMsAt(byId(inserted.doc, inserted.clipIds[0]), 1550), 200.0);
         const auto [left, right] = nt::edit::splitClip(clip, 1500);
         clip = nt::edit::trimClip(right, "start", 1500, 2200);

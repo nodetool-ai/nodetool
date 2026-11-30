@@ -64,8 +64,8 @@ RemixSession* sessionOf(ClipGestureController& g) {
 }
 
 const bool registered = [] {
-    nt::app::registerEdit("clip.remix", nt::remix::applyRemix);
-    nt::app::registerEdit("clip.remix.revert", nt::remix::revertRemix);
+    nt::app::registerEdit("clip.remix", nt::remix::typed::applyRemix);
+    nt::app::registerEdit("clip.remix.revert", nt::remix::typed::revertRemix);
 
     using C = ClipGestureController&;
     using V = const QVariantMap&;

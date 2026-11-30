@@ -1,4 +1,12 @@
-nt_sources(core src/aiassist/AssistDocument.h src/aiassist/AssistDocument.cpp)
+nt_sources(core src/aiassist/AssistDocument.h src/aiassist/AssistDocument.cpp
+    src/aiassist/StoryEdits.h src/aiassist/StoryEdits.cpp src/aiassist/TranscriptEdits.cpp)
+function(nt_storyedits_tests)
+    qt_add_executable(tst_storyedits src/aiassist/tst_storyedits.cpp)
+    target_link_libraries(tst_storyedits PRIVATE timeline_core Qt6::Test)
+    target_compile_definitions(tst_storyedits PRIVATE NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    add_test(NAME tst_storyedits COMMAND tst_storyedits)
+endfunction()
+nt_tests(nt_storyedits_tests)
 nt_qml_sources(src/aiassist/AssistController.h src/aiassist/AssistController.cpp src/aiassist/AssistEdits.cpp)
 function(nt_aiassist_tests)
     qt_add_executable(tst_aiassist src/aiassist/tst_aiassist.cpp src/aiassist/AssistEdits.cpp

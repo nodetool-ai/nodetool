@@ -18,6 +18,9 @@ function(nt_music_tests)
         TIMEOUT 180)
 
     nt_qt_test(tst_musicplan SOURCES src/music/tst_musicplan.cpp LIBS timeline_core Qt6::Test)
+    # The typed music edits against the JSON edits they replace.
+    nt_qt_test(tst_musictypededits SOURCES src/music/tst_musictypededits.cpp src/music/MusicEdits.cpp LIBS timeline_core Qt6::Test
+        INCLUDES tests DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
     # The music fixture through the native load, an edit and the autosave request (MM1 exit 1).
     nt_qt_test(tst_musicdocument SOURCES src/music/tst_musicdocument.cpp

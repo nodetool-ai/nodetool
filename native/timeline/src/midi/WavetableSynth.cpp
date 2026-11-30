@@ -4,6 +4,7 @@
 // also maintains NodeTool, contributes this code to NodeTool under NodeTool's
 // licence (AGPL-3.0).
 
+#include "midi/InstrumentAccess.h"
 #include "midi/WavetableSynth.h"
 #include "audio/NodeJson.h"
 #include "model/DocumentFields.h"
@@ -1658,8 +1659,8 @@ void WavetableSynth::renderBlock(std::span<float> stereo,
 
 WavetableSynthProcessor::WavetableSynthProcessor(const Timeline& timeline, const Track& track) {
     id = "instrument";
-    const auto instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
-    const WavetableSynthParams params = wavetableParamsFromJson(instrument);
+    const auto* wavetable = instrumentAs<schema::MidiInstrumentWavetable>(instrumentOf(track.node.get()));
+    const WavetableSynthParams params = wavetable ? wavetableParamsFromTyped(*wavetable) : WavetableSynthParams{};
     synth_.setParams(params);
 
     const double docBpm = nt::doc::tempoBpm(timeline.document());

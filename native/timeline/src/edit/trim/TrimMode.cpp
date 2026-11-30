@@ -293,8 +293,10 @@ bool TrimMode::applyDefaultTransition() {
             const IdSet both{cut->first, cut->second};
             if (editableUserTargets(doc, both, false, false).size() != both.size()) continue;
             if (right.value("mediaType").toString() != u"audio") {
-                raw = transitions::setTransitionDuration(std::move(raw), {{"clipId", cut->second},
-                    {"durationMs", DEFAULT_TRANSITION_MS}, {"sourceCaps", caps}});
+                const QJsonObject payload{{"clipId", cut->second}, {"durationMs", DEFAULT_TRANSITION_MS}, {"sourceCaps", caps}};
+                raw = nt::app::applyTypedToRaw(std::move(raw), [&payload](const nt::schema::Root& root) {
+                    return transitions::setTransitionDurationTyped(root, payload);
+                });
                 continue;
             }
             // Clips that overlapped already have their cross-fade, and a second would only

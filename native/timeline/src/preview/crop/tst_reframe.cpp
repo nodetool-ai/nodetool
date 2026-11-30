@@ -1,5 +1,6 @@
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "ReframeEditing.h"
+#include "app/EditRegistry.h"
 #include "ReframeController.h"
 #include "preview/SceneEval.h"
 #include "app/PanelRegistry.h"
@@ -39,6 +40,13 @@ QJsonObject document() {
         .object();
 }
 } // namespace
+namespace {
+// Runs the typed edit on a JSON document, as a JSON caller does.
+QJsonObject editDocument(const QJsonObject& doc, const QString& action, const QJsonObject& payload) {
+    return nt::app::applyTypedToRaw(doc, [&](const nt::schema::Root& root) { return nt::reframe::editTyped(root, action, payload); });
+}
+}  // namespace
+
 class TestReframe : public QObject {
     Q_OBJECT
   private slots:
@@ -394,17 +402,17 @@ class TestReframe : public QObject {
             clip.insert("locked", true);
             clips[0] = clip;
             doc.insert("clips", clips);
-            QCOMPARE(nt::reframe::edit(doc, action, payload), doc);
+            QCOMPARE(editDocument(doc, action, payload), doc);
             doc = document();
             auto tracks = doc.value("tracks").toArray();
             auto track = tracks[0].toObject();
             track.insert("locked", true);
             tracks[0] = track;
             doc.insert("tracks", tracks);
-            QCOMPARE(nt::reframe::edit(doc, action, payload), doc);
+            QCOMPARE(editDocument(doc, action, payload), doc);
             auto unknown = payload;
             unknown.insert("clipId", "missing");
-            QCOMPARE(nt::reframe::edit(document(), action, unknown), document());
+            QCOMPARE(editDocument(document(), action, unknown), document());
         }
     }
     void subjectMode() {
@@ -422,10 +430,10 @@ class TestReframe : public QObject {
         model.undoStack()->undo();
         model.undoStack()->undo();
         QCOMPARE(model.documentJson(), before);
-        auto next = nt::reframe::edit(doc, "setClipReframeSubject",
+        auto next = editDocument(doc, "setClipReframeSubject",
                                       {{"clipId", "c"}, {"mode", "track"}, {"trackId", "subject"}});
         QCOMPARE(next["clips"].toArray()[0].toObject()["reframe"].toObject()["trackId"].toString(), QString("subject"));
-        next = nt::reframe::edit(next, "setClipReframeSubject", {{"clipId", "c"}, {"mode", "center"}});
+        next = editDocument(next, "setClipReframeSubject", {{"clipId", "c"}, {"mode", "center"}});
         QVERIFY(!next["clips"].toArray()[0].toObject()["reframe"].toObject().contains("trackId"));
         QCOMPARE(next["clips"].toArray()[0].toObject()["reframe"].toObject()["mode"].toString(), QString("center"));
     }
@@ -476,9 +484,9 @@ class TestReframe : public QObject {
                  (QJsonObject{{"x", 10}, {"y", 4}, {"width", 71}, {"height", 79}}));
         QCOMPARE(nt::reframe::cropMax(crop, "left"), .75);
         auto doc = document();
-        auto next = nt::reframe::edit(doc, "setClipCropEdge", {{"clipId", "c"}, {"edge", "left"}, {"value", .2}});
+        auto next = editDocument(doc, "setClipCropEdge", {{"clipId", "c"}, {"edge", "left"}, {"value", .2}});
         QCOMPARE(next["clips"].toArray()[0].toObject()["crop"].toObject()["left"].toDouble(), .2);
-        next = nt::reframe::edit(next, "setClipCropEdge", {{"clipId", "c"}, {"edge", "right"}, {"value", .8}});
+        next = editDocument(next, "setClipCropEdge", {{"clipId", "c"}, {"edge", "right"}, {"value", .8}});
         QVERIFY(!next["clips"].toArray()[0].toObject().contains("crop"));
         QCOMPARE(next, doc);
         TimelineModel model;

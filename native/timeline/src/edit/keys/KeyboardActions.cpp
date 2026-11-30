@@ -6,8 +6,8 @@
 #include "app/Preferences/PreferencesSettings.h"
 #include "edit/ClipGestureController.h"
 #include "edit/clipboard/RawDocument.h"
+#include "edit/StructureEdits.h"
 #include "edit/keyframes/Keyframes.h"
-#include "edit/keys/AudioCrossfade.h"
 #include "edit/sourceEdit/SourceViewerState.h"
 #include "scene/TimeRemap.h"
 #include "edit/targeting/TargetingEdits.h"
@@ -33,13 +33,9 @@ using Handler = std::function<bool(ClipGestureController&, const QVariantMap&)>;
 // Merge keys of held keys. ClipGestureController uses 1 and 2.
 constexpr int SLIDE_MERGE_ID = 3;
 constexpr int VOLUME_MERGE_ID = 4;
-constexpr double DEFAULT_AUDIO_TRANSITION_MS = 500;
 // TracksRegion.tsx TRACK_HEIGHT_STEP, as a vertical zoom.
 constexpr double TRACK_ZOOM_STEP = 0.25;
 constexpr double AUDIO_TRACK_HEIGHT_STEP_PX = 12;
-constexpr double MIN_TRACK_HEIGHT_PX = 24;
-constexpr double MAX_TRACK_HEIGHT_PX = 300;
-constexpr double DEFAULT_TRACK_HEIGHT_PX = 64;
 constexpr double LARGE_VOLUME_STEP_DB = 6;
 // Within this many ms an edge counts as at the playhead (editPoints.ts AT_EDGE_MS).
 constexpr double AT_EDGE_MS = 1;
@@ -355,38 +351,6 @@ bool revealClipMedia(ClipGestureController& gestures, bool match) {
     return QMetaObject::invokeMethod(editor, "revealAsset", Q_RETURN_ARG(QVariant, shown), Q_ARG(QVariant, target->assetId),
                                      Q_ARG(QVariant, match)) && shown.toBool();
 }
-QJsonObject changeAudioTrackHeights(QJsonObject document, const QJsonObject& payload) {
-    auto tracks = document.value("tracks").toArray();
-    for (qsizetype i = 0; i < tracks.size(); ++i) {
-        auto track = tracks[i].toObject();
-        if (track.value("type").toString() != u"audio") continue;
-        track.insert("heightPx", std::clamp(track.value("heightPx").toDouble(DEFAULT_TRACK_HEIGHT_PX) + payload.value("deltaPx").toDouble(),
-                                            MIN_TRACK_HEIGHT_PX, MAX_TRACK_HEIGHT_PX));
-        tracks[i] = track;
-    }
-    document.insert("tracks", tracks);
-    return document;
-}
-QJsonObject clearAllMarkers(QJsonObject document, const QJsonObject&) {
-    document.insert("markers", QJsonArray{});
-    return document;
-}
-QJsonObject applyDefaultAudioTransition(QJsonObject document, const QJsonObject& payload) {
-    const auto doc = structure::editDocument(document);
-    IdSet chosen;
-    for (const auto& id : payload.value("selectedIds").toArray()) chosen.insert(id.toString());
-    const auto caps = payload.value("sourceCaps").toObject();
-    AudioCrossfadeOptions options;
-    options.canExtend = [&doc](const QJsonObject& c) { return editableUserTargets(doc, {clipId(c)}, true, false).contains(clipId(c)); };
-    options.sourceDurationMs = [&caps](const QJsonObject& c) -> std::optional<double> {
-        const auto cap = caps.value(clipId(c));
-        return cap.isDouble() ? std::optional(cap.toDouble()) : std::nullopt;
-    };
-    document.insert("clips", structure::clipsToJson(applyAudioCrossfades(doc.clips, editableUserTargets(doc, chosen, false, false),
-                                                                         DEFAULT_AUDIO_TRANSITION_MS, options)));
-    return document;
-}
-
 struct Entry {
     const char* name;
     const char* label;
@@ -396,9 +360,9 @@ struct Entry {
 };
 
 const bool registered = [] {
-    nt::app::registerEdit("changeAudioTrackHeights", changeAudioTrackHeights);
-    nt::app::registerEdit("clearAllMarkers", clearAllMarkers);
-    nt::app::registerEdit("applyDefaultAudioTransition", applyDefaultAudioTransition);
+    nt::app::registerEdit("changeAudioTrackHeights", nt::edit::structural::changeAudioTrackHeights);
+    nt::app::registerEdit("clearAllMarkers", nt::edit::structural::clearAllMarkers);
+    nt::app::registerEdit("applyDefaultAudioTransition", nt::edit::structural::applyDefaultAudioTransition);
     using C = ClipGestureController&;
     using V = const QVariantMap&;
     const std::vector<Entry> entries{

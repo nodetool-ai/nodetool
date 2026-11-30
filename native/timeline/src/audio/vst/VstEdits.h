@@ -1,14 +1,17 @@
 #pragma once
 
-// Document edits for track instruments (`setTrackInstrument`).
-// Thread affinity: pure JSON transform functions, callable from any thread.
+// Typed document edits for track instruments (`setTrackInstrument`, `setTrackInstrumentState`).
+// A null root in the result means no change.
+// Thread affinity: pure functions, callable from any thread.
+
+#include "model/DocumentEdit.h"
 
 #include <QJsonObject>
 
 namespace nt::audio::vst {
 
-QJsonObject setTrackInstrument(QJsonObject doc, const QJsonObject& payload);
-QJsonObject setTrackInstrumentState(QJsonObject doc, const QJsonObject& payload);
+nt::app::EditResult setTrackInstrument(const schema::Root& root, const QJsonObject& payload);
+nt::app::EditResult setTrackInstrumentState(const schema::Root& root, const QJsonObject& payload);
 void registerVstEdits();
 
 }  // namespace nt::audio::vst

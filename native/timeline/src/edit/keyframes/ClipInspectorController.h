@@ -194,5 +194,7 @@ class ClipInspectorController : public QObject {
     bool m_ignoreCommit = false;
     quint64 m_generation = 0;
     QJsonArray m_before;
+    // The document at the gesture's start, in the same order as `m_before`.
+    nt::schema::Root m_beforeRoot;
     QJsonArray m_preview;
 };

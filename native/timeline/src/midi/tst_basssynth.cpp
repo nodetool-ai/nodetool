@@ -7,6 +7,8 @@
 // analog drift / 44.1-48-96 kHz / denormal safety, curated presets & edits,
 // sample-accurate BlockProcessor MIDI, zero audio-thread allocations, and CPU bound.
 
+#include "midi/InstrumentTypedEdits.h"
+#include "app/EditRegistry.h"
 #include "app/EditRegistry.h"
 #include "audio/Mixer.h"
 #include "audio/TestAllocationCounter.h"
@@ -31,6 +33,16 @@
 #include <vector>
 
 using namespace nt::midi;
+
+namespace {
+// The edits take a typed root. These overloads run them on a JSON document, as the old edits did.
+QJsonObject setBassPresetEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::setBassPresetEdit)(std::move(doc), payload);
+}
+QJsonObject setBassParamsEdit(QJsonObject doc, const QJsonObject& payload) {
+    return nt::app::Edit(nt::midi::setBassParamsEdit)(std::move(doc), payload);
+}
+}  // namespace
 
 namespace {
 

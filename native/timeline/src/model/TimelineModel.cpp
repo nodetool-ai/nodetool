@@ -1249,29 +1249,9 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
     const auto runEdit = [&](const Root& currentRoot) -> Root {
         try {
             nt::app::EditResult res;
-            if (edit.isTyped()) {
+            {
                 const Measurement fnScope(*this, "edit_function");
                 res = edit(currentRoot, payload);
-            } else {
-                // The JSON adapter (step 3.3): the edit sees the JSON form of the root.
-                const QJsonObject currentRaw = m_jsonView.document(currentRoot);
-                QJsonObject afterRaw;
-                {
-                    const Measurement fnScope(*this, "edit_function");
-                    afterRaw = edit.runJson(currentRaw, payload);
-                }
-                if (afterRaw == currentRaw) { return {}; }
-                const bool clipsChanged = afterRaw.value(u"clips") != currentRaw.value(u"clips");
-                const bool structuralParse = clipsChanged ||
-                    afterRaw.value(u"tracks") != currentRaw.value(u"tracks") ||
-                    afterRaw.value(u"master") != currentRaw.value(u"master");
-                if (clipsChanged) { ++m_clipValidationParses; }
-                if (structuralParse) {
-                    const Measurement parseScope(*this, "parse");
-                    res.root = nt::app::parseAndReconcileFromRaw(currentRoot, currentRaw, afterRaw);
-                } else {
-                    res.root = nt::app::parseAndReconcileFromRaw(currentRoot, currentRaw, afterRaw);
-                }
             }
             if (!res.root || res.root == currentRoot) { return {}; }
             const ChangeSet pending = nt::app::diff(currentRoot, res.root);
@@ -1518,6 +1498,7 @@ namespace {
 QString deviceKey(const QString& track, const QString& device, const QString& param) {
     return track + QChar(0x1f) + device + QChar(0x1f) + param;
 }
+// json-boundary: the device values are a QML map built from an instrument object
 QJsonObject deviceValues(QJsonObject object, bool instrument) {
     QJsonObject result;
     const auto collect = [&](const QJsonObject& fields, const QString& prefix) {

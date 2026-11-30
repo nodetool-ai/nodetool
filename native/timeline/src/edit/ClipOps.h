@@ -13,6 +13,7 @@
 // onto each half. Trims re-slice source-anchored curves and leave clip-based
 // curves to stretch with the clip.
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -50,16 +51,6 @@ QString clipLinkId(const QJsonObject& c);
 bool isGroupClip(const QJsonObject& c);
 double sourceRate(const QJsonObject& c);
 bool isHoldRemap(const QJsonObject& clip);
-
-// Value transforms. Callers own the returned JSON. No QObject or worker is created.
-// GUI edits and render-plan workers may call them, never the real-time audio callback.
-QJsonObject expandMusicLoops(QJsonObject raw);
-double resolveMusicTime(const QJsonObject& raw, const QJsonObject& payload, const QString& msKey);
-QJsonObject readSectionContent(const QJsonObject& raw, const QJsonObject& payload);
-
-// Pure document section edits. The host records the returned document as one undo command.
-QJsonObject applyMusicClipEdit(QJsonObject raw, const QString& operation, const QJsonObject& payload);
-QJsonObject applySectionEdit(QJsonObject raw, const QString& operation, const QJsonObject& payload);
 
 // ── trimClip.ts ──
 QJsonArray sourceAnimationsForWindow(const QJsonArray& animations, double fromMs, double toMs, double clipDurationMs);

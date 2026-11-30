@@ -53,6 +53,9 @@
 //
 // Thread affinity: pure functions with no state, callable from any thread.
 
+#include "model/DocumentEdit.h"
+#include "model/generated/TimelineSchema.h"
+
 #include <QJsonObject>
 #include <QString>
 
@@ -76,6 +79,14 @@ inline constexpr int kPromptHistoryCap = 50;
 [[nodiscard]] QJsonObject recordPrompt(QJsonObject raw, const QJsonObject& payload);
 [[nodiscard]] QJsonObject selectTake(QJsonObject raw, const QJsonObject& payload);
 [[nodiscard]] QJsonObject deleteTake(QJsonObject raw, const QJsonObject& payload);
+
+// The same edits on the typed document (edit/TypedEdits.h). A null root: no change.
+[[nodiscard]] app::EditResult insertPlaceholderEdit(const schema::Root& root, const QJsonObject& payload);
+[[nodiscard]] app::EditResult applyResultEdit(const schema::Root& root, const QJsonObject& payload);
+[[nodiscard]] app::EditResult recordPromptEdit(const schema::Root& root, const QJsonObject& payload);
+[[nodiscard]] app::EditResult selectTakeEdit(const schema::Root& root, const QJsonObject& payload);
+[[nodiscard]] app::EditResult deleteTakeEdit(const schema::Root& root, const QJsonObject& payload);
+[[nodiscard]] app::EditResult createMidiClipEdit(const schema::Root& root, const QJsonObject& payload);
 
 // The id a take of `requestId` with `assetId` gets: stable, so a repeated
 // placement finds it.

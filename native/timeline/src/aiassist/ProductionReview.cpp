@@ -1,6 +1,7 @@
 #include "aiassist/ProductionReview.h"
 #include "aiassist/ShotPlacement.h"
 #include "aiassist/AssistDocument.h"
+#include "aiassist/StoryEdits.h"
 #include "aiassist/ShotPlan.h"
 #include "app/EditRegistry.h"
 #include "server/ServerSource.h"
@@ -10,9 +11,7 @@
 #include <QJsonDocument>
 #include <cmath>
 namespace {
-const bool registered = nt::app::registerEdit("storyboard.placeShot", [](QJsonObject raw, const QJsonObject& payload) {
-    return raw == payload.value("before").toObject() ? payload.value("after").toObject() : raw;
-});
+const bool registered = nt::app::registerEdit("storyboard.placeShot", nt::aiassist::typed::placeShot);
 QJsonObject reviewInput(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& model,
                         const QJsonArray& entities, const QJsonObject& script) {
     return {{"board", board}, {"shotId", shotId}, {"kind", kind}, {"model", model}, {"entities", entities}, {"script", script}};

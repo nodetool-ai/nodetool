@@ -6,6 +6,8 @@
 #include "midi/WavetableEdits.h"
 #include "midi/WavetablePresets.h"
 #include "app/EditRegistry.h"
+#include "midi/InstrumentTypedEdits.h"
+#include "midi/TrackInstrumentEdit.h"
 
 #include <QJsonArray>
 #include <QJsonValue>
@@ -134,62 +136,31 @@ bool applyOsc(const QJsonObject& payload, const char* prefixCamel, const char* p
 
 }  // namespace
 
-QJsonObject setWavetablePresetEdit(QJsonObject doc, const QJsonObject& payload) {
-    const QString trackId = payload.value(u"trackId").toString();
+nt::app::EditResult setWavetablePresetEdit(const schema::Root& root, const QJsonObject& payload) {
     const QString presetId = payload.value(u"preset").toString();
-    if (trackId.isEmpty() || presetId.isEmpty()) return doc;
+    if (presetId.isEmpty()) { return {}; }
     const auto* preset = findWavetablePreset(presetId.toStdString());
-    if (!preset) return doc;
-
-    const QJsonObject nextInstrument = wavetableParamsToJson(preset->params, presetId);
-    auto tracks = doc.value(u"tracks").toArray();
-    bool changed = false;
-    for (qsizetype i = 0; i < tracks.size(); ++i) {
-        auto track = tracks[i].toObject();
-        if (track.value(u"id").toString() != trackId) continue;
-        if (track.value(u"type").toString() != u"midi" || track.value(u"locked").toBool()) {
-            return doc;
-        }
-        if (track.value(u"instrument").toObject() == nextInstrument) {
-            return doc;
-        }
-        track.insert(u"instrument", nextInstrument);
-        tracks[i] = track;
-        changed = true;
-        break;
-    }
-    if (changed) {
-        doc.insert(u"tracks", tracks);
-    }
-    return doc;
+    if (!preset) { return {}; }
+    const schema::MidiInstrument next = wavetableParamsToTyped(preset->params, presetId);
+    return editTrackInstrument(root, payload.value(u"trackId").toString(),
+        [&](const schema::MidiInstrument*) { return std::optional(next); });
 }
 
-QJsonObject setWavetableParamsEdit(QJsonObject doc, const QJsonObject& payload) {
-    const QString trackId = payload.value(u"trackId").toString();
-    if (trackId.isEmpty()) return doc;
+nt::app::EditResult setWavetableParamsEdit(const schema::Root& root, const QJsonObject& payload) {
+    return editTrackInstrument(root, payload.value(u"trackId").toString(),
+        [&](const schema::MidiInstrument* currentInst) -> std::optional<schema::MidiInstrument> {
+            const auto* wt = instrumentAs<schema::MidiInstrumentWavetable>(currentInst);
+            WavetableSynthParams params = wt ? wavetableParamsFromTyped(*wt) : WavetableSynthParams{};
+            const QString presetId = wt ? wt->preset.value_or(QString{}) : QString{};
 
-    auto tracks = doc.value(u"tracks").toArray();
-    bool changed = false;
-    for (qsizetype i = 0; i < tracks.size(); ++i) {
-        auto track = tracks[i].toObject();
-        if (track.value(u"id").toString() != trackId) continue;
-        if (track.value(u"type").toString() != u"midi" || track.value(u"locked").toBool()) {
-            return doc;
-        }
+            bool anyPatched = false;
+            anyPatched |= applyOsc(payload, "oscA", "oscA.", params.oscA);
+            anyPatched |= applyOsc(payload, "oscB", "oscB.", params.oscB);
 
-        const QJsonObject currentInst = track.value(u"instrument").toObject();
-        const bool isWt = currentInst.value(u"type").toString() == u"wavetable";
-        WavetableSynthParams params = isWt ? wavetableParamsFromJson(currentInst) : WavetableSynthParams{};
-        const QString presetId = isWt ? currentInst.value(u"preset").toString() : QString{};
-
-        bool anyPatched = false;
-        anyPatched |= applyOsc(payload, "oscA", "oscA.", params.oscA);
-        anyPatched |= applyOsc(payload, "oscB", "oscB.", params.oscB);
-
-        // Sub oscillator
-        anyPatched |= applyBool(payload, "subOn", params.sub.on);
-        anyPatched |= applyBool(payload, "sub.on", params.sub.on);
-        auto applySubShapeKey = [&](const char* key) {
+            // Sub oscillator
+            anyPatched |= applyBool(payload, "subOn", params.sub.on);
+            anyPatched |= applyBool(payload, "sub.on", params.sub.on);
+            auto applySubShapeKey = [&](const char* key) {
             const QJsonValue v = payload.value(QLatin1String(key));
             SubShape next = params.sub.shape;
             if (v.isString()) {
@@ -200,24 +171,24 @@ QJsonObject setWavetableParamsEdit(QJsonObject doc, const QJsonObject& payload) 
                 return;
             }
             if (next != params.sub.shape) { params.sub.shape = next; anyPatched = true; }
-        };
-        applySubShapeKey("subShape");
-        applySubShapeKey("sub.shape");
-        anyPatched |= applyInt(payload, "subOctave", params.sub.octave, -2, 0);
-        anyPatched |= applyInt(payload, "sub.oct", params.sub.octave, -2, 0);
-        anyPatched |= applyInt(payload, "sub.octave", params.sub.octave, -2, 0);
-        if (applyFloat(payload, "subLevel", params.sub.level, 0.0, 1.0) ||
+            };
+            applySubShapeKey("subShape");
+            applySubShapeKey("sub.shape");
+            anyPatched |= applyInt(payload, "subOctave", params.sub.octave, -2, 0);
+            anyPatched |= applyInt(payload, "sub.oct", params.sub.octave, -2, 0);
+            anyPatched |= applyInt(payload, "sub.octave", params.sub.octave, -2, 0);
+            if (applyFloat(payload, "subLevel", params.sub.level, 0.0, 1.0) ||
             applyFloat(payload, "sub.level", params.sub.level, 0.0, 1.0)) {
             anyPatched = true;
             if (!payload.contains(u"subOn") && !payload.contains(u"sub.on")) {
                 params.sub.on = params.sub.level > 0.0f;
             }
-        }
+            }
 
-        // Noise
-        anyPatched |= applyBool(payload, "noiseOn", params.noise.on);
-        anyPatched |= applyBool(payload, "noise.on", params.noise.on);
-        auto applyNoiseTypeKey = [&](const char* key) {
+            // Noise
+            anyPatched |= applyBool(payload, "noiseOn", params.noise.on);
+            anyPatched |= applyBool(payload, "noise.on", params.noise.on);
+            auto applyNoiseTypeKey = [&](const char* key) {
             const QJsonValue v = payload.value(QLatin1String(key));
             NoiseType next = params.noise.type;
             if (v.isString()) {
@@ -228,25 +199,25 @@ QJsonObject setWavetableParamsEdit(QJsonObject doc, const QJsonObject& payload) 
                 return;
             }
             if (next != params.noise.type) { params.noise.type = next; anyPatched = true; }
-        };
-        applyNoiseTypeKey("noiseType");
-        applyNoiseTypeKey("noise.type");
-        if (applyFloat(payload, "noiseLevel", params.noise.level, 0.0, 1.0) ||
+            };
+            applyNoiseTypeKey("noiseType");
+            applyNoiseTypeKey("noise.type");
+            if (applyFloat(payload, "noiseLevel", params.noise.level, 0.0, 1.0) ||
             applyFloat(payload, "noise.level", params.noise.level, 0.0, 1.0)) {
             anyPatched = true;
             if (!payload.contains(u"noiseOn") && !payload.contains(u"noise.on")) {
                 params.noise.on = params.noise.level > 0.0f;
             }
-        }
+            }
 
-        // Filter
-        anyPatched |= applyBool(payload, "filterOn", params.filter.on);
-        anyPatched |= applyBool(payload, "filter.on", params.filter.on);
-        if (params.filter.on && params.filter.type == FilterType::None) {
+            // Filter
+            anyPatched |= applyBool(payload, "filterOn", params.filter.on);
+            anyPatched |= applyBool(payload, "filter.on", params.filter.on);
+            if (params.filter.on && params.filter.type == FilterType::None) {
             params.filter.type = FilterType::Lp24;
             anyPatched = true;
-        }
-        auto applyFilterTypeKey = [&](const char* key) {
+            }
+            auto applyFilterTypeKey = [&](const char* key) {
             const QJsonValue v = payload.value(QLatin1String(key));
             FilterType ft = params.filter.type;
             if (v.isString()) {
@@ -269,42 +240,42 @@ QJsonObject setWavetableParamsEdit(QJsonObject doc, const QJsonObject& payload) 
                     anyPatched = true;
                 }
             }
-        };
-        applyFilterTypeKey("filterType");
-        applyFilterTypeKey("filter.type");
-        anyPatched |= applyFloat(payload, "cutoffHz", params.filter.cutoffHz, 20.0, 20000.0);
-        anyPatched |= applyFloat(payload, "filter.cutoff", params.filter.cutoffHz, 20.0, 20000.0);
-        anyPatched |= applyFloat(payload, "resonance", params.filter.resonance, 0.0, 0.99);
-        anyPatched |= applyFloat(payload, "filter.res", params.filter.resonance, 0.0, 0.99);
-        anyPatched |= applyFloat(payload, "drive", params.filter.drive, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "filter.drive", params.filter.drive, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "filterEnvAmount", params.filter.envAmount, -1.0, 1.0, 0.25);
-        anyPatched |= applyFloat(payload, "filter.env", params.filter.envAmount, -1.0, 1.0);
-        anyPatched |= applyFloat(payload, "keyTrack", params.filter.keyTrack, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "filter.key", params.filter.keyTrack, 0.0, 1.0);
+            };
+            applyFilterTypeKey("filterType");
+            applyFilterTypeKey("filter.type");
+            anyPatched |= applyFloat(payload, "cutoffHz", params.filter.cutoffHz, 20.0, 20000.0);
+            anyPatched |= applyFloat(payload, "filter.cutoff", params.filter.cutoffHz, 20.0, 20000.0);
+            anyPatched |= applyFloat(payload, "resonance", params.filter.resonance, 0.0, 0.99);
+            anyPatched |= applyFloat(payload, "filter.res", params.filter.resonance, 0.0, 0.99);
+            anyPatched |= applyFloat(payload, "drive", params.filter.drive, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "filter.drive", params.filter.drive, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "filterEnvAmount", params.filter.envAmount, -1.0, 1.0, 0.25);
+            anyPatched |= applyFloat(payload, "filter.env", params.filter.envAmount, -1.0, 1.0);
+            anyPatched |= applyFloat(payload, "keyTrack", params.filter.keyTrack, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "filter.key", params.filter.keyTrack, 0.0, 1.0);
 
-        // Amp envelope
-        anyPatched |= applyFloat(payload, "ampAttackMs", params.ampEnv.attackSec, 0.001, 8.0, 0.001);
-        anyPatched |= applyFloat(payload, "ampDecayMs", params.ampEnv.decaySec, 0.005, 10.0, 0.001);
-        anyPatched |= applyFloat(payload, "ampSustain", params.ampEnv.sustain, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "ampReleaseMs", params.ampEnv.releaseSec, 0.005, 12.0, 0.001);
-        anyPatched |= applyFloat(payload, "env1.a", params.ampEnv.attackSec, 0.001, 8.0);
-        anyPatched |= applyFloat(payload, "env1.d", params.ampEnv.decaySec, 0.005, 10.0);
-        anyPatched |= applyFloat(payload, "env1.s", params.ampEnv.sustain, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "env1.r", params.ampEnv.releaseSec, 0.005, 12.0);
+            // Amp envelope
+            anyPatched |= applyFloat(payload, "ampAttackMs", params.ampEnv.attackSec, 0.001, 8.0, 0.001);
+            anyPatched |= applyFloat(payload, "ampDecayMs", params.ampEnv.decaySec, 0.005, 10.0, 0.001);
+            anyPatched |= applyFloat(payload, "ampSustain", params.ampEnv.sustain, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "ampReleaseMs", params.ampEnv.releaseSec, 0.005, 12.0, 0.001);
+            anyPatched |= applyFloat(payload, "env1.a", params.ampEnv.attackSec, 0.001, 8.0);
+            anyPatched |= applyFloat(payload, "env1.d", params.ampEnv.decaySec, 0.005, 10.0);
+            anyPatched |= applyFloat(payload, "env1.s", params.ampEnv.sustain, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "env1.r", params.ampEnv.releaseSec, 0.005, 12.0);
 
-        // Mod envelope
-        anyPatched |= applyFloat(payload, "modAttackMs", params.modEnv.attackSec, 0.001, 8.0, 0.001);
-        anyPatched |= applyFloat(payload, "modDecayMs", params.modEnv.decaySec, 0.005, 10.0, 0.001);
-        anyPatched |= applyFloat(payload, "modSustain", params.modEnv.sustain, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "modReleaseMs", params.modEnv.releaseSec, 0.005, 12.0, 0.001);
-        anyPatched |= applyFloat(payload, "env2.a", params.modEnv.attackSec, 0.001, 8.0);
-        anyPatched |= applyFloat(payload, "env2.d", params.modEnv.decaySec, 0.005, 10.0);
-        anyPatched |= applyFloat(payload, "env2.s", params.modEnv.sustain, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "env2.r", params.modEnv.releaseSec, 0.005, 12.0);
+            // Mod envelope
+            anyPatched |= applyFloat(payload, "modAttackMs", params.modEnv.attackSec, 0.001, 8.0, 0.001);
+            anyPatched |= applyFloat(payload, "modDecayMs", params.modEnv.decaySec, 0.005, 10.0, 0.001);
+            anyPatched |= applyFloat(payload, "modSustain", params.modEnv.sustain, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "modReleaseMs", params.modEnv.releaseSec, 0.005, 12.0, 0.001);
+            anyPatched |= applyFloat(payload, "env2.a", params.modEnv.attackSec, 0.001, 8.0);
+            anyPatched |= applyFloat(payload, "env2.d", params.modEnv.decaySec, 0.005, 10.0);
+            anyPatched |= applyFloat(payload, "env2.s", params.modEnv.sustain, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "env2.r", params.modEnv.releaseSec, 0.005, 12.0);
 
-        // LFO
-        auto applyLfoShapeKey = [&](const char* key) {
+            // LFO
+            auto applyLfoShapeKey = [&](const char* key) {
             const QJsonValue v = payload.value(QLatin1String(key));
             LfoShape next = params.lfo.shape;
             if (v.isString()) {
@@ -315,67 +286,55 @@ QJsonObject setWavetableParamsEdit(QJsonObject doc, const QJsonObject& payload) 
                 return;
             }
             if (next != params.lfo.shape) { params.lfo.shape = next; anyPatched = true; }
-        };
-        applyLfoShapeKey("lfoShape");
-        applyLfoShapeKey("lfo1.shape");
-        anyPatched |= applyFloat(payload, "lfoRateHz", params.lfo.rateHz, 0.02, 30.0);
-        anyPatched |= applyFloat(payload, "lfo1.rate", params.lfo.rateHz, 0.02, 30.0);
-        anyPatched |= applyBool(payload, "lfoTempoSync", params.lfo.tempoSync);
-        anyPatched |= applyBool(payload, "lfo1.sync", params.lfo.tempoSync);
-        anyPatched |= applyInt(payload, "lfoSyncDiv", params.lfo.syncDiv, 0, kLfoSyncDivCount - 1);
-        anyPatched |= applyInt(payload, "lfo1.syncrate", params.lfo.syncDiv, 0, kLfoSyncDivCount - 1);
-        anyPatched |= applyFloat(payload, "lfoRiseSec", params.lfo.riseSec, 0.0, 5.0);
-        anyPatched |= applyFloat(payload, "lfo1.rise", params.lfo.riseSec, 0.0, 5.0);
-        anyPatched |= applyFloat(payload, "lfoPhase", params.lfo.phase, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "lfo1.phase", params.lfo.phase, 0.0, 1.0);
-        anyPatched |= applyBool(payload, "lfoRetrig", params.lfo.retrig);
-        anyPatched |= applyBool(payload, "lfo1.retrig", params.lfo.retrig);
-        anyPatched |= applyFloat(payload, "lfoToPitch", params.lfo.toPitch, -1.0, 1.0);
-        anyPatched |= applyFloat(payload, "lfo1.toPitch", params.lfo.toPitch, -1.0, 1.0);
-        anyPatched |= applyFloat(payload, "lfoToPos", params.lfo.toPos, -1.0, 1.0);
-        anyPatched |= applyFloat(payload, "lfo1.toPos", params.lfo.toPos, -1.0, 1.0);
-        anyPatched |= applyFloat(payload, "lfoToCutoff", params.lfo.toCutoff, -1.0, 1.0);
-        anyPatched |= applyFloat(payload, "lfo1.toCutoff", params.lfo.toCutoff, -1.0, 1.0);
+            };
+            applyLfoShapeKey("lfoShape");
+            applyLfoShapeKey("lfo1.shape");
+            anyPatched |= applyFloat(payload, "lfoRateHz", params.lfo.rateHz, 0.02, 30.0);
+            anyPatched |= applyFloat(payload, "lfo1.rate", params.lfo.rateHz, 0.02, 30.0);
+            anyPatched |= applyBool(payload, "lfoTempoSync", params.lfo.tempoSync);
+            anyPatched |= applyBool(payload, "lfo1.sync", params.lfo.tempoSync);
+            anyPatched |= applyInt(payload, "lfoSyncDiv", params.lfo.syncDiv, 0, kLfoSyncDivCount - 1);
+            anyPatched |= applyInt(payload, "lfo1.syncrate", params.lfo.syncDiv, 0, kLfoSyncDivCount - 1);
+            anyPatched |= applyFloat(payload, "lfoRiseSec", params.lfo.riseSec, 0.0, 5.0);
+            anyPatched |= applyFloat(payload, "lfo1.rise", params.lfo.riseSec, 0.0, 5.0);
+            anyPatched |= applyFloat(payload, "lfoPhase", params.lfo.phase, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "lfo1.phase", params.lfo.phase, 0.0, 1.0);
+            anyPatched |= applyBool(payload, "lfoRetrig", params.lfo.retrig);
+            anyPatched |= applyBool(payload, "lfo1.retrig", params.lfo.retrig);
+            anyPatched |= applyFloat(payload, "lfoToPitch", params.lfo.toPitch, -1.0, 1.0);
+            anyPatched |= applyFloat(payload, "lfo1.toPitch", params.lfo.toPitch, -1.0, 1.0);
+            anyPatched |= applyFloat(payload, "lfoToPos", params.lfo.toPos, -1.0, 1.0);
+            anyPatched |= applyFloat(payload, "lfo1.toPos", params.lfo.toPos, -1.0, 1.0);
+            anyPatched |= applyFloat(payload, "lfoToCutoff", params.lfo.toCutoff, -1.0, 1.0);
+            anyPatched |= applyFloat(payload, "lfo1.toCutoff", params.lfo.toCutoff, -1.0, 1.0);
 
-        // Velocity, voice mode, performance, master
-        anyPatched |= applyFloat(payload, "velToAmp", params.velToAmp, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "vel.toAmp", params.velToAmp, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "velToCutoff", params.velToCutoff, -1.0, 1.0);
-        anyPatched |= applyFloat(payload, "vel.toCutoff", params.velToCutoff, -1.0, 1.0);
-        anyPatched |= applyBool(payload, "mono", params.mono);
-        anyPatched |= applyBool(payload, "master.mono", params.mono);
-        anyPatched |= applyBool(payload, "legato", params.legato);
-        anyPatched |= applyBool(payload, "master.legato", params.legato);
-        anyPatched |= applyFloat(payload, "glideMs", params.glideSec, 0.0, 2.0, 0.001);
-        anyPatched |= applyFloat(payload, "master.glide", params.glideSec, 0.0, 2.0);
-        anyPatched |= applyFloat(payload, "pitchBendRange", params.pitchBendRange, 0.0, 24.0);
-        anyPatched |= applyFloat(payload, "master.pitchBendRange", params.pitchBendRange, 0.0, 24.0);
-        anyPatched |= applyFloat(payload, "modWheel", params.modWheel, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "perf.modwheel", params.modWheel, 0.0, 1.0);
-        anyPatched |= applyFloat(payload, "masterVolume", params.masterVolume, 0.0, 1.5);
-        anyPatched |= applyFloat(payload, "master.volume", params.masterVolume, 0.0, 1.5);
-        if (double gainDb = 0.0; readDoubleKey(payload, "gainDb", gainDb)) {
+            // Velocity, voice mode, performance, master
+            anyPatched |= applyFloat(payload, "velToAmp", params.velToAmp, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "vel.toAmp", params.velToAmp, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "velToCutoff", params.velToCutoff, -1.0, 1.0);
+            anyPatched |= applyFloat(payload, "vel.toCutoff", params.velToCutoff, -1.0, 1.0);
+            anyPatched |= applyBool(payload, "mono", params.mono);
+            anyPatched |= applyBool(payload, "master.mono", params.mono);
+            anyPatched |= applyBool(payload, "legato", params.legato);
+            anyPatched |= applyBool(payload, "master.legato", params.legato);
+            anyPatched |= applyFloat(payload, "glideMs", params.glideSec, 0.0, 2.0, 0.001);
+            anyPatched |= applyFloat(payload, "master.glide", params.glideSec, 0.0, 2.0);
+            anyPatched |= applyFloat(payload, "pitchBendRange", params.pitchBendRange, 0.0, 24.0);
+            anyPatched |= applyFloat(payload, "master.pitchBendRange", params.pitchBendRange, 0.0, 24.0);
+            anyPatched |= applyFloat(payload, "modWheel", params.modWheel, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "perf.modwheel", params.modWheel, 0.0, 1.0);
+            anyPatched |= applyFloat(payload, "masterVolume", params.masterVolume, 0.0, 1.5);
+            anyPatched |= applyFloat(payload, "master.volume", params.masterVolume, 0.0, 1.5);
+            if (double gainDb = 0.0; readDoubleKey(payload, "gainDb", gainDb)) {
             const double v = 0.75 * std::pow(10.0, (std::clamp(gainDb, -60.0, 12.0) + 8.0) / 40.0);
             const float next = static_cast<float>(std::clamp(v, 0.0, 1.5));
             if (next != params.masterVolume) {
                 params.masterVolume = next;
                 anyPatched = true;
             }
-        }
-
-        const QJsonObject nextInstrument = wavetableParamsToJson(params, anyPatched ? QString{} : presetId);
-        if (currentInst == nextInstrument) {
-            return doc;
-        }
-        track.insert(u"instrument", nextInstrument);
-        tracks[i] = track;
-        changed = true;
-        break;
-    }
-    if (changed) {
-        doc.insert(u"tracks", tracks);
-    }
-    return doc;
+            }
+            return schema::MidiInstrument(wavetableParamsToTyped(params, anyPatched ? QString{} : presetId));
+        });
 }
 
 void registerWavetableEdits() {

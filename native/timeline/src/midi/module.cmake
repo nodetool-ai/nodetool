@@ -114,6 +114,10 @@ function(nt_midi_tests)
     nt_qt_test(tst_modalsynth SOURCES src/midi/tst_modalsynth.cpp
         LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
     set_tests_properties(tst_modalsynth PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_instrumentedits SOURCES src/midi/tst_instrumentedits.cpp
+        DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/midi/fixtures"
+        LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
+    set_tests_properties(tst_instrumentedits PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_instrumentdemo SOURCES src/midi/tst_instrumentdemo.cpp
         LIBS nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
     set_tests_properties(tst_instrumentdemo PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

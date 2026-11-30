@@ -4,12 +4,13 @@
 #include <QJsonObject>
 
 namespace nt::tracks {
-QJsonObject addTrack(QJsonObject doc, const QJsonObject& payload);
-QJsonObject insertTrack(QJsonObject doc, const QJsonObject& payload);
-QJsonObject duplicateTrack(QJsonObject doc, const QJsonObject& payload);
-QJsonObject removeTrack(QJsonObject doc, const QJsonObject& payload);
-QJsonObject reorderTracks(QJsonObject doc, const QJsonObject& payload);
-QJsonObject addTextOnTop(QJsonObject doc, const QJsonObject& payload);
+// The track edits on the typed rows. A null root: no change.
+nt::app::EditResult addTrackEdit(const nt::schema::Root& root, const QJsonObject& payload);
+nt::app::EditResult insertTrackEdit(const nt::schema::Root& root, const QJsonObject& payload);
+nt::app::EditResult duplicateTrackEdit(const nt::schema::Root& root, const QJsonObject& payload);
+nt::app::EditResult removeTrackEdit(const nt::schema::Root& root, const QJsonObject& payload);
+nt::app::EditResult reorderTracksEdit(const nt::schema::Root& root, const QJsonObject& payload);
+nt::app::EditResult addTextOnTopEdit(const nt::schema::Root& root, const QJsonObject& payload);
 // The JSON port of patchTrack. It stays for the comparison test of
 // typed-document.md step 3.3 until step 3.5 deletes the JSON edits.
 QJsonObject patchTrackJson(QJsonObject doc, const QJsonObject& payload, const QString& field);

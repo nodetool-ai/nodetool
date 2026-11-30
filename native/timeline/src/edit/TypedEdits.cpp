@@ -635,6 +635,15 @@ bool sectionLocked(const schema::Document& doc, const TimelineClip& clip) {
 
 // ── group 4 ──
 
+bool isSourceAnchoredClipAnimation(const schema::ClipAnimation& animation) { return isSourceAnchoredAnimation(animation); }
+
+bool isKeyframeClipAnimation(const schema::ClipAnimation& animation) { return isKeyframeAnimation(animation); }
+
+schema::ClipAnimation sliceSourceClipAnimation(const schema::ClipAnimation& animation, double fromMs, double toMs,
+                                               double clipDurationMs) {
+    return sliceSourceAnimation(animation, fromMs, toMs, clipDurationMs);
+}
+
 // ── group 5 ──
 
 // ── group 6 ──

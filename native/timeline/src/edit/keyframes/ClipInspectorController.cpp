@@ -25,6 +25,7 @@ void ClipInspectorController::setTimeline(TimelineModel* model) {
             m_ignoreCommit = m_gesturing;
             setGesturing(false);
             m_before = {};
+            m_beforeRoot = {};
             m_preview = {};
             updatePlayhead(true);
         });
@@ -307,6 +308,7 @@ void ClipInspectorController::beginGesture() {
     setGesturing(true);
     m_generation = m_timeline->documentGeneration();
     m_before = m_timeline->clipsJson();
+    m_beforeRoot = m_timeline->root();
     m_preview = m_before;
 }
 void ClipInspectorController::preview(const QVariantMap& value) {
@@ -322,9 +324,16 @@ void ClipInspectorController::preview(const QVariantMap& value) {
         cancelGesture();
         return;
     }
-    auto raw = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
-    raw.insert("clips", m_before);
-    m_preview = nt::keyframes::edit(raw, payload(value))["clips"].toArray();
+    // The typed edit runs on the document from the gesture's start. Only a changed clip gets a new JSON row.
+    const auto after = nt::keyframes::editTyped(m_beforeRoot, payload(value)).root;
+    m_preview = m_before;
+    if (after && after->clips.size() == static_cast<std::size_t>(m_before.size())) {
+        for (std::size_t i = 0; i < after->clips.size(); ++i) {
+            if (&after->clips[i].get() != &m_beforeRoot->clips[i].get()) {
+                m_preview[static_cast<qsizetype>(i)] = after->clips[i]->toJson();
+            }
+        }
+    }
     m_timeline->replaceClips(m_preview);
 }
 void ClipInspectorController::commit(const QVariantMap& value) {
@@ -343,6 +352,7 @@ void ClipInspectorController::commit(const QVariantMap& value) {
     setGesturing(false);
     m_timeline->commitEdit("Inspector", m_before, m_preview);
     m_before = {};
+    m_beforeRoot = {};
     m_preview = {};
 }
 void ClipInspectorController::cancelGesture() {
@@ -354,6 +364,7 @@ void ClipInspectorController::cancelGesture() {
         m_timeline->replaceClips(m_before);
     }
     m_before = {};
+    m_beforeRoot = {};
     m_preview = {};
 }
 void ClipInspectorController::seek(double ms) {

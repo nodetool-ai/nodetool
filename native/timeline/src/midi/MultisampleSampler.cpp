@@ -1,6 +1,8 @@
+#include "midi/InstrumentAccess.h"
 #include "midi/MultisampleSampler.h"
 #include "audio/NodeJson.h"
 #include "model/DocumentFields.h"
+#include "model/generated/TimelineSchema.h"
 
 #include "audio/AudioSource.h"
 #include "audio/SincResampler.h"
@@ -673,6 +675,37 @@ std::optional<SamplerLoopMode> samplerLoopModeFromName(std::string_view name) no
     return std::nullopt;
 }
 
+// json-boundary: a zone object from a command payload or a QML property
+SamplerZoneSpec samplerZoneFromJson(const QJsonObject& obj, qsizetype index) {
+    SamplerZoneSpec z;
+    z.id = obj.value(u"id").toString().toStdString();
+    if (z.id.empty()) {
+        z.id = "zone-" + std::to_string(index + 1);
+    }
+    z.name = obj.value(u"name").toString().toStdString();
+    z.assetId = obj.value(u"assetId").toString().toStdString();
+    z.mediaPath = obj.value(u"mediaPath").toString().toStdString();
+    z.rootNote = boundedInt(obj, u"rootNote", 60, 0, 127);
+    z.lowNote = boundedInt(obj, u"lowNote", 0, 0, 127);
+    z.highNote = boundedInt(obj, u"highNote", 127, z.lowNote, 127);
+    z.lowVelocity = boundedInt(obj, u"lowVelocity", 0, 0, 127);
+    z.highVelocity = boundedInt(obj, u"highVelocity", 127, z.lowVelocity, 127);
+    z.gainDb = static_cast<float>(boundedDouble(obj, u"gainDb", 0.0, -60.0, 12.0));
+    z.pan = static_cast<float>(boundedDouble(obj, u"pan", 0.0, -1.0, 1.0));
+    z.tuneCents = static_cast<float>(boundedDouble(obj, u"tuneCents", 0.0, -100.0, 100.0));
+    if (const QJsonValue lm = obj.value(u"loopMode"); lm.isString()) {
+        z.loopMode = samplerLoopModeFromName(lm.toString().toStdString());
+    }
+    z.loopStart = boundedDouble(obj, u"loopStart", 0.0, 0.0, 1.0);
+    z.loopEnd = boundedDouble(obj, u"loopEnd", 1.0, z.loopStart, 1.0);
+    z.loopCrossfadeMs = static_cast<float>(boundedDouble(obj, u"loopCrossfadeMs", 10.0, 0.0, 500.0));
+    z.releaseAssetId = obj.value(u"releaseAssetId").toString().toStdString();
+    z.releaseMediaPath = obj.value(u"releaseMediaPath").toString().toStdString();
+    z.releaseGainDb = static_cast<float>(boundedDouble(obj, u"releaseGainDb", 0.0, -60.0, 12.0));
+    return z;
+}
+
+// json-boundary: tolerant parse of a QML property or a legacy instrument object
 SamplerInstrumentSpec samplerSpecFromJson(const QJsonObject& instrument) {
     SamplerInstrumentSpec spec;
     spec.params.oneShot = instrument.value(u"oneShot").toBool(false);
@@ -689,102 +722,130 @@ SamplerInstrumentSpec samplerSpecFromJson(const QJsonObject& instrument) {
     const auto zonesArr = instrument.value(u"zones").toArray();
     spec.zones.reserve(std::min<std::size_t>(static_cast<std::size_t>(zonesArr.size()), kMaxZones));
     for (qsizetype i = 0; i < zonesArr.size() && spec.zones.size() < kMaxZones; ++i) {
-        const auto obj = zonesArr.at(i).toObject();
+        spec.zones.push_back(samplerZoneFromJson(zonesArr.at(i).toObject(), i));
+    }
+    return spec;
+}
+
+SamplerInstrumentSpec samplerSpecFromTyped(const schema::SamplerMidiInstrument& in) {
+    SamplerInstrumentSpec spec;
+    const auto bounded = [](const std::optional<double>& value, double fallback, double lo, double hi) {
+        return value && std::isfinite(*value) ? std::clamp(*value, lo, hi) : fallback;
+    };
+    const auto boundedI = [](double value, int lo, int hi) {
+        return std::clamp(static_cast<int>(std::llround(value)), lo, hi);
+    };
+    spec.params.oneShot = in.oneShot;
+    spec.params.attackMs = static_cast<float>(std::isfinite(in.attackMs) ? std::clamp(in.attackMs, 0.0, 10000.0) : 2.0);
+    spec.params.decayMs = static_cast<float>(bounded(in.decayMs, 100.0, 0.0, 10000.0));
+    spec.params.sustain = static_cast<float>(bounded(in.sustain, 1.0, 0.0, 1.0));
+    spec.params.releaseMs = static_cast<float>(std::isfinite(in.releaseMs) ? std::clamp(in.releaseMs, 0.0, 30000.0) : 120.0);
+    spec.params.velocityCurve = static_cast<float>(bounded(in.velocityCurve, 0.0, -1.0, 1.0));
+    spec.params.glideMs = static_cast<float>(bounded(in.glideMs, 0.0, 0.0, 2000.0));
+    spec.params.voiceLimit = in.voiceLimit ? boundedI(static_cast<double>(*in.voiceLimit), 1, MultisampleSampler::kMaxVoices) : 32;
+    spec.params.pitchBendRange = static_cast<float>(bounded(in.pitchBendRange, 2.0, 1.0, 24.0));
+    spec.params.gainDb = static_cast<float>(std::isfinite(in.gainDb) ? std::clamp(in.gainDb, -60.0, 12.0) : -6.0);
+
+    spec.zones.reserve(std::min<std::size_t>(in.zones.size(), kMaxZones));
+    qsizetype index = 0;
+    for (const auto& zone : in.zones) {
+        if (spec.zones.size() >= kMaxZones) {
+            break;
+        }
         SamplerZoneSpec z;
-        z.id = obj.value(u"id").toString().toStdString();
+        z.id = zone.id.toStdString();
         if (z.id.empty()) {
-            z.id = "zone-" + std::to_string(i + 1);
+            z.id = "zone-" + std::to_string(index + 1);
         }
-        z.name = obj.value(u"name").toString().toStdString();
-        z.assetId = obj.value(u"assetId").toString().toStdString();
-        z.mediaPath = obj.value(u"mediaPath").toString().toStdString();
-        z.rootNote = boundedInt(obj, u"rootNote", 60, 0, 127);
-        z.lowNote = boundedInt(obj, u"lowNote", 0, 0, 127);
-        z.highNote = boundedInt(obj, u"highNote", 127, z.lowNote, 127);
-        z.lowVelocity = boundedInt(obj, u"lowVelocity", 0, 0, 127);
-        z.highVelocity = boundedInt(obj, u"highVelocity", 127, z.lowVelocity, 127);
-        z.gainDb = static_cast<float>(boundedDouble(obj, u"gainDb", 0.0, -60.0, 12.0));
-        z.pan = static_cast<float>(boundedDouble(obj, u"pan", 0.0, -1.0, 1.0));
-        z.tuneCents = static_cast<float>(boundedDouble(obj, u"tuneCents", 0.0, -100.0, 100.0));
-        if (const QJsonValue lm = obj.value(u"loopMode"); lm.isString()) {
-            z.loopMode = samplerLoopModeFromName(lm.toString().toStdString());
+        ++index;
+        z.name = zone.name.toStdString();
+        z.assetId = zone.assetId.toStdString();
+        if (zone.mediaPath) z.mediaPath = zone.mediaPath->toStdString();
+        z.rootNote = boundedI(static_cast<double>(zone.rootNote), 0, 127);
+        z.lowNote = boundedI(static_cast<double>(zone.lowNote), 0, 127);
+        z.highNote = boundedI(static_cast<double>(zone.highNote), z.lowNote, 127);
+        z.lowVelocity = zone.lowVelocity ? boundedI(static_cast<double>(*zone.lowVelocity), 0, 127) : 0;
+        z.highVelocity = zone.highVelocity ? boundedI(static_cast<double>(*zone.highVelocity), z.lowVelocity, 127) : 127;
+        z.gainDb = static_cast<float>(std::isfinite(zone.gainDb) ? std::clamp(zone.gainDb, -60.0, 12.0) : 0.0);
+        z.pan = static_cast<float>(bounded(zone.pan, 0.0, -1.0, 1.0));
+        z.tuneCents = static_cast<float>(bounded(zone.tuneCents, 0.0, -100.0, 100.0));
+        if (zone.loopMode) {
+            z.loopMode = samplerLoopModeFromName(schema::toJsonString(*zone.loopMode).toStdString());
         }
-        z.loopStart = boundedDouble(obj, u"loopStart", 0.0, 0.0, 1.0);
-        z.loopEnd = boundedDouble(obj, u"loopEnd", 1.0, z.loopStart, 1.0);
-        z.loopCrossfadeMs = static_cast<float>(boundedDouble(obj, u"loopCrossfadeMs", 10.0, 0.0, 500.0));
-        z.releaseAssetId = obj.value(u"releaseAssetId").toString().toStdString();
-        z.releaseMediaPath = obj.value(u"releaseMediaPath").toString().toStdString();
-        z.releaseGainDb = static_cast<float>(boundedDouble(obj, u"releaseGainDb", 0.0, -60.0, 12.0));
+        z.loopStart = bounded(zone.loopStart, 0.0, 0.0, 1.0);
+        z.loopEnd = bounded(zone.loopEnd, 1.0, z.loopStart, 1.0);
+        z.loopCrossfadeMs = static_cast<float>(bounded(zone.loopCrossfadeMs, 10.0, 0.0, 500.0));
+        if (zone.releaseAssetId) z.releaseAssetId = zone.releaseAssetId->toStdString();
+        if (zone.releaseMediaPath) z.releaseMediaPath = zone.releaseMediaPath->toStdString();
+        z.releaseGainDb = static_cast<float>(bounded(zone.releaseGainDb, 0.0, -60.0, 12.0));
         spec.zones.push_back(std::move(z));
     }
     return spec;
 }
 
-QJsonObject samplerSpecToJson(const SamplerInstrumentSpec& spec) {
-    QJsonArray zonesArr;
+schema::SamplerMidiInstrument samplerSpecToTyped(const SamplerInstrumentSpec& spec) {
+    schema::SamplerMidiInstrument out;
+    out.type = QStringLiteral("sampler");
     for (const auto& z : spec.zones) {
-        QJsonObject obj;
-        obj.insert(u"id", QString::fromStdString(z.id));
-        obj.insert(u"name", QString::fromStdString(z.name));
-        // Always emit `assetId` (empty string for file-only zones) to match the required
-        // `assetId: z.string().regex(/^$|^[a-f0-9]{32}$/)` contract in packages/protocol
-        // and `SamplerZone.assetId: string` in packages/timeline.
-        obj.insert(u"assetId", QString::fromStdString(z.assetId));
+        schema::SamplerZone zone;
+        zone.id = QString::fromStdString(z.id);
+        zone.name = QString::fromStdString(z.name);
+        // `assetId` is required and empty for file-only zones, as in packages/protocol.
+        zone.assetId = QString::fromStdString(z.assetId);
         if (!z.mediaPath.empty()) {
-            obj.insert(u"mediaPath", QString::fromStdString(z.mediaPath));
+            zone.mediaPath = QString::fromStdString(z.mediaPath);
         }
-        obj.insert(u"rootNote", std::clamp(z.rootNote, 0, 127));
+        zone.rootNote = std::clamp(z.rootNote, 0, 127);
         const int lo = std::clamp(z.lowNote, 0, 127);
         const int hi = std::clamp(z.highNote, lo, 127);
-        obj.insert(u"lowNote", lo);
-        obj.insert(u"highNote", hi);
+        zone.lowNote = lo;
+        zone.highNote = hi;
         const int loVel = std::clamp(z.lowVelocity, 0, 127);
-        const int hiVel = std::clamp(z.highVelocity, loVel, 127);
-        obj.insert(u"lowVelocity", loVel);
-        obj.insert(u"highVelocity", hiVel);
-        obj.insert(u"gainDb", static_cast<double>(std::clamp(z.gainDb, -60.0f, 12.0f)));
+        zone.lowVelocity = loVel;
+        zone.highVelocity = std::clamp(z.highVelocity, loVel, 127);
+        zone.gainDb = static_cast<double>(std::clamp(z.gainDb, -60.0f, 12.0f));
         if (z.pan != 0.0f) {
-            obj.insert(u"pan", static_cast<double>(std::clamp(z.pan, -1.0f, 1.0f)));
+            zone.pan = static_cast<double>(std::clamp(z.pan, -1.0f, 1.0f));
         }
         if (z.tuneCents != 0.0f) {
-            obj.insert(u"tuneCents", static_cast<double>(std::clamp(z.tuneCents, -100.0f, 100.0f)));
+            zone.tuneCents = static_cast<double>(std::clamp(z.tuneCents, -100.0f, 100.0f));
         }
         if (z.loopMode.has_value()) {
-            obj.insert(u"loopMode", QString::fromUtf8(samplerLoopModeName(*z.loopMode)));
+            zone.loopMode = schema::fromJsonString_SamplerLoopMode(QString::fromUtf8(samplerLoopModeName(*z.loopMode)));
         }
         const double lStart = std::clamp(z.loopStart, 0.0, 1.0);
         const double lEnd = std::clamp(z.loopEnd, lStart, 1.0);
         if (lStart > 0.0 || lEnd < 1.0 || z.loopMode == SamplerLoopMode::Sustain) {
-            obj.insert(u"loopStart", lStart);
-            obj.insert(u"loopEnd", lEnd);
-            obj.insert(u"loopCrossfadeMs", static_cast<double>(std::clamp(z.loopCrossfadeMs, 0.0f, 500.0f)));
+            zone.loopStart = lStart;
+            zone.loopEnd = lEnd;
+            zone.loopCrossfadeMs = static_cast<double>(std::clamp(z.loopCrossfadeMs, 0.0f, 500.0f));
         }
         if (!z.releaseAssetId.empty()) {
-            obj.insert(u"releaseAssetId", QString::fromStdString(z.releaseAssetId));
+            zone.releaseAssetId = QString::fromStdString(z.releaseAssetId);
         }
         if (!z.releaseMediaPath.empty()) {
-            obj.insert(u"releaseMediaPath", QString::fromStdString(z.releaseMediaPath));
+            zone.releaseMediaPath = QString::fromStdString(z.releaseMediaPath);
         }
         if (!z.releaseAssetId.empty() || !z.releaseMediaPath.empty() || z.releaseGainDb != 0.0f) {
-            obj.insert(u"releaseGainDb", static_cast<double>(std::clamp(z.releaseGainDb, -60.0f, 12.0f)));
+            zone.releaseGainDb = static_cast<double>(std::clamp(z.releaseGainDb, -60.0f, 12.0f));
         }
-        zonesArr.append(obj);
+        out.zones = out.zones.push_back(std::move(zone));
     }
-
-    QJsonObject out;
-    out.insert(u"type", QStringLiteral("sampler"));
-    out.insert(u"zones", zonesArr);
-    out.insert(u"oneShot", spec.params.oneShot);
-    out.insert(u"attackMs", static_cast<double>(std::clamp(spec.params.attackMs, 0.0f, 10000.0f)));
-    out.insert(u"decayMs", static_cast<double>(std::clamp(spec.params.decayMs, 0.0f, 10000.0f)));
-    out.insert(u"sustain", static_cast<double>(std::clamp(spec.params.sustain, 0.0f, 1.0f)));
-    out.insert(u"releaseMs", static_cast<double>(std::clamp(spec.params.releaseMs, 0.0f, 30000.0f)));
-    out.insert(u"velocityCurve", static_cast<double>(std::clamp(spec.params.velocityCurve, -1.0f, 1.0f)));
-    out.insert(u"glideMs", static_cast<double>(std::clamp(spec.params.glideMs, 0.0f, 2000.0f)));
-    out.insert(u"voiceLimit", std::clamp(spec.params.voiceLimit, 1, MultisampleSampler::kMaxVoices));
-    out.insert(u"pitchBendRange", static_cast<double>(std::clamp(spec.params.pitchBendRange, 1.0f, 24.0f)));
-    out.insert(u"gainDb", static_cast<double>(std::clamp(spec.params.gainDb, -60.0f, 12.0f)));
+    out.oneShot = spec.params.oneShot;
+    out.attackMs = static_cast<double>(std::clamp(spec.params.attackMs, 0.0f, 10000.0f));
+    out.decayMs = static_cast<double>(std::clamp(spec.params.decayMs, 0.0f, 10000.0f));
+    out.sustain = static_cast<double>(std::clamp(spec.params.sustain, 0.0f, 1.0f));
+    out.releaseMs = static_cast<double>(std::clamp(spec.params.releaseMs, 0.0f, 30000.0f));
+    out.velocityCurve = static_cast<double>(std::clamp(spec.params.velocityCurve, -1.0f, 1.0f));
+    out.glideMs = static_cast<double>(std::clamp(spec.params.glideMs, 0.0f, 2000.0f));
+    out.voiceLimit = std::clamp(spec.params.voiceLimit, 1, MultisampleSampler::kMaxVoices);
+    out.pitchBendRange = static_cast<double>(std::clamp(spec.params.pitchBendRange, 1.0f, 24.0f));
+    out.gainDb = static_cast<double>(std::clamp(spec.params.gainDb, -60.0f, 12.0f));
     return out;
+}
+
+QJsonObject samplerSpecToJson(const SamplerInstrumentSpec& spec) {
+    return schema::toJson_MidiInstrument(samplerSpecToTyped(spec)).toObject();
 }
 
 std::optional<DecodedAudioBuffer> decodeAudioFileToStereo(const std::string& path, double targetSampleRate,
@@ -2006,7 +2067,10 @@ void MultisampleSampler::renderBlock(std::span<float> stereo, std::span<const Mi
 
 MultisampleSamplerProcessor::MultisampleSamplerProcessor(const Timeline& timeline, const Track& track,
                                                          SampleResolver resolver)
-    : spec_(samplerSpecFromJson(nt::audio::nodejson::instrumentJson(track.node.get()))),  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
+    : spec_([&track] {
+          const auto* sampler = instrumentAs<schema::SamplerMidiInstrument>(instrumentOf(track.node.get()));
+          return sampler ? samplerSpecFromTyped(*sampler) : SamplerInstrumentSpec{};
+      }()),
       resolver_(std::move(resolver)),
       timelineRaw_(nt::doc::documentJson(timeline)) {  // json-boundary: timelineRaw_ is the document JSON for extractMidiNoteEvents
     id = "instrument";

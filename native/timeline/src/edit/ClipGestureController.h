@@ -325,6 +325,8 @@ private:
         bool dragging = false;
         SnapCandidates candidates;
         QJsonArray before;
+        // loop: the document at the press, the root of each loop_clip step.
+        nt::schema::Root rootBefore;
         // The document the gesture edits; a replacement ends it.
         quint64 generation = 0;
         // range: the edge at the press (48 kHz frames), the clip pressed, and the selection before.

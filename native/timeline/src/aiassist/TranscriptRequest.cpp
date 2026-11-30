@@ -1,5 +1,7 @@
 #include "aiassist/TranscriptRequest.h"
 #include "aiassist/AssistDocument.h"
+#include "aiassist/JsonBoundary.h"
+#include "aiassist/StoryEdits.h"
 #include "app/EditRegistry.h"
 #include "edit/EditActions.h"
 #include "server/ServerSource.h"
@@ -12,7 +14,7 @@
 #include <cmath>
 #include <QCryptographicHash>
 namespace {
-const bool registered = nt::app::registerEdit("assist.applyTranscription", TranscriptRequest::applyCaption);
+const bool registered = nt::app::registerEdit("assist.applyTranscription", nt::aiassist::typed::applyTranscription);
 }
 TranscriptRequest::TranscriptRequest(QObject* parent) : QObject(parent), m_transport(this) {
     connect(&m_transport, &nt::ai::GenerationTransport::readyChanged, this, &TranscriptRequest::changed);
@@ -102,27 +104,7 @@ void TranscriptRequest::receive(const QJsonObject& frame) {
     }
     emit changed();
 }
-QJsonObject TranscriptRequest::applyCaption(QJsonObject document, const QJsonObject& payload) {
-    const auto id = payload.value("clipId").toString();
-    nt::edit::EditDoc editable;
-    for (const auto& value : document.value("clips").toArray()) { editable.clips.push_back(value.toObject()); }
-    for (const auto& value : document.value("tracks").toArray()) { const auto track = value.toObject(); editable.tracks.push_back({track.value("id").toString(), track.value("type").toString(), track.value("locked").toBool()}); }
-    if (nt::edit::lockedUserTargetIds(editable).contains(id)) { return document; }
-    QJsonArray words;
-    for (const auto& value : payload.value("words").toArray()) {
-        const auto word = value.toObject();
-        if (!word.value("word").isString() || !word.value("startMs").isDouble() || !word.value("endMs").isDouble()) { continue; }
-        if (!std::isfinite(word.value("startMs").toDouble()) || !std::isfinite(word.value("endMs").toDouble())) { continue; }
-        words.append(QJsonObject{{"word", word.value("word")}, {"startMs", word.value("startMs")}, {"endMs", word.value("endMs")}});
-    }
-    auto clips = document.value("clips").toArray();
-    for (qsizetype i = 0; i < clips.size(); ++i) {
-        auto clip = clips.at(i).toObject();
-        if (clip.value("id").toString() != id) { continue; }
-        clip.insert("caption", QJsonObject{{"words", words}}); clips[i] = clip; document.insert("clips", clips); return document;
-    }
-    return document;
-}
+QJsonObject TranscriptRequest::applyCaption(QJsonObject document, const QJsonObject& payload) { return nt::aiassist::typed::viaTyped(document, nt::aiassist::typed::applyTranscription, payload); }
 bool TranscriptRequest::apply() {
     if (!m_timeline || m_generation != m_timeline->documentGeneration() || !nt::aiassist::acceptsResult(m_observed, m_timeline->documentObject() /* json-boundary: acceptsResult takes JSON */)) { m_error = "The timeline changed. Transcribe the current clip again."; emit changed(); return false; }
     auto payload = m_candidate; payload.insert("clipId", m_clipId);

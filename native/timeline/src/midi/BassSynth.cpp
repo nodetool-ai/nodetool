@@ -3,6 +3,7 @@
 // FableSynth is published under PolyForm Noncommercial 1.0.0. Its author, who
 // also maintains NodeTool, contributes this code to NodeTool under NodeTool's
 // licence (AGPL-3.0).
+#include "midi/InstrumentAccess.h"
 #include "midi/BassSynth.h"
 #include "audio/NodeJson.h"
 #include "model/DocumentFields.h"
@@ -1470,8 +1471,8 @@ void BassSynth::renderBlock(std::span<float> stereo, std::span<const NoteEvent> 
 
 BassSynthProcessor::BassSynthProcessor(const Timeline& timeline, const Track& track) {
     id = "instrument";
-    const QJsonObject instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
-    synth_.setParams(bassParamsFromJson(instrument));
+    const auto* bass = instrumentAs<schema::MidiInstrumentBass>(instrumentOf(track.node.get()));
+    synth_.setParams(bass ? bassParamsFromTyped(*bass) : BassSynthParams{});
 
     const double maxGainDb = 20.0 * std::log10(static_cast<double>(std::numeric_limits<float>::max()) / 4.0);
     const double documentBpm = nt::doc::tempoBpm(timeline.document());

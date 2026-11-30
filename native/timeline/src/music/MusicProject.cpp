@@ -116,4 +116,49 @@ QJsonObject setTempoKey(QJsonObject document, const QJsonObject& payload) {
     return document;
 }
 
+app::EditResult setTrackRoleEdit(const schema::Root& root, const QJsonObject& payload) {
+    if (!root) { return {}; }
+    const auto trackId = payload.value(u"trackId").toString();
+    const auto role = payload.value(u"role").toString();
+    if (!role.isEmpty() && !isMusicRole(role.toStdString())) { return {}; }
+    for (std::size_t i = 0; i < root->tracks.size(); ++i) {
+        auto track = root->tracks[i].get();
+        if (track.idOr() != trackId) { continue; }
+        if (track.typeOr() != u"audio") { return {}; }
+        if (role.isEmpty()) {
+            track.musicRole.reset();
+        } else {
+            track.musicRole = schema::fromJsonString_MusicRole(role);
+        }
+        schema::dropExtrasKey(track.extras, QStringLiteral("musicRole"));
+        if (track == root->tracks[i].get()) { return {}; }
+        return {std::make_shared<const schema::Document>(
+                    root->withTracks(root->tracks.set(i, schema::Box<schema::TimelineTrack>(std::move(track))))), {}};
+    }
+    return {};
+}
+
+app::EditResult setTempoKeyEdit(const schema::Root& root, const QJsonObject& payload) {
+    if (!root || !root->tempo()) { return {}; }
+    auto tempo = root->tempo()->get();
+    const auto tonic = payload.value(u"tonic").toString();
+    if (tonic.isEmpty()) {
+        if (!tempo.key && !tempo.extras.contains(u"key")) { return {}; }
+        tempo.key.reset();
+        schema::dropExtrasKey(tempo.extras, QStringLiteral("key"));
+    } else {
+        const auto mode = payload.value(u"mode").toString();
+        const bool known = std::ranges::find(kMusicKeyTonics, tonic.toStdString()) != kMusicKeyTonics.end();
+        if (!known || (mode != u"major" && mode != u"minor")) { return {}; }
+        const QJsonObject key{{"tonic", tonic}, {"mode", mode}};
+        const auto next = schema::MusicKey::fromJson(key);
+        if (tempo.key && tempo.key->get() == next) { return {}; }
+        tempo.key = schema::Box<schema::MusicKey>(next);
+        schema::dropExtrasKey(tempo.extras, QStringLiteral("key"));
+    }
+    auto doc = *root;
+    doc.editCold([&](auto& cold) { cold.tempo = schema::Box<schema::TimelineTempo>(std::move(tempo)); });
+    return {std::make_shared<const schema::Document>(std::move(doc)), {}};
+}
+
 } // namespace nt::music

@@ -600,7 +600,7 @@ private slots:
         browser.m_requests.clear();
         browser.m_thread.clear();
         browser.m_target.reset();
-        nt::app::registerEdit("testAddTrack", nt::tracks::addTrack);
+        nt::app::registerEdit("testAddTrack", nt::tracks::addTrackEdit);
         QVERIFY(model.applyEdit("testAddTrack", {{"type", "audio"}}));
         const auto added = model.root()->tracks.back().get().idOr();
         AssetBrowser::Result result;

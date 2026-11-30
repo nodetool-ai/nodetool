@@ -2,6 +2,7 @@
 #include "JuceInstrument.h"
 #include "app/EditRegistry.h"
 #include "audio/vst/VstEdits.h"
+#include "midi/TrackInstrumentEdit.h"
 #include <QJsonArray>
 #include <stdexcept>
 
@@ -20,8 +21,9 @@ QJsonObject instrumentFor(const QJsonObject& track) {
     if (instrument.value("type") != QJsonValue("juce")) { throw std::invalid_argument("Track has no JUCE instrument"); }
     return instrument;
 }
-QJsonObject changedInstrument(const QString& command, const QJsonObject& doc, const QJsonObject& payload) {
-    const auto track = trackFor(doc, payload);
+// The next instrument for a track object with `type`, `locked` and `instrument`.
+// Throws `std::invalid_argument` with the refusal text.
+QJsonObject changedInstrumentOf(const QString& command, const QJsonObject& track, const QJsonObject& payload) {
     if (track.value("locked").toBool()) { throw std::invalid_argument("Unlock the track first"); }
     if (track.value("type") != QJsonValue("midi")) { throw std::invalid_argument("Choose a MIDI track"); }
     if (command == u"instrument.setJuce") {
@@ -48,14 +50,26 @@ QJsonObject changedInstrument(const QString& command, const QJsonObject& doc, co
     }
     return processor.document();
 }
-QJsonObject edit(const QString& command, QJsonObject doc, const QJsonObject& payload) {
+QJsonObject changedInstrument(const QString& command, const QJsonObject& doc, const QJsonObject& payload) {
+    return changedInstrumentOf(command, trackFor(doc, payload), payload);
+}
+// The track fields that the checks read, as a small object: the document stays typed.
+QJsonObject trackSummary(const schema::TimelineTrack& track) {
+    return {{"type", track.typeOr()}, {"locked", track.lockedOr()}, {"instrument", nt::midi::instrumentObject(track)}};
+}
+nt::app::EditResult editTyped(const QString& command, const schema::Root& root, const QJsonObject& payload) {
     try {
-        const auto instrument = changedInstrument(command, doc, payload);
-        return nt::audio::vst::setTrackInstrument(std::move(doc),
-            {{"trackId", payload.value("trackId")}, {"instrument", instrument}});
+        const auto trackId = payload.value("trackId");
+        if (!trackId.isString()) { return {}; }
+        const auto index = nt::app::findTrackIndex(root, trackId.toString());
+        if (!index) { return {}; }
+        const auto instrument = changedInstrumentOf(command, trackSummary(root->tracks[*index].get()), payload);
+        // The old edit called setTrackInstrument: a type, an unlocked MIDI track and a changed instrument.
+        // json-boundary: the JUCE bridge keeps its parameters and state as an object
+        return nt::audio::vst::setTrackInstrument(root, {{"trackId", trackId}, {"instrument", instrument}});
     } catch (const std::exception&) {
         // Invalid edits leave the document and undo stack unchanged.
-        return doc;
+        return {};
     }
 }
 }
@@ -88,7 +102,7 @@ void registerJuceInstrumentEdits() {
     static const bool registered = [] {
         for (const auto* id : {"instrument.setJuce", "instrument.setJuceParameters", "instrument.setJuceState"}) {
             const auto command = QString::fromLatin1(id);
-            nt::app::registerEdit(command, [command](QJsonObject doc, const QJsonObject& payload) { return edit(command, std::move(doc), payload); });
+            nt::app::registerEdit(command, [command](const schema::Root& root, const QJsonObject& payload) { return editTyped(command, root, payload); });
         }
         return true;
     }();

@@ -15,6 +15,8 @@
 #include <string_view>
 #include <vector>
 
+namespace nt::schema { struct MidiInstrumentBass; }
+
 namespace nt::midi {
 
 struct BassPreset {
@@ -33,6 +35,14 @@ struct BassPreset {
 
 // Ordered list of all curated preset IDs (for AssistantCommandTable choices & QML).
 [[nodiscard]] QStringList bassPresetIds();
+
+// Maps engine parameters to the typed `track.instrument` of an analog bass.
+// Every field is set and clamped, as the load-time normalization leaves it.
+[[nodiscard]] schema::MidiInstrumentBass bassParamsToTyped(const BassSynthParams& params, const QString& presetId = {});
+
+// Maps a typed bass instrument to engine parameters. Preset inheritance and the
+// legacy `fableParams` overrides apply.
+[[nodiscard]] BassSynthParams bassParamsFromTyped(const schema::MidiInstrumentBass& instrument);
 
 // Serializes analog bass parameters to the canonical timeline `track.instrument` JSON object
 // (`type: "bass"`), keeping web-compatible field names plus analog-bass fields.

@@ -379,9 +379,8 @@ private slots:
         }, payload);
     }
 
-    // A local benchmark, run with NT_TIMING_BENCH=1: each edit 100 times on
-    // a document with 1000 clips, through the old JSON adapter (the op layer
-    // that the JSON edit called) and through the typed edit.
+    // A local benchmark, run with NT_TIMING_BENCH=1: each typed edit 100 times
+    // on a document with 1000 clips.
     void benchmark_data() {
         QTest::addColumn<QString>("name");
         QTest::addColumn<QJsonObject>("payload");
@@ -407,40 +406,23 @@ private slots:
         const nt::app::Edit typed = TypedFn([name](const nt::schema::Root& root, const QJsonObject& p) {
             return timing::overrideEdit(name, root, p);
         });
-        // The JSON edit as it was registered: the op layer on the whole document.
-        const nt::app::Edit json = [name](QJsonObject doc, const QJsonObject& p) {
-            auto editDoc = structure::editDocument(doc);
-            const auto id = p.value("clipId").toString();
-            const double delta = p.value("deltaMs").toDouble();
-            ClipList next;
-            if (name == u"trimClipEnd") { next = trimClipEnd(editDoc, id, delta, std::nullopt, true); }
-            else if (name == u"rippleTrimClipEnd") { next = rippleTrimClipEnd(editDoc, id, delta, std::nullopt, true); }
-            else if (name == u"rollClipEdge") { next = rollClipEdge(editDoc, id, "end", delta, std::nullopt, true); }
-            else { next = moveClip(editDoc, id, delta, {}, true); }
-            return structure::withClips(std::move(doc), next);
-        };
-        for (const auto* label : {"json", "typed"}) {
-            const auto& edit = QByteArray(label) == "json" ? json : typed;
-            auto root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(raw));
-            std::vector<double> times;
-            nt::app::resetJsonEditAdapterCount();
-            std::size_t newBoxes = 0;
-            for (int i = 0; i < 100; ++i) {
-                QElapsedTimer timer;
-                timer.start();
-                const auto next = edit(root, payload).root;
-                times.push_back(double(timer.nsecsElapsed()) / 1e6);
-                QVERIFY(next);
-                for (std::size_t c = 0; c < next->clips.size(); ++c) {
-                    newBoxes += &next->clips[c].get() != &root->clips[c].get();
-                }
-                root = next;
+        auto root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(raw));
+        std::vector<double> times;
+        std::size_t newBoxes = 0;
+        for (int i = 0; i < 100; ++i) {
+            QElapsedTimer timer;
+            timer.start();
+            const auto next = typed(root, payload).root;
+            times.push_back(double(timer.nsecsElapsed()) / 1e6);
+            QVERIFY(next);
+            for (std::size_t c = 0; c < next->clips.size(); ++c) {
+                newBoxes += &next->clips[c].get() != &root->clips[c].get();
             }
-            std::sort(times.begin(), times.end());
-            qInfo().noquote() << QStringLiteral("BENCH %1 %2 p50=%3ms max=%4ms adapterRuns=%5 newClipBoxesPerStep=%6")
-                                     .arg(name, QString::fromLatin1(label)).arg(times[50], 0, 'f', 3).arg(times.back(), 0, 'f', 3)
-                                     .arg(nt::app::jsonEditAdapterCount()).arg(double(newBoxes) / 100.0);
+            root = next;
         }
+        std::sort(times.begin(), times.end());
+        qInfo().noquote() << QStringLiteral("BENCH %1 typed p50=%2ms max=%3ms newClipBoxesPerStep=%4")
+                                 .arg(name).arg(times[50], 0, 'f', 3).arg(times.back(), 0, 'f', 3).arg(double(newBoxes) / 100.0);
     }
 
     void cleanupTestCase() {

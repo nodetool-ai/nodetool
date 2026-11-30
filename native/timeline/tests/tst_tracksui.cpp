@@ -8,6 +8,7 @@
 // TracksRegionWheelZoom, TracksRegionHorizontalVirtualization,
 // TracksRegionVirtualization, TimelineScrollbar and timelineWheel.
 #include "TestAssetCacheRoot.h"
+#include "JsonTestEdit.h"
 #include "TestDocument.h"
 #include "measure/StressDocument.h"
 #include "model/LaneClipModel.h"
@@ -645,7 +646,7 @@ private slots:
             QVERIFY(names.values().contains(name));
         }
         QSignalSpy updates(&window, &QAbstractItemModel::dataChanged);
-        QVERIFY(doc.applyEdit("a9.track", {}, [](QJsonObject raw, const QJsonObject&) {
+        QVERIFY(doc.applyEdit("a9.track", {}, nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             auto tracks = raw.value("tracks").toArray();
             auto track = tracks[0].toObject();
             track.insert("color", "#123456");
@@ -656,7 +657,7 @@ private slots:
             tracks[0] = track;
             raw.insert("tracks", tracks);
             return raw;
-        }));
+        })));
         const auto at = window.index(0);
         QCOMPARE(window.data(at, TrackListModel::ColorRole).toString(), QString("#123456"));
         QCOMPARE(window.data(at, TrackListModel::VolumeRole).toDouble(), -9.0);
@@ -963,7 +964,7 @@ private slots:
 
     void transitionReuseCancelsItsPreview() {
         if (!nt::app::findEdit("setTransitionDuration")) {
-            QVERIFY(nt::app::registerEdit("setTransitionDuration", nt::edit::transitions::setTransitionDuration));
+            QVERIFY(nt::app::registerEdit("setTransitionDuration", nt::edit::transitions::setTransitionDurationTyped));
         }
         load({1, 20}, 10, 0);
         seed(10, 0);
@@ -1321,14 +1322,14 @@ private slots:
         window.setTracks(doc.tracks());
         QSignalSpy sourceUpdates(doc.tracks(), &QAbstractItemModel::dataChanged);
         QSignalSpy windowUpdates(&window, &QAbstractItemModel::dataChanged);
-        QVERIFY(doc.applyEdit("rename-test", {}, [](QJsonObject raw, const QJsonObject&) {
+        QVERIFY(doc.applyEdit("rename-test", {}, nt::test::jsonTestEdit([](QJsonObject raw, const QJsonObject&) {
             auto tracks = raw.value("tracks").toArray();
             auto track = tracks[0].toObject();
             track.insert("name", "Renamed");
             tracks[0] = track;
             raw.insert("tracks", tracks);
             return raw;
-        }));
+        })));
         QCOMPARE(sourceUpdates.size(), 1);
         QCOMPARE(sourceUpdates.first()[0].value<QModelIndex>().row(), 0);
         QCOMPARE(sourceUpdates.first()[2].value<QList<int>>(), QList<int>{TrackListModel::NameRole});
@@ -2720,7 +2721,7 @@ private slots:
         std::vector<QJsonObject> documents;
         std::vector<QJsonObject> payloads;
         std::vector<int> undoCounts;
-        const nt::app::Edit edit = [&](QJsonObject raw, const QJsonObject& payload) {
+        const nt::app::Edit edit = nt::test::jsonTestEdit([&](QJsonObject raw, const QJsonObject& payload) {
             documents.push_back(raw);
             payloads.push_back(payload);
             undoCounts.push_back(model->undoStack()->count());
@@ -2735,7 +2736,7 @@ private slots:
             }
             raw.insert("clips", result);
             return raw;
-        };
+        });
         if (registration == "register") {
             nt::app::edits().remove(editName);
             QVERIFY(nt::app::registerEdit(editName, edit));
@@ -2837,13 +2838,13 @@ private slots:
         QStringList rightHalves;
         const auto previousOverrides = nt::app::editOverrides();
         const auto restore = qScopeGuard([previousOverrides] { nt::app::editOverrides() = previousOverrides; });
-        QVERIFY(nt::app::overrideEdit("splitSelectedAtPlayhead", [&](QJsonObject raw, const QJsonObject& payload) {
+        QVERIFY(nt::app::overrideEdit("splitSelectedAtPlayhead", nt::test::jsonTestEdit([&](QJsonObject raw, const QJsonObject& payload) {
             const auto split = nt::edit::splitSelectedAtPlayhead(doc, payload.value("timeMs").toDouble(),
                                                                 {"c-0-2", "c-1-2"});
             rightHalves = split.rightHalfIds;
             raw.insert("clips", toJsonArray(split.clips));
             return raw;
-        }));
+        })));
         QVERIFY(gestures.handleKey(Qt::Key_K, "k", int(Qt::ControlModifier), false));
         QCOMPARE(rightHalves.size(), 2);
         QCOMPARE(gestures.selection(), rightHalves);
@@ -5643,9 +5644,7 @@ private slots:
             TimelineModel doc;
             doc.setTimeline(*parsed.timeline);
             const QJsonObject beforeRaw = doc.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
-            nt::app::resetJsonEditAdapterCount();
             doc.applyEdit(name, payload);
-            QCOMPARE(nt::app::jsonEditAdapterCount(), quint64{0});
             const QJsonObject expectedRaw = edit(beforeRaw, payload);
             QCOMPARE(doc.documentObject(), expectedRaw);  // json-boundary: whole-document JSON equals the expected JSON
         }

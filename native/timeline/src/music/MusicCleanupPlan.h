@@ -21,6 +21,9 @@
 // Thread affinity: pure functions with no state, callable from any thread.
 
 #include <QJsonArray>
+#include "model/DocumentEdit.h"
+#include "model/generated/TimelineSchema.h"
+
 #include <QJsonObject>
 #include <QList>
 #include <QSet>
@@ -63,5 +66,7 @@ struct CleanupPlan {
 [[nodiscard]] QSet<QString> namedAssetIds(const QJsonValue& value, const QSet<QString>& ids);
 // The `music.removeTakes` edit.
 [[nodiscard]] QJsonObject removeTakes(QJsonObject raw, const QJsonObject& payload);
+// `removeTakes` on the typed document. A null root: no change.
+[[nodiscard]] app::EditResult removeTakesEdit(const schema::Root& root, const QJsonObject& payload);
 
 }  // namespace nt::music

@@ -21,6 +21,8 @@
 #include "midi/RegionParams.h"
 #include "midi/PianoRollController.h"
 #include "edit/ClipOps.h"
+#include "edit/MusicTypedClip.h"
+#include "MusicEditRun.h"
 #include "edit/clipboard/RawDocument.h"
 #include "edit/targeting/TargetingEdits.h"
 #include "ui/MidiNoteLines.h"
@@ -217,9 +219,10 @@ private slots:
             {"steps", QJsonArray{QJsonObject{{"on", true}, {"note", 0}}, QJsonObject{{"on", true}, {"note", 2}, {"condition", QJsonObject{{"type", "recurrence"}, {"cycles", 2}, {"iteration", 1}}}}, QJsonObject{{"on", true}, {"note", 4}}}}}}}}));
         raw.insert("clips", QJsonArray{c});
         const auto full = nt::midi::expandPatternClip(c, raw).value("notes").toArray();
-        const auto unrolled = nt::edit::expandMusicLoops(raw); QJsonArray notes;
-        for (const auto& part : unrolled.value("clips").toArray()) {
-            const auto clip = part.toObject(); const double shift = std::floor(clip.value("startMs").toDouble() * 1.92 + 0.5);
+        QJsonArray notes;
+        for (const auto& part : nt::edit::mclip::unrollClip(nt::schema::TimelineClip::fromJson(c), raw.value("tempo").toObject().value("bpm").toDouble(120),
+                                                            raw.value("tempo").toObject().value("offsetMs").toDouble())) {
+            const auto clip = part.toJson(); const double shift = std::floor(clip.value("startMs").toDouble() * 1.92 + 0.5);
             for (auto note : nt::midi::expandPatternClip(clip, raw).value("notes").toArray()) {
                 auto n = note.toObject(); n.insert("startTick", n.value("startTick").toDouble() + shift); notes.append(n);
             }
@@ -231,7 +234,7 @@ private slots:
         }
         auto tail = audioClip("tail", "a", c.value("durationMs").toDouble(), 100); tail.insert("mediaType", "midi");
         raw.insert("clips", QJsonArray{c,tail});
-        const auto joined = nt::edit::applyMusicClipEdit(raw, "join_clips", {{"clips", QJsonArray{"m", "tail"}}}).value("clips").toArray()[0].toObject().value("notes").toArray();
+        const auto joined = runMusicEdit(raw, "join_clips", {{"clips", QJsonArray{"m", "tail"}}}).value("clips").toArray()[0].toObject().value("notes").toArray();
         QCOMPARE(joined.size(), full.size());
         for (int i = 0; i < joined.size(); ++i) {
             QCOMPARE(joined[i].toObject().value("startTick"), full[i].toObject().value("startTick"));
@@ -274,8 +277,8 @@ private slots:
         raw.insert("clips", QJsonArray{c}); auto baked = raw;
         baked.insert("clips", QJsonArray{nt::midi::bakeRegionQuantize(c, 120, 500)});
         const QJsonObject range{{"fromMs", 200}, {"toMs", 1000}};
-        auto expected = nt::edit::applySectionEdit(baked, "delete_time", range).value("clips").toArray();
-        auto actual = nt::edit::applySectionEdit(raw, "delete_time", range).value("clips").toArray();
+        auto expected = runMusicEdit(baked, "delete_time", range).value("clips").toArray();
+        auto actual = runMusicEdit(raw, "delete_time", range).value("clips").toArray();
         QCOMPARE(actual.size(), expected.size());
         for (int i = 0; i < actual.size(); ++i) { QCOMPARE(noteContent(actual[i].toObject().value("notes")), noteContent(expected[i].toObject().value("notes"))); }
     }
@@ -407,14 +410,14 @@ private slots:
         auto tracks = locked.value("tracks").toArray();
         auto track = tracks[0].toObject(); track.insert("locked", true); tracks[0] = track;
         auto trackLocked = locked; trackLocked.insert("tracks", tracks);
-        QVERIFY_THROWS_EXCEPTION(nt::edit::OpError, nt::edit::applyMusicClipEdit(trackLocked,
+        QVERIFY_THROWS_EXCEPTION(nt::edit::OpError, runMusicEdit(trackLocked,
             "set_clip_params", {{"target", "one"}, {"locked", false}}));
     }
     void reviewF11TempoAndSession() {
         auto raw = musicDocument(false); raw.insert("id", "aaaaaaaaaaaa00000000000000000001");
         auto c = audioClip("m", "a", 2000, 1000); c.insert("mediaType", "midi"); c.insert("inPointMs", 100); c.insert("loopLengthMs", 400);
         raw.insert("clips", QJsonArray{c});
-        const auto changed = nt::edit::applyMusicClipEdit(raw, "set_tempo", {{"bpm", 60}, {"offset_ms", 500}, {"key", QJsonValue::Null}, {"auto_crossfade_ms", 0}});
+        const auto changed = runMusicEdit(raw, "set_tempo", {{"bpm", 60}, {"offset_ms", 500}, {"key", QJsonValue::Null}, {"auto_crossfade_ms", 0}});
         const auto scaled = changed.value("clips").toArray()[0].toObject();
         QCOMPARE(scaled.value("startMs").toDouble(), 4500.0); QCOMPARE(scaled.value("durationMs").toDouble(), 2000.0);
         QCOMPARE(scaled.value("inPointMs").toDouble(), 200.0); QCOMPARE(scaled.value("loopLengthMs").toDouble(), 800.0);
@@ -499,7 +502,7 @@ private slots:
         auto b = a; b.insert("id", "two"); b.insert("startMs", 1000); b.insert("linkId", "link");
         auto v = audioClip("v", "b", 1000, 1000); v.insert("linkId", "link");
         raw.insert("clips", QJsonArray{a, b, v});
-        const auto result = nt::edit::applyMusicClipEdit(raw, "join_clips", {{"clips", QJsonArray{"one", "two"}}});
+        const auto result = runMusicEdit(raw, "join_clips", {{"clips", QJsonArray{"one", "two"}}});
         for (const auto& c : result.value("clips").toArray()) { QVERIFY(!c.toObject().contains("linkId")); }
     }
     void reviewF14InvalidColor_data() {
@@ -507,7 +510,7 @@ private slots:
     }
     void reviewF14InvalidColor() {
         QFETCH(QString, color);
-        QVERIFY_THROWS_EXCEPTION(nt::edit::OpError, nt::edit::applyMusicClipEdit(musicDocument(false), "set_clip_params", {{"clipId", "b1"}, {"labelColor", color}}));
+        QVERIFY_THROWS_EXCEPTION(nt::edit::OpError, runMusicEdit(musicDocument(false), "set_clip_params", {{"clipId", "b1"}, {"labelColor", color}}));
     }
     void reviewF15PianoColor() {
         auto raw = musicDocument(false); auto c = audioClip("m", "a", 0, 1000);
@@ -521,26 +524,26 @@ private slots:
         a.insert("notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 60}, {"startTick", 1800}, {"durationTick", 500},
             {"expression", QJsonObject{{"pressure", QJsonArray{QJsonObject{{"tick", 400}, {"value", 1}}}}}}}});
         auto b = a; b.insert("id", "two"); b.insert("startMs", 1000); b.remove("notes"); raw.insert("clips", QJsonArray{a,b});
-        const auto joined = nt::edit::applyMusicClipEdit(raw, "join_clips", {{"clips", QJsonArray{"one", "two"}}}).value("clips").toArray()[0].toObject();
+        const auto joined = runMusicEdit(raw, "join_clips", {{"clips", QJsonArray{"one", "two"}}}).value("clips").toArray()[0].toObject();
         QVERIFY(!joined.value("notes").toArray()[0].toObject().contains("expression"));
         auto notes = a.value("notes").toArray();
         notes.append(QJsonObject{{"id", "short"}, {"pitch", 62}, {"startTick", 1800}, {"durationTick", 0.5}});
         a.insert("notes", notes); raw.insert("clips", QJsonArray{a,b});
-        const auto filtered = nt::edit::applyMusicClipEdit(raw, "join_clips", {{"clips", QJsonArray{"one", "two"}}});
+        const auto filtered = runMusicEdit(raw, "join_clips", {{"clips", QJsonArray{"one", "two"}}});
         QCOMPARE(filtered.value("clips").toArray()[0].toObject().value("notes").toArray().size(), 1);
     }
     void reviewF17JoinOrdering() {
         auto raw = musicDocument(false); auto a = audioClip("one", "a", 0, 1000); a.insert("mediaType", "midi");
         auto b = a; b.insert("id", "two"); b.insert("startMs", 1000);
         raw.insert("clips", QJsonArray{a, audioClip("other", "b", 0, 1000), b});
-        const auto clips = nt::edit::applyMusicClipEdit(raw, "join_clips", {{"clips", QJsonArray{"one", "two"}}}).value("clips").toArray();
+        const auto clips = runMusicEdit(raw, "join_clips", {{"clips", QJsonArray{"one", "two"}}}).value("clips").toArray();
         QCOMPARE(clips[0].toObject().value("id").toString(), QString("one"));
         QVERIFY(!clips[0].toObject().contains("notes"));
         a.insert("notes", QJsonArray{QJsonObject{{"id", "c"}, {"startTick", 0}, {"pitch", 64}, {"durationTick", 100}},
             QJsonObject{{"id", "z"}, {"startTick", 0}, {"pitch", 60}, {"durationTick", 100}},
             QJsonObject{{"id", "a"}, {"startTick", 0}, {"pitch", 60}, {"durationTick", 100}}});
         raw.insert("clips", QJsonArray{a,b});
-        const auto notes = nt::edit::applyMusicClipEdit(raw, "join_clips", {{"clips", QJsonArray{"one", "two"}}}).value("clips").toArray()[0].toObject().value("notes").toArray();
+        const auto notes = runMusicEdit(raw, "join_clips", {{"clips", QJsonArray{"one", "two"}}}).value("clips").toArray()[0].toObject().value("notes").toArray();
         QCOMPARE(notes[0].toObject().value("id").toString(), QString("a"));
         QCOMPARE(notes[1].toObject().value("id").toString(), QString("z"));
         QCOMPARE(notes[2].toObject().value("id").toString(), QString("c"));

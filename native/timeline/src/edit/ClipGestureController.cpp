@@ -8,6 +8,8 @@
 #include "wiring/SourceDurations.h"
 #include <QJsonDocument>
 #include "edit/Keymap.h"
+#include "edit/MusicClipEdits.h"
+#include "edit/MusicSectionEdits.h"
 #include "edit/targeting/TargetingEdits.h"
 #include "edit/trim/TrimMode.h"
 #include "edit/groups/GroupOps.h"
@@ -442,15 +444,7 @@ ClipList ClipGestureController::resolveEdit(const QString& name, QJsonObject pay
     // A typed edit converts no document. An unchanged clip keeps its box, so
     // its cached JSON view serves the gesture's clip list.
     const QJsonArray current = m_timeline->clipsJson();
-    nt::schema::Root after;
-    if (edit.isTyped()) {
-        after = edit(before, payload).root;
-    } else {
-        // A JSON edit reads the cached views instead of a fresh conversion.
-        QJsonObject raw = m_timeline->documentObject();
-        raw.insert("clips", current);
-        after = edit.applyWithCachedRaw(before, raw, payload).root;
-    }
+    const nt::schema::Root after = edit(before, payload).root;
     ClipList result;
     if (!after) {
         for (const auto& clip : current) { result.push_back(clip.toObject()); }
@@ -794,6 +788,7 @@ bool ClipGestureController::pressClip(const QString& id, const QString& pressedP
         g.dragStartMs = clipStartMs(*clip);
         g.edgeMsAtStart = clipEndMs(*clip);
         g.repeatWindowMs = clip->value("loopLengthMs").toDouble(clipDurationMs(*clip));
+        g.rootBefore = m_timeline->root();
     } else if (part == u"body" && (m_tool == u"slip" || m_tool == u"slide")) {
         if (locked) return false;
         g.kind = m_tool;
@@ -908,21 +903,26 @@ void ClipGestureController::applyLoop() {
     const double dx = g.lastX - g.startX + m_view->scrollLeftPx() - g.scrollLeftAtStart;
     if (!g.dragging && std::abs(dx) < nt::ui::DRAG_THRESHOLD_PX) { return; }
     g.dragging = true;
-    auto raw = m_timeline->documentObject();
-    raw.insert("clips", g.before);
     double end = g.edgeMsAtStart + dx * m_view->msPerPx();
     if (!g.alt && m_snapEnabled) {
+        const auto raw = m_timeline->documentObject();
         const double step = musicGridStepMs(raw, m_view->gridDivision(), false);
         const double origin = raw.value("tempo").toObject().value("offsetMs").toDouble();
         if (step > 0) { end = origin + std::floor((end - origin) / step + 0.5) * step; }
     }
-    if (end <= g.dragStartMs) { return; }
+    if (end <= g.dragStartMs || !g.rootBefore) { return; }
     try {
         QJsonObject payload{{"clipId", g.clipId}, {"loopLengthMs", g.repeatWindowMs}, {"untilMs", end}};
         if (const double limit = sourceCapMs(g.clipId); limit >= 0) { payload.insert("maxSourceDurationMs", limit); }
-        const auto next = applyMusicClipEdit(std::move(raw), QStringLiteral("loop_clip"), payload);
+        // Each step starts from the document at the press. An unchanged clip keeps its box and its JSON.
+        const auto& before = g.rootBefore;
+        const auto after = loopClipEdit(before, payload).root;
         ClipList clips;
-        for (const auto& value : next.value("clips").toArray()) { clips.push_back(value.toObject()); }
+        clips.reserve(static_cast<size_t>(g.before.size()));
+        for (std::size_t i = 0; i < (after ? after : before)->clips.size(); ++i) {
+            const bool same = !after || (i < before->clips.size() && &after->clips[i].get() == &before->clips[i].get());
+            clips.push_back(same ? g.before[qsizetype(i)].toObject() : after->clips[i]->toJson());
+        }
         setDoc(clips);
     } catch (const OpError&) { return; }
 }
@@ -1230,7 +1230,7 @@ bool ClipGestureController::editMusicSection(const QString& action) {
     if (action != u"paste" && (selectedRange.isEmpty() || to <= from)) { return false; }
     try {
         if (action == u"copy" || action == u"cut") {
-            const auto content = readSectionContent(m_timeline->documentObject(), range);
+            const auto content = section::readSectionContent(*m_timeline->root(), range);
             auto mime = std::make_unique<QMimeData>();
             mime->setData(QLatin1String(SECTION_MIME), QJsonDocument(content).toJson(QJsonDocument::Compact));
             // QClipboard takes ownership on the GUI thread and destroys it when replaced or at shutdown.
@@ -2391,7 +2391,7 @@ QString ClipGestureController::joinClipsReason(const QStringList& ids) const {
     const auto editable = editableUserTargets(doc, IdSet(ids.begin(), ids.end()), m_linked, false);
     for (const auto& id : ids) { if (!editable.contains(id)) { return tr("Unlock the clip or its linked partner first."); } }
     try {
-        applyMusicClipEdit(m_timeline->documentObject(), QStringLiteral("join_clips"), {{"clips", QJsonArray::fromStringList(ids)}});
+        joinClipsEdit(m_timeline->root(), {{"clips", QJsonArray::fromStringList(ids)}});
     } catch (const OpError& error) { return QString::fromUtf8(error.what()); }
     return {};
 }

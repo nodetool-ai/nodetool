@@ -204,7 +204,9 @@ public:
         if (name != u"acceptExternalUnit") {
             return 0;
         }
-        const auto next = sync::applyAcceptedUnit(*document, payload);
+        const auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(*document));
+        const auto accepted = sync::acceptExternalUnit(root, payload);
+        const auto next = accepted.root ? accepted.root->toJson() : *document;
         if (next == *document) {
             return 0;
         }
