@@ -427,6 +427,7 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
             }
             spec.output = dimensions(description["output"], width, height, relative);
             spec.colorSpace = colorSpace(description["output"]["colorSpace"]);
+            spec.premultiplied = description["output"]["alpha"] == "premultiplied";
             for (const auto& reg : description["uniforms"]) { pass.registers.push_back(reg.get<unsigned>()); }
             spec.uniformCount = static_cast<unsigned>(pass.registers.size());
             pass.uniforms.resize(pass.registers.size()); pass.inputs.resize(pass.sources.size());

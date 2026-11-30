@@ -23,7 +23,9 @@ Texture inputs identify a texture slot or a render-pass node. Each producer
 carries format, size rule, color-space tag and alpha mode. A consumer's trusted
 host registry provides its input contracts. Alpha mismatches require an explicit
 conversion pass. Color-space mismatches warn, as specified by design section
-6.2. Pass outputs are premultiplied.
+6.2. A pass output's alpha mode must equal its module's declared output, so only
+a conversion module such as `alpha.premulToStraight@1` produces straight alpha.
+A presented pass must be premultiplied.
 
 Host input contracts may mark an input optional. Missing required inputs and
 unknown input names are rejected. Optional inputs that are supplied still

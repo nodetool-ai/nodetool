@@ -528,7 +528,9 @@ Rules:
 - Each texture edge carries the output contract of its module: format, size
   rule, color space tag and alpha mode (F42). The tags are `ColorSpaceTag` and
   `AlphaMode` of the shader package ([`types.ts`][gpu-types]). Textures
-  between passes hold premultiplied alpha, as that package requires.
+  between passes hold premultiplied alpha, as that package requires. The one
+  exception is the output of `alpha.premulToStraight`, which feeds a module
+  whose input requires straight alpha, such as a chroma key.
 - The compiler compares each edge with the input contract of its consumer. It
   adds the catalog's conversion pass for an alpha mismatch, as the TypeScript
   executor does. It reports a color space mismatch as a warning, because the

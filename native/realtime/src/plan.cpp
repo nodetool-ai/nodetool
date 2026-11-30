@@ -221,7 +221,6 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
     for (std::size_t i = 0; i < passes.size(); ++i) {
         const auto name = passes[i]["node"].get<std::string>();
         if (textures.contains(name) || nonTextures.contains(name) || !passIndices.emplace(name, i).second) { reject(name, "duplicate_node", name); }
-        if (passes[i]["output"]["alpha"] != "premultiplied") { reject(name, "alpha", "Pass outputs must be premultiplied"); }
         textures.emplace(name, &passes[i]["output"]); passNames.push_back(name);
     }
     std::vector<std::vector<std::size_t>> renderEdges(passes.size());
@@ -229,6 +228,7 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
         const auto& pass = passes[i]; const auto& name = passNames[i];
         const auto module = registry.modules.find(pass["module"].get<std::string>());
         if (module == registry.modules.end()) { reject(name, "unknown_module", pass["module"]); }
+        if (pass["output"]["alpha"] != module->second.outputAlpha) { reject(name, "alpha", "Pass output alpha differs from its module"); }
         for (const auto& [input, contract] : module->second.inputs) {
             if (!contract.optional && !pass["inputs"].contains(input)) { reject(name, "port", "Missing required module input: " + input); }
         }
@@ -259,6 +259,7 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
     if (plan["render"].contains("present")) {
         const auto source = plan["render"]["present"]["source"].get<std::string>();
         if (!textures.contains(source)) { reject(source, "missing_source", "Presenter requires a texture"); }
+        if (passIndices.contains(source) && (*textures.at(source))["alpha"] != "premultiplied") { reject(source, "alpha", "Presented passes must be premultiplied"); }
     }
 
     std::unordered_map<unsigned, std::string> buffers;

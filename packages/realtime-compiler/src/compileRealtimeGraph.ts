@@ -146,13 +146,15 @@ function compile(input: CompileInput): CompileSuccess {
     boundaries.push({ node: edge.source, output: edge.sourceHandle, slot: result.id, reason: "no_live_descriptor" });
     return result;
   }
-  function premultiply(edge: Edge, source: { id: string; contract: TextureContract; retained: boolean }) {
+  // RT-D3: lower the catalog's alpha conversions explicitly into IR. A source has one alpha mode,
+  // so its consumers share one conversion.
+  function convertAlpha(edge: Edge, source: { id: string; contract: TextureContract; retained: boolean }, alpha: TextureContract["alpha"]) {
     const existing = alphaConversions.get(source.id);
     if (existing) { return existing; }
-    // RT-D3: lower the catalog's straight ingress conversion explicitly into IR.
-    const id = synthetic("alpha", edge.source, edge.sourceHandle);
-    const contract: TextureContract = { ...source.contract, alpha: "premultiplied", size: { kind: "input", input: "source", scale: 1 } };
-    passes.push({ node: id, module: "alpha.straightToPremul@1", inputs: { source: source.id }, uniforms: [], retention: source.retained ? "retained" : "volatile", output: contract });
+    const id = synthetic(alpha === "premultiplied" ? "alpha" : "alpha-straight", edge.source, edge.sourceHandle);
+    const contract: TextureContract = { ...source.contract, alpha, size: { kind: "input", input: "source", scale: 1 } };
+    const module = alpha === "premultiplied" ? "alpha.straightToPremul@1" : "alpha.premulToStraight@1";
+    passes.push({ node: id, module, inputs: { source: source.id }, uniforms: [], retention: source.retained ? "retained" : "volatile", output: contract });
     const result = { id, contract, retained: source.retained };
     alphaConversions.set(source.id, result); return result;
   }
@@ -175,10 +177,11 @@ function compile(input: CompileInput): CompileSuccess {
         let source = texture(edge);
         if (contract.format && source.contract.format !== contract.format) { fail(id, "format", port); }
         if (source.contract.alpha !== contract.alpha) {
-          if (source.contract.alpha !== "straight" || contract.alpha !== "premultiplied" || source.contract.format !== "rgba8unorm") {
+          // The catalog conversion modules write rgba8unorm storage textures.
+          if (source.contract.format !== "rgba8unorm" || (contract.alpha !== "premultiplied" && contract.alpha !== "straight")) {
             fail(id, "alpha_conversion_required", port);
           }
-          source = premultiply(edge, source);
+          source = convertAlpha(edge, source, contract.alpha);
         }
         if (descriptor.retention === "retained" && !source.retained) { fail(id, "retention", "Retained input depends on a volatile output"); }
         if (source.contract.colorSpace !== contract.colorSpace) { warnings.push({ node: id, reason: "color_space", detail: port }); }

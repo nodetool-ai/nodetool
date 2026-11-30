@@ -124,6 +124,7 @@ struct RenderPassSpec {
     RenderTextureSpec output;
     RenderColorSpace colorSpace = RenderColorSpace::linear;
     bool retained = true;
+    bool premultiplied = true;
 };
 struct RenderOptions {
     std::size_t textureBudget = 512ull * 1024 * 1024;

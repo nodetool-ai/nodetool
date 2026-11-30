@@ -798,6 +798,32 @@ loads through the core Release loader and prepares both control domains.
 
 The executors do not yet write param table values into either register (WP19).
 
+## WP16 premultiplied-to-straight conversion
+
+A consumer whose texture input requires straight alpha, such as chroma key or
+denoise, now receives an explicit `alpha.premulToStraight@1` pass from a
+premultiplied RGBA8 source. Consumers of one source share it, and it follows the
+source's retention and size. The conversion's output is the only straight pass
+output. The loader now checks a pass output's alpha against its module's
+declared output (`ModuleDefinition::outputAlpha`, read from the catalog) instead
+of requiring premultiplied everywhere, and rejects a presented straight pass.
+The offline GPU host records each pass's alpha and checks catalog outputs and
+inputs against it.
+
+Loader tests accept a premultiplied, straight, premultiplied chain and reject a
+conversion with a premultiplied output, an ordinary module with a straight
+output, a premultiplied source on a straight input, and a presented straight
+pass. Removing the module-output or present check fails `realtime-plan-test`.
+Compiler tests and the stored [reverse snapshot](../../packages/realtime-compiler/tests/fixtures/render-reverse-alpha-plan.json)
+cover insertion, sharing beside a premultiplied input of the same source,
+volatile retention, a straight batch source that needs no conversion, and
+`rgba16float` rejection. The snapshot loads through the core Release loader.
+`offline_gpu_test` gains a round trip through both conversion modules that must
+return the source bytes, and a premultiplied slot feeding a straight input must
+fail preparation. This host cannot build the GPU target, so that test runs in CI
+only. Floating-point conversion remains open, because the catalog's conversion
+modules write RGBA8 storage textures.
+
 ## WP11 audio-io extraction
 
 [native/audio-io](../audio-io/README.md) now holds the miniaudio playback device
