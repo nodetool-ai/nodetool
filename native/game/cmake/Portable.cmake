@@ -1,5 +1,5 @@
 set(GAME_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/..")
-add_library(game_document ${GAME_SOURCE_DIR}/src/document/Document.cpp ${GAME_SOURCE_DIR}/src/core/VisualHierarchy3D.cpp ${GAME_SOURCE_DIR}/src/document/Schema.cpp ${GAME_SOURCE_DIR}/src/physics/World2D.cpp ${GAME_SOURCE_DIR}/generated/NativeGameTypes.cpp)
+add_library(game_document ${GAME_SOURCE_DIR}/src/document/Document.cpp ${GAME_SOURCE_DIR}/src/core/VisualHierarchy3D.cpp ${GAME_SOURCE_DIR}/src/document/Schema.cpp ${GAME_SOURCE_DIR}/src/physics/World2D.cpp ${GAME_SOURCE_DIR}/generated/NativeGameTypes.cpp ${GAME_SOURCE_DIR}/src/boundary/RuntimeJsonCodec.cpp)
 target_include_directories(game_document PUBLIC ${GAME_SOURCE_DIR}/src ${GAME_SOURCE_DIR}/generated)
 target_link_libraries(game_document PUBLIC nlohmann_json::nlohmann_json)
 file(READ "${GAME_SOURCE_DIR}/generated/document.schema.json" GAME_DOCUMENT_SCHEMA)

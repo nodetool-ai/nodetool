@@ -1,3 +1,4 @@
+#include "NativeGameJsonCodec.h"
 #include "NativeGameReflection.h"
 #include "NativeGameTypes.h"
 #include "document/Document.h"
@@ -89,10 +90,10 @@ int main() {
     // 1b. Typed std::map record parsing on NativeGameAnimator3D
     const Json animJson = {{"clips", {{"idle", "clip:0"}, {"run", "clip:1"}}},
                            {"initialClip", "idle"}};
-    const auto anim = NativeGameAnimator3D::fromJson(animJson);
+    const auto anim = fromJson_NativeGameAnimator3D(animJson);
     require(anim.clips.size() == 2 && anim.clips.at("run") == "clip:1",
             "Typed std::map record clips mismatch");
-    require(anim.toJson() == animJson, "NativeGameAnimator3D round-trip mismatch");
+    require(toJson(anim) == animJson, "NativeGameAnimator3D round-trip mismatch");
 
     // 2. 2D document typed parse & lossless JSON round-trip
     const Json doc2dJson = make2dDoc();
@@ -109,7 +110,7 @@ int main() {
     // 3. Script command discriminated union round-trip
     const Json cmdJson = {{"kind", "setVelocity"}, {"entityId", "hero"}, {"velocity", {1.0, 2.0, 3.0}}};
     const auto cmd = fromJson_NativeGameScriptCommand(cmdJson);
-    require(!std::holds_alternative<nlohmann::json>(cmd), "Expected typed script command variant");
+    require(!std::holds_alternative<OpaqueJson>(cmd), "Expected typed script command variant");
     require(toJson_NativeGameScriptCommand(cmd) == cmdJson, "Script command round-trip mismatch");
 
     // 4. Constexpr reflection metadata verification (A3)

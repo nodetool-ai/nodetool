@@ -9,8 +9,6 @@
 
 #pragma once
 
-#include <nlohmann/json.hpp>
-
 #include <array>
 #include <bitset>
 #include <cstdint>
@@ -25,6 +23,15 @@
 #include <vector>
 
 namespace nodetool::game::schema {
+
+// Opaque canonical JSON text for open guest payloads (props, save data, emit payloads).
+// Keeps <nlohmann/json.hpp> out of internal headers; parsed only at boundary codecs and ScriptHost.
+struct OpaqueJson {
+    std::string raw = "null";
+    bool operator==(const OpaqueJson&) const = default;
+    bool isNull() const noexcept { return raw.empty() || raw == "null"; }
+    bool isEmptyObject() const noexcept { return raw.empty() || raw == "{}"; }
+};
 
 // Distinguishes an omitted optional key from an explicit JSON null.
 template <typename T>
@@ -348,11 +355,9 @@ std::optional<NativeGameParticleSampleBlend> fromJsonString_NativeGameParticleSa
 struct NativeGameEnvironment3DAmbient {
     std::string color{};
     double intensity{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameEnvironment3DAmbient fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEnvironment3DAmbient&) const = default;
 };
 
 struct NativeGameEnvironment3DFog {
@@ -362,26 +367,20 @@ struct NativeGameEnvironment3DFog {
     double baseHeight = 0.0;
     double heightFalloff = 0.2;
     double maxOpacity = 1.0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativeGameEnvironment3DFog fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEnvironment3DFog&) const = default;
 };
 
-using NativeGameEnvironment3DShadowsMapSize = std::variant<int64_t, nlohmann::json>;
-NativeGameEnvironment3DShadowsMapSize fromJson_NativeGameEnvironment3DShadowsMapSize(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameEnvironment3DShadowsMapSize(const NativeGameEnvironment3DShadowsMapSize& val);
+using NativeGameEnvironment3DShadowsMapSize = std::variant<int64_t, OpaqueJson>;
 
 struct NativeGameEnvironment3DShadowsCascades {
     int64_t count = 3;
     double split = 0.5;
     double maxDistance = 200.0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameEnvironment3DShadowsCascades fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEnvironment3DShadowsCascades&) const = default;
 };
 
 struct NativeGameEnvironment3DShadows {
@@ -389,20 +388,16 @@ struct NativeGameEnvironment3DShadows {
     NativeGameEnvironment3DShadowsMapSize mapSize{};
     double extent{};
     std::optional<NativeGameEnvironment3DShadowsCascades> cascades{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameEnvironment3DShadows fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEnvironment3DShadows&) const = default;
 };
 
 struct NativeGameEnvironment3DSkyColor {
     std::string kind{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGameEnvironment3DSkyColor fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEnvironment3DSkyColor&) const = default;
 };
 
 struct NativeGameEnvironment3DSkyProcedural {
@@ -412,38 +407,30 @@ struct NativeGameEnvironment3DSkyProcedural {
     double rayleigh = 2.0;
     std::string groundColor = std::string("#3d3a36");
     double intensity = 1.0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<5> omittedFields_{};
 
-    static NativeGameEnvironment3DSkyProcedural fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEnvironment3DSkyProcedural&) const = default;
 };
 
-using NativeGameEnvironment3DSky = std::variant<NativeGameEnvironment3DSkyColor, NativeGameEnvironment3DSkyProcedural, nlohmann::json>;
-NativeGameEnvironment3DSky fromJson_NativeGameEnvironment3DSky(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameEnvironment3DSky(const NativeGameEnvironment3DSky& val);
+using NativeGameEnvironment3DSky = std::variant<NativeGameEnvironment3DSkyColor, NativeGameEnvironment3DSkyProcedural, OpaqueJson>;
 
 struct NativeGameEnvironment3DPostProcessingBloom {
     double threshold = 0.85;
     double softness = 0.1;
     double radius = 0.4;
     double intensity = 1.0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameEnvironment3DPostProcessingBloom fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEnvironment3DPostProcessingBloom&) const = default;
 };
 
 struct NativeGameEnvironment3DPostProcessingVignette {
     double intensity = 0.4;
     double radius = 0.5;
     double softness = 0.5;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameEnvironment3DPostProcessingVignette fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEnvironment3DPostProcessingVignette&) const = default;
 };
 
 struct NativeGameEnvironment3DPostProcessing {
@@ -453,11 +440,9 @@ struct NativeGameEnvironment3DPostProcessing {
     std::optional<NativeGameEnvironment3DPostProcessingBloom> bloom{};
     std::optional<NativeGameEnvironment3DPostProcessingVignette> vignette{};
     std::string antialias{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameEnvironment3DPostProcessing fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEnvironment3DPostProcessing&) const = default;
 };
 
 struct NativeGameEnvironment3D {
@@ -467,62 +452,52 @@ struct NativeGameEnvironment3D {
     NativeGameEnvironment3DShadows shadows{};
     std::optional<NativeGameEnvironment3DSky> sky{};
     NativeGameEnvironment3DPostProcessing postProcessing{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameEnvironment3D fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEnvironment3D&) const = default;
 };
 
 struct NativeGameTransform {
     std::array<double, 3> position = std::array<double, 3>{0.0, 0.0, 0.0};
     std::array<double, 4> rotation = std::array<double, 4>{0.0, 0.0, 0.0, 1.0};
     std::array<double, 3> scale = std::array<double, 3>{1.0, 1.0, 1.0};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameTransform fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameTransform&) const = default;
 };
 
 struct NativeGameBehavior {
     std::string id{};
     std::string scriptId{};
-    std::map<std::string, nlohmann::json> props = {};
+    std::map<std::string, OpaqueJson> props = {};
     int64_t maxCommands = 128;
     double maxTickMs = 20.0;
     int64_t maxStateBytes = 65536;
     int64_t maxTimers = 32;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<7> omittedFields_{};
 
-    static NativeGameBehavior fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameBehavior&) const = default;
 };
 
 struct NativeGamePrefabOverride {
     std::string entityId{};
     std::optional<std::string> name{};
     std::optional<NativeGameTransform> transform{};
-    std::optional<std::map<std::string, nlohmann::json>> props{};
+    std::optional<std::map<std::string, OpaqueJson>> props{};
     std::optional<std::vector<NativeGameBehavior>> behaviors{};
     std::optional<std::vector<std::string>> assetIds{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGamePrefabOverride fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGamePrefabOverride&) const = default;
 };
 
 struct NativeGameBody {
     NativeGameBodyType type{};
     double mass = 1.0;
     std::array<double, 3> velocity = std::array<double, 3>{0.0, 0.0, 0.0};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameBody fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameBody&) const = default;
 };
 
 struct NativeGameColliderOption0 {
@@ -533,11 +508,9 @@ struct NativeGameColliderOption0 {
     bool sensor = false;
     int64_t layer = 0;
     int64_t mask = 65535;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<7> omittedFields_{};
 
-    static NativeGameColliderOption0 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameColliderOption0&) const = default;
 };
 
 struct NativeGameColliderOption1 {
@@ -547,27 +520,21 @@ struct NativeGameColliderOption1 {
     bool sensor = false;
     int64_t layer = 0;
     int64_t mask = 65535;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativeGameColliderOption1 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameColliderOption1&) const = default;
 };
 
-using NativeGameCollider = std::variant<NativeGameColliderOption0, NativeGameColliderOption1, nlohmann::json>;
-NativeGameCollider fromJson_NativeGameCollider(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameCollider(const NativeGameCollider& val);
+using NativeGameCollider = std::variant<NativeGameColliderOption0, NativeGameColliderOption1, OpaqueJson>;
 
 struct NativeGameCharacter {
     double speed = 5.0;
     double jumpSpeed = 6.0;
     double maxSlopeDegrees = 45.0;
     double stepHeight = 0.3;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameCharacter fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameCharacter&) const = default;
 };
 
 struct NativeGameGameplay {
@@ -575,11 +542,9 @@ struct NativeGameGameplay {
     double scoreValue = 0.0;
     bool collectible = false;
     std::optional<int64_t> lifetimeTicks{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameGameplay fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameGameplay&) const = default;
 };
 
 struct NativeGameMaterial3D {
@@ -590,11 +555,9 @@ struct NativeGameMaterial3D {
     std::optional<std::string> emissive{};
     NativeGameMaterial3DAlphaMode alphaMode = NativeGameMaterial3DAlphaMode::Opaque;
     double alphaCutoff = 0.5;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativeGameMaterial3D fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameMaterial3D&) const = default;
 };
 
 struct NativeGameVisualPrimitive {
@@ -605,11 +568,9 @@ struct NativeGameVisualPrimitive {
     std::optional<NativeGameMaterial3D> material{};
     std::optional<bool> castShadow{};
     std::optional<bool> receiveShadow{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameVisualPrimitive fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameVisualPrimitive&) const = default;
 };
 
 struct NativeGameVisualModel {
@@ -618,46 +579,36 @@ struct NativeGameVisualModel {
     std::optional<bool> cameraRelative{};
     std::optional<bool> castShadow{};
     std::optional<bool> receiveShadow{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameVisualModel fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameVisualModel&) const = default;
 };
 
-using NativeGameVisual = std::variant<NativeGameVisualPrimitive, NativeGameVisualModel, nlohmann::json>;
-NativeGameVisual fromJson_NativeGameVisual(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameVisual(const NativeGameVisual& val);
+using NativeGameVisual = std::variant<NativeGameVisualPrimitive, NativeGameVisualModel, OpaqueJson>;
 
 struct NativeGameCamera3DProjection {
     std::string kind{};
     double fov = 60.0;
     double near = 0.1;
     double far = 1000.0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameCamera3DProjection fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameCamera3DProjection&) const = default;
 };
 
 struct NativeGameCamera3DBehavior {
     std::string kind{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGameCamera3DBehavior fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameCamera3DBehavior&) const = default;
 };
 
 struct NativeGameCamera3D {
     NativeGameCamera3DProjection projection{};
     NativeGameCamera3DBehavior behavior{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameCamera3D fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameCamera3D&) const = default;
 };
 
 struct NativeGameAnimator3D {
@@ -665,11 +616,9 @@ struct NativeGameAnimator3D {
     std::string initialClip{};
     double playbackRate = 1.0;
     bool loop = true;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameAnimator3D fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameAnimator3D&) const = default;
 };
 
 struct NativeGameLight3DDirectional {
@@ -679,11 +628,9 @@ struct NativeGameLight3DDirectional {
     bool castShadow = false;
     std::optional<double> shadowBias{};
     std::optional<double> shadowNormalBias{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameLight3DDirectional fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameLight3DDirectional&) const = default;
 };
 
 struct NativeGameLight3DPoint {
@@ -695,26 +642,20 @@ struct NativeGameLight3DPoint {
     std::optional<bool> castShadow{};
     std::optional<double> shadowBias{};
     std::optional<double> shadowNormalBias{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<5> omittedFields_{};
 
-    static NativeGameLight3DPoint fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameLight3DPoint&) const = default;
 };
 
-using NativeGameLight3D = std::variant<NativeGameLight3DDirectional, NativeGameLight3DPoint, nlohmann::json>;
-NativeGameLight3D fromJson_NativeGameLight3D(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameLight3D(const NativeGameLight3D& val);
+using NativeGameLight3D = std::variant<NativeGameLight3DDirectional, NativeGameLight3DPoint, OpaqueJson>;
 
 struct NativeGameDecal3DSize {
     double x{};
     double y{};
     double z{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameDecal3DSize fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameDecal3DSize&) const = default;
 };
 
 struct NativeGameDecal3D {
@@ -723,11 +664,9 @@ struct NativeGameDecal3D {
     NativeGameDecal3DSize size{};
     double opacity = 1.0;
     int64_t renderOrder = 0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<5> omittedFields_{};
 
-    static NativeGameDecal3D fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameDecal3D&) const = default;
 };
 
 struct NativeGameParticleEmitterBurstsItem {
@@ -735,200 +674,154 @@ struct NativeGameParticleEmitterBurstsItem {
     int64_t count{};
     int64_t cycles = 1;
     double interval = 0.1;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameParticleEmitterBurstsItem fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterBurstsItem&) const = default;
 };
 
 struct NativeGameParticleEmitterShapePoint {
     std::string kind{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGameParticleEmitterShapePoint fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterShapePoint&) const = default;
 };
 
 struct NativeGameParticleEmitterShapeSphere {
     std::string kind{};
     double radius{};
     bool fromSurface = false;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameParticleEmitterShapeSphere fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterShapeSphere&) const = default;
 };
 
 struct NativeGameParticleEmitterShapeCone {
     std::string kind{};
     double angle{};
     double radius = 0.0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameParticleEmitterShapeCone fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterShapeCone&) const = default;
 };
 
 struct NativeGameParticleEmitterShapeBoxSize {
     double x{};
     double y{};
     double z = 0.0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameParticleEmitterShapeBoxSize fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterShapeBoxSize&) const = default;
 };
 
 struct NativeGameParticleEmitterShapeBox {
     std::string kind{};
     NativeGameParticleEmitterShapeBoxSize size{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameParticleEmitterShapeBox fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterShapeBox&) const = default;
 };
 
-using NativeGameParticleEmitterShape = std::variant<NativeGameParticleEmitterShapePoint, NativeGameParticleEmitterShapeSphere, NativeGameParticleEmitterShapeCone, NativeGameParticleEmitterShapeBox, nlohmann::json>;
-NativeGameParticleEmitterShape fromJson_NativeGameParticleEmitterShape(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameParticleEmitterShape(const NativeGameParticleEmitterShape& val);
+using NativeGameParticleEmitterShape = std::variant<NativeGameParticleEmitterShapePoint, NativeGameParticleEmitterShapeSphere, NativeGameParticleEmitterShapeCone, NativeGameParticleEmitterShapeBox, OpaqueJson>;
 
 struct NativeGameParticleEmitterLifetimeOption1 {
     double min{};
     double max{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameParticleEmitterLifetimeOption1 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterLifetimeOption1&) const = default;
 };
 
-using NativeGameParticleEmitterLifetime = std::variant<double, NativeGameParticleEmitterLifetimeOption1, nlohmann::json>;
-NativeGameParticleEmitterLifetime fromJson_NativeGameParticleEmitterLifetime(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameParticleEmitterLifetime(const NativeGameParticleEmitterLifetime& val);
+using NativeGameParticleEmitterLifetime = std::variant<double, NativeGameParticleEmitterLifetimeOption1, OpaqueJson>;
 
 struct NativeGameParticleEmitterSpeedOption1 {
     double min{};
     double max{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameParticleEmitterSpeedOption1 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterSpeedOption1&) const = default;
 };
 
-using NativeGameParticleEmitterSpeed = std::variant<double, NativeGameParticleEmitterSpeedOption1, nlohmann::json>;
-NativeGameParticleEmitterSpeed fromJson_NativeGameParticleEmitterSpeed(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameParticleEmitterSpeed(const NativeGameParticleEmitterSpeed& val);
+using NativeGameParticleEmitterSpeed = std::variant<double, NativeGameParticleEmitterSpeedOption1, OpaqueJson>;
 
 struct NativeGameParticleEmitterSizeOption1 {
     double min{};
     double max{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameParticleEmitterSizeOption1 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterSizeOption1&) const = default;
 };
 
-using NativeGameParticleEmitterSize = std::variant<double, NativeGameParticleEmitterSizeOption1, nlohmann::json>;
-NativeGameParticleEmitterSize fromJson_NativeGameParticleEmitterSize(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameParticleEmitterSize(const NativeGameParticleEmitterSize& val);
+using NativeGameParticleEmitterSize = std::variant<double, NativeGameParticleEmitterSizeOption1, OpaqueJson>;
 
 struct NativeGameParticleEmitterRotationOption1 {
     double min{};
     double max{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameParticleEmitterRotationOption1 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterRotationOption1&) const = default;
 };
 
-using NativeGameParticleEmitterRotation = std::variant<double, NativeGameParticleEmitterRotationOption1, nlohmann::json>;
-NativeGameParticleEmitterRotation fromJson_NativeGameParticleEmitterRotation(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameParticleEmitterRotation(const NativeGameParticleEmitterRotation& val);
+using NativeGameParticleEmitterRotation = std::variant<double, NativeGameParticleEmitterRotationOption1, OpaqueJson>;
 
 struct NativeGameParticleEmitterSizeOverLifetimeItem {
     double t{};
     double value{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameParticleEmitterSizeOverLifetimeItem fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterSizeOverLifetimeItem&) const = default;
 };
 
 struct NativeGameParticleEmitterOpacityOverLifetimeItem {
     double t{};
     double value{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameParticleEmitterOpacityOverLifetimeItem fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterOpacityOverLifetimeItem&) const = default;
 };
 
 struct NativeGameParticleEmitterColorOverLifetimeItem {
     double t{};
     std::string color{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameParticleEmitterColorOverLifetimeItem fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterColorOverLifetimeItem&) const = default;
 };
 
 struct NativeGameParticleEmitterGravity {
     double x{};
     double y{};
     double z = 0.0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameParticleEmitterGravity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitterGravity&) const = default;
 };
 
 struct NativeGameParticleRenderBillboard {
     std::string kind{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGameParticleRenderBillboard fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleRenderBillboard&) const = default;
 };
 
 struct NativeGameParticleRenderStretched {
     std::string kind{};
     double length = 1.0;
     double speedScale = 0.1;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameParticleRenderStretched fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleRenderStretched&) const = default;
 };
 
 struct NativeGameParticleRenderMesh {
     std::string kind{};
     std::string shape{};
     std::string align = std::string("world");
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameParticleRenderMesh fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleRenderMesh&) const = default;
 };
 
-using NativeGameParticleRender = std::variant<NativeGameParticleRenderBillboard, NativeGameParticleRenderStretched, NativeGameParticleRenderMesh, nlohmann::json>;
-NativeGameParticleRender fromJson_NativeGameParticleRender(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameParticleRender(const NativeGameParticleRender& val);
+using NativeGameParticleRender = std::variant<NativeGameParticleRenderBillboard, NativeGameParticleRenderStretched, NativeGameParticleRenderMesh, OpaqueJson>;
 
 struct NativeGameParticleEmitter {
     std::string id{};
@@ -956,20 +849,16 @@ struct NativeGameParticleEmitter {
     std::optional<bool> unlit{};
     std::optional<NativeGameParticleRender> render{};
     std::optional<double> softness{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<18> omittedFields_{};
 
-    static NativeGameParticleEmitter fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleEmitter&) const = default;
 };
 
 struct NativeGameParticles {
     std::vector<NativeGameParticleEmitter> emitters{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGameParticles fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticles&) const = default;
 };
 
 struct NativeGameEntity {
@@ -989,14 +878,12 @@ struct NativeGameEntity {
     std::optional<NativeGameDecal3D> decal3d{};
     std::optional<NativeGameParticles> particles{};
     NativeGameTransform transform{};
-    std::map<std::string, nlohmann::json> props = {};
+    std::map<std::string, OpaqueJson> props = {};
     std::vector<std::string> assetIds = {};
     std::vector<NativeGameBehavior> behaviors = {};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<7> omittedFields_{};
 
-    static NativeGameEntity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEntity&) const = default;
 };
 
 struct NativeGameScene {
@@ -1005,44 +892,36 @@ struct NativeGameScene {
     std::optional<NativeGameEnvironment3D> environment{};
     std::optional<std::string> activeCameraId{};
     std::vector<NativeGameEntity> entities = {};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameScene fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScene&) const = default;
 };
 
 struct NativeGamePrefab {
     std::string id{};
     std::string name = std::string("Prefab");
     std::vector<NativeGameEntity> entities{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGamePrefab fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGamePrefab&) const = default;
 };
 
 struct NativeGameScript {
     std::string id{};
     std::string source{};
     int64_t stateVersion = 1;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameScript fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScript&) const = default;
 };
 
 struct NativeGameAssetImportSettings {
     int64_t maxVertices = 100000;
     int64_t maxIndices = 300000;
     int64_t maxNodes = 1000;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameAssetImportSettings fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameAssetImportSettings&) const = default;
 };
 
 struct NativeGameAsset {
@@ -1053,21 +932,17 @@ struct NativeGameAsset {
     int64_t size{};
     std::vector<std::string> dependencies = {};
     std::optional<NativeGameAssetImportSettings> importSettings{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativeGameAsset fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameAsset&) const = default;
 };
 
 struct NativeGameInputAction {
     std::string id{};
     std::vector<std::string> bindings = {};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameInputAction fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameInputAction&) const = default;
 };
 
 struct NativeGameFixedCamera {
@@ -1077,11 +952,9 @@ struct NativeGameFixedCamera {
     std::optional<std::array<double, 3>> up{};
     std::optional<double> near{};
     std::optional<double> far{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameFixedCamera fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameFixedCamera&) const = default;
 };
 
 struct NativeGameFirstPersonCamera {
@@ -1096,46 +969,36 @@ struct NativeGameFirstPersonCamera {
     double fov = 78.0;
     double near = 0.03;
     double far = 160.0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<11> omittedFields_{};
 
-    static NativeGameFirstPersonCamera fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameFirstPersonCamera&) const = default;
 };
 
-using NativeGameCamera = std::variant<NativeGameFixedCamera, NativeGameFirstPersonCamera, nlohmann::json>;
-NativeGameCamera fromJson_NativeGameCamera(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameCamera(const NativeGameCamera& val);
+using NativeGameCamera = std::variant<NativeGameFixedCamera, NativeGameFirstPersonCamera, OpaqueJson>;
 
 struct NativeGamePresentation {
     double aspectRatio{};
     double hudWidth{};
     double hudHeight{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGamePresentation fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGamePresentation&) const = default;
 };
 
 struct NativeGameUiTreeNodesItemPanelAnchor {
     double x{};
     double y{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameUiTreeNodesItemPanelAnchor fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameUiTreeNodesItemPanelAnchor&) const = default;
 };
 
 struct NativeGameUiTreeNodesItemPanelOffset {
     double x{};
     double y{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameUiTreeNodesItemPanelOffset fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameUiTreeNodesItemPanelOffset&) const = default;
 };
 
 struct NativeGameUiTreeNodesItemPanel {
@@ -1151,11 +1014,9 @@ struct NativeGameUiTreeNodesItemPanel {
     std::optional<double> opacity{};
     std::optional<std::string> color{};
     std::optional<double> cornerRadius{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameUiTreeNodesItemPanel fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameUiTreeNodesItemPanel&) const = default;
 };
 
 struct NativeGameUiTreeNodesItemText {
@@ -1174,11 +1035,9 @@ struct NativeGameUiTreeNodesItemText {
     std::optional<std::string> fontId{};
     std::string text{};
     std::optional<NativeGameUiTreeNodesItemTextAlign> align{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameUiTreeNodesItemText fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameUiTreeNodesItemText&) const = default;
 };
 
 struct NativeGameUiTreeNodesItemBar {
@@ -1197,25 +1056,19 @@ struct NativeGameUiTreeNodesItemBar {
     std::optional<std::string> color{};
     std::optional<std::string> background{};
     std::optional<NativeGameUiTreeNodesItemBarDirection> direction{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameUiTreeNodesItemBar fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameUiTreeNodesItemBar&) const = default;
 };
 
-using NativeGameUiTreeNodesItem = std::variant<NativeGameUiTreeNodesItemPanel, NativeGameUiTreeNodesItemText, NativeGameUiTreeNodesItemBar, nlohmann::json>;
-NativeGameUiTreeNodesItem fromJson_NativeGameUiTreeNodesItem(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameUiTreeNodesItem(const NativeGameUiTreeNodesItem& val);
+using NativeGameUiTreeNodesItem = std::variant<NativeGameUiTreeNodesItemPanel, NativeGameUiTreeNodesItemText, NativeGameUiTreeNodesItemBar, OpaqueJson>;
 
 struct NativeGameUiTree {
     std::optional<bool> safeArea{};
     std::vector<NativeGameUiTreeNodesItem> nodes{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGameUiTree fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameUiTree&) const = default;
 };
 
 struct NativeGameHudWidgetText {
@@ -1223,11 +1076,9 @@ struct NativeGameHudWidgetText {
     std::string id{};
     std::array<double, 4> bounds{};
     std::string text{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameHudWidgetText fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameHudWidgetText&) const = default;
 };
 
 struct NativeGameHudWidgetButton {
@@ -1236,16 +1087,12 @@ struct NativeGameHudWidgetButton {
     std::array<double, 4> bounds{};
     std::string text{};
     std::string action{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<5> omittedFields_{};
 
-    static NativeGameHudWidgetButton fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameHudWidgetButton&) const = default;
 };
 
-using NativeGameHudWidget = std::variant<NativeGameHudWidgetText, NativeGameHudWidgetButton, nlohmann::json>;
-NativeGameHudWidget fromJson_NativeGameHudWidget(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameHudWidget(const NativeGameHudWidget& val);
+using NativeGameHudWidget = std::variant<NativeGameHudWidgetText, NativeGameHudWidgetButton, OpaqueJson>;
 
 struct NativeGame3dDocument {
     int64_t schemaVersion{};
@@ -1264,11 +1111,9 @@ struct NativeGame3dDocument {
     std::optional<NativeGamePresentation> presentation{};
     std::optional<NativeGameUiTree> ui{};
     std::vector<NativeGameHudWidget> hud = {};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<13> omittedFields_{};
 
-    static NativeGame3dDocument fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame3dDocument&) const = default;
 };
 
 struct NativeGame2dTransform {
@@ -1277,46 +1122,38 @@ struct NativeGame2dTransform {
     double rotation = 0.0;
     double scaleX = 1.0;
     double scaleY = 1.0;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<5> omittedFields_{};
 
-    static NativeGame2dTransform fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dTransform&) const = default;
 };
 
 struct NativeGame2dPrefabOverride {
     std::string entityId{};
     std::optional<std::string> name{};
     std::optional<NativeGame2dTransform> transform{};
-    std::optional<std::map<std::string, nlohmann::json>> props{};
+    std::optional<std::map<std::string, OpaqueJson>> props{};
     std::optional<std::vector<NativeGameBehavior>> behaviors{};
     std::optional<std::vector<std::string>> assetIds{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGame2dPrefabOverride fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dPrefabOverride&) const = default;
 };
 
 struct NativeGame2dEntityBody2dVelocity {
     double x{};
     double y{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dEntityBody2dVelocity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntityBody2dVelocity&) const = default;
 };
 
 struct NativeGame2dEntityBody2d {
     NativeGame2dEntityBody2dType type{};
     NativeGame2dEntityBody2dVelocity velocity{};
     std::optional<double> gravityScale{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dEntityBody2d fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntityBody2d&) const = default;
 };
 
 struct NativeGame2dEntityCollider2d {
@@ -1326,11 +1163,9 @@ struct NativeGame2dEntityCollider2d {
     int64_t category = 1;
     int64_t mask = 4294967295;
     std::optional<bool> oneWay{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<5> omittedFields_{};
 
-    static NativeGame2dEntityCollider2d fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntityCollider2d&) const = default;
 };
 
 struct NativeGame2dEntitySpriteFrame {
@@ -1338,11 +1173,9 @@ struct NativeGame2dEntitySpriteFrame {
     int64_t y{};
     int64_t width{};
     int64_t height{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGame2dEntitySpriteFrame fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntitySpriteFrame&) const = default;
 };
 
 struct NativeGame2dEntitySprite {
@@ -1357,22 +1190,18 @@ struct NativeGame2dEntitySprite {
     std::optional<bool> unlit{};
     std::optional<bool> flipX{};
     std::optional<NativeGame2dEntitySpriteFaceMotion> faceMotion{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGame2dEntitySprite fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntitySprite&) const = default;
 };
 
 struct NativeGame2dEntityAnimatorClipsValue {
     std::vector<NativeGame2dEntitySpriteFrame> frames{};
     int64_t ticksPerFrame{};
     bool loop = true;
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGame2dEntityAnimatorClipsValue fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntityAnimatorClipsValue&) const = default;
 };
 
 struct NativeGame2dEntityAnimator {
@@ -1380,11 +1209,9 @@ struct NativeGame2dEntityAnimator {
     int64_t ticksPerFrame{};
     bool loop = true;
     std::optional<std::map<std::string, NativeGame2dEntityAnimatorClipsValue>> clips{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGame2dEntityAnimator fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntityAnimator&) const = default;
 };
 
 struct NativeGame2dEntityTilemapTilesItem {
@@ -1395,11 +1222,9 @@ struct NativeGame2dEntityTilemapTilesItem {
     std::optional<NativeGame2dEntitySpriteFrame> frame{};
     std::optional<bool> solid{};
     std::optional<bool> oneWay{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGame2dEntityTilemapTilesItem fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntityTilemapTilesItem&) const = default;
 };
 
 struct NativeGame2dEntityTilemap {
@@ -1409,22 +1234,18 @@ struct NativeGame2dEntityTilemap {
     std::optional<bool> solid{};
     std::optional<int64_t> category{};
     std::optional<int64_t> mask{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGame2dEntityTilemap fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntityTilemap&) const = default;
 };
 
 struct NativeGame2dEntityCamera2d {
     double zoom = 1.0;
     double width{};
     double height{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGame2dEntityCamera2d fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntityCamera2d&) const = default;
 };
 
 struct NativeGame2dEntityLight2d {
@@ -1433,11 +1254,9 @@ struct NativeGame2dEntityLight2d {
     double radius{};
     double falloff = 1.0;
     std::optional<NativeGame2dEntityBody2dVelocity> offset{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGame2dEntityLight2d fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntityLight2d&) const = default;
 };
 
 struct NativeGame2dEntity {
@@ -1455,34 +1274,28 @@ struct NativeGame2dEntity {
     std::optional<NativeGame2dEntityCamera2d> camera2d{};
     std::optional<NativeGame2dEntityLight2d> light2d{};
     std::optional<NativeGameGameplay> gameplay{};
-    std::map<std::string, nlohmann::json> props = {};
+    std::map<std::string, OpaqueJson> props = {};
     std::vector<std::string> assetIds = {};
     std::vector<NativeGameBehavior> behaviors = {};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<7> omittedFields_{};
 
-    static NativeGame2dEntity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dEntity&) const = default;
 };
 
 struct NativeGame2dVector {
     double x{};
     double y{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dVector fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dVector&) const = default;
 };
 
 struct NativeGame2dSceneLightingAmbient {
     std::string color{};
     double intensity{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dSceneLightingAmbient fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dSceneLightingAmbient&) const = default;
 };
 
 struct NativeGame2dSceneLightingPointsItem {
@@ -1492,32 +1305,26 @@ struct NativeGame2dSceneLightingPointsItem {
     double intensity{};
     double radius{};
     double falloff{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativeGame2dSceneLightingPointsItem fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dSceneLightingPointsItem&) const = default;
 };
 
 struct NativeGame2dSceneLighting {
     std::optional<bool> required{};
     NativeGame2dSceneLightingAmbient ambient{};
     std::vector<NativeGame2dSceneLightingPointsItem> points{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dSceneLighting fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dSceneLighting&) const = default;
 };
 
 struct NativeGame2dSceneBackgroundsItemParallax {
     double x{};
     double y{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dSceneBackgroundsItemParallax fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dSceneBackgroundsItemParallax&) const = default;
 };
 
 struct NativeGame2dSceneBackgroundsItem {
@@ -1532,11 +1339,9 @@ struct NativeGame2dSceneBackgroundsItem {
     NativeGame2dSceneBackgroundsItemMode mode = NativeGame2dSceneBackgroundsItemMode::Repeat;
     std::optional<NativeGame2dEntitySpriteFrame> frame{};
     std::optional<NativeGame2dSceneBackgroundsItemSampling> sampling{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<9> omittedFields_{};
 
-    static NativeGame2dSceneBackgroundsItem fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dSceneBackgroundsItem&) const = default;
 };
 
 struct NativeGame2dScene {
@@ -1546,32 +1351,26 @@ struct NativeGame2dScene {
     std::optional<NativeGame2dVector> gravity{};
     std::optional<NativeGame2dSceneLighting> lighting{};
     std::optional<std::vector<NativeGame2dSceneBackgroundsItem>> backgrounds{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGame2dScene fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dScene&) const = default;
 };
 
 struct NativeGame2dPrefab {
     std::string id{};
     std::string name = std::string("Prefab");
     std::vector<NativeGame2dEntity> entities{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGame2dPrefab fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dPrefab&) const = default;
 };
 
 struct NativeGame2dAssetPivot {
     double x{};
     double y{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dAssetPivot fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dAssetPivot&) const = default;
 };
 
 struct NativeGame2dAssetTrim {
@@ -1579,11 +1378,9 @@ struct NativeGame2dAssetTrim {
     int64_t sourceHeight{};
     int64_t x{};
     int64_t y{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGame2dAssetTrim fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dAssetTrim&) const = default;
 };
 
 struct NativeGame2dAsset {
@@ -1597,11 +1394,9 @@ struct NativeGame2dAsset {
     std::optional<NativeGame2dAssetSampling> sampling{};
     std::optional<NativeGame2dAssetPivot> pivot{};
     std::optional<NativeGame2dAssetTrim> trim{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativeGame2dAsset fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dAsset&) const = default;
 };
 
 struct NativeGame2dDocument {
@@ -1623,68 +1418,54 @@ struct NativeGame2dDocument {
     std::optional<NativeGame2dEntityCamera2d> camera2d{};
     std::optional<NativeGame2dSceneLighting> lighting{};
     std::vector<NativeGame2dSceneBackgroundsItem> backgrounds = {};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<15> omittedFields_{};
 
-    static NativeGame2dDocument fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dDocument&) const = default;
 };
 
-using NativeGameDocument = std::variant<NativeGame3dDocument, NativeGame2dDocument, nlohmann::json>;
-NativeGameDocument fromJson_NativeGameDocument(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameDocument(const NativeGameDocument& val);
+using NativeGameDocument = std::variant<NativeGame3dDocument, NativeGame2dDocument, OpaqueJson>;
 
 struct NativeGameScriptCommandSpawn {
     std::string kind{};
     NativeGameEntity entity{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandSpawn fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandSpawn&) const = default;
 };
 
 struct NativeGameScriptCommandDespawn {
     std::string kind{};
     std::optional<std::string> entityId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGameScriptCommandDespawn fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandDespawn&) const = default;
 };
 
 struct NativeGameScriptCommandSetPosition {
     std::string kind{};
     std::optional<std::string> entityId{};
     std::array<double, 3> position{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandSetPosition fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandSetPosition&) const = default;
 };
 
 struct NativeGameScriptCommandSetVelocity {
     std::string kind{};
     std::optional<std::string> entityId{};
     std::array<double, 3> velocity{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandSetVelocity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandSetVelocity&) const = default;
 };
 
 struct NativeGameScriptCommandApplyImpulse {
     std::string kind{};
     std::optional<std::string> entityId{};
     std::array<double, 3> impulse{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandApplyImpulse fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandApplyImpulse&) const = default;
 };
 
 struct NativeGameScriptCommandMove {
@@ -1692,23 +1473,19 @@ struct NativeGameScriptCommandMove {
     std::optional<std::string> entityId{};
     std::array<double, 3> direction{};
     std::optional<bool> jump{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandMove fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandMove&) const = default;
 };
 
 struct NativeGameScriptCommandEmit {
     std::string kind{};
     std::string name{};
-    std::optional<nlohmann::json> data{};
+    std::optional<OpaqueJson> data{};
     std::optional<std::string> entityId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandEmit fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandEmit&) const = default;
 };
 
 struct NativeGameScriptCommandQuery {
@@ -1717,42 +1494,34 @@ struct NativeGameScriptCommandQuery {
     std::array<double, 3> origin{};
     std::array<double, 3> direction{};
     double maxDistance{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<5> omittedFields_{};
 
-    static NativeGameScriptCommandQuery fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandQuery&) const = default;
 };
 
 struct NativeGameScriptCommandScore {
     std::string kind{};
     double amount{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandScore fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandScore&) const = default;
 };
 
 struct NativeGameScriptCommandHealth {
     std::string kind{};
     std::optional<std::string> entityId{};
     double amount{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandHealth fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandHealth&) const = default;
 };
 
 struct NativeGameScriptCommandTransition {
     std::string kind{};
     std::string sceneId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandTransition fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandTransition&) const = default;
 };
 
 struct NativeGameScriptCommandAudio {
@@ -1765,21 +1534,17 @@ struct NativeGameScriptCommandAudio {
     std::string bus = std::string("sfx");
     bool music = false;
     std::optional<std::array<double, 3>> position{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativeGameScriptCommandAudio fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandAudio&) const = default;
 };
 
 struct NativeGameScriptCommandStopAudio {
     std::string kind{};
     std::string voiceId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandStopAudio fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandStopAudio&) const = default;
 };
 
 struct NativeGameScriptCommandParticles {
@@ -1787,34 +1552,28 @@ struct NativeGameScriptCommandParticles {
     std::optional<std::string> entityId{};
     int64_t count{};
     std::optional<std::array<double, 3>> position{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandParticles fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandParticles&) const = default;
 };
 
 struct NativeSaveCommand {
     std::string kind{};
     NativeSaveScope scope = NativeSaveScope::Progress;
     std::string slot{};
-    std::map<std::string, nlohmann::json> data{};
-    nlohmann::json extras = nlohmann::json::object();
+    std::map<std::string, OpaqueJson> data{};
     std::bitset<4> omittedFields_{};
 
-    static NativeSaveCommand fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeSaveCommand&) const = default;
 };
 
 struct NativeLoadCommand {
     std::string kind{};
     NativeSaveScope scope = NativeSaveScope::Progress;
     std::string slot{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeLoadCommand fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeLoadCommand&) const = default;
 };
 
 struct NativeGameScriptCommandUi {
@@ -1824,11 +1583,9 @@ struct NativeGameScriptCommandUi {
     std::optional<double> value{};
     std::optional<double> max{};
     std::optional<bool> visible{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandUi fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandUi&) const = default;
 };
 
 struct NativeGameScriptCommandEmitParticles {
@@ -1836,47 +1593,37 @@ struct NativeGameScriptCommandEmitParticles {
     std::optional<std::string> emitter{};
     std::optional<int64_t> count{};
     std::optional<std::string> entityId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGameScriptCommandEmitParticles fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandEmitParticles&) const = default;
 };
 
 struct NativeGameScriptCommandSetVisual {
     std::string kind{};
     std::optional<std::string> entityId{};
     std::array<double, 4> rotation{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameScriptCommandSetVisual fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameScriptCommandSetVisual&) const = default;
 };
 
-using NativeGameScriptCommand = std::variant<NativeGameScriptCommandSpawn, NativeGameScriptCommandDespawn, NativeGameScriptCommandSetPosition, NativeGameScriptCommandSetVelocity, NativeGameScriptCommandApplyImpulse, NativeGameScriptCommandMove, NativeGameScriptCommandEmit, NativeGameScriptCommandQuery, NativeGameScriptCommandScore, NativeGameScriptCommandHealth, NativeGameScriptCommandTransition, NativeGameScriptCommandAudio, NativeGameScriptCommandStopAudio, NativeGameScriptCommandParticles, NativeSaveCommand, NativeLoadCommand, NativeGameScriptCommandUi, NativeGameScriptCommandEmitParticles, NativeGameScriptCommandSetVisual, nlohmann::json>;
-NativeGameScriptCommand fromJson_NativeGameScriptCommand(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameScriptCommand(const NativeGameScriptCommand& val);
+using NativeGameScriptCommand = std::variant<NativeGameScriptCommandSpawn, NativeGameScriptCommandDespawn, NativeGameScriptCommandSetPosition, NativeGameScriptCommandSetVelocity, NativeGameScriptCommandApplyImpulse, NativeGameScriptCommandMove, NativeGameScriptCommandEmit, NativeGameScriptCommandQuery, NativeGameScriptCommandScore, NativeGameScriptCommandHealth, NativeGameScriptCommandTransition, NativeGameScriptCommandAudio, NativeGameScriptCommandStopAudio, NativeGameScriptCommandParticles, NativeSaveCommand, NativeLoadCommand, NativeGameScriptCommandUi, NativeGameScriptCommandEmitParticles, NativeGameScriptCommandSetVisual, OpaqueJson>;
 
 struct NativeGame2dScriptCommandSpawn {
     std::string kind{};
     NativeGame2dEntity entity{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dScriptCommandSpawn fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dScriptCommandSpawn&) const = default;
 };
 
 struct NativeGame2dScriptCommandPlayAnimation {
     std::string kind{};
     std::optional<std::string> entityId{};
     std::string clip{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dScriptCommandPlayAnimation fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dScriptCommandPlayAnimation&) const = default;
 };
 
 struct NativeGame2dVisualOverride {
@@ -1887,54 +1634,44 @@ struct NativeGame2dVisualOverride {
     std::optional<double> rotation{};
     std::optional<double> scaleX{};
     std::optional<double> scaleY{};
-    nlohmann::json extras = nlohmann::json::object();
 
-    static NativeGame2dVisualOverride fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dVisualOverride&) const = default;
 };
 
 struct NativeGame2dScriptCommandSetVisual {
     std::string kind{};
     std::optional<std::string> entityId{};
     NativeGame2dVisualOverride visual{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dScriptCommandSetVisual fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dScriptCommandSetVisual&) const = default;
 };
 
 struct NativeGame2dScriptCommandSetPosition {
     std::string kind{};
     std::optional<std::string> entityId{};
     NativeGame2dVector position{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dScriptCommandSetPosition fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dScriptCommandSetPosition&) const = default;
 };
 
 struct NativeGame2dScriptCommandSetVelocity {
     std::string kind{};
     std::optional<std::string> entityId{};
     NativeGame2dVector velocity{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dScriptCommandSetVelocity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dScriptCommandSetVelocity&) const = default;
 };
 
 struct NativeGame2dScriptCommandMove {
     std::string kind{};
     std::optional<std::string> entityId{};
     NativeGame2dVector direction{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dScriptCommandMove fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dScriptCommandMove&) const = default;
 };
 
 struct NativeGame2dScriptCommandQuery {
@@ -1943,11 +1680,9 @@ struct NativeGame2dScriptCommandQuery {
     NativeGame2dVector origin{};
     NativeGame2dVector direction{};
     double maxDistance{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<5> omittedFields_{};
 
-    static NativeGame2dScriptCommandQuery fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dScriptCommandQuery&) const = default;
 };
 
 struct NativeGame2dScriptCommandAudio {
@@ -1960,11 +1695,9 @@ struct NativeGame2dScriptCommandAudio {
     std::string bus = std::string("sfx");
     bool music = false;
     std::optional<NativeGame2dVector> position{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativeGame2dScriptCommandAudio fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dScriptCommandAudio&) const = default;
 };
 
 struct NativeGame2dScriptCommandParticles {
@@ -1972,68 +1705,54 @@ struct NativeGame2dScriptCommandParticles {
     std::optional<std::string> entityId{};
     int64_t count{};
     std::optional<NativeGame2dVector> position{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dScriptCommandParticles fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dScriptCommandParticles&) const = default;
 };
 
-using NativeGame2dScriptCommand = std::variant<NativeGameScriptCommandDespawn, NativeGameScriptCommandEmit, NativeGameScriptCommandScore, NativeGameScriptCommandHealth, NativeGameScriptCommandTransition, NativeGameScriptCommandStopAudio, NativeGame2dScriptCommandSpawn, NativeGame2dScriptCommandPlayAnimation, NativeGame2dScriptCommandSetVisual, NativeGame2dScriptCommandSetPosition, NativeGame2dScriptCommandSetVelocity, NativeGame2dScriptCommandMove, NativeGame2dScriptCommandQuery, NativeGame2dScriptCommandAudio, NativeGame2dScriptCommandParticles, NativeSaveCommand, NativeLoadCommand, nlohmann::json>;
-NativeGame2dScriptCommand fromJson_NativeGame2dScriptCommand(const nlohmann::json& val);
-nlohmann::json toJson_NativeGame2dScriptCommand(const NativeGame2dScriptCommand& val);
+using NativeGame2dScriptCommand = std::variant<NativeGameScriptCommandDespawn, NativeGameScriptCommandEmit, NativeGameScriptCommandScore, NativeGameScriptCommandHealth, NativeGameScriptCommandTransition, NativeGameScriptCommandStopAudio, NativeGame2dScriptCommandSpawn, NativeGame2dScriptCommandPlayAnimation, NativeGame2dScriptCommandSetVisual, NativeGame2dScriptCommandSetPosition, NativeGame2dScriptCommandSetVelocity, NativeGame2dScriptCommandMove, NativeGame2dScriptCommandQuery, NativeGame2dScriptCommandAudio, NativeGame2dScriptCommandParticles, NativeSaveCommand, NativeLoadCommand, OpaqueJson>;
 
 struct NativeGameOperationAddScene {
     std::string kind{};
     NativeGameScene scene{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationAddScene fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationAddScene&) const = default;
 };
 
 struct NativeGameOperationRemoveScene {
     std::string kind{};
     std::string sceneId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationRemoveScene fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationRemoveScene&) const = default;
 };
 
 struct NativeGameOperationAddEntity {
     std::string kind{};
     std::string sceneId{};
     NativeGameEntity entity{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameOperationAddEntity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationAddEntity&) const = default;
 };
 
 struct NativeGameOperationUpdateEntity {
     std::string kind{};
     std::string sceneId{};
     NativeGameEntity entity{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameOperationUpdateEntity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationUpdateEntity&) const = default;
 };
 
 struct NativeGameOperationRemoveEntity {
     std::string kind{};
     std::string sceneId{};
     std::string entityId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameOperationRemoveEntity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationRemoveEntity&) const = default;
 };
 
 struct NativeGameOperationCloneEntity {
@@ -2041,193 +1760,153 @@ struct NativeGameOperationCloneEntity {
     std::string sceneId{};
     std::string entityId{};
     std::string newId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameOperationCloneEntity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationCloneEntity&) const = default;
 };
 
 struct NativeGameOperationAddPrefab {
     std::string kind{};
     NativeGamePrefab prefab{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationAddPrefab fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationAddPrefab&) const = default;
 };
 
 struct NativeGameOperationRemovePrefab {
     std::string kind{};
     std::string prefabId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationRemovePrefab fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationRemovePrefab&) const = default;
 };
 
 struct NativeGameOperationSetScript {
     std::string kind{};
     NativeGameScript script{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationSetScript fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationSetScript&) const = default;
 };
 
 struct NativeGameOperationRemoveScript {
     std::string kind{};
     std::string scriptId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationRemoveScript fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationRemoveScript&) const = default;
 };
 
 struct NativeGameOperationSetAsset {
     std::string kind{};
     NativeGameAsset asset{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationSetAsset fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationSetAsset&) const = default;
 };
 
 struct NativeGameOperationRemoveAsset {
     std::string kind{};
     std::string assetId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationRemoveAsset fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationRemoveAsset&) const = default;
 };
 
 struct NativeGameOperationSetInputActions {
     std::string kind{};
     std::vector<NativeGameInputAction> inputActions{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationSetInputActions fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationSetInputActions&) const = default;
 };
 
 struct NativeGameOperationSetTitle {
     std::string kind{};
     std::string title{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationSetTitle fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationSetTitle&) const = default;
 };
 
 struct NativeGameOperationReplaceDocument {
     std::string kind{};
     NativeGame3dDocument document{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameOperationReplaceDocument fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameOperationReplaceDocument&) const = default;
 };
 
-using NativeGameOperation = std::variant<NativeGameOperationAddScene, NativeGameOperationRemoveScene, NativeGameOperationAddEntity, NativeGameOperationUpdateEntity, NativeGameOperationRemoveEntity, NativeGameOperationCloneEntity, NativeGameOperationAddPrefab, NativeGameOperationRemovePrefab, NativeGameOperationSetScript, NativeGameOperationRemoveScript, NativeGameOperationSetAsset, NativeGameOperationRemoveAsset, NativeGameOperationSetInputActions, NativeGameOperationSetTitle, NativeGameOperationReplaceDocument, nlohmann::json>;
-NativeGameOperation fromJson_NativeGameOperation(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameOperation(const NativeGameOperation& val);
+using NativeGameOperation = std::variant<NativeGameOperationAddScene, NativeGameOperationRemoveScene, NativeGameOperationAddEntity, NativeGameOperationUpdateEntity, NativeGameOperationRemoveEntity, NativeGameOperationCloneEntity, NativeGameOperationAddPrefab, NativeGameOperationRemovePrefab, NativeGameOperationSetScript, NativeGameOperationRemoveScript, NativeGameOperationSetAsset, NativeGameOperationRemoveAsset, NativeGameOperationSetInputActions, NativeGameOperationSetTitle, NativeGameOperationReplaceDocument, OpaqueJson>;
 
 struct NativeGameTransaction {
     std::string requestId{};
     int64_t expectedRevision{};
     std::vector<NativeGameOperation> operations{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameTransaction fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameTransaction&) const = default;
 };
 
 struct NativeGame2dOperationSetAsset {
     std::string kind{};
     NativeGame2dAsset asset{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dOperationSetAsset fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dOperationSetAsset&) const = default;
 };
 
 struct NativeGame2dOperationAddScene {
     std::string kind{};
     NativeGame2dScene scene{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dOperationAddScene fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dOperationAddScene&) const = default;
 };
 
 struct NativeGame2dOperationAddEntity {
     std::string kind{};
     std::string sceneId{};
     NativeGame2dEntity entity{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGame2dOperationAddEntity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dOperationAddEntity&) const = default;
 };
 
 struct NativeGame2dOperationUpdateEntity {
     std::string kind{};
     std::string sceneId{};
     NativeGame2dEntity entity{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGame2dOperationUpdateEntity fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dOperationUpdateEntity&) const = default;
 };
 
 struct NativeGame2dOperationAddPrefab {
     std::string kind{};
     NativeGame2dPrefab prefab{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dOperationAddPrefab fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dOperationAddPrefab&) const = default;
 };
 
 struct NativeGame2dOperationReplaceDocument {
     std::string kind{};
     NativeGame2dDocument document{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGame2dOperationReplaceDocument fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dOperationReplaceDocument&) const = default;
 };
 
-using NativeGame2dOperation = std::variant<NativeGame2dOperationSetAsset, NativeGameOperationRemoveScene, NativeGameOperationRemoveEntity, NativeGameOperationCloneEntity, NativeGameOperationRemovePrefab, NativeGameOperationSetScript, NativeGameOperationRemoveScript, NativeGameOperationRemoveAsset, NativeGameOperationSetInputActions, NativeGameOperationSetTitle, NativeGame2dOperationAddScene, NativeGame2dOperationAddEntity, NativeGame2dOperationUpdateEntity, NativeGame2dOperationAddPrefab, NativeGame2dOperationReplaceDocument, nlohmann::json>;
-NativeGame2dOperation fromJson_NativeGame2dOperation(const nlohmann::json& val);
-nlohmann::json toJson_NativeGame2dOperation(const NativeGame2dOperation& val);
+using NativeGame2dOperation = std::variant<NativeGame2dOperationSetAsset, NativeGameOperationRemoveScene, NativeGameOperationRemoveEntity, NativeGameOperationCloneEntity, NativeGameOperationRemovePrefab, NativeGameOperationSetScript, NativeGameOperationRemoveScript, NativeGameOperationRemoveAsset, NativeGameOperationSetInputActions, NativeGameOperationSetTitle, NativeGame2dOperationAddScene, NativeGame2dOperationAddEntity, NativeGame2dOperationUpdateEntity, NativeGame2dOperationAddPrefab, NativeGame2dOperationReplaceDocument, OpaqueJson>;
 
 struct NativeGame2dTransaction {
     std::string requestId{};
     int64_t expectedRevision{};
     std::vector<NativeGame2dOperation> operations{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGame2dTransaction fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame2dTransaction&) const = default;
 };
 
 struct NativeGameEventOption0 {
@@ -2237,48 +1916,38 @@ struct NativeGameEventOption0 {
     NativeGameEventOption0Phase phase{};
     std::optional<double> normalX{};
     std::optional<double> normalY{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameEventOption0 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEventOption0&) const = default;
 };
 
 struct NativeGameEventOption1 {
     std::string kind{};
     std::string name{};
-    std::optional<nlohmann::json> data{};
+    std::optional<OpaqueJson> data{};
     std::optional<std::string> entityId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameEventOption1 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEventOption1&) const = default;
 };
 
 struct NativeGameEventOption2 {
     std::string kind{};
     std::string entityId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameEventOption2 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEventOption2&) const = default;
 };
 
 struct NativeGameEventOption3 {
     std::string kind{};
     std::string sceneId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeGameEventOption3 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameEventOption3&) const = default;
 };
 
-using NativeGameEvent = std::variant<NativeGameEventOption0, NativeGameEventOption1, NativeGameEventOption2, NativeGameEventOption3, nlohmann::json>;
-NativeGameEvent fromJson_NativeGameEvent(const nlohmann::json& val);
-nlohmann::json toJson_NativeGameEvent(const NativeGameEvent& val);
+using NativeGameEvent = std::variant<NativeGameEventOption0, NativeGameEventOption1, NativeGameEventOption2, NativeGameEventOption3, OpaqueJson>;
 
 struct NativePresentationEventOption0 {
     int64_t generation{};
@@ -2289,16 +1958,12 @@ struct NativePresentationEventOption0 {
     std::string kind{};
     std::optional<std::string> emitter{};
     std::optional<int64_t> count{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<5> omittedFields_{};
 
-    static NativePresentationEventOption0 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativePresentationEventOption0&) const = default;
 };
 
-using NativePresentationEventOption1Position = std::variant<std::array<double, 3>, NativeGame2dVector, nlohmann::json>;
-NativePresentationEventOption1Position fromJson_NativePresentationEventOption1Position(const nlohmann::json& val);
-nlohmann::json toJson_NativePresentationEventOption1Position(const NativePresentationEventOption1Position& val);
+using NativePresentationEventOption1Position = std::variant<std::array<double, 3>, NativeGame2dVector, OpaqueJson>;
 
 struct NativePresentationEventOption1 {
     int64_t generation{};
@@ -2314,11 +1979,9 @@ struct NativePresentationEventOption1 {
     bool music{};
     std::optional<NativePresentationEventOption1Position> position{};
     std::optional<int64_t> startTick{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<10> omittedFields_{};
 
-    static NativePresentationEventOption1 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativePresentationEventOption1&) const = default;
 };
 
 struct NativePresentationEventOption2 {
@@ -2329,11 +1992,9 @@ struct NativePresentationEventOption2 {
     std::string presentationType{};
     std::string kind{};
     std::string voiceId{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativePresentationEventOption2 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativePresentationEventOption2&) const = default;
 };
 
 struct NativePresentationEventOption3 {
@@ -2345,30 +2006,24 @@ struct NativePresentationEventOption3 {
     std::string kind{};
     int64_t count{};
     std::optional<NativePresentationEventOption1Position> position{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativePresentationEventOption3 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativePresentationEventOption3&) const = default;
 };
 
-using NativePresentationEvent = std::variant<NativePresentationEventOption0, NativePresentationEventOption1, NativePresentationEventOption2, NativePresentationEventOption3, nlohmann::json>;
-NativePresentationEvent fromJson_NativePresentationEvent(const nlohmann::json& val);
-nlohmann::json toJson_NativePresentationEvent(const NativePresentationEvent& val);
+using NativePresentationEvent = std::variant<NativePresentationEventOption0, NativePresentationEventOption1, NativePresentationEventOption2, NativePresentationEventOption3, OpaqueJson>;
 
 struct NativeSaveRequestSave {
     std::string kind{};
     NativeSaveScope scope = NativeSaveScope::Progress;
     std::string slot{};
-    std::map<std::string, nlohmann::json> data{};
+    std::map<std::string, OpaqueJson> data{};
     int64_t generation{};
     int64_t tick{};
     int64_t sequence{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<7> omittedFields_{};
 
-    static NativeSaveRequestSave fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeSaveRequestSave&) const = default;
 };
 
 struct NativeSaveRequestLoad {
@@ -2378,16 +2033,12 @@ struct NativeSaveRequestLoad {
     int64_t generation{};
     int64_t tick{};
     int64_t sequence{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<6> omittedFields_{};
 
-    static NativeSaveRequestLoad fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeSaveRequestLoad&) const = default;
 };
 
-using NativeSaveRequest = std::variant<NativeSaveRequestSave, NativeSaveRequestLoad, nlohmann::json>;
-NativeSaveRequest fromJson_NativeSaveRequest(const nlohmann::json& val);
-nlohmann::json toJson_NativeSaveRequest(const NativeSaveRequest& val);
+using NativeSaveRequest = std::variant<NativeSaveRequestSave, NativeSaveRequestLoad, OpaqueJson>;
 
 struct NativeFrame2DQueryResultsItem {
     std::string queryId{};
@@ -2397,11 +2048,9 @@ struct NativeFrame2DQueryResultsItem {
     std::optional<double> fraction{};
     std::optional<NativePresentationEventOption1Position> position{};
     std::optional<std::array<double, 3>> normal{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeFrame2DQueryResultsItem fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrame2DQueryResultsItem&) const = default;
 };
 
 struct NativeFrame2DLogsItem {
@@ -2409,11 +2058,9 @@ struct NativeFrame2DLogsItem {
     std::string behaviorId{};
     int64_t tick{};
     std::string message{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeFrame2DLogsItem fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrame2DLogsItem&) const = default;
 };
 
 struct NativeFrameEntity2DTouching {
@@ -2421,11 +2068,9 @@ struct NativeFrameEntity2DTouching {
     bool down{};
     bool left{};
     bool right{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeFrameEntity2DTouching fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrameEntity2DTouching&) const = default;
 };
 
 struct NativeFrameEntity2D {
@@ -2443,7 +2088,7 @@ struct NativeFrameEntity2D {
     std::optional<NativeGame2dEntityCamera2d> camera2d{};
     std::optional<NativeGame2dEntityLight2d> light2d{};
     std::optional<NativeGameGameplay> gameplay{};
-    std::map<std::string, nlohmann::json> props = {};
+    std::map<std::string, OpaqueJson> props = {};
     std::vector<std::string> assetIds = {};
     std::vector<NativeGameBehavior> behaviors = {};
     std::optional<bool> grounded{};
@@ -2454,11 +2099,9 @@ struct NativeFrameEntity2D {
     std::optional<std::string> animation{};
     std::optional<int64_t> animationTick{};
     std::optional<NativeGame2dVisualOverride> visualOverride{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<7> omittedFields_{};
 
-    static NativeFrameEntity2D fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrameEntity2D&) const = default;
 };
 
 struct NativeFrame2DCamera {
@@ -2467,23 +2110,17 @@ struct NativeFrame2DCamera {
     double height{};
     double x{};
     double y{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<5> omittedFields_{};
 
-    static NativeFrame2DCamera fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrame2DCamera&) const = default;
 };
 
 struct NativeFrame2DLightingOption1 {
-    nlohmann::json extras = nlohmann::json::object();
 
-    static NativeFrame2DLightingOption1 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrame2DLightingOption1&) const = default;
 };
 
-using NativeFrame2DLighting = std::variant<NativeGame2dSceneLighting, NativeFrame2DLightingOption1, nlohmann::json>;
-NativeFrame2DLighting fromJson_NativeFrame2DLighting(const nlohmann::json& val);
-nlohmann::json toJson_NativeFrame2DLighting(const NativeFrame2DLighting& val);
+using NativeFrame2DLighting = std::variant<NativeGame2dSceneLighting, NativeFrame2DLightingOption1, OpaqueJson>;
 
 struct NativeFrame2D {
     int64_t tick{};
@@ -2505,11 +2142,9 @@ struct NativeFrame2D {
     NativeFrame2DCamera camera{};
     NativeFrame2DLighting lighting{};
     std::vector<NativeGame2dSceneBackgroundsItem> backgrounds{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<19> omittedFields_{};
 
-    static NativeFrame2D fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrame2D&) const = default;
 };
 
 struct NativeGameUiFrameInsets {
@@ -2517,11 +2152,9 @@ struct NativeGameUiFrameInsets {
     double right{};
     double bottom{};
     double left{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<4> omittedFields_{};
 
-    static NativeGameUiFrameInsets fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameUiFrameInsets&) const = default;
 };
 
 struct NativeGameUiFrame {
@@ -2530,11 +2163,9 @@ struct NativeGameUiFrame {
     std::vector<NativeGameUiTreeNodesItem> nodes{};
     std::optional<std::string> focusId{};
     std::optional<NativeGameUiFrameInsets> insets{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<3> omittedFields_{};
 
-    static NativeGameUiFrame fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameUiFrame&) const = default;
 };
 
 struct NativeGameParticleSample {
@@ -2553,11 +2184,9 @@ struct NativeGameParticleSample {
     NativeGameParticleSampleBlend blend{};
     bool unlit{};
     double softness{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<15> omittedFields_{};
 
-    static NativeGameParticleSample fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGameParticleSample&) const = default;
 };
 
 struct NativeFrameEntity3DVisualModel {
@@ -2569,24 +2198,18 @@ struct NativeFrameEntity3DVisualModel {
     std::optional<int64_t> animation{};
     std::optional<double> animationTime{};
     std::optional<bool> animationLoop{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<2> omittedFields_{};
 
-    static NativeFrameEntity3DVisualModel fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrameEntity3DVisualModel&) const = default;
 };
 
-using NativeFrameEntity3DVisual = std::variant<NativeGameVisualPrimitive, NativeFrameEntity3DVisualModel, nlohmann::json>;
-NativeFrameEntity3DVisual fromJson_NativeFrameEntity3DVisual(const nlohmann::json& val);
-nlohmann::json toJson_NativeFrameEntity3DVisual(const NativeFrameEntity3DVisual& val);
+using NativeFrameEntity3DVisual = std::variant<NativeGameVisualPrimitive, NativeFrameEntity3DVisualModel, OpaqueJson>;
 
 struct NativeGame3dVisualOverride {
     std::array<double, 4> rotation{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<1> omittedFields_{};
 
-    static NativeGame3dVisualOverride fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeGame3dVisualOverride&) const = default;
 };
 
 struct NativeFrameEntity3D {
@@ -2606,7 +2229,7 @@ struct NativeFrameEntity3D {
     std::optional<NativeGameDecal3D> decal3d{};
     std::optional<NativeGameParticles> particles{};
     NativeGameTransform transform{};
-    std::map<std::string, nlohmann::json> props = {};
+    std::map<std::string, OpaqueJson> props = {};
     std::vector<std::string> assetIds = {};
     std::vector<NativeGameBehavior> behaviors = {};
     std::optional<bool> grounded{};
@@ -2614,29 +2237,21 @@ struct NativeFrameEntity3D {
     std::optional<int64_t> spawnTick{};
     std::optional<std::array<double, 3>> velocity{};
     std::optional<NativeGame3dVisualOverride> visualOverride{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<7> omittedFields_{};
 
-    static NativeFrameEntity3D fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrameEntity3D&) const = default;
 };
 
 struct NativeFrame3DCameraOption1 {
-    nlohmann::json extras = nlohmann::json::object();
 
-    static NativeFrame3DCameraOption1 fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrame3DCameraOption1&) const = default;
 };
 
-using NativeFrame3DCamera = std::variant<NativeGameFixedCamera, NativeFrame3DCameraOption1, nlohmann::json>;
-NativeFrame3DCamera fromJson_NativeFrame3DCamera(const nlohmann::json& val);
-nlohmann::json toJson_NativeFrame3DCamera(const NativeFrame3DCamera& val);
+using NativeFrame3DCamera = std::variant<NativeGameFixedCamera, NativeFrame3DCameraOption1, OpaqueJson>;
 
 struct NativeFrame3DLighting {
-    nlohmann::json extras = nlohmann::json::object();
 
-    static NativeFrame3DLighting fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrame3DLighting&) const = default;
 };
 
 struct NativeFrame3D {
@@ -2663,15 +2278,11 @@ struct NativeFrame3D {
     NativeFrame3DCamera camera{};
     NativeFrame3DLighting lighting{};
     std::vector<NativeGame2dSceneBackgroundsItem> backgrounds{};
-    nlohmann::json extras = nlohmann::json::object();
     std::bitset<20> omittedFields_{};
 
-    static NativeFrame3D fromJson(const nlohmann::json& obj);
-    nlohmann::json toJson() const;
+    bool operator==(const NativeFrame3D&) const = default;
 };
 
-using NativeFrame = std::variant<NativeFrame2D, NativeFrame3D, nlohmann::json>;
-NativeFrame fromJson_NativeFrame(const nlohmann::json& val);
-nlohmann::json toJson_NativeFrame(const NativeFrame& val);
+using NativeFrame = std::variant<NativeFrame2D, NativeFrame3D, OpaqueJson>;
 
 }  // namespace nodetool::game::schema

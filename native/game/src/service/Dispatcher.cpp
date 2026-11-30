@@ -174,8 +174,8 @@ public:
           }
           auto response =
               failure(requestId, error.code, error.what(), error.path);
-          if (!error.details.empty()) {
-            response["error"]["details"] = error.details;
+          if (error.hasDetails()) {
+            response["error"]["details"] = Json::parse(error.details.raw);
           }
           if (error.code == "conflict" && !evicted) {
             response["error"]["currentRevision"] =

@@ -20,7 +20,9 @@
     "test:watch": "node ../../scripts/run-vitest.mjs",
     "lint": "node ../../scripts/run-tsc.mjs --noEmit",
     "generate:native-game-schema": "tsx scripts/generate-native-game-schema.ts",
-    "check:native-game-schema": "tsx scripts/generate-native-game-schema.ts --check"
+    "check:native-game-schema": "tsx scripts/generate-native-game-schema.ts --check",
+    "generate:native-game-cpp": "tsx scripts/generate-native-game-cpp.ts",
+    "check:native-game-cpp": "tsx scripts/generate-native-game-cpp.ts --check"
   },
   "dependencies": {
     "zod": "^4.0.0"

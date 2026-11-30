@@ -201,7 +201,7 @@ Json execute(ScriptHost::Engine& engine, const Json& call, bool validateOnly, co
             {"sourceDigest",call.value("sourceDigest", "")},{"tick",call.value("tick", 0)}, {"message",message}};
         if (budget.cancelled) { throw Error("CANCELLED", "Script cancelled", scriptId); }
         Error failure(budget.exceeded ? "SCRIPT_LIMIT" : "SCRIPT_ERROR", message, scriptId);
-        failure.details = std::move(diagnostic);
+        failure.details = schema::OpaqueJson{diagnostic.dump()};
         if (budget.exceeded) { throw failure; }
         throw GuestError{std::move(failure)};
     };
@@ -287,9 +287,10 @@ Json ScriptHost::invoke(const Json& call, const ScriptWorld& world) {
     try { return guarded(engine_, call, false, &world); }
     catch (const Error& error) {
         auto failure = error;
-        if (failure.details.empty()) {
-            failure.details = {{"entityId",call.value("entityId", "")},{"behaviorId",call.value("behaviorId", "")},
+        if (!failure.hasDetails()) {
+            const Json diagnostic = {{"entityId",call.value("entityId", "")},{"behaviorId",call.value("behaviorId", "")},
                 {"sourceDigest",call.value("sourceDigest", "")},{"tick",call.value("tick", 0)}, {"message",error.what()}};
+            failure.details = schema::OpaqueJson{diagnostic.dump()};
         }
         throw failure;
     }

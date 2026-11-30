@@ -76,8 +76,8 @@ int main() {
         write(worker.dispatch(task.request));
       } catch (const Error &error) {
         auto response = failure(id, error.code, error.what(), error.path);
-        if (!error.details.empty()) {
-          response["error"]["details"] = error.details;
+        if (error.hasDetails()) {
+          response["error"]["details"] = Json::parse(error.details.raw);
         }
         write(response);
       } catch (const Json::exception &) {

@@ -7,6 +7,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const build = "native/game/build";
 const commands = [
   [process.execPath, ["--import", "tsx", "packages/protocol/scripts/generate-native-game-schema.ts", "--check"]],
+  [process.execPath, ["--import", "tsx", "packages/protocol/scripts/generate-native-game-cpp.ts", "--check"]],
   ["cmake", ["-S", "native/game", "-B", build, "-DCMAKE_BUILD_TYPE=Debug", "-DGAME_BUILD_PLAYER=OFF", "-DGAME_BUILD_EDITOR=OFF"]],
   ["cmake", ["--build", build, "--parallel", "2"]],
   ["ctest", ["--test-dir", build, "--output-on-failure", "--no-tests=error"]]

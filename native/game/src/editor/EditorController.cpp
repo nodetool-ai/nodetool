@@ -1004,9 +1004,10 @@ void EditorController::publish() {
 bool EditorController::fail(const std::exception &e) {
   diagnostic_ = QString::fromUtf8(e.what());
   if (const auto *error = dynamic_cast<const Error *>(&e);
-      error && !error->details.empty()) {
+      error && error->hasDetails()) {
     diagnostic_ +=
-        QStringLiteral("\n") + QString::fromStdString(error->details.dump(2));
+        QStringLiteral("\n") +
+        QString::fromStdString(Json::parse(error->details.raw).dump(2));
   }
   emit changed();
   return false;

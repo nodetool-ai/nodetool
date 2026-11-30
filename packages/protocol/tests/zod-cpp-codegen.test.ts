@@ -62,7 +62,8 @@ describe("shared Zod v4 C++ IR walker (zod-cpp-ir)", () => {
     });
 
     expect(files.header).not.toContain("#include <Q");
-    expect(files.header).toContain("#include <nlohmann/json.hpp>");
+    expect(files.header).not.toContain("#include <nlohmann/json.hpp>");
+    expect(files.codecHeader).toContain("#include <nlohmann/json.hpp>");
     expect(files.header).toContain("std::map<std::string, std::string> clips{};");
     expect(files.header).toContain("std::array<double, 3> position = std::array<double, 3>{0.0, 0.0, 0.0};");
     expect(files.header).toContain("int64_t health = 100;");

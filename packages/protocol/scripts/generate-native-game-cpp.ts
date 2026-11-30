@@ -67,6 +67,7 @@ export function generateNativeGameCpp(
   }
   const files = emitPortableCpp(walk, {
     headerFileName: "NativeGameTypes.h",
+    codecHeaderFileName: "NativeGameJsonCodec.h",
     reflectionFileName: "NativeGameReflection.h",
     namespaceName: "nodetool::game::schema",
     sourceLabel: "packages/protocol/src/native-game.ts",
@@ -75,6 +76,7 @@ export function generateNativeGameCpp(
   });
   if (
     !files.header.trim() ||
+    !files.codecHeader.trim() ||
     !files.source.trim() ||
     !files.reflectionHeader.trim() ||
     !files.skippedRefinementsJson.trim()
@@ -91,6 +93,7 @@ export function syncNativeGameCppArtifacts(
 ): void {
   const artifacts: Array<[string, string]> = [
     ["NativeGameTypes.h", files.header],
+    ["NativeGameJsonCodec.h", files.codecHeader],
     ["NativeGameTypes.cpp", files.source],
     ["NativeGameReflection.h", files.reflectionHeader],
     ["skipped-refinements.json", files.skippedRefinementsJson]

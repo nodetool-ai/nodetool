@@ -1,5 +1,6 @@
 #include "Session.h"
 #include "JsonSave.h"
+#include "NativeGameJsonCodec.h"
 #include "VisualHierarchy3D.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>

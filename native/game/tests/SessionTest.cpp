@@ -636,7 +636,7 @@ int main() {
                  "failure cases passed\n";
     return 0;
   } catch (const Error& error) {
-    std::cerr<<error.code<<" "<<error.path<<" "<<error.what()<<" "<<error.details.dump()<<"\n";return 1;
+    std::cerr<<error.code<<" "<<error.path<<" "<<error.what()<<" "<<error.details.raw<<"\n";return 1;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';
     return 1;

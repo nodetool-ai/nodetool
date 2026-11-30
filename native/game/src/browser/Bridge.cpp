@@ -91,7 +91,7 @@ int ng_dispatch(std::uint32_t handle, const char *request, std::uint32_t length)
   } catch (const Error &error) {
     reject([&] {
       auto response = failure(requestId, error.code, error.what(), error.path);
-      if (!error.details.empty()) { response["error"]["details"] = error.details; }
+      if (error.hasDetails()) { response["error"]["details"] = Json::parse(error.details.raw); }
       return response;
     });
   } catch (const Json::exception &) {
