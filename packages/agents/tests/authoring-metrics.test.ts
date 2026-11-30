@@ -74,9 +74,30 @@ describe("AuthoringMetricsRecorder", () => {
       cachedTokens: 7,
       validationCalls: 5,
       validationFailures: 4,
-      exampleSearches: 1
+      exampleSearches: 1,
+      discoveryCalls: 0,
+      findModelCalls: 0,
+      skillCalls: 0
     });
     expect(recorder.firstValidationPassed).toBe(false);
+  });
+
+  it("counts node lookups, model and skill calls, and keeps the last action's code", () => {
+    const recorder = new AuthoringMetricsRecorder({} as BaseProvider);
+    const call = (name: string, args?: Record<string, unknown>): ProcessingMessage =>
+      ({ type: "tool_call_update", node_id: "s", name, args }) as unknown as ProcessingMessage;
+    recorder.observe(call("execute_code", { code: "first()" }));
+    recorder.observe(call("search_nodes"));
+    recorder.observe(call("get_node_info"));
+    recorder.observe(call("list_nodes"));
+    recorder.observe(call("find_model"));
+    recorder.observe(call("load_skill"));
+    recorder.observe(call("execute_code", { code: "await finish(graph)" }));
+    const metrics = recorder.finish();
+    expect(metrics.discoveryCalls).toBe(3);
+    expect(metrics.findModelCalls).toBe(1);
+    expect(metrics.skillCalls).toBe(1);
+    expect(recorder.lastActionCode).toBe("await finish(graph)");
   });
 
   it("reads zero tokens from a provider without usage accounting", () => {

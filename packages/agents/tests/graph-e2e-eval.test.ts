@@ -130,6 +130,7 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
       validateGraph: acceptAll,
       runGraph: okRunner(),
       cases: [SUMMARIZE_CASE]
@@ -156,6 +157,7 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
       validateGraph: async () => ["agent: no model selected"],
       runGraph: okRunner(),
       cases: [SUMMARIZE_CASE]
@@ -184,6 +186,7 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
       runGraph: okRunner(),
       cases: [SUMMARIZE_CASE]
     });
@@ -202,6 +205,7 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "planner-model",
       registry: stubRegistry,
+      judgeGraphs: false,
       validateGraph: acceptAll,
       executionProviderId: "anthropic",
       executionModel: "claude-sonnet-5",
@@ -236,6 +240,7 @@ describe("runGraphE2eEval", () => {
       provider: spied,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
       validateGraph: acceptAll,
       runGraph: async () => ({
         ok: false,
@@ -268,6 +273,7 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
       validateGraph: acceptAll,
       runGraph: okRunner(),
       cases: [SUMMARIZE_CASE]
@@ -290,6 +296,7 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
       validateGraph: acceptAll,
       runGraph: async () => {
         runs++;
@@ -329,6 +336,7 @@ describe("runGraphE2eEval", () => {
       provider: spied,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
       validateGraph: acceptAll,
       runGraph: okRunner({
         outputs: [{ name: "result", value: "Hello, world" }]
@@ -361,6 +369,7 @@ describe("runGraphE2eEval", () => {
       provider: spied,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
       validateGraph: acceptAll,
       runGraph: okRunner({ outputs: [{ name: "total", value: 44.8 }] }),
       cases: [
@@ -389,6 +398,7 @@ describe("runGraphE2eEval", () => {
       provider,
       model: "m",
       registry: stubRegistry,
+      judgeGraphs: false,
       validateGraph: acceptAll,
       runGraph: okRunner(),
       cases: [{ ...SUMMARIZE_CASE, needsModelProviders: true }]

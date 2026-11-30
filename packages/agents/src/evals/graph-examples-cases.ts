@@ -23,6 +23,25 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "max_generation_tokens": 2048
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model",
+      "video_model"
+    ],
+    "mediaInputs": [
+      "product_photo"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.control.Collect",
+      "nodetool.generators.ListGenerator",
+      "nodetool.input.ImageInput",
+      "nodetool.input.IntegerInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt",
+      "nodetool.text.Template",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "product_url",
@@ -30,7 +49,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "max_generation_tokens"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -48,9 +67,17 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "Generate a 3:4 portrait poster from a prompt. Change the subject, colors, and style to make your own. Every named output (poster) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.constant.String",
+      "nodetool.image.TextToImage",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -68,9 +95,17 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "A seamless tile for backgrounds. Prompting for the tiling explicitly matters — an unseamed texture is visibly wrong the moment it repeats. Every named output (image) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.constant.String",
+      "nodetool.image.TextToImage",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -87,9 +122,13 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "objective": "The trigger you reach for when nothing external should decide the timing — a person does. It waits, and whatever payload you hand it comes out of `data`, with the caller in `source` so two senders stay distinguishable. Useful as the front of a pipeline you want to fire by hand, from a script, or from another workflow.\n\nThe workflow takes no inputs.\n\nIt ends in output nodes named exactly: payload, source, fired_at.",
     "goal": "The trigger you reach for when nothing external should decide the timing — a person does. It waits, and whatever payload you hand it comes out of `data`, with the caller in `source` so two senders stay distinguishable. Useful as the front of a pipeline you want to fire by hand, from a script, or from another workflow. Every named output (payload, source, fired_at) holds the result the description promises for the given inputs.",
     "inputs": {},
+    "referenceNodeTypes": [
+      "nodetool.output.Output",
+      "nodetool.triggers.ManualTrigger"
+    ],
     "expectGraph": {
       "minOutputNodes": 3,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -109,9 +148,18 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "An HTTP POST arrives and the graph replies in prose. The trigger hands you the request body, headers and method; this one reads the body and writes a one-line summary a human can act on. Register the workflow to get a delivery URL, or drive it from the CLI with `--trigger-event '{\"node_id\":\"hook\",\"payload\":{\"body\":{...}}}'`. Every named output (summary) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.code.Code",
+      "nodetool.output.Output",
+      "nodetool.triggers.WebhookTrigger"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -134,12 +182,26 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "asr_model",
+      "language_model"
+    ],
+    "mediaInputs": [
+      "recording"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.text.AutomaticSpeechRecognition",
+      "nodetool.video.ExtractAudio"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "recording"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -159,12 +221,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "offer": "A reusable water bottle that stays cold all day"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "offer"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -188,13 +258,27 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "motion": "Slow orbit around the product as a soft highlight travels across its surface"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "mediaInputs": [
+      "product_photo"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt",
+      "nodetool.video.ImageToVideo",
+      "nodetool.video.SetSpeed"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "product_photo",
         "motion"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -212,9 +296,17 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "Square cover art. The aspect ratio is the requirement here — every platform crops to it, so generating anything else creates work. Every named output (image) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.constant.String",
+      "nodetool.image.TextToImage",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -257,6 +349,23 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "negative_prompt": "text, captions, changing logos, warped or melting product, morphing shape, flicker, extra objects, hands"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "mediaInputs": [
+      "catalog"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.code.Code",
+      "nodetool.control.ForEach",
+      "nodetool.input.DocumentInput",
+      "nodetool.input.IntegerInput",
+      "nodetool.input.SelectInput",
+      "nodetool.input.StringInput",
+      "nodetool.input.VideoModelInput",
+      "nodetool.output.Output",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "catalog",
@@ -272,7 +381,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "negative_prompt"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -299,13 +408,22 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "uri": "package://nodetool-base/recipe-inputs/latte.mp4"
       }
     },
+    "mediaInputs": [
+      "creator_clip",
+      "product_clip"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.video.Overlay"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "creator_clip",
         "product_clip"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -328,12 +446,25 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "asr_model",
+      "image_model"
+    ],
+    "mediaInputs": [
+      "description"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.TextToImage",
+      "nodetool.input.AudioInput",
+      "nodetool.output.Output",
+      "nodetool.text.AutomaticSpeechRecognition"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "description"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -354,13 +485,23 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "look": "handheld documentary, warm morning light, 35mm, shallow depth of field"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt",
+      "nodetool.video.TextToVideo",
+      "nodetool.video.Transition"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "subject",
         "look"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -386,6 +527,21 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "lib.image.draw.RenderText",
+      "nodetool.agents.Agent",
+      "nodetool.control.Collect",
+      "nodetool.generators.ListGenerator",
+      "nodetool.image.TextToImage",
+      "nodetool.input.ColorInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "brand_name",
@@ -394,12 +550,131 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "primary_color"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
         "social_assets",
         "brand_brief"
+      ],
+      "requireNonEmptyOutputs": true
+    }
+  },
+  {
+    "id": "ex-brand-review-for-a-batch-of-ad-images",
+    "description": "Brand Review for a Batch of Ad Images",
+    "split": "held-out",
+    "referenceExample": "nodetool-base/Brand Review for a Batch of Ad Images",
+    "objective": "Write four ad variations from one brief, render each, and check every image against your brand guidelines. Approved and rejected images land in separate lists, with one review note per image.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- brief (string) — What the ad should show\n- brand_guidelines (string) — The rules every result must follow. Paste your own.\n\nIt ends in output nodes named exactly: approved_images, rejected_images, review_notes.",
+    "goal": "Write four ad variations from one brief, render each, and check every image against your brand guidelines. Approved and rejected images land in separate lists, with one review note per image. Every named output (approved_images, rejected_images, review_notes) holds the result the description promises for the given inputs.",
+    "inputs": {
+      "brief": "Morning coffee moments with an Ember coffee cup for a social media campaign",
+      "brand_guidelines": "Brand: Ember Coffee Co.\n- Palette: warm browns, cream and burnt orange. No neon, no cold blue casts.\n- Light: soft natural daylight. No harsh flash, no dark moody scenes.\n- Product: one Ember cup or bag, clearly visible and in focus.\n- People: adults only, relaxed and genuine. No alcohol, no smoking.\n- Text: no text, logos or watermarks inside the image.\n- Tone: calm, inviting, everyday. No luxury or party imagery."
+    },
+    "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Decision",
+      "nodetool.control.Collect",
+      "nodetool.generators.ListGenerator",
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
+    "expectGraph": {
+      "requiredInputNames": [
+        "brief",
+        "brand_guidelines"
+      ],
+      "minOutputNodes": 3,
+      "requireWired": true
+    },
+    "expect": {
+      "requiredOutputNames": [
+        "approved_images",
+        "rejected_images",
+        "review_notes"
+      ],
+      "requireNonEmptyOutputs": true
+    }
+  },
+  {
+    "id": "ex-brand-review-for-an-ad-image",
+    "description": "Brand Review for an Ad Image",
+    "split": "held-out",
+    "referenceExample": "nodetool-base/Brand Review for an Ad Image",
+    "objective": "Generate one ad image, then have a language model check it against your brand guidelines. Only an approved image reaches the Approved output, and the review note says why.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- brief (string) — What the ad should show\n- brand_guidelines (string) — The rules every result must follow. Paste your own.\n\nIt ends in output nodes named exactly: approved_image, rejected_image, review_note.",
+    "goal": "Generate one ad image, then have a language model check it against your brand guidelines. Only an approved image reaches the Approved output, and the review note says why. Every named output (approved_image, rejected_image, review_note) holds the result the description promises for the given inputs.",
+    "inputs": {
+      "brief": "A ceramic Ember coffee cup on a sunlit kitchen table, steam rising, a person's hands around it",
+      "brand_guidelines": "Brand: Ember Coffee Co.\n- Palette: warm browns, cream and burnt orange. No neon, no cold blue casts.\n- Light: soft natural daylight. No harsh flash, no dark moody scenes.\n- Product: one Ember cup or bag, clearly visible and in focus.\n- People: adults only, relaxed and genuine. No alcohol, no smoking.\n- Text: no text, logos or watermarks inside the image.\n- Tone: calm, inviting, everyday. No luxury or party imagery."
+    },
+    "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Decision",
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
+    "expectGraph": {
+      "requiredInputNames": [
+        "brief",
+        "brand_guidelines"
+      ],
+      "minOutputNodes": 3,
+      "requireWired": true
+    },
+    "expect": {
+      "requiredOutputNames": [
+        "approved_image",
+        "rejected_image",
+        "review_note"
+      ],
+      "requireNonEmptyOutputs": true
+    }
+  },
+  {
+    "id": "ex-brand-review-for-an-ad-video",
+    "description": "Brand Review for an Ad Video",
+    "split": "dev",
+    "referenceExample": "nodetool-base/Brand Review for an Ad Video",
+    "objective": "Generate a short ad clip, then have a language model check frames from the start, middle and end against your brand guidelines. Only an approved clip reaches the Approved output.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- brief (string) — What the ad should show\n- brand_guidelines (string) — The rules every result must follow. Paste your own.\n\nIt ends in output nodes named exactly: approved_video, rejected_video, review_note.",
+    "goal": "Generate a short ad clip, then have a language model check frames from the start, middle and end against your brand guidelines. Only an approved clip reaches the Approved output. Every named output (approved_video, rejected_video, review_note) holds the result the description promises for the given inputs.",
+    "inputs": {
+      "brief": "Slow push in on an Ember coffee cup on a café counter in morning light, steam curling up",
+      "brand_guidelines": "Brand: Ember Coffee Co.\n- Palette: warm browns, cream and burnt orange. No neon, no cold blue casts.\n- Light: soft natural daylight. No harsh flash, no dark moody scenes.\n- Product: one Ember cup or bag, clearly visible and in focus.\n- People: adults only, relaxed and genuine. No alcohol, no smoking.\n- Text: no text, logos or watermarks inside the image.\n- Tone: calm, inviting, everyday. No luxury or party imagery."
+    },
+    "needsModelProviders": true,
+    "modelKinds": [
+      "language_model",
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Decision",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.video.TextToVideo"
+    ],
+    "expectGraph": {
+      "requiredInputNames": [
+        "brief",
+        "brand_guidelines"
+      ],
+      "minOutputNodes": 3,
+      "requireWired": true
+    },
+    "expect": {
+      "requiredOutputNames": [
+        "approved_video",
+        "rejected_video",
+        "review_note"
       ],
       "requireNonEmptyOutputs": true
     }
@@ -419,13 +694,26 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "motion": "Slow push in with a gentle parallax drift"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "mediaInputs": [
+      "still"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "still",
         "motion"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -455,6 +743,21 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "duration_seconds": 5
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "mediaInputs": [
+      "still_image"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.ImageInput",
+      "nodetool.input.IntegerInput",
+      "nodetool.input.SelectInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "still_image",
@@ -464,7 +767,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "duration_seconds"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -499,6 +802,22 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "scene_notes": "Subtle steam rises from the cup on a dark timber table in morning window light."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "mediaInputs": [
+      "still_image"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.control.Collect",
+      "nodetool.control.ForEach",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.input.StringListInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "still_image",
@@ -506,7 +825,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "scene_notes"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -535,6 +854,22 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "camera_move": "dolly in"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "video_model"
+    ],
+    "mediaInputs": [
+      "character_photo"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.ImageToImage",
+      "nodetool.input.ImageInput",
+      "nodetool.input.SelectInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "character_photo",
@@ -543,7 +878,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "camera_move"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -561,9 +896,14 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "objective": "An orbital poster drawn from circles, ellipses and lines in one Code node. The array order is the paint order, so the planets pass in front of the sun.\n\nThe workflow takes no inputs.\n\nIt ends in output nodes named exactly: shapes.",
     "goal": "An orbital poster drawn from circles, ellipses and lines in one Code node. The array order is the paint order, so the planets pass in front of the sun. Every named output (shapes) holds the result the description promises for the given inputs.",
     "inputs": {},
+    "referenceNodeTypes": [
+      "lib.svg.Document",
+      "nodetool.code.Code",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -585,12 +925,23 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "uri": "package://nodetool-base/recipe-inputs/voice.wav"
       }
     },
+    "mediaInputs": [
+      "audio"
+    ],
+    "referenceNodeTypes": [
+      "lib.audio.Compress",
+      "lib.audio.HighPassFilter",
+      "lib.audio.Limiter",
+      "lib.audio.NoiseGate",
+      "nodetool.input.AudioInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "audio"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -610,12 +961,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "shot": "A tram crossing an empty city square in heavy rain at night"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.video.TextToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "shot"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -638,13 +997,25 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       },
       "grading_intensity": 0.5
     },
+    "mediaInputs": [
+      "source_video"
+    ],
+    "referenceNodeTypes": [
+      "lib.image.color_grading.Exposure",
+      "lib.image.color_grading.SaturationVibrance",
+      "nodetool.input.FloatInput",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.video.ForEachFrame",
+      "nodetool.video.FrameToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "source_video",
         "grading_intensity"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -672,6 +1043,18 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "uri": ""
       }
     },
+    "mediaInputs": [
+      "hero"
+    ],
+    "referenceNodeTypes": [
+      "lib.svg.Document",
+      "lib.svg.SVGToImage",
+      "nodetool.code.Code",
+      "nodetool.input.DocumentInput",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "hero",
@@ -680,7 +1063,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "original_record"
       ],
       "minOutputNodes": 9,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -711,6 +1094,19 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "variations": 4
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.generators.ListGenerator",
+      "nodetool.image.TextToImage",
+      "nodetool.input.IntegerInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "creative_brief",
@@ -719,7 +1115,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "variations"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -739,12 +1135,22 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "concept": "A lighthouse on a basalt cliff at dusk, storm clouds rolling in, waves breaking white on the rocks below"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "concept"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -773,6 +1179,26 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "story_brief": "At dawn, Maya opens her neighbourhood espresso bar, dials in the first pull, and hands a steaming cortado to the first regular at the window."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model",
+      "video_model"
+    ],
+    "mediaInputs": [
+      "lead_photo"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.code.Code",
+      "nodetool.creative.Director",
+      "nodetool.entity.CreateEntity",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.storyboard.AssembleTimeline",
+      "nodetool.storyboard.CreateStoryboard",
+      "nodetool.storyboard.RenderClips",
+      "nodetool.storyboard.RenderStills"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "lead_photo",
@@ -781,7 +1207,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "story_brief"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -804,12 +1230,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "uri": "package://nodetool-base/recipe-inputs/latte.mp4"
       }
     },
+    "mediaInputs": [
+      "clip"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.video.Resize"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "clip"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -833,13 +1267,28 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "edge_softness": 1
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "mediaInputs": [
+      "photo"
+    ],
+    "referenceNodeTypes": [
+      "lib.image.channel.Merge",
+      "lib.image.filter.GaussianBlur",
+      "nodetool.image.RemoveBackground",
+      "nodetool.image.SaveImage",
+      "nodetool.input.FloatInput",
+      "nodetool.input.ImageInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "photo",
         "edge_softness"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -862,12 +1311,23 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "mediaInputs": [
+      "picture"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.RemoveBackground",
+      "nodetool.input.ImageInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "picture"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -887,12 +1347,25 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "brief": "A lighthouse keeper's last night before the light is automated."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model",
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.creative.Director",
+      "nodetool.creative.ShotBatch",
+      "nodetool.creative.ShotChain",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.timeline.AddClips",
+      "nodetool.timeline.RenderTimeline"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "brief"
       ],
       "minOutputNodes": 3,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -914,12 +1387,28 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "Brief": "A lighthouse keeper discovers the beam of her lamp has started bending toward something beneath the waves — and tonight it refuses to point anywhere else."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model",
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.control.Collect",
+      "nodetool.creative.Director",
+      "nodetool.creative.ScreenplayShots",
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.timeline.AddClips",
+      "nodetool.timeline.RenderTimeline",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "Brief"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -936,9 +1425,14 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "objective": "Draw a gold release seal from SVG paths, circles and rotated letters instead of generating an image. Every shape stays editable, with no regeneration and no resampling.\n\nThe workflow takes no inputs.\n\nIt ends in output nodes named exactly: badge.",
     "goal": "Draw a gold release seal from SVG paths, circles and rotated letters instead of generating an image. Every shape stays editable, with no regeneration and no resampling. Every named output (badge) holds the result the description promises for the given inputs.",
     "inputs": {},
+    "referenceNodeTypes": [
+      "lib.svg.Document",
+      "nodetool.code.Code",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -963,6 +1457,19 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "directions": ""
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "mediaInputs": [
+      "picture"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.ImageToImage",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "picture",
@@ -970,7 +1477,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "directions"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -990,12 +1497,21 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "subject": "A lone lighthouse on a basalt cliff under moving storm light"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "subject"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1023,6 +1539,19 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "effect_intensity": "dramatic studio slow-motion"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "mediaInputs": [
+      "subject_image"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.ImageInput",
+      "nodetool.input.SelectInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "subject_image",
@@ -1030,7 +1559,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "effect_intensity"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1047,9 +1576,14 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "objective": "A clock, and the two numbers a schedule actually needs: which tick this is, and when it fired. Set `interval_seconds` and the trigger emits on its own — no input, no caller. Everything downstream of it becomes a cron job. Leave `max_events` at 0 to run forever, or set it to stop after N.\n\nThe workflow takes no inputs.\n\nIt ends in output nodes named exactly: tick, fired_at.",
     "goal": "A clock, and the two numbers a schedule actually needs: which tick this is, and when it fired. Set `interval_seconds` and the trigger emits on its own — no input, no caller. Everything downstream of it becomes a cron job. Leave `max_events` at 0 to run forever, or set it to stop after N. Every named output (tick, fired_at) holds the result the description promises for the given inputs.",
     "inputs": {},
+    "referenceNodeTypes": [
+      "nodetool.code.Code",
+      "nodetool.output.Output",
+      "nodetool.triggers.IntervalTrigger"
+    ],
     "expectGraph": {
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1071,13 +1605,24 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "num_cards": 5
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.code.Code",
+      "nodetool.generators.DataGenerator",
+      "nodetool.input.IntegerInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "topic",
         "num_cards"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1101,6 +1646,17 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "product": "Olive Travel Cup: a matte muted-olive cup with a charcoal lid"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.ImagesToList",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template",
+      "nodetool.video.ReferenceToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "creator_image",
@@ -1109,7 +1665,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "product"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1127,9 +1683,18 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "Generate small and cheap, then pay for resolution only on the frame you keep. Iterating at 1K and upscaling once at the end costs a fraction of generating every draft at full size. Every named output (poster) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.constant.String",
+      "nodetool.image.TextToImage",
+      "nodetool.image.Upscale",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1149,12 +1714,21 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "topic": "AI and developer tools"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "topic"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1176,6 +1750,21 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "Number of Hooks": 4
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "lib.image.color.BrightnessContrast",
+      "nodetool.control.Collect",
+      "nodetool.generators.ListGenerator",
+      "nodetool.image.TextToImage",
+      "nodetool.input.IntegerInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt",
+      "nodetool.workflows.base_node.Preview"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "Video Topic",
@@ -1183,7 +1772,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "Number of Hooks"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1205,12 +1794,23 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "uri": "package://nodetool-base/recipe-inputs/coffee.jpg"
       }
     },
+    "mediaInputs": [
+      "image"
+    ],
+    "referenceNodeTypes": [
+      "lib.image.color.BrightnessContrast",
+      "lib.image.color.HSB",
+      "lib.image.filter.GaussianBlur",
+      "lib.image.filter.UnsharpMask",
+      "nodetool.input.ImageInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "image"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1233,12 +1833,25 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model",
+      "tts_model"
+    ],
+    "mediaInputs": [
+      "image"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.audio.TextToSpeech",
+      "nodetool.input.ImageInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "image"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1261,6 +1874,17 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "negative_prompt": "no watermarks, no text overlays, no jump cuts, no warped anatomy"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "scene_prompt",
@@ -1269,7 +1893,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "negative_prompt"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1293,6 +1917,18 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "camera_move": "slow push in"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.TextToImage",
+      "nodetool.input.SelectInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "subject",
@@ -1302,7 +1938,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "camera_move"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1330,13 +1966,29 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "mediaInputs": [
+      "presenter_clip",
+      "voice_track"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.audio.FadeIn",
+      "nodetool.audio.FadeOut",
+      "nodetool.audio.Normalize",
+      "nodetool.input.AudioInput",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.video.LipSync"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "presenter_clip",
         "voice_track"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1356,12 +2008,25 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "script": "Freshly roasted coffee, brewed one cup at a time. Find your favourite blend."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model",
+      "tts_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.audio.FadeIn",
+      "nodetool.audio.FadeOut",
+      "nodetool.audio.Normalize",
+      "nodetool.audio.TextToSpeech",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "script"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1381,12 +2046,30 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "brief": "How to keep houseplants alive while you are away for two weeks: group them together out of direct sun, water them deeply the day you leave, and run a cotton wick from a jar of water into the thirstiest pots."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.constant.Entity",
+      "nodetool.constant.Storyboard",
+      "nodetool.control.Collect",
+      "nodetool.control.Collection",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.script.ScriptToSubtitles",
+      "nodetool.script.ScriptToTimeline",
+      "nodetool.script.VoiceScript",
+      "nodetool.script.WriteScript",
+      "nodetool.storyboard.StoryboardShots",
+      "nodetool.timeline.AddClips",
+      "nodetool.timeline.RenderTimeline"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "brief"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1409,12 +2092,22 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "uri": "package://nodetool-base/recipe-inputs/voice.wav"
       }
     },
+    "mediaInputs": [
+      "audio"
+    ],
+    "referenceNodeTypes": [
+      "lib.audio.Compress",
+      "lib.audio.Gain",
+      "lib.audio.Limiter",
+      "nodetool.input.AudioInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "audio"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1438,13 +2131,31 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "Transcript": ""
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "asr_model",
+      "language_model"
+    ],
+    "mediaInputs": [
+      "Recording"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Summarizer",
+      "nodetool.code.Code",
+      "nodetool.control.If",
+      "nodetool.generators.DataGenerator",
+      "nodetool.input.AudioInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.AutomaticSpeechRecognition",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "Recording",
         "Transcript"
       ],
       "minOutputNodes": 3,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1467,13 +2178,22 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "context": "Audience: the founding team (technical). Constraints: 2 engineers can be spared for 6 weeks; weak reporting is a top-3 reason prospects churn; tooling budget is about $2k/month."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "brief",
         "context"
       ],
       "minOutputNodes": 4,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1481,26 +2201,6 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "anthropic",
         "gemini",
         "verdict"
-      ],
-      "requireNonEmptyOutputs": true
-    }
-  },
-  {
-    "id": "ex-moodboard-frame-from-a-theme",
-    "description": "Moodboard Frame from a Theme",
-    "split": "dev",
-    "referenceExample": "nodetool-base/Moodboard Frame from a Theme",
-    "objective": "One frame of a moodboard, generated from a described direction. Cheap enough to run a dozen times and pick, which is how moodboards actually get made.\n\nThe workflow takes no inputs.\n\nIt ends in output nodes named exactly: image.",
-    "goal": "One frame of a moodboard, generated from a described direction. Cheap enough to run a dozen times and pick, which is how moodboards actually get made. Every named output (image) holds the result the description promises for the given inputs.",
-    "inputs": {},
-    "needsModelProviders": true,
-    "expectGraph": {
-      "minOutputNodes": 1,
-      "requireConnected": true
-    },
-    "expect": {
-      "requiredOutputNames": [
-        "image"
       ],
       "requireNonEmptyOutputs": true
     }
@@ -1518,6 +2218,19 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "Visual Style": "Neo-noir, high-contrast, cinematic"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.control.Reroute",
+      "nodetool.generators.ListGenerator",
+      "nodetool.generators.StructuredOutputGenerator",
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "Movie Title",
@@ -1525,7 +2238,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "Visual Style"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1547,6 +2260,22 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "Shot Count": 6
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model",
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.control.Collect",
+      "nodetool.creative.Director",
+      "nodetool.creative.ScreenplayShots",
+      "nodetool.image.TextToImage",
+      "nodetool.input.IntegerInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.video.Concat",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "Logline",
@@ -1554,7 +2283,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "Shot Count"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1577,12 +2306,25 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "asr_model"
+    ],
+    "mediaInputs": [
+      "clip"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.code.Code",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.text.AutomaticSpeechRecognition",
+      "nodetool.video.ExtractAudio"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "clip"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1602,12 +2344,29 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "script": "Every morning, before the city wakes, the bakery on Elm Street lights its ovens. By six, the first loaves are cooling in the window, and the smell drifts three blocks in every direction. Nobody remembers who started the tradition. Everybody knows where to find breakfast."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "music_model",
+      "tts_model"
+    ],
+    "referenceNodeTypes": [
+      "lib.audio.Gain",
+      "nodetool.audio.FadeIn",
+      "nodetool.audio.FadeOut",
+      "nodetool.audio.GetAudioInfo",
+      "nodetool.audio.Normalize",
+      "nodetool.audio.OverlayAudio",
+      "nodetool.audio.TextToMusic",
+      "nodetool.audio.TextToSpeech",
+      "nodetool.audio.Trim",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "script"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1631,6 +2390,24 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "photo": null
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.code.Code",
+      "nodetool.constant.Storyboard",
+      "nodetool.entity.CreateEntity",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.storyboard.AssembleTimeline",
+      "nodetool.storyboard.RecastStoryboard",
+      "nodetool.storyboard.RenderClips",
+      "nodetool.storyboard.RenderStills",
+      "nodetool.timeline.FillTimelineText",
+      "nodetool.timeline.RenderTimeline"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "sku",
@@ -1640,46 +2417,12 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "photo"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
         "ad",
         "invalidated"
-      ],
-      "requireNonEmptyOutputs": true
-    }
-  },
-  {
-    "id": "ex-photo-enhancement-suite",
-    "description": "Photo Enhancement Suite",
-    "split": "dev",
-    "referenceExample": "nodetool-base/Photo Enhancement Suite",
-    "objective": "Batch-enhance a list of photos through a fixed retouch chain — auto-contrast, color, sharpening, and an AI cinematic-grade pass — with no folder path required, just drop images in.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- photos (image list) — Photos to enhance. Add one or more images directly — no folder path or upload step required.\n- brightness_adjust (float) — Brightness adjustment factor\n- color_boost (float) — Color saturation boost factor (1.0 = no change)\n\nIt ends in output nodes named exactly: enhanced_photos.",
-    "goal": "Batch-enhance a list of photos through a fixed retouch chain — auto-contrast, color, sharpening, and an AI cinematic-grade pass — with no folder path required, just drop images in. Every named output (enhanced_photos) holds the result the description promises for the given inputs.",
-    "inputs": {
-      "photos": [
-        {
-          "type": "image",
-          "uri": "package://nodetool-base/recipe-inputs/coffee.jpg"
-        }
-      ],
-      "brightness_adjust": 1.05,
-      "color_boost": 1.2
-    },
-    "needsModelProviders": true,
-    "expectGraph": {
-      "requiredInputNames": [
-        "photos",
-        "brightness_adjust",
-        "color_boost"
-      ],
-      "minOutputNodes": 1,
-      "requireConnected": true
-    },
-    "expect": {
-      "requiredOutputNames": [
-        "enhanced_photos"
       ],
       "requireNonEmptyOutputs": true
     }
@@ -1698,12 +2441,26 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "asr_model",
+      "language_model"
+    ],
+    "mediaInputs": [
+      "recording"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.text.AutomaticSpeechRecognition",
+      "nodetool.video.ExtractAudio"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "recording"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1724,13 +2481,25 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "style": "Classic anime cel-shaded"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.generators.ListGenerator",
+      "nodetool.image.TextToImage",
+      "nodetool.input.SelectInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "animals",
         "style"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1750,12 +2519,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "subject": "A brutalist concert hall at dusk, long shadows, single figure on the steps"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "subject"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1777,6 +2554,15 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "tone": "concise and neutral"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "document",
@@ -1784,7 +2570,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "tone"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1811,6 +2597,25 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "num_scenes": 6
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model"
+    ],
+    "mediaInputs": [
+      "product_image"
+    ],
+    "referenceNodeTypes": [
+      "lib.image.color.BrightnessContrast",
+      "nodetool.agents.Agent",
+      "nodetool.generators.ListGenerator",
+      "nodetool.image.ImageToImage",
+      "nodetool.image.TextToImage",
+      "nodetool.input.ImageInput",
+      "nodetool.input.IntegerInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "product_image",
@@ -1820,7 +2625,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "num_scenes"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1843,6 +2648,17 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "camera_motion": "Slow dolly push-in with a gentle rotation, shallow depth of field holding focus on the product"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "product",
@@ -1850,7 +2666,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "camera_motion"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1872,6 +2688,21 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "camera_move": "360 orbit"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model",
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.image.TextToImage",
+      "nodetool.input.SelectInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt",
+      "nodetool.text.Template",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "product_url",
@@ -1879,7 +2710,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "camera_move"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1908,6 +2739,25 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model",
+      "tts_model",
+      "video_model"
+    ],
+    "mediaInputs": [
+      "creator_photo"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.audio.Normalize",
+      "nodetool.audio.TextToSpeech",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt",
+      "nodetool.video.ImageToVideo",
+      "nodetool.video.LipSync"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "product_url",
@@ -1915,7 +2765,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "creator_photo"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -1942,6 +2792,21 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model",
+      "video_model"
+    ],
+    "mediaInputs": [
+      "image_input_1"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "campaign_brief",
@@ -1950,38 +2815,11 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "image_input_1"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
         "product_video"
-      ],
-      "requireNonEmptyOutputs": true
-    }
-  },
-  {
-    "id": "ex-prompt-template",
-    "description": "Prompt Template",
-    "split": "held-out",
-    "referenceExample": "nodetool-base/Prompt Template",
-    "objective": "The starter pattern behind almost every NodeTool workflow: typed inputs fill a reusable prompt template, an LLM answers it, the output renders. Explains a topic for any audience — swap the prompt to reuse the pattern for anything.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- Topic (string) — The concept to explain (e.g., Photosynthesis, Compound Interest, Black Holes)\n- Audience (string) — Who the explanation is for (e.g., curious 10-year-old, first-year med student, busy executive)\n\nIt ends in output nodes named exactly: Explanation.",
-    "goal": "The starter pattern behind almost every NodeTool workflow: typed inputs fill a reusable prompt template, an LLM answers it, the output renders. Explains a topic for any audience — swap the prompt to reuse the pattern for anything. Every named output (Explanation) holds the result the description promises for the given inputs.",
-    "inputs": {
-      "Topic": "Photosynthesis",
-      "Audience": "curious 10-year-old"
-    },
-    "needsModelProviders": true,
-    "expectGraph": {
-      "requiredInputNames": [
-        "Topic",
-        "Audience"
-      ],
-      "minOutputNodes": 1,
-      "requireConnected": true
-    },
-    "expect": {
-      "requiredOutputNames": [
-        "Explanation"
       ],
       "requireNonEmptyOutputs": true
     }
@@ -2012,6 +2850,19 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "reference_ignore": ""
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "mediaInputs": [
+      "product_image"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.code.Code",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "product_image",
@@ -2026,7 +2877,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "reference_ignore"
       ],
       "minOutputNodes": 3,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2050,12 +2901,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "uri": "package://nodetool-base/recipe-inputs/latte.mp4"
       }
     },
+    "mediaInputs": [
+      "clip"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.video.ExtractFrame"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "clip"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2079,13 +2938,28 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "edge_softness": 1
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "mediaInputs": [
+      "photo"
+    ],
+    "referenceNodeTypes": [
+      "lib.image.channel.Merge",
+      "lib.image.filter.GaussianBlur",
+      "nodetool.image.ImageToImage",
+      "nodetool.image.RemoveBackground",
+      "nodetool.input.FloatInput",
+      "nodetool.input.ImageInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "photo",
         "edge_softness"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2103,9 +2977,26 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "Voice a script over a quiet music bed. Match the music to the voiceover and fade the start and finish. Every named output (spot) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "music_model",
+      "tts_model"
+    ],
+    "referenceNodeTypes": [
+      "lib.audio.Gain",
+      "nodetool.audio.FadeIn",
+      "nodetool.audio.FadeOut",
+      "nodetool.audio.GetAudioInfo",
+      "nodetool.audio.Normalize",
+      "nodetool.audio.OverlayAudio",
+      "nodetool.audio.TextToMusic",
+      "nodetool.audio.TextToSpeech",
+      "nodetool.audio.Trim",
+      "nodetool.constant.String",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2134,6 +3025,16 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "name_column": "",
       "reference_roles": false
     },
+    "mediaInputs": [
+      "catalog"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.code.Code",
+      "nodetool.input.BooleanInput",
+      "nodetool.input.DocumentInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "catalog",
@@ -2143,7 +3044,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "reference_roles"
       ],
       "minOutputNodes": 3,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2168,12 +3069,23 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "mediaInputs": [
+      "photo"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.Relight",
+      "nodetool.input.ImageInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "photo"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2193,12 +3105,22 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "website": "https://nodetool.ai"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.agents.Extractor",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "website"
       ],
       "minOutputNodes": 6,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2227,13 +3149,28 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "mood": "Hopeful and unhurried, like the first warm morning of spring"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model",
+      "music_model"
+    ],
+    "mediaInputs": [
+      "clip"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.audio.TextToMusic",
+      "nodetool.input.StringInput",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.video.AddAudio"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "clip",
         "mood"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2257,13 +3194,31 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "mood": "Soft jazz guitar and brushed drums for a quiet coffee shop, instrumental"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "music_model"
+    ],
+    "mediaInputs": [
+      "clip"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.audio.FadeIn",
+      "nodetool.audio.FadeOut",
+      "nodetool.audio.Normalize",
+      "nodetool.audio.TextToMusic",
+      "nodetool.audio.Trim",
+      "nodetool.input.StringInput",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.video.AddAudio",
+      "nodetool.video.GetVideoInfo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "clip",
         "mood"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2283,12 +3238,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "synopsis": "A retired lighthouse keeper finds a message in a bottle addressed to her, written in her own handwriting and dated next week. Over one stormy night she has to decide whether to follow its warning or keep the light burning."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "synopsis"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2308,12 +3271,21 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "shot": "Rain running down a diner window at night, neon bleeding through the glass"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template",
+      "nodetool.video.TextToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "shot"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2331,9 +3303,18 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "Synthesise speech and strip the dead air off both ends. TTS often leaves padding; RemoveSilence gives you a tight clip you can drop into a timeline. Every named output (line) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "tts_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.audio.RemoveSilence",
+      "nodetool.audio.TextToSpeech",
+      "nodetool.constant.String",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2356,12 +3337,23 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "mediaInputs": [
+      "photo"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.ImageInput",
+      "nodetool.output.Output",
+      "nodetool.video.ImageToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "photo"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2381,12 +3373,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "subject": "A weathered fishing boat hauled onto black sand, cold northern light"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "subject"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2409,12 +3409,26 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "asr_model",
+      "language_model"
+    ],
+    "mediaInputs": [
+      "recording"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.text.AutomaticSpeechRecognition",
+      "nodetool.video.ExtractAudio"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "recording"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2437,12 +3451,26 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "asr_model",
+      "language_model"
+    ],
+    "mediaInputs": [
+      "recording"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.text.AutomaticSpeechRecognition",
+      "nodetool.video.ExtractAudio"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "recording"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2466,13 +3494,27 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "sharpness": 0.3
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "mediaInputs": [
+      "photo"
+    ],
+    "referenceNodeTypes": [
+      "lib.image.filter.UnsharpMask",
+      "nodetool.image.SaveImage",
+      "nodetool.image.Upscale",
+      "nodetool.input.FloatInput",
+      "nodetool.input.ImageInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "photo",
         "sharpness"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2490,9 +3532,17 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "Generate music and slice a short section out of it. Cheaper than regenerating when you only need a sting rather than a full bed. Every named output (sting) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "music_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.audio.SliceAudio",
+      "nodetool.audio.TextToMusic",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2520,6 +3570,24 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "framing_prompt": "Natural presenter speaking directly to camera with subtle head nods and warm eye contact, soft key light, locked tripod shot."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "tts_model",
+      "video_model"
+    ],
+    "mediaInputs": [
+      "portrait_photo"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.audio.FadeIn",
+      "nodetool.audio.FadeOut",
+      "nodetool.audio.Normalize",
+      "nodetool.audio.TextToSpeech",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.video.ImageToVideo",
+      "nodetool.video.LipSync"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "portrait_photo",
@@ -2527,7 +3595,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "framing_prompt"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2547,12 +3615,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "premise": "A night-shift janitor discovers that the office tower he cleans rearranges its floors every night at 3 a.m."
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "premise"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2581,6 +3657,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "visual_descriptor": "woman in her late 20s, dark wavy bob, olive linen overshirt, silver hoop earrings, warm natural skin texture"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "mediaInputs": [
+      "reference_photo"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.entity.CreateEntity",
+      "nodetool.image.ImageToImage",
+      "nodetool.input.ImageInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "reference_photo",
@@ -2589,7 +3679,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "visual_descriptor"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2613,12 +3703,23 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "asr_model"
+    ],
+    "mediaInputs": [
+      "audio"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.AudioInput",
+      "nodetool.output.Output",
+      "nodetool.text.AutomaticSpeechRecognition"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "audio"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2647,6 +3748,16 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.LanguageModelInput",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Template"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "script",
@@ -2654,7 +3765,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "model"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2676,12 +3787,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "uri": "package://nodetool-base/recipe-inputs/latte.mp4"
       }
     },
+    "mediaInputs": [
+      "clip"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.video.Trim"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "clip"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2701,12 +3820,20 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "photo": null
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.image.Vectorize",
+      "nodetool.input.ImageInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "photo"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2729,12 +3856,26 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "asr_model",
+      "language_model"
+    ],
+    "mediaInputs": [
+      "recording"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.text.AutomaticSpeechRecognition",
+      "nodetool.video.ExtractAudio"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "recording"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2752,9 +3893,18 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "Generate a flat mark, then trace it to true vector art. Raster generators cannot produce clean vectors, so the two steps are separate: one model draws the shape, and a vectorizing model converts it to SVG paths that scale without resampling. Every named output (logo_svg) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.constant.String",
+      "nodetool.image.TextToImage",
+      "nodetool.image.Vectorize",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2779,6 +3929,19 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "preserve": "faces, text, and the position of every subject in frame"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "video_model"
+    ],
+    "mediaInputs": [
+      "source_video"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.input.StringInput",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt",
+      "nodetool.video.VideoToVideo"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "source_video",
@@ -2786,7 +3949,7 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "preserve"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2804,9 +3967,17 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "A drop folder as an interface. Point `path` at a directory, narrow it with `patterns`, and the graph wakes whenever a matching file appears or changes — you get the event kind and the full path. The agent here just names what arrived; replace it with the work you actually want done on the file. `debounce_seconds` exists because editors write a file more than once. Every named output (event, note) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.output.Output",
+      "nodetool.triggers.FileWatchTrigger"
+    ],
     "expectGraph": {
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2825,9 +3996,18 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "goal": "Synthesise a mono voice and place it in a stereo field. Most TTS returns mono; anything mixed for stereo playback needs both channels. Every named output (wide) holds the result the description promises for the given inputs.",
     "inputs": {},
     "needsModelProviders": true,
+    "modelKinds": [
+      "tts_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.audio.MonoToStereo",
+      "nodetool.audio.TextToSpeech",
+      "nodetool.constant.String",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2850,12 +4030,23 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       }
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "mediaInputs": [
+      "photo"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.ImageInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "photo"
       ],
       "minOutputNodes": 1,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [
@@ -2875,12 +4066,22 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "idea": "a cosy reading nook in a treehouse on a rainy afternoon"
     },
     "needsModelProviders": true,
+    "modelKinds": [
+      "image_model",
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.image.TextToImage",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output"
+    ],
     "expectGraph": {
       "requiredInputNames": [
         "idea"
       ],
       "minOutputNodes": 2,
-      "requireConnected": true
+      "requireWired": true
     },
     "expect": {
       "requiredOutputNames": [

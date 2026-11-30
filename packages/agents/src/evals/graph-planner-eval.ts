@@ -82,6 +82,13 @@ export interface GraphPlannerEvalExpectations {
    * wired — they run, validate clean, and do nothing.
    */
   requireConnected?: boolean;
+  /**
+   * Looser than {@link requireConnected}: every node touches an edge and every
+   * non-output node feeds something. A node with a typed-in prompt and no
+   * incoming edge is a valid source here, which is what a workflow with no
+   * inputs looks like.
+   */
+  requireWired?: boolean;
   /** Minimum number of `nodetool.code.Code` nodes. */
   minCodeNodes?: number;
   /**
@@ -406,6 +413,24 @@ export function checkExpectations(
       pass: orphans.length === 0,
       detail:
         orphans.length === 0 ? undefined : `unwired: ${orphans.join(", ")}`
+    });
+  }
+
+  if (expect.requireWired) {
+    const hasOut = new Set(graph.edges.map((e) => e.source));
+    const touched = new Set(graph.edges.flatMap((e) => [e.source, e.target]));
+    const loose = graph.nodes
+      .filter(
+        (n) =>
+          !touched.has(n.id) ||
+          (!n.type.startsWith("nodetool.output.") && !hasOut.has(n.id))
+      )
+      .filter((n) => n.type !== "nodetool.workflows.base_node.Comment")
+      .map((n) => n.id);
+    checks.push({
+      name: "wired",
+      pass: loose.length === 0,
+      detail: loose.length === 0 ? undefined : `unwired: ${loose.join(", ")}`
     });
   }
 

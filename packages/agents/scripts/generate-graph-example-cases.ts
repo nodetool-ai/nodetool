@@ -98,6 +98,16 @@ function buildCase(file: string): GraphExampleEvalCase | null {
 
   const needs = scanExampleNeeds(doc.graph);
   const key = `${doc.packageName}/${doc.name}`;
+  const referenceNodeTypes = [...new Set(doc.nodeTypes)]
+    .filter((t) => t !== "nodetool.workflows.base_node.Comment")
+    .sort();
+  const mediaInputs = Object.entries(inputs)
+    .filter(([, value]) => {
+      if (!value || typeof value !== "object") return false;
+      const uri = (value as Record<string, unknown>)["uri"];
+      return typeof uri === "string" && uri.length > 0;
+    })
+    .map(([name]) => name);
   return {
     id: `ex-${slug(doc.name)}`,
     description: doc.name,
@@ -109,10 +119,13 @@ function buildCase(file: string): GraphExampleEvalCase | null {
       "holds the result the description promises for the given inputs.",
     inputs,
     ...(needs.modelKinds.length > 0 ? { needsModelProviders: true } : {}),
+    ...(needs.modelKinds.length > 0 ? { modelKinds: needs.modelKinds } : {}),
+    ...(mediaInputs.length > 0 ? { mediaInputs } : {}),
+    referenceNodeTypes,
     expectGraph: {
       ...(inputLines.length > 0 ? { requiredInputNames: Object.keys(inputs) } : {}),
       minOutputNodes: outputNames.length,
-      requireConnected: true
+      requireWired: true
     },
     expect: {
       requiredOutputNames: outputNames,

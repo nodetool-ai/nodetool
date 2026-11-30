@@ -78,6 +78,41 @@ execution rate, mean score. Cases whose graph needs a real model
 cases (`concat`, `arithmetic`) run anywhere and use `skipJudge`, since their
 outputs are pinned exactly by pattern.
 
+### Authoring verdict
+
+A run can fail for reasons that have nothing to do with the graph: no key for
+the image provider, no media on disk, no GPU. Most `graph-examples` cases are
+generative media, so the end-to-end rate alone mostly measures the machine.
+Each case therefore also gets an **authoring verdict** (`authored`), which
+holds when all of these hold:
+
+- the graph validated with no error;
+- it is **type-clean**: no type warning from `validate_workflow`
+  (`type_mismatch`, `dynamic_type_mismatch`, `invalid_choice`,
+  `unknown_property`, ...) and no compiler error when the program of the
+  author's last `execute_code` action is type-checked against the
+  sandbox-dsl declarations;
+- every structural expectation in `expectGraph` passed;
+- the **graph judge** (`src/evals/graph-judge.ts`) calls the design sound. It
+  reads the objective, a compact rendering of the graph and, for
+  example-derived cases, the reference graph's node types as one known-good
+  design. It tags each problem with one category (`wrong-node`,
+  `missing-step`, `wrong-wiring`, `unused-input`, `hardcoded-input`,
+  `missing-output`, `prompt-loses-intent`, `placeholder-value`, `overbuilt`).
+  `judgeGraphs: false` turns it off.
+
+A run that did not complete gets a cause (`runFailure`): `provider` (no key,
+no model, model not downloaded), `media` (an input file is missing),
+`timeout`, or `graph`. Each case has a capability class (`deterministic`,
+`llm`, `image`, `audio`, `video`) from its reference graph's model kinds, and
+the report splits ran / authored / executed / success by class. Only
+`success` gates `--min-success`.
+
+`--model-providers <ids>` limits the providers `find_model` may pick from. A
+cloud or CI machine sees local providers such as `node_llama_cpp` as
+configured even when no model is downloaded, so an unrestricted run can author
+a graph around a model that cannot load.
+
 Each case costs inference twice — the run, then the judge — so it is the most
 expensive suite here. A full pass on `claude_agent_sdk`/`sonnet` runs ~$0.07.
 
@@ -106,7 +141,11 @@ metrics: pass <n>/<cases> (<%>)  avg rounds <r>  avg validations <v> (<refused> 
 ```
 
 `formatAuthoringMetricsMarkdown` renders several runs as one comparison table
-for a PR body. Tests: `tests/authoring-metrics.test.ts`.
+for a PR body. The recorder also counts how the author looked things up:
+node lookups (`search_nodes`, `get_node_info`, `list_nodes`), `find_model`,
+and skill loads (`list_skills`, `load_skill`). The summary reports the share
+of cases that made each kind of lookup. Tests:
+`tests/authoring-metrics.test.ts`, `tests/graph-e2e-authoring.test.ts`.
 
 ## Example-derived eval suite (`graph-examples`)
 
@@ -117,7 +156,10 @@ with no ComfyUI nodes, at most 20 nodes, at least one output, no control edges
 and short inputs. It samples 100 of them in a stable hash order and assigns
 each to the `dev` or `held-out` split by a hash of its key. A case's objective
 is the example's description plus its input and output contract. It is scored
-by validate, run and judge, never by similarity to the reference graph.
+by validate, run and judge, never by similarity to the reference graph. Each
+case carries the reference graph's node types (`referenceNodeTypes`, read only
+by the graph judge), its model kinds (`modelKinds`) and the inputs that are
+media files (`mediaInputs`, which need `npm run media:pull`).
 
 ```bash
 npm run generate:graph-example-cases --workspace=packages/agents            # rewrite the cases
