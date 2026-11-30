@@ -17,7 +17,7 @@ QJsonObject tempoAndMusic(const TimelineModel* timeline) {
     if (!timeline) { return {}; }
     const auto& doc = timeline->timeline().document();
     return {{QStringLiteral("tempo"), nt::doc::tempoJson(doc)},  // json-boundary: the music helpers read a JSON sequence
-            {QStringLiteral("music"), doc.music ? QJsonValue((*doc.music)->toJson()) : doc.extras.value(u"music")}};
+            {QStringLiteral("music"), doc.music() ? QJsonValue((*doc.music())->toJson()) : doc.extras.value(u"music")}};
 }
 }  // namespace
 
@@ -77,8 +77,8 @@ void MusicSequenceState::refresh() {
         }
     }
     const bool music = nt::music::isMusicSequence(raw);
-    const double crossfade = m_timeline && m_timeline->timeline().document().music
-        ? (*m_timeline->timeline().document().music)->autoCrossfadeMsOr(10) : 10.0;
+    const double crossfade = m_timeline && m_timeline->timeline().document().music()
+        ? (*m_timeline->timeline().document().music())->autoCrossfadeMsOr(10) : 10.0;
     const auto prompts = nt::music::promptHistory(raw);
     if (crossfade == m_autoCrossfadeMs && music == m_isMusic && video == m_hasVideoTrack && tempoText == m_tempoText && prompts == m_promptHistory &&
         tempoChip == m_tempoChip && keyText == m_keyText && locked == m_tempoLocked && bpm == m_bpm &&

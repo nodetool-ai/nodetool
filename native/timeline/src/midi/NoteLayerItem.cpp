@@ -704,7 +704,7 @@ QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
             int pitch = static_cast<int>(original.pitch), velocity = static_cast<int>(original.velocity);
             if (useOverlay) { const auto p = m_dragValues.value(id); tick=p.startTick; duration=p.durationTick; pitch=p.pitch; velocity=p.velocity; }
             const bool chosen = selected.contains(id);
-            const bool muted = original.muted.value_or(false);
+            const bool muted = original.muted().value_or(false);
             const QColor rgb = m_clipColors ? m_clipAccent : velocityColor(velocity);
             const double x = xOf(tick), y = yOf(pitch), width = std::max(1.0,duration*m_pxPerTick);
             if (m_drawingKind == "velocity") {
@@ -740,8 +740,8 @@ QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
                 const double length=nx+nw-2-lineX;
                 if (length >= 2 && nh >= 5) { draw.rect(lineX,top+std::floor(nh/2),std::max(1.0,std::round(length*velocity/127)),1,mix(rgb,Qt::black,0.55)); }
             }
-            if (original.expression && original.expression->get().pitch && !original.expression->get().pitch->empty() && width > 2) {
-                const auto& bend = *original.expression->get().pitch;
+            if (original.expression() && original.expression()->get().pitch && !original.expression()->get().pitch->empty() && width > 2) {
+                const auto& bend = *original.expression()->get().pitch;
                 const double middle = y + m_rowHeight / 2;
                 const auto& firstPt = bend[0];
                 std::vector<QPointF> line{{x, middle}, {x + static_cast<double>(firstPt.tick) * m_pxPerTick, middle}};

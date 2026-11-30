@@ -192,37 +192,44 @@ schema::TimelineTrack reconcileTrackFields(const schema::TimelineTrack& oldTrack
 schema::TimelineClip reconcileClipFields(const schema::TimelineClip& oldClip,
                                          schema::TimelineClip freshClip) {
     if (oldClip.versions == freshClip.versions) { freshClip.versions = oldClip.versions; }
-    reconcileList(oldClip.audioEffects, freshClip.audioEffects);
     reconcileClipEffects(oldClip.effects, freshClip.effects);
     reconcileList(oldClip.animations, freshClip.animations);
-    reconcileList(oldClip.paramCurves, freshClip.paramCurves);
-    reconcileList(oldClip.animationLinks, freshClip.animationLinks);
     reconcileList(oldClip.notes, freshClip.notes);
     reconcileList(oldClip.controllers, freshClip.controllers);
-
-    reconcileBox(oldClip.quantize, freshClip.quantize);
-    reconcileBox(oldClip.bypassedFixedEffects, freshClip.bypassedFixedEffects);
     reconcileBox(oldClip.transform, freshClip.transform);
-    reconcileBox(oldClip.layout, freshClip.layout);
-    reconcileBox(oldClip.flexItem, freshClip.flexItem);
-    reconcileBox(oldClip.repeater, freshClip.repeater);
-    reconcileBox(oldClip.motionBlur, freshClip.motionBlur);
-    reconcileBox(oldClip.steppedTime, freshClip.steppedTime);
-    reconcileBox(oldClip.temporalEcho, freshClip.temporalEcho);
-    reconcileBox(oldClip.crop, freshClip.crop);
     reconcileBox(oldClip.transitionIn, freshClip.transitionIn);
-    reconcileBox(oldClip.textStyle, freshClip.textStyle);
-    reconcileBox(oldClip.shapeStyle, freshClip.shapeStyle);
-    reconcileBox(oldClip.model3dStyle, freshClip.model3dStyle);
-    reconcileBox(oldClip.caption, freshClip.caption);
-    reconcileBox(oldClip.mask, freshClip.mask);
-    reconcileBox(oldClip.matte, freshClip.matte);
-    reconcileBox(oldClip.generatedMatte, freshClip.generatedMatte);
     reconcileBox(oldClip.trackBinding, freshClip.trackBinding);
     reconcileBox(oldClip.reframe, freshClip.reframe);
     reconcileBox(oldClip.timeRemap, freshClip.timeRemap);
-    reconcileBox(oldClip.harmony, freshClip.harmony);
-    reconcileBox(oldClip.pattern, freshClip.pattern);
+
+    // The cold part: share the old one when equal, else its lists and boxes (D26).
+    if (oldClip.cold_ == freshClip.cold_) {
+        freshClip.cold_ = oldClip.cold_;
+    } else if (&freshClip.cold() != &schema::TimelineClipCold::empty()) {
+        const auto& was = oldClip.cold();
+        auto& cold = freshClip.editCold();
+        reconcileList(was.audioEffects, cold.audioEffects);
+        reconcileList(was.paramCurves, cold.paramCurves);
+        reconcileList(was.animationLinks, cold.animationLinks);
+        reconcileBox(was.quantize, cold.quantize);
+        reconcileBox(was.bypassedFixedEffects, cold.bypassedFixedEffects);
+        reconcileBox(was.layout, cold.layout);
+        reconcileBox(was.flexItem, cold.flexItem);
+        reconcileBox(was.repeater, cold.repeater);
+        reconcileBox(was.motionBlur, cold.motionBlur);
+        reconcileBox(was.steppedTime, cold.steppedTime);
+        reconcileBox(was.temporalEcho, cold.temporalEcho);
+        reconcileBox(was.crop, cold.crop);
+        reconcileBox(was.textStyle, cold.textStyle);
+        reconcileBox(was.shapeStyle, cold.shapeStyle);
+        reconcileBox(was.model3dStyle, cold.model3dStyle);
+        reconcileBox(was.caption, cold.caption);
+        reconcileBox(was.mask, cold.mask);
+        reconcileBox(was.matte, cold.matte);
+        reconcileBox(was.generatedMatte, cold.generatedMatte);
+        reconcileBox(was.harmony, cold.harmony);
+        reconcileBox(was.pattern, cold.pattern);
+    }
     return freshClip;
 }
 
@@ -328,12 +335,12 @@ QString validateSingleMidiNote(const schema::MidiNote& n) {
     if (n.velocity < 1 || n.velocity > 127) { return QStringLiteral("note velocity out of range"); }
     if (n.startTick < 0 || n.startTick > maxTick) { return QStringLiteral("note startTick out of range"); }
     if (n.durationTick < 1 || n.durationTick > maxTick) { return QStringLiteral("note durationTick out of range"); }
-    if (n.channel && (*n.channel < 0 || *n.channel > 15)) { return QStringLiteral("note channel out of range"); }
-    if (n.releaseVelocity && (*n.releaseVelocity < 0 || *n.releaseVelocity > 127)) {
+    if (n.channel() && (*n.channel() < 0 || *n.channel() > 15)) { return QStringLiteral("note channel out of range"); }
+    if (n.releaseVelocity() && (*n.releaseVelocity() < 0 || *n.releaseVelocity() > 127)) {
         return QStringLiteral("note releaseVelocity out of range");
     }
-    if (n.expression) {
-        const auto& expr = n.expression->get();
+    if (n.expression()) {
+        const auto& expr = n.expression()->get();
         if (auto e = validateExpressionCurve(expr.pitch, n.durationTick, -48.0, 48.0, "pitch"); !e.isEmpty()) return e;
         if (auto e = validateExpressionCurve(expr.volume, n.durationTick, 0.0, 4.0, "volume"); !e.isEmpty()) return e;
         if (auto e = validateExpressionCurve(expr.pan, n.durationTick, -1.0, 1.0, "pan"); !e.isEmpty()) return e;
@@ -354,7 +361,7 @@ QString validateClip(const schema::TimelineClip& clip, const QSet<QString>& trac
     if (!std::isfinite(clip.durationMs) || clip.durationMs <= 0.0) {
         return QStringLiteral("clip %1: durationMs must be positive").arg(clip.id);
     }
-    const bool hasPattern = clip.pattern.has_value() || clip.extras.contains(QStringLiteral("pattern"));
+    const bool hasPattern = clip.pattern().has_value() || clip.extras.contains(QStringLiteral("pattern"));
     const bool hasNotes = clip.notes.has_value() || clip.extras.contains(QStringLiteral("notes"));
     if (clip.extras.contains(QStringLiteral("pattern"))) {
         return QStringLiteral("clip %1: pattern must be an object").arg(clip.id);
@@ -365,25 +372,25 @@ QString validateClip(const schema::TimelineClip& clip, const QSet<QString>& trac
     if (clip.extras.contains(QStringLiteral("notes"))) {
         return QStringLiteral("clip %1: invalid MIDI pattern or notes").arg(clip.id);
     }
-    if (clip.pattern) {
+    if (clip.pattern()) {
         if (clip.mediaType != schema::TimelineClipMediaType::Midi ||
             clip.controllers.has_value() ||
             clip.extras.contains(QStringLiteral("controllers")) ||
-            !nt::midi::validateStoredStepPattern(clip.pattern->get().toJson()).isEmpty()) {
+            !nt::midi::validateStoredStepPattern(clip.pattern()->get().toJson()).isEmpty()) {
             return QStringLiteral("clip %1: invalid MIDI pattern or notes").arg(clip.id);
         }
     }
     if (clip.extras.contains(QStringLiteral("patternPhaseTicks"))) {
         return QStringLiteral("patternPhaseTicks must be a nonnegative integer.");
     }
-    if (clip.patternPhaseTicks && (*clip.patternPhaseTicks < 0 || *clip.patternPhaseTicks > 9007199254740991LL)) {
+    if (clip.patternPhaseTicks() && (*clip.patternPhaseTicks() < 0 || *clip.patternPhaseTicks() > 9007199254740991LL)) {
         return QStringLiteral("patternPhaseTicks must be a nonnegative integer.");
     }
-    if (clip.patternRowCycles) {
-        if (!clip.patternRowCycles->isObject()) {
+    if (clip.patternRowCycles()) {
+        if (!clip.patternRowCycles()->isObject()) {
             return QStringLiteral("patternRowCycles must be an object.");
         }
-        const QJsonObject states = clip.patternRowCycles->toObject();
+        const QJsonObject states = clip.patternRowCycles()->toObject();
         for (auto it = states.constBegin(); it != states.constEnd(); ++it) {
             if (!it.value().isObject()) { return QStringLiteral("Invalid pattern row cycle state."); }
             const QJsonObject state = it.value().toObject();
@@ -599,13 +606,6 @@ schema::Root reconcile(const schema::Root& oldRoot, const schema::Root& freshRoo
 
     // 3. Reconcile root lists
     if (oldRoot->markers == out.markers) { out.markers = oldRoot->markers; }
-    reconcileList(oldRoot->trackFolders, out.trackFolders);
-    reconcileList(oldRoot->storyboardMaterializations, out.storyboardMaterializations);
-    reconcileList(oldRoot->transcript, out.transcript);
-    reconcileList(oldRoot->mediaTracks, out.mediaTracks);
-
-    // 4. Reconcile optional boxed root sub-objects (and master plugin blobs)
-    reconcileBox(oldRoot->tempo, out.tempo);
     if (oldRoot->master && out.master) {
         if (oldRoot->master->get() == out.master->get()) {
             out.master = oldRoot->master;
@@ -615,10 +615,22 @@ schema::Root reconcile(const schema::Root& oldRoot, const schema::Root& freshRoo
             out.master = schema::Box<schema::TimelineMasterChannel>(std::move(m));
         }
     }
-    reconcileBox(oldRoot->music, out.music);
-    reconcileBox(oldRoot->setup, out.setup);
-    reconcileNullableBox(oldRoot->source, out.source);
-    reconcileNullableBox(oldRoot->camera2d, out.camera2d);
+    // 4. Reconcile the cold part: share the old one when equal, else its lists and boxes (D26).
+    if (oldRoot->cold_ == out.cold_) {
+        out.cold_ = oldRoot->cold_;
+    } else if (&out.cold() != &schema::TimelineSequenceResponseCold::empty()) {
+        const auto& was = oldRoot->cold();
+        auto& cold = out.editCold();
+        reconcileList(was.trackFolders, cold.trackFolders);
+        reconcileList(was.storyboardMaterializations, cold.storyboardMaterializations);
+        reconcileList(was.transcript, cold.transcript);
+        reconcileList(was.mediaTracks, cold.mediaTracks);
+        reconcileBox(was.tempo, cold.tempo);
+        reconcileBox(was.music, cold.music);
+        reconcileBox(was.setup, cold.setup);
+        reconcileNullableBox(was.source, cold.source);
+        reconcileNullableBox(was.camera2d, cold.camera2d);
+    }
 
     if (out == *oldRoot) {
         return oldRoot;
@@ -633,7 +645,7 @@ QString mediaKey(const schema::TimelineClip& clip) {
     return mediaType + QChar(0x1f) + clip.extras.value(u"mediaPath").toString() + QChar(0x1f) +
            clip.extras.value(u"originalMediaPath").toString() + QChar(0x1f) +
            clip.extras.value(u"audioPath").toString() + QChar(0x1f) +
-           clip.currentAssetId.value_or(QString());
+           clip.currentAssetId().value_or(QString());
 }
 
 schema::Document parseAndNormalizeDocument(const QJsonObject& raw) {
@@ -674,7 +686,7 @@ schema::Document normalizeDocument(schema::Document doc) {
         schema::TimelineClip copy = c;
         if (needSourceType) {
             copy.extras.remove(QStringLiteral("sourceType"));
-            copy = copy.withSourceType(copy.workflowId.has_value()
+            copy = copy.withSourceType(copy.workflowId().has_value()
                 ? schema::TimelineClipSourceType::Generated
                 : schema::TimelineClipSourceType::Imported);
         }
@@ -682,7 +694,7 @@ schema::Document normalizeDocument(schema::Document doc) {
             copy.extras.remove(QStringLiteral("status"));
             const bool isGenerated = copy.sourceType == schema::TimelineClipSourceType::Imported ||
                 (copy.has(schema::TimelineClip::Field::MediaType) && copy.mediaType == schema::TimelineClipMediaType::Midi) ||
-                copy.currentAssetId.has_value();
+                copy.currentAssetId().has_value();
             copy = copy.withStatus(isGenerated ? schema::TimelineClipStatus::Generated
                                                : schema::TimelineClipStatus::Draft);
         }
@@ -706,7 +718,7 @@ schema::TimelineClip normalizeLoadedClip(schema::TimelineClip copy) {
     const bool needVersions = !copy.has(schema::TimelineClip::Field::Versions) || copy.extras.contains(QStringLiteral("versions"));
     if (needSourceType) {
         copy.extras.remove(QStringLiteral("sourceType"));
-        copy = copy.withSourceType(copy.workflowId.has_value()
+        copy = copy.withSourceType(copy.workflowId().has_value()
             ? schema::TimelineClipSourceType::Generated
             : schema::TimelineClipSourceType::Imported);
     }
@@ -714,7 +726,7 @@ schema::TimelineClip normalizeLoadedClip(schema::TimelineClip copy) {
         copy.extras.remove(QStringLiteral("status"));
         const bool isGenerated = copy.sourceType == schema::TimelineClipSourceType::Imported ||
             (copy.has(schema::TimelineClip::Field::MediaType) && copy.mediaType == schema::TimelineClipMediaType::Midi) ||
-            copy.currentAssetId.has_value();
+            copy.currentAssetId().has_value();
         copy = copy.withStatus(isGenerated ? schema::TimelineClipStatus::Generated
                                            : schema::TimelineClipStatus::Draft);
     }
@@ -786,8 +798,8 @@ void attachMediaPaths(const schema::TimelineClip& c,
                       const QHash<QString, ResolvedMediaPaths>& media,
                       const QHash<QString, std::string>& mattes,
                       nt::Clip& out) {
-    if (c.generatedMatte && !c.generatedMatte->get().assetId.isEmpty()) {
-        out.generatedMattePath = mattes.value(c.generatedMatte->get().assetId);
+    if (c.generatedMatte() && !c.generatedMatte()->get().assetId.isEmpty()) {
+        out.generatedMattePath = mattes.value(c.generatedMatte()->get().assetId);
     } else if (c.extras.contains(u"generatedMatte")) {
         out.generatedMattePath = mattes.value(c.extras.value(u"generatedMatte").toObject().value(u"assetId").toString());
     }
@@ -821,26 +833,26 @@ nt::Clip projectClip(const schema::TimelineClip& c,
     nt::Clip out;
     out.id = c.id.toStdString();
     out.trackId = c.trackId.toStdString();
-    out.name = c.name.toStdString();
+    out.name = c.name().toStdString();
     out.startMs = c.startMs;
     out.durationMs = c.durationMs;
     out.inPointMs = c.inPointMs.value_or(0.0);
     out.mediaType = toPlayerMediaType(c.mediaType);
-    if (c.width) out.width = static_cast<int>(*c.width);
-    if (c.height) out.height = static_cast<int>(*c.height);
-    out.hidden = c.hidden.value_or(false);
-    out.muted = c.muted.value_or(false);
+    if (c.width()) out.width = static_cast<int>(*c.width());
+    if (c.height()) out.height = static_cast<int>(*c.height());
+    out.hidden = c.hidden().value_or(false);
+    out.muted = c.muted().value_or(false);
     out.opacity = c.opacity.value_or(1.0);
     out.fadeInMs = c.fadeInMs.value_or(0.0);
     out.fadeOutMs = c.fadeOutMs.value_or(0.0);
     out.hasFadeInMs = c.fadeInMs.has_value();
     out.hasFadeOutMs = c.fadeOutMs.has_value();
-    if (c.fadeInShape) out.fadeInShape = schema::toJsonString(*c.fadeInShape).toStdString();
-    if (c.fadeOutShape) out.fadeOutShape = schema::toJsonString(*c.fadeOutShape).toStdString();
-    out.speedMultiplier = c.speedMultiplier.value_or(1.0);
-    out.speedBaked = c.speedBaked.value_or(false);
+    if (c.fadeInShape()) out.fadeInShape = schema::toJsonString(*c.fadeInShape()).toStdString();
+    if (c.fadeOutShape()) out.fadeOutShape = schema::toJsonString(*c.fadeOutShape()).toStdString();
+    out.speedMultiplier = c.speedMultiplier().value_or(1.0);
+    out.speedBaked = c.speedBaked().value_or(false);
     out.volumeDb = c.volumeDb.value_or(0.0);
-    if (c.linkId) out.linkId = c.linkId->toStdString();
+    if (c.linkId()) out.linkId = c.linkId()->toStdString();
     if (c.has(schema::TimelineClip::Field::Status)) out.status = schema::toJsonString(c.status).toStdString();
 
     if (c.transform) {
@@ -1066,13 +1078,13 @@ std::shared_ptr<const nt::Timeline> projectTimeline(
 
     const auto& doc = *nextRoot;
     next->root = nextRoot;
-    next->id = doc.id.toStdString();
-    next->name = doc.name.toStdString();
-    next->fps = !doc.has(schema::Document::Field::Fps) ? 30.0 : doc.fps;
-    next->dropFrame = doc.dropFrame.value_or(false);
-    next->width = !doc.has(schema::Document::Field::Width) ? 1920 : static_cast<int>(doc.width);
-    next->height = !doc.has(schema::Document::Field::Height) ? 1080 : static_cast<int>(doc.height);
-    next->durationMs = !doc.has(schema::Document::Field::DurationMs) ? 0.0 : doc.durationMs;
+    next->id = doc.id().toStdString();
+    next->name = doc.name().toStdString();
+    next->fps = !doc.has(schema::Document::Field::Fps) ? 30.0 : doc.fps();
+    next->dropFrame = doc.dropFrame().value_or(false);
+    next->width = !doc.has(schema::Document::Field::Width) ? 1920 : static_cast<int>(doc.width());
+    next->height = !doc.has(schema::Document::Field::Height) ? 1080 : static_cast<int>(doc.height());
+    next->durationMs = !doc.has(schema::Document::Field::DurationMs) ? 0.0 : doc.durationMs();
     next->masterVolumeDb = (doc.master && doc.master->get().has(schema::TimelineMasterChannel::Field::VolumeDb))
         ? doc.master->get().volumeDb : 0.0;
     if (prevTimeline) {
@@ -1159,14 +1171,14 @@ std::shared_ptr<const nt::Timeline> projectTimeline(
     }
 
     // 3. Sequence scene & clip index reuse
-    if (hasPrev && prevRoot->camera2d == doc.camera2d) {
+    if (hasPrev && prevRoot->camera2d() == doc.camera2d()) {
         next->scene = prevTimeline->scene;
     } else {
         // The sequence scene reads only camera2d. A camera2d that is not an
         // object decodes to extras, and the parser ignores it.
         QJsonObject sequence;
-        if (doc.camera2d && doc.camera2d->value) {
-            sequence.insert(QStringLiteral("camera2d"), doc.camera2d->value->get().toJson());
+        if (doc.camera2d() && doc.camera2d()->value) {
+            sequence.insert(QStringLiteral("camera2d"), doc.camera2d()->value->get().toJson());
         }
         next->scene = nt::scene::parseSequenceScene(sequence);  // json-boundary: SequenceScene parser takes JSON
     }
@@ -1284,17 +1296,17 @@ QString validate(const schema::Document& doc, const ChangeSet* changes) {
             return QStringLiteral("Document workingColorSpaceVersion is %1. This build supports versions up to 1. Open it with a build that supports this value.")
                 .arg(QString::fromUtf8(encoded.mid(1, encoded.size() - 2)));
         }
-        if (doc.workingColorSpaceVersion && *doc.workingColorSpaceVersion != 1) {
+        if (doc.workingColorSpaceVersion() && *doc.workingColorSpaceVersion() != 1) {
             return QStringLiteral("Document workingColorSpaceVersion is %1. This build supports versions up to 1. Open it with a build that supports this value.")
-                .arg(*doc.workingColorSpaceVersion);
+                .arg(*doc.workingColorSpaceVersion());
         }
     }
 
     if (fieldChanged(QStringLiteral("fps")) || fieldChanged(QStringLiteral("width")) ||
         fieldChanged(QStringLiteral("height"))) {
-        const double fps = !doc.has(schema::Document::Field::Fps) ? 30.0 : doc.fps;
-        const int width = !doc.has(schema::Document::Field::Width) ? 1920 : static_cast<int>(doc.width);
-        const int height = !doc.has(schema::Document::Field::Height) ? 1080 : static_cast<int>(doc.height);
+        const double fps = !doc.has(schema::Document::Field::Fps) ? 30.0 : doc.fps();
+        const int width = !doc.has(schema::Document::Field::Width) ? 1920 : static_cast<int>(doc.width());
+        const int height = !doc.has(schema::Document::Field::Height) ? 1080 : static_cast<int>(doc.height());
         if (!std::isfinite(fps) || fps <= 0.0 || width <= 0 || height <= 0) {
             return QStringLiteral("fps, width and height must be positive");
         }

@@ -87,7 +87,7 @@ void InspectorEdits::refresh() {
             if (!m_parentId.isEmpty() && node.parentIdOr() == m_parentId) { ++children; }
             if (node.mediaTypeOr() == u"group") {
                 QJsonObject group{{"id", node.idOr()}, {"name", node.nameOr()}};
-                if (node.parentId) { group.insert(QStringLiteral("parentId"), *node.parentId); }
+                if (node.parentId()) { group.insert(QStringLiteral("parentId"), *node.parentId()); }
                 groups.append(group);
             }
         }

@@ -142,7 +142,7 @@ private slots:
         model->undoStack()->undo();
         QCOMPARE(clipOf(*model, "dlg").audioRoleOr(), QString("dialogue"));
         QVERIFY(model->applyEdit("setClipsAudioRole", {{"selectedIds", QJsonArray{"dlg"}}, {"role", ""}}));
-        QVERIFY(!clipOf(*model, "dlg").audioRole.has_value());
+        QVERIFY(!clipOf(*model, "dlg").audioRole().has_value());
     }
 
     void setRoleSkipsLockedAndSilentClips() {

@@ -23,8 +23,8 @@ inline schema::Box<schema::TimelineClip> clipNode(const QJsonObject& json) {
 
 // `clip.value("generatedMatte").toObject().value("assetId").toString()`
 inline QString generatedMatteAssetId(const schema::TimelineClip& clip) {
-    if (clip.generatedMatte) {
-        const auto& matte = clip.generatedMatte->get();
+    if (clip.generatedMatte()) {
+        const auto& matte = clip.generatedMatte()->get();
         return matte.has(schema::ClipGeneratedMatte::Field::AssetId) ? matte.assetId
                                                                     : matte.extras.value(u"assetId").toString();
     }
@@ -35,8 +35,8 @@ inline QString generatedMatteAssetId(const schema::TimelineClip& clip) {
 // the tempo field `field`, whose JSON key is `key`.
 inline double tempoNumber(const schema::Document& document, schema::TimelineTempo::Field field, QStringView key,
                           double fallback) {
-    if (document.tempo) {
-        const auto& tempo = document.tempo->get();
+    if (document.tempo()) {
+        const auto& tempo = document.tempo()->get();
         if (tempo.has(field)) { return field == schema::TimelineTempo::Field::Bpm ? tempo.bpm : tempo.offsetMs; }
         return tempo.extras.value(key).toDouble(fallback);
     }
@@ -80,12 +80,12 @@ inline QJsonObject masterJson(const schema::Document& document) {
 
 // `document.value("tempo")`
 inline QJsonValue tempoJson(const schema::Document& document) {
-    return document.tempo ? QJsonValue(document.tempo->get().toJson()) : document.extras.value(u"tempo");
+    return document.tempo() ? QJsonValue(document.tempo()->get().toJson()) : document.extras.value(u"tempo");
 }
 
 // The step pattern of a clip as a JSON object, empty when the clip has none.
 inline QJsonObject patternJson(const schema::TimelineClip& clip) {
-    if (clip.pattern) { return clip.pattern->get().toJson(); }
+    if (clip.pattern()) { return clip.pattern()->get().toJson(); }
     return clip.extras.value(u"pattern").toObject();
 }
 

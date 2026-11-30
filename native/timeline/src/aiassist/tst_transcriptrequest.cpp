@@ -82,9 +82,9 @@ private slots:
         const QJsonObject payload{{"clipId", "clip"}, {"words", QJsonArray{QJsonObject{{"word", "hello"}, {"startMs", 0}, {"endMs", 100}}, QJsonObject{{"text", "invalid"}}}}};
         QVERIFY(model.applyEdit("assist.applyTranscription", payload));
         QCOMPARE(model.undoStack()->count(), 1);
-        QCOMPARE(static_cast<int>(model.timeline().document().clips[0].get().caption->get().words.size()), 1);
+        QCOMPARE(static_cast<int>(model.timeline().document().clips[0].get().caption()->get().words.size()), 1);
         model.undoStack()->undo();
-        QVERIFY(!model.timeline().document().clips[0].get().caption.has_value());
+        QVERIFY(!model.timeline().document().clips[0].get().caption().has_value());
         TranscriptRequest request;
         request.setTimeline(&model);
         request.receive({{"request_id", "other"}, {"result", QJsonObject{{"words", QJsonArray{}}}}});

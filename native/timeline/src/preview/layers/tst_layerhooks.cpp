@@ -311,7 +311,7 @@ private slots:
           "tracks":[{"id":"v","type":"video"}],"clips":[{"id":"a","trackId":"v","mediaType":"shape",
           "startMs":0,"durationMs":1000,"width":64,"height":32,"shapeStyle":{"kind":"rect"},
           "animationLinks":[{"target":"positionX","kind":"wiggle","amplitude":10,"seed":1}]}]})").timeline;
-        const auto& links = timeline.clips.front().node.get().animationLinks;
+        const auto& links = timeline.clips.front().node.get().animationLinks();
         QVERIFY(links && links->size() == 1);
         QVERIFY(std::holds_alternative<QJsonValue>((*links)[0]));
         const double n = std::sin(1 * 127.1) * 43758.5453123;

@@ -118,16 +118,16 @@ bool isClipLockedInRoot(const nt::schema::Root& root, const QSet<QString>& locke
         if (visited.contains(c.id)) { continue; }
         visited.insert(c.id);
         if ((c.has(nt::schema::TimelineClip::Field::Locked) && c.locked) || lockedTracks.contains(c.trackId)) { return true; }
-        if (followLinks && c.linkId && !c.linkId->isEmpty()) {
+        if (followLinks && c.linkId() && !c.linkId()->isEmpty()) {
             for (std::size_t j = 0; j < root->clips.size(); ++j) {
                 const auto& o = root->clips[j].get();
-                if (o.linkId && *o.linkId == *c.linkId) { pending.push_back(j); }
+                if (o.linkId() && *o.linkId() == *c.linkId()) { pending.push_back(j); }
             }
         }
         if (includeGroupDescendants && c.has(nt::schema::TimelineClip::Field::MediaType) && c.mediaType == nt::schema::TimelineClipMediaType::Group) {
             for (std::size_t j = 0; j < root->clips.size(); ++j) {
                 const auto& o = root->clips[j].get();
-                if (o.parentId && *o.parentId == c.id) { pending.push_back(j); }
+                if (o.parentId() && *o.parentId() == c.id) { pending.push_back(j); }
             }
         }
     }
@@ -156,8 +156,8 @@ QSet<QString> typedMoveUnitIds(const nt::schema::Root& root, const QHash<QString
         const auto& c = root->clips[*it].get();
         for (std::size_t j = 0; j < root->clips.size(); ++j) {
             const auto& o = root->clips[j].get();
-            if (o.parentId && *o.parentId == c.id) { pending.push_back(o.id); }
-            if (followLinks && c.linkId && !c.linkId->isEmpty() && o.linkId && *o.linkId == *c.linkId) {
+            if (o.parentId() && *o.parentId() == c.id) { pending.push_back(o.id); }
+            if (followLinks && c.linkId() && !c.linkId()->isEmpty() && o.linkId() && *o.linkId() == *c.linkId()) {
                 pending.push_back(o.id);
             }
         }
@@ -194,7 +194,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
         double newStartMs = std::max(0.0, clip.startMs + delta);
         double appliedDelta = newStartMs - clip.startMs;
         QSet<QString> linkedPeers;
-        if (linked && clip.linkId && !clip.linkId->isEmpty()) {
+        if (linked && clip.linkId() && !clip.linkId()->isEmpty()) {
             const auto moving = typedMoveUnitIds(root, clipById, {id}, true);
             double minStartMs = clip.startMs;
             for (const QString& mid : moving) {
@@ -204,7 +204,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
             newStartMs = clip.startMs + appliedDelta;
             for (std::size_t j = 0; j < root->clips.size(); ++j) {
                 const auto& o = root->clips[j].get();
-                if (j != *it && o.linkId && *o.linkId == *clip.linkId) { linkedPeers.insert(o.id); }
+                if (j != *it && o.linkId() && *o.linkId() == *clip.linkId()) { linkedPeers.insert(o.id); }
             }
         }
         nt::schema::Document next = *root;
@@ -233,7 +233,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
         if (name == u"nudge" && p.contains(u"frames")) {
             const auto it = clipById.constFind(id);
             if (it == clipById.cend()) { return {}; }
-            const double fps = !root->has(nt::schema::Document::Field::Fps) ? 30.0 : root->fps;
+            const double fps = !root->has(nt::schema::Document::Field::Fps) ? 30.0 : root->fps();
             const double start = root->clips[*it].get().startMs;
             delta = frameStepMs(start, p.value(u"frames").toDouble(), fps) - start;
         }
@@ -288,7 +288,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
         const auto& primary = root->clips[*it].get();
         if (primary.has(nt::schema::TimelineClip::Field::MediaType) && primary.mediaType == nt::schema::TimelineClipMediaType::Group) { return {}; }
         if (isClipLockedInRoot(root, lockedTracks, clipById, id, linked, true)) { return {}; }
-        const QString link = (linked && primary.linkId && !primary.linkId->isEmpty()) ? *primary.linkId : QString();
+        const QString link = (linked && primary.linkId() && !primary.linkId()->isEmpty()) ? *primary.linkId() : QString();
         const auto durVal = p.value(u"maxSourceDurationMs");
         const auto maximum = durVal.isDouble() ? std::optional<double>(durVal.toDouble()) : std::nullopt;
 
@@ -296,7 +296,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
         std::vector<std::size_t> targets{*it};
         if (!link.isEmpty()) {
             for (std::size_t j = 0; j < root->clips.size(); ++j) {
-                if (j != *it && root->clips[j].get().linkId && *root->clips[j].get().linkId == link) {
+                if (j != *it && root->clips[j].get().linkId() && *root->clips[j].get().linkId() == link) {
                     targets.push_back(j);
                 }
             }
@@ -305,7 +305,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
         if (name == u"trimClipStart") {
             const bool hasLoop = std::any_of(targets.begin(), targets.end(), [&](std::size_t idx) {
                 const auto& c = root->clips[idx].get();
-                return c.loopLengthMs && *c.loopLengthMs > 0 && *c.loopLengthMs < c.durationMs;
+                return c.loopLengthMs() && *c.loopLengthMs() > 0 && *c.loopLengthMs() < c.durationMs;
             });
             if (hasLoop) {
                 const QJsonObject beforeRaw = root->toJson();

@@ -33,40 +33,40 @@ const std::string& parentOf(const Clip& clip) {
 // json-boundary: the style parsers take JSON objects.
 QJsonValue layoutJson(const Clip& clip) {
     const auto& node = clip.node.get();
-    return node.layout ? QJsonValue(node.layout->get().toJson()) : node.extras.value(u"layout");
+    return node.layout() ? QJsonValue(node.layout()->get().toJson()) : node.extras.value(u"layout");
 }
 QJsonValue textStyleJson(const Clip& clip) {
     const auto& node = clip.node.get();
-    return node.textStyle ? QJsonValue(node.textStyle->get().toJson()) : node.extras.value(u"textStyle");
+    return node.textStyle() ? QJsonValue(node.textStyle()->get().toJson()) : node.extras.value(u"textStyle");
 }
 QJsonValue shapeStyleJson(const Clip& clip) {
     const auto& node = clip.node.get();
-    return node.shapeStyle ? QJsonValue(node.shapeStyle->get().toJson()) : node.extras.value(u"shapeStyle");
+    return node.shapeStyle() ? QJsonValue(node.shapeStyle()->get().toJson()) : node.extras.value(u"shapeStyle");
 }
 QJsonValue flexItemJson(const Clip& clip) {
     const auto& node = clip.node.get();
-    return node.flexItem ? QJsonValue(node.flexItem->get().toJson()) : node.extras.value(u"flexItem");
+    return node.flexItem() ? QJsonValue(node.flexItem()->get().toJson()) : node.extras.value(u"flexItem");
 }
 
 // `textStyleJson(clip).isObject()` and `shapeStyleJson(clip).isObject()`
 // without the encode: a decoded member was an object.
 bool textStyleIsObject(const Clip& clip) {
     const auto& node = clip.node.get();
-    return node.textStyle.has_value() || node.extras.value(u"textStyle").isObject();
+    return node.textStyle().has_value() || node.extras.value(u"textStyle").isObject();
 }
 bool shapeStyleIsObject(const Clip& clip) {
     const auto& node = clip.node.get();
-    return node.shapeStyle.has_value() || node.extras.value(u"shapeStyle").isObject();
+    return node.shapeStyle().has_value() || node.extras.value(u"shapeStyle").isObject();
 }
 TextStyle parsedTextStyle(const Clip& clip) {
     const auto& node = clip.node.get();
-    return node.textStyle ? parseTextStyle(node.textStyle->get()) : parseTextStyle(node.extras.value(u"textStyle").toObject());
+    return node.textStyle() ? parseTextStyle(node.textStyle()->get()) : parseTextStyle(node.extras.value(u"textStyle").toObject());
 }
 
 bool isFlexContainer(const Clip& clip) {
     if (clip.mediaType != MediaType::Group) return false;
     const auto& node = clip.node.get();
-    if (node.layout) return node.layout->get().displayOr() == u"flex";
+    if (node.layout()) return node.layout()->get().displayOr() == u"flex";
     return node.extras.value(u"layout").toObject().value(u"display").toString() == u"flex";
 }
 

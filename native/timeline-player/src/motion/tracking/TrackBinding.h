@@ -95,7 +95,7 @@ inline BindingFields bindingFields(const schema::TimelineClip& node) {
 }
 
 inline QJsonValue ownerAssetId(const schema::TimelineClip& node) {
-    return node.currentAssetId ? QJsonValue(*node.currentAssetId) : node.extras.value(u"currentAssetId");
+    return node.currentAssetId() ? QJsonValue(*node.currentAssetId()) : node.extras.value(u"currentAssetId");
 }
 
 inline std::optional<TrackOffset> resolveTrackBinding(

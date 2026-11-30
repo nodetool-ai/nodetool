@@ -539,7 +539,7 @@ bool trackHasPatternDeviceAutomation(const Timeline& timeline, const std::string
         if (clip.trackId != trackId || clip.muted || clip.hidden || clip.durationMs <= 0.0) continue;
         const auto& node = clip.node.get();
         if (!nt::audio::nodejson::isPatternClip(node)) continue;
-        if (!node.pattern) {
+        if (!node.pattern()) {
             for (const auto& rv : node.extras.value(u"pattern").toObject().value(u"rows").toArray()) {
                 const auto assign = rv.toObject().value(u"assignment").toObject();
                 if (assign.value(u"type").toString() == u"automation" &&
@@ -549,7 +549,7 @@ bool trackHasPatternDeviceAutomation(const Timeline& timeline, const std::string
             }
             continue;
         }
-        for (const auto& row : node.pattern->get().rows) {
+        for (const auto& row : node.pattern()->get().rows) {
             if (const auto* automation = std::get_if<schema::StepRowAssignmentAutomation>(&row.assignment)) {
                 if (std::holds_alternative<schema::StepAutomationTargetDevice>(automation->target)) { return true; }
                 if (const auto* value = std::get_if<QJsonValue>(&automation->target);

@@ -249,8 +249,8 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         const QString matteId = nt::doc::generatedMatteAssetId(node);
         QString matteStatus = QStringLiteral("ready");
         QString matteMediaPath;
-        if (node.generatedMatte) {
-            const auto& matte = node.generatedMatte->get();
+        if (node.generatedMatte()) {
+            const auto& matte = node.generatedMatte()->get();
             matteStatus = matte.statusOr(QStringLiteral("ready"));
             matteMediaPath = matte.extras.value(u"mediaPath").toString();
         } else {

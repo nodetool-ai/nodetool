@@ -134,7 +134,7 @@ private slots:
         nt::evaluateScene(*result.timeline, 500);
         nt::unregisterSceneHook(token);
         QCOMPARE(QString::fromStdString(echoName), QString::fromStdString(clip.name) + " 2 echo 1");
-        QVERIFY(!repeated.layout.has_value());
+        QVERIFY(!repeated.layout().has_value());
         QVERIFY(repeated.effects.has_value() && !repeated.effects->empty());
         const auto& lastEffect = std::get<nt::schema::ClipColorEffect>(std::get<0>(repeated.effects->back()));
         QCOMPARE(lastEffect.hueOr(), -160.0);

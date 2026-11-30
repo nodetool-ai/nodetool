@@ -48,37 +48,37 @@ inline QJsonArray effectsJson(const schema::TimelineClip& node) {
 }
 
 inline QJsonArray animationLinksJson(const schema::TimelineClip& node) {
-    if (!node.animationLinks) { return node.extras.value(u"animationLinks").toArray(); }
+    if (!node.animationLinks()) { return node.extras.value(u"animationLinks").toArray(); }
     QJsonArray out;
-    for (const auto& item : *node.animationLinks) { out.append(schema::toJson_TimelineClipAnimationLinksItem(item)); }
+    for (const auto& item : *node.animationLinks()) { out.append(schema::toJson_TimelineClipAnimationLinksItem(item)); }
     return out;
 }
 
 inline QJsonArray mediaTracksJson(const schema::Document& document) {
-    if (!document.mediaTracks) { return document.extras.value(u"mediaTracks").toArray(); }
+    if (!document.mediaTracks()) { return document.extras.value(u"mediaTracks").toArray(); }
     QJsonArray out;
-    for (const auto& item : *document.mediaTracks) { out.append(item.toJson()); }
+    for (const auto& item : *document.mediaTracks()) { out.append(item.toJson()); }
     return out;
 }
 
 inline QJsonObject transitionInJson(const schema::TimelineClip& n) {
     return n.transitionIn ? schema::toJson_ClipTransition(n.transitionIn->get()).toObject() : n.extras.value(u"transitionIn").toObject();
 }
-inline QJsonObject cropJson(const schema::TimelineClip& n) { return fieldObject(n.crop, n.extras, u"crop"); }
-inline QJsonObject textStyleJson(const schema::TimelineClip& n) { return fieldObject(n.textStyle, n.extras, u"textStyle"); }
-inline QJsonObject shapeStyleJson(const schema::TimelineClip& n) { return fieldObject(n.shapeStyle, n.extras, u"shapeStyle"); }
-inline QJsonObject captionJson(const schema::TimelineClip& n) { return fieldObject(n.caption, n.extras, u"caption"); }
-inline QJsonObject layoutJson(const schema::TimelineClip& n) { return fieldObject(n.layout, n.extras, u"layout"); }
-inline QJsonObject maskJson(const schema::TimelineClip& n) { return fieldObject(n.mask, n.extras, u"mask"); }
-inline QJsonObject matteJson(const schema::TimelineClip& n) { return fieldObject(n.matte, n.extras, u"matte"); }
-inline QJsonObject generatedMatteJson(const schema::TimelineClip& n) { return fieldObject(n.generatedMatte, n.extras, u"generatedMatte"); }
+inline QJsonObject cropJson(const schema::TimelineClip& n) { return fieldObject(n.crop(), n.extras, u"crop"); }
+inline QJsonObject textStyleJson(const schema::TimelineClip& n) { return fieldObject(n.textStyle(), n.extras, u"textStyle"); }
+inline QJsonObject shapeStyleJson(const schema::TimelineClip& n) { return fieldObject(n.shapeStyle(), n.extras, u"shapeStyle"); }
+inline QJsonObject captionJson(const schema::TimelineClip& n) { return fieldObject(n.caption(), n.extras, u"caption"); }
+inline QJsonObject layoutJson(const schema::TimelineClip& n) { return fieldObject(n.layout(), n.extras, u"layout"); }
+inline QJsonObject maskJson(const schema::TimelineClip& n) { return fieldObject(n.mask(), n.extras, u"mask"); }
+inline QJsonObject matteJson(const schema::TimelineClip& n) { return fieldObject(n.matte(), n.extras, u"matte"); }
+inline QJsonObject generatedMatteJson(const schema::TimelineClip& n) { return fieldObject(n.generatedMatte(), n.extras, u"generatedMatte"); }
 inline QJsonObject reframeJson(const schema::TimelineClip& n) { return fieldObject(n.reframe, n.extras, u"reframe"); }
-inline QJsonObject steppedTimeJson(const schema::TimelineClip& n) { return fieldObject(n.steppedTime, n.extras, u"steppedTime"); }
-inline QJsonObject tempoJson(const schema::Document& d) { return fieldObject(d.tempo, d.extras, u"tempo"); }
+inline QJsonObject steppedTimeJson(const schema::TimelineClip& n) { return fieldObject(n.steppedTime(), n.extras, u"steppedTime"); }
+inline QJsonObject tempoJson(const schema::Document& d) { return fieldObject(d.tempo(), d.extras, u"tempo"); }
 
 // A clip-shaped object that holds only `motionBlur`, for `motion::layerShutterTime`.
 inline QJsonObject motionBlurHolder(const schema::TimelineClip& n) {
-    if (n.motionBlur) { return QJsonObject{{"motionBlur", n.motionBlur->get().toJson()}}; }
+    if (n.motionBlur()) { return QJsonObject{{"motionBlur", n.motionBlur()->get().toJson()}}; }
     return n.extras.contains(u"motionBlur") ? QJsonObject{{"motionBlur", n.extras.value(u"motionBlur")}} : QJsonObject{};
 }
 
@@ -88,7 +88,7 @@ inline QJsonObject reframeView(const schema::TimelineClip& n) {
     QJsonObject view;
     if (n.reframe) { view.insert(QStringLiteral("reframe"), n.reframe->get().toJson()); }
     else if (n.extras.contains(u"reframe")) { view.insert(QStringLiteral("reframe"), n.extras.value(u"reframe")); }
-    if (n.currentAssetId) { view.insert(QStringLiteral("currentAssetId"), *n.currentAssetId); }
+    if (n.currentAssetId()) { view.insert(QStringLiteral("currentAssetId"), *n.currentAssetId()); }
     else if (n.extras.contains(u"currentAssetId")) { view.insert(QStringLiteral("currentAssetId"), n.extras.value(u"currentAssetId")); }
     return view;
 }
@@ -113,7 +113,7 @@ inline void setEffectsJson(Clip& clip, const QJsonArray& effects) {
 // Writes the clip's `mask` from a JSON object into the typed node.
 inline void setMaskJson(Clip& clip, const QJsonObject& mask) {
     auto node = clip.node.get();
-    node.mask = schema::Box<schema::ClipMask>(schema::ClipMask::fromJson(mask));
+    node.editCold().mask = schema::Box<schema::ClipMask>(schema::ClipMask::fromJson(mask));
     node.extras.remove(QStringLiteral("mask"));
     clip.node = schema::Box<schema::TimelineClip>(std::move(node));
 }
@@ -126,14 +126,14 @@ inline QJsonObject transformHolder(const schema::TimelineClip& n) {
 
 // `layout.display == "flex"` of a clip.
 inline bool layoutIsFlex(const schema::TimelineClip& n) {
-    if (n.layout) { return n.layout->get().display == u"flex"; }
+    if (n.layout()) { return n.layout()->get().display == u"flex"; }
     return n.extras.value(u"layout").toObject().value(u"display").toString() == u"flex";
 }
 
 struct MatteFields { QString mode; bool invert = false; };
 // `matte.mode` and `matte.invert` of a clip.
 inline MatteFields matteFields(const schema::TimelineClip& n) {
-    if (n.matte) { return {n.matte->get().mode, n.matte->get().invert.value_or(false)}; }
+    if (n.matte()) { return {n.matte()->get().mode, n.matte()->get().invert.value_or(false)}; }
     const auto matte = n.extras.value(u"matte").toObject();
     return {matte.value(u"mode").toString(), matte.value(u"invert").toBool()};
 }
@@ -141,8 +141,8 @@ inline MatteFields matteFields(const schema::TimelineClip& n) {
 struct CropEdges { bool present = false; double left = 0, right = 0, top = 0, bottom = 0; };
 // `crop.left/right/top/bottom` of a clip. `present` is false for a missing or empty crop.
 inline CropEdges cropEdges(const schema::TimelineClip& n) {
-    if (n.crop) {
-        const auto& c = n.crop->get();
+    if (n.crop()) {
+        const auto& c = n.crop()->get();
         return {true, c.left, c.right, c.top, c.bottom};
     }
     const auto c = n.extras.value(u"crop").toObject();
@@ -152,8 +152,8 @@ inline CropEdges cropEdges(const schema::TimelineClip& n) {
 struct GeneratedMatteFields { bool present = false; QString mediaPath; QString status; bool invert = false; double featherPx = 0; double strength = 1; };
 // `generatedMatte.mediaPath` (a key the schema does not name) and `generatedMatte.status` (default "ready").
 inline GeneratedMatteFields generatedMatteFields(const schema::TimelineClip& n) {
-    if (n.generatedMatte) {
-        const auto& m = n.generatedMatte->get();
+    if (n.generatedMatte()) {
+        const auto& m = n.generatedMatte()->get();
         return {true, m.extras.value(u"mediaPath").toString(),
                 m.status ? schema::toJsonString(*m.status) : m.extras.value(u"status").toString(QStringLiteral("ready")),
                 m.invert ? *m.invert : m.extras.value(u"invert").toBool(),
@@ -173,8 +173,8 @@ inline QString reframeTrackId(const schema::TimelineClip& n) {
 
 // The media track with this id as JSON, for the reframe functions that take a JSON track. Empty when absent.
 inline QJsonObject mediaTrackJson(const schema::Document& document, const QString& id) {
-    if (document.mediaTracks) {
-        for (const auto& item : *document.mediaTracks) {
+    if (document.mediaTracks()) {
+        for (const auto& item : *document.mediaTracks()) {
             if (item.id == id) { return item.toJson(); }
         }
         return {};

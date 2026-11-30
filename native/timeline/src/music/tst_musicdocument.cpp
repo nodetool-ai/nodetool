@@ -68,7 +68,7 @@ private slots:
         QCOMPARE(parsed.timeline.has_value(), value.isString());
         if (parsed.timeline) {
             const auto stored = stepTemplate ? QJsonValue((*parsed.timeline->tracks.back().node.get().stepTemplate)->toJson()) :
-                QJsonValue((*parsed.timeline->clips.front().node.get().pattern)->toJson());
+                QJsonValue((*parsed.timeline->clips.front().node.get().pattern())->toJson());
             QCOMPARE(stored, QJsonValue(pattern));
         }
     }
@@ -87,7 +87,7 @@ private slots:
         const auto parsed = nt::parseTimeline(patternDocument(pattern, stepTemplate));
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
         const auto stored = stepTemplate ? QJsonValue((*requireValue(parsed.timeline).tracks.back().node.get().stepTemplate)->toJson()) :
-            QJsonValue((*requireValue(parsed.timeline).clips.front().node.get().pattern)->toJson());
+            QJsonValue((*requireValue(parsed.timeline).clips.front().node.get().pattern())->toJson());
         QCOMPARE(stored, QJsonValue(pattern));
     }
     void loadKeepsEveryMusicField() {
@@ -220,9 +220,9 @@ private slots:
         const auto parsed = nt::parseTimeline(doc);
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
         const auto& loadedClip = requireValue(parsed.timeline).clips.front().node.get();
-        QCOMPARE((*loadedClip.pattern)->toJson(), pattern);
+        QCOMPARE((*loadedClip.pattern())->toJson(), pattern);
         QCOMPARE(static_cast<int>(loadedClip.patternPhaseTicksOr()), 240);
-        QCOMPARE(loadedClip.patternRowCycles->toObject(), rowCycles);
+        QCOMPARE(loadedClip.patternRowCycles()->toObject(), rowCycles);
         QCOMPARE((*requireValue(parsed.timeline).tracks.front().node.get().stepTemplate)->toJson(), pattern);
 
         // 2. Local .timeline.json file save & reload round-trip.
@@ -239,9 +239,9 @@ private slots:
         const auto reloaded = nt::loadTimelineFile(filePath);
         QVERIFY2(reloaded.timeline.has_value(), qPrintable(reloaded.error));
         const auto& reloadedClip = requireValue(reloaded.timeline).clips.front().node.get();
-        QCOMPARE((*reloadedClip.pattern)->toJson(), pattern);
+        QCOMPARE((*reloadedClip.pattern())->toJson(), pattern);
         QCOMPARE(static_cast<int>(reloadedClip.patternPhaseTicksOr()), 240);
-        QCOMPARE(reloadedClip.patternRowCycles->toObject(), rowCycles);
+        QCOMPARE(reloadedClip.patternRowCycles()->toObject(), rowCycles);
 
         // 3. Autosave payload sends the pattern clip intact.
         const auto saveDoc = nt::server::documentForSave(doc);

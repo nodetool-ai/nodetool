@@ -213,7 +213,7 @@ private slots:
         QCOMPARE(dry.clips.size(), std::size_t(1));
         QVERIFY(!dry.tracks[0].node.get().effects.has_value());
         QVERIFY(!dry.tracks[0].node.get().automation.has_value());
-        QVERIFY(!dry.clips[0].node.get().audioEffects.has_value());
+        QVERIFY(!dry.clips[0].node.get().audioEffects().has_value());
         QVERIFY(dry.document().master.has_value());
         QVERIFY(!(*dry.document().master)->effects.has_value());
         QCOMPARE(dry.clips[0].inPointMs, 500.0);

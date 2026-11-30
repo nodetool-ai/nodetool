@@ -5645,7 +5645,7 @@ inline QString checkTree(const MidiNoteExpression& node, const QJsonObject& src)
 inline QString checkTree(const MidiNote& node, const QJsonObject& src) {
     if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
     if (const QString e = checkExtras(node, src, QStringLiteral("MidiNote")); !e.isEmpty()) { return e; }
-    if (node.expression.has_value()) { if (const QString e = checkTree(node.expression->get(), src.value(QStringLiteral("expression")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.expression().has_value()) { if (const QString e = checkTree(node.expression()->get(), src.value(QStringLiteral("expression")).toObject()); !e.isEmpty()) { return e; } }
     return {};
 }
 
@@ -5682,37 +5682,37 @@ inline QString checkTree(const TimelineClipPatternRowCyclesValue& node, const QJ
 inline QString checkTree(const TimelineClip& node, const QJsonObject& src) {
     if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
     if (const QString e = checkExtras(node, src, QStringLiteral("TimelineClip")); !e.isEmpty()) { return e; }
-    if (node.quantize.has_value()) { if (const QString e = checkTree(node.quantize->get(), src.value(QStringLiteral("quantize")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.quantize().has_value()) { if (const QString e = checkTree(node.quantize()->get(), src.value(QStringLiteral("quantize")).toObject()); !e.isEmpty()) { return e; } }
     if (node.has(nt::schema::TimelineClip::Field::Versions)) { { const QJsonArray a0 = src.value(QStringLiteral("versions")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.versions) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.audioEffects.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("audioEffects")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.audioEffects)) { if (const QString e = checkTree(el0, a0.at(i0)); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.bypassedFixedEffects.has_value()) { if (const QString e = checkTree(node.bypassedFixedEffects->get(), src.value(QStringLiteral("bypassedFixedEffects")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.audioEffects().has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("audioEffects")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.audioEffects())) { if (const QString e = checkTree(el0, a0.at(i0)); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.bypassedFixedEffects().has_value()) { if (const QString e = checkTree(node.bypassedFixedEffects()->get(), src.value(QStringLiteral("bypassedFixedEffects")).toObject()); !e.isEmpty()) { return e; } }
     if (node.transform.has_value()) { if (const QString e = checkTree(node.transform->get(), src.value(QStringLiteral("transform")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.layout.has_value()) { if (const QString e = checkTree(node.layout->get(), src.value(QStringLiteral("layout")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.flexItem.has_value()) { if (const QString e = checkTree(node.flexItem->get(), src.value(QStringLiteral("flexItem")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.repeater.has_value()) { if (const QString e = checkTree(node.repeater->get(), src.value(QStringLiteral("repeater")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.motionBlur.has_value()) { if (const QString e = checkTree(node.motionBlur->get(), src.value(QStringLiteral("motionBlur")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.steppedTime.has_value()) { if (const QString e = checkTree(node.steppedTime->get(), src.value(QStringLiteral("steppedTime")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.temporalEcho.has_value()) { if (const QString e = checkTree(node.temporalEcho->get(), src.value(QStringLiteral("temporalEcho")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.crop.has_value()) { if (const QString e = checkTree(node.crop->get(), src.value(QStringLiteral("crop")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.layout().has_value()) { if (const QString e = checkTree(node.layout()->get(), src.value(QStringLiteral("layout")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.flexItem().has_value()) { if (const QString e = checkTree(node.flexItem()->get(), src.value(QStringLiteral("flexItem")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.repeater().has_value()) { if (const QString e = checkTree(node.repeater()->get(), src.value(QStringLiteral("repeater")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.motionBlur().has_value()) { if (const QString e = checkTree(node.motionBlur()->get(), src.value(QStringLiteral("motionBlur")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.steppedTime().has_value()) { if (const QString e = checkTree(node.steppedTime()->get(), src.value(QStringLiteral("steppedTime")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.temporalEcho().has_value()) { if (const QString e = checkTree(node.temporalEcho()->get(), src.value(QStringLiteral("temporalEcho")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.crop().has_value()) { if (const QString e = checkTree(node.crop()->get(), src.value(QStringLiteral("crop")).toObject()); !e.isEmpty()) { return e; } }
     if (node.effects.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("effects")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.effects)) { if (const QString e = checkTree(el0, a0.at(i0)); !e.isEmpty()) { return e; } ++i0; } } }
     if (node.transitionIn.has_value()) { if (const QString e = checkTree(node.transitionIn->get(), src.value(QStringLiteral("transitionIn"))); !e.isEmpty()) { return e; } }
-    if (node.textStyle.has_value()) { if (const QString e = checkTree(node.textStyle->get(), src.value(QStringLiteral("textStyle")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.shapeStyle.has_value()) { if (const QString e = checkTree(node.shapeStyle->get(), src.value(QStringLiteral("shapeStyle")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.model3dStyle.has_value()) { if (const QString e = checkTree(node.model3dStyle->get(), src.value(QStringLiteral("model3dStyle")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.caption.has_value()) { if (const QString e = checkTree(node.caption->get(), src.value(QStringLiteral("caption")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.textStyle().has_value()) { if (const QString e = checkTree(node.textStyle()->get(), src.value(QStringLiteral("textStyle")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.shapeStyle().has_value()) { if (const QString e = checkTree(node.shapeStyle()->get(), src.value(QStringLiteral("shapeStyle")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.model3dStyle().has_value()) { if (const QString e = checkTree(node.model3dStyle()->get(), src.value(QStringLiteral("model3dStyle")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.caption().has_value()) { if (const QString e = checkTree(node.caption()->get(), src.value(QStringLiteral("caption")).toObject()); !e.isEmpty()) { return e; } }
     if (node.animations.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("animations")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.animations)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.paramCurves.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("paramCurves")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.paramCurves)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.animationLinks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("animationLinks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.animationLinks)) { if (const QString e = checkTree(el0, a0.at(i0)); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.mask.has_value()) { if (const QString e = checkTree(node.mask->get(), src.value(QStringLiteral("mask")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.matte.has_value()) { if (const QString e = checkTree(node.matte->get(), src.value(QStringLiteral("matte")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.generatedMatte.has_value()) { if (const QString e = checkTree(node.generatedMatte->get(), src.value(QStringLiteral("generatedMatte")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.paramCurves().has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("paramCurves")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.paramCurves())) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.animationLinks().has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("animationLinks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.animationLinks())) { if (const QString e = checkTree(el0, a0.at(i0)); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.mask().has_value()) { if (const QString e = checkTree(node.mask()->get(), src.value(QStringLiteral("mask")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.matte().has_value()) { if (const QString e = checkTree(node.matte()->get(), src.value(QStringLiteral("matte")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.generatedMatte().has_value()) { if (const QString e = checkTree(node.generatedMatte()->get(), src.value(QStringLiteral("generatedMatte")).toObject()); !e.isEmpty()) { return e; } }
     if (node.trackBinding.has_value()) { if (const QString e = checkTree(node.trackBinding->get(), src.value(QStringLiteral("trackBinding")).toObject()); !e.isEmpty()) { return e; } }
     if (node.reframe.has_value()) { if (const QString e = checkTree(node.reframe->get(), src.value(QStringLiteral("reframe")).toObject()); !e.isEmpty()) { return e; } }
     if (node.timeRemap.has_value()) { if (const QString e = checkTree(node.timeRemap->get(), src.value(QStringLiteral("timeRemap")).toObject()); !e.isEmpty()) { return e; } }
     if (node.notes.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("notes")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.notes)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
     if (node.controllers.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("controllers")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.controllers)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.harmony.has_value()) { if (const QString e = checkTree(node.harmony->get(), src.value(QStringLiteral("harmony")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.pattern.has_value()) { if (const QString e = checkTree(node.pattern->get(), src.value(QStringLiteral("pattern")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.harmony().has_value()) { if (const QString e = checkTree(node.harmony()->get(), src.value(QStringLiteral("harmony")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.pattern().has_value()) { if (const QString e = checkTree(node.pattern()->get(), src.value(QStringLiteral("pattern")).toObject()); !e.isEmpty()) { return e; } }
     return {};
 }
 
@@ -5995,18 +5995,18 @@ inline QString checkTree(const TimelineSequenceResponse& node, const QJsonObject
     if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
     if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSequenceResponse")); !e.isEmpty()) { return e; }
     if (node.has(nt::schema::TimelineSequenceResponse::Field::Tracks)) { { const QJsonArray a0 = src.value(QStringLiteral("tracks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.tracks) { if (const QString e = checkTree(el0.get(), a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.trackFolders.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("trackFolders")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.trackFolders)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.trackFolders().has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("trackFolders")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.trackFolders())) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
     if (node.has(nt::schema::TimelineSequenceResponse::Field::Clips)) { { const QJsonArray a0 = src.value(QStringLiteral("clips")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.clips) { if (const QString e = checkTree(el0.get(), a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
     if (node.has(nt::schema::TimelineSequenceResponse::Field::Markers)) { { const QJsonArray a0 = src.value(QStringLiteral("markers")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.markers) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.storyboardMaterializations.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("storyboardMaterializations")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.storyboardMaterializations)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.transcript.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("transcript")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.transcript)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.tempo.has_value()) { if (const QString e = checkTree(node.tempo->get(), src.value(QStringLiteral("tempo")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.storyboardMaterializations().has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("storyboardMaterializations")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.storyboardMaterializations())) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.transcript().has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("transcript")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.transcript())) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.tempo().has_value()) { if (const QString e = checkTree(node.tempo()->get(), src.value(QStringLiteral("tempo")).toObject()); !e.isEmpty()) { return e; } }
     if (node.master.has_value()) { if (const QString e = checkTree(node.master->get(), src.value(QStringLiteral("master")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.music.has_value()) { if (const QString e = checkTree(node.music->get(), src.value(QStringLiteral("music")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.setup.has_value()) { if (const QString e = checkTree(node.setup->get(), src.value(QStringLiteral("setup")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.source.has_value() && node.source->value.has_value()) { if (const QString e = checkTree(node.source->value->get(), src.value(QStringLiteral("source")).toObject()); !e.isEmpty()) { return e; } }
-    if (node.mediaTracks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("mediaTracks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.mediaTracks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
-    if (node.camera2d.has_value() && node.camera2d->value.has_value()) { if (const QString e = checkTree(node.camera2d->value->get(), src.value(QStringLiteral("camera2d")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.music().has_value()) { if (const QString e = checkTree(node.music()->get(), src.value(QStringLiteral("music")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.setup().has_value()) { if (const QString e = checkTree(node.setup()->get(), src.value(QStringLiteral("setup")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.source().has_value() && node.source()->value.has_value()) { if (const QString e = checkTree(node.source()->value->get(), src.value(QStringLiteral("source")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.mediaTracks().has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("mediaTracks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.mediaTracks())) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.camera2d().has_value() && node.camera2d()->value.has_value()) { if (const QString e = checkTree(node.camera2d()->value->get(), src.value(QStringLiteral("camera2d")).toObject()); !e.isEmpty()) { return e; } }
     return {};
 }
 

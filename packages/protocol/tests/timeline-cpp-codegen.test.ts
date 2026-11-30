@@ -14,6 +14,7 @@ import {
   generateFromSchemas,
   getDefaultOutputDir,
   getTimelineRootSchemas,
+  INLINE_FIELDS,
   syncGeneratedArtifacts,
   TIMELINE_REFINEMENT_CLIENTS,
   walkZodSchema
@@ -189,6 +190,39 @@ describe("timeline C++ walker, policy, and strict gate", () => {
     expect(files.header).not.toContain("jsonValueOf");
     expect(files.header).not.toContain("QJsonValue json(");
     expect(files.getterCheck).toContain("inline QString checkTree(const Doc& node, const QJsonObject& src) {");
+  });
+
+  it("keeps the INLINE_FIELDS inline and moves every other field to a shared cold part (D26)", () => {
+    const note = z.object({
+      id: z.string(),
+      pitch: z.number().int(),
+      velocity: z.number().int(),
+      startTick: z.number().int(),
+      durationTick: z.number().int(),
+      muted: z.boolean().optional(),
+      label: z.string()
+    });
+    expect(INLINE_FIELDS.MidiNote).toEqual(["id", "pitch", "velocity", "startTick", "durationTick"]);
+    const files = generateFromSchemas([{ name: "MidiNote", schema: note }]);
+    expect(files.header).toContain("class ColdPart {");
+    expect(files.header).toMatch(/struct MidiNoteCold \{\n {4}std::optional<bool> muted\{\};\n {4}QString label\{\};\n/);
+    expect(files.header).toMatch(/ {4}int64_t durationTick\{\};\n {4}ColdPart<MidiNoteCold> cold_\{\};\n {4}QJsonObject extras;/);
+    expect(files.header).toContain("const std::optional<bool>& muted() const { return cold_.get().muted; }");
+    expect(files.header).toContain("MidiNoteCold& editCold() { return cold_.edit(); }");
+    // A required cold field keeps its bit and its setter.
+    expect(files.header).toContain(
+      'MidiNote withLabel(QString value) const { MidiNote copy = *this; copy.cold_.edit().label = std::move(value); copy.setOmitted(Field::Label, false);'
+    );
+    expect(files.header).toContain("bool mutedOr(bool fallback_ = false) const { return cold_.get().muted.has_value() ?");
+    expect(files.source).toContain("static const MidiNoteCold value{};");
+    expect(files.source).toContain("out.cold_.edit().muted = val.toBool();");
+    expect(files.source).toContain("if (cold_.get().muted.has_value()) {");
+    expect(files.source).toContain("out.pitch = static_cast<int64_t>(val.toInteger());");
+
+    const misnamed = z.object({ id: z.string(), pitch: z.number().int() });
+    expect(() => generateFromSchemas([{ name: "MidiNote", schema: misnamed }])).toThrow(
+      /INLINE_FIELDS\.MidiNote names fields that the schema does not have: velocity, startTick, durationTick/
+    );
   });
 
   it("preserves exact wire values in fromJson for .trim() strings and arrays while marking them for edit-time normalization", () => {

@@ -19,7 +19,7 @@ namespace nt::audio {
 
 int engineRateFor(const Timeline& timeline) {
     const auto& document = timeline.document();
-    return document.music.has_value() || document.extras.value(QStringLiteral("music")).isObject() ? kMusicEngineRate : 0;
+    return document.music().has_value() || document.extras.value(QStringLiteral("music")).isObject() ? kMusicEngineRate : 0;
 }
 
 // UI thread. The connection context owns the state used by its deferred read.

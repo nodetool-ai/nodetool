@@ -954,8 +954,8 @@ private slots:
         } else {
             QVERIFY(clip("ready").generatedMattePath.empty());
         }
-        QVERIFY(clip("ready").node.get().generatedMatte);
-        QCOMPARE(clip("ready").node.get().generatedMatte->get().toJson(), matte);  // json-boundary: clip JSON equals the expected JSON
+        QVERIFY(clip("ready").node.get().generatedMatte());
+        QCOMPARE(clip("ready").node.get().generatedMatte()->get().toJson(), matte);  // json-boundary: clip JSON equals the expected JSON
         QCOMPARE(variantOf(clip("pending").mediaPath), QStringLiteral("original"));
         QCOMPARE(variantOf(clip("failed").mediaPath), QStringLiteral("original"));
         QCOMPARE(variantOf(clip("none").mediaPath), QStringLiteral("original"));

@@ -226,7 +226,7 @@ AudioEffectState effectState(const schema::ClipAudioEffect& effect) {
 
 // Reverb gives each side its own impulse response, so the two channels of a mono clip differ after it.
 bool makesStereo(const Clip& clip) {
-    const auto& effects = clip.node.get().audioEffects;
+    const auto& effects = clip.node.get().audioEffects();
     if (!effects) return false;
     for (const auto& effect : *effects) {
         const auto state = effectState(effect);
@@ -236,7 +236,7 @@ bool makesStereo(const Clip& clip) {
 }
 
 bool hasEffects(const Clip& clip) {
-    const auto& effects = clip.node.get().audioEffects;
+    const auto& effects = clip.node.get().audioEffects();
     if (!effects) return false;
     // As the mix reads it: an effect plays only when it says enabled.
     for (const auto& effect : *effects) {

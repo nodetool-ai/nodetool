@@ -42,10 +42,10 @@ const bool setEventsRegistered = nt::app::registerEdit("midi.setEvents", nt::app
 
 bool noteOnlyCoreFieldsDiffer(const nt::schema::MidiNote& a, const nt::schema::MidiNote& b) {
     return a.id == b.id &&
-           a.muted == b.muted &&
-           a.channel == b.channel &&
-           a.releaseVelocity == b.releaseVelocity &&
-           a.expression == b.expression &&
+           a.muted() == b.muted() &&
+           a.channel() == b.channel() &&
+           a.releaseVelocity() == b.releaseVelocity() &&
+           a.expression() == b.expression() &&
            a.extras == b.extras &&
            a.omittedFields_ == b.omittedFields_;
 }
@@ -232,7 +232,7 @@ void PianoRollController::reload() {
     for (const auto* key : {"transpose", "velocityOffset", "quantize"}) {
         if (raw.contains(QLatin1String(key))) { m_regionParams.insert(QLatin1String(key), raw.value(QLatin1String(key)).toVariant()); }
     }
-    m_clipName = schemaClip ? schemaClip->name : QString();
+    m_clipName = schemaClip ? schemaClip->name() : QString();
     QStringList patchedIds;
     bool incrementalNotes = notesDiffer && m_hasPreviousNotes && nextNotes.size() == m_previousNotes.size();
     if (incrementalNotes) {
@@ -269,7 +269,7 @@ void PianoRollController::reload() {
     m_durationMs = schemaClip ? schemaClip->durationMs : 0.0;
     m_locked = schemaClip && schemaClip->has(nt::schema::TimelineClip::Field::Locked) && schemaClip->locked;
     m_clipColor = schemaClip
-        ? schemaClip->labelColor.value_or(schemaClip->extras.value(u"color").toString())
+        ? schemaClip->labelColor().value_or(schemaClip->extras.value(u"color").toString())
         : QString();
     m_trackColor.clear();
     m_trackName.clear();
@@ -279,8 +279,8 @@ void PianoRollController::reload() {
         m_trackName = trackData.value(u"name").toString();
         m_trackColor = trackData.value(u"color").toString();
         const auto& timelineDocument = m_timeline->timeline().document();
-        if (timelineDocument.tempo) {
-            const auto& tempoNode = timelineDocument.tempo->get();
+        if (timelineDocument.tempo()) {
+            const auto& tempoNode = timelineDocument.tempo()->get();
             m_keyTonic = tempoNode.key ? tempoNode.key->get().tonicOr()
                                        : tempoNode.extras.value(u"key").toObject().value(u"tonic").toString();
         } else {
@@ -532,7 +532,7 @@ bool PianoRollController::commitNoteDrag(bool noOverlap) {
         }
         QHash<int, QStringList> untouched;
         for (const auto& note : list) {
-            if (!moved.contains(note.id)) { untouched[static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel.value_or(0))].append(note.id); }
+            if (!moved.contains(note.id)) { untouched[static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel().value_or(0))].append(note.id); }
         }
         for (const auto& dragged : m_dragNotes) {
             const auto current = state.value(dragged.id);
@@ -703,7 +703,7 @@ QStringList PianoRollController::selectNotes(const QString& action, const QStrin
         if (action == "all" || (action == "following" && static_cast<double>(note.startTick) >= tick) ||
             (action == "samePitch" && pitches.contains(static_cast<int>(note.pitch))) ||
             (action == "pitch" && static_cast<int>(note.pitch) == static_cast<int>(tick)) ||
-            (action == "muted" && note.muted.value_or(false)) ||
+            (action == "muted" && note.muted().value_or(false)) ||
             (action == "invert" && !chosen.contains(note.id)) || (action == "keep" && chosen.contains(note.id))) { result.append(note.id); }
     }
     return result;
@@ -886,7 +886,7 @@ bool PianoRollController::finishNotes(const QString& action, const QStringList& 
     std::map<int, std::set<double>> starts;
     if (action != "deleteDuplicates") {
         for (const auto& note : typedNotes()) {
-            const int key = action == "forceLegato" ? 0 : static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel.value_or(0));
+            const int key = action == "forceLegato" ? 0 : static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel().value_or(0));
             starts[key].insert(static_cast<double>(note.startTick));
         }
     }
@@ -894,12 +894,12 @@ bool PianoRollController::finishNotes(const QString& action, const QStringList& 
         const double st = static_cast<double>(note.startTick);
         const double dur = static_cast<double>(note.durationTick);
         if (action == "deleteDuplicates") {
-            const auto key = QString::number(static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel.value_or(0))) + ":" + QString::number(st, 'g', 17);
+            const auto key = QString::number(static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel().value_or(0))) + ":" + QString::number(st, 'g', 17);
             if (chosen.contains(note.id) && seen.contains(key)) { removed.append(note.id); }
             seen.insert(key); continue;
         }
         if (!chosen.contains(note.id)) { continue; }
-        const int key = action == "forceLegato" ? 0 : static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel.value_or(0));
+        const int key = action == "forceLegato" ? 0 : static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel().value_or(0));
         const auto& group = starts.at(key);
         const auto next = group.upper_bound(st);
         if (next == group.end()) { continue; }

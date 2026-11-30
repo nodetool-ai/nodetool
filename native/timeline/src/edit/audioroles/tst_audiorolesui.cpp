@@ -151,7 +151,7 @@ private slots:
         QTRY_VERIFY(e.item("audioRole-ambience")->property("active").toBool());
         QVERIFY(!e.item("audioRole-music")->property("active").toBool());
         e.click(e.item("audioRole-ambience"));
-        QVERIFY(!clipOf(e.model, "mus").audioRole.has_value());
+        QVERIFY(!clipOf(e.model, "mus").audioRole().has_value());
         QCOMPARE(e.model.undoStack()->count(), 3);
         e.model.undoStack()->undo();
         QCOMPARE(clipOf(e.model, "mus").audioRoleOr(), QString("ambience"));

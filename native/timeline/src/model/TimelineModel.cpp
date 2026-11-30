@@ -46,7 +46,22 @@ qint64 retainedTreeBytes(const Root& before, const Root& after) {
     nt::app::DiffStats stats{};
     const ChangeSet changes = nt::app::diff(before, after, &stats);
     qint64 bytes = static_cast<qint64>(sizeof(Document));
+    // A cold part that the step copied is a new node too (D26). An absent part
+    // reads the shared empty value, so it has the old address and adds nothing.
+    if (&before->cold() != &after->cold()) { bytes += static_cast<qint64>(sizeof(TimelineSequenceResponseCold)); }
     bytes += static_cast<qint64>(changes.clips.size()) * static_cast<qint64>(sizeof(TimelineClip));
+    if (!changes.clips.isEmpty()) {
+        QHash<QString, const TimelineClipCold*> wasCold;
+        for (const auto& row : before->clips) {
+            if (changes.clips.contains(row.get().id)) { wasCold.insert(row.get().id, &row.get().cold()); }
+        }
+        for (const auto& row : after->clips) {
+            const TimelineClip& clip = row.get();
+            if (changes.clips.contains(clip.id) && &clip.cold() != wasCold.value(clip.id, &TimelineClipCold::empty())) {
+                bytes += static_cast<qint64>(sizeof(TimelineClipCold));
+            }
+        }
+    }
     bytes += static_cast<qint64>(changes.tracks.size()) * static_cast<qint64>(sizeof(TimelineTrack));
     bytes += static_cast<qint64>(changes.markers.size()) * static_cast<qint64>(sizeof(TimelineMarker));
     qint64 changedNotes = 0;
@@ -135,14 +150,14 @@ TimelineClip clipFromInMemory(const nt::Clip& c) {
         TimelineClip row = withRuntimeFields(c.node.get(), c);
         if (!row.has(TimelineClip::Field::SourceType) || row.extras.contains(QStringLiteral("sourceType"))) {
             row.extras.remove(QStringLiteral("sourceType"));
-            row = row.withSourceType(row.workflowId.has_value()
+            row = row.withSourceType(row.workflowId().has_value()
                 ? TimelineClipSourceType::Generated : TimelineClipSourceType::Imported);
         }
         if (!row.has(TimelineClip::Field::Status) || row.extras.contains(QStringLiteral("status"))) {
             row.extras.remove(QStringLiteral("status"));
             const bool isGenerated = row.sourceType == TimelineClipSourceType::Imported ||
                 (row.has(TimelineClip::Field::MediaType) && row.mediaType == TimelineClipMediaType::Midi) ||
-                row.currentAssetId.has_value();
+                row.currentAssetId().has_value();
             row = row.withStatus(isGenerated ? TimelineClipStatus::Generated : TimelineClipStatus::Draft);
         }
         if (!row.has(TimelineClip::Field::Versions) || row.extras.contains(QStringLiteral("versions"))) {
@@ -173,27 +188,27 @@ TimelineClip clipFromInMemory(const nt::Clip& c) {
         row = row.withStatus(TimelineClipStatus::Generated);
     }
     if (c.inPointMs != 0.0) { row.inPointMs = c.inPointMs; }
-    if (c.width) { row.width = static_cast<double>(*c.width); }
-    if (c.height) { row.height = static_cast<double>(*c.height); }
-    if (c.hidden) { row.hidden = true; }
-    if (c.muted) { row.muted = true; }
+    if (c.width) { row.editCold().width = static_cast<double>(*c.width); }
+    if (c.height) { row.editCold().height = static_cast<double>(*c.height); }
+    if (c.hidden) { row.editCold().hidden = true; }
+    if (c.muted) { row.editCold().muted = true; }
     if (c.opacity != 1.0) { row.opacity = c.opacity; }
     if (c.hasFadeInMs || c.fadeInMs != 0.0) { row.fadeInMs = c.fadeInMs; }
     if (c.hasFadeOutMs || c.fadeOutMs != 0.0) { row.fadeOutMs = c.fadeOutMs; }
     if (!c.fadeInShape.empty()) {
         if (const auto s = fromJsonString_ClipFadeShapeEnum(QString::fromStdString(c.fadeInShape))) {
-            row.fadeInShape = *s;
+            row.editCold().fadeInShape = *s;
         }
     }
     if (!c.fadeOutShape.empty()) {
         if (const auto s = fromJsonString_ClipFadeShapeEnum(QString::fromStdString(c.fadeOutShape))) {
-            row.fadeOutShape = *s;
+            row.editCold().fadeOutShape = *s;
         }
     }
-    if (c.speedMultiplier != 1.0) { row.speedMultiplier = c.speedMultiplier; }
-    if (c.speedBaked) { row.speedBaked = true; }
+    if (c.speedMultiplier != 1.0) { row.editCold().speedMultiplier = c.speedMultiplier; }
+    if (c.speedBaked) { row.editCold().speedBaked = true; }
     if (c.volumeDb != 0.0) { row.volumeDb = c.volumeDb; }
-    if (!c.linkId.empty()) { row.linkId = QString::fromStdString(c.linkId); }
+    if (!c.linkId.empty()) { row.editCold().linkId = QString::fromStdString(c.linkId); }
     if (c.transform) {
         ClipTransform xf;
         xf.omittedFields_.set();
@@ -275,7 +290,7 @@ Root rootFromInMemoryTimeline(const nt::Timeline& tl) {
              .withTracks(Rows<TimelineTrack>(tracks.begin(), tracks.end()))
              .withClips(Rows<TimelineClip>(clips.begin(), clips.end()))
              .withMarkers({});
-    if (tl.dropFrame) { doc.dropFrame = true; }
+    if (tl.dropFrame) { doc.editCold().dropFrame = true; }
     if (tl.masterVolumeDb != 0.0) {
         TimelineMasterChannel master;
         master.omittedFields_.set();
@@ -738,13 +753,13 @@ bool TimelineModel::installFromHistory(const Root& targetRoot, bool notifyBefore
     if (m_root) {
         const bool curOmitted = !m_root->has(Document::Field::ProjectId);
         const bool tgtOmitted = !targetRoot->has(Document::Field::ProjectId);
-        if (curOmitted != tgtOmitted || (!curOmitted && m_root->projectId != targetRoot->projectId)) {
+        if (curOmitted != tgtOmitted || (!curOmitted && m_root->projectId() != targetRoot->projectId())) {
             Document copy = *targetRoot;
             if (curOmitted) {
-                copy.projectId.clear();
+                copy.editCold().projectId.clear();
                 copy.setOmitted(Document::Field::ProjectId);
             } else {
-                copy = copy.withProjectId(m_root->projectId);
+                copy = copy.withProjectId(m_root->projectId());
             }
             effective = std::make_shared<const Document>(std::move(copy));
         }
@@ -802,7 +817,7 @@ void TimelineModel::notifyChanges(bool forceFullReplacement) {
         m_notifiedRoot->clips.size() != m_root->clips.size();
 
     const auto contentEnd = [this](const Document& doc) {
-        double end = !doc.has(Document::Field::DurationMs) ? 0.0 : doc.durationMs;
+        double end = !doc.has(Document::Field::DurationMs) ? 0.0 : doc.durationMs();
         for (std::size_t i = 0; i < doc.clips.size(); ++i) {
             ++m_notificationClipVisits;
             const auto& c = doc.clips[i].get();
@@ -957,14 +972,14 @@ bool TimelineModel::patch(const QJsonArray& changed, bool transient) {
         TimelineClip parsed = TimelineClip::fromJson(cObj);
         if (!parsed.has(TimelineClip::Field::SourceType) || parsed.extras.contains(QStringLiteral("sourceType"))) {
             parsed.extras.remove(QStringLiteral("sourceType"));
-            parsed = parsed.withSourceType(parsed.workflowId.has_value()
+            parsed = parsed.withSourceType(parsed.workflowId().has_value()
                 ? TimelineClipSourceType::Generated : TimelineClipSourceType::Imported);
         }
         if (!parsed.has(TimelineClip::Field::Status) || parsed.extras.contains(QStringLiteral("status"))) {
             parsed.extras.remove(QStringLiteral("status"));
             const bool isGen = parsed.sourceType == TimelineClipSourceType::Imported ||
                 (parsed.has(TimelineClip::Field::MediaType) && parsed.mediaType == TimelineClipMediaType::Midi) ||
-                parsed.currentAssetId.has_value();
+                parsed.currentAssetId().has_value();
             parsed = parsed.withStatus(isGen ? TimelineClipStatus::Generated : TimelineClipStatus::Draft);
         }
         if (!parsed.has(TimelineClip::Field::Versions) || parsed.extras.contains(QStringLiteral("versions"))) {
@@ -1331,8 +1346,8 @@ void TimelineModel::registerMedia(const nt::Clip& media) {
             if (clip.originalMediaPath != media.originalMediaPath) { clip.originalMediaPath = media.originalMediaPath; fields.insert(QStringLiteral("originalMediaPath")); }
             if (clip.audioPath != media.audioPath) { clip.audioPath = media.audioPath; fields.insert(QStringLiteral("audioPath")); }
         }
-        const QString clipMatteId = sc.generatedMatte
-            ? sc.generatedMatte->get().assetId
+        const QString clipMatteId = sc.generatedMatte()
+            ? sc.generatedMatte()->get().assetId
             : sc.extras.value(u"generatedMatte").toObject().value(u"assetId").toString();
         if (!matteId.isEmpty() && !media.generatedMattePath.empty() &&
             clipMatteId == matteId && clip.generatedMattePath != media.generatedMattePath) {
@@ -1378,8 +1393,8 @@ void TimelineModel::registerMatteMedia(const QString& assetId, const std::string
     for (std::size_t i = 0; i < next->clips.size() && i < m_root->clips.size(); ++i) {
         auto& clip = next->clips[i];
         const auto& sc = m_root->clips[i].get();
-        const QString clipMatteId = sc.generatedMatte
-            ? sc.generatedMatte->get().assetId
+        const QString clipMatteId = sc.generatedMatte()
+            ? sc.generatedMatte()->get().assetId
             : sc.extras.value(u"generatedMatte").toObject().value(u"assetId").toString();
         if (clipMatteId == assetId && clip.generatedMattePath != path) {
             clip.generatedMattePath = path;
@@ -1733,7 +1748,7 @@ QVariantMap effectClip(const TimelineClip& c, const TimelineModel& model) {
         ? c.extras.value(u"mediaType").toString()
         : toJsonString(c.mediaType);
     return {{QStringLiteral("id"), c.id},
-            {QStringLiteral("name"), c.name},
+            {QStringLiteral("name"), c.name()},
             {QStringLiteral("trackId"), c.trackId},
             {QStringLiteral("mediaType"), mediaType},
             {QStringLiteral("locked"), (c.has(TimelineClip::Field::Locked) && c.locked) || (track && track->has(TimelineTrack::Field::Locked) && track->locked)}};

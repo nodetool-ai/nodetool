@@ -138,7 +138,7 @@ struct CompileInputs {
 
     static CompileInputs of(const Clip& clip) {
         const auto& node = clip.node.get();
-        return {node.animations, node.textStyle, node.extras.value(u"animations"), node.extras.value(u"textStyle"),
+        return {node.animations, node.textStyle(), node.extras.value(u"animations"), node.extras.value(u"textStyle"),
                 clip.durationMs};
     }
     bool operator==(const CompileInputs&) const = default;
@@ -167,7 +167,7 @@ const Compiled& compiledFor(const Clip& clip, QSize size) {
     compiled.unit = unitOf(animations);
     const auto& textNode = clip.node.get();
     compiled.count = unitCount(compiled.unit,
-                               textNode.textStyle ? scene::parseTextStyle(textNode.textStyle->get())
+                               textNode.textStyle() ? scene::parseTextStyle(textNode.textStyle()->get())
                                                   : scene::parseTextStyle(textNode.extras.value(u"textStyle").toObject()),
                                size);
     compiled.animations =
@@ -264,7 +264,7 @@ void decorateLayer(ActiveLayer& layer, const Clip& clip, double timeMs) {
     }
     double local = timeMs - clip.startMs;
     const auto& steppedNode = clip.node.get();
-    const double steppedFps = steppedNode.steppedTime ? steppedNode.steppedTime->get().fps
+    const double steppedFps = steppedNode.steppedTime() ? steppedNode.steppedTime()->get().fps
                                                       : steppedNode.extras.value(u"steppedTime").toObject().value(u"fps").toDouble();
     if (steppedFps > 0) {
         const double step = 1000 / steppedFps;

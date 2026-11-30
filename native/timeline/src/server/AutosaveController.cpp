@@ -51,14 +51,14 @@ QJsonObject rawOf(const nt::schema::Root& root) { return root ? root->toJson() :
 // save does not send cleared. fps, width and height stay, as in saveContent.
 nt::schema::Document saveProjection(const nt::schema::Document& doc) {
     auto projected = doc;
-    projected.id.clear();
-    projected.projectId.clear();
-    projected.workflowId.reset();
-    projected.name.clear();
-    projected.durationMs = 0;
-    projected.createdAt.clear();
-    projected.updatedAt.clear();
-    projected.schemaVersion.reset();
+    projected.editCold().id.clear();
+    projected.editCold().projectId.clear();
+    projected.editCold().workflowId.reset();
+    projected.editCold().name.clear();
+    projected.editCold().durationMs = 0;
+    projected.editCold().createdAt.clear();
+    projected.editCold().updatedAt.clear();
+    projected.editCold().schemaVersion.reset();
     using Field = nt::schema::Document::Field;
     for (const Field field : {Field::Id, Field::ProjectId, Field::Name, Field::DurationMs, Field::CreatedAt, Field::UpdatedAt}) {
         projected.setOmitted(field);
@@ -232,7 +232,7 @@ void AutosaveController::startExternalSync() {
 void AutosaveController::syncOpenProject() {
     if (m_changes) {
         const auto root = m_document();
-        m_changes->setOpenProject(root && root->has(nt::schema::Document::Field::ProjectId) ? root->projectId : QString());
+        m_changes->setOpenProject(root && root->has(nt::schema::Document::Field::ProjectId) ? root->projectId() : QString());
     }
 }
 

@@ -742,7 +742,7 @@ void decorateEffects(QJsonObject &ext, const Clip &clip, const SceneDecorationCo
     decorateEffects(ext, animated, context.timeMs);
     if (group) {
         ext.remove("shapeMask");
-    } else if (nt::preview::fieldIsObject(animated.node.get().mask, animated.node.get().extras, u"mask")) {
+    } else if (nt::preview::fieldIsObject(animated.node.get().mask(), animated.node.get().extras, u"mask")) {
         ext.insert("shapeMask", nt::preview::maskJson(animated.node.get()));  // json-boundary: the effect pipeline works on JSON effects and ext
     }
     auto enabled = ext.value("clipEffects").toArray();

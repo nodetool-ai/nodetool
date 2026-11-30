@@ -28,7 +28,7 @@ QJsonObject nt::exporting::exportSnapshot(const TimelineModel& model) {
         if (!clip.audioPath.empty()) json.insert("audioPath", QString::fromStdString(clip.audioPath));
         const auto mattePath = nt::effects::resolvedGeneratedMattePath(clip);
         if (!mattePath.isEmpty()) {
-            const auto& source = clip.node.get().generatedMatte;
+            const auto& source = clip.node.get().generatedMatte();
             auto matte = source ? source->get().toJson() : QJsonObject{};
             matte.insert("mediaPath", mattePath);
             json.insert("generatedMatte", matte);
@@ -52,7 +52,7 @@ QString nt::exporting::unavailableOriginalMedia(const nt::Timeline& timeline, bo
                 return QStringLiteral("The original media for %1 is missing from the cache. Reconnect and reload the timeline before exporting.").arg(label);
             }
         }
-        const auto& matte = clip.node.get().generatedMatte;
+        const auto& matte = clip.node.get().generatedMatte();
         if (videoOutput && !nt::doc::generatedMatteAssetId(clip.node.get()).isEmpty() &&
             (!matte || matte->get().extras.value(u"mediaPath").toString().isEmpty()) &&
             (!matte || matte->get().statusOr(QStringLiteral("ready")) == "ready")) {

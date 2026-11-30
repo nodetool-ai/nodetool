@@ -67,8 +67,8 @@ private slots:
         if (supported) {
             // Parsing normalizes clip sourceType and status, so compare the version field only.
             const auto& document = parsed.timeline->document();
-            QCOMPARE(document.workingColorSpaceVersion.has_value(), !version.isUndefined());
-            if (document.workingColorSpaceVersion) { QCOMPARE(*document.workingColorSpaceVersion, static_cast<int64_t>(version.toInteger())); }
+            QCOMPARE(document.workingColorSpaceVersion().has_value(), !version.isUndefined());
+            if (document.workingColorSpaceVersion()) { QCOMPARE(*document.workingColorSpaceVersion(), static_cast<int64_t>(version.toInteger())); }
             QVERIFY(!document.extras.contains(u"workingColorSpaceVersion"));
             QVERIFY(!nt::server::auditTimelineFields(raw).value("fields").toObject()
                          .contains("sequence.workingColorSpaceVersion"));
@@ -103,7 +103,7 @@ private slots:
         const auto reparsed = nt::parseTimeline(roundTrip);
         QCOMPARE(reparsed.timeline.has_value(), supported);
         if (supported) {
-            const auto& parsedVersion = reparsed.timeline->document().workingColorSpaceVersion;
+            const auto& parsedVersion = reparsed.timeline->document().workingColorSpaceVersion();
             QCOMPARE(parsedVersion.has_value(), !version.isUndefined());
             if (parsedVersion) { QCOMPARE(*parsedVersion, static_cast<int64_t>(version.toInteger())); }
         }

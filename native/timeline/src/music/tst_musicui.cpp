@@ -1025,7 +1025,7 @@ private slots:
             if (row.node.get().trackIdOr() == u"c") created = &row.node.get();
         }
         QVERIFY(created);
-        QVERIFY(created->pattern.has_value());
+        QVERIFY(created->pattern().has_value());
         QCOMPARE(created->startMsOr(), barMs(2));
         QCOMPARE(created->durationMsOr(), barMs(6) - barMs(2));
         QCOMPARE(gestures()->selection(), QStringList{created->idOr()});

@@ -22,6 +22,7 @@ struct AllocTracker {
     std::atomic<std::int64_t> liveBytes{0};
     std::atomic<std::int64_t> allocCount{0};
     std::atomic<std::int64_t> totalAllocatedBytes{0};
+    std::atomic<std::int64_t> peakLiveBytes{0};
 };
 
 AllocTracker& tracker() {
@@ -41,7 +42,10 @@ void* trackedAlloc(std::size_t size) {
     auto* hdr = static_cast<AllocHeader*>(raw);
     hdr->size = size;
     auto& tr = tracker();
-    tr.liveBytes.fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
+    const std::int64_t live = tr.liveBytes.fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed) +
+                              static_cast<std::int64_t>(size);
+    std::int64_t peak = tr.peakLiveBytes.load(std::memory_order_relaxed);
+    while (live > peak && !tr.peakLiveBytes.compare_exchange_weak(peak, live, std::memory_order_relaxed)) {}
     tr.allocCount.fetch_add(1, std::memory_order_relaxed);
     tr.totalAllocatedBytes.fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
     return hdr + 1;
@@ -493,15 +497,18 @@ private slots:
 
         const auto newHeapStart = platformHeapBytes();
         const auto newLiveStart = tracker().liveBytes.load(std::memory_order_relaxed);
+        tracker().peakLiveBytes.store(newLiveStart, std::memory_order_relaxed);
         timer.restart();
         Root stressRoot = std::make_shared<const Document>(Document::fromJson(QJsonDocument::fromJson(stressBytes).object()));
         const qint64 typedMs = timer.elapsed();
         const auto typedHeapDelta = static_cast<std::int64_t>(platformHeapBytes()) - static_cast<std::int64_t>(newHeapStart);
         const auto typedLiveDelta = tracker().liveBytes.load(std::memory_order_relaxed) - newLiveStart;
+        const auto typedPeakDelta = tracker().peakLiveBytes.load(std::memory_order_relaxed) - newLiveStart;
 
         qInfo("R9_STRESS_LOAD: legacy=(%lld ms, live=%lld B, heap=%lld B) typed=(%lld ms, live=%lld B, heap=%lld B)",
               static_cast<long long>(legacyMs), static_cast<long long>(legacyLiveDelta), static_cast<long long>(legacyHeapDelta),
               static_cast<long long>(typedMs), static_cast<long long>(typedLiveDelta), static_cast<long long>(typedHeapDelta));
+        qInfo("R9_STRESS_LOAD_PEAK: typed operator-new peak=%lld B", static_cast<long long>(typedPeakDelta));
 
         // Find hero MIDI and hero video clip indices.
         std::size_t heroMidiIdx = 0;

@@ -403,11 +403,11 @@ private slots:
     QVERIFY(session.approvePlanning(true));
     QCOMPARE(model.undoStack()->count(), 1);
     QVERIFY(model.timeline().document().clips.empty());
-    QCOMPARE(model.timeline().document().setup->get().stageOr(),
+    QCOMPARE(model.timeline().document().setup()->get().stageOr(),
              QString("review"));
     const auto state = session.executeTool("ui_timeline_get_state",
                                            {{"timeline_id", "sequence"}});
-    QCOMPARE(state.value("setup"), QJsonValue(model.timeline().document().setup->get().toJson())); // json-boundary: compared with the reply payload
+    QCOMPARE(state.value("setup"), QJsonValue(model.timeline().document().setup()->get().toJson())); // json-boundary: compared with the reply payload
   }
   void reviewedBatchPersistsBeforeSpendAndResumesOnlyRemainingIds() {
     const QJsonObject beat{{"id", "123456789abc123456789abc12345678"},
@@ -814,7 +814,7 @@ private slots:
     QCOMPARE(model.undoStack()->count(), 0);
     QTRY_VERIFY(!session.loadingHistory());
     QCOMPARE(model.undoStack()->count(), 1);
-    const auto &saved = (*model.timeline().document().setup->get().beats)[0]
+    const auto &saved = (*model.timeline().document().setup()->get().beats)[0]
                             .production->get();
     const auto &binding = (*saved.reference_bindings)[0];
     QCOMPARE(binding.asset_id, asset);
@@ -936,7 +936,7 @@ private slots:
     QTest::qWait(20);
     QCOMPARE(model.timeline().document().idOr(),
              QString("replacement"));
-    QVERIFY(!model.timeline().document().setup.has_value());
+    QVERIFY(!model.timeline().document().setup().has_value());
     QCOMPARE(model.undoStack()->count(), 0);
   }
   void historyWireContractAndTextProjection() {

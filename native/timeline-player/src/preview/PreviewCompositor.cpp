@@ -409,11 +409,11 @@ nt::schema::Document visualHeader(nt::schema::Document d) {
     d.tracks = {};
     d.clips = {};
     d.markers = {};
-    d.name = {};
-    d.durationMs = 0;
+    d.editCold().name = {};
+    d.editCold().durationMs = 0;
     for (const Field field : {Field::Name, Field::DurationMs, Field::Tracks, Field::Clips, Field::Markers}) { d.setOmitted(field); }
     d.master.reset();
-    d.tempo.reset();
+    d.editCold().tempo.reset();
     dropExtras(d.extras, {"clips", "tracks", "markers", "master", "tempo", "name", "durationMs"});
     return d;
 }
@@ -438,13 +438,13 @@ nt::schema::TimelineTrack visualTrack(nt::schema::TimelineTrack t, bool sound) {
     return t;
 }
 nt::schema::TimelineClip visualClip(nt::schema::TimelineClip c) {
-    c.name = {};
+    c.editCold().name = {};
     c.setOmitted(nt::schema::TimelineClip::Field::Name);
     c.volumeDb.reset();
-    c.muted.reset();
-    c.linkId.reset();
-    c.audioEffects.reset();
-    c.audioRole.reset();
+    c.editCold().muted.reset();
+    c.editCold().linkId.reset();
+    c.editCold().audioEffects.reset();
+    c.editCold().audioRole.reset();
     dropExtras(c.extras, {"volumeDb", "muted", "name", "audioPath", "linkId", "audioEffects", "audioRole"});
     return c;
 }

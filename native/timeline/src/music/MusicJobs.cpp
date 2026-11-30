@@ -142,7 +142,7 @@ void MusicJobListModel::tick() {
 namespace {
 // The tempo object and the track list as JSON, for planInputFromJson.
 QJsonValue tempoJson(const schema::Document& document) {
-    return document.tempo ? QJsonValue((*document.tempo)->toJson()) : QJsonValue();
+    return document.tempo() ? QJsonValue((*document.tempo())->toJson()) : QJsonValue();
 }
 QJsonArray tracksJson(const schema::Document& document) {
     QJsonArray out;

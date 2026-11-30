@@ -258,7 +258,7 @@ std::vector<NoteLine> MidiNoteLinesItem::build() const {
     const nt::Clip* clip = m_timeline->findClip(m_clipId);
     if (!clip || clip->mediaType != nt::MediaType::Midi) { return {}; }
     const auto tempo = nt::tempo::json::resolveTempo(m_timeline->documentObject());  // json-boundary: resolveTempo takes a JSON document
-    const bool pattern = clip->node.get().pattern.has_value();
+    const bool pattern = clip->node.get().pattern().has_value();
     const auto projected = pattern
         ? nt::midi::expandPatternClipForPlayback(m_timeline->clipObject(*clip), m_timeline->documentObject())  // json-boundary: the midi projection takes JSON
         : nt::midi::applyRegionParams(m_timeline->clipObject(*clip),  // json-boundary: the midi projection takes JSON

@@ -157,7 +157,7 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
     const auto& document = model.timeline().document();
     const QJsonObject raw = model.documentObject();  // json-boundary: isMusicSequence and sequenceTempo read a JSON sequence
     // json-boundary: planInputFromJson and tempoFromJson take JSON
-    const QJsonObject tempoObject = document.tempo ? (*document.tempo)->toJson() : QJsonObject{};
+    const QJsonObject tempoObject = document.tempo() ? (*document.tempo())->toJson() : QJsonObject{};
     QJsonArray tracksJson;
     for (const auto& track : document.tracks) tracksJson.append(track->toJson());
     if (!isMusicSequence(raw)) {
@@ -210,7 +210,7 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
     const auto endFrame = barStartFrame(static_cast<std::int64_t>(*endBar) + 1, tempo);
 
     // The plan the panel shows for this range, for the refusal and the tools that would fit.
-    const QJsonObject planJson{{"tempo", document.tempo ? QJsonValue(tempoObject) : QJsonValue()},
+    const QJsonObject planJson{{"tempo", document.tempo() ? QJsonValue(tempoObject) : QJsonValue()},
                                {"selection", QJsonObject{{"trackId", trackId},
                                                          {"startFrame", static_cast<double>(startFrame)},
                                                          {"endFrame", static_cast<double>(endFrame)}}},

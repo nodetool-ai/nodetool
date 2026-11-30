@@ -45,6 +45,7 @@
 #include <immer/refcount/refcount_policy.hpp>
 
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <cstdint>
 #include <memory>
@@ -73,6 +74,29 @@ using Memory = immer::memory_policy<
 template <typename T> using Box = immer::box<T, Memory>;
 template <typename T> using List = immer::flex_vector<T, Memory>;
 template <typename T> using Rows = immer::flex_vector<Box<T>, Memory>;
+
+// The shared part of a split struct (D26): the fields that edits seldom write.
+// A copy of the owner shares the part with one reference count. The part is
+// absent while every field holds its default, so it allocates nothing then.
+// Thread-safe for reads like `Box<T>`. `edit()` writes in place only when this
+// owner holds the only reference, which the acquire load of the count proves.
+template <typename T>
+class ColdPart {
+public:
+    const T& get() const { return box_.has_value() ? box_->get() : T::empty(); }
+    // The part for a write. A part that another owner shares is copied first.
+    T& edit() {
+        if (!box_.has_value() || box_->impl()->refcount.load(std::memory_order_acquire) != 1) {
+            box_ = Box<T>(get());
+        }
+        // This owner holds the only reference, so no other reader sees the write.
+        return const_cast<T&>(box_->get());
+    }
+    bool operator==(const ColdPart& other) const { return &get() == &other.get() || get() == other.get(); }
+
+private:
+    std::optional<Box<T>> box_;
+};
 
 // Edit-time normalization helper for Zod `.trim()` string fields (marked `// zod: .trim()`).
 // `fromJson()` intentionally preserves exact wire values without normalization;
@@ -1621,8 +1645,8 @@ struct TrackVstEffect {
     TrackVstEffect withType(QString value) const { TrackVstEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
     TrackVstEffect withEnabled(bool value) const { TrackVstEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
     TrackVstEffect withPlugin(std::optional<Box<VstPluginRef>> value) const { TrackVstEffect copy = *this; copy.plugin = std::move(value); copy.setOmitted(Field::Plugin, false); dropExtrasKey(copy.extras, QStringLiteral("plugin")); return copy; }
-    TrackVstEffect withState(std::optional<QString> value) const { TrackVstEffect copy = *this; if (!value.has_value()) { copy.state = std::nullopt; } else if (!copy.state.has_value() || copy.state->get() != *value) { copy.state = Box<QString>(std::move(*value)); } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
-    TrackVstEffect withState(const Box<QString>& value) const { TrackVstEffect copy = *this; if (!copy.state.has_value() || copy.state->get() != value.get()) { copy.state = value; } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    TrackVstEffect withState(std::optional<QString> value) const { TrackVstEffect copy = *this; if (!value.has_value()) { copy.state = std::nullopt; } else if (!state.has_value() || state->get() != *value) { copy.state = Box<QString>(std::move(*value)); } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    TrackVstEffect withState(const Box<QString>& value) const { TrackVstEffect copy = *this; if (!state.has_value() || state->get() != value.get()) { copy.state = value; } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
     TrackVstEffect withWet(double value) const { TrackVstEffect copy = *this; copy.wet = std::move(value); copy.setOmitted(Field::Wet, false); dropExtrasKey(copy.extras, QStringLiteral("wet")); return copy; }
 
     static TrackVstEffect fromJson(const QJsonObject& obj);
@@ -1852,8 +1876,8 @@ struct JuceMidiInstrument {
     bool operator==(const JuceMidiInstrument&) const = default;
     JuceMidiInstrument withType(QString value) const { JuceMidiInstrument copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
     JuceMidiInstrument withDevice(JuceMidiInstrumentDevice value) const { JuceMidiInstrument copy = *this; copy.device = std::move(value); copy.setOmitted(Field::Device, false); dropExtrasKey(copy.extras, QStringLiteral("device")); return copy; }
-    JuceMidiInstrument withState(QString value) const { JuceMidiInstrument copy = *this; if (copy.state.get() != value) { copy.state = Box<QString>(std::move(value)); } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
-    JuceMidiInstrument withState(const Box<QString>& value) const { JuceMidiInstrument copy = *this; if (copy.state.get() != value.get()) { copy.state = value; } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    JuceMidiInstrument withState(QString value) const { JuceMidiInstrument copy = *this; if (state.get() != value) { copy.state = Box<QString>(std::move(value)); } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    JuceMidiInstrument withState(const Box<QString>& value) const { JuceMidiInstrument copy = *this; if (state.get() != value.get()) { copy.state = value; } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
     JuceMidiInstrument withGainDb(double value) const { JuceMidiInstrument copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static JuceMidiInstrument fromJson(const QJsonObject& obj);
@@ -2160,8 +2184,8 @@ struct VstMidiInstrument {
     bool operator==(const VstMidiInstrument&) const = default;
     VstMidiInstrument withType(QString value) const { VstMidiInstrument copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
     VstMidiInstrument withPlugin(std::optional<Box<VstPluginRef>> value) const { VstMidiInstrument copy = *this; copy.plugin = std::move(value); copy.setOmitted(Field::Plugin, false); dropExtrasKey(copy.extras, QStringLiteral("plugin")); return copy; }
-    VstMidiInstrument withState(std::optional<QString> value) const { VstMidiInstrument copy = *this; if (!value.has_value()) { copy.state = std::nullopt; } else if (!copy.state.has_value() || copy.state->get() != *value) { copy.state = Box<QString>(std::move(*value)); } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
-    VstMidiInstrument withState(const Box<QString>& value) const { VstMidiInstrument copy = *this; if (!copy.state.has_value() || copy.state->get() != value.get()) { copy.state = value; } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    VstMidiInstrument withState(std::optional<QString> value) const { VstMidiInstrument copy = *this; if (!value.has_value()) { copy.state = std::nullopt; } else if (!state.has_value() || state->get() != *value) { copy.state = Box<QString>(std::move(*value)); } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    VstMidiInstrument withState(const Box<QString>& value) const { VstMidiInstrument copy = *this; if (!state.has_value() || state->get() != value.get()) { copy.state = value; } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
     VstMidiInstrument withGainDb(double value) const { VstMidiInstrument copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static VstMidiInstrument fromJson(const QJsonObject& obj);
@@ -7797,16 +7821,26 @@ struct MidiNoteExpression {
     QJsonObject toJson() const;
 };
 
+// The fields of MidiNote that edits seldom write (D26). MidiNote holds them in
+// `cold_`, so a copy of it shares them.
+struct MidiNoteCold {
+    std::optional<bool> muted{};
+    std::optional<int64_t> channel{};
+    std::optional<int64_t> releaseVelocity{};
+    std::optional<Box<MidiNoteExpression>> expression{};
+
+    bool operator==(const MidiNoteCold&) const = default;
+    // The value with each field at its default. An absent part reads it.
+    static const MidiNoteCold& empty();
+};
+
 struct MidiNote {
     QString id{};
     int64_t pitch{};
     int64_t velocity{};
     int64_t startTick{};
     int64_t durationTick{};
-    std::optional<bool> muted{};
-    std::optional<int64_t> channel{};
-    std::optional<int64_t> releaseVelocity{};
-    std::optional<Box<MidiNoteExpression>> expression{};
+    ColdPart<MidiNoteCold> cold_{};
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
@@ -7815,6 +7849,14 @@ struct MidiNote {
     // True when the input had the key or C++ code set the field, so `toJson` writes it.
     bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
     void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
+    // The fields in `cold_`. Write one with `editCold().<field> = value`, which copies a shared part first.
+    const MidiNoteCold& cold() const { return cold_.get(); }
+    MidiNoteCold& editCold() { return cold_.edit(); }
+    const std::optional<bool>& muted() const { return cold_.get().muted; }
+    const std::optional<int64_t>& channel() const { return cold_.get().channel; }
+    const std::optional<int64_t>& releaseVelocity() const { return cold_.get().releaseVelocity; }
+    const std::optional<Box<MidiNoteExpression>>& expression() const { return cold_.get().expression; }
 
     bool operator==(const MidiNote&) const = default;
     MidiNote withId(QString value) const { MidiNote copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
@@ -7831,9 +7873,9 @@ struct MidiNote {
     int64_t velocityOr(int64_t fallback_ = 0) const { return has(Field::Velocity) ? int64_t(velocity) : static_cast<int64_t>(extras.value(QLatin1StringView("velocity")).toInteger(fallback_)); }
     int64_t startTickOr(int64_t fallback_ = 0) const { return has(Field::StartTick) ? int64_t(startTick) : static_cast<int64_t>(extras.value(QLatin1StringView("startTick")).toInteger(fallback_)); }
     int64_t durationTickOr(int64_t fallback_ = 0) const { return has(Field::DurationTick) ? int64_t(durationTick) : static_cast<int64_t>(extras.value(QLatin1StringView("durationTick")).toInteger(fallback_)); }
-    bool mutedOr(bool fallback_ = false) const { return muted.has_value() ? bool(*muted) : extras.value(QLatin1StringView("muted")).toBool(fallback_); }
-    int64_t channelOr(int64_t fallback_ = 0) const { return channel.has_value() ? int64_t(*channel) : static_cast<int64_t>(extras.value(QLatin1StringView("channel")).toInteger(fallback_)); }
-    int64_t releaseVelocityOr(int64_t fallback_ = 0) const { return releaseVelocity.has_value() ? int64_t(*releaseVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("releaseVelocity")).toInteger(fallback_)); }
+    bool mutedOr(bool fallback_ = false) const { return cold_.get().muted.has_value() ? bool(*cold_.get().muted) : extras.value(QLatin1StringView("muted")).toBool(fallback_); }
+    int64_t channelOr(int64_t fallback_ = 0) const { return cold_.get().channel.has_value() ? int64_t(*cold_.get().channel) : static_cast<int64_t>(extras.value(QLatin1StringView("channel")).toInteger(fallback_)); }
+    int64_t releaseVelocityOr(int64_t fallback_ = 0) const { return cold_.get().releaseVelocity.has_value() ? int64_t(*cold_.get().releaseVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("releaseVelocity")).toInteger(fallback_)); }
 };
 
 struct MidiControllerPoint {
@@ -7972,20 +8014,14 @@ struct TimelineClipPatternRowCyclesValue {
     int64_t wanderPosOr(int64_t fallback_ = 0) const { return wanderPos.has_value() ? int64_t(*wanderPos) : static_cast<int64_t>(extras.value(QLatin1StringView("wanderPos")).toInteger(fallback_)); }
 };
 
-struct TimelineClip {
-    QString id{};
-    QString trackId{};
+// The fields of TimelineClip that edits seldom write (D26). TimelineClip holds them in
+// `cold_`, so a copy of it shares them.
+struct TimelineClipCold {
     QString name{};
-    double startMs{};
-    double durationMs{};
-    std::optional<double> inPointMs{};
-    std::optional<double> outPointMs{};
     std::optional<double> loopLengthMs{};
     std::optional<int64_t> transpose{};
     std::optional<int64_t> velocityOffset{};
     std::optional<Box<TimelineClipQuantize>> quantize{};
-    TimelineClipMediaType mediaType{};
-    TimelineClipSourceType sourceType{};
     std::optional<ClipBindingKind> bindingKind{};
     std::optional<QString> workflowId{};
     std::optional<QString> selectedOutputNodeId{};
@@ -8020,24 +8056,16 @@ struct TimelineClip {
     std::optional<QString> scriptId{};
     std::optional<QString> scriptLineId{};
     std::optional<QString> beatId{};
-    TimelineClipStatus status{};
-    bool locked{};
     std::optional<bool> muted{};
     std::optional<bool> hidden{};
-    List<ClipVersion> versions{};
-    std::optional<double> opacity{};
     std::optional<TimelineClipBlendMode> blendMode{};
     std::optional<double> speedMultiplier{};
     std::optional<bool> speedBaked{};
-    std::optional<double> volumeDb{};
-    std::optional<double> fadeInMs{};
-    std::optional<double> fadeOutMs{};
     std::optional<ClipFadeShapeEnum> fadeInShape{};
     std::optional<ClipFadeShapeEnum> fadeOutShape{};
     std::optional<List<ClipAudioEffect>> audioEffects{};
     std::optional<ClipAudioRole> audioRole{};
     std::optional<Box<ClipBypassedFixedEffects>> bypassedFixedEffects{};
-    std::optional<Box<ClipTransform>> transform{};
     std::optional<Box<ClipLayout>> layout{};
     std::optional<Box<ClipFlexItem>> flexItem{};
     std::optional<Box<ClipRepeater>> repeater{};
@@ -8046,8 +8074,6 @@ struct TimelineClip {
     std::optional<Box<TimelineClipTemporalEcho>> temporalEcho{};
     std::optional<double> borderRadius{};
     std::optional<Box<ClipCrop>> crop{};
-    std::optional<List<ClipEffect>> effects{};
-    std::optional<Box<ClipTransition>> transitionIn{};
     std::optional<Box<ClipTextStyle>> textStyle{};
     std::optional<Box<ClipShapeStyle>> shapeStyle{};
     std::optional<Box<ClipModel3DStyle>> model3dStyle{};
@@ -8055,7 +8081,6 @@ struct TimelineClip {
     std::optional<QString> speaker{};
     std::optional<QString> paragraphId{};
     std::optional<QString> labelColor{};
-    std::optional<List<ClipAnimation>> animations{};
     std::optional<List<AnimationPropertyCurve>> paramCurves{};
     std::optional<List<TimelineClipAnimationLinksItem>> animationLinks{};
     std::optional<QString> parentId{};
@@ -8063,17 +8088,44 @@ struct TimelineClip {
     std::optional<Box<ClipMask>> mask{};
     std::optional<Box<ClipMatte>> matte{};
     std::optional<Box<ClipGeneratedMatte>> generatedMatte{};
-    std::optional<Box<TrackBinding>> trackBinding{};
-    std::optional<Box<ClipReframe>> reframe{};
-    std::optional<Box<ClipTimeRemap>> timeRemap{};
     std::optional<QString> compositionId{};
     std::optional<QJsonValue> compositionParams{};
-    std::optional<List<MidiNote>> notes{};
-    std::optional<List<MidiControllerLane>> controllers{};
     std::optional<Box<ClipHarmony>> harmony{};
     std::optional<Box<StepPattern>> pattern{};
     std::optional<int64_t> patternPhaseTicks{};
     std::optional<QJsonValue> patternRowCycles{};
+
+    bool operator==(const TimelineClipCold&) const = default;
+    // The value with each field at its default. An absent part reads it.
+    static const TimelineClipCold& empty();
+};
+
+struct TimelineClip {
+    QString id{};
+    QString trackId{};
+    double startMs{};
+    double durationMs{};
+    std::optional<double> inPointMs{};
+    std::optional<double> outPointMs{};
+    TimelineClipMediaType mediaType{};
+    TimelineClipSourceType sourceType{};
+    TimelineClipStatus status{};
+    bool locked{};
+    List<ClipVersion> versions{};
+    std::optional<double> opacity{};
+    std::optional<double> volumeDb{};
+    std::optional<double> fadeInMs{};
+    std::optional<double> fadeOutMs{};
+    std::optional<Box<ClipTransform>> transform{};
+    std::optional<List<ClipEffect>> effects{};
+    std::optional<Box<ClipTransition>> transitionIn{};
+    std::optional<List<ClipAnimation>> animations{};
+    std::optional<Box<TrackBinding>> trackBinding{};
+    std::optional<Box<ClipReframe>> reframe{};
+    std::optional<Box<ClipTimeRemap>> timeRemap{};
+    std::optional<List<MidiNote>> notes{};
+    std::optional<List<MidiControllerLane>> controllers{};
+    ColdPart<TimelineClipCold> cold_{};
     QJsonObject extras;
     std::bitset<10> omittedFields_{};
 
@@ -8083,10 +8135,91 @@ struct TimelineClip {
     bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
     void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
 
+    // The fields in `cold_`. Write one with `editCold().<field> = value`, which copies a shared part first.
+    const TimelineClipCold& cold() const { return cold_.get(); }
+    TimelineClipCold& editCold() { return cold_.edit(); }
+    const QString& name() const { return cold_.get().name; }
+    const std::optional<double>& loopLengthMs() const { return cold_.get().loopLengthMs; }
+    const std::optional<int64_t>& transpose() const { return cold_.get().transpose; }
+    const std::optional<int64_t>& velocityOffset() const { return cold_.get().velocityOffset; }
+    const std::optional<Box<TimelineClipQuantize>>& quantize() const { return cold_.get().quantize; }
+    const std::optional<ClipBindingKind>& bindingKind() const { return cold_.get().bindingKind; }
+    const std::optional<QString>& workflowId() const { return cold_.get().workflowId; }
+    const std::optional<QString>& selectedOutputNodeId() const { return cold_.get().selectedOutputNodeId; }
+    const std::optional<QJsonValue>& paramOverrides() const { return cold_.get().paramOverrides; }
+    const std::optional<QString>& prompt() const { return cold_.get().prompt; }
+    const std::optional<QString>& negativePrompt() const { return cold_.get().negativePrompt; }
+    const std::optional<QString>& provider() const { return cold_.get().provider; }
+    const std::optional<QString>& model() const { return cold_.get().model; }
+    const std::optional<QString>& voice() const { return cold_.get().voice; }
+    const std::optional<Nullable<QString>>& sourceClipId() const { return cold_.get().sourceClipId; }
+    const std::optional<QString>& linkId() const { return cold_.get().linkId; }
+    const std::optional<double>& width() const { return cold_.get().width; }
+    const std::optional<double>& height() const { return cold_.get().height; }
+    const std::optional<QString>& aspectRatio() const { return cold_.get().aspectRatio; }
+    const std::optional<QString>& resolution() const { return cold_.get().resolution; }
+    const std::optional<std::vector<QString>>& referenceImageIds() const { return cold_.get().referenceImageIds; }
+    const std::optional<std::vector<QString>>& referenceEntityIds() const { return cold_.get().referenceEntityIds; }
+    const std::optional<double>& strength() const { return cold_.get().strength; }
+    const std::optional<double>& numInferenceSteps() const { return cold_.get().numInferenceSteps; }
+    const std::optional<double>& seed() const { return cold_.get().seed; }
+    const std::optional<QString>& dependencyHash() const { return cold_.get().dependencyHash; }
+    const std::optional<QString>& lastGeneratedHash() const { return cold_.get().lastGeneratedHash; }
+    const std::optional<QString>& currentAssetId() const { return cold_.get().currentAssetId; }
+    const std::optional<QString>& activeTakeId() const { return cold_.get().activeTakeId; }
+    const std::optional<QString>& thumbnailAssetId() const { return cold_.get().thumbnailAssetId; }
+    const std::optional<QString>& waveformAssetId() const { return cold_.get().waveformAssetId; }
+    const std::optional<QString>& storyboardBoardId() const { return cold_.get().storyboardBoardId; }
+    const std::optional<QString>& storyboardShotId() const { return cold_.get().storyboardShotId; }
+    const std::optional<QString>& storyboardElementId() const { return cold_.get().storyboardElementId; }
+    const std::optional<QString>& storyboardElementRole() const { return cold_.get().storyboardElementRole; }
+    const std::optional<QString>& storyboardMaterializationBaseline() const { return cold_.get().storyboardMaterializationBaseline; }
+    const std::optional<QString>& scriptId() const { return cold_.get().scriptId; }
+    const std::optional<QString>& scriptLineId() const { return cold_.get().scriptLineId; }
+    const std::optional<QString>& beatId() const { return cold_.get().beatId; }
+    const std::optional<bool>& muted() const { return cold_.get().muted; }
+    const std::optional<bool>& hidden() const { return cold_.get().hidden; }
+    const std::optional<TimelineClipBlendMode>& blendMode() const { return cold_.get().blendMode; }
+    const std::optional<double>& speedMultiplier() const { return cold_.get().speedMultiplier; }
+    const std::optional<bool>& speedBaked() const { return cold_.get().speedBaked; }
+    const std::optional<ClipFadeShapeEnum>& fadeInShape() const { return cold_.get().fadeInShape; }
+    const std::optional<ClipFadeShapeEnum>& fadeOutShape() const { return cold_.get().fadeOutShape; }
+    const std::optional<List<ClipAudioEffect>>& audioEffects() const { return cold_.get().audioEffects; }
+    const std::optional<ClipAudioRole>& audioRole() const { return cold_.get().audioRole; }
+    const std::optional<Box<ClipBypassedFixedEffects>>& bypassedFixedEffects() const { return cold_.get().bypassedFixedEffects; }
+    const std::optional<Box<ClipLayout>>& layout() const { return cold_.get().layout; }
+    const std::optional<Box<ClipFlexItem>>& flexItem() const { return cold_.get().flexItem; }
+    const std::optional<Box<ClipRepeater>>& repeater() const { return cold_.get().repeater; }
+    const std::optional<Box<TimelineClipMotionBlur>>& motionBlur() const { return cold_.get().motionBlur; }
+    const std::optional<Box<TimelineClipSteppedTime>>& steppedTime() const { return cold_.get().steppedTime; }
+    const std::optional<Box<TimelineClipTemporalEcho>>& temporalEcho() const { return cold_.get().temporalEcho; }
+    const std::optional<double>& borderRadius() const { return cold_.get().borderRadius; }
+    const std::optional<Box<ClipCrop>>& crop() const { return cold_.get().crop; }
+    const std::optional<Box<ClipTextStyle>>& textStyle() const { return cold_.get().textStyle; }
+    const std::optional<Box<ClipShapeStyle>>& shapeStyle() const { return cold_.get().shapeStyle; }
+    const std::optional<Box<ClipModel3DStyle>>& model3dStyle() const { return cold_.get().model3dStyle; }
+    const std::optional<Box<ClipCaption>>& caption() const { return cold_.get().caption; }
+    const std::optional<QString>& speaker() const { return cold_.get().speaker; }
+    const std::optional<QString>& paragraphId() const { return cold_.get().paragraphId; }
+    const std::optional<QString>& labelColor() const { return cold_.get().labelColor; }
+    const std::optional<List<AnimationPropertyCurve>>& paramCurves() const { return cold_.get().paramCurves; }
+    const std::optional<List<TimelineClipAnimationLinksItem>>& animationLinks() const { return cold_.get().animationLinks; }
+    const std::optional<QString>& parentId() const { return cold_.get().parentId; }
+    const std::optional<QString>& sourceScene() const { return cold_.get().sourceScene; }
+    const std::optional<Box<ClipMask>>& mask() const { return cold_.get().mask; }
+    const std::optional<Box<ClipMatte>>& matte() const { return cold_.get().matte; }
+    const std::optional<Box<ClipGeneratedMatte>>& generatedMatte() const { return cold_.get().generatedMatte; }
+    const std::optional<QString>& compositionId() const { return cold_.get().compositionId; }
+    const std::optional<QJsonValue>& compositionParams() const { return cold_.get().compositionParams; }
+    const std::optional<Box<ClipHarmony>>& harmony() const { return cold_.get().harmony; }
+    const std::optional<Box<StepPattern>>& pattern() const { return cold_.get().pattern; }
+    const std::optional<int64_t>& patternPhaseTicks() const { return cold_.get().patternPhaseTicks; }
+    const std::optional<QJsonValue>& patternRowCycles() const { return cold_.get().patternRowCycles; }
+
     bool operator==(const TimelineClip&) const = default;
     TimelineClip withId(QString value) const { TimelineClip copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
     TimelineClip withTrackId(QString value) const { TimelineClip copy = *this; copy.trackId = std::move(value); copy.setOmitted(Field::TrackId, false); dropExtrasKey(copy.extras, QStringLiteral("trackId")); return copy; }
-    TimelineClip withName(QString value) const { TimelineClip copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    TimelineClip withName(QString value) const { TimelineClip copy = *this; copy.cold_.edit().name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
     TimelineClip withStartMs(double value) const { TimelineClip copy = *this; copy.startMs = std::move(value); copy.setOmitted(Field::StartMs, false); dropExtrasKey(copy.extras, QStringLiteral("startMs")); return copy; }
     TimelineClip withDurationMs(double value) const { TimelineClip copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
     TimelineClip withMediaType(TimelineClipMediaType value) const { TimelineClip copy = *this; copy.mediaType = std::move(value); copy.setOmitted(Field::MediaType, false); dropExtrasKey(copy.extras, QStringLiteral("mediaType")); return copy; }
@@ -8100,69 +8233,69 @@ struct TimelineClip {
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
     QString trackIdOr(const QString& fallback_ = {}) const { return has(Field::TrackId) ? QString(trackId) : extras.value(QLatin1StringView("trackId")).toString(fallback_); }
-    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(cold_.get().name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
     double startMsOr(double fallback_ = 0) const { return has(Field::StartMs) ? double(startMs) : extras.value(QLatin1StringView("startMs")).toDouble(fallback_); }
     double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     double inPointMsOr(double fallback_ = 0) const { return inPointMs.has_value() ? double(*inPointMs) : extras.value(QLatin1StringView("inPointMs")).toDouble(fallback_); }
     double outPointMsOr(double fallback_ = 0) const { return outPointMs.has_value() ? double(*outPointMs) : extras.value(QLatin1StringView("outPointMs")).toDouble(fallback_); }
-    double loopLengthMsOr(double fallback_ = 0) const { return loopLengthMs.has_value() ? double(*loopLengthMs) : extras.value(QLatin1StringView("loopLengthMs")).toDouble(fallback_); }
-    int64_t transposeOr(int64_t fallback_ = 0) const { return transpose.has_value() ? int64_t(*transpose) : static_cast<int64_t>(extras.value(QLatin1StringView("transpose")).toInteger(fallback_)); }
-    int64_t velocityOffsetOr(int64_t fallback_ = 0) const { return velocityOffset.has_value() ? int64_t(*velocityOffset) : static_cast<int64_t>(extras.value(QLatin1StringView("velocityOffset")).toInteger(fallback_)); }
+    double loopLengthMsOr(double fallback_ = 0) const { return cold_.get().loopLengthMs.has_value() ? double(*cold_.get().loopLengthMs) : extras.value(QLatin1StringView("loopLengthMs")).toDouble(fallback_); }
+    int64_t transposeOr(int64_t fallback_ = 0) const { return cold_.get().transpose.has_value() ? int64_t(*cold_.get().transpose) : static_cast<int64_t>(extras.value(QLatin1StringView("transpose")).toInteger(fallback_)); }
+    int64_t velocityOffsetOr(int64_t fallback_ = 0) const { return cold_.get().velocityOffset.has_value() ? int64_t(*cold_.get().velocityOffset) : static_cast<int64_t>(extras.value(QLatin1StringView("velocityOffset")).toInteger(fallback_)); }
     QString mediaTypeOr(const QString& fallback_ = {}) const { return has(Field::MediaType) ? QString(toJsonString(mediaType)) : extras.value(QLatin1StringView("mediaType")).toString(fallback_); }
     QString sourceTypeOr(const QString& fallback_ = {}) const { return has(Field::SourceType) ? QString(toJsonString(sourceType)) : extras.value(QLatin1StringView("sourceType")).toString(fallback_); }
-    QString bindingKindOr(const QString& fallback_ = {}) const { return bindingKind.has_value() ? QString(toJsonString(*bindingKind)) : extras.value(QLatin1StringView("bindingKind")).toString(fallback_); }
-    QString workflowIdOr(const QString& fallback_ = {}) const { return workflowId.has_value() ? QString(*workflowId) : extras.value(QLatin1StringView("workflowId")).toString(fallback_); }
-    QString selectedOutputNodeIdOr(const QString& fallback_ = {}) const { return selectedOutputNodeId.has_value() ? QString(*selectedOutputNodeId) : extras.value(QLatin1StringView("selectedOutputNodeId")).toString(fallback_); }
-    QString promptOr(const QString& fallback_ = {}) const { return prompt.has_value() ? QString(*prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
-    QString negativePromptOr(const QString& fallback_ = {}) const { return negativePrompt.has_value() ? QString(*negativePrompt) : extras.value(QLatin1StringView("negativePrompt")).toString(fallback_); }
-    QString providerOr(const QString& fallback_ = {}) const { return provider.has_value() ? QString(*provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
-    QString modelOr(const QString& fallback_ = {}) const { return model.has_value() ? QString(*model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
-    QString voiceOr(const QString& fallback_ = {}) const { return voice.has_value() ? QString(*voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
-    QString sourceClipIdOr(const QString& fallback_ = {}) const { return sourceClipId.has_value() && sourceClipId->value.has_value() ? QString(*sourceClipId->value) : extras.value(QLatin1StringView("sourceClipId")).toString(fallback_); }
-    QString linkIdOr(const QString& fallback_ = {}) const { return linkId.has_value() ? QString(*linkId) : extras.value(QLatin1StringView("linkId")).toString(fallback_); }
-    double widthOr(double fallback_ = 0) const { return width.has_value() ? double(*width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
-    double heightOr(double fallback_ = 0) const { return height.has_value() ? double(*height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
-    QString aspectRatioOr(const QString& fallback_ = {}) const { return aspectRatio.has_value() ? QString(*aspectRatio) : extras.value(QLatin1StringView("aspectRatio")).toString(fallback_); }
-    QString resolutionOr(const QString& fallback_ = {}) const { return resolution.has_value() ? QString(*resolution) : extras.value(QLatin1StringView("resolution")).toString(fallback_); }
-    double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
-    double numInferenceStepsOr(double fallback_ = 0) const { return numInferenceSteps.has_value() ? double(*numInferenceSteps) : extras.value(QLatin1StringView("numInferenceSteps")).toDouble(fallback_); }
-    double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
-    QString dependencyHashOr(const QString& fallback_ = {}) const { return dependencyHash.has_value() ? QString(*dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
-    QString lastGeneratedHashOr(const QString& fallback_ = {}) const { return lastGeneratedHash.has_value() ? QString(*lastGeneratedHash) : extras.value(QLatin1StringView("lastGeneratedHash")).toString(fallback_); }
-    QString currentAssetIdOr(const QString& fallback_ = {}) const { return currentAssetId.has_value() ? QString(*currentAssetId) : extras.value(QLatin1StringView("currentAssetId")).toString(fallback_); }
-    QString activeTakeIdOr(const QString& fallback_ = {}) const { return activeTakeId.has_value() ? QString(*activeTakeId) : extras.value(QLatin1StringView("activeTakeId")).toString(fallback_); }
-    QString thumbnailAssetIdOr(const QString& fallback_ = {}) const { return thumbnailAssetId.has_value() ? QString(*thumbnailAssetId) : extras.value(QLatin1StringView("thumbnailAssetId")).toString(fallback_); }
-    QString waveformAssetIdOr(const QString& fallback_ = {}) const { return waveformAssetId.has_value() ? QString(*waveformAssetId) : extras.value(QLatin1StringView("waveformAssetId")).toString(fallback_); }
-    QString storyboardBoardIdOr(const QString& fallback_ = {}) const { return storyboardBoardId.has_value() ? QString(*storyboardBoardId) : extras.value(QLatin1StringView("storyboardBoardId")).toString(fallback_); }
-    QString storyboardShotIdOr(const QString& fallback_ = {}) const { return storyboardShotId.has_value() ? QString(*storyboardShotId) : extras.value(QLatin1StringView("storyboardShotId")).toString(fallback_); }
-    QString storyboardElementIdOr(const QString& fallback_ = {}) const { return storyboardElementId.has_value() ? QString(*storyboardElementId) : extras.value(QLatin1StringView("storyboardElementId")).toString(fallback_); }
-    QString storyboardElementRoleOr(const QString& fallback_ = {}) const { return storyboardElementRole.has_value() ? QString(*storyboardElementRole) : extras.value(QLatin1StringView("storyboardElementRole")).toString(fallback_); }
-    QString storyboardMaterializationBaselineOr(const QString& fallback_ = {}) const { return storyboardMaterializationBaseline.has_value() ? QString(*storyboardMaterializationBaseline) : extras.value(QLatin1StringView("storyboardMaterializationBaseline")).toString(fallback_); }
-    QString scriptIdOr(const QString& fallback_ = {}) const { return scriptId.has_value() ? QString(*scriptId) : extras.value(QLatin1StringView("scriptId")).toString(fallback_); }
-    QString scriptLineIdOr(const QString& fallback_ = {}) const { return scriptLineId.has_value() ? QString(*scriptLineId) : extras.value(QLatin1StringView("scriptLineId")).toString(fallback_); }
-    QString beatIdOr(const QString& fallback_ = {}) const { return beatId.has_value() ? QString(*beatId) : extras.value(QLatin1StringView("beatId")).toString(fallback_); }
+    QString bindingKindOr(const QString& fallback_ = {}) const { return cold_.get().bindingKind.has_value() ? QString(toJsonString(*cold_.get().bindingKind)) : extras.value(QLatin1StringView("bindingKind")).toString(fallback_); }
+    QString workflowIdOr(const QString& fallback_ = {}) const { return cold_.get().workflowId.has_value() ? QString(*cold_.get().workflowId) : extras.value(QLatin1StringView("workflowId")).toString(fallback_); }
+    QString selectedOutputNodeIdOr(const QString& fallback_ = {}) const { return cold_.get().selectedOutputNodeId.has_value() ? QString(*cold_.get().selectedOutputNodeId) : extras.value(QLatin1StringView("selectedOutputNodeId")).toString(fallback_); }
+    QString promptOr(const QString& fallback_ = {}) const { return cold_.get().prompt.has_value() ? QString(*cold_.get().prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
+    QString negativePromptOr(const QString& fallback_ = {}) const { return cold_.get().negativePrompt.has_value() ? QString(*cold_.get().negativePrompt) : extras.value(QLatin1StringView("negativePrompt")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return cold_.get().provider.has_value() ? QString(*cold_.get().provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return cold_.get().model.has_value() ? QString(*cold_.get().model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString voiceOr(const QString& fallback_ = {}) const { return cold_.get().voice.has_value() ? QString(*cold_.get().voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
+    QString sourceClipIdOr(const QString& fallback_ = {}) const { return cold_.get().sourceClipId.has_value() && cold_.get().sourceClipId->value.has_value() ? QString(*cold_.get().sourceClipId->value) : extras.value(QLatin1StringView("sourceClipId")).toString(fallback_); }
+    QString linkIdOr(const QString& fallback_ = {}) const { return cold_.get().linkId.has_value() ? QString(*cold_.get().linkId) : extras.value(QLatin1StringView("linkId")).toString(fallback_); }
+    double widthOr(double fallback_ = 0) const { return cold_.get().width.has_value() ? double(*cold_.get().width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
+    double heightOr(double fallback_ = 0) const { return cold_.get().height.has_value() ? double(*cold_.get().height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
+    QString aspectRatioOr(const QString& fallback_ = {}) const { return cold_.get().aspectRatio.has_value() ? QString(*cold_.get().aspectRatio) : extras.value(QLatin1StringView("aspectRatio")).toString(fallback_); }
+    QString resolutionOr(const QString& fallback_ = {}) const { return cold_.get().resolution.has_value() ? QString(*cold_.get().resolution) : extras.value(QLatin1StringView("resolution")).toString(fallback_); }
+    double strengthOr(double fallback_ = 0) const { return cold_.get().strength.has_value() ? double(*cold_.get().strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
+    double numInferenceStepsOr(double fallback_ = 0) const { return cold_.get().numInferenceSteps.has_value() ? double(*cold_.get().numInferenceSteps) : extras.value(QLatin1StringView("numInferenceSteps")).toDouble(fallback_); }
+    double seedOr(double fallback_ = 0) const { return cold_.get().seed.has_value() ? double(*cold_.get().seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
+    QString dependencyHashOr(const QString& fallback_ = {}) const { return cold_.get().dependencyHash.has_value() ? QString(*cold_.get().dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
+    QString lastGeneratedHashOr(const QString& fallback_ = {}) const { return cold_.get().lastGeneratedHash.has_value() ? QString(*cold_.get().lastGeneratedHash) : extras.value(QLatin1StringView("lastGeneratedHash")).toString(fallback_); }
+    QString currentAssetIdOr(const QString& fallback_ = {}) const { return cold_.get().currentAssetId.has_value() ? QString(*cold_.get().currentAssetId) : extras.value(QLatin1StringView("currentAssetId")).toString(fallback_); }
+    QString activeTakeIdOr(const QString& fallback_ = {}) const { return cold_.get().activeTakeId.has_value() ? QString(*cold_.get().activeTakeId) : extras.value(QLatin1StringView("activeTakeId")).toString(fallback_); }
+    QString thumbnailAssetIdOr(const QString& fallback_ = {}) const { return cold_.get().thumbnailAssetId.has_value() ? QString(*cold_.get().thumbnailAssetId) : extras.value(QLatin1StringView("thumbnailAssetId")).toString(fallback_); }
+    QString waveformAssetIdOr(const QString& fallback_ = {}) const { return cold_.get().waveformAssetId.has_value() ? QString(*cold_.get().waveformAssetId) : extras.value(QLatin1StringView("waveformAssetId")).toString(fallback_); }
+    QString storyboardBoardIdOr(const QString& fallback_ = {}) const { return cold_.get().storyboardBoardId.has_value() ? QString(*cold_.get().storyboardBoardId) : extras.value(QLatin1StringView("storyboardBoardId")).toString(fallback_); }
+    QString storyboardShotIdOr(const QString& fallback_ = {}) const { return cold_.get().storyboardShotId.has_value() ? QString(*cold_.get().storyboardShotId) : extras.value(QLatin1StringView("storyboardShotId")).toString(fallback_); }
+    QString storyboardElementIdOr(const QString& fallback_ = {}) const { return cold_.get().storyboardElementId.has_value() ? QString(*cold_.get().storyboardElementId) : extras.value(QLatin1StringView("storyboardElementId")).toString(fallback_); }
+    QString storyboardElementRoleOr(const QString& fallback_ = {}) const { return cold_.get().storyboardElementRole.has_value() ? QString(*cold_.get().storyboardElementRole) : extras.value(QLatin1StringView("storyboardElementRole")).toString(fallback_); }
+    QString storyboardMaterializationBaselineOr(const QString& fallback_ = {}) const { return cold_.get().storyboardMaterializationBaseline.has_value() ? QString(*cold_.get().storyboardMaterializationBaseline) : extras.value(QLatin1StringView("storyboardMaterializationBaseline")).toString(fallback_); }
+    QString scriptIdOr(const QString& fallback_ = {}) const { return cold_.get().scriptId.has_value() ? QString(*cold_.get().scriptId) : extras.value(QLatin1StringView("scriptId")).toString(fallback_); }
+    QString scriptLineIdOr(const QString& fallback_ = {}) const { return cold_.get().scriptLineId.has_value() ? QString(*cold_.get().scriptLineId) : extras.value(QLatin1StringView("scriptLineId")).toString(fallback_); }
+    QString beatIdOr(const QString& fallback_ = {}) const { return cold_.get().beatId.has_value() ? QString(*cold_.get().beatId) : extras.value(QLatin1StringView("beatId")).toString(fallback_); }
     QString statusOr(const QString& fallback_ = {}) const { return has(Field::Status) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
     bool lockedOr(bool fallback_ = false) const { return has(Field::Locked) ? bool(locked) : extras.value(QLatin1StringView("locked")).toBool(fallback_); }
-    bool mutedOr(bool fallback_ = false) const { return muted.has_value() ? bool(*muted) : extras.value(QLatin1StringView("muted")).toBool(fallback_); }
-    bool hiddenOr(bool fallback_ = false) const { return hidden.has_value() ? bool(*hidden) : extras.value(QLatin1StringView("hidden")).toBool(fallback_); }
+    bool mutedOr(bool fallback_ = false) const { return cold_.get().muted.has_value() ? bool(*cold_.get().muted) : extras.value(QLatin1StringView("muted")).toBool(fallback_); }
+    bool hiddenOr(bool fallback_ = false) const { return cold_.get().hidden.has_value() ? bool(*cold_.get().hidden) : extras.value(QLatin1StringView("hidden")).toBool(fallback_); }
     double opacityOr(double fallback_ = 0) const { return opacity.has_value() ? double(*opacity) : extras.value(QLatin1StringView("opacity")).toDouble(fallback_); }
-    QString blendModeOr(const QString& fallback_ = {}) const { return blendMode.has_value() ? QString(toJsonString(*blendMode)) : extras.value(QLatin1StringView("blendMode")).toString(fallback_); }
-    double speedMultiplierOr(double fallback_ = 0) const { return speedMultiplier.has_value() ? double(*speedMultiplier) : extras.value(QLatin1StringView("speedMultiplier")).toDouble(fallback_); }
-    bool speedBakedOr(bool fallback_ = false) const { return speedBaked.has_value() ? bool(*speedBaked) : extras.value(QLatin1StringView("speedBaked")).toBool(fallback_); }
+    QString blendModeOr(const QString& fallback_ = {}) const { return cold_.get().blendMode.has_value() ? QString(toJsonString(*cold_.get().blendMode)) : extras.value(QLatin1StringView("blendMode")).toString(fallback_); }
+    double speedMultiplierOr(double fallback_ = 0) const { return cold_.get().speedMultiplier.has_value() ? double(*cold_.get().speedMultiplier) : extras.value(QLatin1StringView("speedMultiplier")).toDouble(fallback_); }
+    bool speedBakedOr(bool fallback_ = false) const { return cold_.get().speedBaked.has_value() ? bool(*cold_.get().speedBaked) : extras.value(QLatin1StringView("speedBaked")).toBool(fallback_); }
     double volumeDbOr(double fallback_ = 0) const { return volumeDb.has_value() ? double(*volumeDb) : extras.value(QLatin1StringView("volumeDb")).toDouble(fallback_); }
     double fadeInMsOr(double fallback_ = 0) const { return fadeInMs.has_value() ? double(*fadeInMs) : extras.value(QLatin1StringView("fadeInMs")).toDouble(fallback_); }
     double fadeOutMsOr(double fallback_ = 0) const { return fadeOutMs.has_value() ? double(*fadeOutMs) : extras.value(QLatin1StringView("fadeOutMs")).toDouble(fallback_); }
-    QString fadeInShapeOr(const QString& fallback_ = {}) const { return fadeInShape.has_value() ? QString(toJsonString(*fadeInShape)) : extras.value(QLatin1StringView("fadeInShape")).toString(fallback_); }
-    QString fadeOutShapeOr(const QString& fallback_ = {}) const { return fadeOutShape.has_value() ? QString(toJsonString(*fadeOutShape)) : extras.value(QLatin1StringView("fadeOutShape")).toString(fallback_); }
-    QString audioRoleOr(const QString& fallback_ = {}) const { return audioRole.has_value() ? QString(toJsonString(*audioRole)) : extras.value(QLatin1StringView("audioRole")).toString(fallback_); }
-    double borderRadiusOr(double fallback_ = 0) const { return borderRadius.has_value() ? double(*borderRadius) : extras.value(QLatin1StringView("borderRadius")).toDouble(fallback_); }
-    QString speakerOr(const QString& fallback_ = {}) const { return speaker.has_value() ? QString(*speaker) : extras.value(QLatin1StringView("speaker")).toString(fallback_); }
-    QString paragraphIdOr(const QString& fallback_ = {}) const { return paragraphId.has_value() ? QString(*paragraphId) : extras.value(QLatin1StringView("paragraphId")).toString(fallback_); }
-    QString labelColorOr(const QString& fallback_ = {}) const { return labelColor.has_value() ? QString(*labelColor) : extras.value(QLatin1StringView("labelColor")).toString(fallback_); }
-    QString parentIdOr(const QString& fallback_ = {}) const { return parentId.has_value() ? QString(*parentId) : extras.value(QLatin1StringView("parentId")).toString(fallback_); }
-    QString sourceSceneOr(const QString& fallback_ = {}) const { return sourceScene.has_value() ? QString(*sourceScene) : extras.value(QLatin1StringView("sourceScene")).toString(fallback_); }
-    QString compositionIdOr(const QString& fallback_ = {}) const { return compositionId.has_value() ? QString(*compositionId) : extras.value(QLatin1StringView("compositionId")).toString(fallback_); }
-    int64_t patternPhaseTicksOr(int64_t fallback_ = 0) const { return patternPhaseTicks.has_value() ? int64_t(*patternPhaseTicks) : static_cast<int64_t>(extras.value(QLatin1StringView("patternPhaseTicks")).toInteger(fallback_)); }
+    QString fadeInShapeOr(const QString& fallback_ = {}) const { return cold_.get().fadeInShape.has_value() ? QString(toJsonString(*cold_.get().fadeInShape)) : extras.value(QLatin1StringView("fadeInShape")).toString(fallback_); }
+    QString fadeOutShapeOr(const QString& fallback_ = {}) const { return cold_.get().fadeOutShape.has_value() ? QString(toJsonString(*cold_.get().fadeOutShape)) : extras.value(QLatin1StringView("fadeOutShape")).toString(fallback_); }
+    QString audioRoleOr(const QString& fallback_ = {}) const { return cold_.get().audioRole.has_value() ? QString(toJsonString(*cold_.get().audioRole)) : extras.value(QLatin1StringView("audioRole")).toString(fallback_); }
+    double borderRadiusOr(double fallback_ = 0) const { return cold_.get().borderRadius.has_value() ? double(*cold_.get().borderRadius) : extras.value(QLatin1StringView("borderRadius")).toDouble(fallback_); }
+    QString speakerOr(const QString& fallback_ = {}) const { return cold_.get().speaker.has_value() ? QString(*cold_.get().speaker) : extras.value(QLatin1StringView("speaker")).toString(fallback_); }
+    QString paragraphIdOr(const QString& fallback_ = {}) const { return cold_.get().paragraphId.has_value() ? QString(*cold_.get().paragraphId) : extras.value(QLatin1StringView("paragraphId")).toString(fallback_); }
+    QString labelColorOr(const QString& fallback_ = {}) const { return cold_.get().labelColor.has_value() ? QString(*cold_.get().labelColor) : extras.value(QLatin1StringView("labelColor")).toString(fallback_); }
+    QString parentIdOr(const QString& fallback_ = {}) const { return cold_.get().parentId.has_value() ? QString(*cold_.get().parentId) : extras.value(QLatin1StringView("parentId")).toString(fallback_); }
+    QString sourceSceneOr(const QString& fallback_ = {}) const { return cold_.get().sourceScene.has_value() ? QString(*cold_.get().sourceScene) : extras.value(QLatin1StringView("sourceScene")).toString(fallback_); }
+    QString compositionIdOr(const QString& fallback_ = {}) const { return cold_.get().compositionId.has_value() ? QString(*cold_.get().compositionId) : extras.value(QLatin1StringView("compositionId")).toString(fallback_); }
+    int64_t patternPhaseTicksOr(int64_t fallback_ = 0) const { return cold_.get().patternPhaseTicks.has_value() ? int64_t(*cold_.get().patternPhaseTicks) : static_cast<int64_t>(extras.value(QLatin1StringView("patternPhaseTicks")).toInteger(fallback_)); }
 };
 
 struct TimelineMarker {
@@ -9102,7 +9235,9 @@ struct TimelineSequenceResponseStoryboardMaterializationsItem {
     QString stageOr(const QString& fallback_ = {}) const { return stage.has_value() ? QString(toJsonString(*stage)) : extras.value(QLatin1StringView("stage")).toString(fallback_); }
 };
 
-struct TimelineSequenceResponse {
+// The fields of TimelineSequenceResponse that edits seldom write (D26). TimelineSequenceResponse holds them in
+// `cold_`, so a copy of it shares them.
+struct TimelineSequenceResponseCold {
     std::optional<int64_t> workingColorSpaceVersion{};
     std::optional<bool> dropFrame{};
     QString id{};
@@ -9113,15 +9248,11 @@ struct TimelineSequenceResponse {
     double width{};
     double height{};
     double durationMs{};
-    Rows<TimelineTrack> tracks{};
     std::optional<List<TimelineTrackFolder>> trackFolders{};
-    Rows<TimelineClip> clips{};
-    List<TimelineMarker> markers{};
     std::optional<List<TimelineSequenceResponseStoryboardMaterializationsItem>> storyboardMaterializations{};
     std::optional<List<TranscriptLine>> transcript{};
     std::optional<bool> scriptEnabled{};
     std::optional<Box<TimelineTempo>> tempo{};
-    std::optional<Box<TimelineMasterChannel>> master{};
     std::optional<Box<TimelineMusic>> music{};
     std::optional<Box<TimelineSetup>> setup{};
     std::optional<Nullable<QString>> templateId{};
@@ -9131,6 +9262,18 @@ struct TimelineSequenceResponse {
     QString createdAt{};
     QString updatedAt{};
     std::optional<int64_t> schemaVersion{};
+
+    bool operator==(const TimelineSequenceResponseCold&) const = default;
+    // The value with each field at its default. An absent part reads it.
+    static const TimelineSequenceResponseCold& empty();
+};
+
+struct TimelineSequenceResponse {
+    Rows<TimelineTrack> tracks{};
+    Rows<TimelineClip> clips{};
+    List<TimelineMarker> markers{};
+    std::optional<Box<TimelineMasterChannel>> master{};
+    ColdPart<TimelineSequenceResponseCold> cold_{};
     QJsonObject extras;
     std::bitset<12> omittedFields_{};
 
@@ -9140,38 +9283,66 @@ struct TimelineSequenceResponse {
     bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
     void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
 
+    // The fields in `cold_`. Write one with `editCold().<field> = value`, which copies a shared part first.
+    const TimelineSequenceResponseCold& cold() const { return cold_.get(); }
+    TimelineSequenceResponseCold& editCold() { return cold_.edit(); }
+    const std::optional<int64_t>& workingColorSpaceVersion() const { return cold_.get().workingColorSpaceVersion; }
+    const std::optional<bool>& dropFrame() const { return cold_.get().dropFrame; }
+    const QString& id() const { return cold_.get().id; }
+    const QString& projectId() const { return cold_.get().projectId; }
+    const std::optional<QString>& workflowId() const { return cold_.get().workflowId; }
+    const QString& name() const { return cold_.get().name; }
+    const double& fps() const { return cold_.get().fps; }
+    const double& width() const { return cold_.get().width; }
+    const double& height() const { return cold_.get().height; }
+    const double& durationMs() const { return cold_.get().durationMs; }
+    const std::optional<List<TimelineTrackFolder>>& trackFolders() const { return cold_.get().trackFolders; }
+    const std::optional<List<TimelineSequenceResponseStoryboardMaterializationsItem>>& storyboardMaterializations() const { return cold_.get().storyboardMaterializations; }
+    const std::optional<List<TranscriptLine>>& transcript() const { return cold_.get().transcript; }
+    const std::optional<bool>& scriptEnabled() const { return cold_.get().scriptEnabled; }
+    const std::optional<Box<TimelineTempo>>& tempo() const { return cold_.get().tempo; }
+    const std::optional<Box<TimelineMusic>>& music() const { return cold_.get().music; }
+    const std::optional<Box<TimelineSetup>>& setup() const { return cold_.get().setup; }
+    const std::optional<Nullable<QString>>& templateId() const { return cold_.get().templateId; }
+    const std::optional<Nullable<Box<TimelineSource>>>& source() const { return cold_.get().source; }
+    const std::optional<List<MediaTrack>>& mediaTracks() const { return cold_.get().mediaTracks; }
+    const std::optional<Nullable<Box<TimelineCamera2d>>>& camera2d() const { return cold_.get().camera2d; }
+    const QString& createdAt() const { return cold_.get().createdAt; }
+    const QString& updatedAt() const { return cold_.get().updatedAt; }
+    const std::optional<int64_t>& schemaVersion() const { return cold_.get().schemaVersion; }
+
     bool operator==(const TimelineSequenceResponse&) const = default;
-    TimelineSequenceResponse withId(QString value) const { TimelineSequenceResponse copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
-    TimelineSequenceResponse withProjectId(QString value) const { TimelineSequenceResponse copy = *this; copy.projectId = std::move(value); copy.setOmitted(Field::ProjectId, false); dropExtrasKey(copy.extras, QStringLiteral("projectId")); return copy; }
-    TimelineSequenceResponse withName(QString value) const { TimelineSequenceResponse copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
-    TimelineSequenceResponse withFps(double value) const { TimelineSequenceResponse copy = *this; copy.fps = std::move(value); copy.setOmitted(Field::Fps, false); dropExtrasKey(copy.extras, QStringLiteral("fps")); return copy; }
-    TimelineSequenceResponse withWidth(double value) const { TimelineSequenceResponse copy = *this; copy.width = std::move(value); copy.setOmitted(Field::Width, false); dropExtrasKey(copy.extras, QStringLiteral("width")); return copy; }
-    TimelineSequenceResponse withHeight(double value) const { TimelineSequenceResponse copy = *this; copy.height = std::move(value); copy.setOmitted(Field::Height, false); dropExtrasKey(copy.extras, QStringLiteral("height")); return copy; }
-    TimelineSequenceResponse withDurationMs(double value) const { TimelineSequenceResponse copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    TimelineSequenceResponse withId(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TimelineSequenceResponse withProjectId(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().projectId = std::move(value); copy.setOmitted(Field::ProjectId, false); dropExtrasKey(copy.extras, QStringLiteral("projectId")); return copy; }
+    TimelineSequenceResponse withName(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    TimelineSequenceResponse withFps(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().fps = std::move(value); copy.setOmitted(Field::Fps, false); dropExtrasKey(copy.extras, QStringLiteral("fps")); return copy; }
+    TimelineSequenceResponse withWidth(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().width = std::move(value); copy.setOmitted(Field::Width, false); dropExtrasKey(copy.extras, QStringLiteral("width")); return copy; }
+    TimelineSequenceResponse withHeight(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().height = std::move(value); copy.setOmitted(Field::Height, false); dropExtrasKey(copy.extras, QStringLiteral("height")); return copy; }
+    TimelineSequenceResponse withDurationMs(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
     TimelineSequenceResponse withTracks(Rows<TimelineTrack> value) const { TimelineSequenceResponse copy = *this; copy.tracks = std::move(value); copy.setOmitted(Field::Tracks, false); dropExtrasKey(copy.extras, QStringLiteral("tracks")); return copy; }
     TimelineSequenceResponse withClips(Rows<TimelineClip> value) const { TimelineSequenceResponse copy = *this; copy.clips = std::move(value); copy.setOmitted(Field::Clips, false); dropExtrasKey(copy.extras, QStringLiteral("clips")); return copy; }
     TimelineSequenceResponse withMarkers(List<TimelineMarker> value) const { TimelineSequenceResponse copy = *this; copy.markers = std::move(value); copy.setOmitted(Field::Markers, false); dropExtrasKey(copy.extras, QStringLiteral("markers")); return copy; }
-    TimelineSequenceResponse withCreatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.createdAt = std::move(value); copy.setOmitted(Field::CreatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("createdAt")); return copy; }
-    TimelineSequenceResponse withUpdatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.updatedAt = std::move(value); copy.setOmitted(Field::UpdatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("updatedAt")); return copy; }
+    TimelineSequenceResponse withCreatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().createdAt = std::move(value); copy.setOmitted(Field::CreatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("createdAt")); return copy; }
+    TimelineSequenceResponse withUpdatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().updatedAt = std::move(value); copy.setOmitted(Field::UpdatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("updatedAt")); return copy; }
 
     static TimelineSequenceResponse fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t workingColorSpaceVersionOr(int64_t fallback_ = 0) const { return workingColorSpaceVersion.has_value() ? int64_t(*workingColorSpaceVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("workingColorSpaceVersion")).toInteger(fallback_)); }
-    bool dropFrameOr(bool fallback_ = false) const { return dropFrame.has_value() ? bool(*dropFrame) : extras.value(QLatin1StringView("dropFrame")).toBool(fallback_); }
-    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString projectIdOr(const QString& fallback_ = {}) const { return has(Field::ProjectId) ? QString(projectId) : extras.value(QLatin1StringView("projectId")).toString(fallback_); }
-    QString workflowIdOr(const QString& fallback_ = {}) const { return workflowId.has_value() ? QString(*workflowId) : extras.value(QLatin1StringView("workflowId")).toString(fallback_); }
-    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
-    double fpsOr(double fallback_ = 0) const { return has(Field::Fps) ? double(fps) : extras.value(QLatin1StringView("fps")).toDouble(fallback_); }
-    double widthOr(double fallback_ = 0) const { return has(Field::Width) ? double(width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
-    double heightOr(double fallback_ = 0) const { return has(Field::Height) ? double(height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
-    bool scriptEnabledOr(bool fallback_ = false) const { return scriptEnabled.has_value() ? bool(*scriptEnabled) : extras.value(QLatin1StringView("scriptEnabled")).toBool(fallback_); }
-    QString templateIdOr(const QString& fallback_ = {}) const { return templateId.has_value() && templateId->value.has_value() ? QString(*templateId->value) : extras.value(QLatin1StringView("templateId")).toString(fallback_); }
-    QString createdAtOr(const QString& fallback_ = {}) const { return has(Field::CreatedAt) ? QString(createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
-    QString updatedAtOr(const QString& fallback_ = {}) const { return has(Field::UpdatedAt) ? QString(updatedAt) : extras.value(QLatin1StringView("updatedAt")).toString(fallback_); }
-    int64_t schemaVersionOr(int64_t fallback_ = 0) const { return schemaVersion.has_value() ? int64_t(*schemaVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("schemaVersion")).toInteger(fallback_)); }
+    int64_t workingColorSpaceVersionOr(int64_t fallback_ = 0) const { return cold_.get().workingColorSpaceVersion.has_value() ? int64_t(*cold_.get().workingColorSpaceVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("workingColorSpaceVersion")).toInteger(fallback_)); }
+    bool dropFrameOr(bool fallback_ = false) const { return cold_.get().dropFrame.has_value() ? bool(*cold_.get().dropFrame) : extras.value(QLatin1StringView("dropFrame")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(cold_.get().id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString projectIdOr(const QString& fallback_ = {}) const { return has(Field::ProjectId) ? QString(cold_.get().projectId) : extras.value(QLatin1StringView("projectId")).toString(fallback_); }
+    QString workflowIdOr(const QString& fallback_ = {}) const { return cold_.get().workflowId.has_value() ? QString(*cold_.get().workflowId) : extras.value(QLatin1StringView("workflowId")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(cold_.get().name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    double fpsOr(double fallback_ = 0) const { return has(Field::Fps) ? double(cold_.get().fps) : extras.value(QLatin1StringView("fps")).toDouble(fallback_); }
+    double widthOr(double fallback_ = 0) const { return has(Field::Width) ? double(cold_.get().width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
+    double heightOr(double fallback_ = 0) const { return has(Field::Height) ? double(cold_.get().height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(cold_.get().durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    bool scriptEnabledOr(bool fallback_ = false) const { return cold_.get().scriptEnabled.has_value() ? bool(*cold_.get().scriptEnabled) : extras.value(QLatin1StringView("scriptEnabled")).toBool(fallback_); }
+    QString templateIdOr(const QString& fallback_ = {}) const { return cold_.get().templateId.has_value() && cold_.get().templateId->value.has_value() ? QString(*cold_.get().templateId->value) : extras.value(QLatin1StringView("templateId")).toString(fallback_); }
+    QString createdAtOr(const QString& fallback_ = {}) const { return has(Field::CreatedAt) ? QString(cold_.get().createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
+    QString updatedAtOr(const QString& fallback_ = {}) const { return has(Field::UpdatedAt) ? QString(cold_.get().updatedAt) : extras.value(QLatin1StringView("updatedAt")).toString(fallback_); }
+    int64_t schemaVersionOr(int64_t fallback_ = 0) const { return cold_.get().schemaVersion.has_value() ? int64_t(*cold_.get().schemaVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("schemaVersion")).toInteger(fallback_)); }
 };
 
 using Document = TimelineSequenceResponse;

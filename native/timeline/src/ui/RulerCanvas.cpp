@@ -151,7 +151,7 @@ QJsonValue RulerCanvas::tempoKey() const {
     if (!m_timeline) { return QJsonValue(); }
     const auto& document = m_timeline->timeline().document();
     // json-boundary: the key is the encoded tempo, compared as a whole
-    return document.tempo ? QJsonValue(document.tempo->get().toJson()) : QJsonValue(document.extras.value(u"tempo"));
+    return document.tempo() ? QJsonValue(document.tempo()->get().toJson()) : QJsonValue(document.extras.value(u"tempo"));
 }
 
 void RulerCanvas::timelineEdited() {

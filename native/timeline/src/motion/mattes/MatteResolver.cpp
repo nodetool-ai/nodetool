@@ -43,8 +43,8 @@ void MatteResolver::scan(bool all) {
         QString id;
         QString matteMediaPath;
         QString matteStatus;
-        if (node.generatedMatte) {
-            const auto& matte = node.generatedMatte->get();
+        if (node.generatedMatte()) {
+            const auto& matte = node.generatedMatte()->get();
             id = matte.assetIdOr();
             matteMediaPath = matte.extras.value(u"mediaPath").toString();
             matteStatus = matte.statusOr(QStringLiteral("ready"));

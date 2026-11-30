@@ -547,6 +547,60 @@ Reason: the leaf-size sweep shows `BL=1` (default) achieves 559 KB build size
 and 1,080 B/edit, balancing memory footprint and per-edit copy cost without
 special-casing `MidiNote` in the generator.
 
+### D26: Seldom-written fields of a clip, a note and the root share one cold part
+
+`INLINE_FIELDS` in the generator names the inline fields of `TimelineClip`,
+`MidiNote` and `TimelineSequenceResponse`. Each other field of these structs
+moves to a generated `<Name>Cold` struct. The parent holds it in one
+`ColdPart<<Name>Cold> cold_` member:
+
+- A read of a cold field calls its getter, for example `clip.prompt()`.
+- A write uses `clip.editCold().prompt = value`. `editCold()` copies the part
+  when another node shares it, and writes in place when this node holds the
+  only reference.
+- The part is absent while every cold field holds its default. An absent part
+  reads `<Name>Cold::empty()`, an immutable value, so a clip or a note with no
+  cold key allocates no part.
+- `ColdPart::operator==` compares by address first and then by value, so an
+  absent part equals a part that holds only defaults.
+- `withX`, `xOr`, `has`, `fromJson`, `toJson` and the getter check keep their
+  signatures. A required cold field keeps its `omittedFields_` bit.
+
+The inline fields are the fields that a gesture or a frequent edit writes:
+start, duration, track, trim, gain, fades, opacity, transform, notes and
+controller lanes for a clip, the pitch, timing and velocity of a note, and
+the rows, markers and master channel of the root. The fields that
+`LaneClipModel` and `TransformGizmoController` read as data members also stay
+inline. Unknown keys and the omitted bits stay inline, so `extras` keeps its
+D2 meaning.
+
+Reason: an edit copies the struct that it changes, and each undo step keeps
+the copy (D4). Before this decision a clip move kept a 2,288 B clip and a
+656 B root. An edit of a cold field copies the inline part and the cold part,
+which costs about the old struct size. An edit of an inline field copies only
+the inline part.
+
+Measured on arm64 macOS:
+
+| Measurement | Before | After |
+|---|---:|---:|
+| `sizeof(TimelineClip)` / `TimelineClipCold` | 2,288 / – | 480 / 1,824 |
+| `sizeof(MidiNote)` / `MidiNoteCold` | 128 / – | 88 / 56 |
+| `sizeof(Document)` / `TimelineSequenceResponseCold` | 656 / – | 144 / 528 |
+| `bytesKeptPerUndoStep`: `model_change`, `agent` | 3,488 | 1,168 |
+| `bytesKeptPerUndoStep`: `clip_drag` | 6,048 | 1,920 |
+| `bytesKeptPerUndoStep`: `note_patch`, `agent_note_patch`, `undo_redo` | 4,288 | 1,888 |
+| `bytesKeptPerUndoStep`: `note_drag` | 7,360 | 4,000 |
+| Stress load (R9): time, live, heap, `operator new` peak | 20 ms, 8.31 MB, 11.50 MB, 10.03 MB | 20 ms, 7.53 MB, 10.19 MB, 9.26 MB |
+| 100 mixed stress edits (Q10) | 366,240 B | 167,200 B |
+
+The note scenarios keep four inner nodes at 272 B each (1,088 B), which the
+tree depth sets, not the struct sizes.
+
+`tst_timeline_codegen` locks the sizes with a `static_assert`, and
+`retainedTreeBytes` in `TimelineModel.cpp` adds the size of each cold part
+that an undo step copied.
+
 ## Data layout
 
 The generator writes the document types into namespace `nt::schema`. The root
@@ -620,6 +674,9 @@ Layout rules:
 - A note is a value in the leaf. A box for each note adds one allocation for
   each note. The walk compares notes by value inside a changed leaf only.
 - Runtime data is not in the tree (D13).
+- `TimelineClip`, `MidiNote` and the root keep their seldom-written fields in
+  a shared `<Name>Cold` part (D26). The example above shows the fields before
+  that split.
 
 ## Generated code
 

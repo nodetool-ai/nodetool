@@ -13,6 +13,13 @@
 
 #include <optional>
 
+// An edit copies the inline part of a clip, a note and the root, and each undo
+// step keeps that copy (D26). These ceilings hold the split; lower them when a
+// field moves to the cold part, and raise one only with a measured reason.
+static_assert(sizeof(nt::schema::TimelineClip) <= 480, "TimelineClip grew: move a seldom-written field to TimelineClipCold");
+static_assert(sizeof(nt::schema::MidiNote) <= 88, "MidiNote grew: move a seldom-written field to MidiNoteCold");
+static_assert(sizeof(nt::schema::Document) <= 144, "Document grew: move a seldom-written field to TimelineSequenceResponseCold");
+
 namespace {
 
 QString describeJsonDiff(const QJsonValue& actual, const QJsonValue& expected, const QString& path = QStringLiteral("$")) {
@@ -170,6 +177,36 @@ private slots:
         const std::size_t after = nt::test::heapBytesInUse();
         QVERIFY2(before > after && before - after >= std::size_t(kPayload / 2),
                  qPrintable(QStringLiteral("released %1 bytes").arg(qint64(before) - qint64(after))));
+    }
+
+    // A clip copy shares the cold part. A write copies a shared part first and
+    // writes an unshared part in place. A clip with no cold key allocates no
+    // part, and it equals a clip whose part holds only defaults (D26).
+    void coldPartIsSharedAndCopiedOnWrite() {
+        using nt::schema::TimelineClip;
+        using nt::schema::TimelineClipCold;
+        TimelineClip clip = TimelineClip::fromJson({{"id", "c"}, {"startMs", 10}, {"prompt", "p"}});
+        QCOMPARE(clip.prompt().value_or(QString()), QStringLiteral("p"));
+        const TimelineClip copy = clip;
+        QCOMPARE(&copy.cold(), &clip.cold());
+        const TimelineClip moved = clip.withStartMs(20);
+        QCOMPARE(&moved.cold(), &clip.cold());
+
+        clip.editCold().prompt = QStringLiteral("q");
+        QVERIFY(&copy.cold() != &clip.cold());
+        QCOMPARE(copy.prompt().value_or(QString()), QStringLiteral("p"));
+        QCOMPARE(clip.toJson().value(QStringLiteral("prompt")).toString(), QStringLiteral("q"));
+        const TimelineClipCold* unshared = &clip.cold();
+        clip.editCold().model = QStringLiteral("m");
+        QCOMPARE(&clip.cold(), unshared);
+
+        const TimelineClip plain = TimelineClip::fromJson({{"id", "c"}, {"startMs", 10}});
+        QCOMPARE(&plain.cold(), &TimelineClipCold::empty());
+        TimelineClip defaults = plain;
+        defaults.editCold().prompt = std::nullopt;
+        QVERIFY(&defaults.cold() != &plain.cold());
+        QVERIFY(defaults == plain);
+        QCOMPARE(defaults.toJson(), plain.toJson());
     }
 
     void roundTripsEffectsFixtures() {

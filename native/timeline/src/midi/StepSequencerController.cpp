@@ -299,8 +299,8 @@ QVariantMap StepSequencerController::createPatternRegion(const QString& trackId,
         const double bpm = nt::doc::tempoBpm(timelineDocument);
         double beatUnit = 4.0;
         double beatsPerBar = 4.0;
-        if (timelineDocument.tempo) {
-            const auto& signature = timelineDocument.tempo->get().timeSignature;
+        if (timelineDocument.tempo()) {
+            const auto& signature = timelineDocument.tempo()->get().timeSignature;
             beatUnit = signature.beatUnitOr(4);
             beatsPerBar = signature.beatsPerBarOr(4);
         }

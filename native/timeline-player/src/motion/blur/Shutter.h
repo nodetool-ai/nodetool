@@ -30,8 +30,8 @@ inline Shutter resolveShutter(const QJsonObject& options) {
 
 // The shutter a typed clip node authors, or nothing when its `motionBlur` is not an object.
 inline std::optional<Shutter> clipShutter(const schema::TimelineClip& node) {
-    if (node.motionBlur) {
-        const auto& blur = node.motionBlur->get();
+    if (node.motionBlur()) {
+        const auto& blur = node.motionBlur()->get();
         using Field = schema::TimelineClipMotionBlur::Field;
         return resolveShutter(QJsonObject{
             {QStringLiteral("samplesPerFrame"), blur.has(Field::SamplesPerFrame)

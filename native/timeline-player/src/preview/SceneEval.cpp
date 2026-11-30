@@ -270,11 +270,11 @@ LinkFields linkFromJson(const QJsonObject& link) {
 }
 std::vector<LinkFields> animationLinkFields(const schema::TimelineClip& node) {
     std::vector<LinkFields> out;
-    if (!node.animationLinks) {
+    if (!node.animationLinks()) {
         for (const auto& value : node.extras.value(u"animationLinks").toArray()) { out.push_back(linkFromJson(value.toObject())); }
         return out;
     }
-    for (const auto& item : *node.animationLinks) {
+    for (const auto& item : *node.animationLinks()) {
         if (const auto* wiggle = std::get_if<schema::TimelineClipAnimationLinksItemOption1>(&item)) {
             LinkFields f;
             f.target = schema::toJsonString(wiggle->target);
@@ -472,7 +472,7 @@ std::unordered_map<std::string, scene::TextStyle> flexTextStylesAt(const std::ve
     for (const Clip* c : clips) {
         const auto& cnode = c->node.get();
         const QJsonArray animations = preview::animationsJson(cnode);  // json-boundary: scene and motion parsers take QJsonObject or QJsonArray
-        if (!preview::fieldIsObject(cnode.textStyle, cnode.extras, u"textStyle") || animations.isEmpty() || !inFlexTree(*c)) continue;
+        if (!preview::fieldIsObject(cnode.textStyle(), cnode.extras, u"textStyle") || animations.isEmpty() || !inFlexTree(*c)) continue;
         const auto& s = sceneOf(*c);
         const auto compiled = compiledFor(s.animations, *c, w, h);
         const double localMs = steppedTime(*c, t) - c->startMs;
@@ -577,7 +577,7 @@ std::vector<const Clip*> expandTemporal(const std::vector<Clip>& clips, std::deq
                 copy.startMs = clip.startMs + index * r.timeStepMs;
                 auto cs = std::make_shared<scene::ClipScene>(s);
                 cs->repeater.reset();
-                preview::editClipNode(copy, [](schema::TimelineClip& n) { n.layout.reset(); n.extras.remove("layout"); });
+                preview::editClipNode(copy, [](schema::TimelineClip& n) { n.editCold().layout.reset(); n.extras.remove("layout"); });
                 const double hue = index * r.hueDegrees, brightness = index * r.brightness;
                 if (hue != 0 || brightness != 0) {
                     cs->anyEnabledEffect = true;
@@ -606,7 +606,7 @@ std::vector<const Clip*> expandTemporal(const std::vector<Clip>& clips, std::deq
                 Clip copy = *instance;
                 copy.id = instance->id + ":echo:" + std::to_string(index);
                 copy.name = instance->name + " echo " + std::to_string(index);
-                preview::editClipNode(copy, [](schema::TimelineClip& n) { n.layout.reset(); n.extras.remove("layout"); });
+                preview::editClipNode(copy, [](schema::TimelineClip& n) { n.editCold().layout.reset(); n.extras.remove("layout"); });
                 copy.startMs = instance->startMs + index * echo.intervalMs;
                 copy.opacity = instance->opacity * std::pow(echo.opacityDecay, index);
                 auto cs = std::make_shared<scene::ClipScene>(is);
@@ -733,7 +733,7 @@ std::unordered_map<std::string, ResolvedGroup> resolveGroups(
 
 std::optional<std::string> effectiveAssetId(const Clip& clip) {
     if (clip.status == "generated" || clip.status == "stale" || clip.status == "locked" || clip.status == "generating") {
-        if (preview::fieldPresent(clip.node.get().currentAssetId, clip.node.get().extras, u"currentAssetId")) return sceneOf(clip).currentAssetId;
+        if (preview::fieldPresent(clip.node.get().currentAssetId(), clip.node.get().extras, u"currentAssetId")) return sceneOf(clip).currentAssetId;
     }
     return std::nullopt;
 }

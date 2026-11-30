@@ -878,11 +878,11 @@ QVariantMap AssistantCommands::state(ClipGestureController& gestures) const {
                                 {"startMs", clip.startMsOr()}, {"durationMs", clip.durationMsOr()}};
             if (clip.inPointMs) { summary.insert("inPointMs", *clip.inPointMs); }
             if (clip.outPointMs) { summary.insert("outPointMs", *clip.outPointMs); }
-            if (clip.loopLengthMs) { summary.insert("loopLengthMs", *clip.loopLengthMs); }
-            if (clip.transpose) { summary.insert("transpose", static_cast<qint64>(*clip.transpose)); }
-            if (clip.velocityOffset) { summary.insert("velocityOffset", static_cast<qint64>(*clip.velocityOffset)); }
-            if (clip.quantize) { summary.insert("quantize", clip.quantize->get().toJson()); }  // json-boundary: assistant reply payload
-            if (clip.labelColor) { summary.insert("labelColor", *clip.labelColor); }
+            if (clip.loopLengthMs()) { summary.insert("loopLengthMs", *clip.loopLengthMs()); }
+            if (clip.transpose()) { summary.insert("transpose", static_cast<qint64>(*clip.transpose())); }
+            if (clip.velocityOffset()) { summary.insert("velocityOffset", static_cast<qint64>(*clip.velocityOffset())); }
+            if (clip.quantize()) { summary.insert("quantize", clip.quantize()->get().toJson()); }  // json-boundary: assistant reply payload
+            if (clip.labelColor()) { summary.insert("labelColor", *clip.labelColor()); }
             QVariant value = summary.toVariantMap();
             m_clipSummaries.insert(id, {box, value});
             return value;
@@ -942,11 +942,11 @@ QVariantMap AssistantCommands::state(ClipGestureController& gestures) const {
                     {"durationMs", m_model.durationMs()},
                     {"selectedClipIds", QJsonArray::fromStringList(gestures.selection())},
                     {"tracks", tracks}};
-    if (doc.tempo) { out.insert("tempo", doc.tempo->get().toJson()); }  // json-boundary: assistant reply payload
-    if (doc.music) {
-        out.insert("music", doc.music->get().toJson());  // json-boundary: assistant reply payload
+    if (doc.tempo()) { out.insert("tempo", doc.tempo()->get().toJson()); }  // json-boundary: assistant reply payload
+    if (doc.music()) {
+        out.insert("music", doc.music()->get().toJson());  // json-boundary: assistant reply payload
     }
-    out.insert("autoCrossfadeMs", doc.music ? doc.music->get().autoCrossfadeMsOr(10) : 0);
+    out.insert("autoCrossfadeMs", doc.music() ? doc.music()->get().autoCrossfadeMsOr(10) : 0);
     // Nothing else shows the master effects' ids.
     if (doc.master) { out.insert("master", doc.master->get().toJson()); }  // json-boundary: assistant reply payload
     if (!gestures.selectedGap().isEmpty()) { out.insert("selectedGap", QJsonObject::fromVariantMap(gestures.selectedGap())); }
@@ -1151,12 +1151,12 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
         QJsonArray converted;
         for (const auto& box : beforeRoot->clips) {
             const auto& c = box.get();
-            if (targets.contains(QJsonValue(c.idOr())) && c.pattern) { converted.append(c.idOr()); }
+            if (targets.contains(QJsonValue(c.idOr())) && c.pattern()) { converted.append(c.idOr()); }
         }
         bool retainsPattern = false;
         for (const auto& box : m_model.timeline().document().clips) {
             const auto& c = box.get();
-            retainsPattern = retainsPattern || (targets.contains(QJsonValue(c.idOr())) && c.pattern);
+            retainsPattern = retainsPattern || (targets.contains(QJsonValue(c.idOr())) && c.pattern());
         }
         if (!converted.isEmpty() && !retainsPattern) {
             result.insert("convertedToMidi", true);

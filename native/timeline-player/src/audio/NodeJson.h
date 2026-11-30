@@ -162,7 +162,7 @@ inline const schema::List<schema::TrackEffect>& masterEffects(const Timeline& ti
 // The audio effects of a clip, empty when absent.
 inline const schema::List<schema::ClipAudioEffect>& clipAudioEffects(const schema::TimelineClip& clip) {
     static const schema::List<schema::ClipAudioEffect> none;
-    return clip.audioEffects ? *clip.audioEffects : none;
+    return clip.audioEffects() ? *clip.audioEffects() : none;
 }
 
 // The drum instrument `kit` and `preset`, empty when absent.
@@ -239,20 +239,20 @@ inline bool samplerHasZones(const schema::TimelineTrack& track) {
 
 // `clip.json.value("pattern").isObject()`
 inline bool isPatternClip(const schema::TimelineClip& clip) {
-    return clip.pattern.has_value() || clip.extras.value(u"pattern").isObject();
+    return clip.pattern().has_value() || clip.extras.value(u"pattern").isObject();
 }
 
 // `document.json.value("music").isObject()`
 inline bool hasMusic(const Timeline& timeline) {
     const auto& document = timeline.document();
-    return document.music.has_value() || document.extras.value(u"music").isObject();
+    return document.music().has_value() || document.extras.value(u"music").isObject();
 }
 
 // `document.json.value("music").toObject().value("autoCrossfadeMs").toDouble(fallback)`
 inline double autoCrossfadeMs(const Timeline& timeline, double fallback) {
     const auto& document = timeline.document();
-    if (!document.music) { return document.extras.value(u"music").toObject().value(u"autoCrossfadeMs").toDouble(fallback); }
-    const auto& music = document.music->get();
+    if (!document.music()) { return document.extras.value(u"music").toObject().value(u"autoCrossfadeMs").toDouble(fallback); }
+    const auto& music = document.music()->get();
     return music.autoCrossfadeMs ? *music.autoCrossfadeMs : music.extras.value(u"autoCrossfadeMs").toDouble(fallback);
 }
 

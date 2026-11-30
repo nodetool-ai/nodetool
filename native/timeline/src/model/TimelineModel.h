@@ -188,10 +188,10 @@ public:
     void holdMixerOverride(const QString& trackId,const QString& param,double value, bool master = false);
     void releaseMixerOverride(const QString& trackId,const QString& param,double endMs,double value,double after);
 
-    QString timelineId() const { return m_root ? m_root->id : QString(); }
-    QString projectId() const { return m_root && m_root->has(nt::schema::Document::Field::ProjectId) ? m_root->projectId : QString(); }
+    QString timelineId() const { return m_root ? m_root->id() : QString(); }
+    QString projectId() const { return m_root && m_root->has(nt::schema::Document::Field::ProjectId) ? m_root->projectId() : QString(); }
     QString sourcePath() const { return m_timeline->sourcePath; }
-    QString name() const { return m_root ? m_root->name : QString(); }
+    QString name() const { return m_root ? m_root->name() : QString(); }
     double fps() const { return m_timeline->fps; }
     bool dropFrame() const { return m_timeline->dropFrame; }
     double durationMs() const { return m_timeline->durationMs; }

@@ -369,7 +369,7 @@ QJsonValue subtreePayload(const std::optional<nt::schema::Box<T>> &node) {
 // The setup subtree for a reply payload.
 QJsonValue setupPayload(const TimelineModel &model) {
   const auto &doc = model.timeline().document();
-  return doc.setup ? QJsonValue(doc.setup->get().toJson()) : QJsonValue(); // json-boundary: assistant reply payload
+  return doc.setup() ? QJsonValue(doc.setup()->get().toJson()) : QJsonValue(); // json-boundary: assistant reply payload
 }
 bool productionPrefix(const QString &value) {
   static const QRegularExpression prefix("^[0-9a-f]{12}$");
@@ -983,7 +983,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
       return failure("Wait for the current planning or generation batch.");
     }
     auto choices = args;
-    const auto &currentSetup = m_timeline->timeline().document().setup;
+    const auto &currentSetup = m_timeline->timeline().document().setup();
     const auto settings =
         currentSetup && currentSetup->get().generation_settings
             ? currentSetup->get().generation_settings->get().toJson()
@@ -1132,18 +1132,18 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
     QJsonArray markersPayload;
     for (const auto &marker : doc.markers) { markersPayload.append(marker.toJson()); } // json-boundary: assistant reply payload
     QJsonValue mediaTracksPayload;
-    if (doc.mediaTracks) {
+    if (doc.mediaTracks()) {
       QJsonArray rows;
-      for (const auto &row : *doc.mediaTracks) { rows.append(row.toJson()); } // json-boundary: assistant reply payload
+      for (const auto &row : *doc.mediaTracks()) { rows.append(row.toJson()); } // json-boundary: assistant reply payload
       mediaTracksPayload = rows;
     }
     return {{"ok", true},
             {"sequenceId", sequenceId},
-            {"tempo", subtreePayload(doc.tempo)},
+            {"tempo", subtreePayload(doc.tempo())},
             {"master", subtreePayload(doc.master)},
             {"masterLimiter", doc.master ? doc.master->get().limiterOr(true) : true},
-            {"music", subtreePayload(doc.music)},
-            {"autoCrossfadeMs", doc.music ? doc.music->get().autoCrossfadeMsOr(10) : 0},
+            {"music", subtreePayload(doc.music())},
+            {"autoCrossfadeMs", doc.music() ? doc.music()->get().autoCrossfadeMsOr(10) : 0},
             {"fps", m_timeline->fps()},
             {"width", m_timeline->canvasWidth()},
             {"height", m_timeline->canvasHeight()},
@@ -1155,7 +1155,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
             {"markers", markersPayload},
             {"mediaTracks", mediaTracksPayload},
             {"generation", generationState()},
-            {"setup", subtreePayload(doc.setup)},
+            {"setup", subtreePayload(doc.setup())},
             {"planningReview", m_planningReview},
             {"pendingDocumentRead", m_loadingHistory},
             {"assistantError", m_error}};
@@ -2014,8 +2014,8 @@ bool AssistantSession::restorePlanningCheckpoint(
       }
     }
     const auto &currentDoc = m_timeline->timeline().document();
-    for (const auto &[field, value] : {std::pair<const char *, double>{"width", currentDoc.width},
-                                       std::pair<const char *, double>{"height", currentDoc.height}}) {
+    for (const auto &[field, value] : {std::pair<const char *, double>{"width", currentDoc.width()},
+                                       std::pair<const char *, double>{"height", currentDoc.height()}}) {
       if (reviewedDocument.value(field) != QJsonValue(value)) {
         m_error = "The reviewed canvas changed. Prepare a fresh batch.";
         m_planningReview = {};

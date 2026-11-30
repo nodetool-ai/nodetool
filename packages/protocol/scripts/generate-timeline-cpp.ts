@@ -13,6 +13,8 @@
  * - `z.json()` (`lazy`): mapped to `QJsonValue`; general recursive `z.lazy()` is supported.
  * - Strict gate: fails on `.transform`, `.preprocess`, non-trim `overwrite`, or
  *   any unknown Zod def/check kind unless annotated with `.meta({ cpp: { ... } })`.
+ * - Split structs (D26): a struct named in `INLINE_FIELDS` keeps the listed
+ *   fields inline and moves every other field into a shared `<Name>Cold` part.
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -57,6 +59,27 @@ const SUPPORTED_CHECK_TYPE_SET: ReadonlySet<string> = new Set(SUPPORTED_CHECK_TY
 
 /** Strings with schema max_length >= this threshold are stored in `Box<QString>` (D15). */
 export const BLOB_STRING_MIN_MAX_LENGTH = 65_536;
+
+/**
+ * Split structs (D26). Each listed field stays inline in the struct. Every other
+ * field moves to the shared `<Name>Cold` part, which the struct holds in one
+ * `ColdPart<T>`. An edit of an inline field copies the inline part only, so list
+ * each field that a gesture or a frequent edit writes. A field that a file outside
+ * the generator reads as a data member also stays inline until that file reads
+ * the getter.
+ */
+export const INLINE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  TimelineClip: [
+    // Identity, kind and state, read by every lane and projection.
+    "id", "trackId", "startMs", "durationMs", "mediaType", "sourceType", "status", "locked", "versions",
+    // Written by drag gestures: trim, gain, fades, opacity, transform, notes, controller lanes.
+    "inPointMs", "outPointMs", "volumeDb", "fadeInMs", "fadeOutMs", "opacity", "transform", "notes", "controllers",
+    // Effect and keyframe edits, also read as data members by LaneClipModel and TransformGizmoController.
+    "effects", "animations", "timeRemap", "transitionIn", "reframe", "trackBinding"
+  ],
+  MidiNote: ["id", "pitch", "velocity", "startTick", "durationTick"],
+  TimelineSequenceResponse: ["tracks", "clips", "markers", "master"]
+};
 
 /** Root-level array keys that use `Rows<T>` (`immer::flex_vector<Box<T>, Memory>`) (D15). */
 const ROOT_ROWS_FIELDS: ReadonlySet<string> = new Set(["tracks", "clips"]);
@@ -151,11 +174,15 @@ interface FieldDecl {
   nonOptionalBitIndex?: number;
   defaultExpr?: string;
   typeNode: TypeIR;
+  /** The field is in the struct's shared `<Name>Cold` part (D26). */
+  cold: boolean;
 }
 
 interface StructDecl {
   name: string;
   fields: FieldDecl[];
+  /** `<Name>Cold` when the struct is split (D26). */
+  coldName?: string;
   nonOptionalCount: number;
   isPassthrough: boolean;
   customMeta?: CppMetaAnnotation;
@@ -259,8 +286,29 @@ const RESERVED_MEMBER_NAMES = new Set([
   "has",
   "setOmitted",
   "fromJson",
-  "toJson"
+  "toJson",
+  "cold_",
+  "cold",
+  "editCold"
 ]);
+
+/** Members of a split struct or its cold part that a cold field's getter must not hide (D26). */
+const RESERVED_COLD_GETTER_NAMES = new Set(["cold", "editCold", "empty", "get", "edit"]);
+
+/** The expression that reads field `f` inside a member function of its struct. */
+function memberRead(f: FieldDecl): string {
+  return f.cold ? `cold_.get().${f.cppName}` : f.cppName;
+}
+
+/** The lvalue of field `f` in the struct object `obj`; a cold field copies a shared part first (D26). */
+function memberWrite(obj: string, f: FieldDecl): string {
+  return f.cold ? `${obj}.cold_.edit().${f.cppName}` : `${obj}.${f.cppName}`;
+}
+
+/** The expression that reads field `f` of the struct object `obj` from outside the struct. */
+function publicRead(obj: string, f: FieldDecl): string {
+  return f.cold ? `${obj}.${f.cppName}()` : `${obj}.${f.cppName}`;
+}
 
 function isZodSchema(value: unknown): value is ZodSchemaLike {
   return (
@@ -824,8 +872,24 @@ export function walkZodSchema(
             boxedSubObject,
             nonOptionalBitIndex,
             defaultExpr,
-            typeNode
+            typeNode,
+            cold: false
           });
+        }
+
+        const inlineKeys = INLINE_FIELDS[name];
+        if (inlineKeys) {
+          const known = new Set(fields.map((f) => f.jsonKey));
+          const unknown = inlineKeys.filter((k) => !known.has(k));
+          if (unknown.length > 0) {
+            throw new Error(`INLINE_FIELDS.${name} names fields that the schema does not have: ${unknown.join(", ")}`);
+          }
+          for (const f of fields) {
+            f.cold = !inlineKeys.includes(f.jsonKey);
+            if (f.cold && RESERVED_COLD_GETTER_NAMES.has(f.cppName)) {
+              throw new Error(`${name}.${f.cppName}: the getter of a cold field would hide a generated member`);
+            }
+          }
         }
 
         if (def.catchall) {
@@ -837,6 +901,7 @@ export function walkZodSchema(
         const decl: StructDecl = {
           name,
           fields,
+          coldName: inlineKeys && fields.some((f) => f.cold) ? `${name}Cold` : undefined,
           nonOptionalCount,
           isPassthrough: Boolean(def.catchall),
           customMeta: meta
@@ -1041,6 +1106,7 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "#include <immer/refcount/refcount_policy.hpp>",
     "",
     "#include <array>",
+    "#include <atomic>",
     "#include <bitset>",
     "#include <cstdint>",
     "#include <memory>",
@@ -1069,6 +1135,29 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "template <typename T> using Box = immer::box<T, Memory>;",
     "template <typename T> using List = immer::flex_vector<T, Memory>;",
     "template <typename T> using Rows = immer::flex_vector<Box<T>, Memory>;",
+    "",
+    "// The shared part of a split struct (D26): the fields that edits seldom write.",
+    "// A copy of the owner shares the part with one reference count. The part is",
+    "// absent while every field holds its default, so it allocates nothing then.",
+    "// Thread-safe for reads like `Box<T>`. `edit()` writes in place only when this",
+    "// owner holds the only reference, which the acquire load of the count proves.",
+    "template <typename T>",
+    "class ColdPart {",
+    "public:",
+    "    const T& get() const { return box_.has_value() ? box_->get() : T::empty(); }",
+    "    // The part for a write. A part that another owner shares is copied first.",
+    "    T& edit() {",
+    "        if (!box_.has_value() || box_->impl()->refcount.load(std::memory_order_acquire) != 1) {",
+    "            box_ = Box<T>(get());",
+    "        }",
+    "        // This owner holds the only reference, so no other reader sees the write.",
+    "        return const_cast<T&>(box_->get());",
+    "    }",
+    "    bool operator==(const ColdPart& other) const { return &get() == &other.get() || get() == other.get(); }",
+    "",
+    "private:",
+    "    std::optional<Box<T>> box_;",
+    "};",
     "",
     "// Edit-time normalization helper for Zod `.trim()` string fields (marked `// zod: .trim()`).",
     "// `fromJson()` intentionally preserves exact wire values without normalization;",
@@ -1249,15 +1338,16 @@ function scalarGetterOf(f: FieldDecl): ScalarGetter | undefined {
       return undefined;
   }
   const fb = "fallback_";
+  const ref = memberRead(f);
   let body: string;
   if (f.optional && f.nullable) {
-    body = `${f.cppName}.has_value() && ${f.cppName}->value.has_value() ? ${retType}(${present(`*${f.cppName}->value`)}) : ${convert(fb)}`;
+    body = `${ref}.has_value() && ${ref}->value.has_value() ? ${retType}(${present(`*${ref}->value`)}) : ${convert(fb)}`;
   } else if (f.optional) {
-    body = `${f.cppName}.has_value() ? ${retType}(${present(`*${f.cppName}`)}) : ${convert(fb)}`;
+    body = `${ref}.has_value() ? ${retType}(${present(`*${ref}`)}) : ${convert(fb)}`;
   } else if (f.nullable) {
-    body = `has(${fieldEnumOf(f)}) && ${f.cppName}.has_value() ? ${retType}(${present(`*${f.cppName}`)}) : ${convert(fb)}`;
+    body = `has(${fieldEnumOf(f)}) && ${ref}.has_value() ? ${retType}(${present(`*${ref}`)}) : ${convert(fb)}`;
   } else {
-    body = `has(${fieldEnumOf(f)}) ? ${retType}(${present(f.cppName)}) : ${convert(fb)}`;
+    body = `has(${fieldEnumOf(f)}) ? ${retType}(${present(ref)}) : ${convert(fb)}`;
   }
   const param = retType === "QString" ? `const QString& ${fb} = ${paramDefault}` : `${retType} ${fb} = ${paramDefault}`;
   return {
@@ -1386,19 +1476,20 @@ function emitGetterCheck(structs: StructDecl[], variants: VariantDecl[]): string
     for (const f of s.fields) {
       let cond: string;
       let valueExpr: string;
+      const ref = publicRead("node", f);
       const box = (x: string): string => (f.boxedSubObject ? `${x}.get()` : x);
       if (f.optional && f.nullable) {
-        cond = `node.${f.cppName}.has_value() && node.${f.cppName}->value.has_value()`;
-        valueExpr = f.boxedSubObject ? `node.${f.cppName}->value->get()` : `(*node.${f.cppName}->value)`;
+        cond = `${ref}.has_value() && ${ref}->value.has_value()`;
+        valueExpr = f.boxedSubObject ? `${ref}->value->get()` : `(*${ref}->value)`;
       } else if (f.optional) {
-        cond = `node.${f.cppName}.has_value()`;
-        valueExpr = f.boxedSubObject ? `node.${f.cppName}->get()` : `(*node.${f.cppName})`;
+        cond = `${ref}.has_value()`;
+        valueExpr = f.boxedSubObject ? `${ref}->get()` : `(*${ref})`;
       } else if (f.nullable) {
-        cond = `node.has(nt::schema::${s.name}::${fieldEnumOf(f)}) && node.${f.cppName}.has_value()`;
-        valueExpr = f.boxedSubObject ? `node.${f.cppName}->get()` : `(*node.${f.cppName})`;
+        cond = `node.has(nt::schema::${s.name}::${fieldEnumOf(f)}) && ${ref}.has_value()`;
+        valueExpr = f.boxedSubObject ? `${ref}->get()` : `(*${ref})`;
       } else {
         cond = `node.has(nt::schema::${s.name}::${fieldEnumOf(f)})`;
-        valueExpr = box(`node.${f.cppName}`);
+        valueExpr = box(ref);
       }
       const stmt = emitTreeCheckStmt(valueExpr, `src.value(QStringLiteral(${cppStringLiteral(f.jsonKey)}))`, f.typeNode, 0);
       if (stmt !== undefined) {
@@ -1424,15 +1515,39 @@ function emitGetterCheck(structs: StructDecl[], variants: VariantDecl[]): string
   return out.join("\n");
 }
 
+function emitFieldDecl(out: string[], f: FieldDecl): void {
+  const trimNote = typeHasTrim(f.typeNode) ? "  // zod: .trim()" : "";
+  if (f.defaultExpr !== undefined) {
+    out.push(`    ${f.cppType} ${f.cppName} = ${f.defaultExpr};${trimNote}`);
+  } else {
+    out.push(`    ${f.cppType} ${f.cppName}{};${trimNote}`);
+  }
+}
+
+function emitColdStructHeader(out: string[], s: StructDecl, coldName: string): void {
+  out.push(`// The fields of ${s.name} that edits seldom write (D26). ${s.name} holds them in`);
+  out.push("// `cold_`, so a copy of it shares them.");
+  out.push(`struct ${coldName} {`);
+  for (const f of s.fields) {
+    if (f.cold) emitFieldDecl(out, f);
+  }
+  out.push("");
+  out.push(`    bool operator==(const ${coldName}&) const = default;`);
+  out.push("    // The value with each field at its default. An absent part reads it.");
+  out.push(`    static const ${coldName}& empty();`);
+  out.push("};", "");
+}
+
 function emitStructHeader(out: string[], s: StructDecl): void {
+  if (s.coldName) {
+    emitColdStructHeader(out, s, s.coldName);
+  }
   out.push(`struct ${s.name} {`);
   for (const f of s.fields) {
-    const trimNote = typeHasTrim(f.typeNode) ? "  // zod: .trim()" : "";
-    if (f.defaultExpr !== undefined) {
-      out.push(`    ${f.cppType} ${f.cppName} = ${f.defaultExpr};${trimNote}`);
-    } else {
-      out.push(`    ${f.cppType} ${f.cppName}{};${trimNote}`);
-    }
+    if (!f.cold) emitFieldDecl(out, f);
+  }
+  if (s.coldName) {
+    out.push(`    ColdPart<${s.coldName}> cold_{};`);
   }
   out.push("    QJsonObject extras;");
   if (s.nonOptionalCount > 0) {
@@ -1451,6 +1566,15 @@ function emitStructHeader(out: string[], s: StructDecl): void {
     out.push("    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }");
     out.push("    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }");
   }
+  if (s.coldName) {
+    out.push("");
+    out.push("    // The fields in `cold_`. Write one with `editCold().<field> = value`, which copies a shared part first.");
+    out.push(`    const ${s.coldName}& cold() const { return cold_.get(); }`);
+    out.push(`    ${s.coldName}& editCold() { return cold_.edit(); }`);
+    for (const f of s.fields) {
+      if (f.cold) out.push(`    const ${f.cppType}& ${f.cppName}() const { return cold_.get().${f.cppName}; }`);
+    }
+  }
   out.push("");
   out.push(`    bool operator==(const ${s.name}&) const = default;`);
 
@@ -1461,6 +1585,8 @@ function emitStructHeader(out: string[], s: StructDecl): void {
       continue;
     }
     const setterName = `with${toPascalCase(f.jsonKey)}`;
+    const cur = memberRead(f);
+    const field = memberWrite("copy", f);
     // A malformed input value of the field stays in `extras` until a setter replaces it.
     const keyLiteral = `QStringLiteral(${cppStringLiteral(f.jsonKey)})`;
     const clearBit =
@@ -1468,21 +1594,21 @@ function emitStructHeader(out: string[], s: StructDecl): void {
       ` dropExtrasKey(copy.extras, ${keyLiteral});`;
     if (isBoxedString && !f.nullable && !f.optional) {
       out.push(
-        `    ${s.name} ${setterName}(QString value) const { ${s.name} copy = *this; if (copy.${f.cppName}.get() != value) { copy.${f.cppName} = Box<QString>(std::move(value)); }${clearBit} return copy; }`
+        `    ${s.name} ${setterName}(QString value) const { ${s.name} copy = *this; if (${cur}.get() != value) { ${field} = Box<QString>(std::move(value)); }${clearBit} return copy; }`
       );
       out.push(
-        `    ${s.name} ${setterName}(const Box<QString>& value) const { ${s.name} copy = *this; if (copy.${f.cppName}.get() != value.get()) { copy.${f.cppName} = value; }${clearBit} return copy; }`
+        `    ${s.name} ${setterName}(const Box<QString>& value) const { ${s.name} copy = *this; if (${cur}.get() != value.get()) { ${field} = value; }${clearBit} return copy; }`
       );
     } else if (isBoxedString && f.nullable && !f.optional) {
       out.push(
-        `    ${s.name} ${setterName}(std::optional<QString> value) const { ${s.name} copy = *this; if (!value.has_value()) { copy.${f.cppName} = std::nullopt; } else if (!copy.${f.cppName}.has_value() || copy.${f.cppName}->get() != *value) { copy.${f.cppName} = Box<QString>(std::move(*value)); }${clearBit} return copy; }`
+        `    ${s.name} ${setterName}(std::optional<QString> value) const { ${s.name} copy = *this; if (!value.has_value()) { ${field} = std::nullopt; } else if (!${cur}.has_value() || ${cur}->get() != *value) { ${field} = Box<QString>(std::move(*value)); }${clearBit} return copy; }`
       );
       out.push(
-        `    ${s.name} ${setterName}(const Box<QString>& value) const { ${s.name} copy = *this; if (!copy.${f.cppName}.has_value() || copy.${f.cppName}->get() != value.get()) { copy.${f.cppName} = value; }${clearBit} return copy; }`
+        `    ${s.name} ${setterName}(const Box<QString>& value) const { ${s.name} copy = *this; if (!${cur}.has_value() || ${cur}->get() != value.get()) { ${field} = value; }${clearBit} return copy; }`
       );
     } else {
       out.push(
-        `    ${s.name} ${setterName}(${f.cppType} value) const { ${s.name} copy = *this; copy.${f.cppName} = std::move(value);${clearBit} return copy; }`
+        `    ${s.name} ${setterName}(${f.cppType} value) const { ${s.name} copy = *this; ${field} = std::move(value);${clearBit} return copy; }`
       );
     }
   }
@@ -1776,12 +1902,13 @@ function emitFieldParseBody(out: string[], f: FieldDecl): void {
   const wrapBox = (expr: string): string =>
     f.boxedSubObject ? `Box<${rawBaseCpp}>(${expr})` : expr;
 
+  const target = memberWrite("out", f);
   const assignParsed = (parsedExpr: string, extraIndent: string): void => {
     const wrapped = wrapBox(parsedExpr);
     if (f.optional && f.nullable) {
-      out.push(`${extraIndent}out.${f.cppName} = Nullable<${valueBaseCpp}>{${wrapped}};`);
+      out.push(`${extraIndent}${target} = Nullable<${valueBaseCpp}>{${wrapped}};`);
     } else {
-      out.push(`${extraIndent}out.${f.cppName} = ${wrapped};`);
+      out.push(`${extraIndent}${target} = ${wrapped};`);
     }
     if (clearOmitted) {
       out.push(`${extraIndent}${clearOmitted}`);
@@ -1791,9 +1918,9 @@ function emitFieldParseBody(out: string[], f: FieldDecl): void {
   if (f.nullable) {
     out.push(`${indent}if (val.isNull()) {`);
     if (f.optional) {
-      out.push(`${indent}    out.${f.cppName} = Nullable<${valueBaseCpp}>{std::nullopt};`);
+      out.push(`${indent}    ${target} = Nullable<${valueBaseCpp}>{std::nullopt};`);
     } else {
-      out.push(`${indent}    out.${f.cppName} = std::nullopt;`);
+      out.push(`${indent}    ${target} = std::nullopt;`);
       if (clearOmitted) {
         out.push(`${indent}    ${clearOmitted}`);
       }
@@ -1838,6 +1965,13 @@ function emitTypedValueAssign(
 }
 
 function emitStructSource(out: string[], s: StructDecl): void {
+  if (s.coldName) {
+    out.push(`const ${s.coldName}& ${s.coldName}::empty() {`);
+    out.push("    // Immutable after its first use; no code writes it.");
+    out.push(`    static const ${s.coldName} value{};`);
+    out.push("    return value;");
+    out.push("}", "");
+  }
   out.push(`${s.name} ${s.name}::fromJson(const QJsonObject& obj) {`);
   out.push(`    ${s.name} out;`);
   if (s.nonOptionalCount > 0) {
@@ -1868,10 +2002,11 @@ function emitStructSource(out: string[], s: StructDecl): void {
   out.push(`QJsonObject ${s.name}::toJson() const {`);
   out.push("    QJsonObject obj = extras;");
   for (const f of s.fields) {
+    const ref = memberRead(f);
     if (f.optional && f.nullable) {
-      const valueExpr = f.boxedSubObject ? `(${f.cppName}->value->get())` : `*${f.cppName}->value`;
-      out.push(`    if (${f.cppName}.has_value()) {`);
-      out.push(`        if (${f.cppName}->value.has_value()) {`);
+      const valueExpr = f.boxedSubObject ? `(${ref}->value->get())` : `*${ref}->value`;
+      out.push(`    if (${ref}.has_value()) {`);
+      out.push(`        if (${ref}->value.has_value()) {`);
       out.push(
         `            obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(valueExpr, f.typeNode)});`
       );
@@ -1882,16 +2017,16 @@ function emitStructSource(out: string[], s: StructDecl): void {
       out.push("        }");
       out.push("    }");
     } else if (f.optional) {
-      const valueExpr = f.boxedSubObject ? `(${f.cppName}->get())` : `*${f.cppName}`;
-      out.push(`    if (${f.cppName}.has_value()) {`);
+      const valueExpr = f.boxedSubObject ? `(${ref}->get())` : `*${ref}`;
+      out.push(`    if (${ref}.has_value()) {`);
       out.push(
         `        obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(valueExpr, f.typeNode)});`
       );
       out.push("    }");
     } else if (f.nullable) {
-      const valueExpr = f.boxedSubObject ? `(${f.cppName}->get())` : `*${f.cppName}`;
+      const valueExpr = f.boxedSubObject ? `(${ref}->get())` : `*${ref}`;
       out.push(`    if (has(${fieldEnumOf(f)})) {`);
-      out.push(`        if (${f.cppName}.has_value()) {`);
+      out.push(`        if (${ref}.has_value()) {`);
       out.push(
         `            obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(valueExpr, f.typeNode)});`
       );
@@ -1904,7 +2039,7 @@ function emitStructSource(out: string[], s: StructDecl): void {
     } else {
       out.push(`    if (has(${fieldEnumOf(f)})) {`);
       out.push(
-        `        obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(f.cppName, f.typeNode)});`
+        `        obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(ref, f.typeNode)});`
       );
       out.push("    }");
     }

@@ -130,8 +130,8 @@ nt::music::PlanInput MusicPanelModel::planInput(std::optional<nt::music::MusicTa
                      {"endFrame", m_selection->endFrameValue()}};
     }
     // json-boundary: planInputFromJson takes JSON
-    QJsonObject tempo = m_timeline && m_timeline->timeline().document().tempo
-        ? (*m_timeline->timeline().document().tempo)->toJson() : QJsonObject{};
+    QJsonObject tempo = m_timeline && m_timeline->timeline().document().tempo()
+        ? (*m_timeline->timeline().document().tempo())->toJson() : QJsonObject{};
     // Without a selection the plan refuses before it reads a track or a clip,
     // so an edit encodes neither list.
     QJsonArray tracks;

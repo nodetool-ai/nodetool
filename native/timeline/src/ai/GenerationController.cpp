@@ -117,7 +117,7 @@ QJsonObject clipJson(const TimelineModel& model, const QString& clipId) {
 }
 // `clip.value("paramOverrides").toObject()` of the typed clip.
 QJsonObject paramOverridesOf(const nt::schema::TimelineClip& clip) {
-    return clip.paramOverrides ? clip.paramOverrides->toObject() : clip.extras.value(u"paramOverrides").toObject();
+    return clip.paramOverrides() ? clip.paramOverrides()->toObject() : clip.extras.value(u"paramOverrides").toObject();
 }
 QString pendingPrefix(const nt::server::SaveTarget& target) {
     return nt::server::safePathPart(target.timelineId) + QStringLiteral(".ai-generation-");
@@ -284,7 +284,7 @@ void GenerationController::loadWorkflowInputs(const QString& clipId) {
             if (!self || !model || self->m_timeline != model || model->documentGeneration() != generation ||
                 self->m_workflowInputsRevision != revision || self->m_workflowInputClipId != clipId) return;
             const nt::Clip* current = model->findClip(clipId);
-            const bool matches = current && current->node.get().workflowId == workflowId;
+            const bool matches = current && current->node.get().workflowId() == workflowId;
             if (!matches) { self->loadWorkflowInputs(clipId); return; }
             if (!result.ok()) { self->m_workflowInputsLoading = false; self->m_workflowInputsError = result.describe(); }
             else if (result.data.toObject().value("id").toString() != workflowId) { self->m_workflowInputsLoading = false; self->m_workflowInputsError = "The loaded workflow does not match the clip."; }
@@ -315,7 +315,7 @@ void GenerationController::syncWorkflowCost() {
         loadWorkflowInputs(clipId);
         return;
     }
-    const auto inputs = found->node.get().paramOverrides.value_or(QJsonValue()).toObject();
+    const auto inputs = found->node.get().paramOverrides().value_or(QJsonValue()).toObject();
     if (m_workflowCostHasInputs && inputs == m_workflowCostInputs) return;
     m_workflowCostInputs = inputs; m_workflowCostHasInputs = true; m_workflowCostPending = true;
     ++m_workflowCostRevision;

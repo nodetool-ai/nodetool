@@ -88,13 +88,13 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
         // Keyed Volume lives in the parsed scene (Mixer.cpp clipVolumeEnvelope).
         clip.scene.reset();
         auto node = clip.node.get();
-        node.audioEffects.reset();
+        node.editCold().audioEffects.reset();
         node.volumeDb.reset();
         node.fadeInMs.reset();
         node.fadeOutMs.reset();
-        node.fadeInShape.reset();
-        node.fadeOutShape.reset();
-        node.muted.reset();
+        node.editCold().fadeInShape.reset();
+        node.editCold().fadeOutShape.reset();
+        node.editCold().muted.reset();
         dropFields(node, {"audioEffects", "volumeDb", "fadeInMs", "fadeOutMs", "fadeInShape", "fadeOutShape", "muted"});
         clip.node = schema::Box<schema::TimelineClip>(std::move(node));
         clipRows = clipRows.push_back(clip.node);
@@ -108,10 +108,10 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
         // bounce also turns the master limiter off.
         const schema::Root base = copy.root ? copy.root : std::make_shared<const schema::Document>();
         copy.root = app::updateRoot(base, [&](schema::Document doc) {
-            if (doc.music) {
-                auto music = **doc.music;
+            if (doc.music()) {
+                auto music = **doc.music();
                 music.autoCrossfadeMs = 0.0;
-                doc.music = schema::Box<schema::TimelineMusic>(std::move(music));
+                doc.editCold().music = schema::Box<schema::TimelineMusic>(std::move(music));
             }
             schema::TimelineMasterChannel master = doc.master ? **doc.master : schema::TimelineMasterChannel{};
             master.effects.reset();

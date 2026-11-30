@@ -237,7 +237,7 @@ QImage MaskRasterizer::rasterize(const QJsonObject &mask, QSize sourceSize) {
 }
 void decorateMasks(ActiveLayer &layer, const Clip &clip, const SceneDecorationContext *context) {
     if (layer.ext.value("generatedMatteSource").toBool()) { return; }
-    if (clip.mediaType != MediaType::Group && !layer.ext.contains("shapeMask") && nt::preview::fieldIsObject(clip.node.get().mask, clip.node.get().extras, u"mask")) {
+    if (clip.mediaType != MediaType::Group && !layer.ext.contains("shapeMask") && nt::preview::fieldIsObject(clip.node.get().mask(), clip.node.get().extras, u"mask")) {
         layer.ext.insert("shapeMask", nt::preview::maskJson(clip.node.get()));  // json-boundary: layer.ext is a QJsonObject
     }
     const auto generated = nt::preview::generatedMatteFields(clip.node.get());
@@ -258,7 +258,7 @@ void decorateMasks(ActiveLayer &layer, const Clip &clip, const SceneDecorationCo
         decorateEffects(source->ext, clip, *context);
     } else {
         decorateEffects(source->ext, clip);
-        if (clip.mediaType != MediaType::Group && nt::preview::fieldIsObject(clip.node.get().mask, clip.node.get().extras, u"mask")) {
+        if (clip.mediaType != MediaType::Group && nt::preview::fieldIsObject(clip.node.get().mask(), clip.node.get().extras, u"mask")) {
             source->ext.insert("shapeMask", nt::preview::maskJson(clip.node.get()));  // json-boundary: layer.ext is a QJsonObject
         }
     }

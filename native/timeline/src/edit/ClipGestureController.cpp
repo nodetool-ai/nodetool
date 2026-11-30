@@ -414,7 +414,7 @@ EditDoc ClipGestureController::editDoc() const {
         const auto& t = box.get();
         doc.tracks.push_back({t.idOr(), t.typeOr(), t.lockedOr()});
     }
-    if (const auto& mediaTracks = typed.document().mediaTracks) {
+    if (const auto& mediaTracks = typed.document().mediaTracks()) {
         for (const auto& mediaTrack : *mediaTracks) {
             const QString owner = mediaTrack.clipIdOr();
             if (!owner.isEmpty()) doc.clipsWithMediaTracks.insert(owner);

@@ -99,7 +99,7 @@ public:
 // The step pattern of a clip as JSON, for comparison with the pattern that the test sent.
 QJsonObject patternOf(TimelineModel& model, const QString& clipId) {
     const auto* clip = model.findClip(clipId);
-    return clip && clip->node.get().pattern ? (*clip->node.get().pattern)->toJson() : QJsonObject{};
+    return clip && clip->node.get().pattern() ? (*clip->node.get().pattern())->toJson() : QJsonObject{};
 }
 
 class TestMusicAssistant : public QObject {
@@ -595,14 +595,14 @@ private slots:
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
         const auto& convertedPatClip = timeline->findClip(kMidiClip)->node.get();
         QVERIFY(!convertedPatClip.notes.has_value());
-        QVERIFY(convertedPatClip.pattern.has_value());
-        QCOMPARE((*convertedPatClip.pattern)->rows.size(), std::size_t{1});
+        QVERIFY(convertedPatClip.pattern().has_value());
+        QCOMPARE((*convertedPatClip.pattern())->rows.size(), std::size_t{1});
 
         // 8. SQ20: convert_pattern_to_midi converts back to exact four-on-the-floor notes.
         res = run("ui_timeline_convert_pattern_to_midi", {{"clipIds", QJsonArray{kMidiClip}}}, *timeline, jobs);
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
         const auto& backClip = timeline->findClip(kMidiClip)->node.get();
-        QVERIFY(!backClip.pattern.has_value());
+        QVERIFY(!backClip.pattern().has_value());
         QVERIFY(backClip.notes.has_value());
         const auto& backNotes = *backClip.notes;
         QCOMPARE(backNotes.size(), std::size_t{4});
