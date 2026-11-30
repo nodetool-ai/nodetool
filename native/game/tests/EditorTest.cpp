@@ -530,15 +530,389 @@ private slots:
     QVERIFY(edit2d != nullptr);
     const auto *editF2d = std::get_if<schema::NativeFrame2D>(edit2d.get());
     QVERIFY(editF2d != nullptr);
-    QVERIFY(editF2d->omittedFields_.test(14));
+    QVERIFY(editF2d->omittedFields_.test(
+        schema::NativeFrame2D::kOmitted_worldTransforms));
     QVERIFY(editor.start());
     QVERIFY(editor.step());
     const auto play2d = editor.mailbox()->latestTyped();
     QVERIFY(play2d != nullptr);
     const auto *playF2d = std::get_if<schema::NativeFrame2D>(play2d.get());
     QVERIFY(playF2d != nullptr);
-    QVERIFY(!playF2d->omittedFields_.test(14));
+    QVERIFY(!playF2d->omittedFields_.test(
+        schema::NativeFrame2D::kOmitted_worldTransforms));
     editor.stop();
+  }
+  void selectedComponentsAndVariantReflection() {
+    auto doc = fixture();
+    doc["scenes"][0]["environment"] = {
+        {"background", "#202838"},
+        {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
+    auto &entity = doc["scenes"][0]["entities"][0];
+    entity["collider"] = {{"shape", "box"}, {"halfExtents", {0.5, 0.5, 0.5}}};
+    entity["light3d"] = {{"kind", "point"},
+                         {"color", "#ffcc88"},
+                         {"intensity", 2.0},
+                         {"range", 12.0}};
+    entity["body"] = {{"type", "dynamic"}, {"mass", 3.0}};
+
+    EditorController editor;
+    editor.openDocument(doc);
+    editor.select("cube");
+
+    // Verify selectedFields() now reflects VariantMeta option structs too.
+    const auto flatFields = editor.selectedFields();
+    auto findFlat = [&](const QString &path) -> QVariantMap {
+      for (const auto &item : flatFields) {
+        const auto m = item.toMap();
+        if (m.value("path").toString() == path) {
+          return m;
+        }
+      }
+      return {};
+    };
+    QCOMPARE(findFlat("visual.shape").value("value").toString(), QString("box"));
+    QCOMPARE(findFlat("visual.kind").value("kind").toString(), QString("enum"));
+    QCOMPARE(findFlat("collider.halfExtents").value("kind").toString(),
+             QString("vec3"));
+    QCOMPARE(findFlat("light3d.color").value("kind").toString(),
+             QString("color"));
+    QCOMPARE(findFlat("light3d.color").value("value").toString(),
+             QString("#ffcc88"));
+    QCOMPARE(findFlat("light3d.range").value("value").toDouble(), 12.0);
+
+    // Verify selectedComponents() returns cards for StructMeta, VariantMeta, and CustomWidget.
+    const auto components = editor.selectedComponents();
+    auto findComponent = [&](const QString &key) -> QVariantMap {
+      for (const auto &item : components) {
+        const auto m = item.toMap();
+        if (m.value("key").toString() == key) {
+          return m;
+        }
+      }
+      return {};
+    };
+
+    const auto transformCard = findComponent("transform");
+    QCOMPARE(transformCard.value("displayName").toString(),
+             QString("Transform 3D"));
+    QCOMPARE(transformCard.value("removable").toBool(), false);
+    QCOMPARE(transformCard.value("reflectionKind").toString(),
+             QString("struct"));
+    QVERIFY(!transformCard.value("fields").toList().isEmpty());
+
+    const auto visualCard = findComponent("visual");
+    QCOMPARE(visualCard.value("removable").toBool(), true);
+    QCOMPARE(visualCard.value("reflectionKind").toString(), QString("variant"));
+    QCOMPARE(visualCard.value("activeVariant").toString(), QString("primitive"));
+    QCOMPARE(visualCard.value("variantOptions").toStringList(),
+             QStringList({"primitive", "model"}));
+    QVERIFY(!visualCard.value("fields").toList().isEmpty());
+
+    const auto colliderCard = findComponent("collider");
+    QCOMPARE(colliderCard.value("reflectionKind").toString(),
+             QString("variant"));
+    QCOMPARE(colliderCard.value("activeVariant").toString(), QString("box"));
+    QCOMPARE(colliderCard.value("variantOptions").toStringList(),
+             QStringList({"box", "sphere", "capsule", "mesh"}));
+    bool foundHalfExtents = false;
+    for (const auto &f : colliderCard.value("fields").toList()) {
+      const auto fm = f.toMap();
+      if (fm.value("fieldPath").toString() == "halfExtents") {
+        foundHalfExtents = true;
+        QCOMPARE(fm.value("kind").toString(), QString("vec3"));
+      }
+    }
+    QVERIFY(foundHalfExtents);
+
+    const auto lightCard = findComponent("light3d");
+    QCOMPARE(lightCard.value("reflectionKind").toString(), QString("variant"));
+    QCOMPARE(lightCard.value("activeVariant").toString(), QString("point"));
+    QCOMPARE(lightCard.value("variantOptions").toStringList(),
+             QStringList({"directional", "point"}));
+    bool foundRange = false;
+    for (const auto &f : lightCard.value("fields").toList()) {
+      const auto fm = f.toMap();
+      if (fm.value("fieldPath").toString() == "range") {
+        foundRange = true;
+        QCOMPARE(fm.value("value").toDouble(), 12.0);
+      }
+    }
+    QVERIFY(foundRange);
+
+    const auto behaviorsCard = findComponent("behaviors");
+    QCOMPARE(behaviorsCard.value("customWidget").toBool(), true);
+    QCOMPARE(behaviorsCard.value("removable").toBool(), false);
+    QCOMPARE(behaviorsCard.value("reflectionKind").toString(), QString("none"));
+  }
+  void addableComponentsFilteringGates() {
+    auto hasKey = [](const QVariantList &list, const QString &key) {
+      for (const auto &item : list) {
+        if (item.toMap().value("key").toString() == key) {
+          return true;
+        }
+      }
+      return false;
+    };
+    auto findEntry = [](const QVariantList &list,
+                        const QString &key) -> QVariantMap {
+      for (const auto &item : list) {
+        const auto m = item.toMap();
+        if (m.value("key").toString() == key) {
+          return m;
+        }
+      }
+      return {};
+    };
+
+    // 3D without scene.environment: environment-gated components hidden, 2D hidden, attached hidden.
+    {
+      EditorController editor;
+      editor.openDocument(fixture());
+      editor.select("cube");
+      const auto addable = editor.addableComponents();
+      QVERIFY(hasKey(addable, "body"));
+      QVERIFY(hasKey(addable, "collider"));
+      QVERIFY(hasKey(addable, "character"));
+      QVERIFY(hasKey(addable, "camera3d"));
+      QVERIFY(hasKey(addable, "gameplay"));
+      QVERIFY(!hasKey(addable, "visual"));      // already attached
+      QVERIFY(!hasKey(addable, "transform"));   // Required
+      QVERIFY(!hasKey(addable, "prefabId"));    // PrefabInstance
+      QVERIFY(!hasKey(addable, "body2d"));      // wrong dimension
+      QVERIFY(!hasKey(addable, "sprite"));      // wrong dimension
+      QVERIFY(!hasKey(addable, "light3d"));     // RequiresEnvironment
+      QVERIFY(!hasKey(addable, "particles"));   // RequiresEnvironment
+      QVERIFY(!hasKey(addable, "decal3d"));     // RequiresEnvironment
+      QVERIFY(!hasKey(addable, "animator3d"));  // RequiresEnvironment
+
+      const auto colliderMeta = findEntry(addable, "collider");
+      QCOMPARE(colliderMeta.value("defaultVariant").toString(), QString("box"));
+      QCOMPARE(colliderMeta.value("variantOptions").toStringList(),
+               QStringList({"box", "sphere", "capsule", "mesh"}));
+    }
+
+    // 3D with scene.environment + body vs character mutual exclusion.
+    {
+      auto doc = fixture();
+      doc["scenes"][0]["environment"] = {
+        {"background", "#202838"},
+        {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
+      doc["scenes"][0]["entities"][0]["body"] = {{"type", "dynamic"}};
+      EditorController editor;
+      editor.openDocument(doc);
+      editor.select("cube");
+      const auto addable = editor.addableComponents();
+      QVERIFY(!hasKey(addable, "body"));       // already attached
+      QVERIFY(!hasKey(addable, "character"));  // mutually exclusive with body
+      QVERIFY(hasKey(addable, "light3d"));
+      QVERIFY(hasKey(addable, "particles"));
+      QVERIFY(hasKey(addable, "decal3d"));
+      QVERIFY(hasKey(addable, "animator3d"));
+      QCOMPARE(findEntry(addable, "decal3d").value("requiresEditorInput").toBool(),
+               true);
+      QCOMPARE(
+          findEntry(addable, "animator3d").value("requiresEditorInput").toBool(),
+          true);
+      QCOMPARE(findEntry(addable, "light3d").value("defaultVariant").toString(),
+               QString("point"));
+      QCOMPARE(findEntry(addable, "light3d").value("variantOptions").toStringList(),
+               QStringList({"directional", "point"}));
+
+      // Swap body -> character and verify body is now excluded.
+      QVERIFY(editor.removeComponent("body"));
+      QVERIFY(editor.addComponent("character"));
+      const auto afterCharacter = editor.addableComponents();
+      QVERIFY(!hasKey(afterCharacter, "character"));
+      QVERIFY(!hasKey(afterCharacter, "body"));
+    }
+
+    // 2D dimension filtering + RequiresEditorInput metadata.
+    {
+      auto doc2d = fixture();
+      doc2d["dimension"] = "2d";
+      doc2d["schemaVersion"] = 5;
+      doc2d["scenes"][0]["entities"][0].erase("visual");
+      EditorController editor;
+      editor.openDocument(doc2d);
+      editor.select("cube");
+      const auto addable = editor.addableComponents();
+      QVERIFY(hasKey(addable, "body2d"));
+      QVERIFY(hasKey(addable, "collider2d"));
+      QVERIFY(hasKey(addable, "sprite"));
+      QVERIFY(hasKey(addable, "animator"));
+      QVERIFY(hasKey(addable, "tilemap"));
+      QVERIFY(hasKey(addable, "camera2d"));
+      QVERIFY(hasKey(addable, "light2d"));
+      QVERIFY(hasKey(addable, "gameplay"));
+      QVERIFY(!hasKey(addable, "body"));
+      QVERIFY(!hasKey(addable, "visual"));
+      QVERIFY(!hasKey(addable, "light3d"));
+      QVERIFY(!hasKey(addable, "transform"));
+      QCOMPARE(findEntry(addable, "sprite").value("requiresEditorInput").toBool(),
+               true);
+      QCOMPARE(findEntry(addable, "tilemap").value("requiresEditorInput").toBool(),
+               true);
+    }
+  }
+  void addRemoveEditComponentsAndHistory() {
+    auto doc = fixture();
+    doc["scenes"][0]["environment"] = {
+        {"background", "#202838"},
+        {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
+    doc["scenes"][0]["entities"].push_back(
+        {{"id", "parent"},
+         {"name", "Parent"},
+         {"transform", {{"position", {2.0, 0.0, 0.0}}}}});
+    doc["scenes"][0]["entities"].push_back(
+        {{"id", "child"}, {"name", "Child"}, {"parentId", "parent"}});
+
+    EditorController editor;
+    editor.openDocument(doc);
+    editor.select("cube");
+
+    // Reject removing Required components and identity fields without mutating revision.
+    const auto initialRev = editor.revision();
+    QVERIFY(!editor.removeComponent("transform"));
+    QCOMPARE(editor.revision(), initialRev);
+    QVERIFY(!editor.diagnostic().isEmpty());
+    QVERIFY(!editor.removeComponent("id"));
+    QCOMPARE(editor.revision(), initialRev);
+    QVERIFY(!editor.removeComponent("name"));
+    QCOMPARE(editor.revision(), initialRev);
+
+    // Add collider (default box), gameplay, light3d (default point), camera3d, particles.
+    QVERIFY(editor.addComponent("collider"));
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"]
+                 .get<std::string>(),
+             std::string("box"));
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]
+                 ["halfExtents"][0]
+                     .get<double>(),
+             0.5);
+
+    QVERIFY(editor.addComponent("gameplay"));
+    QVERIFY(editor.addComponent("light3d"));
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["light3d"]["kind"]
+                 .get<std::string>(),
+             std::string("point"));
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["light3d"]["color"]
+                 .get<std::string>(),
+             std::string("#ffffff"));
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["light3d"]["range"]
+                 .get<double>(),
+             10.0);
+    QVERIFY(editor.addComponent("camera3d"));
+    QVERIFY(editor.addComponent("particles"));
+
+    // Edit scalar, nested, and variant discriminator fields.
+    QVERIFY(editor.editComponentField("collider", "shape", QString("sphere")));
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"]
+                 .get<std::string>(),
+             std::string("sphere"));
+
+    QVERIFY(editor.editComponentField("light3d", "color", QString("#ffaa00")));
+    QVERIFY(editor.editComponentField("light3d", "intensity", 3.5));
+    // Switch variant point -> directional: strips range/decay and preserves color/intensity.
+    QVERIFY(editor.editComponentField("light3d", "kind", QString("directional")));
+    const auto dirLight =
+        editor.document()["scenes"][0]["entities"][0]["light3d"];
+    QCOMPARE(dirLight.at("kind").get<std::string>(), std::string("directional"));
+    QCOMPARE(dirLight.at("color").get<std::string>(), std::string("#ffaa00"));
+    QCOMPARE(dirLight.at("intensity").get<double>(), 3.5);
+    QVERIFY(!dirLight.contains("range"));
+
+    // Switch back directional -> point.
+    QVERIFY(editor.editComponentField("light3d", "kind", QString("point")));
+    const auto ptLight =
+        editor.document()["scenes"][0]["entities"][0]["light3d"];
+    QCOMPARE(ptLight.at("kind").get<std::string>(), std::string("point"));
+    QCOMPARE(ptLight.at("color").get<std::string>(), std::string("#ffaa00"));
+    QCOMPARE(ptLight.at("intensity").get<double>(), 3.5);
+    QCOMPARE(ptLight.at("range").get<double>(), 10.0);
+
+    // Edit nested struct field on camera3d.
+    QVERIFY(editor.editComponentField("camera3d", "projection.fov", 75.0));
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["camera3d"]
+                 ["projection"]["fov"]
+                     .get<double>(),
+             75.0);
+
+    // Remove component and verify undo/redo round-trip.
+    QVERIFY(editor.removeComponent("gameplay"));
+    QVERIFY(!editor.document()["scenes"][0]["entities"][0].contains("gameplay"));
+    QVERIFY(editor.undo());
+    QVERIFY(editor.document()["scenes"][0]["entities"][0].contains("gameplay"));
+    QVERIFY(editor.redo());
+    QVERIFY(!editor.document()["scenes"][0]["entities"][0].contains("gameplay"));
+
+    // Invalid addComponent calls fail cleanly without mutating revision.
+    QVERIFY(editor.removeComponent("visual"));
+    const auto revBeforeInvalid = editor.revision();
+    QVERIFY(!editor.addComponent("visual", "model")); // missing assetId
+    QCOMPARE(editor.revision(), revBeforeInvalid);
+    QVERIFY(!editor.diagnostic().isEmpty());
+
+    QVERIFY(!editor.addComponent("body2d")); // wrong dimension
+    QCOMPARE(editor.revision(), revBeforeInvalid);
+
+    QVERIFY(!editor.addComponent("collider", "invalidShape")); // already attached / invalid
+    QCOMPARE(editor.revision(), revBeforeInvalid);
+
+    // Mutual exclusion rejection: add body then try adding character.
+    QVERIFY(editor.addComponent("body"));
+    const auto revAfterBody = editor.revision();
+    QVERIFY(!editor.addComponent("character"));
+    QCOMPARE(editor.revision(), revAfterBody);
+    QVERIFY(!editor.diagnostic().isEmpty());
+
+    // Hierarchy physics violation rejection: child under translated parent.
+    editor.select("child");
+    const auto revBeforeChildBody = editor.revision();
+    QVERIFY(!editor.addComponent("body"));
+    QCOMPARE(editor.revision(), revBeforeChildBody);
+    QVERIFY(!editor.diagnostic().isEmpty());
+
+    // Missing environment rejection on a document without scene.environment.
+    EditorController noEnvEditor;
+    noEnvEditor.openDocument(fixture());
+    noEnvEditor.select("cube");
+    QVERIFY(!noEnvEditor.addComponent("light3d"));
+    QCOMPARE(noEnvEditor.revision(), 0ULL);
+    QVERIFY(!noEnvEditor.diagnostic().isEmpty());
+
+    // 2D add/remove/edit + missing image asset rejection.
+    auto doc2d = fixture();
+    doc2d["dimension"] = "2d";
+    doc2d["schemaVersion"] = 5;
+    doc2d["scenes"][0]["entities"][0].erase("visual");
+    doc2d["assets"] = Json::array({{{"id", "hero"},
+                                    {"kind", "image"},
+                                    {"path", "hero.png"},
+                                    {"digest", std::string(64, 'a')},
+                                    {"size", 16}}});
+    EditorController editor2d;
+    editor2d.openDocument(doc2d);
+    editor2d.select("cube");
+    QVERIFY(!editor2d.addComponent("sprite")); // missing assetId
+    QCOMPARE(editor2d.revision(), 0ULL);
+    QVERIFY(!editor2d.diagnostic().isEmpty());
+    QVERIFY(editor2d.addComponent("sprite", {}, QVariantMap{{"assetId", "hero"}}));
+    QVERIFY(editor2d.addComponent("body2d"));
+    QVERIFY(editor2d.addComponent("collider2d"));
+    QVERIFY(editor2d.addComponent("camera2d"));
+    QVERIFY(editor2d.addComponent("light2d"));
+    QVERIFY(editor2d.addComponent("animator"));
+    QVERIFY(
+        editor2d.addComponent("tilemap", {}, QVariantMap{{"assetId", "hero"}}));
+    QVERIFY(editor2d.editComponentField("light2d", "radius", 8.0));
+    QCOMPARE(editor2d.document()["scenes"][0]["entities"][0]["light2d"]["radius"]
+                 .get<double>(),
+             8.0);
+    QVERIFY(editor2d.removeComponent("light2d"));
+    QVERIFY(!editor2d.document()["scenes"][0]["entities"][0].contains("light2d"));
+    QVERIFY(editor2d.undo());
+    QVERIFY(editor2d.document()["scenes"][0]["entities"][0].contains("light2d"));
+    QVERIFY(!editor2d.removeComponent("transform"));
   }
 };
 QTEST_MAIN(EditorTest)

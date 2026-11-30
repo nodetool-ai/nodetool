@@ -16,12 +16,15 @@
 #include <thread>
 #include <variant>
 namespace nodetool::game {
+// Thread affinity: Qt GUI thread only (playback_ worker communicates via inputMutex_ and FrameMailbox).
 class EditorController final : public QObject {
   Q_OBJECT
   Q_PROPERTY(QVariantList entities READ entities NOTIFY changed)
   Q_PROPERTY(QVariantList assets READ assets NOTIFY changed)
   Q_PROPERTY(QVariantList scripts READ scripts NOTIFY changed)
   Q_PROPERTY(QVariantList selectedFields READ selectedFields NOTIFY changed)
+  Q_PROPERTY(QVariantList selectedComponents READ selectedComponents NOTIFY changed)
+  Q_PROPERTY(QVariantList addableComponents READ addableComponents NOTIFY changed)
   Q_PROPERTY(QVariantMap selection READ selection NOTIFY changed)
   Q_PROPERTY(QString selectedId READ selectedId WRITE select NOTIFY changed)
   Q_PROPERTY(QString diagnostic READ diagnostic NOTIFY changed)
@@ -43,6 +46,8 @@ public:
   QVariantList assets() const;
   QVariantList scripts() const;
   QVariantList selectedFields() const;
+  QVariantList selectedComponents() const;
+  QVariantList addableComponents() const;
   QVariantMap selection() const;
   QString selectedId() const { return selected_; }
   QString diagnostic() const { return diagnostic_; }
@@ -66,6 +71,13 @@ public:
   Q_INVOKABLE void select(const QString &id);
   Q_INVOKABLE bool editEntity(const QString &json);
   Q_INVOKABLE bool editEntityField(const QString &path, const QVariant &value);
+  Q_INVOKABLE bool addComponent(const QString &componentKey,
+                                const QString &variantOption = {},
+                                const QVariantMap &initParams = {});
+  Q_INVOKABLE bool removeComponent(const QString &componentKey);
+  Q_INVOKABLE bool editComponentField(const QString &componentKey,
+                                      const QString &fieldPath,
+                                      const QVariant &value);
   Q_INVOKABLE bool editScript(const QString &id, const QString &source);
   Q_INVOKABLE bool transact(const QString &operations,
                             qulonglong expectedRevision);

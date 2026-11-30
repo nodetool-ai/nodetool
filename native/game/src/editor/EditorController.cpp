@@ -1,4 +1,5 @@
 #include "EditorController.h"
+#include "NativeGameComponents.h"
 #include "NativeGameJsonCodec.h"
 #include "NativeGameReflection.h"
 #include "core/PlayerInput.h"
@@ -18,6 +19,9 @@
 #include <chrono>
 #include <cmath>
 #include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace nodetool::game {
 namespace {
@@ -25,7 +29,10 @@ using AuthoredEntity =
     std::variant<schema::NativeGameEntity, schema::NativeGame2dEntity>;
 
 QVariant variant(const Json &value) {
-  return QJsonDocument::fromJson(QByteArray::fromStdString(value.dump()))
+  const Json wrapped{{"v", value}};
+  return QJsonDocument::fromJson(QByteArray::fromStdString(wrapped.dump()))
+      .object()
+      .value(QStringLiteral("v"))
       .toVariant();
 }
 
@@ -36,10 +43,61 @@ Json jsonFromVariant(const QVariant &value) {
   return Json::parse(wrapped.toStdString()).at("v");
 }
 
-void appendReflectedFields(QVariantList &out,
-                           const schema::reflect::StructMeta &meta,
-                           const Json &obj, const QString &section,
-                           const QString &prefix, int depth = 0) {
+QString qstringFromView(std::string_view sv) {
+  return QString::fromUtf8(sv.data(), static_cast<qsizetype>(sv.size()));
+}
+
+QStringList
+variantDiscriminatorOptions(const schema::reflect::VariantMeta &variantMeta) {
+  QStringList options;
+  for (const auto &opt : variantMeta.options) {
+    for (const auto disc : opt.discriminatorValues) {
+      options.push_back(qstringFromView(disc));
+    }
+  }
+  return options;
+}
+
+const schema::reflect::VariantOptionMeta *
+findVariantOptionForDiscriminator(const schema::reflect::VariantMeta &variantMeta,
+                                  std::string_view discriminator) {
+  for (const auto &opt : variantMeta.options) {
+    for (const auto value : opt.discriminatorValues) {
+      if (value == discriminator) {
+        return &opt;
+      }
+    }
+  }
+  return nullptr;
+}
+
+struct ResolvedVariant {
+  QString activeVariant;
+  const schema::reflect::VariantOptionMeta *option = nullptr;
+};
+
+ResolvedVariant
+resolveActiveVariant(const schema::reflect::VariantMeta &variantMeta,
+                     const Json &obj) {
+  ResolvedVariant result;
+  if (variantMeta.discriminatorField.empty() || !obj.is_object()) {
+    return result;
+  }
+  const std::string discKey(variantMeta.discriminatorField);
+  if (!obj.contains(discKey) || !obj.at(discKey).is_string()) {
+    return result;
+  }
+  const auto discValue = obj.at(discKey).get<std::string>();
+  result.activeVariant = QString::fromStdString(discValue);
+  result.option = findVariantOptionForDiscriminator(variantMeta, discValue);
+  return result;
+}
+
+void appendReflectedFields(
+    QVariantList &out, const schema::reflect::StructMeta &meta, const Json &obj,
+    const QString &section, const QString &prefix, int depth = 0,
+    const schema::reflect::VariantMeta *activeVariantMeta = nullptr,
+    const QString &componentPrefix = {}) {
   using schema::reflect::FieldKind;
   if (depth > 2) {
     return;
@@ -56,7 +114,29 @@ void appendReflectedFields(QVariantList &out,
         const Json &sub = present && obj.at(key).is_object() ? obj.at(key)
                                                              : Json::object();
         appendReflectedFields(out, *nested, sub, QString::fromStdString(key),
-                              fieldPath + ".", depth + 1);
+                              fieldPath + ".", depth + 1, nullptr,
+                              componentPrefix);
+      }
+      continue;
+    }
+    if (field.kind == FieldKind::Variant) {
+      if (!present && field.optional) {
+        continue;
+      }
+      if (const auto variantMeta =
+              schema::reflect::findVariantMeta(field.typeName)) {
+        if (present && obj.at(key).is_object()) {
+          const auto resolved = resolveActiveVariant(*variantMeta, obj.at(key));
+          if (resolved.option != nullptr) {
+            if (const auto nested =
+                    schema::reflect::findStructMeta(resolved.option->structName)) {
+              appendReflectedFields(out, *nested, obj.at(key),
+                                    QString::fromStdString(key),
+                                    fieldPath + ".", depth + 1, &*variantMeta,
+                                    componentPrefix);
+            }
+          }
+        }
       }
       continue;
     }
@@ -105,11 +185,25 @@ void appendReflectedFields(QVariantList &out,
     }
     QStringList enumValues;
     for (const auto sv : field.enumValues) {
-      enumValues.push_back(
-          QString::fromUtf8(sv.data(), static_cast<qsizetype>(sv.size())));
+      enumValues.push_back(qstringFromView(sv));
+    }
+    if (activeVariantMeta != nullptr &&
+        !activeVariantMeta->discriminatorField.empty() &&
+        field.jsonKey == activeVariantMeta->discriminatorField) {
+      const auto allVariantOpts =
+          variantDiscriminatorOptions(*activeVariantMeta);
+      if (!allVariantOpts.isEmpty()) {
+        kind = QStringLiteral("enum");
+        enumValues = allVariantOpts;
+      }
+    }
+    QString relativeFieldPath = fieldPath;
+    if (!componentPrefix.isEmpty() && fieldPath.startsWith(componentPrefix)) {
+      relativeFieldPath = fieldPath.mid(componentPrefix.size());
     }
     out.push_back(QVariantMap{
         {"path", fieldPath},
+        {"fieldPath", relativeFieldPath},
         {"section", section},
         {"label", QString::fromStdString(key)},
         {"kind", kind},
@@ -122,6 +216,421 @@ void appendReflectedFields(QVariantList &out,
         {"enumValues", enumValues},
     });
   }
+}
+
+bool isDescriptorInDimension(
+    const schema::components::ComponentDescriptor &desc, bool docIs2D) {
+  using schema::components::ComponentFlags;
+  using schema::components::hasFlag;
+  if (docIs2D) {
+    return !hasFlag(desc.flags, ComponentFlags::Dim3D);
+  }
+  return !hasFlag(desc.flags, ComponentFlags::Dim2D);
+}
+
+QString reflectionKindString(schema::components::ReflectionTarget target) {
+  using schema::components::ReflectionTarget;
+  switch (target) {
+  case ReflectionTarget::Struct:
+    return QStringLiteral("struct");
+  case ReflectionTarget::Variant:
+    return QStringLiteral("variant");
+  case ReflectionTarget::None:
+    return QStringLiteral("none");
+  }
+  return QStringLiteral("none");
+}
+
+bool isComponentAttached(const AuthoredEntity &entity,
+                         schema::components::AuthoredComponentId id) {
+  using schema::components::AuthoredComponentId;
+  const auto *e3d = std::get_if<schema::NativeGameEntity>(&entity);
+  const auto *e2d = std::get_if<schema::NativeGame2dEntity>(&entity);
+  switch (id) {
+  case AuthoredComponentId::Transform3D:
+    return e3d != nullptr;
+  case AuthoredComponentId::Body3D:
+    return e3d != nullptr && e3d->body.has_value();
+  case AuthoredComponentId::Collider3D:
+    return e3d != nullptr && e3d->collider.has_value();
+  case AuthoredComponentId::Character3D:
+    return e3d != nullptr && e3d->character.has_value();
+  case AuthoredComponentId::Visual3D:
+    return e3d != nullptr && e3d->visual.has_value();
+  case AuthoredComponentId::Camera3D:
+    return e3d != nullptr && e3d->camera3d.has_value();
+  case AuthoredComponentId::Animator3D:
+    return e3d != nullptr && e3d->animator3d.has_value();
+  case AuthoredComponentId::Light3D:
+    return e3d != nullptr && e3d->light3d.has_value();
+  case AuthoredComponentId::Decal3D:
+    return e3d != nullptr && e3d->decal3d.has_value();
+  case AuthoredComponentId::Particles3D:
+    return e3d != nullptr && e3d->particles.has_value();
+  case AuthoredComponentId::Transform2D:
+    return e2d != nullptr;
+  case AuthoredComponentId::Body2D:
+    return e2d != nullptr && e2d->body2d.has_value();
+  case AuthoredComponentId::Collider2D:
+    return e2d != nullptr && e2d->collider2d.has_value();
+  case AuthoredComponentId::Sprite2D:
+    return e2d != nullptr && e2d->sprite.has_value();
+  case AuthoredComponentId::Animator2D:
+    return e2d != nullptr && e2d->animator.has_value();
+  case AuthoredComponentId::Tilemap2D:
+    return e2d != nullptr && e2d->tilemap.has_value();
+  case AuthoredComponentId::Camera2D:
+    return e2d != nullptr && e2d->camera2d.has_value();
+  case AuthoredComponentId::Light2D:
+    return e2d != nullptr && e2d->light2d.has_value();
+  case AuthoredComponentId::Gameplay:
+    return e3d != nullptr ? e3d->gameplay.has_value()
+                          : (e2d != nullptr && e2d->gameplay.has_value());
+  case AuthoredComponentId::Props:
+    return e3d != nullptr ? !e3d->props.empty()
+                          : (e2d != nullptr && !e2d->props.empty());
+  case AuthoredComponentId::AssetRefs:
+    return e3d != nullptr ? !e3d->assetIds.empty()
+                          : (e2d != nullptr && !e2d->assetIds.empty());
+  case AuthoredComponentId::Behaviors:
+    return e3d != nullptr ? !e3d->behaviors.empty()
+                          : (e2d != nullptr && !e2d->behaviors.empty());
+  case AuthoredComponentId::PrefabInstance:
+    return e3d != nullptr ? e3d->prefabId.has_value()
+                          : (e2d != nullptr && e2d->prefabId.has_value());
+  case AuthoredComponentId::Count:
+    break;
+  }
+  return false;
+}
+
+bool isPhysical3DEntity(const schema::NativeGameEntity &entity) noexcept {
+  return entity.body.has_value() || entity.collider.has_value() ||
+         entity.character.has_value();
+}
+
+bool isIdentityTransform3D(const schema::NativeGameTransform &t) noexcept {
+  return t.position[0] == 0.0 && t.position[1] == 0.0 && t.position[2] == 0.0 &&
+         t.scale[0] == 1.0 && t.scale[1] == 1.0 && t.scale[2] == 1.0 &&
+         t.rotation[0] == 0.0 && t.rotation[1] == 0.0 && t.rotation[2] == 0.0 &&
+         std::abs(t.rotation[3]) == 1.0;
+}
+
+bool isCameraRelative3D(const schema::NativeGameEntity &entity) noexcept {
+  if (!entity.visual.has_value()) {
+    return false;
+  }
+  const auto *model = std::get_if<schema::NativeGameVisualModel>(&*entity.visual);
+  return model != nullptr && model->cameraRelative.value_or(false);
+}
+
+bool isPhysicsBlocked3D(const schema::NativeGameScene &scene,
+                        const schema::NativeGameEntity &entity) {
+  if (entity.transform.scale[0] != 1.0 || entity.transform.scale[1] != 1.0 ||
+      entity.transform.scale[2] != 1.0) {
+    return true;
+  }
+  if (isCameraRelative3D(entity)) {
+    return true;
+  }
+  std::unordered_map<std::string_view, const schema::NativeGameEntity *> byId;
+  std::unordered_map<std::string_view, std::vector<const schema::NativeGameEntity *>>
+      children;
+  byId.reserve(scene.entities.size());
+  for (const auto &e : scene.entities) {
+    byId.emplace(e.id, &e);
+    if (e.parentId.has_value()) {
+      children[*e.parentId].push_back(&e);
+    }
+  }
+  std::unordered_set<std::string_view> visited;
+  auto parent = entity.parentId;
+  while (parent.has_value()) {
+    if (!visited.insert(*parent).second) {
+      break;
+    }
+    const auto it = byId.find(*parent);
+    if (it == byId.end()) {
+      break;
+    }
+    const auto &anc = *it->second;
+    if (isPhysical3DEntity(anc) || !isIdentityTransform3D(anc.transform) ||
+        isCameraRelative3D(anc)) {
+      return true;
+    }
+    parent = anc.parentId;
+  }
+  std::vector<const schema::NativeGameEntity *> stack;
+  if (const auto it = children.find(entity.id); it != children.end()) {
+    stack.insert(stack.end(), it->second.begin(), it->second.end());
+  }
+  visited.clear();
+  while (!stack.empty()) {
+    const auto *cur = stack.back();
+    stack.pop_back();
+    if (!visited.insert(cur->id).second) {
+      continue;
+    }
+    if (isPhysical3DEntity(*cur)) {
+      return true;
+    }
+    if (const auto it = children.find(cur->id); it != children.end()) {
+      stack.insert(stack.end(), it->second.begin(), it->second.end());
+    }
+  }
+  return false;
+}
+
+bool isTransformed2D(const schema::NativeGame2dTransform &t) noexcept {
+  return t.rotation != 0.0 || t.scaleX != 1.0 || t.scaleY != 1.0;
+}
+
+bool isSpatialBlocked2D(const schema::NativeGame2dScene &scene,
+                        const schema::NativeGame2dEntity &entity,
+                        bool checkMovingAncestor) {
+  if (isTransformed2D(entity.transform)) {
+    return true;
+  }
+  std::unordered_map<std::string_view, const schema::NativeGame2dEntity *> byId;
+  byId.reserve(scene.entities.size());
+  for (const auto &e : scene.entities) {
+    byId.emplace(e.id, &e);
+  }
+  std::unordered_set<std::string_view> visited;
+  auto parent = entity.parentId;
+  while (parent.has_value()) {
+    if (!visited.insert(*parent).second) {
+      break;
+    }
+    const auto it = byId.find(*parent);
+    if (it == byId.end()) {
+      break;
+    }
+    const auto &anc = *it->second;
+    if (isTransformed2D(anc.transform)) {
+      return true;
+    }
+    if (checkMovingAncestor && anc.body2d.has_value()) {
+      const auto &b = *anc.body2d;
+      if (b.type == schema::NativeGame2dEntityBody2dType::Kinematic ||
+          b.velocity.x != 0.0 || b.velocity.y != 0.0) {
+        return true;
+      }
+    }
+    parent = anc.parentId;
+  }
+  return false;
+}
+
+Json buildDefaultComponentPayload(
+    const schema::components::ComponentDescriptor &desc,
+    const AuthoredEntity &entity, const QString &variantOption,
+    const QVariantMap &initParams) {
+  using schema::components::AuthoredComponentId;
+  using schema::components::ReflectionTarget;
+
+  std::string chosenVariant;
+  if (desc.reflectionKind == ReflectionTarget::Variant) {
+    chosenVariant = variantOption.isEmpty() ? std::string(desc.defaultVariant)
+                                            : variantOption.toStdString();
+    const auto variantMeta =
+        schema::reflect::findVariantMeta(desc.reflectionName);
+    if (!variantMeta ||
+        findVariantOptionForDiscriminator(*variantMeta, chosenVariant) ==
+            nullptr) {
+      throw Error("validation_error",
+                  "Unknown variant option for " + std::string(desc.key) + ": " +
+                      chosenVariant);
+    }
+  }
+
+  Json payload = Json::object();
+  switch (desc.id) {
+  case AuthoredComponentId::Body3D: {
+    bool hasMeshCollider = false;
+    if (const auto *e3d = std::get_if<schema::NativeGameEntity>(&entity);
+        e3d != nullptr && e3d->collider.has_value()) {
+      hasMeshCollider = std::holds_alternative<schema::NativeGameColliderOption1>(
+          *e3d->collider);
+    }
+    payload = Json{{"type", hasMeshCollider ? "static" : "dynamic"},
+                   {"mass", 1.0},
+                   {"velocity", Json::array({0.0, 0.0, 0.0})}};
+    break;
+  }
+  case AuthoredComponentId::Collider3D: {
+    if (chosenVariant == "mesh") {
+      payload = Json{{"shape", "mesh"},
+                     {"sensor", false},
+                     {"layer", 0},
+                     {"mask", 65535}};
+    } else {
+      payload = Json{{"shape", chosenVariant},
+                     {"halfExtents", Json::array({0.5, 0.5, 0.5})},
+                     {"radius", 0.5},
+                     {"halfHeight", 0.5},
+                     {"sensor", false},
+                     {"layer", 0},
+                     {"mask", 65535}};
+    }
+    break;
+  }
+  case AuthoredComponentId::Character3D:
+    payload = Json{{"speed", 5.0},
+                   {"jumpSpeed", 6.0},
+                   {"maxSlopeDegrees", 45.0},
+                   {"stepHeight", 0.3}};
+    break;
+  case AuthoredComponentId::Visual3D: {
+    if (chosenVariant == "model") {
+      payload = Json{{"kind", "model"}};
+    } else {
+      payload = Json{{"kind", "primitive"},
+                     {"shape", "box"},
+                     {"color", Json::array({0.7, 0.7, 0.7, 1.0})},
+                     {"size", Json::array({1.0, 1.0, 1.0})}};
+    }
+    break;
+  }
+  case AuthoredComponentId::Camera3D:
+    payload = Json{
+        {"projection",
+         {{"kind", "perspective"}, {"fov", 60.0}, {"near", 0.1}, {"far", 1000.0}}},
+        {"behavior", {{"kind", "fixed"}}}};
+    break;
+  case AuthoredComponentId::Animator3D:
+    payload =
+        Json{{"clips", Json::object()}, {"playbackRate", 1.0}, {"loop", true}};
+    break;
+  case AuthoredComponentId::Light3D: {
+    if (chosenVariant == "directional") {
+      payload = Json{{"kind", "directional"},
+                     {"color", "#ffffff"},
+                     {"intensity", 1.0},
+                     {"castShadow", false}};
+    } else {
+      payload = Json{{"kind", "point"},
+                     {"color", "#ffffff"},
+                     {"intensity", 1.0},
+                     {"range", 10.0},
+                     {"decay", 2.0}};
+    }
+    break;
+  }
+  case AuthoredComponentId::Decal3D:
+    payload = Json{{"size", {{"x", 1.0}, {"y", 1.0}, {"z", 1.0}}},
+                   {"opacity", 1.0},
+                   {"renderOrder", 0}};
+    break;
+  case AuthoredComponentId::Particles3D:
+    payload = Json{{"emitters", Json::array({Json{{"id", "emitter-1"}}})}};
+    break;
+  case AuthoredComponentId::Body2D:
+    payload =
+        Json{{"type", "static"}, {"velocity", {{"x", 0.0}, {"y", 0.0}}}};
+    break;
+  case AuthoredComponentId::Collider2D:
+    payload = Json{{"width", 1.0},
+                   {"height", 1.0},
+                   {"sensor", false},
+                   {"category", 1},
+                   {"mask", 4294967295ULL}};
+    break;
+  case AuthoredComponentId::Sprite2D:
+    payload = Json{{"width", 1.0}, {"height", 1.0}, {"layer", 0}};
+    break;
+  case AuthoredComponentId::Animator2D:
+    payload = Json{
+        {"frames",
+         Json::array({Json{{"x", 0}, {"y", 0}, {"width", 16}, {"height", 16}}})},
+        {"ticksPerFrame", 6},
+        {"loop", true}};
+    break;
+  case AuthoredComponentId::Tilemap2D:
+    payload = Json{{"tiles", Json::array()}, {"layer", 0}};
+    break;
+  case AuthoredComponentId::Camera2D:
+    payload = Json{{"width", 16.0}, {"height", 9.0}, {"zoom", 1.0}};
+    break;
+  case AuthoredComponentId::Light2D:
+    payload = Json{{"color", "#ffffff"},
+                   {"intensity", 1.0},
+                   {"radius", 4.0},
+                   {"falloff", 1.0}};
+    break;
+  case AuthoredComponentId::Gameplay:
+    payload = Json{{"health", 100.0}, {"scoreValue", 0.0}, {"collectible", false}};
+    break;
+  case AuthoredComponentId::Transform3D:
+  case AuthoredComponentId::Transform2D:
+  case AuthoredComponentId::Props:
+  case AuthoredComponentId::AssetRefs:
+  case AuthoredComponentId::Behaviors:
+  case AuthoredComponentId::PrefabInstance:
+  case AuthoredComponentId::Count:
+    throw Error("validation_error",
+                "Component cannot be added: " + std::string(desc.key));
+  }
+
+  for (auto it = initParams.cbegin(); it != initParams.cend(); ++it) {
+    payload[it.key().toStdString()] = jsonFromVariant(it.value());
+  }
+  return payload;
+}
+
+Json switchVariantPayload(const schema::components::ComponentDescriptor &desc,
+                          const AuthoredEntity &entity, const Json &currentObj,
+                          const QString &newVariant) {
+  const auto variantMeta =
+      schema::reflect::findVariantMeta(desc.reflectionName);
+  if (!variantMeta) {
+    throw Error("validation_error",
+                "Component is not a variant: " + std::string(desc.key));
+  }
+  const std::string targetDisc = newVariant.toStdString();
+  const auto *targetOption =
+      findVariantOptionForDiscriminator(*variantMeta, targetDisc);
+  if (targetOption == nullptr) {
+    throw Error("validation_error",
+                "Unknown variant option for " + std::string(desc.key) + ": " +
+                    targetDisc);
+  }
+  const auto currentResolved = resolveActiveVariant(*variantMeta, currentObj);
+  if (currentResolved.option != nullptr &&
+      currentResolved.option->structName == targetOption->structName &&
+      currentObj.is_object()) {
+    Json updated = currentObj;
+    updated[std::string(variantMeta->discriminatorField)] = targetDisc;
+    return updated;
+  }
+
+  Json next = buildDefaultComponentPayload(desc, entity, newVariant, {});
+  const auto targetStruct =
+      schema::reflect::findStructMeta(targetOption->structName);
+  const auto currentStruct =
+      currentResolved.option != nullptr
+          ? schema::reflect::findStructMeta(currentResolved.option->structName)
+          : std::nullopt;
+  if (targetStruct && currentStruct && currentObj.is_object()) {
+    for (const auto &targetField : targetStruct->fields) {
+      if (targetField.jsonKey == variantMeta->discriminatorField) {
+        continue;
+      }
+      const std::string fieldKey(targetField.jsonKey);
+      if (!currentObj.contains(fieldKey)) {
+        continue;
+      }
+      for (const auto &curField : currentStruct->fields) {
+        if (curField.jsonKey == targetField.jsonKey &&
+            curField.kind == targetField.kind &&
+            curField.typeName == targetField.typeName) {
+          next[fieldKey] = currentObj.at(fieldKey);
+          break;
+        }
+      }
+    }
+  }
+  return next;
 }
 
 const std::string &documentIdOf(const schema::NativeGameDocument &doc) {
@@ -927,6 +1436,340 @@ QVariantList EditorController::selectedFields() const {
   return out;
 }
 
+QVariantList EditorController::selectedComponents() const {
+  using schema::components::ComponentFlags;
+  using schema::components::hasFlag;
+  using schema::components::ReflectionTarget;
+
+  QVariantList out;
+  if (!document_ || selected_.isEmpty()) {
+    return out;
+  }
+  try {
+    const bool docIs2D = is2D();
+    const auto authored = findAuthoredEntity(document_->typed(), selected_);
+    const auto entityJson = authoredEntityToJson(authored);
+    for (const auto &desc : schema::components::allAuthoredComponents()) {
+      if (!isDescriptorInDimension(desc, docIs2D)) {
+        continue;
+      }
+      if (!isComponentAttached(authored, desc.id)) {
+        continue;
+      }
+      const QString key = qstringFromView(desc.key);
+      const QString displayName = qstringFromView(desc.displayName);
+      const std::string keyStr(desc.key);
+      const Json &compObj =
+          entityJson.contains(keyStr) ? entityJson.at(keyStr) : Json::object();
+
+      QVariantList fields;
+      QString activeVariant;
+      QStringList variantOptions;
+      QString discriminatorField;
+      const QString prefix = key + QStringLiteral(".");
+
+      if (desc.reflectionKind == ReflectionTarget::Struct) {
+        if (const auto meta =
+                schema::reflect::findStructMeta(desc.reflectionName)) {
+          appendReflectedFields(fields, *meta, compObj, key, prefix, 1, nullptr,
+                                prefix);
+        }
+      } else if (desc.reflectionKind == ReflectionTarget::Variant) {
+        if (const auto variantMeta =
+                schema::reflect::findVariantMeta(desc.reflectionName)) {
+          discriminatorField = qstringFromView(variantMeta->discriminatorField);
+          variantOptions = variantDiscriminatorOptions(*variantMeta);
+          const auto resolved = resolveActiveVariant(*variantMeta, compObj);
+          activeVariant = resolved.activeVariant;
+          if (resolved.option != nullptr) {
+            if (const auto meta =
+                    schema::reflect::findStructMeta(resolved.option->structName)) {
+              appendReflectedFields(fields, *meta, compObj, key, prefix, 1,
+                                    &*variantMeta, prefix);
+            }
+          }
+        }
+      }
+
+      out.push_back(QVariantMap{
+          {"key", key},
+          {"displayName", displayName},
+          {"removable", hasFlag(desc.flags, ComponentFlags::Removable)},
+          {"customWidget", hasFlag(desc.flags, ComponentFlags::CustomWidget)},
+          {"reflectionKind", reflectionKindString(desc.reflectionKind)},
+          {"activeVariant", activeVariant},
+          {"variantOptions", variantOptions},
+          {"discriminatorField", discriminatorField},
+          {"fields", fields},
+      });
+    }
+  } catch (...) {
+    return {};
+  }
+  return out;
+}
+
+QVariantList EditorController::addableComponents() const {
+  using schema::components::AuthoredComponentId;
+  using schema::components::ComponentFlags;
+  using schema::components::hasFlag;
+  using schema::components::ReflectionTarget;
+
+  QVariantList out;
+  if (!document_ || selected_.isEmpty()) {
+    return out;
+  }
+  try {
+    const auto &doc = document_->typed();
+    const bool docIs2D = is2D();
+    const auto authored = findAuthoredEntity(doc, selected_);
+    const std::string sceneId = sceneForEntity(doc, selected_);
+
+    bool sceneHasEnvironment = false;
+    bool physicsBlocked3D = false;
+    bool spatialBlocked2D = false;
+    bool transformBlocked2D = false;
+    if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+      const auto &e3d = std::get<schema::NativeGameEntity>(authored);
+      for (const auto &scene : doc3d->scenes) {
+        if (scene.id == sceneId) {
+          sceneHasEnvironment = scene.environment.has_value();
+          physicsBlocked3D = isPhysicsBlocked3D(scene, e3d);
+          break;
+        }
+      }
+    } else if (const auto *doc2d =
+                   std::get_if<schema::NativeGame2dDocument>(&doc)) {
+      const auto &e2d = std::get<schema::NativeGame2dEntity>(authored);
+      for (const auto &scene : doc2d->scenes) {
+        if (scene.id == sceneId) {
+          spatialBlocked2D = isSpatialBlocked2D(scene, e2d, true);
+          transformBlocked2D = isSpatialBlocked2D(scene, e2d, false);
+          break;
+        }
+      }
+    }
+
+    const auto *e3d = std::get_if<schema::NativeGameEntity>(&authored);
+    const bool hasBody3D = e3d != nullptr && e3d->body.has_value();
+    const bool hasCharacter3D = e3d != nullptr && e3d->character.has_value();
+
+    for (const auto &desc : schema::components::allAuthoredComponents()) {
+      if (!isDescriptorInDimension(desc, docIs2D)) {
+        continue;
+      }
+      if (!hasFlag(desc.flags, ComponentFlags::Removable) ||
+          hasFlag(desc.flags, ComponentFlags::Required) ||
+          desc.id == AuthoredComponentId::PrefabInstance) {
+        continue;
+      }
+      if (isComponentAttached(authored, desc.id)) {
+        continue;
+      }
+      if (desc.id == AuthoredComponentId::Body3D && hasCharacter3D) {
+        continue;
+      }
+      if (desc.id == AuthoredComponentId::Character3D && hasBody3D) {
+        continue;
+      }
+      if (hasFlag(desc.flags, ComponentFlags::RequiresEnvironment) &&
+          !sceneHasEnvironment) {
+        continue;
+      }
+      if (!docIs2D && hasFlag(desc.flags, ComponentFlags::PhysicsOwned) &&
+          physicsBlocked3D) {
+        continue;
+      }
+      if (docIs2D && hasFlag(desc.flags, ComponentFlags::PhysicsOwned) &&
+          spatialBlocked2D) {
+        continue;
+      }
+      if (docIs2D && desc.id == AuthoredComponentId::Camera2D &&
+          transformBlocked2D) {
+        continue;
+      }
+
+      QStringList variantOptions;
+      if (desc.reflectionKind == ReflectionTarget::Variant) {
+        if (const auto variantMeta =
+                schema::reflect::findVariantMeta(desc.reflectionName)) {
+          variantOptions = variantDiscriminatorOptions(*variantMeta);
+        }
+      }
+
+      out.push_back(QVariantMap{
+          {"key", qstringFromView(desc.key)},
+          {"displayName", qstringFromView(desc.displayName)},
+          {"reflectionKind", reflectionKindString(desc.reflectionKind)},
+          {"customWidget", hasFlag(desc.flags, ComponentFlags::CustomWidget)},
+          {"requiresEditorInput",
+           hasFlag(desc.flags, ComponentFlags::RequiresEditorInput)},
+          {"requiresEnvironment",
+           hasFlag(desc.flags, ComponentFlags::RequiresEnvironment)},
+          {"defaultVariant", qstringFromView(desc.defaultVariant)},
+          {"variantOptions", variantOptions},
+      });
+    }
+  } catch (...) {
+    return {};
+  }
+  return out;
+}
+
+bool EditorController::addComponent(const QString &componentKey,
+                                    const QString &variantOption,
+                                    const QVariantMap &initParams) {
+  using schema::components::AuthoredComponentId;
+  using schema::components::ComponentFlags;
+  using schema::components::hasFlag;
+  try {
+    const auto &doc = typedDocument();
+    const auto authored = findAuthoredEntity(doc, selected_);
+    const std::string keyStr = componentKey.toStdString();
+    const auto dimFlag = is2D() ? ComponentFlags::Dim2D : ComponentFlags::Dim3D;
+    const auto *desc =
+        schema::components::findAuthoredComponentByKey(keyStr, dimFlag);
+    if (desc == nullptr) {
+      throw Error("validation_error",
+                  "Unknown or incompatible component: " + keyStr);
+    }
+    if (!hasFlag(desc->flags, ComponentFlags::Removable) ||
+        hasFlag(desc->flags, ComponentFlags::Required) ||
+        desc->id == AuthoredComponentId::PrefabInstance) {
+      throw Error("validation_error", "Component cannot be added: " + keyStr);
+    }
+    if (isComponentAttached(authored, desc->id)) {
+      throw Error("validation_error",
+                  "Component is already attached: " + keyStr);
+    }
+
+    auto entityJson = authoredEntityToJson(authored);
+    entityJson[keyStr] =
+        buildDefaultComponentPayload(*desc, authored, variantOption, initParams);
+
+    commit(Json::array({{{"kind", "updateEntity"},
+                         {"sceneId", sceneForEntity(doc, selected_)},
+                         {"entity", std::move(entityJson)}}}),
+           revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::removeComponent(const QString &componentKey) {
+  using schema::components::ComponentFlags;
+  using schema::components::hasFlag;
+  try {
+    const auto &doc = typedDocument();
+    const auto authored = findAuthoredEntity(doc, selected_);
+    const std::string keyStr = componentKey.toStdString();
+    if (keyStr == "id" || keyStr == "name") {
+      throw Error("validation_error",
+                  "Required entity field cannot be removed: " + keyStr);
+    }
+    const auto dimFlag = is2D() ? ComponentFlags::Dim2D : ComponentFlags::Dim3D;
+    const auto *desc =
+        schema::components::findAuthoredComponentByKey(keyStr, dimFlag);
+    if (desc == nullptr) {
+      throw Error("validation_error", "Unknown component: " + keyStr);
+    }
+    if (hasFlag(desc->flags, ComponentFlags::Required) ||
+        !hasFlag(desc->flags, ComponentFlags::Removable)) {
+      throw Error("validation_error",
+                  "Required component cannot be removed: " + keyStr);
+    }
+    if (!isComponentAttached(authored, desc->id)) {
+      throw Error("validation_error", "Component is not attached: " + keyStr);
+    }
+
+    auto entityJson = authoredEntityToJson(authored);
+    entityJson.erase(keyStr);
+
+    commit(Json::array({{{"kind", "updateEntity"},
+                         {"sceneId", sceneForEntity(doc, selected_)},
+                         {"entity", std::move(entityJson)}}}),
+           revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::editComponentField(const QString &componentKey,
+                                          const QString &fieldPath,
+                                          const QVariant &value) {
+  using schema::components::ComponentFlags;
+  using schema::components::ReflectionTarget;
+  try {
+    const auto &doc = typedDocument();
+    const auto authored = findAuthoredEntity(doc, selected_);
+    const std::string keyStr = componentKey.toStdString();
+    const auto dimFlag = is2D() ? ComponentFlags::Dim2D : ComponentFlags::Dim3D;
+    const auto *desc =
+        schema::components::findAuthoredComponentByKey(keyStr, dimFlag);
+    if (desc == nullptr) {
+      throw Error("validation_error",
+                  "Unknown or incompatible component: " + keyStr);
+    }
+    if (!isComponentAttached(authored, desc->id)) {
+      throw Error("validation_error", "Component is not attached: " + keyStr);
+    }
+    const auto segments = fieldPath.split('.', Qt::SkipEmptyParts);
+    if (segments.isEmpty()) {
+      throw Error("validation_error", "Field path cannot be empty");
+    }
+
+    auto entityJson = authoredEntityToJson(authored);
+    if (desc->reflectionKind == ReflectionTarget::Variant &&
+        segments.size() == 1) {
+      if (const auto variantMeta =
+              schema::reflect::findVariantMeta(desc->reflectionName)) {
+        if (!variantMeta->discriminatorField.empty() &&
+            segments[0].toStdString() == variantMeta->discriminatorField) {
+          entityJson[keyStr] = switchVariantPayload(
+              *desc, authored,
+              entityJson.contains(keyStr) ? entityJson.at(keyStr)
+                                          : Json::object(),
+              value.toString());
+          commit(Json::array({{{"kind", "updateEntity"},
+                               {"sceneId", sceneForEntity(doc, selected_)},
+                               {"entity", std::move(entityJson)}}}),
+                 revision());
+          return true;
+        }
+      }
+    }
+
+    if (!entityJson.contains(keyStr) || !entityJson[keyStr].is_object()) {
+      entityJson[keyStr] = Json::object();
+    }
+    Json *cursor = &entityJson[keyStr];
+    for (qsizetype i = 0; i + 1 < segments.size(); ++i) {
+      const auto segKey = segments[i].toStdString();
+      if (!cursor->contains(segKey) || !(*cursor)[segKey].is_object()) {
+        (*cursor)[segKey] = Json::object();
+      }
+      cursor = &(*cursor)[segKey];
+    }
+    const auto leaf = segments.last().toStdString();
+    const Json converted = jsonFromVariant(value);
+    if (converted.is_null()) {
+      cursor->erase(leaf);
+    } else {
+      (*cursor)[leaf] = converted;
+    }
+
+    commit(Json::array({{{"kind", "updateEntity"},
+                         {"sceneId", sceneForEntity(doc, selected_)},
+                         {"entity", std::move(entityJson)}}}),
+           revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
 bool EditorController::editEntityField(const QString &path,
                                        const QVariant &value) {
   try {
@@ -938,8 +1781,35 @@ bool EditorController::editEntityField(const QString &path,
       throw Error("validation_error",
                   "Entity identity cannot change in the inspector");
     }
-    auto entity =
-        authoredEntityToJson(findAuthoredEntity(typedDocument(), selected_));
+    const auto &doc = typedDocument();
+    const auto authored = findAuthoredEntity(doc, selected_);
+    auto entity = authoredEntityToJson(authored);
+    if (segments.size() == 2) {
+      const auto dimFlag = is2D() ? schema::components::ComponentFlags::Dim2D
+                                  : schema::components::ComponentFlags::Dim3D;
+      const std::string compKey = segments[0].toStdString();
+      if (const auto *desc = schema::components::findAuthoredComponentByKey(
+              compKey, dimFlag);
+          desc != nullptr &&
+          desc->reflectionKind == schema::components::ReflectionTarget::Variant &&
+          isComponentAttached(authored, desc->id)) {
+        if (const auto variantMeta =
+                schema::reflect::findVariantMeta(desc->reflectionName)) {
+          if (!variantMeta->discriminatorField.empty() &&
+              segments[1].toStdString() == variantMeta->discriminatorField) {
+            entity[compKey] = switchVariantPayload(
+                *desc, authored,
+                entity.contains(compKey) ? entity.at(compKey) : Json::object(),
+                value.toString());
+            commit(Json::array({{{"kind", "updateEntity"},
+                                 {"sceneId", sceneForEntity(doc, selected_)},
+                                 {"entity", std::move(entity)}}}),
+                   revision());
+            return true;
+          }
+        }
+      }
+    }
     Json *cursor = &entity;
     for (qsizetype i = 0; i + 1 < segments.size(); ++i) {
       const auto key = segments[i].toStdString();
@@ -958,7 +1828,7 @@ bool EditorController::editEntityField(const QString &path,
       (*cursor)[leaf] = converted;
     }
     commit(Json::array({{{"kind", "updateEntity"},
-                         {"sceneId", sceneForEntity(typedDocument(), selected_)},
+                         {"sceneId", sceneForEntity(doc, selected_)},
                          {"entity", entity}}}),
            revision());
     return true;
@@ -981,7 +1851,7 @@ bool EditorController::editScript(const QString &id,
       if (existing.id == targetId) {
         script = existing;
         script.source = sourceText.toStdString();
-        script.omittedFields_.reset(1);
+        script.omittedFields_.reset(schema::NativeGameScript::kOmitted_source);
         break;
       }
     }
@@ -1122,7 +1992,7 @@ void EditorController::previewDrag(double x, double y, double z, double snap) {
       t.y = original.y + values[1];
     }
     t.omittedFields_.reset();
-    e2d->omittedFields_.reset(3);
+    e2d->omittedFields_.reset(schema::NativeGame2dEntity::kOmitted_transform);
   } else if (auto *e3d = std::get_if<schema::NativeGameEntity>(&d.preview)) {
     const auto &original =
         std::get<schema::NativeGameEntity>(d.entity).transform;
@@ -1144,7 +2014,7 @@ void EditorController::previewDrag(double x, double y, double z, double snap) {
       }
     }
     t.omittedFields_.reset();
-    e3d->omittedFields_.reset(3);
+    e3d->omittedFields_.reset(schema::NativeGameEntity::kOmitted_transform);
   }
   try {
     mailbox_->publishTyped(buildPreviewFrame(document_->typed(), &d.preview));
@@ -1259,7 +2129,8 @@ bool EditorController::applySimulation() {
           if (runtime.id == targetId) {
             e3d->transform = runtime.transform;
             e3d->transform.omittedFields_.reset();
-            e3d->omittedFields_.reset(3);
+            e3d->omittedFields_.reset(
+                schema::NativeGameEntity::kOmitted_transform);
             schema::NativeGameOperationUpdateEntity op;
             op.kind = "updateEntity";
             op.sceneId = sceneId;
@@ -1277,7 +2148,8 @@ bool EditorController::applySimulation() {
           if (runtime.id == targetId) {
             e2d->transform = runtime.transform;
             e2d->transform.omittedFields_.reset();
-            e2d->omittedFields_.reset(3);
+            e2d->omittedFields_.reset(
+                schema::NativeGame2dEntity::kOmitted_transform);
             schema::NativeGame2dOperationUpdateEntity op;
             op.kind = "updateEntity";
             op.sceneId = sceneId;
@@ -1499,24 +2371,24 @@ schema::NativeFrame EditorController::buildPreviewFrame(
     schema::NativeFrame2D frame;
     frame.omittedFields_.set();
     frame.tick = 0;
-    frame.omittedFields_.reset(0);
+    frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_tick);
     frame.sceneId = doc2d->initialSceneId;
-    frame.omittedFields_.reset(2);
+    frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_sceneId);
     frame.score = 0.0;
-    frame.omittedFields_.reset(8);
+    frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_score);
     frame.health = 100.0;
-    frame.omittedFields_.reset(9);
+    frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_health);
     frame.dimension = "2d";
-    frame.omittedFields_.reset(12);
+    frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_dimension);
     frame.entities = std::move(frameEntities);
-    frame.omittedFields_.reset(15);
-    // Bit 14 (worldTransforms) remains set so Scene2D derives world poses from
+    frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_entities);
+    // kOmitted_worldTransforms remains set so Scene2D derives world poses from
     // authored local parent hierarchies during open, stop, and drag previews.
     if (camera_.has_value()) {
       if (const auto *cam2d =
               std::get_if<schema::NativeFrame2DCamera>(&*camera_)) {
         frame.camera = *cam2d;
-        frame.omittedFields_.reset(16);
+        frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_camera);
       }
     }
     return frame;
@@ -1619,17 +2491,17 @@ schema::NativeFrame EditorController::buildPreviewFrame(
   schema::NativeFrame3D frame;
   frame.omittedFields_.set();
   frame.tick = 0;
-  frame.omittedFields_.reset(0);
+  frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_tick);
   frame.sceneId = doc3d.initialSceneId;
-  frame.omittedFields_.reset(2);
+  frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_sceneId);
   frame.score = 0.0;
-  frame.omittedFields_.reset(8);
+  frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_score);
   frame.health = 100.0;
-  frame.omittedFields_.reset(9);
+  frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_health);
   frame.hud = doc3d.hud;
-  frame.omittedFields_.reset(11);
+  frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_hud);
   frame.dimension = "3d";
-  frame.omittedFields_.reset(12);
+  frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_dimension);
   if (activeScene && activeScene->environment.has_value()) {
     frame.environment = activeScene->environment;
   }
@@ -1637,11 +2509,11 @@ schema::NativeFrame EditorController::buildPreviewFrame(
     frame.presentation = doc3d.presentation;
   }
   frame.worldTransforms = std::move(resolved.worldTransforms);
-  frame.omittedFields_.reset(15);
+  frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_worldTransforms);
   frame.entities = std::move(frameEntities);
-  frame.omittedFields_.reset(16);
+  frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_entities);
   frame.camera = std::move(resolved.camera);
-  frame.omittedFields_.reset(17);
+  frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_camera);
   return frame;
 }
 
@@ -1659,13 +2531,13 @@ void EditorController::publish() {
               std::get_if<schema::NativeFrame2DCamera>(&*camera_)) {
         if (auto *f2d = std::get_if<schema::NativeFrame2D>(&frame)) {
           f2d->camera = *cam2d;
-          f2d->omittedFields_.reset(16);
+          f2d->omittedFields_.reset(schema::NativeFrame2D::kOmitted_camera);
         }
       } else if (const auto *cam3d =
                      std::get_if<schema::NativeGameFixedCamera>(&*camera_)) {
         if (auto *f3d = std::get_if<schema::NativeFrame3D>(&frame)) {
           f3d->camera = *cam3d;
-          f3d->omittedFields_.reset(17);
+          f3d->omittedFields_.reset(schema::NativeFrame3D::kOmitted_camera);
         }
         if (auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
           doc3d->camera = *cam3d;
