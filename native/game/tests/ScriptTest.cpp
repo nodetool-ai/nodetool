@@ -341,6 +341,270 @@ void typedJsonSaveAndMovementInput() {
  const auto& cancelledVec = std::get<schema::NativeGame2dVector>(*cancelled.move);
  require(cancelledVec.x == 0.0 && cancelledVec.y == 0.0, "movementInputTyped opposing directions cancel");
 }
+
+void directJsValueBridgeAndDeterministicBudgets() {
+ // 1. Empty state fast-path and special state values
+ {
+  ScriptHost host;
+  ScriptCall emptyObj = makeCall("i => ({commands: [{kind: 'score', amount: 1}]})");
+  emptyObj.state = schema::OpaqueJson{"{}"};
+  const ScriptResult r1 = invokeEmpty(host, emptyObj);
+  require(r1.state.raw == "{}" && r1.state.isEmptyObject(), "Empty state fast-path preserves {}");
+
+  ScriptCall emptyRaw = makeCall("i => ({state: {ok: typeof i.state === 'object' && Object.keys(i.state).length === 0}})");
+  emptyRaw.state = schema::OpaqueJson{""};
+  require(Json::parse(invokeEmpty(host, emptyRaw).state.raw).at("ok") == true,
+          "Empty OpaqueJson state materializes as empty object");
+
+  ScriptCall nullState = makeCall("i => ({commands: []})");
+  nullState.state = schema::OpaqueJson{"null"};
+  require(invokeEmpty(host, nullState).state.raw == "null", "Null state round-trips verbatim");
+
+  ScriptCall specialState = makeCall(
+      "() => ({state: {negZero: -0, quote: 'a\"b\\\\c\\n\\t\\x01', nested: [1, true, null, {k: 'v'}], "
+      "custom: {toJSON() { return {serialized: 7}; }}}})");
+  const Json parsedSpecial = Json::parse(invokeEmpty(host, specialState).state.raw);
+  require(parsedSpecial.at("negZero") == 0 &&
+              parsedSpecial.at("quote") == std::string("a\"b\\c\n\t\x01") &&
+              parsedSpecial.at("custom").at("serialized") == 7,
+          "Direct state serializer handles escapes, -0, and toJSON");
+
+  rejects(host, "() => ({state: {a: undefined}})");
+  rejects(host, "() => ({state: {a: Infinity}})");
+  rejects(host, "() => ({state: {a: -Infinity}})");
+  rejects(host, "() => ({state: {a: 1n}})");
+  rejects(host, "() => ({state: {a: Symbol('x')}})");
+  rejects(host, "() => { const a = []; a.push(a); return {state: a}; }");
+  rejects(host, "() => ({state: {get spin() { while (true) {} }}})");
+ }
+
+ // 2. world.get frozen parity and omittedFields_ parity (3D & 2D)
+ {
+  ScriptHost host;
+  RuntimeEntity3D rich3d;
+  rich3d.authored.id = "rich3d";
+  rich3d.authored.name = "Turret";
+  rich3d.authored.parentId = "root";
+  rich3d.authored.transform.position = {1.5, 2.5, -3.5};
+  rich3d.authored.transform.rotation = {0.0, 0.0, 0.0, 1.0};
+  rich3d.authored.transform.scale = {2.0, 2.0, 2.0};
+  rich3d.authored.omittedFields_.reset();
+  rich3d.authored.omittedFields_.set(2); // omit prefabOverrides
+  rich3d.authored.omittedFields_.set(5); // omit assetIds
+  schema::NativeGameBody body;
+  body.type = schema::NativeGameBodyType::Dynamic;
+  body.mass = 4.5;
+  body.velocity = {0.5, -1.0, 2.0};
+  rich3d.authored.body = body;
+  schema::NativeGameColliderOption0 col;
+  col.shape = schema::NativeGameColliderOption0Shape::Box;
+  col.halfExtents = {1.0, 2.0, 3.0};
+  col.sensor = true;
+  rich3d.authored.collider = col;
+  schema::NativeGameGameplay gp;
+  gp.health = 85.0;
+  gp.scoreValue = 10.0;
+  gp.collectible = false;
+  gp.lifetimeTicks = 120;
+  rich3d.authored.gameplay = gp;
+  schema::NativeGameVisualPrimitive vis;
+  vis.kind = "primitive";
+  vis.shape = schema::NativeGameVisualPrimitiveShape::Sphere;
+  vis.color = {1.0, 0.25, 0.5, 1.0};
+  vis.size = {1.0, 1.0, 1.0};
+  schema::NativeGameMaterial3D mat;
+  mat.color = "#ff00aa";
+  mat.metalness = 0.2;
+  mat.roughness = 0.6;
+  mat.emissive = "#110022";
+  vis.material = mat;
+  vis.castShadow = true;
+  rich3d.authored.visual = vis;
+  rich3d.authored.props["nested"] = schema::OpaqueJson{R"({"arr":[1,2],"flag":true})"};
+  rich3d.spawnTick = 7;
+  rich3d.runtimeAge = 42;
+  rich3d.velocity = Vec3{3.0, 4.0, 5.0};
+  rich3d.grounded = false;
+  schema::NativeGame3dVisualOverride vo3;
+  vo3.rotation = {0.0, 0.70710678, 0.0, 0.70710678};
+  rich3d.visualOverride = vo3;
+
+  std::vector<RuntimeEntity> ents3d{rich3d};
+  const ScriptWorld w3d{std::span<const RuntimeEntity>(ents3d)};
+  ScriptCall c3d = makeCall(
+      "i => {"
+      "  'use strict';"
+      "  const e = i.world.get('rich3d');"
+      "  const throwsTypeError = fn => { try { fn(); return false; } catch (err) { return err instanceof TypeError; } };"
+      "  const frozenChecks = ["
+      "    Object.isFrozen(e),"
+      "    Object.isFrozen(e.transform),"
+      "    Object.isFrozen(e.transform.position),"
+      "    Object.isFrozen(e.velocity),"
+      "    Object.isFrozen(e.props),"
+      "    Object.isFrozen(e.props.nested),"
+      "    Object.isFrozen(e.props.nested.arr),"
+      "    !('prefabOverrides' in e),"
+      "    !('assetIds' in e),"
+      "    throwsTypeError(() => { e.name = 'hack'; }),"
+      "    throwsTypeError(() => { e.transform.position[0] = 99; }),"
+      "    throwsTypeError(() => { e.transform.position.push(1); }),"
+      "    throwsTypeError(() => { e.props.nested.flag = false; }),"
+      "    throwsTypeError(() => { e.props.nested.arr.push(3); })"
+      "  ];"
+      "  return {state: {allFrozen: frozenChecks.every(Boolean), entity: e}};"
+      "}");
+  const Json res3d = Json::parse(host.invokeTyped(c3d, w3d).state.raw);
+  require(res3d.at("allFrozen") == true, "3D world.get returns deeply frozen entity respecting omittedFields_");
+  require(res3d.at("entity") == boundary::runtimeEntityToJson(RuntimeEntity{rich3d}),
+          "3D world.get direct JSValue matches runtimeEntityToJson exactly");
+
+  RuntimeEntity2D rich2d;
+  rich2d.authored.id = "rich2d";
+  rich2d.authored.name = "Sprinter";
+  rich2d.authored.transform.x = 12.0;
+  rich2d.authored.transform.y = -4.0;
+  rich2d.authored.omittedFields_.reset();
+  rich2d.authored.omittedFields_.set(2); // omit prefabOverrides
+  schema::NativeGame2dEntityBody2d b2d;
+  b2d.type = schema::NativeGame2dEntityBody2dType::Kinematic;
+  b2d.velocity.x = 2.0;
+  b2d.velocity.y = -1.0;
+  b2d.gravityScale = 0.5;
+  rich2d.authored.body2d = b2d;
+  schema::NativeGame2dEntityCollider2d col2d;
+  col2d.width = 1.5;
+  col2d.height = 2.5;
+  col2d.oneWay = true;
+  rich2d.authored.collider2d = col2d;
+  rich2d.authored.props["meta"] = schema::OpaqueJson{R"({"tags":["hero"]})"};
+  rich2d.spawnTick = 3;
+  rich2d.runtimeAge = 9;
+  rich2d.velocity = schema::NativeGame2dVector{5.0, -2.0};
+  rich2d.touching = schema::NativeFrameEntity2DTouching{false, true, false, true};
+  schema::NativeGame2dVisualOverride vo2;
+  vo2.tint = "#aabbcc";
+  vo2.opacity = 0.8;
+  vo2.flipX = true;
+  rich2d.visualOverride = vo2;
+  rich2d.animation = "dash";
+  rich2d.animationTick = 11;
+
+  std::vector<RuntimeEntity> ents2d{rich2d};
+  const ScriptWorld w2d{std::span<const RuntimeEntity>(ents2d)};
+  ScriptCall c2d = makeCall(
+      "i => {"
+      "  const e = i.world.get('rich2d');"
+      "  const frozen = Object.isFrozen(e) && Object.isFrozen(e.touching) && "
+      "    Object.isFrozen(e.props.meta) && Object.isFrozen(e.props.meta.tags) && !('prefabOverrides' in e);"
+      "  return {state: {frozen, entity: e}};"
+      "}");
+  c2d.dimension = "2d";
+  const Json res2d = Json::parse(host.invokeTyped(c2d, w2d).state.raw);
+  require(res2d.at("frozen") == true, "2D world.get returns deeply frozen entity respecting omittedFields_");
+  require(res2d.at("entity") == boundary::runtimeEntityToJson(RuntimeEntity{rich2d}),
+          "2D world.get direct JSValue matches runtimeEntityToJson exactly");
+ }
+
+ // 3. Direct native command validation & dimension enforcement
+ {
+  ScriptHost host;
+  ScriptCall ok3d = makeCall(
+      "i => {"
+      "  i.world.query({queryId: 'ray1', origin: [0, 1, 0], direction: [0, -1, 0], maxDistance: 50});"
+      "  return {commands: ["
+      "    {kind: 'despawn', entityId: undefined},"
+      "    {kind: 'move', direction: [1, 0, 0], jump: true},"
+      "    {kind: 'emit', name: 'ping', data: {count: 3}},"
+      "    {kind: 'audio', assetId: 'bang', volume: 0.5, loop: true},"
+      "    {kind: 'ui', id: 'hud1', text: 'HP', value: 80, max: 100, visible: true},"
+      "    {kind: 'emitParticles', emitter: 'spark', count: 4},"
+      "    {kind: 'setVisual', rotation: [0, 0, 0, 1]},"
+      "    {kind: 'spawn', entity: {id: 'sp1', gameplay: {lifetimeTicks: 5}}}"
+      "  ]};"
+      "}");
+  const ScriptResult r3 = invokeEmpty(host, ok3d);
+  require(r3.commands.size() == 9, "Direct 3D command sink decodes all valid commands");
+
+  const auto expectCmdError = [&](const std::string& dim, const std::string& src, const char* expectedCode, const char* msg) {
+   ScriptCall c = makeCall(src);
+   c.dimension = dim;
+   bool matched = false;
+   try { invokeEmpty(host, c); }
+   catch (const Error& err) { matched = (err.code == expectedCode) && err.hasDetails(); }
+   require(matched, msg);
+  };
+  expectCmdError("3d", "() => ({commands: [{kind: 'score', amount: 1, extra: true}]})", "SCRIPT_ERROR", "Reject extra key on command");
+  expectCmdError("3d", "() => ({commands: [{kind: 'audio', assetId: 'bang', volume: 1.5}]})", "SCRIPT_ERROR", "Reject out-of-range volume");
+  expectCmdError("3d", "() => ({commands: [{kind: 'query', queryId: 'q', origin: [0,0,0], direction: [1,0,0], maxDistance: 0}]})", "SCRIPT_ERROR", "Reject non-positive maxDistance");
+  expectCmdError("3d", "() => ({commands: [{kind: 'transition', sceneId: '-bad'}]})", "SCRIPT_ERROR", "Reject invalid identifier pattern");
+  expectCmdError("3d", "() => ({commands: [{kind: 'playAnimation', clip: 'run'}]})", "SCRIPT_ERROR", "Reject 2D-only command in 3D");
+  expectCmdError("2d", "() => ({commands: [{kind: 'applyImpulse', impulse: [1, 0, 0]}]})", "SCRIPT_ERROR", "Reject 3D-only command in 2D");
+  expectCmdError("2d", "() => ({commands: [{kind: 'ui', id: 'x'}]})", "SCRIPT_ERROR", "Reject 3D ui command in 2D");
+  expectCmdError("3d", "() => ({commands: [{kind: 'save', slot: 's1', data: {}, extra: 1}]})", "SCRIPT_ERROR", "Reject extra key on save command");
+  expectCmdError("3d", "() => { try { command({kind: 'save', slot: 's1', data: {constructor: 1}}); } catch (e) {} return {}; }",
+                 "resource_limit", "Save resource_limit cannot be swallowed by guest try/catch");
+
+  // Save depth > 16 rejected with resource_limit
+  expectCmdError("3d",
+                 "() => { let o = {v: 1}; for (let i = 0; i < 16; ++i) o = {n: o}; "
+                 "return {commands: [{kind: 'save', slot: 'deep', data: o}]}; }",
+                 "resource_limit", "Save data nesting > 16 rejected with resource_limit");
+ }
+
+ // 4. Deterministic interrupt-handler op-count budgets (repeatability & TickBudgetScope)
+ {
+  require(ScriptHost::interruptBudgetForMs(0.05) == 1, "Fractional 0.05ms maps to 1 interrupt");
+  require(ScriptHost::interruptBudgetForMs(0.5) == 10, "Fractional 0.5ms maps to 10 interrupts");
+  require(ScriptHost::interruptBudgetForMs(1.0) == 20, "1ms maps to 20 interrupts");
+  require(ScriptHost::interruptBudgetForMs(20.0) == 400, "20ms maps to 400 interrupts");
+
+  const std::string loopSrc =
+      "() => { let s = 0; for (let k = 0; k < 250000; ++k) { s = (s + k) | 0; } return {state: {s}}; }";
+  const ScriptWorld emptyWorld(std::span<const RuntimeEntity>{});
+
+  // Two independent hosts fail at the exact same interrupt count under tight 0.5ms budget.
+  ScriptHost hostA;
+  ScriptHost hostB;
+  bool limitedA = false, limitedB = false;
+  try { hostA.invokeTyped(makeCall(loopSrc), emptyWorld, 0.5); }
+  catch (const Error& err) { limitedA = err.code == "SCRIPT_LIMIT"; }
+  try { hostB.invokeTyped(makeCall(loopSrc), emptyWorld, 0.5); }
+  catch (const Error& err) { limitedB = err.code == "SCRIPT_LIMIT"; }
+  require(limitedA && limitedB, "Tight op-count budget deterministically rejects heavy loop");
+  require(hostA.lastCallInterrupts() == 10 && hostB.lastCallInterrupts() == 10,
+          "Independent hosts trip SCRIPT_LIMIT at the exact same interrupt count");
+
+  // With generous 5.0ms budget (100 interrupts), both hosts succeed with identical interrupt counts.
+  const ScriptResult okA = hostA.invokeTyped(makeCall(loopSrc), emptyWorld, 5.0);
+  const ScriptResult okB = hostB.invokeTyped(makeCall(loopSrc), emptyWorld, 5.0);
+  require(okA.state == okB.state && hostA.lastCallInterrupts() > 0 &&
+              hostA.lastCallInterrupts() == hostB.lastCallInterrupts(),
+          "Deterministic op-count consumption matches across independent hosts");
+
+  // TickBudgetScope accumulates interrupts across multiple calls and trips deterministically.
+  const std::string medLoop =
+      "() => { let s = 0; for (let k = 0; k < 40000; ++k) { s = (s + k) | 0; } return {state: {s}}; }";
+  ScriptHost scopedHost;
+  {
+   ScriptHost::TickBudgetScope scope(scopedHost, 20);
+   (void)scopedHost.invokeTyped(makeCall(medLoop), emptyWorld, 5.0);
+   const std::uint64_t afterFirst = scope.consumedInterrupts();
+   require(afterFirst > 0 && afterFirst < 20, "First call consumes part of tick interrupt budget");
+   bool tickBudgetTripped = false;
+   try {
+    for (int iter = 0; iter < 5; ++iter) {
+     (void)scopedHost.invokeTyped(makeCall(medLoop), emptyWorld, 5.0);
+    }
+   } catch (const Error& err) {
+    tickBudgetTripped = (err.code == "SCRIPT_LIMIT") &&
+                        std::string(err.what()).find("Total script phase budget exceeded") != std::string::npos;
+   }
+   require(tickBudgetTripped, "Cumulative TickBudgetScope deterministically rejects excess total work");
+  }
+  require(!scopedHost.watchdogTriggered(), "Deterministic op-count budget does not trigger fatal watchdog");
+ }
+}
 }
 int main(int argc, char** argv) {
  try {
@@ -407,6 +671,7 @@ int main(int argc, char** argv) {
   require(Json::parse(invokeEmpty(host, flaky).state.raw)["ok"]==true,"Runtime recovers after budget failure");
   typedScriptHostWorldAndCommands();
   typedJsonSaveAndMovementInput();
+  directJsValueBridgeAndDeterministicBudgets();
   std::cout<<"Bounded QuickJS, lifecycle, timers, query transport, replacement admission, typed ScriptHost/JsonSave/PlayerInput passed\n";
   return 0;
  } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}

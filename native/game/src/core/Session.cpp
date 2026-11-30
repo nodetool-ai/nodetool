@@ -801,11 +801,11 @@ ScriptResult Session::invokeTyped(const std::string &entityId,
   }
   call.input = input;
   call.limits.maxCommands = static_cast<int>(behavior.maxCommands);
-  call.limits.maxTickMs = static_cast<int>(behavior.maxTickMs);
+  call.limits.maxTickMs = std::max(1, static_cast<int>(std::ceil(behavior.maxTickMs)));
   call.limits.maxStateBytes = static_cast<int>(behavior.maxStateBytes);
   call.limits.maxTimers = static_cast<int>(behavior.maxTimers);
 
-  auto result = scripts_.invokeTyped(call, world);
+  auto result = scripts_.invokeTyped(call, world, behavior.maxTickMs);
   for (const auto &log : result.logs) {
     if (logs_.size() >= 256) {
       throw Error("resource_limit", "Tick log limit exceeded");
@@ -973,8 +973,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     }
 
     std::vector<schema::NativeSaveRequest> stagedHostRequests;
-    const auto scriptDeadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+    ScriptHost::TickBudgetScope scriptBudget(scripts_);
     std::vector<TaggedCommand> commands;
     std::unordered_set<std::string> destroyedThisTick;
     bool leavingScene = false;
@@ -1008,9 +1007,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         const auto &eid = entityIdOf(e);
         for (const auto &b : entityBehaviorsOf(e)) {
           checkCancellation();
-          if (std::chrono::steady_clock::now() > scriptDeadline) {
-            throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
-          }
+          scriptBudget.checkBudget();
           ScriptLifecycle life;
           life.destroy = true;
           auto result = invokeTyped(eid, b, input, scriptWorld, life);
@@ -1034,9 +1031,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         if (behaviors.empty()) { continue; }
         for (const auto &b : behaviors) {
           checkCancellation();
-          if (std::chrono::steady_clock::now() > scriptDeadline) {
-            throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
-          }
+          scriptBudget.checkBudget();
           const auto k = behaviorKey(eid, b.id);
           const auto stIt = started_.find(k);
           const bool started = (stIt != started_.end() && stIt->second);
@@ -1067,9 +1062,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           destroyedThisTick.insert(eid);
           for (const auto &b : entityBehaviorsOf(e)) {
             checkCancellation();
-            if (std::chrono::steady_clock::now() > scriptDeadline) {
-              throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
-            }
+            scriptBudget.checkBudget();
             ScriptLifecycle life;
             life.destroy = true;
             auto result = invokeTyped(eid, b, input, scriptWorld, life);
@@ -1082,9 +1075,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           }
         }
       }
-      if (std::chrono::steady_clock::now() > scriptDeadline) {
-        throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
-      }
+      scriptBudget.checkBudget();
     }
     measure("scriptsMs");
 
@@ -2096,9 +2087,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           if (behaviors.empty()) { continue; }
           for (const auto &b : behaviors) {
             checkCancellation();
-            if (std::chrono::steady_clock::now() > scriptDeadline) {
-              throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
-            }
+            scriptBudget.checkBudget();
             ScriptLifecycle life;
             life.destroy = true;
             auto result = invokeTyped(eid, b, input, flushWorld, life);
@@ -2110,9 +2099,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
             }
           }
         }
-        if (std::chrono::steady_clock::now() > scriptDeadline) {
-          throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
-        }
+        scriptBudget.checkBudget();
         for (const auto &c : flushCommands) {
           applyFlushCommand(c, &pendingDespawnRoots);
         }
@@ -2180,9 +2167,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         if (behaviors.empty()) { continue; }
         for (const auto &b : behaviors) {
           checkCancellation();
-          if (std::chrono::steady_clock::now() > scriptDeadline) {
-            throw Error("SCRIPT_LIMIT", "Total script phase budget exceeded");
-          }
+          scriptBudget.checkBudget();
           ScriptLifecycle life;
           life.destroy = true;
           auto result = invokeTyped(eid, b, input, outgoingWorld, life);
@@ -2251,6 +2236,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     }
     return presentation;
   } catch (...) {
+    const bool fatalWatchdog = scripts_.watchdogTriggered();
     try {
       const CancellationRecoveryScope recovery;
       if (rb.hasFullCheckpoint) {
@@ -2274,6 +2260,9 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       throw Error("session_faulted", "Tick rollback failed");
     }
     faulted_ = true;
+    if (fatalWatchdog) {
+      irrecoverable_ = true;
+    }
     throw;
   }
 }

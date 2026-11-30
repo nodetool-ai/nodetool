@@ -723,6 +723,55 @@ int main() {
                   legacySession.step({{"move", {1.0, 0.0, 0.0}}}),
               "stepTyped JSON serialization matches legacy step(Json) output");
     }
+    {
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      // Deterministic fractional maxTickMs per-behavior op-count budget and atomic rollback.
+      auto tightDoc = scripted(
+          "() => { let s = 0; for (let k = 0; k < 200000; ++k) { s = (s + k) | 0; } "
+          "return {state: {s}, commands: [{kind: 'score', amount: 1}]}; }");
+      tightDoc["scenes"][0]["entities"][0]["behaviors"][0]["maxTickMs"] = 0.25;
+      Session tightSession(tightDoc);
+      std::string errCode;
+      try {
+        tightSession.step();
+      } catch (const Error &err) {
+        errCode = err.code;
+      }
+      require(errCode == "SCRIPT_LIMIT" && tightSession.frame().at("tick") == 0 &&
+                  tightSession.frame().at("score") == 0 && !tightSession.irrecoverable(),
+              "Fractional maxTickMs op-count limit rolls back atomically without marking irrecoverable");
+
+      // Cumulative per-tick op-count budget across behaviors (each behavior individually under 20ms).
+      Json entities = Json::array();
+      for (int i = 0; i < 16; ++i) {
+        auto e = entity("worker_" + std::to_string(i));
+        e["behaviors"] = Json::array({{{"id", "work"}, {"scriptId", "heavy"}, {"maxTickMs", 20.0}}});
+        entities.push_back(std::move(e));
+      }
+      // ~1,500,000 loop iterations = ~300 interrupts per entity (< 400 per-behavior cap),
+      // so 16 entities (~4,800 interrupts) exceed the 4,000-interrupt per-tick cap deterministically.
+      auto tickCapDoc = document(
+          std::move(entities),
+          Json::array({{{"id", "heavy"},
+                        {"source",
+                         "() => { let s = 0; for (let k = 0; k < 1500000; ++k) { s = (s + k) | 0; } "
+                         "return {state: {s}, commands: [{kind: 'score', amount: 1}]}; }"}}}));
+      Session tickCapSession(tickCapDoc);
+      std::string capCode;
+      std::string capMsg;
+      try {
+        tickCapSession.step();
+      } catch (const Error &err) {
+        capCode = err.code;
+        capMsg = err.what();
+      }
+      require(capCode == "SCRIPT_LIMIT" &&
+                  capMsg.find("Total script phase budget exceeded") != std::string::npos &&
+                  tickCapSession.frame().at("tick") == 0 &&
+                  tickCapSession.frame().at("score") == 0 &&
+                  !tickCapSession.irrecoverable(),
+              "Cumulative per-tick interrupt budget rejects excess total work and rolls back atomically");
+    }
     std::cout << "Native session simulation, scripting, Jolt, restoration and "
                  "failure cases passed\n";
     return 0;
