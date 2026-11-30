@@ -93,6 +93,12 @@ const ALLOWED: ReadonlyArray<{ file: string; why: string }> = [
     file: "packages/cli-harness/src/evals/graph-runner.ts",
     why: "fake input files for --fake-media eval runs, made before the run"
   },
+  // The eval fake provider calls its base fake for the call count, then
+  // returns its own clip; it is itself called through the seam.
+  {
+    file: "packages/cli-harness/src/evals/fake-media-provider.ts",
+    why: "fake provider implementation, called through the seam like any provider"
+  },
   // The seam itself.
   { file: "packages/runtime/src/context.ts", why: "the seam's dispatch" },
   {
