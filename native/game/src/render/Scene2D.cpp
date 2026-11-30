@@ -1,72 +1,113 @@
 #include "Scene2D.h"
-#include "GameViewport.h"
+#include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include "document/Document.h"
 #include <QBuffer>
 #include <QColor>
 #include <QFile>
+#include <QFont>
 #include <QImageReader>
 #include <QMatrix4x4>
+#include <QPainter>
+#include <QRectF>
+#include <QVector3D>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
-namespace nodetool::game {
-RenderImages prepareImages(PreparedAssets &assets, const Json &manifest) {
-  RenderImages result;
-  std::size_t total = 0;
-  for (const auto &asset : manifest) {
-    if (asset.value("kind", "") != "image") {
-      continue;
-    }
-    const auto id = asset.at("id").get<std::string>();
-    const auto bytes = assets.bytes(id);
-    QByteArray encoded(reinterpret_cast<const char *>(bytes->data()),
-                       int(bytes->size()));
-    QBuffer buffer(&encoded);
-    buffer.open(QIODevice::ReadOnly);
-    QImageReader reader(&buffer);
-    const auto format = reader.format();
-    if (format != "png" && format != "jpeg" && format != "jpg") {
-      throw Error("asset", "Native 2D images must be PNG or JPEG: " + id);
-    }
-    const auto size = reader.size();
-    const auto pixels = qint64(size.width()) * size.height();
-    if (!size.isValid() || pixels > 16'777'216 || size.width() > 8192 ||
-        size.height() > 8192 ||
-        total + std::size_t(pixels) > 64 * 1024 * 1024 ||
-        result.size() >= 256) {
-      throw Error("resource_limit", "2D image decode budget exceeded: " + id);
-    }
-    if (asset.contains("trim")) {
-      const auto &trim = asset.at("trim");
-      if (trim.at("x").get<double>() + size.width() >
-              trim.at("sourceWidth").get<double>() ||
-          trim.at("y").get<double>() + size.height() >
-              trim.at("sourceHeight").get<double>()) {
-        throw Error("asset", "Trim rectangle exceeds source canvas: " + id);
-      }
-    }
-    auto image = reader.read();
-    if (image.isNull() || image.size() != size) {
-      throw Error("asset", "Cannot decode raster image: " + id);
-    }
-    total += std::size_t(pixels);
-    result.emplace(
-        id, image.convertToFormat(QImage::Format_RGBA8888_Premultiplied));
-  }
-  return result;
+
+static void initializeScene2DShaders() {
+  static const bool initialized = [] {
+    Q_INIT_RESOURCE(game_shaders);
+    return true;
+  }();
+  (void)initialized;
 }
+
+namespace nodetool::game {
 namespace {
 constexpr int MaxVertices2D = 1'000'000;
+
 struct SpriteVertex {
   float x, y, u, v, r, g, b, a, wx, wy, unlit;
 };
+
 struct Batch {
   int first, count;
   std::string asset;
   bool linear, additive;
 };
+
+struct DrawQuad {
+  std::string_view assetId;
+  std::optional<schema::NativeGame2dEntitySpriteFrame> frame;
+  double width = 1.0;
+  double height = 1.0;
+  bool background = false;
+  std::string_view tint = "white";
+  float opacity = 1.0f;
+  bool flipX = false;
+  bool flipY = false;
+  bool unlit = false;
+  std::optional<bool> linearSampling;
+  bool additive = false;
+};
+
+struct PointLight2D {
+  float x = 0.0f;
+  float y = 0.0f;
+  float radius = 0.0f;
+  float falloff = 1.0f;
+  float r = 1.0f;
+  float g = 1.0f;
+  float b = 1.0f;
+  float intensity = 0.0f;
+};
+
+void decodePreparedImage(
+    PreparedAssets &assets, const std::string &id,
+    const std::optional<schema::NativeGame2dAssetTrim> &trim,
+    RenderImages &result, std::size_t &total) {
+  const auto bytes = assets.bytes(id);
+  QByteArray encoded(reinterpret_cast<const char *>(bytes->data()),
+                     static_cast<qsizetype>(bytes->size()));
+  QBuffer buffer(&encoded);
+  buffer.open(QIODevice::ReadOnly);
+  QImageReader reader(&buffer);
+  const auto format = reader.format();
+  if (format != "png" && format != "jpeg" && format != "jpg") {
+    throw Error("asset", "Native 2D images must be PNG or JPEG: " + id);
+  }
+  const auto size = reader.size();
+  const auto pixels = qint64(size.width()) * size.height();
+  if (!size.isValid() || pixels > 16'777'216 || size.width() > 8192 ||
+      size.height() > 8192 ||
+      total + std::size_t(pixels) > 64 * 1024 * 1024 || result.size() >= 256) {
+    throw Error("resource_limit", "2D image decode budget exceeded: " + id);
+  }
+  if (trim.has_value()) {
+    if (double(trim->x) + size.width() > double(trim->sourceWidth) ||
+        double(trim->y) + size.height() > double(trim->sourceHeight)) {
+      throw Error("asset", "Trim rectangle exceeds source canvas: " + id);
+    }
+  }
+  auto image = reader.read();
+  if (image.isNull() || image.size() != size) {
+    throw Error("asset", "Cannot decode raster image: " + id);
+  }
+  total += std::size_t(pixels);
+  result.emplace(
+      id, image.convertToFormat(QImage::Format_RGBA8888_Premultiplied));
+}
+
 QShader loadShader(const char *path) {
+  initializeScene2DShaders();
   QFile file(QString::fromUtf8(path));
   if (!file.open(QIODevice::ReadOnly)) {
     throw Error("render", "2D shader unavailable");
@@ -77,15 +118,93 @@ QShader loadShader(const char *path) {
   }
   return result;
 }
-QColor color(const Json &value, const char *fallback = "white") {
-  QColor result(QString::fromStdString(
-      value.is_string() ? value.get<std::string>() : fallback));
+
+QColor parseColor(std::string_view value, const char *fallback = "white") {
+  if (value.empty()) {
+    return QColor(fallback);
+  }
+  QColor result(
+      QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size())));
   return result.isValid() ? result : QColor(fallback);
 }
+
+QString formatHudText(QString text, const schema::NativeFrame2D &frame) {
+  const auto tick =
+      static_cast<qulonglong>(std::max<std::int64_t>(0, frame.tick));
+  text.replace(QStringLiteral("{tick}"), QString::number(tick));
+  text.replace(QStringLiteral("{score}"), QString::number(frame.score));
+  text.replace(QStringLiteral("{health}"), QString::number(frame.health));
+  return text;
+}
+
+QImage paintHudTyped(std::span<const schema::NativeGameHudWidget> widgets,
+                     const schema::NativeFrame2D &frame, QSize size) {
+  QImage image(size, QImage::Format_RGBA8888_Premultiplied);
+  image.fill(Qt::transparent);
+  QPainter painter(&image);
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setFont(QFont(QStringLiteral("Sans Serif"), 14));
+  const auto drawWidget = [&](bool isButton,
+                              const std::array<double, 4> &bounds,
+                              const std::string &text) {
+    const QRectF rect(bounds[0] * size.width(), bounds[1] * size.height(),
+                      bounds[2] * size.width(), bounds[3] * size.height());
+    if (isButton) {
+      painter.setPen(QColor(155, 163, 178));
+      painter.setBrush(QColor(40, 46, 58, 240));
+      painter.drawRoundedRect(rect, 4, 4);
+    }
+    painter.setPen(QColor(244, 246, 250));
+    painter.drawText(rect.adjusted(8, 0, -8, 0),
+                     Qt::AlignVCenter | Qt::AlignLeft,
+                     formatHudText(QString::fromStdString(text), frame));
+  };
+  for (const auto &widget : widgets) {
+    if (const auto *button =
+            std::get_if<schema::NativeGameHudWidgetButton>(&widget)) {
+      drawWidget(true, button->bounds, button->text);
+    } else if (const auto *text =
+                   std::get_if<schema::NativeGameHudWidgetText>(&widget)) {
+      drawWidget(false, text->bounds, text->text);
+    }
+  }
+  return image;
+}
 } // namespace
+
+RenderImages prepareImagesTyped(
+    PreparedAssets &assets,
+    std::span<const schema::NativeGame2dAsset> manifest) {
+  RenderImages result;
+  std::size_t total = 0;
+  for (const auto &asset : manifest) {
+    if (asset.kind != schema::NativeGameAssetKind::Image) {
+      continue;
+    }
+    decodePreparedImage(assets, asset.id, asset.trim, result, total);
+  }
+  return result;
+}
+
+RenderImages prepareImagesTyped(
+    PreparedAssets &assets,
+    std::span<const schema::NativeGameAsset> manifest) {
+  RenderImages result;
+  std::size_t total = 0;
+  for (const auto &asset : manifest) {
+    if (asset.kind != schema::NativeGameAssetKind::Image) {
+      continue;
+    }
+    decodePreparedImage(assets, asset.id, std::nullopt, result, total);
+  }
+  return result;
+}
+
 struct Scene2D::State {
   QRhi *rhi = nullptr;
   int samples = 0;
+  // Shared with GameViewport/editor so immutable decoded images are reused
+  // across frames without duplicating raster buffers on the render thread.
   std::shared_ptr<const RenderImages> images;
   std::unique_ptr<QRhiBuffer> vertices, lights;
   std::array<std::unique_ptr<QRhiSampler>, 2> samplers;
@@ -97,11 +216,15 @@ struct Scene2D::State {
   std::array<std::unique_ptr<QRhiGraphicsPipeline>, 2> pipelines;
   QSize hudSize;
 };
+
 Scene2D::Scene2D() : state_(std::make_unique<State>()) {}
 Scene2D::~Scene2D() = default;
-Json Scene2D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
-                     const Json &document, const Json &frame,
-                     const std::shared_ptr<const RenderImages> &images) {
+
+RenderReport Scene2D::renderTyped(
+    QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
+    const schema::NativeGame2dDocument &document,
+    const schema::NativeFrame2D &frame,
+    const std::shared_ptr<const RenderImages> &images) {
   auto &s = *state_;
   if (s.rhi != rhi || s.samples != target->sampleCount()) {
     state_ = std::make_unique<State>();
@@ -164,8 +287,8 @@ Json Scene2D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
     }
   }
   const auto size = target->pixelSize();
-  auto hud = paintHud(document, frame, size)
-                 .convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+  const auto &hudWidgets = !document.hud.empty() ? document.hud : frame.hud;
+  const auto hud = paintHudTyped(hudWidgets, frame, size);
   if (n.hudSize != size) {
     for (auto &pipeline : n.pipelines) {
       pipeline.reset();
@@ -210,22 +333,66 @@ Json Scene2D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
       }
     }
   }
-  auto camera =
-      frame.value("camera", document.value("camera2d", Json::object()));
-  const double zoom = camera.value("zoom", 1.0), cx = camera.value("x", 0.0),
-               cy = camera.value("y", 0.0);
-  const double viewWidth = camera.value("width", 16.0) / zoom,
-               viewHeight = camera.value("height", 9.0) / zoom;
+
+  double zoom = 1.0;
+  double cx = 0.0;
+  double cy = 0.0;
+  double cameraWidth = 16.0;
+  double cameraHeight = 9.0;
+  if (document.camera2d.has_value()) {
+    const auto &docCam = *document.camera2d;
+    if (!docCam.omittedFields_.test(0) && docCam.zoom > 0.0) {
+      zoom = docCam.zoom;
+    }
+    if (!docCam.omittedFields_.test(1) && docCam.width > 0.0) {
+      cameraWidth = docCam.width;
+    }
+    if (!docCam.omittedFields_.test(2) && docCam.height > 0.0) {
+      cameraHeight = docCam.height;
+    }
+  }
+  const bool frameHasCamera =
+      !frame.omittedFields_.test(16) &&
+      ((!frame.camera.omittedFields_.test(1) && frame.camera.width > 0.0) ||
+       (!frame.camera.omittedFields_.test(2) && frame.camera.height > 0.0) ||
+       (!frame.camera.omittedFields_.test(3) && frame.camera.x != 0.0) ||
+       (!frame.camera.omittedFields_.test(4) && frame.camera.y != 0.0) ||
+       (!frame.camera.omittedFields_.test(0) && frame.camera.zoom > 0.0 &&
+        frame.camera.zoom != 1.0));
+  if (frameHasCamera) {
+    const auto &cam = frame.camera;
+    if (!cam.omittedFields_.test(0) && cam.zoom > 0.0) {
+      zoom = cam.zoom;
+    }
+    if (!cam.omittedFields_.test(1) && cam.width > 0.0) {
+      cameraWidth = cam.width;
+    }
+    if (!cam.omittedFields_.test(2) && cam.height > 0.0) {
+      cameraHeight = cam.height;
+    }
+    if (!cam.omittedFields_.test(3)) {
+      cx = cam.x;
+    }
+    if (!cam.omittedFields_.test(4)) {
+      cy = cam.y;
+    }
+  }
+  const double viewWidth = cameraWidth / zoom;
+  const double viewHeight = cameraHeight / zoom;
   // Fit the authored camera without stretching its coordinate system.
-  const double aspect = double(size.width()) / size.height();
-  const double width = std::max(viewWidth, viewHeight * aspect),
-               height = std::max(viewHeight, viewWidth / aspect);
+  const double aspect = double(size.width()) / std::max(1, size.height());
+  const double width = std::max(viewWidth, viewHeight * aspect);
+  const double height = std::max(viewHeight, viewWidth / aspect);
+
   std::vector<SpriteVertex> vertices;
   std::vector<Batch> batches;
   struct Item {
-    int layer;
-    Json transform, sprite;
+    std::int64_t layer = 0;
+    bool isBackground = false;
     std::size_t order = 0;
+    std::optional<std::size_t> entityIndex;
+    schema::NativeGame2dTransform transform;
+    DrawQuad quad;
   };
   std::vector<Item> items;
   const auto appendItem = [&](Item item) {
@@ -234,42 +401,80 @@ Json Scene2D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
     }
     items.push_back(std::move(item));
   };
+
   std::map<std::string, bool> sampling;
-  std::map<std::string, Json> metadata;
-  for (const auto &asset : document.value("assets", Json::array())) {
-    metadata[asset.at("id")] = asset;
-    sampling[asset.at("id")] =
-        asset.value("sampling", std::string("nearest")) == "linear";
+  std::map<std::string, const schema::NativeGame2dAsset *> metadata;
+  for (const auto &asset : document.assets) {
+    metadata[asset.id] = &asset;
+    sampling[asset.id] =
+        asset.sampling.has_value() &&
+        *asset.sampling == schema::NativeGame2dAssetSampling::Linear;
   }
-  const auto entities = frame.value("entities", Json::array());
-  std::map<std::string, std::size_t> authoredOrder;
-  std::size_t order = 128;
-  for (const auto &entity : resolvePrefabs(
-           document,
-           frame.value("sceneId",
-                       document.at("initialSceneId").get<std::string>()))) {
-    authoredOrder.emplace(entity.at("id").get<std::string>(), order++);
-  }
-  for (const auto &entity : entities) {
-    if (!authoredOrder.contains(entity.at("id").get<std::string>())) {
-      authoredOrder.emplace(entity.at("id").get<std::string>(), order++);
+
+  const std::string &sceneId =
+      (!frame.omittedFields_.test(2) && !frame.sceneId.empty())
+          ? frame.sceneId
+          : document.initialSceneId;
+  const schema::NativeGame2dScene *activeScene = nullptr;
+  for (const auto &scene : document.scenes) {
+    if (scene.id == sceneId) {
+      activeScene = &scene;
+      break;
     }
   }
 
-  Json authoredWorldTransforms = Json::object();
-  const auto &worldTransforms = frame.contains("worldTransforms")
-                                    ? frame.at("worldTransforms")
-                                    : authoredWorldTransforms;
-  // Open, stopped, and drag-preview editor frames contain authored local poses.
-  if (!frame.contains("worldTransforms")) {
-    std::map<std::string, const Json *> definitions;
-    for (const auto &entity : entities) {
-      definitions.emplace(entity.at("id").get<std::string>(), &entity);
+  std::map<std::string, std::size_t> authoredOrder;
+  std::size_t order = 128;
+  if (!frame.authoredOrder.empty()) {
+    for (const auto &[id, ord] : frame.authoredOrder) {
+      if (ord >= 0) {
+        const auto value = static_cast<std::size_t>(ord);
+        authoredOrder.emplace(id, value);
+        order = std::max(order, value + 1);
+      }
     }
-    for (const auto &entity : entities) {
+  } else if (activeScene != nullptr) {
+    const bool hasPrefabs = std::any_of(
+        activeScene->entities.begin(), activeScene->entities.end(),
+        [](const schema::NativeGame2dEntity &entity) {
+          return entity.prefabId.has_value();
+        });
+    if (hasPrefabs) {
+      for (const auto &resolved :
+           resolvePrefabsTyped(schema::NativeGameDocument{document}, sceneId)) {
+        if (const auto *e2d = std::get_if<RuntimeEntity2D>(&resolved)) {
+          authoredOrder.emplace(e2d->authored.id, order++);
+        }
+      }
+    } else {
+      for (const auto &entity : activeScene->entities) {
+        authoredOrder.emplace(entity.id, order++);
+      }
+    }
+  } else if (!document.scenes.empty() || !sceneId.empty()) {
+    throw Error("validation_error", "Scene does not exist: " + sceneId);
+  }
+  for (const auto &entity : frame.entities) {
+    if (!authoredOrder.contains(entity.id)) {
+      authoredOrder.emplace(entity.id, order++);
+    }
+  }
+
+  std::map<std::string, schema::NativeGame2dTransform> authoredWorldTransforms;
+  const bool hasFrameWorldTransforms =
+      !frame.omittedFields_.test(14) && !frame.worldTransforms.empty();
+  const auto &worldTransforms =
+      hasFrameWorldTransforms ? frame.worldTransforms : authoredWorldTransforms;
+  // Open, stopped, and drag-preview editor frames contain authored local poses.
+  if (!hasFrameWorldTransforms) {
+    std::map<std::string, const schema::NativeFrameEntity2D *> definitions;
+    for (const auto &entity : frame.entities) {
+      definitions.emplace(entity.id, &entity);
+    }
+    for (const auto &entity : frame.entities) {
       std::vector<std::string> chain;
-      std::string id = entity.at("id");
-      while (!id.empty() && !worldTransforms.contains(id)) {
+      std::string id = entity.id;
+      while (!id.empty() && !authoredWorldTransforms.contains(id)) {
         if (chain.size() > definitions.size()) {
           throw Error("render", "2D parent cycle");
         }
@@ -278,192 +483,264 @@ Json Scene2D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
         if (found == definitions.end()) {
           throw Error("render", "2D parent missing");
         }
-        id = found->second->value("parentId", std::string());
+        id = found->second->parentId.value_or(std::string{});
       }
       while (!chain.empty()) {
         const auto current = chain.back();
         chain.pop_back();
         const auto &definition = *definitions.at(current);
-        auto local = definition.value("transform", Json::object());
-        const auto parent = definition.value("parentId", std::string());
+        auto local = definition.transform;
+        const auto parent = definition.parentId.value_or(std::string{});
         if (!parent.empty()) {
-          const auto &p = worldTransforms.at(parent);
-          const double angle = p.value("rotation", 0.0),
-                       x = local.value("x", 0.0) * p.value("scaleX", 1.0),
-                       y = local.value("y", 0.0) * p.value("scaleY", 1.0);
-          local["x"] =
-              p.value("x", 0.0) + std::cos(angle) * x - std::sin(angle) * y;
-          local["y"] =
-              p.value("y", 0.0) + std::sin(angle) * x + std::cos(angle) * y;
-          local["rotation"] = angle + local.value("rotation", 0.0);
-          local["scaleX"] = p.value("scaleX", 1.0) * local.value("scaleX", 1.0);
-          local["scaleY"] = p.value("scaleY", 1.0) * local.value("scaleY", 1.0);
+          const auto &p = authoredWorldTransforms.at(parent);
+          const double angle = p.rotation;
+          const double x = local.x * p.scaleX;
+          const double y = local.y * p.scaleY;
+          local.x = p.x + std::cos(angle) * x - std::sin(angle) * y;
+          local.y = p.y + std::sin(angle) * x + std::cos(angle) * y;
+          local.rotation = angle + local.rotation;
+          local.scaleX = p.scaleX * local.scaleX;
+          local.scaleY = p.scaleY * local.scaleY;
         }
-        authoredWorldTransforms[current] = std::move(local);
+        authoredWorldTransforms.emplace(current, local);
       }
     }
   }
-  for (const auto &entity : entities) {
-    const auto &t = worldTransforms.at(entity.at("id").get<std::string>());
-    if (entity.contains("sprite")) {
-      auto sprite = entity["sprite"];
-      if (!sprite.contains("frame") && entity.contains("animator")) {
-        const auto &animator = entity["animator"];
-        const auto &frames = animator.at("frames");
-        auto index =
-            frame.value("tick", 0ULL) / animator.value("ticksPerFrame", 1ULL);
-        index = animator.value("loop", true)
-                    ? index % frames.size()
-                    : std::min<std::uint64_t>(index, frames.size() - 1);
-        sprite["frame"] = frames.at(index);
+
+  const std::uint64_t frameTick =
+      frame.tick > 0 ? static_cast<std::uint64_t>(frame.tick) : 0ULL;
+
+  for (std::size_t entityIndex = 0; entityIndex < frame.entities.size();
+       ++entityIndex) {
+    const auto &entity = frame.entities[entityIndex];
+    const auto &t = worldTransforms.at(entity.id);
+    const std::size_t entityOrder = authoredOrder.at(entity.id);
+    if (entity.sprite.has_value()) {
+      const auto &sprite = *entity.sprite;
+      auto spriteFrame = sprite.frame;
+      if (!spriteFrame.has_value() && entity.animator.has_value() &&
+          !entity.animator->frames.empty()) {
+        const auto &animator = *entity.animator;
+        const std::uint64_t ticksPerFrame =
+            (!animator.omittedFields_.test(1) && animator.ticksPerFrame > 0)
+                ? static_cast<std::uint64_t>(animator.ticksPerFrame)
+                : std::uint64_t{1};
+        auto index = frameTick / ticksPerFrame;
+        index = animator.loop
+                    ? index % animator.frames.size()
+                    : std::min<std::uint64_t>(index, animator.frames.size() - 1);
+        spriteFrame = animator.frames.at(index);
       }
-      appendItem({sprite.value("layer", 0), t, std::move(sprite),
-                  authoredOrder.at(entity.at("id").get<std::string>())});
+      DrawQuad quad;
+      quad.assetId = sprite.assetId;
+      quad.frame = spriteFrame;
+      quad.width = sprite.omittedFields_.test(1) ? 1.0 : sprite.width;
+      quad.height = sprite.omittedFields_.test(2) ? 1.0 : sprite.height;
+      quad.tint = sprite.tint.has_value() ? std::string_view(*sprite.tint)
+                                          : std::string_view("white");
+      quad.opacity = static_cast<float>(sprite.opacity.value_or(1.0));
+      quad.flipX = sprite.flipX.value_or(false);
+      quad.unlit = sprite.unlit.value_or(false);
+      quad.additive =
+          sprite.blend.has_value() &&
+          *sprite.blend == schema::NativeGame2dEntitySpriteBlend::Additive;
+      appendItem(
+          {sprite.layer, false, entityOrder, entityIndex, t, std::move(quad)});
     }
-    if (entity.contains("tilemap")) {
-      const auto &map = entity["tilemap"];
-      for (const auto &tile : map.at("tiles")) {
-        auto sprite = tile;
-        sprite["assetId"] = map.at("assetId");
-        sprite["unlit"] = false;
+    if (entity.tilemap.has_value()) {
+      const auto &map = *entity.tilemap;
+      for (const auto &tile : map.tiles) {
         auto tt = t;
-        const double angle = t.value("rotation", 0.0),
-                     x = tile.value("x", 0.0) * t.value("scaleX", 1.0),
-                     y = tile.value("y", 0.0) * t.value("scaleY", 1.0);
-        tt["x"] = t.value("x", 0.0) + std::cos(angle) * x - std::sin(angle) * y;
-        tt["y"] = t.value("y", 0.0) + std::sin(angle) * x + std::cos(angle) * y;
+        const double angle = t.rotation;
+        const double x = tile.x * t.scaleX;
+        const double y = tile.y * t.scaleY;
+        tt.x = t.x + std::cos(angle) * x - std::sin(angle) * y;
+        tt.y = t.y + std::sin(angle) * x + std::cos(angle) * y;
         const double radius =
-            std::hypot(tile.at("width").get<double>() * t.value("scaleX", 1.0),
-                       tile.at("height").get<double>() *
-                           t.value("scaleY", 1.0)) /
-            2;
-        if (std::abs(tt.at("x").get<double>() - cx) > width / 2 + radius ||
-            std::abs(tt.at("y").get<double>() - cy) > height / 2 + radius) {
+            std::hypot(tile.width * t.scaleX, tile.height * t.scaleY) / 2.0;
+        if (std::abs(tt.x - cx) > width / 2.0 + radius ||
+            std::abs(tt.y - cy) > height / 2.0 + radius) {
           continue;
         }
-        appendItem({map.value("layer", 0), std::move(tt), std::move(sprite),
-                    authoredOrder.at(entity.at("id").get<std::string>())});
+        DrawQuad quad;
+        quad.assetId = map.assetId;
+        quad.frame = tile.frame;
+        quad.width = tile.width;
+        quad.height = tile.height;
+        quad.unlit = false;
+        appendItem(
+            {map.layer, false, entityOrder, entityIndex, tt, std::move(quad)});
       }
     }
   }
-  auto presentation = document;
-  const auto sceneId =
-      frame.value("sceneId", document.at("initialSceneId").get<std::string>());
-  for (const auto &scene : document.at("scenes")) {
-    if (scene.at("id") == sceneId) {
-      for (const auto *field : {"lighting", "backgrounds"}) {
-        if (scene.contains(field)) {
-          presentation[field] = scene.at(field);
-        }
-      }
-      break;
-    }
-  }
-  const auto backgrounds = presentation.value("backgrounds", Json::array());
+
+  const auto &backgrounds =
+      (activeScene != nullptr && activeScene->backgrounds.has_value())
+          ? *activeScene->backgrounds
+          : document.backgrounds;
+  const double seconds = double(frameTick) / 60.0;
   std::size_t backgroundOrder = 0;
   for (const auto &background : backgrounds) {
-    auto sprite = background;
-    sprite["unlit"] = true;
-    sprite["background"] = true;
-    const double bw = background.at("width"), bh = background.at("height");
-    const auto origin = background.value("origin", Json::object()),
-               parallax = background.value("parallax", Json::object()),
-               scroll = background.value("scrollRate", Json::object());
-    const double seconds = frame.value("tick", 0.0) / 60.0;
-    const double x = origin.value("x", 0.0) +
-                     (1 - parallax.value("x", 1.0)) * cx +
-                     scroll.value("x", 0.0) * seconds;
-    const double y = origin.value("y", 0.0) +
-                     (1 - parallax.value("y", 1.0)) * cy +
-                     scroll.value("y", 0.0) * seconds;
-    const auto mode = background.value("mode", std::string("repeat"));
-    const bool rx = mode != "none", ry = mode == "repeat" || mode == "mirror";
-    const double lowX = rx ? std::floor((cx - width / 2 - x) / bw) : 0;
-    const double highX = rx ? std::ceil((cx + width / 2 - x) / bw) : 0;
-    const double lowY = ry ? std::floor((cy - height / 2 - y) / bh) : 0;
-    const double highY = ry ? std::ceil((cy + height / 2 - y) / bh) : 0;
+    const double bw = background.width;
+    const double bh = background.height;
+    const double parallaxX =
+        (background.omittedFields_.test(6) ||
+         background.parallax.omittedFields_.test(0))
+            ? 1.0
+            : background.parallax.x;
+    const double parallaxY =
+        (background.omittedFields_.test(6) ||
+         background.parallax.omittedFields_.test(1))
+            ? 1.0
+            : background.parallax.y;
+    const double x = background.origin.x + (1.0 - parallaxX) * cx +
+                     background.scrollRate.x * seconds;
+    const double y = background.origin.y + (1.0 - parallaxY) * cy +
+                     background.scrollRate.y * seconds;
+    const auto mode = background.mode;
+    const bool rx = mode != schema::NativeGame2dSceneBackgroundsItemMode::None;
+    const bool ry =
+        mode == schema::NativeGame2dSceneBackgroundsItemMode::Repeat ||
+        mode == schema::NativeGame2dSceneBackgroundsItemMode::Mirror;
+    const bool mirror =
+        mode == schema::NativeGame2dSceneBackgroundsItemMode::Mirror;
+    const double lowX = rx ? std::floor((cx - width / 2.0 - x) / bw) : 0.0;
+    const double highX = rx ? std::ceil((cx + width / 2.0 - x) / bw) : 0.0;
+    const double lowY = ry ? std::floor((cy - height / 2.0 - y) / bh) : 0.0;
+    const double highY = ry ? std::ceil((cy + height / 2.0 - y) / bh) : 0.0;
     if (!std::isfinite(lowX) || !std::isfinite(highX) || !std::isfinite(lowY) ||
         !std::isfinite(highY) || std::abs(lowX) > 1e9 ||
         std::abs(highX) > 1e9 || std::abs(lowY) > 1e9 ||
         std::abs(highY) > 1e9 ||
-        (highX - lowX + 1) * (highY - lowY + 1) > 100000) {
+        (highX - lowX + 1.0) * (highY - lowY + 1.0) > 100000.0) {
       throw Error("resource_limit", "Background repeat budget exceeded");
     }
-    const int minx = int(lowX), maxx = int(highX), miny = int(lowY),
-              maxy = int(highY);
+    const int minx = int(lowX);
+    const int maxx = int(highX);
+    const int miny = int(lowY);
+    const int maxy = int(highY);
+    std::optional<bool> bgSampling;
+    if (background.sampling.has_value()) {
+      bgSampling =
+          (*background.sampling ==
+           schema::NativeGame2dSceneBackgroundsItemSampling::Linear);
+    }
     for (int iy = miny; iy <= maxy; ++iy) {
       for (int ix = minx; ix <= maxx; ++ix) {
-        sprite["flipX"] = mode == "mirror" && (ix % 2 != 0);
-        sprite["flipY"] = mode == "mirror" && (iy % 2 != 0);
-        appendItem({background.value("layer", -100),
-                    Json{{"x", x + ix * bw}, {"y", y + iy * bh}}, sprite,
-                    backgroundOrder});
+        schema::NativeGame2dTransform bgTransform;
+        bgTransform.x = x + ix * bw;
+        bgTransform.y = y + iy * bh;
+        DrawQuad quad;
+        quad.assetId = background.assetId;
+        quad.frame = background.frame;
+        quad.width = bw;
+        quad.height = bh;
+        quad.background = true;
+        quad.unlit = true;
+        quad.flipX = mirror && (ix % 2 != 0);
+        quad.flipY = mirror && (iy % 2 != 0);
+        quad.linearSampling = bgSampling;
+        appendItem({background.layer, true, backgroundOrder, std::nullopt,
+                    bgTransform, std::move(quad)});
       }
     }
     ++backgroundOrder;
   }
-  std::stable_sort(
-      items.begin(), items.end(), [](const Item &a, const Item &b) {
-        return a.layer == b.layer ? a.order < b.order : a.layer < b.layer;
-      });
+
+  std::stable_sort(items.begin(), items.end(),
+                   [](const Item &a, const Item &b) {
+                     if (a.layer != b.layer) {
+                       return a.layer < b.layer;
+                     }
+                     if (a.isBackground != b.isBackground) {
+                       return a.isBackground;
+                     }
+                     return a.order < b.order;
+                   });
+
+  std::vector<bool> renderedEntities(frame.entities.size(), false);
   const auto correction = rhi->clipSpaceCorrMatrix();
-  const auto emitQuad = [&](const Json &t, const Json &sprite,
+  const auto emitQuad = [&](const schema::NativeGame2dTransform &t,
+                            const DrawQuad &quad,
+                            std::optional<std::size_t> entityIndex =
+                                std::nullopt,
                             bool hudQuad = false) {
-    const auto id = hudQuad ? std::string("\1hud")
-                            : sprite.at("assetId").get<std::string>();
+    const std::string id =
+        hudQuad ? std::string("\1hud") : std::string(quad.assetId);
     if (!n.surfaces.contains(id)) {
       throw Error("asset", "2D image not prepared: " + id);
     }
     const auto imageSize = hudQuad ? size : images->at(id).size();
-    const auto f = sprite.value("frame", Json{{"x", 0},
-                                              {"y", 0},
-                                              {"width", imageSize.width()},
-                                              {"height", imageSize.height()}});
-    const double fx = f.value("x", 0.0), fy = f.value("y", 0.0),
-                 fw = f.at("width"), fh = f.at("height");
+    const double fx = quad.frame.has_value() ? double(quad.frame->x) : 0.0;
+    const double fy = quad.frame.has_value() ? double(quad.frame->y) : 0.0;
+    const double fw = quad.frame.has_value() ? double(quad.frame->width)
+                                             : double(imageSize.width());
+    const double fh = quad.frame.has_value() ? double(quad.frame->height)
+                                             : double(imageSize.height());
     if (fx < 0 || fy < 0 || fw <= 0 || fh <= 0 || fx + fw > imageSize.width() ||
         fy + fh > imageSize.height()) {
       throw Error("asset", "Sprite atlas frame outside image: " + id);
     }
-    const double scaleX = t.value("scaleX", 1.0);
-    const double scaleY = t.value("scaleY", 1.0);
-    double sx = scaleX * sprite.value("width", 1.0),
-           sy = scaleY * sprite.value("height", 1.0);
-    const double angle = t.value("rotation", 0.0);
-    double x = t.value("x", 0.0), y = t.value("y", 0.0);
-    if (!hudQuad && metadata.contains(id) &&
-        !sprite.value("background", false)) {
-      const auto &asset = metadata.at(id);
-      const auto pivot = asset.value("pivot", Json{{"x", .5}, {"y", .5}});
-      const auto trim = asset.value("trim", Json::object());
-      const bool framed = sprite.contains("frame");
-      const double sourceWidth =
-          framed ? fw : trim.value("sourceWidth", double(imageSize.width()));
-      const double sourceHeight =
-          framed ? fh : trim.value("sourceHeight", double(imageSize.height()));
-      const double cropX = framed ? 0 : trim.value("x", 0.0),
-                   cropY = framed ? 0 : trim.value("y", 0.0);
-      const double ox =
-          ((cropX + fw / 2) / sourceWidth - pivot.value("x", .5)) * sx;
-      const double oy =
-          (pivot.value("y", .5) - (cropY + fh / 2) / sourceHeight) * sy;
-      x += std::cos(angle) * ox - std::sin(angle) * oy;
-      y += std::sin(angle) * ox + std::cos(angle) * oy;
-      sx *= fw / sourceWidth;
-      sy *= fh / sourceHeight;
+    double sx = t.scaleX * quad.width;
+    double sy = t.scaleY * quad.height;
+    const double angle = t.rotation;
+    double x = t.x;
+    double y = t.y;
+    if (!hudQuad && !quad.background) {
+      if (const auto found = metadata.find(id); found != metadata.end()) {
+        const auto &asset = *found->second;
+        const double pivotX =
+            (asset.pivot.has_value() && !asset.pivot->omittedFields_.test(0))
+                ? asset.pivot->x
+                : 0.5;
+        const double pivotY =
+            (asset.pivot.has_value() && !asset.pivot->omittedFields_.test(1))
+                ? asset.pivot->y
+                : 0.5;
+        const bool framed = quad.frame.has_value();
+        const double sourceWidth =
+            framed ? fw
+                   : ((asset.trim.has_value() &&
+                       !asset.trim->omittedFields_.test(0))
+                          ? double(asset.trim->sourceWidth)
+                          : double(imageSize.width()));
+        const double sourceHeight =
+            framed ? fh
+                   : ((asset.trim.has_value() &&
+                       !asset.trim->omittedFields_.test(1))
+                          ? double(asset.trim->sourceHeight)
+                          : double(imageSize.height()));
+        const double cropX = framed ? 0.0
+                                    : ((asset.trim.has_value() &&
+                                        !asset.trim->omittedFields_.test(2))
+                                           ? double(asset.trim->x)
+                                           : 0.0);
+        const double cropY = framed ? 0.0
+                                    : ((asset.trim.has_value() &&
+                                        !asset.trim->omittedFields_.test(3))
+                                           ? double(asset.trim->y)
+                                           : 0.0);
+        const double ox = ((cropX + fw / 2.0) / sourceWidth - pivotX) * sx;
+        const double oy = (pivotY - (cropY + fh / 2.0) / sourceHeight) * sy;
+        x += std::cos(angle) * ox - std::sin(angle) * oy;
+        y += std::sin(angle) * ox + std::cos(angle) * oy;
+        sx *= fw / sourceWidth;
+        sy *= fh / sourceHeight;
+      }
     }
-    const double radius = std::hypot(sx, sy) / 2;
-    if (!hudQuad && (std::abs(x - cx) > width / 2 + radius ||
-                     std::abs(y - cy) > height / 2 + radius)) {
+    const double radius = std::hypot(sx, sy) / 2.0;
+    if (!hudQuad && (std::abs(x - cx) > width / 2.0 + radius ||
+                     std::abs(y - cy) > height / 2.0 + radius)) {
       return;
     }
     if (vertices.size() + 6 > MaxVertices2D) {
       throw Error("resource_limit", "2D vertex budget exceeded");
     }
-    const auto tint = color(sprite.value("tint", Json("white")));
-    const float opacity = sprite.value("opacity", 1.F) * tint.alphaF();
-    const bool flipX = sprite.value("flipX", false),
-               flipY = sprite.value("flipY", false);
+    if (entityIndex.has_value()) {
+      renderedEntities[*entityIndex] = true;
+    }
+    const auto tint = parseColor(quad.tint);
+    const float opacity = quad.opacity * static_cast<float>(tint.alphaF());
     const int first = int(vertices.size());
     constexpr std::array<std::array<float, 2>, 6> points = {{{-.5F, .5F},
                                                              {-.5F, -.5F},
@@ -472,66 +749,105 @@ Json Scene2D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
                                                              {.5F, -.5F},
                                                              {.5F, .5F}}};
     for (const auto &p : points) {
-      const double wx = x + std::cos(angle) * p[0] * sx -
-                        std::sin(angle) * p[1] * sy,
-                   wy = y + std::sin(angle) * p[0] * sx +
-                        std::cos(angle) * p[1] * sy;
-      auto clip = correction.map(
-          QVector3D(hudQuad ? p[0] * 2 : (wx - cx) * 2 / width,
-                    hudQuad ? p[1] * 2 : (wy - cy) * 2 / height, 0));
-      const float u = p[0] + .5F, v = .5F - p[1];
+      const double wx =
+          x + std::cos(angle) * p[0] * sx - std::sin(angle) * p[1] * sy;
+      const double wy =
+          y + std::sin(angle) * p[0] * sx + std::cos(angle) * p[1] * sy;
+      const auto clip = correction.map(
+          QVector3D(hudQuad ? p[0] * 2.0F : float((wx - cx) * 2.0 / width),
+                    hudQuad ? p[1] * 2.0F : float((wy - cy) * 2.0 / height),
+                    0.0F));
+      const float u = p[0] + .5F;
+      const float v = .5F - p[1];
       vertices.push_back(
           {clip.x(), clip.y(),
-           float((fx + (flipX ? 1 - u : u) * fw) / imageSize.width()),
-           float((fy + (flipY ? 1 - v : v) * fh) / imageSize.height()),
+           float((fx + (quad.flipX ? 1.0F - u : u) * fw) / imageSize.width()),
+           float((fy + (quad.flipY ? 1.0F - v : v) * fh) / imageSize.height()),
            float(tint.redF()), float(tint.greenF()), float(tint.blueF()),
-           opacity, float(wx), float(wy),
-           sprite.value("unlit", false) ? 1.F : 0.F});
+           opacity, float(wx), float(wy), quad.unlit ? 1.0F : 0.0F});
     }
+    const bool assetLinear = [&]() {
+      const auto found = sampling.find(id);
+      return found != sampling.end() && found->second;
+    }();
     batches.push_back(
-        {first, 6, id,
-         hudQuad ||
-             sprite.value("sampling", sampling[id]
-                                          ? std::string("linear")
-                                          : std::string("nearest")) == "linear",
-         sprite.value("blend", std::string("normal")) == "additive"});
+        {first, 6, id, hudQuad || quad.linearSampling.value_or(assetLinear),
+         quad.additive});
   };
+
   for (const auto &item : items) {
-    emitQuad(item.transform, item.sprite);
+    emitQuad(item.transform, item.quad, item.entityIndex);
   }
-  emitQuad(Json::object(), Json{{"unlit", true}}, true);
+  DrawQuad hudQuad;
+  hudQuad.unlit = true;
+  emitQuad(schema::NativeGame2dTransform{}, hudQuad, std::nullopt, true);
+
   std::array<float, 260> lighting{};
-  const auto light = presentation.value("lighting", Json::object()),
-             ambient = light.value(
-                 "ambient", Json{{"color", "#ffffff"}, {"intensity", 1}});
-  const auto ac = color(ambient.value("color", Json("white")));
-  const float intensity = ambient.value("intensity", 1.F);
-  lighting[0] = ac.redF() * intensity;
-  lighting[1] = ac.greenF() * intensity;
-  lighting[2] = ac.blueF() * intensity;
-  auto points = light.value("points", Json::array());
-  std::vector<std::pair<double, Json>> entityLights;
-  for (const auto &entity : frame.value("entities", Json::array())) {
-    if (entity.contains("light2d")) {
-      auto point = entity["light2d"];
-      const auto t = worldTransforms.at(entity.at("id").get<std::string>()),
-                 offset = point.value("offset", Json::object());
-      const double angle = t.value("rotation", 0.0),
-                   ox = offset.value("x", 0.0) * t.value("scaleX", 1.0),
-                   oy = offset.value("y", 0.0) * t.value("scaleY", 1.0);
-      point["x"] =
-          t.value("x", 0.0) + std::cos(angle) * ox - std::sin(angle) * oy;
-      point["y"] =
-          t.value("y", 0.0) + std::sin(angle) * ox + std::cos(angle) * oy;
-      entityLights.emplace_back(std::hypot(point.at("x").get<double>() - cx,
-                                           point.at("y").get<double>() - cy),
-                                std::move(point));
+  const schema::NativeGame2dSceneLighting *sceneLighting = nullptr;
+  if (activeScene != nullptr && activeScene->lighting.has_value()) {
+    sceneLighting = &*activeScene->lighting;
+  } else if (document.lighting.has_value()) {
+    sceneLighting = &*document.lighting;
+  }
+  QColor ambientColor(QStringLiteral("white"));
+  float ambientIntensity = 1.0F;
+  if (sceneLighting != nullptr && !sceneLighting->omittedFields_.test(0)) {
+    const auto &ambient = sceneLighting->ambient;
+    if (!ambient.omittedFields_.test(0) && !ambient.color.empty()) {
+      ambientColor = parseColor(ambient.color);
     }
+    if (!ambient.omittedFields_.test(1)) {
+      ambientIntensity = static_cast<float>(ambient.intensity);
+    }
+  }
+  lighting[0] = static_cast<float>(ambientColor.redF()) * ambientIntensity;
+  lighting[1] = static_cast<float>(ambientColor.greenF()) * ambientIntensity;
+  lighting[2] = static_cast<float>(ambientColor.blueF()) * ambientIntensity;
+
+  std::vector<PointLight2D> points;
+  if (sceneLighting != nullptr) {
+    points.reserve(sceneLighting->points.size());
+    for (const auto &p : sceneLighting->points) {
+      const auto c = parseColor(p.color);
+      const float falloff =
+          p.omittedFields_.test(5) ? 1.0F : static_cast<float>(p.falloff);
+      points.push_back({static_cast<float>(p.x), static_cast<float>(p.y),
+                        static_cast<float>(p.radius), falloff,
+                        static_cast<float>(c.redF()),
+                        static_cast<float>(c.greenF()),
+                        static_cast<float>(c.blueF()),
+                        static_cast<float>(p.intensity)});
+    }
+  }
+  std::vector<std::pair<double, PointLight2D>> entityLights;
+  for (const auto &entity : frame.entities) {
+    if (!entity.light2d.has_value()) {
+      continue;
+    }
+    const auto &l = *entity.light2d;
+    const auto &t = worldTransforms.at(entity.id);
+    const double angle = t.rotation;
+    const double ox = (l.offset.has_value() ? l.offset->x : 0.0) * t.scaleX;
+    const double oy = (l.offset.has_value() ? l.offset->y : 0.0) * t.scaleY;
+    const double px = t.x + std::cos(angle) * ox - std::sin(angle) * oy;
+    const double py = t.y + std::sin(angle) * ox + std::cos(angle) * oy;
+    const auto c = parseColor(l.color);
+    const float falloff =
+        l.omittedFields_.test(3) ? 1.0F : static_cast<float>(l.falloff);
+    entityLights.emplace_back(
+        std::hypot(px - cx, py - cy),
+        PointLight2D{static_cast<float>(px), static_cast<float>(py),
+                     static_cast<float>(l.radius), falloff,
+                     static_cast<float>(c.redF()),
+                     static_cast<float>(c.greenF()),
+                     static_cast<float>(c.blueF()),
+                     static_cast<float>(l.intensity)});
   }
   std::stable_sort(
       entityLights.begin(), entityLights.end(),
       [](const auto &a, const auto &b) { return a.first < b.first; });
   for (const auto &[distance, point] : entityLights) {
+    (void)distance;
     if (points.size() >= 32) {
       break;
     }
@@ -540,20 +856,20 @@ Json Scene2D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
   if (points.size() > 32) {
     throw Error("resource_limit", "2D point light budget exceeded");
   }
-  lighting[3] = float(points.size());
+  lighting[3] = static_cast<float>(points.size());
   for (std::size_t i = 0; i < points.size(); ++i) {
     const auto &p = points[i];
-    const auto c = color(p.at("color"));
     const auto o = 4 + i * 8;
-    lighting[o] = p.at("x");
-    lighting[o + 1] = p.at("y");
-    lighting[o + 2] = p.at("radius");
-    lighting[o + 3] = p.value("falloff", 1.F);
-    lighting[o + 4] = c.redF();
-    lighting[o + 5] = c.greenF();
-    lighting[o + 6] = c.blueF();
-    lighting[o + 7] = p.at("intensity");
+    lighting[o] = p.x;
+    lighting[o + 1] = p.y;
+    lighting[o + 2] = p.radius;
+    lighting[o + 3] = p.falloff;
+    lighting[o + 4] = p.r;
+    lighting[o + 5] = p.g;
+    lighting[o + 6] = p.b;
+    lighting[o + 7] = p.intensity;
   }
+
   update->updateDynamicBuffer(n.lights.get(), 0, sizeof(lighting),
                               lighting.data());
   update->updateDynamicBuffer(n.vertices.get(), 0,
@@ -570,9 +886,43 @@ Json Scene2D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
     cb->draw(batch.count, 1, batch.first);
   }
   cb->endPass();
-  return {{"vertices", vertices.size()},
-          {"drawCalls", batches.size()},
-          {"pointLights", points.size()},
-          {"preparedImages", images ? images->size() : 0}};
+
+  RenderReport report;
+  report.dimension = "2d";
+  report.tick = frameTick;
+  report.drawCalls = batches.size();
+  report.entitiesRendered = static_cast<std::size_t>(
+      std::count(renderedEntities.begin(), renderedEntities.end(), true));
+  report.extras.emplace("vertices",
+                        schema::OpaqueJson{std::to_string(vertices.size())});
+  report.extras.emplace("pointLights",
+                        schema::OpaqueJson{std::to_string(points.size())});
+  report.extras.emplace(
+      "preparedImages",
+      schema::OpaqueJson{
+          std::to_string(images ? images->size() : std::size_t{0})});
+  return report;
+}
+
+// --- Legacy JSON boundary wrappers (delegated until Wave 3 migrates callers) ---
+
+RenderImages prepareImages(PreparedAssets &assets, const Json &manifest) {
+  std::vector<schema::NativeGame2dAsset> typed;
+  if (manifest.is_array()) {
+    typed.reserve(manifest.size());
+    for (const auto &entry : manifest) {
+      typed.push_back(schema::fromJson_NativeGame2dAsset(entry));
+    }
+  }
+  return prepareImagesTyped(assets, typed);
+}
+
+Json Scene2D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
+                     const Json &document, const Json &frame,
+                     const std::shared_ptr<const RenderImages> &images) {
+  const auto typedDocument = schema::fromJson_NativeGame2dDocument(document);
+  const auto typedFrame = schema::fromJson_NativeFrame2D(frame);
+  return boundary::renderReportToJson(
+      renderTyped(rhi, cb, target, typedDocument, typedFrame, images));
 }
 } // namespace nodetool::game

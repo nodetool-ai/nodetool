@@ -201,6 +201,481 @@ private slots:
     QVERIFY(image.pixelColor(100, 120).alpha() > 0);
     QVERIFY(image.pixelColor(0, 0).alpha() == 0);
   }
+  void prepareImagesTyped2dAnd3dManifests() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto writeAsset = [&](const QString &name, const QByteArray &data) {
+      QFile file(directory.filePath(name));
+      if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) {
+        throw std::runtime_error("Fixture write failed");
+      }
+      file.close();
+      const std::vector<std::uint8_t> bytes(data.begin(), data.end());
+      return assetDigest(bytes);
+    };
+
+    QImage image(2, 2, QImage::Format_RGBA8888);
+    image.fill(Qt::green);
+    QByteArray pngBytes;
+    {
+      QBuffer buffer(&pngBytes);
+      buffer.open(QIODevice::WriteOnly);
+      QVERIFY(image.save(&buffer, "PNG"));
+    }
+    QByteArray jpegBytes;
+    {
+      QBuffer buffer(&jpegBytes);
+      buffer.open(QIODevice::WriteOnly);
+      QVERIFY(image.save(&buffer, "JPEG"));
+    }
+    const auto pngDigest = writeAsset("sprite.png", pngBytes);
+    const auto jpegDigest = writeAsset("bg.jpg", jpegBytes);
+    const QByteArray audioBytes("RIFF0000WAVE");
+    const auto audioDigest = writeAsset("sfx.wav", audioBytes);
+    const QByteArray svgBytes(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>");
+    const auto svgDigest = writeAsset("bad.svg", svgBytes);
+
+    Json rawManifest = Json::array(
+        {{{"id", "sprite"},
+          {"kind", "image"},
+          {"path", "sprite.png"},
+          {"size", pngBytes.size()},
+          {"digest", pngDigest}},
+         {{"id", "bg"},
+          {"kind", "image"},
+          {"path", "bg.jpg"},
+          {"size", jpegBytes.size()},
+          {"digest", jpegDigest}},
+         {{"id", "sfx"},
+          {"kind", "audio"},
+          {"path", "sfx.wav"},
+          {"size", audioBytes.size()},
+          {"digest", audioDigest}},
+         {{"id", "bad"},
+          {"kind", "image"},
+          {"path", "bad.svg"},
+          {"size", svgBytes.size()},
+          {"digest", svgDigest}}});
+    PreparedAssets assets(directory.path().toStdString(), rawManifest);
+
+    // 2D typed manifest overload (skips non-image assets, validates valid trim).
+    schema::NativeGame2dAsset spriteAsset;
+    spriteAsset.id = "sprite";
+    spriteAsset.kind = schema::NativeGameAssetKind::Image;
+    spriteAsset.path = "sprite.png";
+    spriteAsset.size = pngBytes.size();
+    spriteAsset.digest = pngDigest;
+    spriteAsset.trim = schema::NativeGame2dAssetTrim{
+        .sourceWidth = 4, .sourceHeight = 4, .x = 1, .y = 1};
+
+    schema::NativeGame2dAsset bgAsset;
+    bgAsset.id = "bg";
+    bgAsset.kind = schema::NativeGameAssetKind::Image;
+    bgAsset.path = "bg.jpg";
+    bgAsset.size = jpegBytes.size();
+    bgAsset.digest = jpegDigest;
+
+    schema::NativeGame2dAsset audioAsset;
+    audioAsset.id = "sfx";
+    audioAsset.kind = schema::NativeGameAssetKind::Audio;
+    audioAsset.path = "sfx.wav";
+    audioAsset.size = audioBytes.size();
+    audioAsset.digest = audioDigest;
+
+    const std::vector<schema::NativeGame2dAsset> manifest2d = {
+        spriteAsset, bgAsset, audioAsset};
+    const auto images2d = prepareImagesTyped(assets, manifest2d);
+    QCOMPARE(images2d.size(), std::size_t(2));
+    QCOMPARE(images2d.at("sprite").size(), QSize(2, 2));
+    QCOMPARE(images2d.at("sprite").format(),
+             QImage::Format_RGBA8888_Premultiplied);
+    QCOMPARE(images2d.at("bg").size(), QSize(2, 2));
+    QVERIFY(!images2d.contains("sfx"));
+
+    // Invalid trim exceeding source canvas is rejected.
+    spriteAsset.trim = schema::NativeGame2dAssetTrim{
+        .sourceWidth = 2, .sourceHeight = 2, .x = 1, .y = 0};
+    bool trimRejected = false;
+    try {
+      const std::vector<schema::NativeGame2dAsset> badTrim = {spriteAsset};
+      (void)prepareImagesTyped(assets, badTrim);
+    } catch (const Error &error) {
+      trimRejected = error.code == "asset";
+    }
+    QVERIFY(trimRejected);
+
+    // Non-PNG/JPEG raster format is rejected.
+    schema::NativeGame2dAsset svgAsset;
+    svgAsset.id = "bad";
+    svgAsset.kind = schema::NativeGameAssetKind::Image;
+    svgAsset.path = "bad.svg";
+    svgAsset.size = svgBytes.size();
+    svgAsset.digest = svgDigest;
+    bool svgRejected = false;
+    try {
+      const std::vector<schema::NativeGame2dAsset> badSvg = {svgAsset};
+      (void)prepareImagesTyped(assets, badSvg);
+    } catch (const Error &error) {
+      svgRejected = error.code == "asset";
+    }
+    QVERIFY(svgRejected);
+
+    // 3D typed manifest overload.
+    schema::NativeGameAsset asset3dImage;
+    asset3dImage.id = "sprite";
+    asset3dImage.kind = schema::NativeGameAssetKind::Image;
+    asset3dImage.path = "sprite.png";
+    asset3dImage.size = pngBytes.size();
+    asset3dImage.digest = pngDigest;
+
+    schema::NativeGameAsset asset3dAudio;
+    asset3dAudio.id = "sfx";
+    asset3dAudio.kind = schema::NativeGameAssetKind::Audio;
+    asset3dAudio.path = "sfx.wav";
+    asset3dAudio.size = audioBytes.size();
+    asset3dAudio.digest = audioDigest;
+
+    const std::vector<schema::NativeGameAsset> manifest3d = {asset3dImage,
+                                                             asset3dAudio};
+    const auto images3d = prepareImagesTyped(assets, manifest3d);
+    QCOMPARE(images3d.size(), std::size_t(1));
+    QCOMPARE(images3d.at("sprite").size(), QSize(2, 2));
+  }
+  void scene2dRenderTypedSpritesTilemapsBackgroundsAndLights() {
+    QRhiNullInitParams nullParams;
+    std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::Null, &nullParams));
+    QVERIFY(bool(rhi));
+
+    std::unique_ptr<QRhiTexture> colorTex(rhi->newTexture(
+        QRhiTexture::RGBA8, {64, 64}, 1, QRhiTexture::RenderTarget));
+    QVERIFY(colorTex->create());
+    QRhiTextureRenderTargetDescription rtDesc{
+        QRhiColorAttachment(colorTex.get())};
+    std::unique_ptr<QRhiTextureRenderTarget> target(
+        rhi->newTextureRenderTarget(rtDesc));
+    std::unique_ptr<QRhiRenderPassDescriptor> pass(
+        target->newCompatibleRenderPassDescriptor());
+    target->setRenderPassDescriptor(pass.get());
+    QVERIFY(target->create());
+
+    QImage tex(2, 2, QImage::Format_RGBA8888_Premultiplied);
+    tex.fill(Qt::white);
+    auto images = std::make_shared<RenderImages>();
+    images->emplace("atlas", tex);
+
+    schema::NativeGame2dDocument doc;
+    doc.schemaVersion = 5;
+    doc.engine = "native-cpp-1";
+    doc.dimension = "2d";
+    doc.id = "typed2d";
+    doc.title = "Typed 2D";
+    doc.initialSceneId = "main";
+    doc.camera2d = schema::NativeGame2dEntityCamera2d{
+        .zoom = 1.0, .width = 8.0, .height = 6.0};
+
+    schema::NativeGame2dAsset atlasAsset;
+    atlasAsset.id = "atlas";
+    atlasAsset.kind = schema::NativeGameAssetKind::Image;
+    atlasAsset.sampling = schema::NativeGame2dAssetSampling::Linear;
+    atlasAsset.pivot = schema::NativeGame2dAssetPivot{.x = 0.25, .y = 0.75};
+    atlasAsset.trim = schema::NativeGame2dAssetTrim{
+        .sourceWidth = 4, .sourceHeight = 4, .x = 1, .y = 1};
+    doc.assets.push_back(atlasAsset);
+
+    schema::NativeGame2dSceneBackgroundsItem bg;
+    bg.id = "sky";
+    bg.assetId = "atlas";
+    bg.width = 4.0;
+    bg.height = 4.0;
+    bg.layer = -100;
+    bg.parallax = {.x = 0.5, .y = 0.5};
+    bg.scrollRate = {.x = 1.0, .y = 0.0};
+    bg.mode = schema::NativeGame2dSceneBackgroundsItemMode::None;
+    doc.backgrounds.push_back(bg);
+
+    schema::NativeGame2dSceneLighting docLighting;
+    docLighting.ambient = {.color = "#ffffff", .intensity = 0.25};
+    docLighting.points.push_back(
+        {.x = 0.0, .y = 0.0, .color = "#ff0000", .intensity = 1.0, .radius = 4.0, .falloff = 1.0});
+    doc.lighting = docLighting;
+
+    schema::NativeGameHudWidgetText hudText;
+    hudText.kind = "text";
+    hudText.id = "score";
+    hudText.bounds = {0.05, 0.05, 0.3, 0.1};
+    hudText.text = "T={tick} S={score} H={health}";
+    schema::NativeGameHudWidgetButton hudButton;
+    hudButton.kind = "button";
+    hudButton.id = "act";
+    hudButton.bounds = {0.1, 0.2, 0.2, 0.1};
+    hudButton.text = "Go";
+    hudButton.action = "go";
+    doc.hud.push_back(hudText);
+    doc.hud.push_back(hudButton);
+
+    schema::NativeGame2dScene mainScene;
+    mainScene.id = "main";
+    doc.scenes.push_back(mainScene);
+
+    schema::NativeGame2dScene overrideScene;
+    overrideScene.id = "override";
+    overrideScene.backgrounds = std::vector<schema::NativeGame2dSceneBackgroundsItem>{};
+    schema::NativeGame2dSceneLighting overrideLighting;
+    overrideLighting.ambient = {.color = "#102030", .intensity = 0.5};
+    overrideScene.lighting = overrideLighting;
+    doc.scenes.push_back(overrideScene);
+
+    // Frame with parent/child hierarchy (no worldTransforms -> computed from local),
+    // animator sprite, tilemap with 1 visible + 1 culled tile, culled sprite, and entity light2d.
+    schema::NativeFrame2D frame;
+    frame.tick = 4;
+    frame.score = 12.0;
+    frame.health = 80.0;
+    frame.sceneId = "main";
+
+    schema::NativeFrameEntity2D parent;
+    parent.id = "parent";
+    parent.transform = {.x = 1.0, .y = 0.0, .rotation = 0.0, .scaleX = 1.0, .scaleY = 1.0};
+    frame.entities.push_back(parent);
+
+    schema::NativeFrameEntity2D child;
+    child.id = "child";
+    child.parentId = "parent";
+    child.transform = {.x = 0.5, .y = 0.0, .rotation = 0.0, .scaleX = 1.0, .scaleY = 1.0};
+    schema::NativeGame2dEntitySprite childSprite;
+    childSprite.assetId = "atlas";
+    childSprite.width = 2.0;
+    childSprite.height = 2.0;
+    childSprite.layer = 1;
+    childSprite.tint = "#00ff00";
+    childSprite.opacity = 0.75;
+    childSprite.blend = schema::NativeGame2dEntitySpriteBlend::Additive;
+    child.sprite = childSprite;
+    schema::NativeGame2dEntityAnimator anim;
+    anim.frames = {{.x = 0, .y = 0, .width = 1, .height = 1},
+                   {.x = 1, .y = 0, .width = 1, .height = 1}};
+    anim.ticksPerFrame = 2;
+    anim.loop = true;
+    child.animator = anim;
+    child.light2d = schema::NativeGame2dEntityLight2d{
+        .color = "#00ff88",
+        .intensity = 1.5,
+        .radius = 3.0,
+        .falloff = 1.0,
+        .offset = schema::NativeGame2dEntityBody2dVelocity{.x = 0.25, .y = -0.25}};
+    frame.entities.push_back(child);
+
+    schema::NativeFrameEntity2D tilemapEntity;
+    tilemapEntity.id = "tiles";
+    schema::NativeGame2dEntityTilemap tilemap;
+    tilemap.assetId = "atlas";
+    tilemap.layer = 0;
+    tilemap.tiles.push_back({.x = 0.0,
+                             .y = 0.0,
+                             .width = 2.0,
+                             .height = 2.0,
+                             .frame = schema::NativeGame2dEntitySpriteFrame{
+                                 .x = 0, .y = 0, .width = 1, .height = 1}});
+    tilemap.tiles.push_back({.x = 5000.0, .y = 0.0, .width = 1.0, .height = 1.0});
+    tilemapEntity.tilemap = tilemap;
+    frame.entities.push_back(tilemapEntity);
+
+    schema::NativeFrameEntity2D farSprite;
+    farSprite.id = "far";
+    farSprite.transform = {.x = 1000.0, .y = 0.0, .rotation = 0.0, .scaleX = 1.0, .scaleY = 1.0};
+    schema::NativeGame2dEntitySprite farVis;
+    farVis.assetId = "atlas";
+    farVis.width = 1.0;
+    farVis.height = 1.0;
+    farSprite.sprite = farVis;
+    frame.entities.push_back(farSprite);
+
+    Scene2D scene2d;
+    const auto runRender = [&](const schema::NativeGame2dDocument &d,
+                               const schema::NativeFrame2D &f,
+                               RenderReport &out) {
+      QRhiCommandBuffer *cb = nullptr;
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      out = scene2d.renderTyped(rhi.get(), cb, target.get(), d, f, images);
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+    };
+
+    // 1 bg (mode=None) + 1 child sprite + 1 visible tile + 1 HUD = 4 draw calls.
+    // 2 rendered entities (child + tilemapEntity; farSprite is culled, parent has no visual).
+    // 1 static point light + 1 entity light = 2 point lights.
+    RenderReport report;
+    runRender(doc, frame, report);
+    QCOMPARE(report.dimension, std::string("2d"));
+    QCOMPARE(report.tick, std::uint64_t(4));
+    QCOMPARE(report.drawCalls, std::size_t(4));
+    QCOMPARE(report.entitiesRendered, std::size_t(2));
+    QCOMPARE(report.extras.at("vertices").raw, std::string("24"));
+    QCOMPARE(report.extras.at("pointLights").raw, std::string("2"));
+    QCOMPARE(report.extras.at("preparedImages").raw, std::string("1"));
+
+    // Scene override suppresses document backgrounds and replaces static point lights.
+    auto overrideFrame = frame;
+    overrideFrame.sceneId = "override";
+    RenderReport overrideReport;
+    runRender(doc, overrideFrame, overrideReport);
+    // 0 bg + 1 child sprite + 1 visible tile + 1 HUD = 3 draw calls; only 1 entity light.
+    QCOMPARE(overrideReport.drawCalls, std::size_t(3));
+    QCOMPARE(overrideReport.entitiesRendered, std::size_t(2));
+    QCOMPARE(overrideReport.extras.at("pointLights").raw, std::string("1"));
+
+    // Repeating and mirrored backgrounds generate tiled draw calls; explicit camera & worldTransforms work.
+    {
+      auto tiledDoc = doc;
+      tiledDoc.backgrounds[0].mode =
+          schema::NativeGame2dSceneBackgroundsItemMode::Mirror;
+      tiledDoc.backgrounds[0].sampling =
+          schema::NativeGame2dSceneBackgroundsItemSampling::Nearest;
+      auto explicitFrame = frame;
+      explicitFrame.camera = schema::NativeFrame2DCamera{
+          .zoom = 2.0, .width = 8.0, .height = 6.0, .x = 1.0, .y = 0.0};
+      explicitFrame.worldTransforms["parent"] = {.x = 1.0, .y = 0.0};
+      explicitFrame.worldTransforms["child"] = {.x = 1.5, .y = 0.0};
+      explicitFrame.worldTransforms["tiles"] = {.x = 0.0, .y = 0.0};
+      explicitFrame.worldTransforms["far"] = {.x = 1000.0, .y = 0.0};
+      explicitFrame.authoredOrder["parent"] = 128;
+      explicitFrame.authoredOrder["child"] = 129;
+      explicitFrame.authoredOrder["tiles"] = 130;
+      explicitFrame.authoredOrder["far"] = 131;
+      RenderReport tiledReport;
+      runRender(tiledDoc, explicitFrame, tiledReport);
+      // Mirror mode covers camera with multiple background tiles (> 1 bg + 2 entities + 1 HUD).
+      QVERIFY(tiledReport.drawCalls > std::size_t(4));
+      QCOMPARE(tiledReport.entitiesRendered, std::size_t(2));
+    }
+
+    // Entity lights are capped at 32 total slots when static + entity lights exceed 32.
+    auto cappedDoc = doc;
+    cappedDoc.lighting->points.clear();
+    for (int i = 0; i < 31; ++i) {
+      cappedDoc.lighting->points.push_back(
+          {.x = 0.0, .y = 0.0, .color = "#ffffff", .intensity = 0.1, .radius = 1.0, .falloff = 1.0});
+    }
+    auto cappedFrame = frame;
+    schema::NativeFrameEntity2D secondLight;
+    secondLight.id = "light2";
+    secondLight.transform = {.x = 50.0, .y = 0.0, .rotation = 0.0, .scaleX = 1.0, .scaleY = 1.0};
+    secondLight.light2d = schema::NativeGame2dEntityLight2d{
+        .color = "#0000ff", .intensity = 1.0, .radius = 5.0, .falloff = 1.0};
+    cappedFrame.entities.push_back(secondLight);
+    RenderReport cappedReport;
+    runRender(cappedDoc, cappedFrame, cappedReport);
+    QCOMPARE(cappedReport.extras.at("pointLights").raw, std::string("32"));
+
+    // Error paths: out-of-bounds atlas frame, unprepared image, parent cycle, missing parent, and >32 static point lights.
+    {
+      auto missingImgFrame = frame;
+      missingImgFrame.entities[1].sprite->assetId = "missing";
+      QRhiCommandBuffer *cb = nullptr;
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      bool caught = false;
+      try {
+        (void)scene2d.renderTyped(rhi.get(), cb, target.get(), doc,
+                                  missingImgFrame, images);
+      } catch (const Error &error) {
+        caught = error.code == "asset";
+      }
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      QVERIFY(caught);
+    }
+    {
+      auto missingParentFrame = frame;
+      missingParentFrame.entities[1].parentId = "nonexistent";
+      QRhiCommandBuffer *cb = nullptr;
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      bool caught = false;
+      try {
+        (void)scene2d.renderTyped(rhi.get(), cb, target.get(), doc,
+                                  missingParentFrame, images);
+      } catch (const Error &error) {
+        caught = error.code == "render";
+      }
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      QVERIFY(caught);
+    }
+    {
+      auto badFrame = frame;
+      badFrame.entities[1].sprite->frame =
+          schema::NativeGame2dEntitySpriteFrame{.x = 1, .y = 0, .width = 4, .height = 1};
+      QRhiCommandBuffer *cb = nullptr;
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      bool caught = false;
+      try {
+        (void)scene2d.renderTyped(rhi.get(), cb, target.get(), doc, badFrame, images);
+      } catch (const Error &error) {
+        caught = error.code == "asset";
+      }
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      QVERIFY(caught);
+    }
+    {
+      auto cycleFrame = frame;
+      cycleFrame.entities[0].parentId = "child";
+      QRhiCommandBuffer *cb = nullptr;
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      bool caught = false;
+      try {
+        (void)scene2d.renderTyped(rhi.get(), cb, target.get(), doc, cycleFrame, images);
+      } catch (const Error &error) {
+        caught = error.code == "render";
+      }
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      QVERIFY(caught);
+    }
+    {
+      auto tooManyLights = doc;
+      tooManyLights.lighting->points.clear();
+      for (int i = 0; i < 33; ++i) {
+        tooManyLights.lighting->points.push_back(
+            {.x = 0.0, .y = 0.0, .color = "#ffffff", .intensity = 1.0, .radius = 1.0, .falloff = 1.0});
+      }
+      QRhiCommandBuffer *cb = nullptr;
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      bool caught = false;
+      try {
+        (void)scene2d.renderTyped(rhi.get(), cb, target.get(), tooManyLights, frame, images);
+      } catch (const Error &error) {
+        caught = error.code == "resource_limit";
+      }
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      QVERIFY(caught);
+    }
+
+    // Legacy JSON wrapper parity with partial editor frame (omits sceneId, camera, worldTransforms).
+    {
+      Json docJson = {
+          {"schemaVersion", 5},
+          {"engine", "native-cpp-1"},
+          {"dimension", "2d"},
+          {"id", "legacy"},
+          {"title", "Legacy"},
+          {"initialSceneId", "main"},
+          {"camera2d", {{"width", 8}, {"height", 6}, {"zoom", 1}}},
+          {"assets", Json::array({{{"id", "atlas"}, {"kind", "image"}}})},
+          {"scenes", Json::array({{{"id", "main"}, {"entities", Json::array()}}})}};
+      Json partialFrameJson = {
+          {"tick", 2},
+          {"entities",
+           Json::array({{{"id", "s1"},
+                         {"transform", {{"x", 0}, {"y", 0}}},
+                         {"sprite",
+                          {{"assetId", "atlas"}, {"width", 2}, {"height", 2}}}}})}};
+      QRhiCommandBuffer *cb = nullptr;
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      const Json legacyReport = scene2d.render(
+          rhi.get(), cb, target.get(), docJson, partialFrameJson, images);
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      QCOMPARE(legacyReport.at("vertices").get<std::size_t>(), std::size_t(12));
+      QCOMPARE(legacyReport.at("drawCalls").get<std::size_t>(), std::size_t(2));
+      QCOMPARE(legacyReport.at("pointLights").get<std::size_t>(), std::size_t(0));
+      QCOMPARE(legacyReport.at("preparedImages").get<std::size_t>(), std::size_t(1));
+    }
+  }
 };
 int main(int argc, char **argv) {
   QGuiApplication app(argc, argv);
