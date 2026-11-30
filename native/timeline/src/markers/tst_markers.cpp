@@ -382,6 +382,50 @@ private slots:
         QCOMPARE(rows.at(1).durationMs,0.);
         QCOMPARE(rows.at(1).endMs,100.);
     }
+    // The ruler reuses rows as delegate slots: a scroll moves markers between rows
+    // and never removes a row, and a marker that stays in view keeps its row.
+    void reusedRowsKeepTheirSlotsWhileTheWindowMoves() {
+        QJsonArray markers;
+        for (int i=0;i<10;++i) { markers.append(marker(QString::number(i),i*1000,QString::number(i))); }
+        model.replaceMarkers(markers);
+        MarkerWindowModel rows;
+        rows.setProperty("reuseRows",true);
+        rows.setTimeline(&model);
+        rows.setWindow(0,3500);
+        const int slotCount=rows.rowCount();
+        QVERIFY(slotCount>=4);
+        const auto slotOf=[&](const QString& id) {
+            for (int row=0;row<rows.rowCount();++row) { if (rows.at(row).id==id) { return row; } }
+            return -1;
+        };
+        const int kept=slotOf("3");
+        QVERIFY(kept>=0);
+        QSignalSpy removed(&rows,&QAbstractItemModel::rowsRemoved);
+        QSignalSpy reset(&rows,&QAbstractItemModel::modelReset);
+        QSignalSpy changed(&rows,&QAbstractItemModel::dataChanged);
+        rows.setWindow(1000,3500);
+        QCOMPARE(removed.count(),0);
+        QCOMPARE(reset.count(),0);
+        QCOMPARE(rows.rowCount(),slotCount);
+        QCOMPARE(slotOf("3"),kept);
+        QStringList shown;
+        for (int row=0;row<rows.rowCount();++row) { if (!rows.at(row).id.isEmpty()) { shown << rows.at(row).id; } }
+        shown.sort();
+        QCOMPARE(shown,(QStringList{"1","2","3"}));
+        // A row that no marker needs holds an empty marker.
+        QCOMPARE(slotOf("0"),-1);
+        QVERIFY(slotOf(QString())>=0);
+        bool rebound=false;
+        for (const auto& args:changed) {
+            rebound=rebound || args.at(2).value<QList<int>>().contains(MarkerWindowModel::SlotRole);
+        }
+        QVERIFY(rebound);
+        rows.setWindow(6000,9000);
+        QCOMPARE(removed.count(),0);
+        QVERIFY(rows.rowCount()>=slotCount);
+        QCOMPARE(slotOf("3"),-1);
+        QVERIFY(slotOf("8")>=0);
+    }
     void flagRowsIgnoreContentExtentChanges() {
         model.replaceMarkers({marker("a",1000,"A")});
         MarkerWindowModel rows;

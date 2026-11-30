@@ -21,6 +21,7 @@ Rectangle {
     MarkerWindowModel {
         id: markerWindow
         retainWindow: true
+        reuseRows: true
         timeline: ruler.timeline
         fromMs: (ruler.viewState.scrollLeftPx - 200) * ruler.viewState.msPerPx
         toMs: (ruler.viewState.scrollLeftPx + ruler.width + 200) * ruler.viewState.msPerPx
@@ -156,10 +157,11 @@ Rectangle {
                 readonly property bool chosen: MarkerSession.selectedIds.indexOf(marker.id) >= 0
                 readonly property double durationPx: (marker.durationMs ?? 0) / ruler.viewState.msPerPx
                 readonly property color color: marker.color ? marker.color : Ui.Theme.accentPrimary
-                objectName: "timelineMarker"
-                readonly property bool glyphInViewport: contentPx + width / 2 >= ruler.viewState.scrollLeftPx
+                // A free row of the reused model holds an empty marker and shows nothing.
+                objectName: marker.id !== "" ? "timelineMarker" : "pooledMarker"
+                readonly property bool glyphInViewport: marker.id !== "" && contentPx + width / 2 >= ruler.viewState.scrollLeftPx
                     && contentPx - width / 2 <= ruler.viewState.scrollLeftPx + ruler.width
-                visible: true
+                visible: marker.id !== ""
                 width: Ui.Metrics.md
                 height: ruler.height * 0.34
                 x: contentPx - width / 2
@@ -201,74 +203,71 @@ Rectangle {
                 Component.onDestruction: if (ruler.hoveredMarker === flag) { ruler.hoveredMarker = null }
                 // A range marker shows its name inside the bar, as in Premiere. The name is
                 // elided to the span and is hidden when less than a few characters fit.
-                Loader {
+                // The ruler reuses each flag for the markers that scroll or zoom into view, so
+                // the label is part of the flag and is only hidden, never created on a zoom.
+                Ui.Text {
                     id: rangeLabel
                     objectName: "markerRangeLabel"
-                    // Keep semantic text available while its renderer is unloaded.
-                    readonly property string text: flag.label
                     readonly property double room: flag.durationPx - flag.width / 2 - Ui.Metrics.xs
-                    active: flag.durationPx > 0 && room >= Ui.Metrics.xl
-                    visible: active
+                    visible: flag.durationPx > 0 && room >= Ui.Metrics.xl
                     x: flag.width + Ui.Metrics.micro
                     width: Math.max(0, room)
                     height: flag.height
-                    sourceComponent: Ui.Text {
-                        role: Ui.Typography.SansCaption
-                        text: rangeLabel.text
-                        elide: Text.ElideRight
-                        verticalAlignment: Text.AlignVCenter
-                    }
+                    role: Ui.Typography.SansCaption
+                    text: flag.label
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
                 }
                 // A range marker has a grip at its end. Dragging it resizes the range, and the
-                // release is one undo entry. Point markers and markers out of view build no grip.
-                Loader {
-                    active: flag.durationPx > 0 && flag.visible
-                    sourceComponent: MouseArea {
-                        id: grip
-                        objectName: "markerRangeGrip"
-                        // The length being dragged in ms, or -1 while no drag is under way.
-                        property double draftMs: -1
-                        function msAt(mouseX) {
-                            const at = ruler.viewState.timeAtViewportX(mapToItem(ruler, mouseX, 0).x)
-                            return Math.max(0, Math.round(at - flag.marker.timeMs))
-                        }
-                        x: flag.width / 2 + flag.durationPx - width / 2
-                        y: -flag.y
-                        width: Ui.Metrics.md
-                        height: ruler.height
-                        enabled: pressed || flag.contentPx + flag.durationPx >= ruler.viewState.scrollLeftPx - width / 2
-                            && flag.contentPx + flag.durationPx <= ruler.viewState.scrollLeftPx + ruler.width + width / 2
-                        cursorShape: Qt.SizeHorCursor
-                        preventStealing: true
-                        onPressed: mouse => { draftMs = msAt(mouse.x) }
-                        onPositionChanged: mouse => { if (pressed) draftMs = msAt(mouse.x) }
-                        onReleased: mouse => {
-                            const ms = msAt(mouse.x)
-                            draftMs = -1
-                            if (ms !== flag.marker.durationMs && ruler.timeline)
-                                ruler.timeline.applyEdit("markers.update", { ids: [flag.marker.id], patch: { durationMs: ms } })
-                        }
-                        onCanceled: draftMs = -1
-                        // The range as dragged, from the marker's time.
-                        Rectangle {
-                            objectName: "markerRangeDraft"
-                            visible: grip.draftMs >= 0
-                            x: grip.width / 2 - flag.durationPx
-                            width: grip.draftMs / ruler.viewState.msPerPx
-                            height: parent.height
-                            color: flag.color
-                            opacity: 0.35
-                        }
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: Ui.Metrics.xs
-                            height: parent.height - Ui.Metrics.md
-                            radius: Ui.Metrics.micro
-                            color: flag.color
-                            visible: gripHover.hovered || grip.pressed
-                        }
-                        HoverHandler { id: gripHover }
+                // release is one undo entry. The grip is part of the reused flag and is hidden
+                // for a point marker, so a scroll or a zoom creates no grip.
+                MouseArea {
+                    id: grip
+                    readonly property bool shown: flag.durationPx > 0 && flag.visible
+                    objectName: shown ? "markerRangeGrip" : "pooledRangeGrip"
+                    visible: shown
+                    // The length being dragged in ms, or -1 while no drag is under way.
+                    property double draftMs: -1
+                    function msAt(mouseX) {
+                        const at = ruler.viewState.timeAtViewportX(mapToItem(ruler, mouseX, 0).x)
+                        return Math.max(0, Math.round(at - flag.marker.timeMs))
                     }
+                    x: flag.width / 2 + flag.durationPx - width / 2
+                    y: -flag.y
+                    width: Ui.Metrics.md
+                    height: ruler.height
+                    enabled: pressed || flag.contentPx + flag.durationPx >= ruler.viewState.scrollLeftPx - width / 2
+                        && flag.contentPx + flag.durationPx <= ruler.viewState.scrollLeftPx + ruler.width + width / 2
+                    cursorShape: Qt.SizeHorCursor
+                    preventStealing: true
+                    onPressed: mouse => { draftMs = msAt(mouse.x) }
+                    onPositionChanged: mouse => { if (pressed) draftMs = msAt(mouse.x) }
+                    onReleased: mouse => {
+                        const ms = msAt(mouse.x)
+                        draftMs = -1
+                        if (ms !== flag.marker.durationMs && ruler.timeline)
+                            ruler.timeline.applyEdit("markers.update", { ids: [flag.marker.id], patch: { durationMs: ms } })
+                    }
+                    onCanceled: draftMs = -1
+                    // The range as dragged, from the marker's time.
+                    Rectangle {
+                        objectName: "markerRangeDraft"
+                        visible: grip.draftMs >= 0
+                        x: grip.width / 2 - flag.durationPx
+                        width: grip.draftMs / ruler.viewState.msPerPx
+                        height: parent.height
+                        color: flag.color
+                        opacity: 0.35
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: Ui.Metrics.xs
+                        height: parent.height - Ui.Metrics.md
+                        radius: Ui.Metrics.micro
+                        color: flag.color
+                        visible: gripHover.hovered || grip.pressed
+                    }
+                    HoverHandler { id: gripHover }
                 }
                 // The seek target reaches 20 px down (MARKER_HIT_HEIGHT_PX).
                 // Alt/Option+drag sets the duration from the marker's time, as in Premiere.

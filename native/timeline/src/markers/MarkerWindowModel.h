@@ -35,11 +35,17 @@ class MarkerWindowModel : public QAbstractListModel {
     Q_PROPERTY(double toMs READ toMs WRITE setToMs NOTIFY toMsChanged)
     Q_PROPERTY(bool blocks MEMBER m_blocks NOTIFY blocksChanged)
     Q_PROPERTY(bool retainWindow MEMBER m_retainWindow NOTIFY windowPolicyChanged)
+    // Rows are delegate slots: a marker that leaves the window frees its row, a marker that
+    // enters takes a free row, and a free row holds an empty marker. Scrolling and zooming
+    // then create no delegate once the rows cover the window. The row order is not the time order.
+    Q_PROPERTY(bool reuseRows MEMBER m_reuseRows NOTIFY windowPolicyChanged)
     Q_PROPERTY(QString query MEMBER m_query NOTIFY queryChanged)
     Q_PROPERTY(QString colorFilter MEMBER m_color NOTIFY colorFilterChanged)
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
     Q_PROPERTY(int sourceCount READ sourceCount NOTIFY sourceChanged)
 public:
+    // Sent with the marker role when a reused row starts to show another marker.
+    static constexpr int SlotRole=Qt::UserRole+1;
     explicit MarkerWindowModel(QObject* parent=nullptr);
     TimelineModel* timeline() const { return m_timeline; }
     void setTimeline(TimelineModel*);
@@ -77,9 +83,10 @@ signals:
 private:
     void reload();
     void refresh();
+    void reuseRows(std::vector<MarkerRow> next);
     QPointer<TimelineModel> m_timeline;
     double m_from=0,m_to=1e300;
-    bool m_blocks=false,m_retainWindow=false,m_cached=false;
+    bool m_blocks=false,m_retainWindow=false,m_cached=false,m_reuseRows=false;
     double m_cachedFrom=0,m_cachedTo=0;
     QString m_query,m_color;
     std::vector<MarkerRow> m_all,m_rows;

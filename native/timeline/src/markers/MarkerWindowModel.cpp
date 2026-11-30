@@ -111,6 +111,7 @@ void MarkerWindowModel::refresh() {
         if (!m_ends.empty()) { visit(visit,1,0,m_ends.size()/2); }
     }
 
+    if (m_reuseRows) { reuseRows(std::move(next)); return; }
     QSet<QString> wanted;
     for (const auto& row:next) { wanted.insert(row.id); }
     QSet<QString> previousIds;
@@ -154,4 +155,40 @@ void MarkerWindowModel::refresh() {
         }
     }
     if (before!=rowCount()) { emit countChanged(); }
+}
+void MarkerWindowModel::reuseRows(std::vector<MarkerRow> next) {
+    QHash<QString,std::size_t> wanted;
+    wanted.reserve(qsizetype(next.size()));
+    for (std::size_t i=0;i<next.size();++i) { wanted.insert(next[i].id,i); }
+    std::vector<bool> placed(next.size(),false);
+    std::vector<std::size_t> free;
+    const auto set=[this](std::size_t slot,MarkerRow row) {
+        if (m_rows[slot]==row) { return; }
+        const bool rebound=m_rows[slot].id!=row.id;
+        m_rows[slot]=std::move(row);
+        emit dataChanged(index(int(slot)),index(int(slot)),rebound?QList<int>{Qt::UserRole,SlotRole}:QList<int>{Qt::UserRole});
+    };
+    // A marker keeps the row that shows it.
+    for (std::size_t slot=0;slot<m_rows.size();++slot) {
+        const auto found=m_rows[slot].id.isEmpty()?wanted.cend():wanted.constFind(m_rows[slot].id);
+        if (found!=wanted.cend() && !placed[*found]) {
+            placed[*found]=true;
+            set(slot,next[*found]);
+        } else { free.push_back(slot); }
+    }
+    std::vector<MarkerRow> added;
+    std::size_t taken=0;
+    for (std::size_t i=0;i<next.size();++i) {
+        if (placed[i]) { continue; }
+        if (taken<free.size()) { set(free[taken++],next[i]); }
+        else { added.push_back(next[i]); }
+    }
+    for (;taken<free.size();++taken) { set(free[taken],MarkerRow{}); }
+    if (!added.empty()) {
+        const int first=rowCount();
+        beginInsertRows({},first,first+int(added.size())-1);
+        m_rows.insert(m_rows.end(),added.begin(),added.end());
+        endInsertRows();
+        emit countChanged();
+    }
 }

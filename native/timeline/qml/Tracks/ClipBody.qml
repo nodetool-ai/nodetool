@@ -120,9 +120,16 @@ Item {
 
     opacity: disabled ? 0.4 : 1     // DISABLED_CLIP_OPACITY
 
+    // Hover, selection and overlap turn the per-clip chrome on and off. It stays
+    // built after its first show and is hidden, so a hover or a drag creates no items.
     Loader {
         anchors.fill: parent
-        active: !body.layerChrome || body.interactiveDetails
+        readonly property bool shown: !body.layerChrome || body.interactiveDetails
+        property bool built: false
+        onShownChanged: if (shown) built = true
+        Component.onCompleted: if (shown) built = true
+        active: shown || built
+        visible: shown
         sourceComponent: ClipChromeLayer {
             detail: body
             backgroundOnly: true
@@ -233,8 +240,15 @@ Item {
     // Fade ramps: the shaded part is the signal the fade removes.
     // Loaders: most clips have no fade, transition or lock, and the delegate
     // is created on every scroll that brings a clip into the window.
+    // A pooled body is rebound to other clips on scroll, so a ramp stays built
+    // after its first show and is only hidden when the next clip has no fade.
     Loader {
-        active: body.showFades && body.fadeInPx >= 2
+        readonly property bool shown: body.showFades && body.fadeInPx >= 2
+        property bool built: false
+        onShownChanged: if (shown) built = true
+        Component.onCompleted: if (shown) built = true
+        active: shown || built
+        visible: shown
         width: body.fadeInPx
         height: body.height
         sourceComponent: FadeRamp {
@@ -243,7 +257,12 @@ Item {
         }
     }
     Loader {
-        active: body.showFades && body.fadeOutPx >= 2
+        readonly property bool shown: body.showFades && body.fadeOutPx >= 2
+        property bool built: false
+        onShownChanged: if (shown) built = true
+        Component.onCompleted: if (shown) built = true
+        active: shown || built
+        visible: shown
         x: body.width - width
         width: body.fadeOutPx
         height: body.height
@@ -492,7 +511,12 @@ Item {
 
     Loader {
         anchors.fill: parent
-        active: !body.layerChrome || body.interactiveDetails
+        readonly property bool shown: !body.layerChrome || body.interactiveDetails
+        property bool built: false
+        onShownChanged: if (shown) built = true
+        Component.onCompleted: if (shown) built = true
+        active: shown || built
+        visible: shown
         sourceComponent: ClipChrome {
             clipBody: body
             outlineColor: body.selected ? Ui.Theme.textPrimary : TimelineVisuals.darkerColor(body.fill, 1.6)

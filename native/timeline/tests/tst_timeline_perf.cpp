@@ -21,6 +21,7 @@
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "model/LaneClipModel.h"
+#include "markers/MarkerWindowModel.h"
 #include "playback/PlaybackClock.h"
 #include "server/AssetCache.h"
 #include "server/TimelineAssetCacheContext.h"
@@ -965,6 +966,7 @@ int main(int argc, char* argv[]) try {
     model.countSignal(&TimelineModel::clipsChanged, counterContext, [&] { counters["clipSignals"] = counters["clipSignals"].toInteger() + 1; });
     qint64 reboundClipRows = 0;
     qint64 reboundTrackRows = 0;
+    qint64 reboundMarkerRows = 0;
     QJsonObject dataChangedRowsByModel;
     QSet<QAbstractItemModel*> observedRowModels;
     QSet<EffectControlRowState*> observedEffectControlRowStates;
@@ -977,7 +979,8 @@ int main(int argc, char* argv[]) try {
         QObject::connect(rows, &QObject::destroyed, &counterContext,
             [&, rows] { observedRowModels.remove(rows); });
         QObject::connect(rows, &QAbstractItemModel::dataChanged, &counterContext,
-            [&, clipRows = qobject_cast<LaneClipModel*>(rows), trackRows = qobject_cast<TrackWindowModel*>(rows)](const QModelIndex& first, const QModelIndex& last, const QList<int>& roles) {
+            [&, clipRows = qobject_cast<LaneClipModel*>(rows), trackRows = qobject_cast<TrackWindowModel*>(rows),
+             markerRows = qobject_cast<MarkerWindowModel*>(rows)](const QModelIndex& first, const QModelIndex& last, const QList<int>& roles) {
                 // Pooled presentation slots rebind during scrolling, independently of edits.
                 if (clipRows && roles.contains(LaneClipModel::ClipIdRole)) {
                     reboundClipRows += last.row() - first.row() + 1;
@@ -985,6 +988,10 @@ int main(int argc, char* argv[]) try {
                 }
                 if (trackRows && roles.contains(TrackWindowModel::SourceRowRole)) {
                     reboundTrackRows += last.row() - first.row() + 1;
+                    return;
+                }
+                if (markerRows && roles.contains(MarkerWindowModel::SlotRole)) {
+                    reboundMarkerRows += last.row() - first.row() + 1;
                     return;
                 }
                 const auto count = last.row() - first.row() + 1;
@@ -1292,6 +1299,7 @@ int main(int argc, char* argv[]) try {
             {"zoomInFrames", zoomInFrames}, {"zoomOutFrames", zoomOutFrames}}},
         {QStringLiteral("reboundClipRows"), reboundClipRows},
         {QStringLiteral("reboundTrackRows"), reboundTrackRows},
+        {QStringLiteral("reboundMarkerRows"), reboundMarkerRows},
         {QStringLiteral("dataChangedRowsByModel"), dataChangedRowsByModel},
         {QStringLiteral("profiled"), enableProfile},
         {QStringLiteral("frames"), frames},
