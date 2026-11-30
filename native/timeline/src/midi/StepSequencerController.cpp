@@ -369,7 +369,7 @@ QVariantList loadLibrary() {
     }();
     auto out = factory;
     if (nt::midi::userStepPatternLibraryRoot().isEmpty()) return out;
-    const auto listed = nt::midi::runStepPatternOp({}, QStringLiteral("list_step_patterns"), {});
+    const auto listed = nt::midi::runStepPatternOp(nullptr, QStringLiteral("list_step_patterns"), {});
     for (const auto& value : listed.result.value(u"entries").toArray()) {
         const auto e = value.toObject();
         if (e.value(u"source").toString() != u"user") continue;
@@ -522,7 +522,7 @@ QVariantMap StepSequencerController::runOps(const QVariantList& ops) {
     if (readOnlyOps) {
         nt::midi::StepPatternOpOutcome outcome;
         for (const auto& [op, payload] : calls) {
-            outcome = nt::midi::runStepPatternOp(m_timeline->documentObject(), op, payload);
+            outcome = nt::midi::runStepPatternOp(m_timeline->root(), op, payload);
             if (!outcome.ok) return failWith(outcome.error);
         }
         setLastError({});
@@ -530,17 +530,20 @@ QVariantMap StepSequencerController::runOps(const QVariantList& ops) {
     }
     if (m_timeline->readOnly()) return failWith(tr("This timeline is read-only."));
     nt::midi::StepPatternOpOutcome outcome;
-    const auto token = m_timeline->applyEdit(tr("Edit Step Pattern"), {}, nt::midi::stepPatternEdit([&outcome, &calls](QJsonObject doc) {
-        for (const auto& [op, payload] : calls) {
-            outcome = nt::midi::runStepPatternOp(doc, op, payload);
-            if (!outcome.ok) throw std::runtime_error(outcome.error.toStdString());
-            if (outcome.mutated) doc = outcome.nextDocument;
-        }
-        outcome.nextDocument = doc;
-        return doc;
-    }));
+    const auto token = m_timeline->applyEdit(tr("Edit Step Pattern"), {},
+        nt::app::Edit([&outcome, &calls](const nt::schema::Root& root, const QJsonObject&) -> nt::app::EditResult {
+            nt::schema::Root current = root;
+            nt::schema::Root next;
+            for (const auto& [op, payload] : calls) {
+                outcome = nt::midi::runStepPatternOp(current, op, payload);
+                if (!outcome.ok) throw std::runtime_error(outcome.error.toStdString());
+                if (outcome.root) current = next = outcome.root;
+            }
+            outcome.root = next;
+            return {next, {}};
+        }));
     if (!outcome.ok) return failWith(outcome.error);
-    if (token == 0 && outcome.nextDocument != m_timeline->documentObject()) return failWith(tr("Could not apply the step sequencer edit."));
+    if (token == 0 && outcome.root) return failWith(tr("Could not apply the step sequencer edit."));
     setLastError({});
     return outcome.result.toVariantMap();
 }

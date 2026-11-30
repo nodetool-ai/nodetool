@@ -301,7 +301,9 @@ EditResult correctTranscript(const schema::Root& root, const QJsonObject& payloa
     const auto at = doc.clipIndex(*id);
     if (!at || doc.lockedTargetIds().count(*id)) { return {}; }
     auto clip = doc.clipAt(*at);
-    const schema::ClipCaption caption = clip.caption() ? clip.caption()->get() : schema::ClipCaption::fromJson(clip.extras.value(u"caption").toObject());
+    // A clip parses every caption object: without a typed caption there is no word to correct.
+    if (!clip.caption()) { return {}; }
+    const schema::ClipCaption caption = clip.caption()->get();
     if (index >= caption.words.size()) { return {}; }
     nt::edit::setClipCaption(clip, caption.withWords(caption.words.set(index, caption.words[index].withWord(payload.value("text").toString()))));
     nt::edit::ClipChanges changes(doc);
@@ -339,17 +341,20 @@ EditResult applyTranscription(const schema::Root& root, const QJsonObject& paylo
     const auto id = payload.value("clipId").toString();
     nt::edit::DocIndex doc(root);
     if (doc.lockedTargetIds().count(id)) { return {}; }
-    QJsonArray words;
+    schema::List<schema::CaptionWord> words;
     for (const auto& value : payload.value("words").toArray()) {
         const auto word = value.toObject();
         if (!word.value("word").isString() || !word.value("startMs").isDouble() || !word.value("endMs").isDouble()) { continue; }
         if (!std::isfinite(word.value("startMs").toDouble()) || !std::isfinite(word.value("endMs").toDouble())) { continue; }
-        words.append(QJsonObject{{"word", word.value("word")}, {"startMs", word.value("startMs")}, {"endMs", word.value("endMs")}});
+        words = words.push_back(schema::CaptionWord()
+                                    .withWord(word.value("word").toString())
+                                    .withStartMs(word.value("startMs").toDouble())
+                                    .withEndMs(word.value("endMs").toDouble()));
     }
     const auto at = doc.clipIndex(id);
     if (!at) { return {}; }
     auto clip = doc.clipAt(*at);
-    nt::edit::setClipCaption(clip, schema::ClipCaption::fromJson(QJsonObject{{"words", words}}));
+    nt::edit::setClipCaption(clip, schema::ClipCaption().withWords(std::move(words)));
     nt::edit::ClipChanges changes(doc);
     changes.set(*at, std::move(clip));
     return {changes.commit(), {}};
@@ -445,7 +450,7 @@ EditResult applyBeatTake(const schema::Root& root, const QJsonObject& payload) {
         const auto duration = payload.value("durationMs").toDouble();
         if (std::isfinite(duration) && duration > 0) { nt::edit::setClipDurationMs(next, duration); }
         schema::List<schema::CaptionWord> words;
-        for (const auto& word : payload.value("words").toArray()) { words = words.push_back(schema::CaptionWord::fromJson(word.toObject())); }
+        for (const auto& word : payload.value("words").toArray()) { words = words.push_back(schema::CaptionWord::fromJson(word.toObject())); }  // json-boundary: the payload words
         nt::edit::setClipCaption(next, schema::ClipCaption().withWords(std::move(words)));
         auto clips = root->clips.set(i, Box<TimelineClip>(std::move(next)));
         Reflow options;

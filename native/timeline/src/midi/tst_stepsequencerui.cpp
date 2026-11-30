@@ -4,6 +4,7 @@
 #include "app/EditRegistry.h"
 #include "midi/PatternExpand.h"
 #include "midi/PatternOps.h"
+#include "midi/tst_patternopsjson.h"
 #include "midi/StepSequencerController.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
@@ -814,7 +815,7 @@ QtObject {
         nt::midi::setUserStepPatternLibraryRoot(dir.path());
         QSignalSpy changes(sequencer(), SIGNAL(libraryChanged()));
         const auto doc = QJsonDocument::fromJson(model.documentJson()).object();
-        QVERIFY(nt::midi::runStepPatternOp(doc, "save_step_pattern", {{"clipId", "c"}, {"name", "External"}, {"kind", "pattern"}}).ok);
+        QVERIFY(nt::midi::testing::runStepPatternOpJson(doc, "save_step_pattern", {{"clipId", "c"}, {"name", "External"}, {"kind", "pattern"}}).ok);
         QTRY_VERIFY(changes.count() > 0);
         nt::midi::setUserStepPatternLibraryRoot({});
     }

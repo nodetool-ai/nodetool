@@ -794,6 +794,17 @@ private:
         addRow("params text style rich", 2, "set_clip_params", payloadOf("{'clipId':'ov1','textStyle':{'fontWeight':600,'align':'left','text':'yo'},'fontSizePx':30}"));
         addRow("params text clear", 2, "set_clip_params", payloadOf("{'clipId':'ov1','textStyle':{'fontWeight':600}}"));
         addRow("params text remove", 2, "set_clip_params", payloadOf("{'clipId':'cap','textStyle':{'align':null}}"));
+        addRow("params caption decorations", 2, "set_clip_params", payloadOf("{'clipId':'cap','captionStyle':{'outline':{'color':'#000000','widthPx':2},'background':{'color':'#111111','paddingPx':4,'radiusPx':2},'activeColor':'#00ff00','fontFamily':'Inter','bottomMarginFrac':0.2}}"));
+        addRow("params caption extra keys", 2, "set_clip_params", payloadOf("{'clipId':'cap','captionStyle':{'glowPx':3,'outline':{'color':'#000000','widthPx':1,'blur':2}}}"));
+        addRow("params text decorations", 2, "set_clip_params", payloadOf("{'clipId':'ov1','textStyle':{'stroke':{'color':'#000000','widthPx':2},'shadow':{'color':'#000000','blurPx':4,'offsetX':1,'offsetY':-2},'background':{'color':'#222222','paddingPx':3,'radiusPx':1},'strikethrough':true,'verticalAlign':'top','fontStyle':'italic','letterSpacingPx':1,'lineHeight':1.2,'maxWidthFrac':0.5,'path':'M0 0','fontFamily':'Inter'}}"));
+        addRow("params text fill solid", 2, "set_clip_params", payloadOf("{'clipId':'ov1','textStyle':{'fill':{'type':'solid','color':'#ff0000'},'glow':2}}"));
+        addRow("params text fill gradient", 2, "set_clip_params", payloadOf("{'clipId':'cap','textStyle':{'fill':{'type':'linear','angle':90,'stops':[{'offset':0,'color':'#000000'},{'offset':1,'color':'#ffffff'}]}}}"));
+        addRow("params text remove many", 2, "set_clip_params", payloadOf("{'clipId':'cap','textStyle':{'fontWeight':null,'path':null,'stroke':null,'glow':null,'text':'new'}}"));
+        addRow("params text null required", 2, "set_clip_params", payloadOf("{'clipId':'cap','textStyle':{'color':null}}"));
+        addRow("params text size only", 2, "set_clip_params", payloadOf("{'clipId':'cap','fontSizePx':22}"));
+        addRow("params text size no text", 2, "set_clip_params", payloadOf("{'clipId':'vi1','fontSizePx':22}"));
+        addRow("params text new style", 2, "set_clip_params", payloadOf("{'clipId':'vi1','textStyle':{'text':'new','fontSizePx':20}}"));
+        addRow("params text new no text", 2, "set_clip_params", payloadOf("{'clipId':'vi1','textStyle':{'fontSizePx':20}}"));
         addRow("params quantize clear", 2, "set_clip_params", payloadOf("{'clipId':'mid1','quantize':null}"));
         addRow("params transpose clear", 2, "set_clip_params", payloadOf("{'clipId':'mid1','transpose':0,'velocityOffset':3}"));
         addRow("params blend null", 2, "set_clip_params", payloadOf("{'clipId':'vi1','blendMode':null,'crop':null,'hidden':true}"));

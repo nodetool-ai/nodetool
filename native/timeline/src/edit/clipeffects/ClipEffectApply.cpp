@@ -18,7 +18,7 @@ nt::app::EditResult applyClipEffects(const nt::schema::Root& root, const QJsonOb
             if (QJsonValue(clip.idOr()) != entry.value("clipId") || clipOrTrackLocked(root, clip) || isAudioOrMidi(clip)) { continue; }
             auto next = changes.clip(i);
             next.effects = next.effects.value_or(nt::schema::List<nt::schema::ClipEffect>{})
-                               .push_back(nt::schema::fromJson_ClipEffect(entry.value("effect")));
+                               .push_back(nt::schema::fromJson_ClipEffect(entry.value("effect")));  // json-boundary: the payload effect
             nt::schema::dropExtrasKey(next.extras, QStringLiteral("effects"));
             changes.set(i, std::move(next));
         }

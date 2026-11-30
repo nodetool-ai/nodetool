@@ -144,7 +144,7 @@ std::optional<TypedResult> placeSource(const schema::Root& root, const nt::targe
     }
     const auto create = [&](const QString& kind) {
         const auto id = nt::edit::newId();
-        tracks.push_back(schema::Box<TimelineTrack>(TimelineTrack::fromJson(QJsonObject{{"id", id}, {"name", kind == "audio" ? "Audio" : "Video"}, {"type", kind},
+        tracks.push_back(schema::Box<TimelineTrack>(TimelineTrack::fromJson(QJsonObject{{"id", id}, {"name", kind == "audio" ? "Audio" : "Video"}, {"type", kind},  // json-boundary: a new track from its wire form
             {"index", int(tracks.size())}, {"visible", true}, {"locked", false}})));
         return id;
     };
@@ -188,7 +188,7 @@ std::optional<TypedResult> placeSource(const schema::Root& root, const nt::targe
         const auto id = clip.value("id").toString();
         if (first.isEmpty()) { first = id; }
         ids.insert(id);
-        work.emplace_back(TimelineClip::fromJson(clip));
+        work.emplace_back(TimelineClip::fromJson(clip));  // json-boundary: a clip from the asset record
     }
     const auto unresolved = st::rootOf(withTracks, work);
     const schema::Root placed = unresolved ? unresolved : withTracks;
@@ -241,7 +241,7 @@ std::optional<Result> placeSource(const QJsonObject& raw, const nt::targeting::T
     // The UI checks a placement against the JSON form of the open document, before it applies the edit.
     const auto typedResult = placeSource(std::make_shared<const schema::Document>(nt::app::parseAndNormalizeDocument(raw)), state, p, error);
     if (!typedResult) { return std::nullopt; }
-    return Result{typedResult->root->toJson(), typedResult->id};
+    return Result{typedResult->root->toJson(), typedResult->id};  // json-boundary: the UI checks a placement on the JSON document
 }
 Range sourceRangeFor(const QJsonObject& asset, const QJsonObject& range) {
     const auto duration = asset.value("duration");

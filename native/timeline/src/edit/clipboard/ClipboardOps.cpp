@@ -280,7 +280,7 @@ std::vector<st::Clip> clipboardClips() {
     std::vector<st::Clip> clips;
     clips.reserve(clipboard.size());
     for (const auto &clip : clipboard) {
-        clips.push_back(st::Clip::fromJson(clip));
+        clips.push_back(st::Clip::fromJson(clip));  // json-boundary: the clipboard
     }
     return clips;
 }
@@ -434,7 +434,7 @@ nt::app::EditResult applyClipboardEditTyped(const QString &name, const nt::schem
         }
         ClipList copied;
         for (const auto &clip : clipsOf(index, copiedIds)) {
-            copied.push_back(clip.toJson());
+            copied.push_back(clip.toJson());  // json-boundary: the clipboard
         }
         copyClipsToClipboard(copied);
         if (name == u"cut") {
@@ -527,7 +527,7 @@ nt::app::EditResult applyClipboardEditTyped(const QString &name, const nt::schem
             return {};
         }
         // The source clip is payload or clipboard JSON: a boundary, decoded once.
-        const auto source = st::Clip::fromJson(sourceJson);
+        const auto source = st::Clip::fromJson(sourceJson);  // json-boundary: the clipboard
         const auto sourceId = sourceJson.value("id").toString();
         IdSet groups;
         for (const auto &value : p.value("groups").toArray()) {

@@ -72,7 +72,7 @@ std::optional<schema::MidiInstrument> builtinInstrumentTyped(const QString& type
 // json-boundary: tests, the demo and QML read a built-in instrument as an object
 QJsonObject builtinInstrument(const QString& type, const QString& preset) {
     const auto typed = builtinInstrumentTyped(type, preset);
-    return typed ? schema::toJson_MidiInstrument(*typed).toObject() : QJsonObject{};
+    return typed ? schema::toJson_MidiInstrument(*typed).toObject() : QJsonObject{};  // json-boundary: tests, the demo and QML read a built-in instrument as an object
 }
 
 nt::app::EditResult setBuiltinInstrumentEdit(const schema::Root& root, const QJsonObject& payload) {

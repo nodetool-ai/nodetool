@@ -226,7 +226,7 @@ QJsonObject assistantPlanningEdit(const QString &name, QJsonObject raw,
                                   const QJsonObject &payload) {
   const auto root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(raw));
   const auto result = typed::assistantPlanning(name, root, payload);
-  return result.root ? result.root->toJson() : raw;
+  return result.root ? result.root->toJson() : raw;  // json-boundary: the agent JSON document entry
 }
 QJsonObject assistantDirectorRequest(const QJsonObject &raw, bool replan,
                                      const QString &provider,
@@ -316,7 +316,7 @@ QJsonObject assistantDirectorRequest(const QJsonObject &raw, bool replan,
     }
   }
   auto schema =
-      QJsonDocument::fromJson(
+      QJsonDocument::fromJson(  // json-boundary: the response schema literal
           R"nativejson({"type":"object","additionalProperties":false,"required":["title","scenes","shots"],"properties":{"title":{"type":"string"},"logline":{"type":"string"},"style_bible":{"type":"string"},"aspect_ratio":{"type":"string"},"narration":{"type":"string"},"music_prompt":{"type":"string"},"scenes":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["id","slugline"],"properties":{"id":{"type":"string"},"slugline":{"type":"string"},"lighting":{"type":"string"}}}},"shots":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"object","additionalProperties":false,"required":["scene_id","action"],"properties":{"scene_id":{"type":"string"},"slug":{"type":"string"},"action":{"type":"string"},"motion":{"type":"string"},"dialogue":{"type":"string"},"narration":{"type":"string"},"duration_seconds":{"type":"number"},"look_preset_ids":{"type":"array","items":{"type":"string"},"maxItems":3},"camera":{"type":"object","additionalProperties":false,"properties":{"framing":{"type":"string"},"lens":{"type":"string"},"angle":{"type":"string"},"movement":{"type":"string"},"preset_ids":{"type":"array","items":{"type":"string"},"maxItems":3},"equipment":{"type":"string"}}}}}}}})nativejson")
           .object();
   auto properties = schema.value("properties").toObject();
@@ -357,7 +357,7 @@ QJsonArray assistantDirectorBeats(const QJsonObject &raw,
   if (data.isString()) {
     QString text = data.toString().trimmed();
     text.remove(QRegularExpression("^```(?:json)?\\s*|\\s*```$"));
-    data = QJsonDocument::fromJson(text.toUtf8()).object();
+    data = QJsonDocument::fromJson(text.toUtf8()).object();  // json-boundary: the model reply
   }
   const auto screenplay = data.toObject();
   auto shots = screenplay.value("shots").toArray();
@@ -456,7 +456,7 @@ QString assistantFingerprint(const QJsonObject &value) {
         }
         first = false;
         auto encoded =
-            QJsonDocument(QJsonArray{key}).toJson(QJsonDocument::Compact);
+            QJsonDocument(QJsonArray{key}).toJson(QJsonDocument::Compact);  // json-boundary: text for the agent
         output += encoded.mid(1, encoded.size() - 2);
         output += ':';
         output += canonical(object.value(key));
@@ -478,7 +478,7 @@ QString assistantFingerprint(const QJsonObject &value) {
       return output;
     }
     const auto encoded =
-        QJsonDocument(QJsonArray{item}).toJson(QJsonDocument::Compact);
+        QJsonDocument(QJsonArray{item}).toJson(QJsonDocument::Compact);  // json-boundary: text for the agent
     return encoded.mid(1, encoded.size() - 2);
   };
   const auto text = QString::fromUtf8(canonical(value));

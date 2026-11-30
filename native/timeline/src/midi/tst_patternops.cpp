@@ -3,6 +3,7 @@
 
 #include "midi/PatternExpand.h"
 #include "midi/PatternOps.h"
+#include "midi/tst_patternopsjson.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -54,9 +55,9 @@ QJsonObject rowOf(const QJsonObject& doc, const QString& rowId, const QString& c
     return {};
 }
 
-StepPatternOpOutcome run(const QString& op, QJsonObject args, const QJsonObject& doc = document()) {
+nt::midi::testing::JsonOpOutcome run(const QString& op, QJsonObject args, const QJsonObject& doc = document()) {
     if (!args.contains("clipId") && stepPatternOpTakes(op, "clipId") && !args.contains("trackId")) args.insert("clipId", "c");
-    return runStepPatternOp(doc, op, args);
+    return nt::midi::testing::runStepPatternOpJson(doc, op, args);
 }
 
 }  // namespace

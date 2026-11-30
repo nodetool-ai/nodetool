@@ -135,31 +135,30 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
             if (state.trimming) return failure(QStringLiteral("The person is in trim mode. Try again when they leave it."));
             if (state.recordingTakes) return failure(QStringLiteral("The person is recording take switches. Try again when they stop."));
         }
-        auto outcome = nt::midi::runStepPatternOp(model.documentObject(),  // json-boundary: runStepPatternOp edits a JSON document
-                                                   name, args);
-        if (!outcome.ok) return failure(outcome.error);
-        if (outcome.mutated) {
-            if (model.readOnly()) return failure(QStringLiteral("This timeline is read-only."));
-            if (outcome.nextDocument != model.documentObject() &&  // json-boundary: compares JSON documents
-                model.applyEdit(QStringLiteral("Edit Step Pattern"), {},
-                    nt::midi::stepPatternEdit([&outcome, &name, &args](const QJsonObject& before) {
-                        outcome = nt::midi::runStepPatternOp(before, name, args);
-                        if (!outcome.ok) throw std::runtime_error(outcome.error.toStdString());
-                        return outcome.nextDocument;
-                    })) == 0) {
-                return failure(QStringLiteral("Could not apply step sequencer edit."));
-            }
+        if (model.readOnly()) {
+            const auto preview = nt::midi::runStepPatternOp(model.root(), name, args);
+            if (!preview.ok) return failure(preview.error);
+            if (preview.root) return failure(QStringLiteral("This timeline is read-only."));
+            return preview.result;
         }
+        nt::midi::StepPatternOpOutcome outcome;
+        const auto token = model.applyEdit(QStringLiteral("Edit Step Pattern"), {},
+            app::Edit([&outcome, &name, &args](const schema::Root& root, const QJsonObject&) -> app::EditResult {
+                outcome = nt::midi::runStepPatternOp(root, name, args);
+                if (!outcome.ok) throw std::runtime_error(outcome.error.toStdString());
+                return {outcome.root, {}};
+            }));
+        if (!outcome.ok) return failure(outcome.error);
+        if (outcome.root && token == 0) return failure(QStringLiteral("Could not apply step sequencer edit."));
         return outcome.result;
     }
     const auto* tool = findTool(name);
     if (!tool) return failure(QStringLiteral("There is no music tool %1.").arg(name));
     const auto& document = model.timeline().document();
     const QJsonObject raw = model.documentObject();  // json-boundary: isMusicSequence and sequenceTempo read a JSON sequence
-    // json-boundary: planInputFromJson and tempoFromJson take JSON
-    const QJsonObject tempoObject = document.tempo() ? (*document.tempo())->toJson() : QJsonObject{};
+    const QJsonObject tempoObject = document.tempo() ? (*document.tempo())->toJson() : QJsonObject{};  // json-boundary: the music planner tool reads JSON
     QJsonArray tracksJson;
-    for (const auto& track : document.tracks) tracksJson.append(track->toJson());
+    for (const auto& track : document.tracks) tracksJson.append(track->toJson());  // json-boundary: the music planner tool reads JSON
     if (!isMusicSequence(raw)) {
         return failure(QStringLiteral("This sequence is not a music project. A person creates one with File > New Music Project."));
     }

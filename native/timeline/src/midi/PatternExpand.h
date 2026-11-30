@@ -101,6 +101,10 @@ struct StepKey {
 [[nodiscard]] QString stepNoteName(int pitch);
 // The GM drum lanes the Add Row menu offers (stepEditor.ts GM_DRUM_LANES): pitch and name.
 [[nodiscard]] std::vector<std::pair<int, QString>> gmDrumLanes();
+// The GM drum lane name of `pitch` (all 16 lanes), or nullptr.
+[[nodiscard]] const char* gmDrumLaneName(int pitch) noexcept;
+// The GM pitch of a lower-case drum alias ("bd", "hat", "tamb"), or nullopt.
+[[nodiscard]] std::optional<int> drumAliasPitch(const QString& lower);
 [[nodiscard]] std::optional<int> parseStepNoteName(const QString& name);
 [[nodiscard]] QString rowLabel(const QJsonObject& row, const QJsonObject& instrument = {});
 
@@ -149,36 +153,11 @@ struct ParsedPatternLine {
 [[nodiscard]] QJsonObject midiToPattern(const QJsonArray& notes, const QJsonArray& controllers,
                                         const QJsonObject& options);
 
-// Pattern-level mutation helpers shared with PatternOps (SQ2, SQ7, SQ18, SQ32, SQ36, SQ37).
-[[nodiscard]] QJsonObject resizeRowLength(const QJsonObject& row, int newLength);
-[[nodiscard]] QJsonObject resizePatternLength(const QJsonObject& pattern, int newLength);
-[[nodiscard]] QJsonObject setPatternStepRate(const QJsonObject& pattern, const QString& stepRate);
-[[nodiscard]] QJsonObject setPatternPlayback(const QJsonObject& pattern, const QString& playback);
-[[nodiscard]] QJsonObject setPatternMidiChannel(const QJsonObject& pattern, int midiChannel);
-[[nodiscard]] QJsonObject setPatternAutomationMode(const QJsonObject& pattern, const QString& automationMode);
-[[nodiscard]] QJsonObject setPatternLoop(const QJsonObject& pattern, std::optional<int> loopStart0,
-                                         std::optional<int> loopEndExcl);
-[[nodiscard]] QJsonObject setPatternKey(const QJsonObject& pattern, const QJsonObject& nextKey);
 [[nodiscard]] QJsonObject setStepValue(const QJsonObject& row, int stepIndex, const QJsonObject& values,
                                        bool keepOff = false, QString* error = nullptr);
-[[nodiscard]] QJsonObject applyMonoAtSteps(const QJsonObject& pattern, const QString& activeRowId,
-                                           const std::vector<int>& stepIndices);
-[[nodiscard]] QJsonObject clearRowSteps(const QJsonObject& row, const std::optional<std::vector<int>>& indices,
-                                        const QString& mode = {});
-[[nodiscard]] QJsonObject applyPatternRowSort(const QJsonObject& pattern, const QJsonObject& instrument = {});
 [[nodiscard]] std::optional<std::vector<int>> parseStepSelection(const QJsonValue& spec, int maxSteps,
                                                                  QString* error = nullptr);
 
-// Row and pattern transforms (SQ35, SQ53). `mode` empty rotates whole steps.
-// `by` is any whole number: TS reduces it modulo the row length before use.
-[[nodiscard]] QJsonObject rotateRowSteps(const QJsonObject& row, double by, const QString& mode = {});
-[[nodiscard]] QJsonObject nudgeRowValues(const QJsonObject& row, const QString& mode, double delta,
-                                         const QJsonObject& instrument = {});
-[[nodiscard]] QJsonObject tieRowSteps(const QJsonObject& row, int fromIdx, int toIdx, bool tie);
-[[nodiscard]] QJsonObject randomizePatternSteps(const QJsonObject& pattern, const QString& mode,
-                                                const std::optional<QSet<QString>>& rowIds,
-                                                const std::optional<std::vector<int>>& stepIndices, std::uint32_t seed,
-                                                double density = 50);
 
 // JS Number(x.toFixed(digits)): exact decimal rounding, ties away from zero.
 [[nodiscard]] double jsToFixed(double value, int digits);

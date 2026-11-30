@@ -20,12 +20,12 @@ using schema::TimelineClip;
 
 schema::TimelineClip newClip(const QJsonObject& fields) {
     // Normalized as a load does it: one clip in a one-clip document.
-    const auto doc = app::normalizeDocument(schema::Document::fromJson(QJsonObject{{"clips", QJsonArray{fields}}}));
+    const auto doc = app::normalizeDocument(schema::Document::fromJson(QJsonObject{{"clips", QJsonArray{fields}}}));  // json-boundary: the authored clip fields
     return doc.clips[0].get();
 }
 
 schema::Box<schema::TimelineTrack> newTrack(const QJsonObject& fields) {
-    return schema::Box<schema::TimelineTrack>(schema::TimelineTrack::fromJson(fields));
+    return schema::Box<schema::TimelineTrack>(schema::TimelineTrack::fromJson(fields));  // json-boundary: the authored track fields
 }
 
 QStringList clipIds(const schema::Document& doc) {
@@ -106,7 +106,7 @@ std::optional<TimelineSetup> planSetup(const QString& name, TimelineSetup setup,
             if (authored.contains("production")) {
                 const auto validated = assistantValidateProduction(authored.value("production"));
                 if (validated.contains("error")) { return std::nullopt; }
-                beat.production = Box<schema::Production>(schema::Production::fromJson(validated.value("value").toObject()));
+                beat.production = Box<schema::Production>(schema::Production::fromJson(validated.value("value").toObject()));  // json-boundary: the authored production
             }
             if (authored.contains("transition")) { beat.transition = authored.value("transition").toString(); }
             if (authored.contains("voiceover")) { beat.voiceover = authored.value("voiceover").toString(); }

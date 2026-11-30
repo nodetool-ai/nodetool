@@ -298,45 +298,45 @@ Content contentFromJson(const schema::Document& doc, const QJsonObject& json) {
     Content content;
     for (const auto& value : json.value(u"clips").toArray()) {
         const auto item = value.toObject();
-        auto clip = Clip::fromJson(item);
+        auto clip = Clip::fromJson(item);  // json-boundary: the paste payload
         if (const auto id = item.value(u"trackId").toString(); isShortId(id)) { setClipTrackId(clip, trackOf(item)); }
         content.clips.push_back(std::move(clip));
     }
     for (const auto& value : json.value(u"chords").toArray()) {
         const auto item = value.toObject();
         ChordEntry entry{trackOf(item), {}};
-        for (const auto& chord : item.value(u"chords").toArray()) { entry.chords.push_back(schema::TimelineChord::fromJson(chord.toObject())); }
+        for (const auto& chord : item.value(u"chords").toArray()) { entry.chords.push_back(schema::TimelineChord::fromJson(chord.toObject())); }  // json-boundary: the paste payload
         content.chords.push_back(std::move(entry));
     }
     for (const auto& value : json.value(u"automation").toArray()) {
         const auto item = value.toObject();
         LaneEntry entry{trackOf(item), item.value(u"laneId"), item.value(u"target"), {}, item.value(u"enabled") == QJsonValue(false)};
-        for (const auto& point : item.value(u"points").toArray()) { entry.points.push_back(Point::fromJson(point.toObject())); }
+        for (const auto& point : item.value(u"points").toArray()) { entry.points.push_back(Point::fromJson(point.toObject())); }  // json-boundary: the paste payload
         content.automation.push_back(std::move(entry));
     }
-    for (const auto& value : json.value(u"mediaTracks").toArray()) { content.media.push_back(schema::MediaTrack::fromJson(value.toObject())); }
-    for (const auto& value : json.value(u"markers").toArray()) { content.markers.push_back(schema::TimelineMarker::fromJson(value.toObject())); }
+    for (const auto& value : json.value(u"mediaTracks").toArray()) { content.media.push_back(schema::MediaTrack::fromJson(value.toObject())); }  // json-boundary: the paste payload
+    for (const auto& value : json.value(u"markers").toArray()) { content.markers.push_back(schema::TimelineMarker::fromJson(value.toObject())); }  // json-boundary: the paste payload
     content.lengthMs = json.value(u"lengthMs").toDouble();
     return content;
 }
 
 QJsonObject contentToJson(const Content& content) {
     QJsonArray clips;
-    for (const auto& clip : content.clips) { clips.append(clip.toJson()); }
+    for (const auto& clip : content.clips) { clips.append(clip.toJson()); }  // json-boundary: the clipboard content
     QJsonArray media;
-    for (const auto& track : content.media) { media.append(track.toJson()); }
+    for (const auto& track : content.media) { media.append(track.toJson()); }  // json-boundary: the clipboard content
     QJsonArray markers;
-    for (const auto& marker : content.markers) { markers.append(marker.toJson()); }
+    for (const auto& marker : content.markers) { markers.append(marker.toJson()); }  // json-boundary: the clipboard content
     QJsonArray chords;
     for (const auto& entry : content.chords) {
         QJsonArray list;
-        for (const auto& chord : entry.chords) { list.append(chord.toJson()); }
+        for (const auto& chord : entry.chords) { list.append(chord.toJson()); }  // json-boundary: the clipboard content
         chords.append(QJsonObject{{"trackId", entry.trackId}, {"chords", list}});
     }
     QJsonArray automation;
     for (const auto& entry : content.automation) {
         QJsonArray points;
-        for (const auto& point : entry.points) { points.append(point.toJson()); }
+        for (const auto& point : entry.points) { points.append(point.toJson()); }  // json-boundary: the clipboard content
         QJsonObject item{{"trackId", entry.trackId}, {"laneId", entry.laneId}, {"target", entry.target}, {"points", points}};
         if (entry.disabled) { item.insert(QStringLiteral("enabled"), false); }
         automation.append(item);
@@ -878,7 +878,7 @@ void sectionPlace(Work& work, const Content& content, double at) {
             } else {
                 QJsonObject created{{"id", newId()}, {"target", entry.target}};
                 if (entry.disabled) { created.insert(QStringLiteral("enabled"), false); }
-                lane = schema::AutomationLane::fromJson(created);
+                lane = schema::AutomationLane::fromJson(created);  // json-boundary: a new lane for the paste payload target
             }
             lane = lane.withPoints(listOf(lanePaste(lane.points, at, content.lengthMs, entry.points)));
             if (index) {

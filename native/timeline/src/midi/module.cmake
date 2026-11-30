@@ -1,7 +1,8 @@
 # The piano roll (web PianoRoll.tsx): the notes of one midi clip, written as one edit.
 nt_sources(core src/midi/MidiNotes.h src/midi/MidiNotes.cpp
     src/midi/PatternExpand.h src/midi/PatternExpand.cpp
-    src/midi/PatternOps.h src/midi/PatternOps.cpp)
+    src/midi/PatternOps.h src/midi/PatternOps.cpp
+    src/midi/StepPatternTyped.h src/midi/StepPatternTyped.cpp)
 nt_sources(audio src/midi/PatternAudioStage.h src/midi/PatternAudioStage.cpp
     src/midi/DrumSamplerSamples.h src/midi/DrumSamplerSamples.cpp
     src/midi/DrumSampler.h src/midi/DrumSampler.cpp
@@ -98,6 +99,9 @@ function(nt_midi_tests)
     endif()
     nt_qt_test(tst_midinotes SOURCES src/midi/tst_midinotes.cpp LIBS timeline_core Qt6::Test)
     nt_qt_test(tst_patternops SOURCES src/midi/tst_patternops.cpp LIBS timeline_core Qt6::Test)
+    nt_qt_test(tst_steppatternedits SOURCES src/midi/tst_steppatternedits.cpp
+        DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/midi/fixtures"
+        LIBS timeline_core Qt6::Test)
     nt_qt_test(tst_drumsampler SOURCES src/midi/tst_drumsampler.cpp
         LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
     set_tests_properties(tst_drumsampler PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

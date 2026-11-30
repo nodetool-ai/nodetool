@@ -30,7 +30,7 @@ namespace nt::midi {
 // json-boundary: queries and the JUCE bridge read the instrument as an object
 inline QJsonObject instrumentObject(const schema::TimelineTrack& track) {
     if (!track.instrument) { return {}; }
-    return schema::toJson_MidiInstrument(track.instrument->get()).toObject();
+    return schema::toJson_MidiInstrument(track.instrument->get()).toObject();  // json-boundary: queries and the JUCE bridge read the instrument as an object
 }
 
 // Computes the next instrument from the current one (null: the track has none).
@@ -60,7 +60,7 @@ inline app::EditResult editTrackInstrument(const schema::Root& root, const QStri
 // Replaces the instrument with a wire object: normalize, decode, then store.
 // json-boundary: the command payload carries the instrument as a JSON object
 inline app::EditResult editTrackInstrumentFromJson(const schema::Root& root, const QString& trackId, const QJsonObject& wire) {
-    const auto instrument = schema::fromJson_MidiInstrument(nt::normalizeMidiInstrument(wire));
+    const auto instrument = schema::fromJson_MidiInstrument(nt::normalizeMidiInstrument(wire));  // json-boundary: the payload instrument
     return editTrackInstrument(root, trackId, [&](const schema::MidiInstrument*) { return std::optional(instrument); });
 }
 

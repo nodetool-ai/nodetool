@@ -151,7 +151,7 @@ app::EditResult setTempoKeyEdit(const schema::Root& root, const QJsonObject& pay
         const bool known = std::ranges::find(kMusicKeyTonics, tonic.toStdString()) != kMusicKeyTonics.end();
         if (!known || (mode != u"major" && mode != u"minor")) { return {}; }
         const QJsonObject key{{"tonic", tonic}, {"mode", mode}};
-        const auto next = schema::MusicKey::fromJson(key);
+        const auto next = schema::MusicKey::fromJson(key);  // json-boundary: the payload key
         if (tempo.key && tempo.key->get() == next) { return {}; }
         tempo.key = schema::Box<schema::MusicKey>(next);
         schema::dropExtrasKey(tempo.extras, QStringLiteral("key"));

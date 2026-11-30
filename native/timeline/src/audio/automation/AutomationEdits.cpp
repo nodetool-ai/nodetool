@@ -38,7 +38,7 @@ QJsonObject trackEffectDefaults(const QString& type) {
     return defaults;
 }
 const QJsonObject& automationRangeTable() {
-    static const auto ranges = QJsonDocument::fromJson(
+    static const auto ranges = QJsonDocument::fromJson(  // json-boundary: the parameter range literal
 #include "AutomationRanges.inc"
     ).object();
     return ranges;

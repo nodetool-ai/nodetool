@@ -14,5 +14,8 @@ function(nt_transition_tests)
     add_test(NAME transitions_softness_pointer COMMAND tst_transitions softnessPointer)
     add_test(NAME transitions_plan COMMAND tst_transitions editedPlans)
     set_tests_properties(tst_transitions transitions_softness_pointer transitions_plan PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    nt_qt_test(tst_transitionedits SOURCES src/edit/transitions/tst_transitionedits.cpp
+        DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/edit/transitions/fixtures"
+        LIBS timeline_core Qt6::Test)
 endfunction()
 nt_tests(nt_transition_tests)

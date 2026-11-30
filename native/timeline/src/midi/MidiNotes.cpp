@@ -521,14 +521,14 @@ bool isEditableTypedMidiClip(const schema::Root& root, const QString& clipId,
 }
 
 schema::MidiNote noteFromCleanJson(const QJsonObject& clean) {
-    return schema::MidiNote::fromJson(clean);
+    return schema::MidiNote::fromJson(clean);  // json-boundary: a sanitized note
 }
 
 schema::List<schema::MidiNote> noteListFromCleanArray(const QJsonArray& arr) {
     std::vector<schema::MidiNote> vec;
     vec.reserve(static_cast<std::size_t>(arr.size()));
     for (const auto& entry : arr) {
-        vec.push_back(schema::MidiNote::fromJson(entry.toObject()));
+        vec.push_back(schema::MidiNote::fromJson(entry.toObject()));  // json-boundary: the sanitized payload notes
     }
     return schema::List<schema::MidiNote>(vec.begin(), vec.end());
 }
@@ -537,7 +537,7 @@ schema::List<schema::MidiControllerLane> controllerListFromCleanArray(const QJso
     std::vector<schema::MidiControllerLane> vec;
     vec.reserve(static_cast<std::size_t>(arr.size()));
     for (const auto& entry : arr) {
-        vec.push_back(schema::MidiControllerLane::fromJson(entry.toObject()));
+        vec.push_back(schema::MidiControllerLane::fromJson(entry.toObject()));  // json-boundary: the sanitized payload lanes
     }
     return schema::List<schema::MidiControllerLane>(vec.begin(), vec.end());
 }

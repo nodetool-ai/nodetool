@@ -20346,6 +20346,116 @@
             }
         }
     },
+    "params caption decorations": {
+        "clips": {
+            "changed": {
+                "cap": {
+                    "caption": {
+                        "style": {
+                            "activeColor": "#00ff00",
+                            "background": {
+                                "color": "#111111",
+                                "paddingPx": 4,
+                                "radiusPx": 2
+                            },
+                            "bottomMarginFrac": 0.2,
+                            "color": "#FFFFFF",
+                            "fontFamily": "Inter",
+                            "outline": {
+                                "color": "#000000",
+                                "widthPx": 2
+                            }
+                        },
+                        "words": [
+                            {
+                                "endMs": 1000,
+                                "startMs": 0,
+                                "word": "one"
+                            },
+                            {
+                                "endMs": 2500,
+                                "startMs": 1500,
+                                "word": "two"
+                            },
+                            {
+                                "endMs": 4000,
+                                "startMs": 3000,
+                                "word": "three"
+                            }
+                        ]
+                    },
+                    "durationMs": 4000,
+                    "id": "cap",
+                    "locked": false,
+                    "mediaType": "text",
+                    "name": "clip cap",
+                    "sourceType": "generated",
+                    "startMs": 9000,
+                    "status": "generated",
+                    "textStyle": {
+                        "color": "#FFFFFF",
+                        "fontSizePx": 40,
+                        "text": "cap"
+                    },
+                    "trackId": "v1",
+                    "versions": [
+                    ]
+                }
+            }
+        }
+    },
+    "params caption extra keys": {
+        "clips": {
+            "changed": {
+                "cap": {
+                    "caption": {
+                        "style": {
+                            "color": "#FFFFFF",
+                            "glowPx": 3,
+                            "outline": {
+                                "blur": 2,
+                                "color": "#000000",
+                                "widthPx": 1
+                            }
+                        },
+                        "words": [
+                            {
+                                "endMs": 1000,
+                                "startMs": 0,
+                                "word": "one"
+                            },
+                            {
+                                "endMs": 2500,
+                                "startMs": 1500,
+                                "word": "two"
+                            },
+                            {
+                                "endMs": 4000,
+                                "startMs": 3000,
+                                "word": "three"
+                            }
+                        ]
+                    },
+                    "durationMs": 4000,
+                    "id": "cap",
+                    "locked": false,
+                    "mediaType": "text",
+                    "name": "clip cap",
+                    "sourceType": "generated",
+                    "startMs": 9000,
+                    "status": "generated",
+                    "textStyle": {
+                        "color": "#FFFFFF",
+                        "fontSizePx": 40,
+                        "text": "cap"
+                    },
+                    "trackId": "v1",
+                    "versions": [
+                    ]
+                }
+            }
+        }
+    },
     "params caption none": {
         "error": "Clip carries no caption to style"
     },
@@ -22274,8 +22384,331 @@
             }
         }
     },
+    "params text decorations": {
+        "clips": {
+            "changed": {
+                "ov1": {
+                    "durationMs": 2000,
+                    "id": "ov1",
+                    "locked": false,
+                    "mediaType": "text",
+                    "name": "clip ov1",
+                    "sourceType": "generated",
+                    "startMs": 7000,
+                    "status": "generated",
+                    "textStyle": {
+                        "background": {
+                            "color": "#222222",
+                            "paddingPx": 3,
+                            "radiusPx": 1
+                        },
+                        "color": "#FFFFFF",
+                        "fontFamily": "Inter",
+                        "fontSizePx": 40,
+                        "fontStyle": "italic",
+                        "letterSpacingPx": 1,
+                        "lineHeight": 1.2,
+                        "maxWidthFrac": 0.5,
+                        "path": "M0 0",
+                        "shadow": {
+                            "blurPx": 4,
+                            "color": "#000000",
+                            "offsetX": 1,
+                            "offsetY": -2
+                        },
+                        "strikethrough": true,
+                        "stroke": {
+                            "color": "#000000",
+                            "widthPx": 2
+                        },
+                        "text": "hi",
+                        "verticalAlign": "top"
+                    },
+                    "trackBinding": {
+                        "mode": "position",
+                        "trackId": "mt1"
+                    },
+                    "trackId": "v1",
+                    "versions": [
+                    ]
+                }
+            }
+        }
+    },
+    "params text fill gradient": {
+        "clips": {
+            "changed": {
+                "cap": {
+                    "caption": {
+                        "style": {
+                            "color": "#FFFFFF"
+                        },
+                        "words": [
+                            {
+                                "endMs": 1000,
+                                "startMs": 0,
+                                "word": "one"
+                            },
+                            {
+                                "endMs": 2500,
+                                "startMs": 1500,
+                                "word": "two"
+                            },
+                            {
+                                "endMs": 4000,
+                                "startMs": 3000,
+                                "word": "three"
+                            }
+                        ]
+                    },
+                    "durationMs": 4000,
+                    "id": "cap",
+                    "locked": false,
+                    "mediaType": "text",
+                    "name": "clip cap",
+                    "sourceType": "generated",
+                    "startMs": 9000,
+                    "status": "generated",
+                    "textStyle": {
+                        "color": "#FFFFFF",
+                        "fill": {
+                            "angle": 90,
+                            "stops": [
+                                {
+                                    "color": "#000000",
+                                    "offset": 0
+                                },
+                                {
+                                    "color": "#ffffff",
+                                    "offset": 1
+                                }
+                            ],
+                            "type": "linear"
+                        },
+                        "fontSizePx": 40,
+                        "text": "cap"
+                    },
+                    "trackId": "v1",
+                    "versions": [
+                    ]
+                }
+            }
+        }
+    },
+    "params text fill solid": {
+        "clips": {
+            "changed": {
+                "ov1": {
+                    "durationMs": 2000,
+                    "id": "ov1",
+                    "locked": false,
+                    "mediaType": "text",
+                    "name": "clip ov1",
+                    "sourceType": "generated",
+                    "startMs": 7000,
+                    "status": "generated",
+                    "textStyle": {
+                        "color": "#FFFFFF",
+                        "fill": {
+                            "color": "#ff0000",
+                            "type": "solid"
+                        },
+                        "fontSizePx": 40,
+                        "glow": 2,
+                        "text": "hi"
+                    },
+                    "trackBinding": {
+                        "mode": "position",
+                        "trackId": "mt1"
+                    },
+                    "trackId": "v1",
+                    "versions": [
+                    ]
+                }
+            }
+        }
+    },
+    "params text new no text": {
+        "error": "Text style requires text, fontSizePx and color"
+    },
+    "params text new style": {
+        "clips": {
+            "changed": {
+                "vi1": {
+                    "animations": [
+                        {
+                            "durationMs": 300,
+                            "id": "an1",
+                            "preset": "fade",
+                            "role": "in"
+                        },
+                        {
+                            "durationMs": 300,
+                            "id": "an2",
+                            "preset": "fade",
+                            "role": "out"
+                        },
+                        {
+                            "delayMs": 3500,
+                            "durationMs": 500,
+                            "id": "an3",
+                            "preset": "pulse",
+                            "role": "emphasis"
+                        },
+                        {
+                            "durationMs": 6000,
+                            "id": "an4",
+                            "preset": "kenBurns",
+                            "role": "loop"
+                        }
+                    ],
+                    "durationMs": 6000,
+                    "id": "vi1",
+                    "inPointMs": 0,
+                    "linkId": "L1",
+                    "locked": false,
+                    "mediaType": "video",
+                    "name": "clip vi1",
+                    "outPointMs": 6000,
+                    "paramCurves": [
+                        {
+                            "keyframes": [
+                                {
+                                    "t": 0,
+                                    "value": 0
+                                },
+                                {
+                                    "easing": "easeInOut",
+                                    "t": 0.5,
+                                    "value": 1
+                                },
+                                {
+                                    "t": 1,
+                                    "value": 0.2
+                                }
+                            ],
+                            "property": "opacity"
+                        }
+                    ],
+                    "reframe": {
+                        "mode": "track",
+                        "trackId": "mt1"
+                    },
+                    "sourceType": "imported",
+                    "startMs": 0,
+                    "status": "generated",
+                    "textStyle": {
+                        "color": "#FFFFFF",
+                        "fontSizePx": 20,
+                        "text": "new"
+                    },
+                    "trackId": "v1",
+                    "versions": [
+                    ]
+                }
+            }
+        }
+    },
+    "params text null required": {
+        "error": "Text style requires text, fontSizePx and color"
+    },
     "params text remove": {
         "unchanged": true
+    },
+    "params text remove many": {
+        "clips": {
+            "changed": {
+                "cap": {
+                    "caption": {
+                        "style": {
+                            "color": "#FFFFFF"
+                        },
+                        "words": [
+                            {
+                                "endMs": 1000,
+                                "startMs": 0,
+                                "word": "one"
+                            },
+                            {
+                                "endMs": 2500,
+                                "startMs": 1500,
+                                "word": "two"
+                            },
+                            {
+                                "endMs": 4000,
+                                "startMs": 3000,
+                                "word": "three"
+                            }
+                        ]
+                    },
+                    "durationMs": 4000,
+                    "id": "cap",
+                    "locked": false,
+                    "mediaType": "text",
+                    "name": "clip cap",
+                    "sourceType": "generated",
+                    "startMs": 9000,
+                    "status": "generated",
+                    "textStyle": {
+                        "color": "#FFFFFF",
+                        "fontSizePx": 40,
+                        "text": "new"
+                    },
+                    "trackId": "v1",
+                    "versions": [
+                    ]
+                }
+            }
+        }
+    },
+    "params text size no text": {
+        "error": "Clip carries no text to size"
+    },
+    "params text size only": {
+        "clips": {
+            "changed": {
+                "cap": {
+                    "caption": {
+                        "style": {
+                            "color": "#FFFFFF"
+                        },
+                        "words": [
+                            {
+                                "endMs": 1000,
+                                "startMs": 0,
+                                "word": "one"
+                            },
+                            {
+                                "endMs": 2500,
+                                "startMs": 1500,
+                                "word": "two"
+                            },
+                            {
+                                "endMs": 4000,
+                                "startMs": 3000,
+                                "word": "three"
+                            }
+                        ]
+                    },
+                    "durationMs": 4000,
+                    "id": "cap",
+                    "locked": false,
+                    "mediaType": "text",
+                    "name": "clip cap",
+                    "sourceType": "generated",
+                    "startMs": 9000,
+                    "status": "generated",
+                    "textStyle": {
+                        "color": "#FFFFFF",
+                        "fontSizePx": 22,
+                        "text": "cap"
+                    },
+                    "trackId": "v1",
+                    "versions": [
+                    ]
+                }
+            }
+        }
     },
     "params text style": {
         "clips": {

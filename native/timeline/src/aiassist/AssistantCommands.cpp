@@ -814,7 +814,7 @@ QVariantMap AssistantCommands::execute(const QString& name, const QVariantMap& a
         const auto client = nt::audio::vst::sharedVstHostClient();
         const QPointer<AssistantCommands> self(this);
         m_encoder.start([self, client, captured, name, json, callId, stop = m_pluginStop.get_token()] {
-            const QJsonObject snapshot = captured ? captured->toJson() : QJsonObject{};
+            const QJsonObject snapshot = captured ? captured->toJson() : QJsonObject{};  // json-boundary: the plugin process reads the document
             auto outcome = nt::audio::vst::runPluginTool(name, json, snapshot, *client, stop);
             const bool changed = outcome.document != snapshot;
             if (stop.stop_requested() || !self) { return; }
@@ -830,7 +830,7 @@ QVariantMap AssistantCommands::execute(const QString& name, const QVariantMap& a
                     } else if (self->m_model.applyEdit(QStringLiteral("Edit plugin"), {}, nt::app::Edit(
                         [next = outcome.document](const nt::schema::Root& root, const QJsonObject&) -> nt::app::EditResult {
                             // A typed edit outside the registry: decode the reply, keep every equal node.
-                            const auto fresh = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(next));
+                            const auto fresh = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(next));  // json-boundary: the plugin process reply
                             return {nt::app::reconcile(root, fresh), {}};
                         })) == 0) {
                         outcome.result = failure("Could not save the plugin edit.");

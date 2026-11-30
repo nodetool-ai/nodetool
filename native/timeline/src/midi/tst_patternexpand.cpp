@@ -12,6 +12,7 @@
 #include "midi/PatternAudioStage.h"
 #include "midi/PatternExpand.h"
 #include "midi/PatternOps.h"
+#include "midi/tst_patternopsjson.h"
 #include "model/TimelineJson.h"
 
 #include <QFile>
@@ -222,7 +223,7 @@ private slots:
         for (const auto& value : entries) {
             const auto entry = value.toObject();
             const QJsonObject doc{{"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"type", "midi"}}}}, {"clips", QJsonArray{}}};
-            const auto result = runStepPatternOp(doc, "apply_step_pattern", {{"trackId", "t"}, {"atBar", 2}, {"pattern", entry.value("id")}});
+            const auto result = nt::midi::testing::runStepPatternOpJson(doc, "apply_step_pattern", {{"trackId", "t"}, {"atBar", 2}, {"pattern", entry.value("id")}});
             QVERIFY2(result.ok, qPrintable(result.error));
             const auto clip = result.nextDocument.value("clips").toArray().first().toObject();
             QCOMPARE(clip.value("startMs").toDouble(), 2000.0);
@@ -358,7 +359,7 @@ private slots:
     void reviewF11AtBarAndInstrument() {
         const QJsonObject doc{{"tempo", QJsonObject{{"bpm", 120}, {"offsetMs", 100}}},
             {"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"type", "midi"}}}}, {"clips", QJsonArray{}}};
-        const auto out = runStepPatternOp(doc, "apply_step_pattern", {{"trackId", "t"}, {"atBar", 5}, {"pattern", "Boom Bap"}});
+        const auto out = nt::midi::testing::runStepPatternOpJson(doc, "apply_step_pattern", {{"trackId", "t"}, {"atBar", 5}, {"pattern", "Boom Bap"}});
         QVERIFY2(out.ok, qPrintable(out.error));
         QCOMPARE(out.nextDocument.value("clips").toArray().first().toObject().value("startMs").toDouble(), 8100.0);
         QVERIFY(out.result.value("instrumentApplied").toBool());
@@ -384,7 +385,7 @@ private slots:
             {"steps", steps}}}}});
         const QJsonObject doc{{"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"type", "midi"}}}}, {"clips", QJsonArray{
             QJsonObject{{"id", "c"}, {"trackId", "t"}, {"mediaType", "midi"}, {"durationMs", clipDuration}, {"pattern", pattern}}}}};
-        const auto out = runStepPatternOp(doc, "convert_pattern_to_midi", {{"clipIds", QJsonArray{"c"}}});
+        const auto out = nt::midi::testing::runStepPatternOpJson(doc, "convert_pattern_to_midi", {{"clipIds", QJsonArray{"c"}}});
         QVERIFY2(out.ok, qPrintable(out.error));
         QSet<QString> ids;
         const auto baked = out.nextDocument.value("clips").toArray().first().toObject();
@@ -446,7 +447,7 @@ private slots:
         if (operation == "convert_midi_to_pattern") { clip.remove("pattern"); clip.insert("notes", QJsonArray{}); }
         const auto doc = QJsonObject{{"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"type", "midi"}}}}, {"clips", QJsonArray{clip}}};
         args.insert("clipId", "c");
-        const auto out = nt::midi::runStepPatternOp(doc, operation, args);
+        const auto out = nt::midi::testing::runStepPatternOpJson(doc, operation, args);
         QVERIFY2(!out.ok, qPrintable(operation + " accepted invalid input"));
     }
     void reviewF7LocaleTieBreak() {

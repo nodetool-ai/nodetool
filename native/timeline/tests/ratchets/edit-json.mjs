@@ -1,23 +1,25 @@
 // typed-document.md D9: counts the JSON left inside the typed edit code. An
 // edit source file is a non-test C++ file under src/edit, src/music, src/midi,
 // src/aiassist or src/audio/automation that names `EditResult`, or whose name
-// ends in `Edit`/`Edits` or holds `Typed` (the typed edit helpers). Each hit on a
+// ends in `Edit`/`Edits`/`Ops` or holds `Typed` (the typed edit helpers and the
+// step pattern ops). Each hit on a
 // line counts: a `json-bridge` mark, a `toJson` call (typed to JSON) and a
 // `fromJson` call (JSON to typed). A line marked `json-boundary: <reason>`
-// does not count: the payload, the clipboard, a CLI or an oracle hands the edit
-// JSON there. The counts only fall.
+// does not count: the payload, the clipboard, a CLI, a tool result, a resource
+// literal or an oracle hands the edit JSON there. The mark sits on the line of
+// the call. The counts only fall.
 // Run: node edit-json.mjs [--list]
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CEILING = 88;
+const CEILING = 27;
 
 const timeline = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const roots = ["src/edit", "src/music", "src/midi", "src/aiassist", "src/audio/automation"];
 const hit = /json-bridge|\btoJson(?:_\w+)?\s*\(|\bfromJson(?:_\w+)?\s*\(/g;
 const editFile = /\bEditResult\b/;
-const editName = /(Edits?|Typed\w*)\.(cpp|h|mm)$/;
+const editName = /(Edits?|Ops|Typed\w*)\.(cpp|h|mm)$/;
 const extensions = /\.(cpp|h|mm)$/;
 const test = /(^|\/)tst_|\.test\.|(^|\/)tests?\//;
 

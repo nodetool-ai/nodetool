@@ -489,7 +489,7 @@ void setEasing(TimelineClip& clip, const QStringList& properties, double ms, con
 // ── Static values ──
 
 const schema::ClipTransform& defaultTransform() {
-    static const auto value = schema::ClipTransform::fromJson(
+    static const auto value = schema::ClipTransform::fromJson(  // json-boundary: a constant default
         {{"position", QJsonObject{{"x", 0}, {"y", 0}}}, {"scale", QJsonObject{{"x", 1}, {"y", 1}}}, {"rotation", 0},
          {"anchor", QJsonObject{{"x", 0.5}, {"y", 0.5}}}});
     return value;
@@ -497,7 +497,7 @@ const schema::ClipTransform& defaultTransform() {
 schema::ClipTransform transformOf(const TimelineClip& clip) { return clip.transform ? clip.transform->get() : defaultTransform(); }
 
 const schema::ClipModel3DStyle& defaultCameraStyle() {
-    static const auto value = schema::ClipModel3DStyle::fromJson(
+    static const auto value = schema::ClipModel3DStyle::fromJson(  // json-boundary: a constant default
         {{"camera", QJsonObject{{"mode", "orbit"}, {"azimuthDeg", 45}, {"elevationDeg", 25}, {"fovDeg", 35}, {"zoom", 1}}},
          {"animation", QJsonObject{{"loop", true}, {"speed", 1}}},
          {"lighting", "studio"},

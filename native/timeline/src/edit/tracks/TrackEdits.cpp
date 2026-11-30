@@ -16,7 +16,7 @@ QString freshId() {
 }
 QJsonObject defaultInstrument() {
     // The fully expanded wt1-prime-lead preset from midi/presets.ts.
-    return QJsonDocument::fromJson(R"({"type":"wavetable",
+    return QJsonDocument::fromJson(/* json-boundary: the default instrument literal */ R"({"type":"wavetable",
         "oscA":{"table":"prime","position":0.55,"semitones":0,"fine":0,"level":0.8,"unison":3,"detune":0.18},
         "oscB":{"table":"pulse","position":0.4,"semitones":-12,"fine":0,"level":0.5,"unison":1,"detune":0.2},
         "subLevel":0,"subOctave":-1,"noiseLevel":0,"filterType":"lp24","cutoffHz":3200,"resonance":0.4,
@@ -194,7 +194,7 @@ TimelineTrack newTrack(const QString& type, const QJsonValue& name) {
 
 // The JSON preset of defaultInstrument as a typed instrument. It is constant data, not the document.
 nt::schema::Box<nt::schema::MidiInstrument> defaultMidiInstrument() {
-    return nt::schema::Box<nt::schema::MidiInstrument>(nt::schema::MidiInstrument(nt::schema::MidiInstrumentWavetable::fromJson(defaultInstrument())));
+    return nt::schema::Box<nt::schema::MidiInstrument>(nt::schema::MidiInstrument(nt::schema::MidiInstrumentWavetable::fromJson(defaultInstrument())));  // json-boundary: the default instrument literal
 }
 
 // cloneClips of a track duplicate on typed rows: fresh ids on `trackId`, parents and link groups remapped.

@@ -30,7 +30,7 @@ nt::edit::IdSet frozen(const QJsonObject& timeline) {
     return nt::edit::lockedUserTargetIds(document);
 }
 QString jsonString(const QString& value) {
-    const auto bytes = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+    const auto bytes = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);  // json-boundary: text for the agent prompt
     return QString::fromUtf8(bytes.mid(1, bytes.size() - 2));
 }
 QString hash(const QString& value) { return QString::fromLatin1(QCryptographicHash::hash(value.toUtf8(), QCryptographicHash::Sha256).toHex()); }

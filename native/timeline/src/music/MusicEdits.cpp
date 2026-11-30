@@ -412,7 +412,7 @@ bool clipLockedTyped(const schema::Document& doc, bool locked, const QString& tr
 }
 
 app::EditResult appendClip(const schema::Root& root, const QJsonObject& clip) {
-    return {withDocument(root->withClips(root->clips.push_back(schema::Box<TimelineClip>(TimelineClip::fromJson(clip))))), {}};
+    return {withDocument(root->withClips(root->clips.push_back(schema::Box<TimelineClip>(TimelineClip::fromJson(clip))))), {}};  // json-boundary: the payload clip
 }
 
 app::EditResult replaceClipAt(const schema::Root& root, std::size_t index, TimelineClip next) {
@@ -675,7 +675,7 @@ app::EditResult applyResultEdit(const schema::Root& root, const QJsonObject& pay
             !canPlaceTyped(doc, insert)) {
             return {};
         }
-        clip = TimelineClip::fromJson(insert);
+        clip = TimelineClip::fromJson(insert);  // json-boundary: the payload clip
     } else {
         clip = doc.clips[*position].get();
     }
@@ -694,7 +694,7 @@ app::EditResult applyResultEdit(const schema::Root& root, const QJsonObject& pay
             }
             const auto id = hashId(clipId + QStringLiteral(":baseline:") + asset);
             // The row is built from its wire form.
-            versions = versions.push_back(schema::ClipVersion::fromJson(QJsonObject{
+            versions = versions.push_back(schema::ClipVersion::fromJson(QJsonObject{  // json-boundary: a version row from its wire form
                 {"id", id},
                 {"assetId", asset},
                 {"status", "success"},
@@ -787,7 +787,7 @@ app::EditResult applyResultEdit(const schema::Root& root, const QJsonObject& pay
             version.insert("parentTakeId", parentTakeId);
         }
         // The row is built from its wire form: the generation record is payload data.
-        versions = versions.push_back(schema::ClipVersion::fromJson(version));
+        versions = versions.push_back(schema::ClipVersion::fromJson(version));  // json-boundary: the payload generation record
         heldAssets.insert(assetId);
         if (activeTakeId.isEmpty()) {
             activeTakeId = version.value(u"id").toString();

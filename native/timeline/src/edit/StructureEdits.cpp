@@ -861,7 +861,7 @@ schema::TimelineTempo mergedTempo(std::optional<schema::TimelineTempo> current, 
         for (const auto field : {F::Bpm, F::OffsetMs, F::TimeSignature}) { next.setOmitted(field); }
     }
     // The payload tempo is a boundary: decode it once.
-    const auto decoded = schema::TimelineTempo::fromJson(patch);
+    const auto decoded = schema::TimelineTempo::fromJson(patch);  // json-boundary: the payload tempo
     for (auto it = patch.begin(); it != patch.end(); ++it) {
         const QString key = it.key();
         schema::dropExtrasKey(next.extras, key);
@@ -900,12 +900,9 @@ app::EditResult setProjectSettings(const schema::Root& root, const QJsonObject& 
             return {};
         }
         // MusicPlan tempoChangeRefusal on the typed document.
+        // A document parses every tempo object, so an extras tempo is never an object.
         std::optional<schema::TimelineTempo> current;
-        if (root->tempo()) {
-            current = root->tempo()->get();
-        } else if (root->extras.value(u"tempo").isObject()) {
-            current = schema::TimelineTempo::fromJson(root->extras.value(u"tempo").toObject());
-        }
+        if (root->tempo()) { current = root->tempo()->get(); }
         const auto before = current ? musicTempoOf(*current) : music::MusicTempo{};
         const auto after = music::tempoFromJson(tempo);
         // `!=` is JavaScript's `!==` on numbers, NaN included.

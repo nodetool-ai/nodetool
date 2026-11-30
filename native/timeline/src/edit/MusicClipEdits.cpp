@@ -249,7 +249,7 @@ app::EditResult setTempoEdit(const schema::Root& root, const QJsonObject& p) {
                 (mode != u"major" && mode != u"minor")) {
                 throw OpError("Invalid project key");
             }
-            tempo.key = schema::Box<schema::MusicKey>(schema::MusicKey::fromJson(key));
+            tempo.key = schema::Box<schema::MusicKey>(schema::MusicKey::fromJson(key));  // json-boundary: the payload key
             schema::dropExtrasKey(tempo.extras, QStringLiteral("key"));
         }
         hasTempo = true;
@@ -737,7 +737,7 @@ void copyField(TimelineClip& to, const TimelineClip& from, const QString& key) {
 
 // `insert(key, value)` on a typed clip: the value parses as that one field.
 void setField(TimelineClip& clip, const QString& key, const QJsonValue& value) {
-    copyField(clip, TimelineClip::fromJson(QJsonObject{{key, value}}), key);
+    copyField(clip, TimelineClip::fromJson(QJsonObject{{key, value}}), key);  // json-boundary: one payload value parses as its clip field
 }
 
 // `remove(key)` on a typed clip.
@@ -776,9 +776,80 @@ void mergeTransformPoint(schema::ClipTransform& transform, Point& point, schema:
     schema::dropExtrasKey(transform.extras, name);
 }
 
-// A style value with the keys of `update` set: the style is a small open-ended object, so it merges as JSON.
-QJsonObject mergedObject(QJsonObject style, const QJsonObject& update) {
-    for (auto field = update.begin(); field != update.end(); ++field) { style.insert(field.key(), field.value()); }
+// One optional style field set from a payload value, as the generated fromJson reads that key: a
+// value of the wrong type stays in the extras. An undefined value removes the field.
+template <typename T>
+void putStyleField(std::optional<T>& field, QJsonObject& extras, const QString& key, const QJsonValue& value) {
+    field.reset();
+    schema::dropExtrasKey(extras, key);
+    if (value.isUndefined()) { return; }
+    if constexpr (std::is_same_v<T, QString>) {
+        if (value.isString()) { field = value.toString(); return; }
+    } else if constexpr (std::is_same_v<T, double>) {
+        if (value.isDouble()) { field = value.toDouble(); return; }
+    } else if constexpr (std::is_same_v<T, bool>) {
+        if (value.isBool()) { field = value.toBool(); return; }
+    } else if constexpr (std::is_same_v<T, schema::ClipTextStyleAlign>) {
+        if (value.isString()) {
+            if (const auto align = schema::fromJsonString_ClipTextStyleAlign(value.toString())) { field = *align; return; }
+        }
+    } else if constexpr (std::is_same_v<T, schema::Box<schema::ShapeFill>>) {
+        field = T(schema::fromJson_ShapeFill(value));  // json-boundary: the payload's fill object
+        return;
+    } else {
+        using Part = std::decay_t<decltype(std::declval<const T&>().get())>;
+        if (value.isObject()) { field = T(Part::fromJson(value.toObject())); return; }  // json-boundary: the payload's decoration object
+    }
+    extras.insert(key, value);
+}
+
+// One required style field (text, fontSizePx, color) set from a payload value. A value of the
+// wrong type leaves the field absent and stays in the extras.
+template <typename Style, typename T>
+void putRequiredStyleField(Style& style, T& field, typename Style::Field bit, const QString& key, const QJsonValue& value) {
+    schema::dropExtrasKey(style.extras, key);
+    bool set = false;
+    if constexpr (std::is_same_v<T, QString>) {
+        set = value.isString();
+        field = set ? value.toString() : QString();
+    } else {
+        set = value.isDouble();
+        field = set ? value.toDouble() : T{};
+    }
+    style.setOmitted(bit, !set);
+    if (!set) { style.extras.insert(key, value); }
+}
+
+// `style.insert(key, value)` on a typed caption style, field by field.
+void setCaptionStyleField(schema::CaptionStyle& style, const QString& key, const QJsonValue& value) {
+#define NT_STYLE(f) if (key == QLatin1String(#f)) { putStyleField(style.f, style.extras, key, value); return; }
+    NT_STYLE(fontFamily) NT_STYLE(fontSizeFrac) NT_STYLE(color) NT_STYLE(activeColor) NT_STYLE(outline)
+    NT_STYLE(bottomMarginFrac) NT_STYLE(background)
+#undef NT_STYLE
+    schema::dropExtrasKey(style.extras, key);
+    if (!value.isUndefined()) { style.extras.insert(key, value); }
+}
+
+// `style.insert(key, value)` on a typed text style, field by field. An undefined value removes the key.
+void setTextStyleField(schema::ClipTextStyle& style, const QString& key, const QJsonValue& value) {
+    using F = schema::ClipTextStyle::Field;
+    if (key == u"text") { putRequiredStyleField(style, style.text, F::Text, key, value); return; }
+    if (key == u"fontSizePx") { putRequiredStyleField(style, style.fontSizePx, F::FontSizePx, key, value); return; }
+    if (key == u"color") { putRequiredStyleField(style, style.color, F::Color, key, value); return; }
+#define NT_STYLE(f) if (key == QLatin1String(#f)) { putStyleField(style.f, style.extras, key, value); return; }
+    NT_STYLE(path) NT_STYLE(fontFamily) NT_STYLE(fontWeight) NT_STYLE(align) NT_STYLE(maxWidthFrac) NT_STYLE(fontStyle)
+    NT_STYLE(letterSpacingPx) NT_STYLE(lineHeight) NT_STYLE(verticalAlign) NT_STYLE(strikethrough) NT_STYLE(stroke)
+    NT_STYLE(shadow) NT_STYLE(background) NT_STYLE(fill)
+#undef NT_STYLE
+    schema::dropExtrasKey(style.extras, key);
+    if (!value.isUndefined()) { style.extras.insert(key, value); }
+}
+
+// A text style with each required field absent: the typed form of the JSON object {}.
+schema::ClipTextStyle absentTextStyle() {
+    schema::ClipTextStyle style;
+    using F = schema::ClipTextStyle::Field;
+    for (const auto field : {F::Text, F::FontSizePx, F::Color}) { style.setOmitted(field, true); }
     return style;
 }
 
@@ -957,8 +1028,7 @@ app::EditResult setClipParamsEdit(const schema::Root& root, const QJsonObject& p
             setField(c, key, style);
             continue;
         } else if (key == u"captionStyle") {
-            const bool captioned = c.caption().has_value() || c.extras.value(u"caption").isObject();
-            if (!value.isObject() || !captioned) { throw OpError("Clip carries no caption to style"); }
+            if (!value.isObject() || !c.caption()) { throw OpError("Clip carries no caption to style"); }
             const auto update = value.toObject();
             validateFontFamily(update.value(u"fontFamily"));
             validateStyleRange(update, QStringLiteral("fontSizeFrac"), 0, 1, true);
@@ -966,17 +1036,14 @@ app::EditResult setClipParamsEdit(const schema::Root& root, const QJsonObject& p
             validateStyleFields(update, {"fontSizeFrac", "bottomMarginFrac"}, {"fontFamily", "color", "activeColor"});
             validateStyleDecoration(update.value(u"outline"), {"widthPx"});
             validateStyleDecoration(update.value(u"background"), {"paddingPx"});
-            if (c.caption()) {
-                auto caption = c.caption()->get();
-                const auto style = caption.style ? caption.style->get().toJson() : caption.extras.value(u"style").toObject();
-                caption.style = schema::Box<schema::CaptionStyle>(schema::CaptionStyle::fromJson(mergedObject(style, update)));
-                schema::dropExtrasKey(caption.extras, QStringLiteral("style"));
-                setClipCaption(c, std::move(caption));
-            } else {
-                auto caption = c.extras.value(u"caption").toObject();
-                caption.insert(QStringLiteral("style"), mergedObject(caption.value(u"style").toObject(), update));
-                setField(c, QStringLiteral("caption"), caption);
-            }
+            // A clip parses every caption object, so an extras caption is never an object here.
+            auto caption = c.caption()->get();
+            // An extras style is not an object (the caption parses every style object): it merges as {}.
+            auto style = caption.style ? caption.style->get() : schema::CaptionStyle{};
+            for (auto field = update.begin(); field != update.end(); ++field) { setCaptionStyleField(style, field.key(), field.value()); }
+            caption.style = schema::Box<schema::CaptionStyle>(std::move(style));
+            schema::dropExtrasKey(caption.extras, QStringLiteral("style"));
+            setClipCaption(c, std::move(caption));
             continue;
         } else if (key == u"fontSizePx") {
             if (!finiteNumber(value) || value.toDouble() <= 0) { throw OpError("fontSizePx must be positive and finite"); }
@@ -1103,16 +1170,14 @@ app::EditResult setClipParamsEdit(const schema::Root& root, const QJsonObject& p
         }
     }
     if (patch.contains(u"textStyle") || patch.contains(u"fontSizePx")) {
-        auto style = c.textStyle() ? c.textStyle()->get().toJson() : c.extras.value(u"textStyle").toObject();
+        // A clip parses every text style object, so an extras text style merges as {}.
+        auto style = c.textStyle() ? c.textStyle()->get() : absentTextStyle();
         auto update = patch.value(u"textStyle").toObject();
-        if (patch.contains(u"fontSizePx") && update.isEmpty() && style.isEmpty()) { throw OpError("Clip carries no text to size"); }
+        if (patch.contains(u"fontSizePx") && update.isEmpty() && style == absentTextStyle()) { throw OpError("Clip carries no text to size"); }
         const QStringList required{"text", "fontSizePx", "color"};
         for (auto field = update.begin(); field != update.end(); ++field) {
-            if (field.value().isNull() && !required.contains(field.key())) {
-                style.remove(field.key());
-            } else {
-                style.insert(field.key(), field.value());
-            }
+            const bool remove = field.value().isNull() && !required.contains(field.key());
+            setTextStyleField(style, field.key(), remove ? QJsonValue(QJsonValue::Undefined) : field.value());
         }
         for (auto field = update.begin(); field != update.end();) {
             if (field.value().isNull() && !required.contains(field.key())) {
@@ -1122,11 +1187,12 @@ app::EditResult setClipParamsEdit(const schema::Root& root, const QJsonObject& p
             }
         }
         if (patch.contains(u"fontSizePx")) {
-            style.insert(QStringLiteral("fontSizePx"), patch.value(u"fontSizePx"));
+            setTextStyleField(style, QStringLiteral("fontSizePx"), patch.value(u"fontSizePx"));
             update.insert(QStringLiteral("fontSizePx"), patch.value(u"fontSizePx"));
         }
-        if (!style.contains(u"color")) { style.insert(QStringLiteral("color"), "#FFFFFF"); }
-        if (!style.value(u"text").isString() || !style.value(u"fontSizePx").isDouble() || !style.value(u"color").isString()) {
+        using TF = schema::ClipTextStyle::Field;
+        if (!style.has(TF::Color) && !style.extras.contains(u"color")) { style = style.withColor(QStringLiteral("#FFFFFF")); }
+        if (!style.has(TF::Text) || !style.has(TF::FontSizePx) || !style.has(TF::Color)) {
             throw OpError("Text style requires text, fontSizePx and color");
         }
         const QStringList numbers{"fontSizePx", "fontWeight", "maxWidthFrac", "letterSpacingPx", "lineHeight"};
@@ -1157,7 +1223,8 @@ app::EditResult setClipParamsEdit(const schema::Root& root, const QJsonObject& p
         if (update.contains(u"verticalAlign") && !QStringList{"top", "middle", "bottom"}.contains(update.value(u"verticalAlign").toString())) {
             throw OpError("Invalid vertical alignment");
         }
-        setField(c, QStringLiteral("textStyle"), style);
+        c.editCold([&](auto& cold) { cold.textStyle = schema::Box<schema::ClipTextStyle>(std::move(style)); });
+        schema::dropExtrasKey(c.extras, QStringLiteral("textStyle"));
     }
     Clips clips(doc.clips.begin(), doc.clips.end());
     for (std::size_t i = 0; i < clips.size(); ++i) { clips[i] = *doc.clips[i]; }

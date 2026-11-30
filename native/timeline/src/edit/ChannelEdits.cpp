@@ -74,7 +74,7 @@ QJsonValue effectKeyValue(const TrackEffect& effect, const QString& key) {
 // One patch key on one typed effect. A value that does not decode into its field goes to `extras`, as a parse does.
 #define NT_REQ(M, F)                                                                          \
     if (key == QLatin1String(#M)) {                                                           \
-        const auto probe = T::fromJson(QJsonObject{{key, value}});                            \
+        const auto probe = T::fromJson(QJsonObject{{key, value}});  /* json-boundary: one payload value parses as its effect field */ \
         if (probe.has(T::Field::F)) {                                                         \
             e.M = probe.M;                                                                    \
             e.setOmitted(T::Field::F, false);                                                 \
@@ -87,7 +87,7 @@ QJsonValue effectKeyValue(const TrackEffect& effect, const QString& key) {
     }
 #define NT_OPT(M)                                                                             \
     if (key == QLatin1String(#M)) {                                                           \
-        const auto probe = T::fromJson(QJsonObject{{key, value}});                            \
+        const auto probe = T::fromJson(QJsonObject{{key, value}});  /* json-boundary: one payload value parses as its effect field */ \
         if (probe.M.has_value()) {                                                            \
             e.M = probe.M;                                                                    \
             schema::dropExtrasKey(e.extras, key);                                             \
@@ -214,7 +214,7 @@ void applyKey(TrackEffect& effect, const QString& key, const QJsonValue& value) 
     }
     if (key == u"type") {
         if (effectKeyValue(effect, key) == value) { return; }
-        auto next = schema::fromJson_TrackEffect(QJsonObject{{"type", value}});
+        auto next = schema::fromJson_TrackEffect(QJsonObject{{"type", value}});  // json-boundary: a new effect of the payload type
         const auto old = std::visit(
             [](const auto& item) -> Fields {
                 if constexpr (std::is_same_v<std::decay_t<decltype(item)>, QJsonValue>) { return {}; }
@@ -280,7 +280,7 @@ void editMaster(TimelineMasterChannel& master, const QString& action, const QJso
             const auto value = p[QStringLiteral("effect")];
             const auto effect = value.isString() ? makeTrackEffect(value.toString()) : value.toObject();
             if (effect.empty()) { return; }
-            effects = std::move(effects).push_back(schema::fromJson_TrackEffect(effect));
+            effects = std::move(effects).push_back(schema::fromJson_TrackEffect(effect));  // json-boundary: the payload effect
             if (!hasVolume(master)) { master = master.withVolumeDb(0.0); }
         } else {
             bool found = false;
@@ -340,7 +340,7 @@ bool isVolumeLane(const AutomationLane& lane) {
     return mixer && mixer->kindOr() == u"mixer" && mixer->paramOr() == u"volumeDb";
 }
 
-schema::AutomationTarget targetOf(const QJsonObject& target) { return schema::fromJson_AutomationTarget(target); }
+schema::AutomationTarget targetOf(const QJsonObject& target) { return schema::fromJson_AutomationTarget(target); }  // json-boundary: the payload target
 
 QString instrumentType(const TimelineTrack& track) {
     if (!track.instrument) { return {}; }
@@ -615,7 +615,7 @@ List<Point> writePass(const List<Point>& points, const QJsonObject& pass, double
     }
     for (const auto& sample : nt::automation::thinAutomationSamples(pass[QStringLiteral("samples")].toArray(), tolerance)) {
         const auto raw = sample.toObject();
-        next.push_back(Point::fromJson(QJsonObject{{"timeMs", raw[QStringLiteral("timeMs")]}, {"value", raw[QStringLiteral("value")]}}));
+        next.push_back(Point::fromJson(QJsonObject{{"timeMs", raw[QStringLiteral("timeMs")]}, {"value", raw[QStringLiteral("value")]}}));  // json-boundary: the payload samples
     }
     next.push_back(makePoint(end, after));
     std::stable_sort(next.begin(), next.end(), [](const Point& a, const Point& b) { return a.timeMsOr() < b.timeMsOr(); });
@@ -689,7 +689,7 @@ TimelineTrack editTrack(TimelineTrack track, const QString& action, const QJsonO
             track.automation.reset();
         } else {
             std::vector<AutomationLane> lanes;
-            for (const auto& value : automation) { lanes.push_back(AutomationLane::fromJson(value.toObject())); }
+            for (const auto& value : automation) { lanes.push_back(AutomationLane::fromJson(value.toObject())); }  // json-boundary: the payload automation
             track.automation = List<AutomationLane>(lanes.begin(), lanes.end());
         }
         schema::dropExtrasKey(track.extras, QStringLiteral("automation"));
@@ -802,7 +802,7 @@ app::EditResult editTrackEffects(const QString& action, const schema::Root& root
                 if (effect.isEmpty()) { return {}; }
                 effect.insert(QStringLiteral("id"), newId());
             }
-            effects = std::move(effects).push_back(schema::fromJson_TrackEffect(effect));
+            effects = std::move(effects).push_back(schema::fromJson_TrackEffect(effect));  // json-boundary: the payload effect
         } else if (action == u"updateTrackEffect") {
             const auto patch = payload.value(QStringLiteral("patch")).toObject();
             for (std::size_t j = 0; j < effects.size(); ++j) {

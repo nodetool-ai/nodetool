@@ -1,13 +1,13 @@
 #pragma once
 
 // Step Sequencer assistant operations (SQ49-SQ55) and factory pattern library (SQ44).
-// Document transforms operating on raw sequence JSON so MusicAssistant can
+// Typed document transforms, so MusicAssistant and the step sequencer can
 // validate before committing one undo step through TimelineModel::applyEdit.
 //
 // Thread affinity: application thread only. Library configuration belongs to the
 // application object. Operations reject worker-thread calls before accessing it.
 
-#include "app/EditRegistry.h"
+#include "model/generated/TimelineSchema.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -18,13 +18,16 @@
 
 namespace nt::midi {
 
+// The outcome of one op. `result` is the tool result for the agent or the UI.
 struct StepPatternOpOutcome {
     bool ok = false;
-    bool mutated = false;
-    QJsonObject nextDocument;
+    schema::Root root;  // the next document. Null: the op changed nothing.
     QJsonObject result;
     QString error;
 };
+
+// Makes the id of a new clip or track. Empty: a random UUID. Tests pass a counter.
+using StepPatternIds = std::function<QString()>;
 
 // The 32 step sequencer tool schemas (SQ49-SQ55), each with `timeline_id`
 // required and no other property allowed (TS strictParams).
@@ -50,12 +53,9 @@ struct StepPatternOpOutcome {
 void setUserStepPatternLibraryRoot(const QString& root);
 [[nodiscard]] QString userStepPatternLibraryRoot();
 
-// Runs one op without mutating `document`. Library operations also persist files.
-[[nodiscard]] StepPatternOpOutcome runStepPatternOp(const QJsonObject& document, const QString& name,
-                                                    const QJsonObject& args);
-
-// The one undo step of a step sequencer edit: a typed edit that runs `run` on
-// the JSON form of the document and reconciles the result. A refusal throws.
-[[nodiscard]] app::Edit stepPatternEdit(std::function<QJsonObject(const QJsonObject&)> run);
+// Runs one op on the typed document (typed-document.md D9). A null `root`
+// reads as an empty document. Library operations also persist files.
+[[nodiscard]] StepPatternOpOutcome runStepPatternOp(const schema::Root& root, const QString& name, const QJsonObject& args,
+                                                    const StepPatternIds& newId = {});
 
 }  // namespace nt::midi
