@@ -1,4 +1,5 @@
 #pragma once
+#include "NativeGameTypes.h"
 #include "assets/PreparedAssets.h"
 #include "document/Schema.h"
 #include <QMatrix4x4>
@@ -29,14 +30,20 @@ struct DecalWork3D {
 inline constexpr DecalWork3D DecalLimits3D{4096, 200000, 4096, 196608};
 inline constexpr std::size_t NativeDecalReceiverTriangleLimit3D = 200000;
 
-// CPU projection cache. The host draws these world-space triangles with the
-// scene's lit material, depth writes disabled and polygon offset (-2, -2).
+// Render thread only. CPU projection cache. The host draws these world-space
+// triangles with the scene's lit material, depth writes disabled and polygon
+// offset (-2, -2).
 class Decals3D {
 public:
   Decals3D();
   ~Decals3D();
   Decals3D(const Decals3D &) = delete;
   Decals3D &operator=(const Decals3D &) = delete;
+  const std::vector<DecalBatch3D> &
+  prepareTyped(const schema::NativeFrame3D &frame,
+               const std::shared_ptr<const DecalModels3D> &models,
+               const DecalTransforms3D &worldTransforms,
+               const schema::NativeGame3dDocument *document = nullptr);
   const std::vector<DecalBatch3D> &
   prepare(const Json &frame, const std::shared_ptr<const DecalModels3D> &models,
           const DecalTransforms3D &worldTransforms,

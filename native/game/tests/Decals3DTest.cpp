@@ -76,6 +76,262 @@ void drops(const Decals3D &decals, Action action, const std::string &message) {
                   });
   require(rejected, message.c_str());
 }
+schema::NativeFrameEntity3D typedReceiver(std::string id = "receiver",
+                                          std::string modelAsset = "model") {
+  schema::NativeFrameEntity3D entity;
+  entity.id = std::move(id);
+  if (!modelAsset.empty()) {
+    schema::NativeFrameEntity3DVisualModel visual;
+    visual.kind = "model";
+    visual.assetId = std::move(modelAsset);
+    entity.visual = std::move(visual);
+  }
+  return entity;
+}
+schema::NativeFrameEntity3D typedDecal(std::string id = "mark",
+                                       std::string assetId = "image",
+                                       int64_t order = 0,
+                                       std::string receiverId = "receiver",
+                                       double opacity = 0.75) {
+  schema::NativeFrameEntity3D entity;
+  entity.id = std::move(id);
+  schema::NativeGameDecal3D settings;
+  settings.assetId = std::move(assetId);
+  settings.receiverId = std::move(receiverId);
+  settings.size = {1.0, 1.0, 1.0};
+  settings.opacity = opacity;
+  settings.renderOrder = order;
+  entity.decal3d = std::move(settings);
+  return entity;
+}
+schema::NativeFrame3D
+typedFrame(std::vector<schema::NativeFrameEntity3D> marks = {typedDecal()}) {
+  schema::NativeFrame3D result;
+  result.entities.push_back(typedReceiver());
+  int64_t nextOrder = 0;
+  for (auto &mark : marks) {
+    result.authoredOrder.emplace(mark.id, nextOrder++);
+    result.entities.push_back(std::move(mark));
+  }
+  return result;
+}
+void testPrepareTyped() {
+  auto model = plane();
+  auto models = std::make_shared<DecalModels3D>();
+  models->emplace("model", model);
+  DecalTransforms3D transforms{{"receiver", QMatrix4x4()},
+                               {"mark", QMatrix4x4()}};
+  Decals3D decals;
+
+  // 1. Direct typed projection, bounds, UVs, normals, metadata.
+  const auto input = typedFrame();
+  const auto &initial = decals.prepareTyped(input, models, transforms);
+  require(initial.size() == 1 && !initial[0].vertices->empty(),
+          "typed: projected planar geometry");
+  require(initial[0].entityId == "mark" && initial[0].assetId == "image",
+          "typed: batch identifiers");
+  near(initial[0].opacity, 0.75F, "typed: batch opacity");
+  require(initial[0].renderOrder == 0 && initial[0].authoredOrder == 0,
+          "typed: batch ordering fields");
+  near(area(*initial[0].vertices), 1, "typed: projector clipping area");
+  for (const auto &vertex : *initial[0].vertices) {
+    require(std::abs(vertex.x) <= .5001F && std::abs(vertex.y) <= .5001F,
+            "typed: clipped vertices stay inside projector");
+    near(vertex.u, .5F + vertex.x, "typed: projector horizontal UV");
+    near(vertex.v, .5F + vertex.y, "typed: projector vertical UV");
+    near(vertex.nz, 1, "typed: receiver normal");
+  }
+
+  // 2. Steady-frame caching and opacity-only revision bump.
+  const auto vertices = initial[0].vertices;
+  const auto revision = decals.revision();
+  const auto builds = decals.projectionBuilds();
+  const auto initialChecks = decals.aggregateChecks();
+  for (int i = 0; i < 60; ++i) {
+    decals.prepareTyped(input, models, transforms);
+  }
+  require(decals.revision() == revision && decals.projectionBuilds() == builds,
+          "typed: steady frame skips geometry rebuild");
+  require(decals.lastWork().sourceTriangles == 0 &&
+              decals.lastWork().candidateTriangles == 0,
+          "typed: steady frame skips triangle walks");
+  require(decals.aggregateChecks() == initialChecks,
+          "typed: steady receiver skips aggregate validation");
+
+  auto faded = input;
+  faded.entities[1].decal3d->opacity = 0.25;
+  const auto &fadedBatches = decals.prepareTyped(faded, models, transforms);
+  require(fadedBatches[0].vertices == vertices,
+          "typed: opacity change reuses geometry");
+  near(fadedBatches[0].opacity, 0.25F, "typed: updated opacity");
+  require(decals.projectionBuilds() == builds && decals.revision() > revision,
+          "typed: opacity changes draw revision only");
+
+  // 3. Transform invalidation (rotation and non-uniform scale).
+  transforms.at("mark").rotate(45, {0, 0, 1});
+  near(area(*decals.prepareTyped(input, models, transforms)[0].vertices), 1,
+       "typed: rotated projector clipping area");
+  transforms.at("mark").setToIdentity();
+  transforms.at("mark").scale(2, 1, 1);
+  near(area(*decals.prepareTyped(input, models, transforms)[0].vertices), 2,
+       "typed: scaled projector clipping area");
+  transforms.at("mark").setToIdentity();
+
+  // 4. Despawn cache eviction (both projection cache and receiver eligibility).
+  const auto buildsBeforeDespawn = decals.projectionBuilds();
+  const auto checksBeforeDespawn = decals.aggregateChecks();
+  auto removed = input;
+  removed.entities.erase(removed.entities.begin() + 1);
+  require(decals.prepareTyped(removed, models, transforms).empty(),
+          "typed: despawn clears active batch");
+  const auto &respawned = decals.prepareTyped(input, models, transforms);
+  require(respawned.size() == 1 &&
+              decals.projectionBuilds() == buildsBeforeDespawn + 1 &&
+              decals.aggregateChecks() == checksBeforeDespawn + 1,
+          "typed: despawn evicts cached projection and receiver eligibility");
+
+  // 5. Typed document child grouping (default initialSceneId and explicit sceneId).
+  auto grouped = typedFrame();
+  grouped.entities[0].visual.reset();
+  grouped.entities.push_back(typedReceiver("model-child", "model"));
+  transforms.emplace("model-child", QMatrix4x4());
+  schema::NativeGame3dDocument doc;
+  doc.initialSceneId = "scene-a";
+  schema::NativeGameScene sceneA;
+  sceneA.id = "scene-a";
+  schema::NativeGameEntity docReceiver;
+  docReceiver.id = "receiver";
+  schema::NativeGameEntity docChild;
+  docChild.id = "model-child";
+  docChild.parentId = "receiver";
+  sceneA.entities = {docReceiver, docChild};
+  schema::NativeGameScene sceneB;
+  sceneB.id = "scene-b";
+  sceneB.entities = {docReceiver};
+  doc.scenes = {sceneA, sceneB};
+  near(area(*decals.prepareTyped(grouped, models, transforms, &doc)[0].vertices),
+       1, "typed: authored document restores receiver child grouping");
+  grouped.sceneId = "scene-b";
+  drops(
+      decals,
+      [&] {
+        require(decals.prepareTyped(grouped, models, transforms, &doc).empty(),
+                "typed: explicit sceneId without child drops decal");
+      },
+      "no rigid model meshes");
+
+  // 6. authoredOrder and renderOrder sorting.
+  transforms.emplace("z", QMatrix4x4());
+  transforms.emplace("a", QMatrix4x4());
+  auto ordering =
+      typedFrame({typedDecal("z", "late", 0), typedDecal("a", "early", 0)});
+  ordering.authoredOrder = {{"z", 1}, {"a", 0}};
+  const auto &tieBroken = decals.prepareTyped(ordering, models, transforms);
+  require(tieBroken.size() == 2 && tieBroken[0].entityId == "a" &&
+              tieBroken[1].entityId == "z",
+          "typed: authoredOrder breaks renderOrder ties");
+  ordering.entities[1].decal3d->renderOrder = 2; // "z"
+  ordering.entities[2].decal3d->renderOrder = 5; // "a"
+  const auto &byRenderOrder = decals.prepareTyped(ordering, models, transforms);
+  require(byRenderOrder.size() == 2 && byRenderOrder[0].entityId == "z" &&
+              byRenderOrder[1].entityId == "a",
+          "typed: renderOrder sorts ahead of authoredOrder");
+
+  // 7. Receiver validation & bounds/limits.
+  auto badSize = input;
+  badSize.entities[1].decal3d->size.x = 0.0;
+  drops(
+      decals, [&] { decals.prepareTyped(badSize, models, transforms); },
+      "world extents");
+  auto oversized = input;
+  oversized.entities[1].decal3d->size.y = 1000001.0;
+  drops(
+      decals, [&] { decals.prepareTyped(oversized, models, transforms); },
+      "world extents");
+
+  auto primitiveFrame = input;
+  schema::NativeGameVisualPrimitive primVisual;
+  primVisual.kind = "primitive";
+  primitiveFrame.entities[0].visual = primVisual;
+  drops(
+      decals, [&] { decals.prepareTyped(primitiveFrame, models, transforms); },
+      "prepared rigid models");
+
+  auto camRelFrame = input;
+  std::get<schema::NativeFrameEntity3DVisualModel>(
+      *camRelFrame.entities[0].visual)
+      .cameraRelative = true;
+  drops(
+      decals, [&] { decals.prepareTyped(camRelFrame, models, transforms); },
+      "camera relative");
+
+  auto maskedMat = plane();
+  ModelMaterial maskMaterial;
+  maskMaterial.alphaMode = "MASK";
+  maskedMat->materials.push_back(maskMaterial);
+  maskedMat->meshes[0][0].material = 0;
+  models->at("model") = maskedMat;
+  drops(
+      decals, [&] { decals.prepareTyped(input, models, transforms); },
+      "alpha masking");
+
+  auto dense = plane();
+  dense->meshes[0][0].indices.clear();
+  for (std::size_t i = 0; i < DecalLimits3D.candidateTriangles + 1; ++i) {
+    dense->meshes[0][0].indices.insert(dense->meshes[0][0].indices.end(),
+                                       {0, 1, 2});
+  }
+  models->at("model") = dense;
+  drops(
+      decals, [&] { decals.prepareTyped(input, models, transforms); },
+      "candidate triangle");
+  const auto failedBuilds = decals.projectionBuilds();
+  for (int i = 0; i < 30; ++i) {
+    require(decals.prepareTyped(input, models, transforms).empty(),
+            "typed: intrinsic failure stays dropped");
+  }
+  require(decals.projectionBuilds() == failedBuilds &&
+              decals.lastWork().candidateTriangles == 0,
+          "typed: intrinsic failure cache skips repeated triangle work");
+
+  auto huge = plane();
+  auto &hugePrimitive = huge->meshes[0][0];
+  hugePrimitive.vertices.resize(7);
+  hugePrimitive.vertices[4].position = {100, 100, 0};
+  hugePrimitive.vertices[5].position = {101, 100, 0};
+  hugePrimitive.vertices[6].position = {100, 101, 0};
+  hugePrimitive.indices = {0, 1, 2};
+  for (std::size_t i = 0; i < NativeDecalReceiverTriangleLimit3D; ++i) {
+    hugePrimitive.indices.insert(hugePrimitive.indices.end(), {4, 5, 6});
+  }
+  models->at("model") = huge;
+  drops(
+      decals,
+      [&] {
+        require(decals.prepareTyped(input, models, transforms).empty(),
+                "typed: aggregate cap rejects before broadphase");
+      },
+      "aggregate receiver triangle cap");
+  require(decals.lastWork().sourceTriangles == 0 &&
+              decals.lastWork().candidateTriangles == 0,
+          "typed: aggregate cap precedes triangle work");
+
+  models->at("model") = plane();
+  std::vector<schema::NativeFrameEntity3D> manyMarks;
+  for (int i = 0; i < 33; ++i) {
+    const auto id = "typed-mark-" + std::to_string(i);
+    manyMarks.push_back(typedDecal(id));
+    transforms.emplace(id, QMatrix4x4());
+  }
+  drops(
+      decals,
+      [&] {
+        const auto &capped =
+            decals.prepareTyped(typedFrame(manyMarks), models, transforms);
+        require(capped.size() == 32, "typed: active decals capped at 32");
+      },
+      "count limit");
+}
 } // namespace
 int main() {
   try {
@@ -333,6 +589,7 @@ int main() {
     require(decals.lastWork().outputVertices == 0,
             "clear resets work and resources");
     require(decals.diagnostics().empty(), "clear resets diagnostics");
+    testPrepareTyped();
     std::cout << "Decal geometry clipping, transforms, ordering, cache and "
                  "limits passed\n";
   } catch (const std::exception &error) {

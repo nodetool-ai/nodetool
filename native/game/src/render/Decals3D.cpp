@@ -1,4 +1,5 @@
 #include "Decals3D.h"
+#include "NativeGameJsonCodec.h"
 #include <QQuaternion>
 #include <QVector3D>
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <set>
 #include <span>
 #include <utility>
+#include <variant>
 
 namespace nodetool::game {
 namespace {
@@ -56,11 +58,31 @@ void budget(std::size_t count, std::size_t limit, const char *name) {
 QMatrix4x4 matrix(const Matrix4 &value) {
   return QMatrix4x4(value.data()).transposed();
 }
-Json matrixKey(const QMatrix4x4 &value) {
-  Json result = Json::array();
-  for (const auto component : std::span(value.constData(), 16)) {
-    require(std::isfinite(component), "transform must be finite");
-    result.push_back(component);
+struct MatrixKey {
+  std::array<float, 16> values{};
+  bool operator==(const MatrixKey &) const = default;
+};
+struct ReceiverSourceKey {
+  std::string modelId;
+  std::uintptr_t identity = 0;
+  MatrixKey world;
+  bool operator==(const ReceiverSourceKey &) const = default;
+};
+struct ProjectionKey {
+  double sizeX = 0;
+  double sizeY = 0;
+  double sizeZ = 0;
+  MatrixKey projector;
+  std::string receiverId;
+  std::vector<ReceiverSourceKey> sources;
+  bool operator==(const ProjectionKey &) const = default;
+};
+MatrixKey matrixKey(const QMatrix4x4 &value) {
+  MatrixKey result;
+  const auto data = std::span(value.constData(), 16);
+  for (std::size_t i = 0; i < 16; ++i) {
+    require(std::isfinite(data[i]), "transform must be finite");
+    result.values[i] = data[i];
   }
   return result;
 }
@@ -73,7 +95,8 @@ Bounds transformedBounds(const Bounds &local, const QMatrix4x4 &transform) {
   }
   return result;
 }
-Projector projector(const QMatrix4x4 &transform, const Json &settings) {
+Projector projector(const QMatrix4x4 &transform,
+                    const schema::NativeGameDecal3D &settings) {
   require(std::abs(transform.determinant()) > 1e-12F,
           "projector transform is singular");
   QVector3D scale;
@@ -93,14 +116,15 @@ Projector projector(const QMatrix4x4 &transform, const Json &settings) {
   result.world.translate(transform.column(3).toVector3D());
   result.world.rotate(QQuaternion::fromRotationMatrix(rotation).normalized());
   result.inverse = result.world.inverted();
-  const auto &size = settings.at("size");
-  result.size = {size.at("x").get<float>() * std::abs(scale.x()),
-                 size.at("y").get<float>() * std::abs(scale.y()),
-                 size.at("z").get<float>() * std::abs(scale.z())};
+  const std::array<double, 3> worldSize{
+      settings.size.x * static_cast<double>(std::abs(scale.x())),
+      settings.size.y * static_cast<double>(std::abs(scale.y())),
+      settings.size.z * static_cast<double>(std::abs(scale.z()))};
   for (int axis = 0; axis < 3; ++axis) {
-    require(std::isfinite(result.size[axis]) && result.size[axis] > 0 &&
-                result.size[axis] <= 1000000,
+    require(std::isfinite(worldSize[axis]) && worldSize[axis] > 0 &&
+                worldSize[axis] <= 1000000,
             "world extents must be positive and at most 1000000 units");
+    result.size[axis] = static_cast<float>(worldSize[axis]);
   }
   Bounds local;
   local.add(-result.size * .5F);
@@ -263,28 +287,59 @@ void checkReceiverTriangles(const std::vector<Receiver> &receivers) {
     }
   }
 }
+void validateReceiverGltfSource(const AssetJson &source) {
+  if (!source.is_object()) {
+    return;
+  }
+  if (const auto nodes = source.find("nodes");
+      nodes != source.end() && nodes->is_array()) {
+    for (const auto &node : *nodes) {
+      if (node.is_object()) {
+        if (const auto extensions = node.find("extensions");
+            extensions != node.end() && extensions->is_object()) {
+          require(!extensions->contains("EXT_mesh_gpu_instancing"),
+                  "receivers must not use instancing");
+        }
+      }
+    }
+  }
+  if (const auto meshes = source.find("meshes");
+      meshes != source.end() && meshes->is_array()) {
+    for (const auto &mesh : *meshes) {
+      if (mesh.is_object()) {
+        if (const auto primitives = mesh.find("primitives");
+            primitives != mesh.end() && primitives->is_array()) {
+          for (const auto &primitive : *primitives) {
+            if (primitive.is_object()) {
+              require(!primitive.contains("targets"),
+                      "receivers must not have morph targets");
+            }
+          }
+        }
+      }
+    }
+  }
+  if (const auto materials = source.find("materials");
+      materials != source.end() && materials->is_array()) {
+    for (const auto &material : *materials) {
+      if (material.is_object()) {
+        const auto mode = material.find("alphaMode");
+        require(mode == material.end() ||
+                    (mode->is_string() &&
+                     mode->get_ref<const std::string &>() == "OPAQUE"),
+                "receivers must use opaque materials without alpha masking");
+      }
+    }
+  }
+}
 void projectReceiver(const Receiver &receiver, const Projector &projection,
                      DecalWork3D &work, std::vector<DecalVertex3D> &vertices) {
   const auto &model = *receiver.model;
   require(model.animations.empty(),
           "receivers must be static rigid models without animation");
-  for (const auto &node : model.source.value("nodes", Json::array())) {
-    require(!node.value("extensions", Json::object())
-                 .contains("EXT_mesh_gpu_instancing"),
-            "receivers must not use instancing");
-  }
-  for (const auto &mesh : model.source.value("meshes", Json::array())) {
-    for (const auto &primitive : mesh.value("primitives", Json::array())) {
-      require(!primitive.contains("targets"),
-              "receivers must not have morph targets");
-    }
-  }
-  for (const auto &material : model.source.value("materials", Json::array())) {
-    require(material.value("alphaMode", std::string("OPAQUE")) == "OPAQUE",
-            "receivers must use opaque materials without alpha masking");
-  }
+  validateReceiverGltfSource(model.source);
   struct Pending {
-    int node;
+    int node = -1;
     QMatrix4x4 parent;
   };
   std::vector<Pending> pending;
@@ -312,22 +367,36 @@ void projectReceiver(const Receiver &receiver, const Projector &projection,
     }
     for (const auto &primitive : model.meshes.at(node.mesh)) {
       if (primitive.material >= 0) {
-        require(model.materials.at(primitive.material).color[3] >= 1,
+        const auto &material = model.materials.at(primitive.material);
+        require(material.alphaMode == "OPAQUE",
+                "receivers must use opaque materials without alpha masking");
+        require(material.color[3] >= 1,
                 "receiver materials must be fully opaque");
       }
       projectPrimitive(primitive, world, projection, work, vertices);
     }
   }
 }
+std::size_t authoredOrderOf(const schema::NativeFrame3D &frame,
+                            const std::string &id, std::size_t fallback) {
+  const auto found = frame.authoredOrder.find(id);
+  if (found == frame.authoredOrder.end() || found->second < 0) {
+    return fallback;
+  }
+  return static_cast<std::size_t>(found->second);
+}
 } // namespace
 struct Decals3D::State {
   struct Eligibility {
+    // Shared model ownership keeps receiver pointers alive for cache identity.
     std::vector<std::shared_ptr<const PreparedModel>> models;
     std::string code, error;
   };
   struct Entry {
-    Json key;
+    ProjectionKey key;
+    // Shared between the projection cache and returned DecalBatch3D snapshots.
     std::shared_ptr<const std::vector<DecalVertex3D>> vertices;
+    // Shared model ownership keeps receiver pointers alive for cache identity.
     std::vector<std::shared_ptr<const PreparedModel>> models;
     bool failed = false;
   };
@@ -359,33 +428,36 @@ void Decals3D::clear() {
   state_->reported.clear();
   ++state_->revision;
 }
-const std::vector<DecalBatch3D> &Decals3D::prepare(
-    const Json &frame, const std::shared_ptr<const DecalModels3D> &models,
-    const DecalTransforms3D &worldTransforms, const Json *document) {
+const std::vector<DecalBatch3D> &Decals3D::prepareTyped(
+    const schema::NativeFrame3D &frame,
+    const std::shared_ptr<const DecalModels3D> &models,
+    const DecalTransforms3D &worldTransforms,
+    const schema::NativeGame3dDocument *document) {
   auto &state = *state_;
-  std::map<std::string, const Json *> entities;
+  std::map<std::string, const schema::NativeFrameEntity3D *> entities;
   std::map<std::string, std::vector<std::string>> children;
-  for (const auto &entity : frame.at("entities")) {
-    const auto id = entity.at("id").get<std::string>();
-    entities.emplace(id, &entity);
-    if (entity.contains("parentId")) {
-      children[entity.at("parentId").get<std::string>()].push_back(id);
+  for (const auto &entity : frame.entities) {
+    entities.emplace(entity.id, &entity);
+    if (entity.parentId.has_value()) {
+      children[*entity.parentId].push_back(entity.id);
     }
   }
-  if (document) {
-    const auto sceneId = frame.value(
-        "sceneId", document->value("initialSceneId", std::string()));
-    for (const auto &scene : document->value("scenes", Json::array())) {
-      if (scene.at("id") != sceneId) {
+  if (document != nullptr) {
+    const std::string &sceneId =
+        frame.sceneId.empty() ? document->initialSceneId : frame.sceneId;
+    for (const auto &scene : document->scenes) {
+      if (scene.id != sceneId) {
         continue;
       }
-      for (const auto &entity : scene.at("entities")) {
-        const auto id = entity.at("id").get<std::string>();
-        if (!entity.contains("parentId") || !entities.contains(id) ||
-            entities.at(id)->contains("parentId")) {
+      for (const auto &entity : scene.entities) {
+        if (!entity.parentId.has_value()) {
           continue;
         }
-        children[entity.at("parentId").get<std::string>()].push_back(id);
+        const auto found = entities.find(entity.id);
+        if (found == entities.end() || found->second->parentId.has_value()) {
+          continue;
+        }
+        children[*entity.parentId].push_back(entity.id);
       }
       break;
     }
@@ -400,45 +472,52 @@ const std::vector<DecalBatch3D> &Decals3D::prepare(
       state.diagnostics.push_back(message);
     }
   };
-  std::vector<const Json *> projectors;
-  for (const auto &entity : frame.at("entities")) {
-    if (entity.contains("decal3d")) {
-      projectors.push_back(&entity);
+  struct ProjectorRef {
+    const schema::NativeFrameEntity3D *entity = nullptr;
+    const schema::NativeGameDecal3D *decal = nullptr;
+    std::size_t authoredOrder = 0;
+  };
+  std::vector<ProjectorRef> projectors;
+  for (std::size_t i = 0; i < frame.entities.size(); ++i) {
+    const auto &entity = frame.entities[i];
+    if (entity.decal3d.has_value()) {
+      projectors.push_back(
+          {&entity, &*entity.decal3d, authoredOrderOf(frame, entity.id, i)});
     }
   }
   std::stable_sort(projectors.begin(), projectors.end(),
-                   [&](const auto *a, const auto *b) {
-                     return frame.at("authoredOrder")
-                                .at(a->at("id").template get<std::string>())
-                                .template get<std::size_t>() <
-                            frame.at("authoredOrder")
-                                .at(b->at("id").template get<std::string>())
-                                .template get<std::size_t>();
+                   [](const ProjectorRef &a, const ProjectorRef &b) {
+                     return a.authoredOrder < b.authoredOrder;
                    });
   if (projectors.size() > 32) {
     report("Scene decal count limit exceeded");
     projectors.resize(32);
   }
-  for (const auto *definition : projectors) {
-    const auto &entity = *definition;
-    const auto id = entity.at("id").get<std::string>();
+  for (const auto &projectorRef : projectors) {
+    const auto &entity = *projectorRef.entity;
+    const auto &settings = *projectorRef.decal;
+    const auto &id = entity.id;
     present.insert(id);
-    Json key;
+    ProjectionKey key;
+    bool keyBuilt = false;
     std::vector<std::shared_ptr<const PreparedModel>> owners;
     const auto before = state.work;
     try {
-      const auto &settings = entity.at("decal3d");
-      const auto receiverId = settings.at("receiverId").get<std::string>();
+      const auto &receiverId = settings.receiverId;
       presentReceivers.insert(receiverId);
       require(entities.contains(receiverId),
               "receiver entity is missing: " + receiverId);
-      require(worldTransforms.contains(id),
+      const auto projectorTransform = worldTransforms.find(id);
+      require(projectorTransform != worldTransforms.end(),
               "projector world transform is missing: " + id);
       std::vector<Receiver> receivers;
-      key = {{"size", settings.at("size")},
-             {"projector", matrixKey(worldTransforms.at(id))},
-             {"receiver", receiverId},
-             {"sources", Json::array()}};
+      key = {settings.size.x,
+             settings.size.y,
+             settings.size.z,
+             matrixKey(projectorTransform->second),
+             receiverId,
+             {}};
+      keyBuilt = true;
       std::vector<std::string> pending{receiverId};
       std::set<std::string> visited;
       while (!pending.empty()) {
@@ -455,28 +534,30 @@ const std::vector<DecalBatch3D> &Decals3D::prepare(
             pending.push_back(*child);
           }
         }
-        if (!definition.contains("visual")) {
+        if (!definition.visual.has_value()) {
           continue;
         }
-        const auto &visual = definition.at("visual");
-        require(visual.at("kind") == "model",
+        const auto *visualModel =
+            std::get_if<schema::NativeFrameEntity3DVisualModel>(
+                &*definition.visual);
+        require(visualModel != nullptr &&
+                    (visualModel->kind.empty() || visualModel->kind == "model"),
                 "receivers must use prepared rigid models");
-        require(!visual.value("cameraRelative", false),
+        require(!visualModel->cameraRelative.value_or(false),
                 "receivers cannot be camera relative");
         require(bool(models), "prepared model cache is unavailable");
-        const auto modelId = visual.at("assetId").get<std::string>();
+        const auto &modelId = visualModel->assetId;
         const auto model = models->find(modelId);
         require(model != models->end() && bool(model->second),
                 "receiver model is not prepared: " + modelId);
-        require(worldTransforms.contains(current),
+        const auto receiverTransform = worldTransforms.find(current);
+        require(receiverTransform != worldTransforms.end(),
                 "receiver world transform is missing: " + current);
-        receivers.push_back({model->second, worldTransforms.at(current)});
+        receivers.push_back({model->second, receiverTransform->second});
         owners.push_back(model->second);
-        key["sources"].push_back(
-            {{"model", modelId},
-             {"identity",
-              reinterpret_cast<std::uintptr_t>(model->second.get())},
-             {"world", matrixKey(worldTransforms.at(current))}});
+        key.sources.push_back(
+            {modelId, reinterpret_cast<std::uintptr_t>(model->second.get()),
+             matrixKey(receiverTransform->second)});
       }
       require(!receivers.empty(), "receiver has no rigid model meshes");
       auto previous = nextEntries.find(id);
@@ -505,12 +586,14 @@ const std::vector<DecalBatch3D> &Decals3D::prepare(
         }
         auto vertices = std::make_shared<std::vector<DecalVertex3D>>();
         ++state.builds;
+        const auto projection = projector(projectorTransform->second, settings);
         for (const auto &receiver : receivers) {
-          projectReceiver(receiver, projector(worldTransforms.at(id), settings),
-                          state.work, *vertices);
+          projectReceiver(receiver, projection, state.work, *vertices);
         }
+        ProjectionKey entryKey = std::move(key);
+        keyBuilt = false;
         previous = nextEntries
-                       .insert_or_assign(id, State::Entry{std::move(key),
+                       .insert_or_assign(id, State::Entry{std::move(entryKey),
                                                           std::move(vertices),
                                                           std::move(owners)})
                        .first;
@@ -519,11 +602,11 @@ const std::vector<DecalBatch3D> &Decals3D::prepare(
         budget(state.work.outputVertices, DecalLimits3D.outputVertices,
                "output vertex");
       }
-      const auto authoredOrder =
-          frame.at("authoredOrder").at(id).get<std::size_t>();
-      next.push_back({id, settings.at("assetId").get<std::string>(),
-                      settings.value("opacity", 1.F),
-                      settings.value("renderOrder", 0), authoredOrder,
+      const auto renderOrder = static_cast<int>(std::clamp<std::int64_t>(
+          settings.renderOrder, std::numeric_limits<int>::min(),
+          std::numeric_limits<int>::max()));
+      next.push_back({id, settings.assetId, static_cast<float>(settings.opacity),
+                      renderOrder, projectorRef.authoredOrder,
                       previous->second.vertices});
     } catch (const Error &error) {
       if (error.code != "render" && error.code != "resource_limit") {
@@ -532,7 +615,7 @@ const std::vector<DecalBatch3D> &Decals3D::prepare(
       nextEntries.erase(id);
       // A failure that exhausts an otherwise unused budget is intrinsic to
       // this immutable projector/receiver pair. Do not rescan it every frame.
-      if (!key.is_null() && !owners.empty() && before.nodes == 0 &&
+      if (keyBuilt && !owners.empty() && before.nodes == 0 &&
           before.sourceTriangles == 0 && before.candidateTriangles == 0 &&
           before.outputVertices == 0) {
         nextEntries.emplace(
@@ -570,5 +653,15 @@ const std::vector<DecalBatch3D> &Decals3D::prepare(
     ++state.revision;
   }
   return state.batches;
+}
+const std::vector<DecalBatch3D> &Decals3D::prepare(
+    const Json &frame, const std::shared_ptr<const DecalModels3D> &models,
+    const DecalTransforms3D &worldTransforms, const Json *document) {
+  const auto typedFrame = schema::fromJson_NativeFrame3D(frame);
+  if (document != nullptr) {
+    const auto typedDocument = schema::fromJson_NativeGame3dDocument(*document);
+    return prepareTyped(typedFrame, models, worldTransforms, &typedDocument);
+  }
+  return prepareTyped(typedFrame, models, worldTransforms, nullptr);
 }
 } // namespace nodetool::game
