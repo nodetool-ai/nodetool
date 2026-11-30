@@ -245,7 +245,10 @@ export class BrowserAudioSession {
     if (this.sharedWriter !== null) {
       const defaults = new Map<number, number>();
       for (const param of plan.params) {
-        defaults.set(param.slot, param.value);
+        // Audio slots hold scalars. A vector value belongs to a render param.
+        if (typeof param.value === "number") {
+          defaults.set(param.slot, param.value);
+        }
       }
       const initialValues = response.report.paramSlots.map((slot) => defaults.get(slot) ?? 0);
       this.sharedWriter.configureSlots(response.report.paramSlots, initialValues);
