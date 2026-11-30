@@ -75,7 +75,7 @@
       "sourceSignals": 11,
       "timelineSignals": 0,
       "valueTypeWriteBacks": 0,
-      "bytesKeptPerUndoStep": 1920,
+      "bytesKeptPerUndoStep": 1888,
       "snapshotClipsKeptPerUndoStep": 0
     },
     "note_drag": {
@@ -95,7 +95,7 @@
       "sourceSignals": 1,
       "timelineSignals": 0,
       "valueTypeWriteBacks": 0,
-      "bytesKeptPerUndoStep": 4000,
+      "bytesKeptPerUndoStep": 3984,
       "snapshotClipsKeptPerUndoStep": 0
     },
     "model_change": {
@@ -114,7 +114,7 @@
       "sourceSignals": 46,
       "timelineSignals": 0,
       "valueTypeWriteBacks": 0,
-      "bytesKeptPerUndoStep": 1168,
+      "bytesKeptPerUndoStep": 1152,
       "snapshotClipsKeptPerUndoStep": 0
     },
     "agent": {
@@ -133,7 +133,7 @@
       "sourceSignals": 46,
       "timelineSignals": 0,
       "valueTypeWriteBacks": 0,
-      "bytesKeptPerUndoStep": 1168,
+      "bytesKeptPerUndoStep": 1152,
       "snapshotClipsKeptPerUndoStep": 0
     },
     "note_patch": {
@@ -152,7 +152,7 @@
       "sourceSignals": 40,
       "timelineSignals": 0,
       "valueTypeWriteBacks": 0,
-      "bytesKeptPerUndoStep": 1888,
+      "bytesKeptPerUndoStep": 1872,
       "snapshotClipsKeptPerUndoStep": 0
     },
     "agent_note_patch": {
@@ -171,11 +171,11 @@
       "sourceSignals": 40,
       "timelineSignals": 0,
       "valueTypeWriteBacks": 0,
-      "bytesKeptPerUndoStep": 1888,
+      "bytesKeptPerUndoStep": 1872,
       "snapshotClipsKeptPerUndoStep": 0
     },
     "undo_redo": {
-      "bytesKeptPerUndoStep": 1888,
+      "bytesKeptPerUndoStep": 1872,
       "clipSignals": 0,
       "crossings": 0,
       "dataChangedRows": 0,
