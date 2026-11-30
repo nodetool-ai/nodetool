@@ -476,7 +476,14 @@ Item {
                 id: panel
                 required property string modelData
                 anchors.fill: parent
-                active: (!body.resettingParts || body.keepsOnRebind(modelData)) && body.clipId !== "" && body.panelNeeded(modelData)
+                readonly property bool needed: (!body.resettingParts || body.keepsOnRebind(modelData)) && body.clipId !== "" && body.panelNeeded(modelData)
+                // A panel that keeps on rebind stays built once shown and hides while the slot's
+                // clip does not need it, so a pooled slot does not rebuild it on each rebind.
+                readonly property bool keeps: body.keepsOnRebind(modelData)
+                property bool built: false
+                onNeededChanged: if (needed && keeps) { built = true }
+                active: needed || built
+                visible: needed
                 property bool ready: false
                 function loadPanel(): void {
                     if (!ready || !active) { return }
@@ -492,7 +499,7 @@ Item {
                     if (active) { loadPanel() }
                     else { source = "" }
                 }
-                Component.onCompleted: { ready = true; loadPanel() }
+                Component.onCompleted: { if (needed && keeps) { built = true } ready = true; loadPanel() }
             }
         }
     }

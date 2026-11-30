@@ -1,6 +1,7 @@
 #include "model/DocumentJsonView.h"
 #include "app/startup/DecodeDefault.h"
 #include "app/startup/LocalDocumentSaver.h"
+#include "app/startup/QmlGcStep.h"
 #include "model/TimelineJson.h"
 #include "HeapProbe.h"
 #include <QDir>
@@ -15,6 +16,16 @@
 class TestStartupHooks : public QObject {
     Q_OBJECT
 private slots:
+    // The app splits each QML garbage collection into 2 ms steps and keeps a value the user set.
+    void qmlGcStepLimitKeepsAUserValue() {
+        qunsetenv("QV4_GC_TIMELIMIT");
+        nt::app::limitQmlGcStep();
+        QCOMPARE(qgetenv("QV4_GC_TIMELIMIT"), QByteArray("2"));
+        qputenv("QV4_GC_TIMELIMIT", "7");
+        nt::app::limitQmlGcStep();
+        QCOMPARE(qgetenv("QV4_GC_TIMELIMIT"), QByteArray("7"));
+        qunsetenv("QV4_GC_TIMELIMIT");
+    }
     void a8WorkerKeepsNewestCommittedSnapshot() {
         QTemporaryDir dir;
         const auto path = dir.filePath("timeline.json");

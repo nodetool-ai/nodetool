@@ -18,8 +18,6 @@ Item {
         model: PanelRegistry.forSlot(host.slot)
         delegate: Loader {
             id: panelLoader
-            // Dynamic QObject initial-property map crosses the Loader.setSource boundary.
-            readonly property var panelProperties: host.slotProperties
             // JSON record supplied by the delegate model.
             required property var modelData
             required property int index
@@ -29,8 +27,9 @@ Item {
             y: !host.overlay && host.vertical && index > 0 ? panels.itemAt(index - 1).y + panels.itemAt(index - 1).height : 0
             function initialProperties() {
                 const properties = {}
-                for (const name of Object.keys(panelProperties)) {
-                    properties[name] = Qt.binding(() => panelLoader.panelProperties[name])
+                // Each panel property binds to its own entry, so a new map writes each entry once.
+                for (const name of Object.keys(host.slotProperties)) {
+                    properties[name] = Qt.binding(() => host.slotProperties[name])
                 }
                 return properties
             }

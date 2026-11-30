@@ -29,12 +29,18 @@ Item {
 
     // The Loader sizes its item, so the band offset sits on the Loader.
     Loader {
-        active: root.clip.mediaType === "midi"
+        // Built once for a MIDI clip, then hidden while a pooled slot shows another clip.
+        readonly property bool shown: root.clip.mediaType === "midi"
+        property bool built: false
+        onShownChanged: if (shown) { built = true }
+        Component.onCompleted: if (shown) { built = true }
+        active: shown || built
+        visible: shown
         y: TimelineMetrics.clipNameBandHeight
         width: root.width
         height: Math.max(0, root.height - y)
         sourceComponent: MidiNoteLinesItem {
-            objectName: "midiNoteLines-" + root.clip.clipId
+            objectName: root.clip.mediaType === "midi" ? "midiNoteLines-" + root.clip.clipId : "pooledMidiNoteLines"
             timeline: root.timeline
             clipId: root.clip.clipId || ""
             msPerPx: root.viewState ? root.viewState.msPerPx : 10

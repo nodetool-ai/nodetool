@@ -56,8 +56,10 @@ signals:
 private:
     void refreshDocument();
     void refreshLive();
+    void refreshPlayhead();
     ClipInspectorController* m_controller;
     QString m_id;
+    quint64 m_documentGeneration = 0;
     QList<double> m_times, m_values;
     bool m_keyframed = false, m_blocked = false;
     bool m_here = false, m_hasPrev = false, m_hasNext = false;
@@ -113,6 +115,8 @@ class ClipInspectorController : public QObject {
     QVariantMap clip() const;
     int revision() const { return m_revision; }
     int preparedRowCount() const { return m_preparedRowCount; }
+    // Changes when a row read finds a different clip and drops the row caches.
+    quint64 rowGeneration() const { return m_rowGeneration; }
     int graphBuildCount() const { return m_graphBuildCount; }
     bool locked() const { return m_locked; }
     bool active() const { return m_active; }
@@ -157,6 +161,7 @@ class ClipInspectorController : public QObject {
     QJsonObject selected() const;
     QJsonObject rowClip() const;
     mutable QJsonObject m_rowClip;
+    mutable quint64 m_rowGeneration = 0;
     // Re-reads the selected clip and its lock. Emits `changed` only when either differs, or when forced.
     void refresh(bool force = false);
     void updatePlayhead(bool forcePlayheadSignal = false);

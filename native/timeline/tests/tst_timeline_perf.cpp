@@ -1,3 +1,4 @@
+#include "app/startup/QmlGcStep.h"
 #include "edit/keyframes/ClipInspectorController.h"
 #include "measure/StressDocument.h"
 #include "DockLayoutStore.h"
@@ -131,11 +132,17 @@ public:
 private:
     qint64 m_keyedBase = 0;
     QHash<QByteArray, int> m_counterReceivers;
+    // The model's own connections, made in its constructor, are not listeners.
+    QHash<QByteArray, int> m_internalReceivers;
     template<class Signal> void watch(Signal signal) {
         const auto signature = QByteArray("2") + QMetaMethod::fromSignal(signal).methodSignature();
+        m_internalReceivers.insert(signature, receivers(signature.constData()));
         const QPointer<MeasuredTimelineModel> self(this);
         connect(this, signal, this, [self, signature] {
-            if (self) { self->listenersCalled += self->receivers(signature.constData()) - 1 - self->m_counterReceivers.value(signature); }
+            if (self) {
+                self->listenersCalled += self->receivers(signature.constData()) - 1 - self->m_internalReceivers.value(signature) -
+                                         self->m_counterReceivers.value(signature);
+            }
         });
     }
 };
@@ -251,32 +258,37 @@ public:
 
 // Run without constructing the editor or showing any window.
 int measurementChecks() {
+    // Each failed check names its condition, so a red ctest says what broke.
+    const auto fail = [](int code, const char* condition) {
+        std::fprintf(stderr, "selfcheck %d failed: %s\n", code, condition);
+        return code;
+    };
     MeasuredTimelineModel model;
     QObject listenerContext;
     int delivered = 0;
     const auto firstListener = QObject::connect(&model, &TimelineModel::nameChanged, &listenerContext, [&] { ++delivered; });
     QObject::connect(&model, &TimelineModel::nameChanged, &listenerContext, [&] { ++delivered; });
     emit model.nameChanged();
-    if (model.listenersCalled != 2 || delivered != 2) { return 49; }
+    if (model.listenersCalled != 2 || delivered != 2) { return fail(49, "model.listenersCalled != 2 || delivered != 2"); }
     QObject::disconnect(firstListener);
     emit model.nameChanged();
-    if (model.listenersCalled != 3 || delivered != 3) { return 50; }
+    if (model.listenersCalled != 3 || delivered != 3) { return fail(50, "model.listenersCalled != 3 || delivered != 3"); }
     int measurements = 0, consumers = 0;
     model.countSignal(&TimelineModel::sourceChanged, listenerContext, [&] { ++measurements; });
     const auto consumer = QObject::connect(&model, &TimelineModel::sourceChanged, &listenerContext, [&] { ++consumers; });
     const auto fanoutBefore = model.listenersCalled;
     emit model.sourceChanged();
-    if (measurements != 1 || consumers != 1 || model.listenersCalled - fanoutBefore != 1) { return 54; }
+    if (measurements != 1 || consumers != 1 || model.listenersCalled - fanoutBefore != 1) { return fail(54, "measurements != 1 || consumers != 1 || model.listenersCalled - fanoutBefore != 1"); }
     QObject::disconnect(consumer);
     // Keyed notifier deliveries count as listeners too.
     int keyed = 0;
     QObject::connect(model.trackListNotifier(), &ChangeKeyNotifier::changed, &listenerContext, [&] { ++keyed; });
     const auto keyedBefore = model.listeners() - model.listenersCalled;
     model.setTimeline(nt::Timeline{});
-    if (keyed != 1 || model.listeners() - model.listenersCalled - keyedBefore != 1) { return 55; }
+    if (keyed != 1 || model.listeners() - model.listenersCalled - keyedBefore != 1) { return fail(55, "keyed != 1 || model.listeners() - model.listenersCalled - keyedBefore != 1"); }
     bool evaluated = false;
     model.crossing("disabled", [&] { evaluated = true; return QJsonValue{}; });
-    if (evaluated) { return 20; }
+    if (evaluated) { return fail(20, "evaluated"); }
     auto observer = std::make_shared<PerfObserver>();
     int enters = 0, exits = 0;
     bool refused = false;
@@ -286,18 +298,18 @@ int measurementChecks() {
     };
     model.setMeasurementObserver(observer);
     { const TimelineModel::Measurement scope(model, "test"); }
-    if (!refused || enters != 1 || exits != 1) { return 21; }
+    if (!refused || enters != 1 || exits != 1) { return fail(21, "!refused || enters != 1 || exits != 1"); }
     model.setReadOnly(true);
     enters = exits = 0;
     model.commitEdit("noop", {}, {});
     model.applyEdit("noop", {}, {});
-    if (enters || exits) { return 22; }
+    if (enters || exits) { return fail(22, "enters || exits"); }
     model.clearMeasurementObserver();
     observer->onPhase = [&](const char*, bool begin) noexcept { begin ? ++enters : ++exits; };
     auto dying = std::make_unique<TimelineModel>();
     dying->setMeasurementObserver(observer);
     { const TimelineModel::Measurement scope(*dying, "delete"); dying.reset(); }
-    if (enters != 1 || exits != 1) { return 23; }
+    if (enters != 1 || exits != 1) { return fail(23, "enters != 1 || exits != 1"); }
 
     QQuickItem root, outside;
     QQuickItem existing(&outside);
@@ -306,13 +318,13 @@ int measurementChecks() {
     creations.observe(root);
     creations.observe(outside);
     existing.setParentItem(&root);
-    if (creations.objects) { return 24; }
+    if (creations.objects) { return fail(24, "creations.objects"); }
     {
         QQuickItem transient;
         transient.setObjectName("delegate");
         transient.setParentItem(&root);
     }
-    if (creations.delegates != 1) { return 25; }
+    if (creations.delegates != 1) { return fail(25, "creations.delegates != 1"); }
     QQmlEngine engine;
     QQmlComponent subscription(&engine);
     subscription.setData(R"(import QtQml
@@ -326,18 +338,18 @@ int measurementChecks() {
             }
         })", QUrl());
     std::unique_ptr<QObject> qmlListener(subscription.createWithInitialProperties({{"model", QVariant::fromValue<TimelineModel*>(&model)}}));
-    if (!qmlListener) { return 52; }
+    if (!qmlListener) { return fail(52, "!qmlListener"); }
     const auto listenersBefore = model.listenersCalled;
     emit model.nameChanged();
-    if (model.listenersCalled - listenersBefore != 2 || qmlListener->property("deliveries").toInt() != 1) { return 53; }
+    if (model.listenersCalled - listenersBefore != 2 || qmlListener->property("deliveries").toInt() != 1) { return fail(53, "model.listenersCalled - listenersBefore != 2 || qmlListener->property(\"deliveries\").toInt() != 1"); }
     QQmlComponent menu(&engine);
     menu.setData("import QtQuick.Controls.Basic; MenuItem {}", QUrl());
     std::unique_ptr<QObject> item(menu.create());
     auto* quick = qobject_cast<QQuickItem*>(item.get());
-    if (!quick) { return 26; }
+    if (!quick) { return fail(26, "!quick"); }
     quick->setParentItem(&root);
     item.reset();
-    if (creations.menus != 1) { return 27; }
+    if (creations.menus != 1) { return fail(27, "creations.menus != 1"); }
     auto stale = std::make_unique<QObject>();
     QChildEvent staleEvent(QEvent::ChildAdded, stale.get());
     stale.reset();
@@ -350,12 +362,12 @@ int measurementChecks() {
         child->setParentItem(&root);
         children.push_back(std::move(child));
     }
-    if (creations.objects - before != 5000) { return 28; }
+    if (creations.objects - before != 5000) { return fail(28, "creations.objects - before != 5000"); }
     qmlRegisterType<ValueWriteProbe>("VC1", 1, 0, "ValueWriteProbe");
     QQmlComponent probe(&engine);
     probe.setData("import VC1; ValueWriteProbe {}", QUrl());
     std::unique_ptr<QObject> probeObject(probe.create());
-    if (!probeObject) { return 29; }
+    if (!probeObject) { return fail(29, "!probeObject"); }
     ValueWriteBacks writeBacks;
     writeBacks.observe(*probeObject);
     QQmlExpression fieldWrite(qmlContext(probeObject.get()), probeObject.get(), "value.pitch = 3");
@@ -363,7 +375,7 @@ int measurementChecks() {
     const bool invoked = !fieldWrite.hasError();
     if (!invoked || writeBacks.writes != 1
         || qobject_cast<ValueWriteProbe*>(probeObject.get())->value().pitch != 3
-        || qobject_cast<ValueWriteProbe*>(probeObject.get())->setterCalls != 1) { return 30; }
+        || qobject_cast<ValueWriteProbe*>(probeObject.get())->setterCalls != 1) { return fail(30, "!invoked || writeBacks.writes != 1 || qobject_cast<ValueWriteProbe*>(probeObject.get())->value().pitch != 3 || qobject_cast<ValueWriteProbe*>(probeObject.get())->setterCalls != 1"); }
     int regressionFailures = 0;
     QObject seededRoot;
     QObject seededChild(&seededRoot);
@@ -438,9 +450,9 @@ int measurementChecks() {
     if (hashes.count() > 1) { std::fprintf(stderr, "F7 hashes for unchanged content: %d, expected <=1\n", int(hashes.count())); ++regressionFailures; }
     hashes.clear();
     hashDocument.insert("width", originalHashDocument.value("width").toInt() + 1);
-    if (!autosave.dirty()) { return 40; }
+    if (!autosave.dirty()) { return fail(40, "!autosave.dirty()"); }
     hashDocument = originalHashDocument;
-    if (autosave.dirty() || hashes.count() != 0) { return 41; }
+    if (autosave.dirty() || hashes.count() != 0) { return fail(41, "autosave.dirty() || hashes.count() != 0"); }
     int serializations = 0;
     observer->onPhase = [&](const char* phase, bool begin) {
         if (begin && QString::fromLatin1(phase) == "local_serialize") { ++serializations; }
@@ -476,13 +488,13 @@ Item {
     }
 })", QUrl());
     std::unique_ptr<QObject> lateRoot(lateDelegates.create());
-    if (!lateRoot) { return 38; }
+    if (!lateRoot) { return fail(38, "!lateRoot"); }
     writeBacks.observe(*lateRoot);
     lateRoot->setProperty("count", 1);
     QCoreApplication::processEvents();
     auto* delegate = findItemByName(qobject_cast<QQuickItem*>(lateRoot.get()), "lateDelegate");
     auto* lateProbe = delegate ? delegate->property("probe").value<QObject*>() : nullptr;
-    if (!lateProbe) { return 39; }
+    if (!lateProbe) { return fail(39, "!lateProbe"); }
     QQmlExpression lateWrite(qmlContext(lateProbe), lateProbe, "value.pitch = 7");
     lateWrite.evaluate();
     if (lateWrite.hasError() || writeBacks.writes != 2
@@ -505,13 +517,13 @@ Item {
     auto* repeatedItem = qobject_cast<QQuickItem*>(repeatedRoot.get());
     auto* lane = findItemByName(repeatedItem, QStringLiteral("legacyLane"));
     auto* laneModel = lane ? lane->property("clipModel").value<LaneClipModel*>() : nullptr;
-    if (!laneModel) { return 31; }
+    if (!laneModel) { return fail(31, "!laneModel"); }
     const bool discovered = repeatedRoot->findChildren<LaneClipModel*>().contains(laneModel);
     std::printf("declarative lane model discovered by QObject traversal: %d\n", discovered);
-    if (discovered) { return 32; }
+    if (discovered) { return fail(32, "discovered"); }
     laneModel->setParent(repeatedRoot.get());
-    if (!repeatedRoot->findChildren<LaneClipModel*>().contains(laneModel)) { return 33; }
-    if (regressionFailures) { return 34; }
+    if (!repeatedRoot->findChildren<LaneClipModel*>().contains(laneModel)) { return fail(33, "!repeatedRoot->findChildren<LaneClipModel*>().contains(laneModel)"); }
+    if (regressionFailures) { return fail(34, "regressionFailures"); }
     std::printf("measurement checks passed\n");
     return 0;
 }
@@ -535,6 +547,8 @@ int main(int argc, char* argv[]) try {
         }
     }
     qputenv("QSG_RENDER_LOOP", "basic");
+    // The app limits each QML garbage collection step. Measure the same configuration.
+    nt::app::limitQmlGcStep();
     QTemporaryDir preferences;
     qputenv("NODETOOL_TIMELINE_PREFERENCES", QFile::encodeName(preferences.filePath("Timeline.ini")));
     QQuickStyle::setStyle(QStringLiteral("Basic"));

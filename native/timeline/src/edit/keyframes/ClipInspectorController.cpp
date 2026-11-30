@@ -60,6 +60,8 @@ void ClipInspectorController::keyChanged(const ChangeSet& changes) {
             refresh();
             return;
         }
+        // Keyframe times are relative to the clip, so the row caches stay valid.
+        if (m_rowClip == m_clip) { m_rowClip = next; }
         m_clip = next;
         m_clipMapValid = false;
         updateConnections();
@@ -233,6 +235,7 @@ QJsonObject ClipInspectorController::rowClip() const {
     const auto current = selected();
     if (current != m_rowClip) {
         m_rowClip = current;
+        ++m_rowGeneration;
         m_playbackRows.clear();
         m_documentRows.clear();
         m_graphRows.clear();
@@ -403,11 +406,18 @@ EffectControlRowState* ClipInspectorController::row(const QString& id) {
 EffectControlRowState::EffectControlRowState(ClipInspectorController* controller, QString id)
     : QObject(controller), m_controller(controller), m_id(std::move(id)) {
     connect(controller, &ClipInspectorController::changed, this, &EffectControlRowState::refreshDocument);
-    connect(controller, &ClipInspectorController::playheadChanged, this, &EffectControlRowState::refreshDocument);
+    connect(controller, &ClipInspectorController::playheadChanged, this, &EffectControlRowState::refreshPlayhead);
     refreshDocument();
+}
+// The authored times do not depend on the playhead. They are read again only when the
+// clip itself changed, as for an inactive inspector that takes no change notifications.
+void EffectControlRowState::refreshPlayhead() {
+    refreshLive();
+    if (m_controller->rowGeneration() != m_documentGeneration) { refreshDocument(); }
 }
 void EffectControlRowState::refreshDocument() {
     const auto doc = m_controller->rowDocument(m_id);
+    m_documentGeneration = m_controller->rowGeneration();
     QList<double> times;
     const auto authored = doc.value("times").toList();
     for (const auto& time : authored) { times.append(time.toDouble()); }

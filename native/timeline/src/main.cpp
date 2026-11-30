@@ -14,6 +14,7 @@
 // --dump-plan prints the FramePlan JSON at the given times (ms), no window.
 
 #include "midi/PatternOps.h"
+#include "app/startup/QmlGcStep.h"
 #include "app/CliModes.h"
 #include "motion/capturedeadline/CaptureDeadline.h"
 #include "model/TimelineJson.h"
@@ -759,6 +760,7 @@ int main(int argc, char** argv) {
         qputenv("QSG_RHI_PROFILE", "1");  // GPU timestamps for lastCompletedGpuTime
     }
 
+    nt::app::limitQmlGcStep();
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
     // A window opened from one that runs the bundled server keeps that server running.

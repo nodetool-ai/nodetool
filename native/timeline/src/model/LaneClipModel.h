@@ -8,7 +8,8 @@
 //
 // With reuseDelegates, departed clips leave reusable presentation slots. Clips
 // that stay keep their slot, and entering clips take idle slots before the pool
-// grows. Idle slots have an empty clipId. Without reuse, rows remain in start
+// grows. A pool past its capacity drops its idle slots, except one spare in a
+// windowed lane. Idle slots have an empty clipId. Without reuse, rows remain in start
 // order and removals/insertions follow the window. The model recomputes when the
 // view state publishes a new clip window (at most once per frame), when the
 // clips change, or when the pin changes. Playback never touches it.

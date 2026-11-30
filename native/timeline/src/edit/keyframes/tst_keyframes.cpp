@@ -106,6 +106,32 @@ class TestKeyframes : public QObject {
         QVERIFY(controller.locked());
         QCOMPARE(changed.count(), 1);
     }
+    // Keyframe times are relative to the clip. A move keeps the prepared rows, and the live
+    // values follow the playhead's new place in the clip.
+    void aMoveKeepsThePreparedRowsAndShiftsTheLiveValues() {
+        TimelineModel model; model.setTimeline(fixture());
+        PlaybackClock clock; clock.setDurationMs(4000);
+        ClipInspectorController controller; controller.setTimeline(&model); controller.setClipId("c"); controller.setClock(&clock);
+        auto* row = controller.row("position");
+        clock.seek(500);
+        QVERIFY(controller.write({{"action", "stopwatch"}, {"row", "position"}}));
+        QVERIFY(row->keyframed());
+        QVERIFY(row->here());
+        const int prepared = controller.preparedRowCount();
+        QSignalSpy document(row, &EffectControlRowState::documentChanged);
+        QVERIFY(model.applyEdit("test.move", {}, [](QJsonObject raw, const QJsonObject&) {
+            auto clips = raw.value("clips").toArray();
+            auto clip = clips[0].toObject(); clip.insert("startMs", 100); clips[0] = clip;
+            raw.insert("clips", clips); return raw;
+        }));
+        QCOMPARE(controller.startMs(), 100.0);
+        QVERIFY(!row->here());
+        QCOMPARE(row->here(), controller.rowLive("position").value("here").toBool());
+        QCOMPARE(document.count(), 0);
+        QCOMPARE(controller.preparedRowCount(), prepared);
+        clock.seek(600);
+        QVERIFY(row->here());
+    }
     void inspectorCrossingExcludesDenseArrays() {
         TimelineModel model;
         auto doc = fixture();

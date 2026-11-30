@@ -170,13 +170,6 @@ void LaneClipModel::setReuseDelegates(bool reuse) {
 // high-water mark, never to the document size, and is owned by the lane.
 void LaneClipModel::updatePool(const std::vector<const nt::Clip*>& next, bool newSnapshot,
                                const std::unordered_set<std::string>& restacked) {
-    const size_t capacity = std::max(size_t{16}, next.size() * 2);
-    if (m_rows.size() > capacity && m_pinned.isEmpty() && m_detailPinned.isEmpty()) {
-        beginResetModel();
-        m_rows = next;
-        endResetModel();
-        return;
-    }
     std::unordered_map<std::string, const nt::Clip*> remaining;
     for (const auto* clip : next) { remaining.emplace(clip->id, clip); }
     std::vector<size_t> idle;
@@ -236,6 +229,37 @@ void LaneClipModel::updatePool(const std::vector<const nt::Clip*>& next, bool ne
         if (m_rows[row] == &m_idleClip) { continue; }
         m_rows[row] = &m_idleClip;
         changed.insert(static_cast<int>(row), allRoles);
+    }
+    // A pool past its capacity drops its idle slots, and occupied slots keep their delegates.
+    // A windowed lane keeps one spare idle slot. A clip that a drag moves onto the lane takes
+    // it, so the first move onto the lane creates no delegate.
+    const size_t capacity = std::max(size_t{16}, next.size() * 2);
+    if (m_rows.size() > capacity && m_pinned.isEmpty() && m_detailPinned.isEmpty()) {
+        size_t spare = m_view ? 1 : 0;
+        std::vector<int> dropped;
+        for (int row = static_cast<int>(m_rows.size()) - 1; row >= 0; --row) {
+            if (m_rows[static_cast<size_t>(row)] != &m_idleClip) { continue; }
+            if (spare > 0) { --spare; continue; }
+            dropped.push_back(row);
+        }
+        // Remove each run of idle rows, from the end, in one notification.
+        for (size_t i = 0; i < dropped.size();) {
+            size_t j = i;
+            while (j + 1 < dropped.size() && dropped[j + 1] == dropped[j] - 1) { ++j; }
+            beginRemoveRows({}, dropped[j], dropped[i]);
+            m_rows.erase(m_rows.begin() + dropped[j], m_rows.begin() + dropped[i] + 1);
+            endRemoveRows();
+            i = j + 1;
+        }
+        if (!dropped.empty()) {
+            QHash<int, QList<int>> shifted;
+            for (auto it = changed.cbegin(); it != changed.cend(); ++it) {
+                const auto below = std::lower_bound(dropped.rbegin(), dropped.rend(), it.key());
+                if (below != dropped.rend() && *below == it.key()) { continue; }
+                shifted.insert(it.key() - static_cast<int>(below - dropped.rbegin()), it.value());
+            }
+            changed = std::move(shifted);
+        }
     }
     // Every existing slot is final before observers can read another row.
     if (!appended.empty()) {
