@@ -87,8 +87,10 @@ Column {
                     required property int index
                     spacing: Ui.Metrics.micro
                     InspectorPillInput {
+                        objectName: "keyframeTime"
                         minWidth: Ui.Metrics.small * 2 + Ui.Metrics.xs
-                        value: root.sourceAnchored ? String(keyframeRow.modelData.sourceMs || 0)+"ms" : keyframeRow.modelData.t.toFixed(2)
+                        // The schema default of `t` is 0, and the JSON omits a `t` that the input omitted.
+                        value: root.sourceAnchored ? String(keyframeRow.modelData.sourceMs || 0)+"ms" : Number(keyframeRow.modelData.t ?? 0).toFixed(2)
                         disabled: root.controller.locked || root.sourceAnchored
                         ariaLabel: "Keyframe time"
                         scrub: ({step:0.01,min:0,max:1})

@@ -1066,6 +1066,7 @@ int main(int argc, char* argv[]) try {
         const auto priorParses = counters["jsonParses"].toInteger();
         const auto priorListeners = model.listeners();
         const double f0 = nowMs();
+        double checkMs = 0;  // Harness checks inside the action, left out of the GUI times.
         const double priorClockMs = clock.time();
         const double priorScale = view->msPerPx();
         if (scenario == "note_patch") {
@@ -1082,14 +1083,20 @@ int main(int argc, char* argv[]) try {
             }
             if (!patchNotes(name, payload)) { workloadError = 3; }
             if (parser.isSet("history")) {
-                const auto beforeUndo = model.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
+                // The check encodes the whole document twice. It is harness work, so the
+                // GUI action time leaves it out.
                 double start = nowMs();
+                const auto beforeUndo = model.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
+                checkMs += nowMs() - start;
+                start = nowMs();
                 model.undoStack()->undo();
                 undoMs.push_back(nowMs() - start);
                 start = nowMs();
                 model.undoStack()->redo();
                 redoMs.push_back(nowMs() - start);
+                start = nowMs();
                 if (model.documentObject() != beforeUndo) { workloadError = 3; }  // json-boundary: whole-document JSON equals the expected JSON
+                checkMs += nowMs() - start;
             }
         } else if (scenario == QLatin1String("model_change")) {
             switch (fIdx % 5) {
@@ -1175,19 +1182,19 @@ int main(int argc, char* argv[]) try {
             }
         }
 
-        actionMs.push_back(actionEnd - f0);
+        actionMs.push_back(actionEnd - f0 - checkMs);
         deferredEventsMs.push_back(f1 - actionEnd);
-        inputMs.push_back(f1 - f0);
+        inputMs.push_back(f1 - f0 - checkMs);
         polishMs.push_back(f2 - f1);
         creations.classify();
-        frameMs.push_back(f2 - f0);
+        frameMs.push_back(f2 - f0 - checkMs);
         if (scenario == "model_change" || scenario == "note_patch") {
             QJsonObject delta;
             for (auto it = phases.begin(); it != phases.end(); ++it) {
                 delta[it.key()] = it.value().toDouble() - priorPhases[it.key()].toDouble();
             }
-            operations.append(QJsonObject{{"operation", fIdx % 5}, {"wallMs", f2 - f0},
-                {"actionMs", actionEnd - f0}, {"deferredEventsMs", f1 - actionEnd},
+            operations.append(QJsonObject{{"operation", fIdx % 5}, {"wallMs", f2 - f0 - checkMs},
+                {"actionMs", actionEnd - f0 - checkMs}, {"checkMs", checkMs}, {"deferredEventsMs", f1 - actionEnd},
                 {"captureMs", f2 - f1}, {"phasesMs", delta},
                 {"dataChangedRows", counters["dataChangedRows"].toInteger() - priorRows},
                 {"jsonParses", counters["jsonParses"].toInteger() - priorParses},

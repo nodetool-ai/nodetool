@@ -145,7 +145,9 @@ QVariantList AssistController::scriptRows() const {
         section.insert("lines", lines); sections[i] = section;
     }
     document.insert("sections", sections); script.insert("document", document);
-    auto rows = nt::script::scriptPanelRows(script, m_model ? m_model->documentObject() : QJsonObject{});  // json-boundary: scriptPanelRows takes a JSON document
+    // Only the sections make rows, so a timeline without an open script encodes no document.
+    auto rows = sections.isEmpty() ? QJsonArray{}
+        : nt::script::scriptPanelRows(script, m_model ? m_model->documentObject() : QJsonObject{});  // json-boundary: scriptPanelRows takes a JSON document
     QSet<QString> present;
     for (const auto& value : rows) { const auto row = value.toObject(); if (row.value("kind") == "line") { present.insert(row.value("id").toString()); } }
     bool orphanHeading = false;

@@ -57,6 +57,22 @@ Item {
             const warning = findChild(curveEditor,"customCurveWarning")
             verify(warning); verify(warning.visible)
         }
+        function test_keyframeWithoutTime() {
+            // The schema default of `t` is 0. The clip JSON omits it when the input did.
+            failOnWarning(/TypeError/)
+            const component = Qt.createComponent("../../../../qml/Inspector/KeyframeClipCustomCurves.qml")
+            compare(component.status, Component.Ready, component.errorString())
+            const curve = {property:"opacity",keyframes:[{value:0},{t:1,value:1}]}
+            const editor = createTemporaryObject(component, host, {controller:controller,width:800,custom:{curves:[curve]}})
+            verify(editor)
+            const times = []
+            const collect = item => {
+                if (item.objectName === "keyframeTime") times.push(item.value)
+                for (let i = 0; i < item.children.length; ++i) collect(item.children[i])
+            }
+            collect(editor)
+            compare(times, ["0.00", "1.00"])
+        }
         function test_curveWarning() {
             const component = Qt.createComponent("../../../../qml/Inspector/KeyframeClipCustomCurves.qml")
             compare(component.status, Component.Ready, component.errorString())

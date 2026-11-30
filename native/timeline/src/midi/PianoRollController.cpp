@@ -2,6 +2,7 @@
 
 #include "app/EditRegistry.h"
 #include "midi/MidiNotes.h"
+#include "model/DocumentFields.h"
 #include "model/TimelineModel.h"
 #include "ui/Tempo/TempoGrid.h"
 #include "ui/Tempo/TempoJson.h"
@@ -175,10 +176,19 @@ int PianoRollController::maxNotes() const { return nt::midi::MAX_NOTES_PER_CLIP;
 void PianoRollController::reload() {
     const nt::Clip* clip = m_timeline && !m_clipId.isEmpty() ? m_timeline->findClip(m_clipId) : nullptr;
     const auto* schemaClip = m_timeline && !m_clipId.isEmpty() ? m_timeline->findSchemaClip(m_clipId) : nullptr;
-    auto raw = clip ? m_timeline->clipObject(*clip) : QJsonObject{};  // json-boundary: the reload inputs compare the clip as JSON
-    // Notes are tracked directly via persistent `List<MidiNote>` identity rather than QJsonArray.
-    raw.remove(QStringLiteral("notes"));
-    const auto document = m_timeline ? m_timeline->documentObject() : QJsonObject{};  // json-boundary: resolveTempo takes the document JSON
+    // Notes are tracked directly via persistent `List<MidiNote>` identity rather than QJsonArray,
+    // so the clip JSON leaves them out and an edit encodes no note.
+    QJsonObject raw;
+    if (clip) {
+        auto header = clip->node.get();
+        header.notes.reset();
+        raw = header.toJson();  // json-boundary: the reload inputs compare the clip as JSON
+        raw.remove(QStringLiteral("notes"));
+    }
+    // resolveTempo reads only the tempo of the document.
+    const QJsonObject document = m_timeline
+        ? QJsonObject{{QStringLiteral("tempo"), nt::doc::tempoJson(m_timeline->timeline().document())}}  // json-boundary: resolveTempo takes the document JSON
+        : QJsonObject{};
     QJsonObject trackData;
     if (schemaClip) {
         if (const auto* track = m_timeline->findSchemaTrack(schemaClip->trackId)) {
@@ -277,8 +287,7 @@ void PianoRollController::reload() {
             m_keyTonic = timelineDocument.extras.value(u"tempo").toObject().value(u"key").toObject().value(u"tonic").toString();
         }
     }
-    const auto tempo = nt::tempo::json::tempo(
-        nt::tempo::json::resolveTempo(m_timeline ? m_timeline->documentObject() : QJsonObject{}));  // json-boundary: resolveTempo takes the document JSON
+    const auto tempo = nt::tempo::json::tempo(nt::tempo::json::resolveTempo(document));
     m_bpm = std::isfinite(tempo.bpm) && tempo.bpm > 0 ? tempo.bpm : 120;
     m_offsetMs = std::isfinite(tempo.offsetMs) ? tempo.offsetMs : 0;
     m_beatsPerBar = std::isfinite(tempo.beatsPerBar) && tempo.beatsPerBar > 0 ? tempo.beatsPerBar : 4;

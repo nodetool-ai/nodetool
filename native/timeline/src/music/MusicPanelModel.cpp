@@ -2,6 +2,7 @@
 
 #include "music/MusicDocument.h"
 #include "music/MusicRange.h"
+#include "model/DocumentFields.h"
 
 #include <QJsonArray>
 
@@ -122,7 +123,8 @@ void MusicPanelModel::setOperationChoice(const QString& task) {
 
 nt::music::PlanInput MusicPanelModel::planInput(std::optional<nt::music::MusicTask> operation) const {
     QJsonObject selection;
-    if (m_selection && m_selection->active()) {
+    const bool active = m_selection && m_selection->active();
+    if (active) {
         selection = {{"trackId", m_selection->trackId()},
                      {"startFrame", m_selection->startFrameValue()},
                      {"endFrame", m_selection->endFrameValue()}};
@@ -130,8 +132,10 @@ nt::music::PlanInput MusicPanelModel::planInput(std::optional<nt::music::MusicTa
     // json-boundary: planInputFromJson takes JSON
     QJsonObject tempo = m_timeline && m_timeline->timeline().document().tempo
         ? (*m_timeline->timeline().document().tempo)->toJson() : QJsonObject{};
+    // Without a selection the plan refuses before it reads a track or a clip,
+    // so an edit encodes neither list.
     QJsonArray tracks;
-    if (m_timeline) {
+    if (m_timeline && active) {
         for (const auto& track : m_timeline->timeline().document().tracks) tracks.append(track->toJson());
     }
     if (tempo.isEmpty()) {
@@ -140,7 +144,7 @@ nt::music::PlanInput MusicPanelModel::planInput(std::optional<nt::music::MusicTa
     QJsonObject value{{"tempo", tempo},
                       {"selection", selection},
                       {"tracks", tracks},
-                      {"clips", m_timeline ? m_timeline->clipsJson() : QJsonArray{}}};  // json-boundary: planInputFromJson takes JSON
+                      {"clips", m_timeline && active ? m_timeline->clipsJson() : QJsonArray{}}};  // json-boundary: planInputFromJson takes JSON
     if (operation) {
         value.insert("operation", text(nt::music::taskName(*operation)));
     }
@@ -148,10 +152,13 @@ nt::music::PlanInput MusicPanelModel::planInput(std::optional<nt::music::MusicTa
 }
 
 void MusicPanelModel::refresh() {
-    // json-boundary: the plan summary, take list and tempo helpers read a JSON sequence
-    const QJsonObject raw = m_timeline ? m_timeline->documentObject() : QJsonObject{};  // json-boundary: summary, take and tempo helpers read a JSON sequence
     const bool active = m_selection && m_selection->active();
     m_trackId = active ? m_selection->trackId() : QString();
+    // The summary and the take list read the clips and tracks only for a target
+    // track. Without one they read the tempo, so an edit encodes no clip.
+    const QJsonObject raw = !m_timeline ? QJsonObject{}
+        : hasTarget() ? m_timeline->documentObject()  // json-boundary: summary, take and tempo helpers read a JSON sequence
+                      : QJsonObject{{QStringLiteral("tempo"), nt::doc::tempoJson(m_timeline->timeline().document())}};
     m_trackName.clear();
     m_trackRole.clear();
     if (m_timeline) {

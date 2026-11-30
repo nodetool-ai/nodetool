@@ -52,9 +52,9 @@ QStringList MarkerWindowModel::selectedIn(const QStringList& ids) const {
 void MarkerWindowModel::reload() {
     m_all.clear();
     if (m_timeline) {
-        for (const auto& value:m_timeline->markersJson()) {
-            const auto m=value.toObject();
-            m_all.push_back({m["id"].toString(),m["label"].toString(),m["color"].toString(),m["note"].toString(),m["author"].toString(),m["timeMs"].toDouble(),std::max(0.0,m["durationMs"].toDouble()),0});
+        // The typed markers: a JSON copy of every marker for each edit costs more than the rows.
+        for (const auto& m:m_timeline->timeline().document().markers) {
+            m_all.push_back({m.idOr(),m.labelOr(),m.colorOr(),m.noteOr(),m.authorOr(),m.timeMsOr(),std::max(0.0,m.durationMsOr()),0});
         }
     }
     std::sort(m_all.begin(),m_all.end(),[](const auto& a,const auto& b) { return a.timeMs==b.timeMs?a.id<b.id:a.timeMs<b.timeMs; });

@@ -866,21 +866,40 @@ QJsonArray TimelineModel::clipsJson() const {
     return m_jsonView.clips(m_root);
 }
 
-QVariantMap TimelineModel::clipInspectorMap(const QString& clipId) const {
+TimelineModel::ClipInspectorEntry* TimelineModel::clipInspectorEntry(const QString& clipId) const {
     const auto* clip = findClip(clipId);
-    if (!clip) { return {}; }
-    if (const auto cached = m_clipInspectorMaps.constFind(clipId);
-        cached != m_clipInspectorMaps.cend() && &cached->first.get() == &clip->node.get()) {
-        return cached->second;
+    if (!clip) { return nullptr; }
+    if (const auto cached = m_clipInspectorMaps.find(clipId);
+        cached != m_clipInspectorMaps.end() && &cached->node.get() == &clip->node.get()) {
+        return &*cached;
     }
-    auto fields = clipObject(*clip);  // json-boundary: the inspector properties are a QVariantMap
+    using Field = nt::schema::TimelineClip::Field;
+    auto header = clip->node.get();
+    header.notes.reset();
+    header.controllers.reset();
+    header.versions = {};
+    header.setOmitted(Field::Versions);
+    auto fields = header.toJson();  // json-boundary: the inspector properties are JSON
     fields.remove(u"notes");
     fields.remove(u"controllers");
     fields.remove(u"versions");
-    crossing("ClipInspector.clip", [&fields] { return fields; });
-    auto map = fields.toVariantMap();
-    m_clipInspectorMaps.insert(clipId, {clip->node, map});
-    return map;
+    return &*m_clipInspectorMaps.insert(clipId, {clip->node, std::move(fields), std::nullopt});
+}
+
+QJsonObject TimelineModel::clipInspectorObject(const QString& clipId) const {
+    const auto* entry = clipInspectorEntry(clipId);
+    return entry ? entry->object : QJsonObject{};
+}
+
+QVariantMap TimelineModel::clipInspectorMap(const QString& clipId) const {
+    auto* entry = clipInspectorEntry(clipId);
+    if (!entry) { return {}; }
+    if (!entry->map) {
+        const auto& fields = entry->object;
+        crossing("ClipInspector.clip", [&fields] { return fields; });
+        entry->map = fields.toVariantMap();
+    }
+    return *entry->map;
 }
 
 QJsonArray TimelineModel::tracksJson() const {

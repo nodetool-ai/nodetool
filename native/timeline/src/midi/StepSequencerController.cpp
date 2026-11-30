@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
+#include <tuple>
 #include <utility>
 #include <stdexcept>
 
@@ -407,9 +408,13 @@ void StepSequencerController::reload() {
     const auto& clipNode = clip ? clip->node.get() : nt::emptyClipNode().get();
     const bool midi = clip && clipNode.mediaTypeOr() == u"midi";
     m_clipStartMs = clip ? clip->startMs : 0.0;
-    m_clipRaw = clip ? m_timeline->clipObject(*clip) : QJsonObject{};  // json-boundary: patternStepSpans takes the clip JSON
+    // The state the QML properties read, to skip a notification that changes none of it.
+    const bool wasValid = m_valid;
+    const auto previousState = std::tuple(m_convertible, m_clipName, m_locked, m_trackId, m_trackName, m_trackColor);
     m_valid = midi && nt::audio::nodejson::isPatternClip(clipNode);
     m_convertible = midi && !m_valid;
+    // Only a pattern clip reads its step spans, and a MIDI clip JSON holds every note.
+    m_clipRaw = m_valid ? m_timeline->clipObject(*clip) : QJsonObject{};  // json-boundary: patternStepSpans takes the clip JSON
     m_clipName = clipNode.nameOr();
     m_locked = clipNode.lockedOr();
     m_trackId = clipNode.trackIdOr();
@@ -467,7 +472,11 @@ void StepSequencerController::reload() {
     m_rowModel->setRows(rows);
     m_spansDirty = true;
     if (m_playheadMs >= 0) setPlayheadMs(m_playheadMs);
-    emit patternChanged();
+    // A clip that is not a pattern shows no rows or settings, so an edit of its
+    // notes changes no property while its name, lock and track stay the same.
+    const bool unchanged = !wasValid && !m_valid && m_instrument == previousInstrument &&
+        previousState == std::tuple(m_convertible, m_clipName, m_locked, m_trackId, m_trackName, m_trackColor);
+    if (!unchanged) emit patternChanged();
     if (m_instrument != previousInstrument || m_effects != previousEffects) emit addRowGroupsChanged();
 }
 

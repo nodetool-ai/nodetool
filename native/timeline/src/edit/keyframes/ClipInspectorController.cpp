@@ -148,8 +148,8 @@ QJsonObject ClipInspectorController::selected() const {
     if (!m_timeline || m_clipId.isEmpty()) {
         return {};
     }
-    const auto* clip = m_timeline->findClip(m_clipId);
-    return clip ? m_timeline->clipObject(*clip) : QJsonObject{};  // json-boundary: JSON-only API or QML payload
+    // Without notes, controllers and versions, which no inspector property reads.
+    return m_timeline->clipInspectorObject(m_clipId);
 }
 QVariantMap ClipInspectorController::clip() const {
     if (!m_clipMapValid) {
