@@ -21,6 +21,14 @@ int main() {
             bool valid = true;
             try { validateDocument(fixture.at("document")); } catch (const Error&) { valid = false; }
             require(valid == fixture.at("valid").get<bool>(), "Admission mismatch: " + fixture.at("name").get<std::string>());
+            bool typedValid = true;
+            try {
+                const auto typedDoc = validateDocumentTyped(fixture.at("document"));
+                require(!std::holds_alternative<schema::OpaqueJson>(typedDoc), "Typed admission produced OpaqueJson");
+            } catch (const Error&) {
+                typedValid = false;
+            }
+            require(typedValid == fixture.at("valid").get<bool>(), "Typed admission mismatch: " + fixture.at("name").get<std::string>());
         }
         const Json exclusiveBounds{{"type", "number"}, {"exclusiveMinimum", 0}, {"exclusiveMaximum", 10}};
         rejects([&] { normalizeSchema(exclusiveBounds, 0); });
@@ -161,7 +169,361 @@ int main() {
             entities.push_back(value);
         }
         require(validateDocument(large).at("scenes")[0].at("entities").size() == 10000, "Large hierarchy failed");
-        std::cout << "Document transactions, history, references, prefabs and large hierarchy passed\n";
+
+        // --- Typed API tests (Wave 2G) ---
+        {
+            // 1. validateDocumentTyped (3D & 2D)
+            const auto typed3d = validateDocumentTyped(minimal());
+            require(std::holds_alternative<schema::NativeGame3dDocument>(typed3d), "Expected 3D typed document");
+            require(std::get<schema::NativeGame3dDocument>(typed3d).revision == 0, "Expected typed 3D revision 0");
+
+            const Json minimal2d = {
+                {"schemaVersion", 5}, {"engine", "native-cpp-1"}, {"dimension", "2d"},
+                {"id", "test2d"}, {"title", "Test 2D"}, {"initialSceneId", "level1"},
+                {"assets", {{{"id", "heroTex"}, {"kind", "image"}, {"digest", std::string(64, 'a')}, {"path", "sprites/hero.png"}, {"size", 128}},
+                            {{"id", "sfx"}, {"kind", "audio"}, {"digest", std::string(64, 'b')}, {"path", "audio/hit.wav"}, {"size", 64}}}},
+                {"scripts", {{{"id", "ai"}, {"source", "i=>({})"}}}},
+                {"scenes", {{{"id", "level1"}}}}
+            };
+            const auto typed2d = validateDocumentTyped(minimal2d);
+            require(std::holds_alternative<schema::NativeGame2dDocument>(typed2d), "Expected 2D typed document");
+            require(std::get<schema::NativeGame2dDocument>(typed2d).id == "test2d", "Expected typed 2D id");
+        }
+        {
+            // 2. resolvePrefabsTyped (3D nested prefabs with overrides & cycle detection)
+            auto doc3d = std::get<schema::NativeGame3dDocument>(validateDocumentTyped(minimal()));
+            schema::NativeGameScript script;
+            script.id = "ai";
+            script.source = "i=>({})";
+            doc3d.scripts.push_back(script);
+
+            schema::NativeGameAsset modelAsset;
+            modelAsset.id = "mesh0";
+            modelAsset.kind = schema::NativeGameAssetKind::Model;
+            modelAsset.digest = std::string(64, 'c');
+            modelAsset.path = "models/leaf.glb";
+            modelAsset.size = 512;
+            doc3d.assets.push_back(modelAsset);
+
+            schema::NativeGameEntity leaf;
+            leaf.id = "leaf";
+            leaf.name = "Leaf";
+            leaf.props["base"] = schema::OpaqueJson{"true"};
+            leaf.props["health"] = schema::OpaqueJson{"10"};
+            schema::NativeGamePrefab innerPrefab;
+            innerPrefab.id = "inner";
+            innerPrefab.entities.push_back(leaf);
+
+            schema::NativeGameEntity branch;
+            branch.id = "branch";
+            branch.name = "Branch";
+            branch.prefabId = "inner";
+            schema::NativeGamePrefabOverride innerOv;
+            innerOv.entityId = "leaf";
+            innerOv.name = "InnerLeaf";
+            innerOv.props = std::map<std::string, schema::OpaqueJson>{{"health", schema::OpaqueJson{"25"}}, {"tag", schema::OpaqueJson{"\"green\""}}};
+            branch.prefabOverrides.push_back(innerOv);
+            schema::NativeGamePrefab outerPrefab;
+            outerPrefab.id = "outer";
+            outerPrefab.entities.push_back(branch);
+
+            doc3d.prefabs.push_back(innerPrefab);
+            doc3d.prefabs.push_back(outerPrefab);
+
+            schema::NativeGameEntity root;
+            root.id = "tree";
+            root.prefabId = "outer";
+            schema::NativeGamePrefabOverride outerOv;
+            outerOv.entityId = "branch";
+            outerOv.name = "BigBranch";
+            outerOv.transform = schema::NativeGameTransform{.position = {1.0, 2.0, 3.0}};
+            outerOv.props = std::map<std::string, schema::OpaqueJson>{{"strength", schema::OpaqueJson{"99"}}};
+            outerOv.assetIds = std::vector<std::string>{"mesh0"};
+            schema::NativeGameBehavior bh;
+            bh.id = "b0";
+            bh.scriptId = "ai";
+            outerOv.behaviors = std::vector<schema::NativeGameBehavior>{bh};
+            root.prefabOverrides.push_back(outerOv);
+            doc3d.scenes[0].entities.push_back(root);
+
+            const auto expanded3d = resolvePrefabsTyped(schema::NativeGameDocument{doc3d}, "main");
+            require(expanded3d.size() == 3, "Expected 3 expanded 3D entities");
+            const auto& e0 = std::get<RuntimeEntity3D>(expanded3d[0]).authored;
+            const auto& e1 = std::get<RuntimeEntity3D>(expanded3d[1]).authored;
+            const auto& e2 = std::get<RuntimeEntity3D>(expanded3d[2]).authored;
+            require(e0.id == "tree" && !e0.prefabId.has_value() && e0.prefabOverrides.empty(), "Root 3D prefab state mismatch");
+            require(e1.id == "tree:branch" && e1.parentId == std::optional<std::string>("tree") && e1.name == "BigBranch", "Outer override 3D mismatch");
+            require(e1.transform.position == std::array<double, 3>{1.0, 2.0, 3.0}, "Outer transform override 3D mismatch");
+            require(e1.props.at("strength").raw == "99" && e1.assetIds.size() == 1 && e1.behaviors.size() == 1, "Outer props/assets/behaviors override mismatch");
+            require(e2.id == "tree:branch:leaf" && e2.parentId == std::optional<std::string>("tree:branch") && e2.name == "InnerLeaf", "Nested 3D override mismatch");
+            require(e2.props.at("base").raw == "true" && e2.props.at("health").raw == "25" && e2.props.at("tag").raw == "\"green\"", "Nested 3D props merge mismatch");
+
+            rejects([&] { resolvePrefabsTyped(schema::NativeGameDocument{doc3d}, "missing"); });
+
+            // Cycle detection in 3D prefabs (A -> B -> A)
+            auto cyclic3d = doc3d;
+            schema::NativeGameEntity c1; c1.id = "c1"; c1.prefabId = "cycleB";
+            schema::NativeGameEntity c2; c2.id = "c2"; c2.prefabId = "cycleA";
+            cyclic3d.prefabs.push_back(schema::NativeGamePrefab{.id = "cycleA", .entities = {c1}});
+            cyclic3d.prefabs.push_back(schema::NativeGamePrefab{.id = "cycleB", .entities = {c2}});
+            rejects([&] { resolvePrefabsTyped(schema::NativeGameDocument{cyclic3d}, "main"); });
+        }
+        {
+            // 3. resolvePrefabsTyped (2D nested prefabs with overrides & cycle detection)
+            schema::NativeGame2dDocument doc2d;
+            doc2d.schemaVersion = 5;
+            doc2d.engine = "native-cpp-1";
+            doc2d.dimension = "2d";
+            doc2d.id = "prefab2d";
+            doc2d.title = "Prefab 2D";
+            doc2d.initialSceneId = "s0";
+            doc2d.scenes.push_back(schema::NativeGame2dScene{.id = "s0"});
+
+            schema::NativeGame2dEntity gem;
+            gem.id = "gem";
+            gem.name = "Gem";
+            gem.props["value"] = schema::OpaqueJson{"5"};
+            gem.props["color"] = schema::OpaqueJson{"\"blue\""};
+            doc2d.prefabs.push_back(schema::NativeGame2dPrefab{.id = "gemPrefab", .entities = {gem}});
+
+            schema::NativeGame2dEntity chest;
+            chest.id = "chest";
+            chest.prefabId = "gemPrefab";
+            schema::NativeGame2dPrefabOverride gemOv;
+            gemOv.entityId = "gem";
+            gemOv.name = "Ruby";
+            gemOv.props = std::map<std::string, schema::OpaqueJson>{{"color", schema::OpaqueJson{"\"red\""}}};
+            chest.prefabOverrides.push_back(gemOv);
+            doc2d.prefabs.push_back(schema::NativeGame2dPrefab{.id = "chestPrefab", .entities = {chest}});
+
+            schema::NativeGame2dEntity room;
+            room.id = "room";
+            room.prefabId = "chestPrefab";
+            schema::NativeGame2dPrefabOverride chestOv;
+            chestOv.entityId = "chest";
+            chestOv.transform = schema::NativeGame2dTransform{.x = 12.0, .y = -4.0, .rotation = 0.0, .scaleX = 1.0, .scaleY = 1.0};
+            room.prefabOverrides.push_back(chestOv);
+            doc2d.scenes[0].entities.push_back(room);
+
+            const auto expanded2d = resolvePrefabsTyped(schema::NativeGameDocument{doc2d}, "s0");
+            require(expanded2d.size() == 3, "Expected 3 expanded 2D entities");
+            const auto& r0 = std::get<RuntimeEntity2D>(expanded2d[0]).authored;
+            const auto& r1 = std::get<RuntimeEntity2D>(expanded2d[1]).authored;
+            const auto& r2 = std::get<RuntimeEntity2D>(expanded2d[2]).authored;
+            require(r0.id == "room" && !r0.prefabId.has_value(), "2D root prefab not cleared");
+            require(r1.id == "room:chest" && r1.parentId == std::optional<std::string>("room") && r1.transform.x == 12.0 && r1.transform.y == -4.0, "2D outer override mismatch");
+            require(r2.id == "room:chest:gem" && r2.parentId == std::optional<std::string>("room:chest") && r2.name == "Ruby" && r2.props.at("value").raw == "5" && r2.props.at("color").raw == "\"red\"", "2D nested override mismatch");
+
+            // Self-cycle detection in 2D
+            auto cyclic2d = doc2d;
+            schema::NativeGame2dEntity selfRef; selfRef.id = "n"; selfRef.prefabId = "selfLoop";
+            cyclic2d.prefabs.push_back(schema::NativeGame2dPrefab{.id = "selfLoop", .entities = {selfRef}});
+            rejects([&] { resolvePrefabsTyped(schema::NativeGameDocument{cyclic2d}, "s0"); });
+        }
+        {
+            // 4. validateAndExpandSpawnEntityTyped (3D and 2D)
+            auto doc3d = std::get<schema::NativeGame3dDocument>(validateDocumentTyped(minimal()));
+            schema::NativeGameEntity cratePart;
+            cratePart.id = "lid";
+            cratePart.name = "Lid";
+            cratePart.props["open"] = schema::OpaqueJson{"false"};
+            doc3d.prefabs.push_back(schema::NativeGamePrefab{.id = "crate", .entities = {cratePart}});
+            const schema::NativeGameDocument game3d{doc3d};
+
+            std::vector<RuntimeEntity> live3d;
+            RuntimeEntity3D liveParent;
+            liveParent.authored.id = "hero";
+            live3d.push_back(liveParent);
+
+            // Simple valid 3D spawn with live parent
+            schema::NativeGameEntity sword;
+            sword.id = "sword";
+            sword.parentId = "hero";
+            const auto spawnedSword = validateAndExpandSpawnEntityTyped(game3d, live3d, sword);
+            require(spawnedSword.size() == 1 && std::get<RuntimeEntity3D>(spawnedSword[0]).authored.id == "sword" &&
+                std::get<RuntimeEntity3D>(spawnedSword[0]).authored.parentId == std::optional<std::string>("hero"), "3D child spawn failed");
+
+            // 3D prefab spawn with override
+            schema::NativeGameEntity crateInst;
+            crateInst.id = "c1";
+            crateInst.prefabId = "crate";
+            schema::NativeGamePrefabOverride crateOv;
+            crateOv.entityId = "lid";
+            crateOv.name = "OpenLid";
+            crateOv.props = std::map<std::string, schema::OpaqueJson>{{"open", schema::OpaqueJson{"true"}}};
+            crateInst.prefabOverrides.push_back(crateOv);
+            const auto spawnedCrate = validateAndExpandSpawnEntityTyped(game3d, live3d, crateInst);
+            require(spawnedCrate.size() == 2, "3D prefab spawn count mismatch");
+            require(std::get<RuntimeEntity3D>(spawnedCrate[0]).authored.id == "c1" && !std::get<RuntimeEntity3D>(spawnedCrate[0]).authored.prefabId.has_value(), "3D prefab spawn root mismatch");
+            require(std::get<RuntimeEntity3D>(spawnedCrate[1]).authored.id == "c1:lid" && std::get<RuntimeEntity3D>(spawnedCrate[1]).authored.parentId == std::optional<std::string>("c1") &&
+                std::get<RuntimeEntity3D>(spawnedCrate[1]).authored.name == "OpenLid" && std::get<RuntimeEntity3D>(spawnedCrate[1]).authored.props.at("open").raw == "true", "3D prefab spawn child mismatch");
+
+            // Reject duplicate live ID, missing parent, self-parent, unnormalized quaternion, bad override target, overrides without prefabId
+            schema::NativeGameEntity dup3d; dup3d.id = "hero";
+            rejects([&] { validateAndExpandSpawnEntityTyped(game3d, live3d, dup3d); });
+            schema::NativeGameEntity missingParent3d; missingParent3d.id = "orphan"; missingParent3d.parentId = "ghost";
+            rejects([&] { validateAndExpandSpawnEntityTyped(game3d, live3d, missingParent3d); });
+            schema::NativeGameEntity selfParent3d; selfParent3d.id = "self"; selfParent3d.parentId = "self";
+            rejects([&] { validateAndExpandSpawnEntityTyped(game3d, live3d, selfParent3d); });
+            schema::NativeGameEntity badQuat; badQuat.id = "badq"; badQuat.transform.rotation = {0.0, 0.0, 0.0, 2.0};
+            rejects([&] { validateAndExpandSpawnEntityTyped(game3d, live3d, badQuat); });
+            auto badOv = crateInst; badOv.prefabOverrides[0].entityId = "nonexistent";
+            rejects([&] { validateAndExpandSpawnEntityTyped(game3d, live3d, badOv); });
+            auto ovNoPrefab = crateInst; ovNoPrefab.prefabId.reset();
+            rejects([&] { validateAndExpandSpawnEntityTyped(game3d, live3d, ovNoPrefab); });
+
+            // 2D spawn tests
+            schema::NativeGame2dDocument doc2d;
+            doc2d.schemaVersion = 5;
+            doc2d.engine = "native-cpp-1";
+            doc2d.dimension = "2d";
+            doc2d.id = "spawn2d";
+            doc2d.title = "Spawn 2D";
+            doc2d.initialSceneId = "s0";
+            doc2d.scenes.push_back(schema::NativeGame2dScene{.id = "s0"});
+            schema::NativeGame2dAsset imgAsset;
+            imgAsset.id = "tex0";
+            imgAsset.kind = schema::NativeGameAssetKind::Image;
+            imgAsset.digest = std::string(64, 'd');
+            imgAsset.path = "sprites/coin.png";
+            imgAsset.size = 64;
+            doc2d.assets.push_back(imgAsset);
+            schema::NativeGame2dEntity coinPart;
+            coinPart.id = "sparkle";
+            coinPart.sprite = schema::NativeGame2dEntitySprite{.assetId = "tex0", .width = 1.0, .height = 1.0};
+            doc2d.prefabs.push_back(schema::NativeGame2dPrefab{.id = "coin", .entities = {coinPart}});
+            const schema::NativeGameDocument game2d{doc2d};
+
+            std::vector<RuntimeEntity> live2d;
+            RuntimeEntity2D livePlayer2d;
+            livePlayer2d.authored.id = "player";
+            live2d.push_back(livePlayer2d);
+
+            // Dimension mismatch rejected
+            rejects([&] { validateAndExpandSpawnEntityTyped(game2d, live2d, sword); });
+            schema::NativeGame2dEntity e2dCheck; e2dCheck.id = "x2d";
+            rejects([&] { validateAndExpandSpawnEntityTyped(game3d, live3d, e2dCheck); });
+
+            // Valid 2D prefab spawn parented to live entity
+            schema::NativeGame2dEntity coinInst;
+            coinInst.id = "coin1";
+            coinInst.parentId = "player";
+            coinInst.prefabId = "coin";
+            const auto spawned2d = validateAndExpandSpawnEntityTyped(game2d, live2d, coinInst);
+            require(spawned2d.size() == 2, "2D prefab spawn count mismatch");
+            require(std::get<RuntimeEntity2D>(spawned2d[0]).authored.id == "coin1" &&
+                std::get<RuntimeEntity2D>(spawned2d[0]).authored.parentId == std::optional<std::string>("player"), "2D spawn root mismatch");
+            require(std::get<RuntimeEntity2D>(spawned2d[1]).authored.id == "coin1:sparkle" &&
+                std::get<RuntimeEntity2D>(spawned2d[1]).authored.parentId == std::optional<std::string>("coin1"), "2D spawn child mismatch");
+
+            // Reject duplicate 2D ID, missing parent, rotated 2D physics, missing image asset
+            schema::NativeGame2dEntity dup2d; dup2d.id = "player";
+            rejects([&] { validateAndExpandSpawnEntityTyped(game2d, live2d, dup2d); });
+            schema::NativeGame2dEntity orphan2d; orphan2d.id = "orphan"; orphan2d.parentId = "missing";
+            rejects([&] { validateAndExpandSpawnEntityTyped(game2d, live2d, orphan2d); });
+            schema::NativeGame2dEntity rotatedPhys;
+            rotatedPhys.id = "rot";
+            rotatedPhys.transform.rotation = 0.5;
+            rotatedPhys.body2d = schema::NativeGame2dEntityBody2d{.type = schema::NativeGame2dEntityBody2dType::Static};
+            rejects([&] { validateAndExpandSpawnEntityTyped(game2d, live2d, rotatedPhys); });
+            schema::NativeGame2dEntity badSprite;
+            badSprite.id = "bs";
+            badSprite.sprite = schema::NativeGame2dEntitySprite{.assetId = "missingTex", .width = 1.0, .height = 1.0};
+            rejects([&] { validateAndExpandSpawnEntityTyped(game2d, live2d, badSprite); });
+        }
+        {
+            // 5. Document(NativeGameDocument), typed(), transactTyped, undoTyped, redoTyped (3D & 2D)
+            schema::NativeGame3dDocument initial3d;
+            initial3d.schemaVersion = 4;
+            initial3d.engine = "native-cpp-1";
+            initial3d.dimension = "3d";
+            initial3d.id = "typed-doc";
+            initial3d.title = "Typed Initial";
+            initial3d.initialSceneId = "main";
+            initial3d.scenes.push_back(schema::NativeGameScene{.id = "main"});
+
+            Document typedDoc(schema::NativeGameDocument{initial3d});
+            require(std::holds_alternative<schema::NativeGame3dDocument>(typedDoc.typed()), "Document::typed() 3D variant mismatch");
+            require(std::get<schema::NativeGame3dDocument>(typedDoc.typed()).revision == 0, "Document::typed() initial revision mismatch");
+            require(std::get<schema::NativeGame3dDocument>(typedDoc.typed()).title == "Typed Initial", "Document::typed() initial title mismatch");
+
+            schema::NativeGameTransaction tx1;
+            tx1.requestId = "req-1";
+            tx1.expectedRevision = 0;
+            schema::NativeGameOperationSetTitle titleOp;
+            titleOp.title = "Typed Updated"; // omit kind intentionally to verify normalization
+            schema::NativeGameOperationAddEntity addOp;
+            addOp.sceneId = "main";
+            addOp.entity.id = "hero";
+            tx1.operations.push_back(titleOp);
+            tx1.operations.push_back(addOp);
+
+            const auto res1 = typedDoc.transactTyped(tx1);
+            require(res1.revision == 1, "transactTyped revision did not advance");
+            require(std::get<schema::NativeGame3dDocument>(typedDoc.typed()).revision == 1, "typed() revision out of sync after transactTyped");
+            require(std::get<schema::NativeGame3dDocument>(typedDoc.typed()).title == "Typed Updated", "typed() title out of sync");
+            require(std::get<schema::NativeGame3dDocument>(typedDoc.typed()).scenes[0].entities.size() == 1, "typed() entity missing after transactTyped");
+            require(typedDoc.inspect().at("revision") == 1 && typedDoc.inspect().at("title") == "Typed Updated", "inspect() out of sync after transactTyped");
+            require(std::get<std::vector<schema::NativeGameOperation>>(res1.operations).size() == 2, "transactTyped operations count mismatch");
+            require(std::get<std::vector<schema::NativeGameOperation>>(res1.inverseOperations).size() == 1, "transactTyped inverseOperations count mismatch");
+
+            // Stale expectedRevision rejected and leaves typed() unchanged
+            rejects([&] { typedDoc.transactTyped(tx1); }, "conflict");
+            require(std::get<schema::NativeGame3dDocument>(typedDoc.typed()).revision == 1, "Conflict mutated typed()");
+
+            // Wrong dimension transaction rejected
+            schema::NativeGame2dTransaction wrongDimTx;
+            wrongDimTx.requestId = "wrong-dim";
+            wrongDimTx.expectedRevision = 1;
+            wrongDimTx.operations.push_back(schema::NativeGameOperationSetTitle{.title = "Nope"});
+            rejects([&] { typedDoc.transactTyped(wrongDimTx); });
+
+            // Interop: JSON transact also updates typed()
+            typedDoc.transact(transaction(1, {{{"kind", "cloneEntity"}, {"sceneId", "main"}, {"entityId", "hero"}, {"newId", "hero2"}}}));
+            require(std::get<schema::NativeGame3dDocument>(typedDoc.typed()).revision == 2 &&
+                std::get<schema::NativeGame3dDocument>(typedDoc.typed()).scenes[0].entities.size() == 2, "JSON transact did not sync typed()");
+
+            // undoTyped & redoTyped
+            const auto undone = typedDoc.undoTyped(2);
+            require(undone.revision == 3 && std::get<schema::NativeGame3dDocument>(typedDoc.typed()).revision == 3 &&
+                std::get<schema::NativeGame3dDocument>(typedDoc.typed()).scenes[0].entities.size() == 1 &&
+                typedDoc.inspect().at("scenes")[0].at("entities").size() == 1, "undoTyped failed");
+            const auto redone = typedDoc.redoTyped(3);
+            require(redone.revision == 4 && std::get<schema::NativeGame3dDocument>(typedDoc.typed()).revision == 4 &&
+                std::get<schema::NativeGame3dDocument>(typedDoc.typed()).scenes[0].entities.size() == 2 &&
+                typedDoc.inspect().at("scenes")[0].at("entities").size() == 2, "redoTyped failed");
+            rejects([&] { typedDoc.redoTyped(4); });
+
+            // 2D Document typed transaction + undo + redo
+            schema::NativeGame2dDocument initial2d;
+            initial2d.schemaVersion = 5;
+            initial2d.engine = "native-cpp-1";
+            initial2d.dimension = "2d";
+            initial2d.id = "typed-doc-2d";
+            initial2d.title = "Typed 2D";
+            initial2d.initialSceneId = "stage";
+            initial2d.scenes.push_back(schema::NativeGame2dScene{.id = "stage"});
+            Document typedDoc2d(schema::NativeGameDocument{initial2d});
+            require(std::holds_alternative<schema::NativeGame2dDocument>(typedDoc2d.typed()), "2D Document::typed() variant mismatch");
+
+            schema::NativeGame2dTransaction tx2d;
+            tx2d.requestId = "req2d-1";
+            tx2d.expectedRevision = 0;
+            schema::NativeGame2dOperationAddEntity add2d;
+            add2d.sceneId = "stage";
+            add2d.entity.id = "sprite0";
+            tx2d.operations.push_back(add2d);
+            const auto res2d = typedDoc2d.transactTyped(tx2d);
+            require(res2d.revision == 1 && std::get<schema::NativeGame2dDocument>(typedDoc2d.typed()).scenes[0].entities.size() == 1, "2D transactTyped failed");
+            typedDoc2d.undoTyped(1);
+            require(std::get<schema::NativeGame2dDocument>(typedDoc2d.typed()).revision == 2 &&
+                std::get<schema::NativeGame2dDocument>(typedDoc2d.typed()).scenes[0].entities.empty(), "2D undoTyped failed");
+            typedDoc2d.redoTyped(2);
+            require(std::get<schema::NativeGame2dDocument>(typedDoc2d.typed()).revision == 3 &&
+                std::get<schema::NativeGame2dDocument>(typedDoc2d.typed()).scenes[0].entities.size() == 1, "2D redoTyped failed");
+        }
+
+        std::cout << "Document transactions, history, references, prefabs, large hierarchy and typed APIs passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
