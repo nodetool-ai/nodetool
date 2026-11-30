@@ -624,15 +624,20 @@ void FfmpegDecoder::resetForClip(double targetSec) {
     bool needWake = false;
     {
         std::lock_guard lock(m_requestMutex);
-        const long long genNow = m_requestGen.load(std::memory_order_relaxed);
-        if (genNow == genBefore) {
+        long long gen = m_requestGen.load(std::memory_order_relaxed);
+        // A generation that already seeks to `targetSec` is kept: frameAt()
+        // above started it, or the worker adopted it with this target. Any
+        // other one is the worker's self-chain to the previous clip's
+        // position, whose frames must not show, so a new seek replaces it.
+        if (gen == genBefore || m_restartSec.load(std::memory_order_relaxed) != targetSec) {
             m_backwardScrub.store(false, std::memory_order_relaxed);
             m_restartSec.store(targetSec, std::memory_order_release);
-            const long long nextGen = genNow + 1;
-            m_requestGen.store(nextGen, std::memory_order_release);
-            m_shownLandedGen = nextGen;
+            ++gen;
+            m_requestGen.store(gen, std::memory_order_release);
             needWake = true;
         }
+        // Frames landed by an older generation belong to the previous clip.
+        m_shownLandedGen = gen;
     }
     if (needWake) notifyWorker();
 }
@@ -1053,6 +1058,17 @@ void FfmpegDecoder::run() {
         }
         if (gen != workerGen) {
             seekTarget = target;
+            {
+                // The target can have moved since frameAt() started this
+                // generation. frameAt() measures a backward move from
+                // m_restartSec, so it follows the seek that runs. Without
+                // this, the next frameAt() at `seekTarget` sees a backward
+                // move from the older target and seeks to it a second time.
+                std::lock_guard lock(m_requestMutex);
+                if (m_requestGen.load(std::memory_order_relaxed) == gen) {
+                    m_restartSec.store(seekTarget, std::memory_order_release);
+                }
+            }
             workerSettled = false;
             seekPick.reset();
             resetSeekDrainState();

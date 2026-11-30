@@ -59,6 +59,16 @@ export function loadMediaRefBytes(value, context, options = {}) {
   return loadReal(value, context, { fetchHttp: fetchHttpOrNull, ...options });
 }
 
+/**
+ * As readCredentialEnv in @nodetool-ai/runtime. The guest runs one owner's
+ * graph and never serves the cloud's users, so the server credential gate is
+ * open, and the value comes from the environment the host passes in.
+ */
+export function readCredentialEnv(key) {
+  const value = globalThis.process?.env?.[key];
+  return value ? value : undefined;
+}
+
 async function fetchHttpOrNull(uri) {
   try {
     const response = await fetchExternalMedia(uri);

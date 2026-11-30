@@ -7,10 +7,15 @@
  * runs on. On the cloud profile the operator sets them in the environment, so
  * they are neither listed to users nor stored for them, and a listed value
  * never falls back to the server's environment.
+ *
+ * A setting that names a program the host starts is the operator's on every
+ * shared server, also a self-hosted one with a remote identity provider
+ * (`isServerEnvOnlySetting`). It is hidden and refused there too.
  */
 
 import {
   isCloudProfileEnv,
+  isServerEnvOnlySetting,
   settingCatalog,
   settingDefinition,
   type SettingCatalogEntry
@@ -19,29 +24,39 @@ import { isCloudSettingGroup } from "@nodetool-ai/protocol";
 
 /**
  * The catalog entries users may see and change on this server: every entry
- * off the cloud profile, and the non-host groups on it.
+ * on a single-user install, the non-host groups on the cloud profile, and
+ * everything but the host's program paths on any other shared server.
  */
 export function userSettingCatalog(
   env: Record<string, string | undefined> = process.env
 ): SettingCatalogEntry[] {
-  if (!isCloudProfileEnv(env)) return settingCatalog();
-  return settingCatalog().filter((def) => isCloudSettingGroup(def.group));
+  const cloud = isCloudProfileEnv(env);
+  return settingCatalog().filter(
+    (def) =>
+      !isServerEnvOnlySetting(def.envVar, env) &&
+      (!cloud || isCloudSettingGroup(def.group))
+  );
 }
 
 /**
  * The keys in `keys` that configure the server host and so cannot be stored
- * for a user on this server. Empty off the cloud profile. A key the catalog
- * does not declare is a user's own and is never refused here.
+ * for a user on this server: the host groups on the cloud profile, and the
+ * host's program paths on every shared server. Empty on a single-user
+ * install. A key the catalog does not declare is a user's own and is never
+ * refused here.
  */
 export function refusedHostSettingKeys(
   keys: Iterable<string>,
   env: Record<string, string | undefined> = process.env
 ): string[] {
-  if (!isCloudProfileEnv(env)) return [];
+  const cloud = isCloudProfileEnv(env);
   const refused: string[] = [];
   for (const key of keys) {
     const def = settingDefinition(key);
-    if (def !== undefined && !isCloudSettingGroup(def.group)) {
+    if (
+      isServerEnvOnlySetting(key, env) ||
+      (cloud && def !== undefined && !isCloudSettingGroup(def.group))
+    ) {
       refused.push(key);
     }
   }

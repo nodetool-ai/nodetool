@@ -173,6 +173,30 @@ describe("generate_text RPC", () => {
     expect(calls[0].toolChoice).toBeUndefined();
   });
 
+  it("rejects a max_tokens that is not a positive integer before any provider call", async () => {
+    // MsgPack carries Infinity as a float, and JSON carries it as 1e999.
+    for (const maxTokens of [Number.POSITIVE_INFINITY, 1.5, 0, -1]) {
+      const { calls, provider } = fakeProvider({ content: "unused" });
+      const runner = await makeRunner(ws, async () => provider as never);
+      const out = await runOne(ws, runner, {
+        command: "generate_text",
+        request_id: "t-max",
+        data: {
+          provider: "fake",
+          model: "fake-model",
+          prompt: "Name one landmark.",
+          max_tokens: maxTokens
+        }
+      });
+      expect(out.error).toBe("invalid_command");
+      expect(String(out.details)).toContain("max_tokens");
+      expect(calls).toHaveLength(0);
+      ws.queue.length = 0;
+      ws.sentBytes.length = 0;
+      ws.sentText.length = 0;
+    }
+  });
+
   it("forces the schema tool and returns its arguments as data", async () => {
     const { calls, provider } = fakeProvider({
       toolCalls: [

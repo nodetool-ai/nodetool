@@ -107,7 +107,9 @@ export async function reconcileLibraryIndex(
   const db = getPortableDb();
   for (const resourceType of SEARCH_RESOURCE_TYPES) {
     if (resourceType === "project_file") continue;
-    const sources = await listSourceVersions(resourceType, options.userId);
+    // Items first, then sources: an item with no source in the later read
+    // lost its source. Read the other way round, an item written inline for
+    // a row created between the two reads would look orphaned and be deleted.
     const items = await db
       .select({
         id: searchItems.id,
@@ -123,6 +125,7 @@ export async function reconcileLibraryIndex(
           options.userId ? eq(searchItems.user_id, options.userId) : undefined
         )
       );
+    const sources = await listSourceVersions(resourceType, options.userId);
     const itemByKey = new Map(items.map((item) => [`${item.user_id}\u0000${item.resource_id}`, item]));
 
     const staleByUser = new Map<string, Array<{ id: string; version: string }>>();

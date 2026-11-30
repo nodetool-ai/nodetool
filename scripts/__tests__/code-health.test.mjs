@@ -1,7 +1,10 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -161,5 +164,95 @@ describe("renderDashboard", () => {
     expect(html).not.toContain("/*__CODE_HEALTH_DATA__*/");
     expect(html).not.toContain("</script><b>");
     expect(html).toContain("\\u003c/script>");
+  });
+});
+
+describe("the workflows' dashboard lookup", () => {
+  // A fake `gh`: `run list` prints the completed runs newest first, and
+  // `run download` succeeds only for the runs that uploaded a dashboard.
+  const fakeGh = `#!/bin/bash
+echo "$*" >> "$GH_CALLS"
+if [ "$1 $2" = "run list" ]; then
+  case "$*" in *"--status success"*) echo 100; exit 0;; esac
+  printf '%s\\n' $GH_RUNS
+  exit 0
+fi
+if [ "$1 $2" = "run download" ]; then
+  dest=""
+  while [ $# -gt 0 ]; do if [ "$1" = "-D" ]; then dest="$2"; fi; shift; done
+  run=$(sed -n 's/^run download \\([0-9]*\\) .*/\\1/p' "$GH_CALLS" | tail -1)
+  case " $GH_WITH_ARTIFACT " in
+    *" $run "*) mkdir -p "$dest"; echo "[\\"$run\\"]" > "$dest/history.json"; echo s > "$dest/summary.md"; exit 0;;
+  esac
+  echo "no artifact" >&2
+  exit 1
+fi
+exit 1
+`;
+
+  function runStep(file, job, stepName, env) {
+    const workflow = yaml.load(readFileSync(join(root, ".github/workflows", file), "utf8"));
+    const step = workflow.jobs[job].steps.find((candidate) => candidate.name === stepName);
+    const dir = mkdtempSync(join(tmpdir(), "code-health-lookup-"));
+    try {
+      writeFileSync(join(dir, "gh"), fakeGh, { mode: 0o755 });
+      mkdirSync(join(dir, "work"));
+      const stdout = execFileSync("bash", ["-eo", "pipefail", "-c", step.run], {
+        cwd: join(dir, "work"),
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          GH_CALLS: join(dir, "calls"),
+          GITHUB_REPOSITORY: "o/r",
+          RUNNER_TEMP: join(dir, "temp"),
+          ...env
+        }
+      });
+      return { stdout, calls: readFileSync(join(dir, "calls"), "utf8") };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("reads the history from the latest run with a dashboard, green or not", () => {
+    // 300 is this run, 200 failed a shard but reported, 150 was cancelled, 100 was green.
+    const { stdout, calls } = runStep("code-health.yml", "report", "Fetch the previous history", {
+      GITHUB_RUN_ID: "300",
+      GH_RUNS: "300 200 150 100",
+      GH_WITH_ARTIFACT: "200 100"
+    });
+    expect(stdout).toContain("Read history from run 200.");
+    expect(calls).not.toContain("--status success");
+    expect(calls).not.toContain("run download 300");
+  });
+
+  it("skips runs without a dashboard and starts a new history when none has one", () => {
+    const skipped = runStep("code-health.yml", "report", "Fetch the previous history", {
+      GITHUB_RUN_ID: "300",
+      GH_RUNS: "300 250 200",
+      GH_WITH_ARTIFACT: "200"
+    });
+    expect(skipped.stdout).toContain("Read history from run 200.");
+    const none = runStep("code-health.yml", "report", "Fetch the previous history", {
+      GITHUB_RUN_ID: "300",
+      GH_RUNS: "300 250",
+      GH_WITH_ARTIFACT: ""
+    });
+    expect(none.stdout).toContain("starting a new one");
+  });
+
+  it("publishes the docs with the latest dashboard, or the one a dispatch names", () => {
+    const latest = runStep("jekyll.yml", "build", "Add the code-health dashboard", {
+      REQUESTED_RUN_ID: "",
+      GH_RUNS: "250 200 100",
+      GH_WITH_ARTIFACT: "200 100"
+    });
+    expect(latest.stdout).toContain("from run 200.");
+    const named = runStep("jekyll.yml", "build", "Add the code-health dashboard", {
+      REQUESTED_RUN_ID: "100",
+      GH_RUNS: "250 200 100",
+      GH_WITH_ARTIFACT: "200 100"
+    });
+    expect(named.stdout).toContain("from run 100.");
   });
 });

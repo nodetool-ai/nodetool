@@ -158,6 +158,11 @@ void WorkflowVersions::createVersion(const QString &name) {
     if (m_busy) {
         return;
     }
+    if (!m_lockReason.isEmpty()) {
+        m_error = m_lockReason;
+        emit changed();
+        return;
+    }
     if (m_document->isReadOnly() || m_session->conflictPending() || m_session->saving()) {
         m_error = tr("Resolve server sync before saving a version.");
         emit changed();
@@ -464,12 +469,18 @@ void WorkflowVersions::load(const QString &kind) {
   }
  });
 }
+void WorkflowVersions::setLockReason(const QString &reason) {
+ if (m_lockReason == reason) { return; }
+ m_lockReason = reason; emit changed();
+}
 void WorkflowVersions::inspect(int index) {
  if (index < 0 || index >= m_rows.size()) { return; }
  m_selectedIndex = index; m_selected = QJsonObject::fromVariantMap(m_rows[index].toMap());
  m_preview = QString::fromUtf8(QJsonDocument(m_selected["graph"].toObject()).toJson()); emit changed();
 }
 void WorkflowVersions::restore(bool confirmDirty) {
+ // Another app holds the project lock, so the server must not rewrite the workflow file.
+ if (!m_lockReason.isEmpty()) { m_error = m_lockReason; emit changed(); return; }
  if (m_selected.isEmpty() || m_session->saving() || m_session->conflictPending() || m_document->isReadOnly()) { m_error = tr("Resolve server sync before restoring."); emit changed(); return; }
  if (m_session->dirty() && !confirmDirty) { m_error = tr("Unsaved work: confirm replacement. Undo retains the current graph."); emit changed(); return; }
  const auto before = m_document->snapshot();

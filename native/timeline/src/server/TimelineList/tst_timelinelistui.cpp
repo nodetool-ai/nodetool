@@ -1,5 +1,6 @@
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "TestHttpServer.h"
+#include "app/startup/LocalDocumentSaver.h"
 #include "server/ServerTimelineProbe.h"
 #include "server/AutosaveController.h"
 #include "server/ServerClient.h"
@@ -13,6 +14,10 @@
 #include "server/TimelineList/TimelineDocumentController.h"
 #include "server/TimelineList/TimelineSession.h"
 #include "server/projectfolder/ProjectFolderState.h"
+
+#include "nodetool/account/project_lock.h"
+#include "nodetool/account/storage.h"
+
 #include <QMutex>
 #include <QMutexLocker>
 #include <QUrlQuery>
@@ -25,13 +30,16 @@
 #include <QTemporaryDir>
 #include <QImage>
 #include <QFontInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtTest>
+#include <filesystem>
 #include <memory>
 #include <functional>
 
@@ -111,6 +119,32 @@ class TestTimelineListUi : public QObject {
             }
         }
         QVERIFY(different > 50);
+    }
+    // A server with two timelines of project p1, whose folder is `folderPath`.
+    static void serveTwoTimelines(TestHttpServer& server, const QString& folderPath) {
+        server.setJson([folderPath](const QByteArray& path, const QUrl& url) -> QByteArray {
+            const auto rawInput = QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8();
+            const auto input = QJsonDocument::fromJson(rawInput).object();
+            if (path == "/trpc/projects.list") {
+                const QJsonObject project{
+                    {"id", "p1"}, {"name", "Alpha"}, {"kind", "general"}, {"isPersonal", false},
+                    {"folder", QJsonObject{{"workspace_id", "ws-p1"}, {"path", folderPath},
+                                           {"origin", "created"}, {"is_accessible", true}, {"on_delete", "trash"}}}};
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", QJsonArray{project}}}}})
+                    .toJson(QJsonDocument::Compact);
+            }
+            if (path == "/trpc/projects.documents" || path == "/trpc/workspace.listFiles") {
+                return R"({"result":{"data":[]}})";
+            }
+            if (path == "/trpc/timeline.get") {
+                if (input.value("id").toString() == "t2") {
+                    return R"({"result":{"data":{"id":"t2","name":"Second Cut","projectId":"p1","width":1920,"height":1080,"fps":24,"durationMs":4000,"updatedAt":"2026-01-02T00:00:00.000Z","tracks":[],"clips":[],"markers":[]}}})";
+                }
+                return R"({"result":{"data":{"id":"t1","name":"First Cut","projectId":"p1","width":640,"height":360,"fps":30,"durationMs":6000,"updatedAt":"2026-01-01T00:00:00.000Z","tracks":[],"clips":[],"markers":[]}}})";
+            }
+            return R"({"result":{"data":{}}})";
+        });
+        server.setPost([](const QByteArray&, const QByteArray&) -> QByteArray { return R"({"result":{"data":{}}})"; });
     }
 private slots:
     void startupListWithoutServer() {
@@ -823,6 +857,155 @@ Item {
         QCOMPARE(model.timelineId(), QStringLiteral("t2"));
         QCOMPARE(session.autosaveController(), keptAutosave);
         QCOMPARE(window.title(), QStringLiteral("NodeTool Timeline — Second Cut"));
+    }
+    // WP2.13: another app holds the project. Opening another timeline of the
+    // same project in place keeps the timeline read-only, because the lock's
+    // target does not change and the lock state does not notify again.
+    void lockedProjectStaysReadOnlyAcrossLocalSwitch() {
+        namespace acc = nodetool::account;
+        QTemporaryDir parentDir;
+        QVERIFY(parentDir.isValid());
+        QDir root(parentDir.path());
+        QVERIFY(root.mkpath("myproj/.nodetool"));
+        QVERIFY(root.mkpath("myproj/Timelines"));
+        QVERIFY(root.mkpath("loose"));
+        const auto writeFile = [&](const QString& rel, const QByteArray& bytes) {
+            QFile f(root.filePath(rel));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write(bytes), bytes.size());
+        };
+        writeFile("myproj/.nodetool/project.json",
+                  R"({"format":"nodetool.project","version":1,"id":"local-p1","name":"Short Film"})");
+        writeFile("myproj/Timelines/first.timeline.json",
+                  R"({"format":"nodetool.timeline","version":1,"id":"t-first","fps":30,"width":640,"height":360,"document":{"tracks":[],"clips":[]}})");
+        writeFile("myproj/Timelines/second.timeline.json",
+                  R"({"format":"nodetool.timeline","version":1,"id":"t-second","fps":24,"width":1920,"height":1080,"document":{"tracks":[],"clips":[]}})");
+        writeFile("loose/third.timeline.json",
+                  R"({"format":"nodetool.timeline","version":1,"id":"t-third","fps":24,"width":1920,"height":1080,"document":{"tracks":[],"clips":[]}})");
+        const auto folderPath =
+            std::filesystem::path(QFileInfo(root.filePath("myproj")).canonicalFilePath().toStdU16String());
+        acc::writeFileAtomically(acc::projectLockPath(folderPath),
+                                 acc::serializeProjectLock({"node-editor", 4242, "laptop", "1.0", "local-p1"}));
+
+        TimelineModel model;
+        PlaybackClock clock;
+        const auto loaded = nt::loadTimelineFile(root.filePath("myproj/Timelines/first.timeline.json"));
+        if (!loaded.timeline) {
+            QFAIL(qPrintable(loaded.error));
+        }
+        model.setTimeline(*loaded.timeline);
+        const nt::server::AssetCacheRoot cacheRoot(parentDir.filePath("cache"));
+        nt::server::TimelineSession session(model, clock, cacheRoot);
+        ProjectFolderState folder;
+        folder.setTimeline(&model);
+        folder.refresh();
+        QVERIFY(folder.isLocalFolder());
+        QTRY_COMPARE(folder.lock()->state(), QStringLiteral("heldElsewhere"));
+        QVERIFY(model.readOnly());
+
+        QVERIFY(session.switchToLocalFile(root.filePath("myproj/Timelines/second.timeline.json")));
+        QCOMPARE(model.timelineId(), QStringLiteral("t-second"));
+        QCOMPARE(folder.lock()->state(), QStringLiteral("heldElsewhere"));
+        QVERIFY(model.readOnly());
+        QVERIFY(model.addMarker(10, "edit").isEmpty());
+
+        // A file outside the held project is editable again.
+        QVERIFY(session.switchToLocalFile(root.filePath("loose/third.timeline.json")));
+        QCOMPARE(model.timelineId(), QStringLiteral("t-third"));
+        QTRY_VERIFY(!model.readOnly());
+    }
+    // The same for a server timeline: `projects.list` answers the same folder
+    // for the next timeline, so nothing applies the lock a second time.
+    void lockedProjectStaysReadOnlyAcrossServerSwitch() {
+        namespace acc = nodetool::account;
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const auto restoreTarget = qScopeGuard([] { nt::server::clearActiveServerTarget(); });
+        const auto folderPath = std::filesystem::path(tempDir.path().toStdU16String());
+        acc::writeFileAtomically(acc::projectLockPath(folderPath),
+                                 acc::serializeProjectLock({"node-editor", 4242, "laptop", "1.0", "p1"}));
+        TestHttpServer server;
+        serveTwoTimelines(server, tempDir.path());
+        const nt::server::AssetCacheRoot cacheRoot(tempDir.filePath("cache"));
+        nt::server::setActiveServerTarget(server.base(), QStringLiteral("t1"), {}, cacheRoot.path());
+
+        TimelineModel model;
+        PlaybackClock clock;
+        auto parsed = nt::parseTimelineJson(
+            R"({"id":"t1","name":"First Cut","projectId":"p1","width":640,"height":360,"fps":30,"durationMs":6000,"updatedAt":"2026-01-01T00:00:00.000Z","tracks":[],"clips":[],"markers":[]})");
+        if (!parsed.timeline) {
+            QFAIL("timeline JSON did not parse");
+        }
+        model.setTimeline(std::move(*parsed.timeline));
+        nt::server::TimelineSession session(model, clock, cacheRoot);
+        session.attachInitialServer(QStringLiteral("2026-01-01T00:00:00.000Z"));
+        QVERIFY(session.autosaveController());
+        session.autosaveController()->setExternalSync(false);
+        session.autosaveController()->setAutosave(false);
+
+        ProjectFolderState folder;
+        folder.setTarget({server.base(), {}, "t1", cacheRoot.path(), {}});
+        folder.setTimeline(&model);
+        folder.refresh();
+        QTRY_COMPARE(folder.lock()->state(), QStringLiteral("heldElsewhere"));
+        QVERIFY(model.readOnly());
+
+        QVERIFY(session.switchToServerTimeline(server.base(), QStringLiteral("t2"), {}, {}, QStringLiteral("Second Cut")));
+        QTRY_COMPARE(model.timelineId(), QStringLiteral("t2"));
+        QTRY_VERIFY(!session.switching());
+        QVERIFY(model.readOnly());
+        // The folder state asks the server about the new timeline's project.
+        QTRY_VERIFY(!folder.busy());
+        QCOMPARE(folder.lock()->state(), QStringLiteral("heldElsewhere"));
+        QVERIFY(model.readOnly());
+        QVERIFY(model.addMarker(10, "edit").isEmpty());
+        QCOMPARE(server.countRequests("POST", "/trpc/timeline.update"), 0);
+    }
+    // An edit of a local file made while the next server timeline loads is
+    // written to the file before the document is replaced.
+    void localEditDuringServerSwitchIsSaved() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const auto restoreTarget = qScopeGuard([] { nt::server::clearActiveServerTarget(); });
+        nt::server::clearActiveServerTarget();
+        const auto path = tempDir.filePath("first.timeline.json");
+        {
+            const QByteArray bytes = R"({"id":"t-first","name":"local","fps":30,"width":640,"height":360,"tracks":[],"clips":[]})";
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write(bytes), bytes.size());
+        }
+        TestHttpServer server;
+        serveTwoTimelines(server, tempDir.filePath("no-folder"));
+
+        TimelineModel model;
+        PlaybackClock clock;
+        const auto loaded = nt::loadTimelineFile(path);
+        if (!loaded.timeline) {
+            QFAIL(qPrintable(loaded.error));
+        }
+        model.setTimeline(*loaded.timeline);
+        QVERIFY(!model.readOnly());
+
+        const nt::server::AssetCacheRoot cacheRoot(tempDir.filePath("cache"));
+        nt::server::TimelineSession session(model, clock, cacheRoot);
+        // The debounce is longer than the test, so only a flush writes.
+        auto saver = std::make_unique<nt::app::LocalDocumentSaver>(model, path, 600000);
+        session.setFlushLocalCallback([&saver] { return !saver || saver->flush(); });
+        session.setRefreshMediaCallback([&saver] { saver.reset(); });
+
+        QVERIFY(session.switchToServerTimeline(server.base(), QStringLiteral("t2"), {}, {}, QStringLiteral("Second Cut")));
+        QVERIFY(session.switching());
+        QVERIFY(!model.addMarker(1500, "made while loading").isEmpty());
+        const auto edited = model.timeline().raw;
+
+        QTRY_COMPARE(model.timelineId(), QStringLiteral("t2"));
+        QTRY_VERIFY(!session.switching());
+        const auto saved = nt::loadTimelineFile(path);
+        if (!saved.timeline) {
+            QFAIL(qPrintable(saved.error));
+        }
+        QCOMPARE(saved.timeline->raw, edited);
     }
 };
 QTEST_MAIN(TestTimelineListUi)

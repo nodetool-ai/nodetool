@@ -38,7 +38,8 @@ function(nt_timeline_list_tests)
     target_link_libraries(tst_timelinelistsource PRIVATE timeline_server Qt6::Test)
     add_test(NAME tst_timelinelistsource COMMAND tst_timelinelistsource)
     set_tests_properties(tst_timelinelistsource PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-    qt_add_executable(tst_timelinelistui src/server/TimelineList/tst_timelinelistui.cpp src/app/CliModes.cpp src/server/TimelineList/TimelineListStartup.cpp)
+    qt_add_executable(tst_timelinelistui src/server/TimelineList/tst_timelinelistui.cpp src/app/CliModes.cpp src/server/TimelineList/TimelineListStartup.cpp
+        src/app/startup/LocalDocumentSaver.h src/app/startup/LocalDocumentSaver.cpp)
     target_include_directories(tst_timelinelistui PRIVATE tests)
     target_link_libraries(tst_timelinelistui PRIVATE timeline_server
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
@@ -47,7 +48,8 @@ function(nt_timeline_list_tests)
     add_test(NAME tst_timelineliststartup COMMAND tst_timelinelistui startupListWithoutServer)
     add_test(NAME tst_timelinelistpush COMMAND tst_timelinelistui documentFilePushRefreshesShownList)
     add_test(NAME tst_timelinelistproject COMMAND tst_timelinelistui projectSelectionFollowsOpenTimelineAndDocumentBar)
-    add_test(NAME tst_timelinelistswitch COMMAND tst_timelinelistui inPlaceSwitchUpdatesWindowAndProject)
+    add_test(NAME tst_timelinelistswitch COMMAND tst_timelinelistui inPlaceSwitchUpdatesWindowAndProject
+        lockedProjectStaysReadOnlyAcrossLocalSwitch lockedProjectStaysReadOnlyAcrossServerSwitch localEditDuringServerSwitchIsSaved)
     add_test(NAME tst_timelinelistlayout COMMAND tst_timelinelistui layoutAndStills unnamedRowLabel emptySearchDescription offsetError)
     set_tests_properties(tst_timelinelistsettings tst_timelinelistlayout tst_timelineliststartup tst_timelinelistpush tst_timelinelistproject tst_timelinelistswitch PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

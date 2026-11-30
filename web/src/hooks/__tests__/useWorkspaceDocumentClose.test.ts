@@ -6,6 +6,7 @@ import {
 } from "../../stores/WorkspaceTabsStore";
 import { useDocumentDraftStore } from "../../stores/DocumentDraftStore";
 import { useConfirmStore } from "../../stores/ConfirmStore";
+import { registerCloudWindowDraftDiscard } from "../../lib/cloud/cloudWindowDrafts";
 
 const mockRemoveWorkflow = jest.fn();
 jest.mock("../../contexts/WorkflowManagerContext", () => ({
@@ -97,6 +98,26 @@ it("confirming the dialog closes the dirty document and drops its draft", async 
   await answerConfirm(true);
   expect(useWorkspaceTabsStore.getState().tabs).toEqual([]);
   expect(useDocumentDraftStore.getState().dirtyTabs[audio.id]).toBeUndefined();
+});
+
+it("confirming the dialog throws away the stored cloud draft of the dirty document only", async () => {
+  const dirty = tab("script", "s1");
+  const clean = tab("script", "s2");
+  const discarded: string[] = [];
+  const unregister = [dirty, clean].map((each) =>
+    registerCloudWindowDraftDiscard(each.type, each.ref, async () => {
+      discarded.push(each.ref);
+    })
+  );
+  useWorkspaceTabsStore.setState({ tabs: [dirty, clean], activeTabId: dirty.id });
+  useDocumentDraftStore.getState().setDirty(dirty.id, true);
+  const { result } = renderHook(useWorkspaceDocumentClose);
+  act(() => result.current.closeAllDocuments());
+  expect(discarded).toEqual([]);
+  await answerConfirm(true);
+  expect(useWorkspaceTabsStore.getState().tabs).toEqual([]);
+  expect(discarded).toEqual(["s1"]);
+  unregister.forEach((remove) => remove());
 });
 
 it("Close Others keeps a sibling that turned dirty while the dialog was open", async () => {

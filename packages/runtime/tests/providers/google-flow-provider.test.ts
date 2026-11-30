@@ -20,6 +20,14 @@ const PRIOR_IMAGE_BASE = "https://flow.google.com/asb/img-token-old";
 const imageModel = (id: string): ImageModel => ({ id, name: id, provider: "google_flow" });
 const videoModel = (id: string): VideoModel => ({ id, name: id, provider: "google_flow" });
 
+interface FakeTile {
+  kind: "image" | "video";
+  mediaId: string | null;
+  baseUrl: string | null;
+  pending: boolean;
+  failedText: string | null;
+}
+
 interface FakeFlowState {
   signedIn?: boolean;
   pathname?: string;
@@ -34,13 +42,11 @@ interface FakeFlowState {
   resultKind?: "image" | "video";
   resultUrl?: string;
   downloadBytes?: Uint8Array;
-  existingTiles?: Array<{
-    kind: "image" | "video";
-    mediaId: string | null;
-    baseUrl: string | null;
-    pending: boolean;
-    failedText: string | null;
-  }>;
+  existingTiles?: FakeTile[];
+  /** Grid reads before submit, in order. The last one repeats. Defaults to `existingTiles`. */
+  preSubmitGrids?: FakeTile[][];
+  /** What the earlier tiles look like once this request has submitted. Defaults to `existingTiles`. */
+  earlierTilesAfterSubmit?: FakeTile[];
 }
 
 interface FakeFlowRecorder {
@@ -80,9 +86,11 @@ function installFakeFlowTab(options: FakeFlowState = {}): FakeFlowRecorder {
   let pendingPollsRemaining = options.pendingPolls ?? 1;
   const resultKind = options.resultKind ?? "image";
   const resultUrl = options.resultUrl ?? (resultKind === "video" ? VIDEO_BASE : IMAGE_BASE);
-  const existingTiles = options.existingTiles ?? [
+  const beforeTiles: FakeTile[] = options.existingTiles ?? [
     { kind: "image", mediaId: "old-id-1", baseUrl: PRIOR_IMAGE_BASE, pending: false, failedText: null }
   ];
+  const preSubmitGrids = [...(options.preSubmitGrids ?? [beforeTiles])];
+  const existingTiles = options.earlierTilesAfterSubmit ?? beforeTiles;
   const models = options.availableModels ?? [
     "🍌 Nano Banana Pro",
     "🍌 Nano Banana 2 Lite",
@@ -208,7 +216,8 @@ function installFakeFlowTab(options: FakeFlowState = {}): FakeFlowRecorder {
           return submitted;
         case "grid": {
           if (!submitted) {
-            return { tiles: existingTiles, pendingCount: 0, snackbar: null };
+            const tiles = preSubmitGrids.length > 1 ? preSubmitGrids.shift()! : preSubmitGrids[0]!;
+            return { tiles, pendingCount: tiles.filter((t) => t.pending).length, snackbar: null };
           }
           gridReadsAfterSubmit += 1;
           if (options.failedText) {
@@ -460,6 +469,103 @@ describe("GoogleFlowProvider image and video generation", () => {
 
     expect(bytes).toEqual(MP4);
     expect(rec.uploadedFiles).toBe(1);
+  });
+});
+
+describe("GoogleFlowProvider reused project grid", () => {
+  const OLDER_JOB_BASE = "https://flow.google.com/asb/img-token-older-job";
+  const oldDone: FakeTile = {
+    kind: "image",
+    mediaId: "old-id-1",
+    baseUrl: PRIOR_IMAGE_BASE,
+    pending: false,
+    failedText: null
+  };
+  const run = async (provider: GoogleFlowProvider): Promise<Uint8Array> => {
+    const promise = provider.textToImage({ model: imageModel("nano-banana-2.1"), prompt: "test" });
+    await vi.runAllTimersAsync();
+    return promise;
+  };
+
+  it("ignores a failed tile an earlier request left in the project", async () => {
+    const staleFailed: FakeTile = {
+      kind: "image",
+      mediaId: null,
+      baseUrl: null,
+      pending: false,
+      failedText: "Something went wrong with your request"
+    };
+    const rec = installFakeFlowTab({ existingTiles: [staleFailed, oldDone] });
+    await expect(run(new GoogleFlowProvider())).resolves.toEqual(JPEG);
+    expect(rec.downloads).toEqual([`${IMAGE_BASE}=s0`]);
+  });
+
+  it("still fails when a second tile fails with the same text as a stale one", async () => {
+    const staleFailed: FakeTile = {
+      kind: "image",
+      mediaId: null,
+      baseUrl: null,
+      pending: false,
+      failedText: "Something went wrong with your request"
+    };
+    installFakeFlowTab({
+      existingTiles: [staleFailed],
+      failedText: "Something went wrong with your request"
+    });
+    const promise = new GoogleFlowProvider().textToImage({
+      model: imageModel("nano-banana-2.1"),
+      prompt: "test"
+    });
+    const failed = expect(promise).rejects.toThrow(/Something went wrong/);
+    await vi.runAllTimersAsync();
+    await failed;
+  });
+
+  it("does not return an earlier job that finishes while this request waits", async () => {
+    const earlierPending: FakeTile = {
+      kind: "image",
+      mediaId: "older-job-id",
+      baseUrl: null,
+      pending: true,
+      failedText: null
+    };
+    const rec = installFakeFlowTab({
+      existingTiles: [earlierPending, oldDone],
+      earlierTilesAfterSubmit: [
+        { ...earlierPending, baseUrl: OLDER_JOB_BASE, pending: false },
+        oldDone
+      ],
+      pendingPolls: 2
+    });
+    await expect(run(new GoogleFlowProvider())).resolves.toEqual(JPEG);
+    expect(rec.downloads).toEqual([`${IMAGE_BASE}=s0`]);
+  });
+
+  it("waits for an earlier pending tile with no media ID before it submits", async () => {
+    const anonymous: FakeTile = { kind: "image", mediaId: null, baseUrl: null, pending: true, failedText: null };
+    const settled: FakeTile = { ...anonymous, mediaId: "older-job-id", baseUrl: OLDER_JOB_BASE, pending: false };
+    const rec = installFakeFlowTab({
+      preSubmitGrids: [[anonymous, oldDone], [anonymous, oldDone], [settled, oldDone]],
+      earlierTilesAfterSubmit: [settled, oldDone]
+    });
+    await expect(run(new GoogleFlowProvider())).resolves.toEqual(JPEG);
+    expect(rec.downloads).toEqual([`${IMAGE_BASE}=s0`]);
+    const firstType = rec.scripts.indexOf("type");
+    expect(rec.scripts.slice(0, firstType).filter((tag) => tag === "grid")).toHaveLength(3);
+  });
+
+  it("fails before submitting when an earlier pending tile never settles", async () => {
+    const anonymous: FakeTile = { kind: "image", mediaId: null, baseUrl: null, pending: true, failedText: null };
+    const rec = installFakeFlowTab({ existingTiles: [anonymous] });
+    const promise = new GoogleFlowProvider().textToImage({
+      model: imageModel("nano-banana-2.1"),
+      prompt: "test"
+    });
+    const failed = expect(promise).rejects.toThrow(/earlier generation/);
+    await vi.runAllTimersAsync();
+    await failed;
+    expect(rec.typedPrompts).toEqual([]);
+    expect(rec.clicks).toEqual([]);
   });
 });
 

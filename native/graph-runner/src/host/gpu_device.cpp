@@ -215,7 +215,8 @@ std::atomic<uint64_t> nextTextureId{1};
 
 // Thread affinity: thread-safe. Every public method takes `mutex_`, which
 // also serializes all use of the wgpu queue and of the device-wide error
-// scope stack. openShared() takes no lock and reads only members that are
+// scope stack. The methods that release it during a gated wait are serialized
+// by `gatedMutex_`. openShared() takes no lock and reads only members that are
 // fixed after open().
 class WgpuDevice final : public Device, public std::enable_shared_from_this<WgpuDevice> {
 public:
@@ -263,6 +264,7 @@ public:
 
   uint64_t upload(const uint8_t* straight, uint32_t width, uint32_t height,
                   const std::string& run) override {
+    const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
     std::vector<uint8_t> pixels(straight, straight + size_t(width) * height * 4);
     premultiply(pixels.data(), size_t(width) * height);
@@ -298,6 +300,7 @@ public:
   uint64_t run(const Catalog& catalog, const std::string& key, const Json& params,
                const std::map<std::string, uint64_t>& inputIds, double width, double height,
                const std::string& run) override {
+    const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
     if (!(width > 0 && width <= 65535 && height > 0 && height <= 65535)) {
       throw std::runtime_error("invalid GPU output dimensions");
@@ -380,6 +383,7 @@ public:
 
   void runInto(const Catalog& catalog, const std::string& key, const Json& params,
                const std::map<std::string, uint64_t>& inputIds, uint64_t target) override {
+    const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
     Stored& stored = find(target);
     if (!stored.share) {
@@ -507,6 +511,7 @@ public:
   }
 
   std::vector<uint8_t> read(uint64_t id, uint32_t& width, uint32_t& height) override {
+    const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
     const Stored& stored = find(id);
     if (stored.share) {
@@ -1498,6 +1503,12 @@ private:
   }
 
   mutable std::recursive_mutex mutex_;
+  // Held for the whole of upload(), run(), runInto() and read(), and taken
+  // before `mutex_`. Those methods release `mutex_` while their unit waits in
+  // a BatchGate, and `uncaptured_` is the only validation report while gated.
+  // Without this, a second gated call would clear or take the report of the
+  // first one's encoding or submission.
+  std::mutex gatedMutex_;
   mutable std::mutex gateMutex_;
   std::shared_ptr<BatchGate> batchGate_;
   mutable std::mutex errorMutex_;

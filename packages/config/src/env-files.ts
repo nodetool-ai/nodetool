@@ -38,6 +38,13 @@ export interface EnvLoadOptions {
   readonly home?: string;
   /** Value of `--env-file`. */
   readonly envFile?: string;
+  /**
+   * False leaves out `./.env.local` and `./.env`. An entry point that another
+   * program starts in a directory the user did not choose, such as an MCP
+   * server started by an agent client inside a cloned repository, must not
+   * let that directory redirect provider base URLs or set NODE_OPTIONS.
+   */
+  readonly projectFiles?: boolean;
 }
 
 const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";
@@ -45,8 +52,9 @@ const isSet = (value: string | undefined): value is string => value !== undefine
 /**
  * Env files in precedence order, highest first: `--env-file`, then
  * NODETOOL_ENV_FILE, then `./.env.local` and `./.env` in the working
- * directory, then `~/.nodetool/.env` and `~/.env`. A path reached twice (the
- * working directory is the home directory) is listed once.
+ * directory unless `projectFiles` is false, then `~/.nodetool/.env` and
+ * `~/.env`. A path reached twice (the working directory is the home
+ * directory) is listed once.
  */
 export function envFileCandidates(options: Omit<EnvLoadOptions, "env"> & { readonly env: NodeJS.ProcessEnv }): EnvFileCandidate[] {
   const cwd = options.cwd ?? process.cwd();
@@ -54,9 +62,13 @@ export function envFileCandidates(options: Omit<EnvLoadOptions, "env"> & { reado
   const candidates: EnvFileCandidate[] = [];
   if (isSet(options.envFile)) { candidates.push({ path: resolve(cwd, options.envFile), scope: "flag" }); }
   if (isSet(options.env.NODETOOL_ENV_FILE)) { candidates.push({ path: resolve(cwd, options.env.NODETOOL_ENV_FILE), scope: "NODETOOL_ENV_FILE" }); }
+  if (options.projectFiles !== false) {
+    candidates.push(
+      { path: join(cwd, ".env.local"), scope: "project" },
+      { path: join(cwd, ".env"), scope: "project" }
+    );
+  }
   candidates.push(
-    { path: join(cwd, ".env.local"), scope: "project" },
-    { path: join(cwd, ".env"), scope: "project" },
     { path: join(home, ".nodetool", ".env"), scope: "home" },
     { path: join(home, ".env"), scope: "home" }
   );

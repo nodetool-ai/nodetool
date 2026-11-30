@@ -6,13 +6,14 @@ import {
 } from "./provider-model-prop.js";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { ImageRef } from "@nodetool-ai/node-sdk";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import { isString } from "@nodetool-ai/node-sdk";
 
 type ImageRefLike = { data?: unknown; uri?: string };
 
 function getApiKey(secrets: Record<string, string>): string {
-  const key = secrets.MISTRAL_API_KEY || process.env.MISTRAL_API_KEY || "";
+  const key = secrets.MISTRAL_API_KEY || readCredentialEnv("MISTRAL_API_KEY") || "";
   if (!key) throw new Error("Mistral API key not configured");
   return key;
 }

@@ -29,7 +29,12 @@ import {
   TableNode,
   TableRowNode
 } from "@lexical/table";
-import type { ElementNode, LexicalNode } from "lexical";
+import {
+  $isParagraphNode,
+  ParagraphNode,
+  type ElementNode,
+  type LexicalNode
+} from "lexical";
 
 import {
   $createHorizontalRuleNode,
@@ -69,7 +74,7 @@ export const IMAGE: TextMatchTransformer = {
 export const HORIZONTAL_RULE: ElementTransformer = {
   dependencies: [HorizontalRuleNode],
   export: (node) => ($isHorizontalRuleNode(node) ? "---" : null),
-  regExp: /^(?:---|\*\*\*|___)\s?$/,
+  regExp: /^(?:-{3,}|\*{3,}|_{3,})\s?$/,
   replace: (parentNode, _children, _match, isImport) => {
     const rule = $createHorizontalRuleNode();
     if (isImport || parentNode.getNextSibling() !== null) {
@@ -177,11 +182,53 @@ export const TABLE: MultilineElementTransformer = {
   type: "multiline-element"
 };
 
+/**
+ * Lexical's task list, which checks an item only for a lower-case `x`. GFM
+ * also reads `[X]` as checked.
+ */
+export const TASK_LIST: ElementTransformer = {
+  ...CHECK_LIST,
+  replace: (parentNode, children, match, isImport) => {
+    const normalized = match.slice();
+    normalized[3] = match[3]?.toLowerCase();
+    return CHECK_LIST.replace(parentNode, children, normalized, isImport);
+  }
+};
+
+/**
+ * The start of a paragraph line that Markdown would read as a block: a
+ * heading, quote, list item, rule or setext underline. Group 2 is the
+ * character to escape.
+ */
+const BLOCK_START =
+  /^( {0,3}(?:\d{1,9})?)(#(?=#{0,5}(?:[ \t]|$))|>|[-+](?=[ \t]|$)|(?<=\d)[.)](?=[ \t]|$)|-(?=[ \t]*-[ \t]*-[-\t ]*$)|=(?==*[ \t]*$))/;
+
+/**
+ * Paragraph text is literal: a line that starts like a block is written with
+ * a backslash, which the import removes again. Without it `\# text` would
+ * save as a heading after an edit. The pattern never matches on import, so
+ * the transformer only exports.
+ */
+export const PARAGRAPH: ElementTransformer = {
+  dependencies: [ParagraphNode],
+  export: (node, exportChildren) =>
+    $isParagraphNode(node)
+      ? exportChildren(node)
+          .split("\n")
+          .map((line) => line.replace(BLOCK_START, "$1\\$2"))
+          .join("\n")
+      : null,
+  regExp: /(?!)/,
+  replace: () => false,
+  type: "element"
+};
+
 /** Every transformer, in priority order: tasks before bullets, images before links. */
 export const DOCUMENT_TRANSFORMERS: Transformer[] = [
   TABLE,
   HORIZONTAL_RULE,
-  CHECK_LIST,
+  TASK_LIST,
   IMAGE,
+  PARAGRAPH,
   ...TRANSFORMERS
 ];

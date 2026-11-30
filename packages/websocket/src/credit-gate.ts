@@ -80,13 +80,24 @@ export function reservedSpendUsd(userId: string): number {
  * Decide whether `userId` may spend an estimated `estimatedUsd` through the
  * managed provider on `models`, counting spend already admitted but not yet
  * settled. Estimates are floors (unpriceable work estimates 0), so an empty
- * balance blocks even a 0-estimate call.
+ * balance blocks even a 0-estimate call. An infinite estimate is refused
+ * before the check, so it cannot reach the fail-open path.
  */
 export async function admitSpend(
   userId: string | null | undefined,
   estimatedUsd: number,
   models: readonly string[] = []
 ): Promise<CreditGateResult> {
+  // An unbounded estimate is more than any balance covers. `checkCredits`
+  // throws on it, and the catch below would then admit the call.
+  if (estimatedUsd === Number.POSITIVE_INFINITY) {
+    return {
+      allowed: false,
+      refusal: "insufficient_credits",
+      reason:
+        "The cost of this request has no upper bound, so your credits cannot cover it."
+    };
+  }
   try {
     const safeEstimate =
       Number.isNaN(estimatedUsd) || estimatedUsd <= 0 ? 0 : estimatedUsd;

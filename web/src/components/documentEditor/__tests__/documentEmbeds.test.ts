@@ -2,6 +2,7 @@ import {
   captionFromName,
   embedForAsset,
   isEmbeddableFile,
+  isEmbedLocator,
   relativeDocumentPath
 } from "../documentEmbeds";
 
@@ -83,5 +84,24 @@ describe("helpers", () => {
     expect(isEmbeddableFile(new File([""], "a.wav", { type: "audio/wav" }))).toBe(true);
     expect(isEmbeddableFile(new File([""], "robot.glb", { type: "" }))).toBe(true);
     expect(isEmbeddableFile(new File([""], "a.pdf", { type: "application/pdf" }))).toBe(false);
+  });
+});
+
+describe("isEmbedLocator", () => {
+  it("accepts every locator a document embeds", () => {
+    for (const src of [
+      "asset://0123456789abcdef0123456789abcdef",
+      "storyboard://b1#shot=s3",
+      "timeline://t1",
+      "script://s1"
+    ]) {
+      expect(isEmbedLocator(src)).toBe(true);
+    }
+  });
+
+  it("leaves URLs and unsafe schemes to the renderer's sanitiser", () => {
+    for (const src of ["https://example.com/a.png", "assets/a.png", "javascript:alert(1)"]) {
+      expect(isEmbedLocator(src)).toBe(false);
+    }
   });
 });

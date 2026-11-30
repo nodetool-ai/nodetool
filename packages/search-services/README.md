@@ -227,7 +227,7 @@ The `search` tRPC router in `packages/websocket` serves the apps:
 | `search.read` | `readLibraryPassage` |
 | `search.status` | `libraryIndexStatus`, plus whether the caller may set up search and the size of the default local model |
 | `search.rebuild` | `rebuildLibraryIndex` |
-| `search.setup` | `setupLibrarySemanticSearch`. The cloud profile refuses it |
+| `search.setup` | `setupLibrarySemanticSearch`. Only an admin may call it, and the cloud profile refuses it |
 
 `libraryIndexStatus` reports `semantic.choice` as `unset` until someone turns
 search by meaning on or off. On desktop, the command palette offers the local

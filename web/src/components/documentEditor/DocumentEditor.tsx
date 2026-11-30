@@ -69,7 +69,8 @@ import { useProjectFolder } from "../../hooks/useProjectFolder";
 import { useRenameDocument } from "../../hooks/useRenameDocument";
 import {
   useMarkdownDocumentSync,
-  type MarkdownSaveStatus
+  type MarkdownSaveStatus,
+  type MarkdownSourceView
 } from "../../hooks/document/useMarkdownDocumentSync";
 import { useTextDocumentExport } from "../../serverState/useTextDocumentTransfer";
 import {
@@ -269,7 +270,8 @@ const DocumentEditorBody = ({ asset, documentBar }: DocumentEditorProps) => {
   const [editor] = useLexicalComposerContext();
   // The composer remounts per document, so one binding holds its blocks.
   const [binding] = useState(() => new MarkdownDocumentBinding(newDocumentId));
-  const sync = useMarkdownDocumentSync(asset.id, editor, binding);
+  const sourceViewRef = useRef<MarkdownSourceView | null>(null);
+  const sync = useMarkdownDocumentSync(asset.id, editor, binding, sourceViewRef);
   const {
     loadState,
     status,
@@ -480,6 +482,20 @@ const DocumentEditorBody = ({ asset, documentBar }: DocumentEditorProps) => {
   }, [applySource]);
 
   useEffect(() => flushSource, [flushSource]);
+
+  // The Markdown view edits its own copy of the text. An outside write, a
+  // merge or a revert replaces the draft underneath it: without a refresh the
+  // next keystroke would write the stale copy over that change.
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  sourceViewRef.current = {
+    flushPending: flushSource,
+    refresh: () => {
+      if (viewRef.current === "markdown") {
+        setSource(getSource());
+      }
+    }
+  };
 
   const flushDraft = useCallback(async () => {
     flushSource();

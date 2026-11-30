@@ -17,6 +17,7 @@ import {
   claimPendingItems,
   completeItem,
   dropClaimedItem,
+  failItem,
   flushLibraryIndexWrites,
   MAX_ATTEMPTS,
   PASSAGE_CHARS,
@@ -238,6 +239,23 @@ describe.each(dialects)("library indexer on %s", (_name, init) => {
     });
     expect(stale).toBe(false);
     expect((await searchLibrary({ userId: USER, query: "otters" })).hits).toEqual([]);
+    // The outdated claim is released, so the new content is extracted now and not after the lease.
+    const [again] = await claimPendingItems("other", 1);
+    expect(again?.resourceId).toBe(asset.id);
+    expect(again?.sourceVersion).not.toBe(claimed!.sourceVersion);
+
+    // A failure recorded against the outdated version frees the item too.
+    asset.content_hash = "changed again";
+    await asset.save();
+    await reconcileLibraryIndex();
+    await failItem(again!, "read failed");
+    const [third] = await claimPendingItems("third", 1);
+    expect(third?.resourceId).toBe(asset.id);
+    expect(third?.attempts).toBe(0);
+
+    // A claim another indexer took over keeps its lease when the first one reports late.
+    expect(await completeItem(again!, { status: "ready", chunks: [] })).toBe(false);
+    expect(await claimPendingItems("fourth", 1)).toEqual([]);
   });
 
   it("keeps an item when its source is back or rewritten before the drop", async () => {

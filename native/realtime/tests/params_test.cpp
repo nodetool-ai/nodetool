@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -53,6 +54,13 @@ void paramTableWrites() {
     require(table.tryLoad(2, value) && value.revision == second && value.width == 3 && value.lanes[2] == 3,
             "the stored value differs");
     require(!table.tryLoad(9, value), "an out-of-range read succeeded");
+    // A lane that is not finite never enters the table, so no reader sees it.
+    const double notANumber[] = {std::nan("")};
+    const double infinite[] = {1, std::numeric_limits<double>::infinity(), 3};
+    require(table.write(0, notANumber) == 0 && table.writeIfChanged(0, notANumber) == 0 && table.write(2, infinite) == 0,
+            "a non-finite value was written");
+    require(table.tryLoad(0, value) && value.revision == first && value.lanes[0] == 0.5, "a rejected write replaced the value");
+    require(table.tryLoad(2, value) && value.revision == second, "a rejected write took a revision");
 }
 
 // Section 15, synced change: a synced param changes once. The sound takes it

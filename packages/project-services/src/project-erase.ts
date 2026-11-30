@@ -5,7 +5,8 @@
  *
  * Only the owner erases. The erase is refused while current content shows
  * the file: the current revision of a workflow or timeline of the project,
- * or a file in the project's folder. The refusal names that content.
+ * or a file in the project's folder, whether an asset names it or it is a
+ * workspace file. The refusal names that content.
  * Otherwise every row through which the project holds the hash is deleted,
  * the hash goes on the project's erased list, and each document whose saved
  * versions or deleted copy refer to the file gets a `file_erased` row in its
@@ -17,6 +18,10 @@
  * files and every document row of the project. A save that would make the
  * file current waits for those row locks, so either the erase sees it and
  * refuses, or the save lands after the erase and shows File erased (TC80).
+ * A transfer commit takes the same files lock and writes a placement row for
+ * each file it puts, so a put that committed first shows as a pending
+ * placement or as a file of the folder. A put that commits after the erase
+ * takes the hash off the erased list again.
  * Latest delivery snapshots are not checked: they arrive with phase 4.
  */
 import {
@@ -28,6 +33,8 @@ import {
   deletedDocumentRefFiles,
   deletedDocumentsOfProject,
   getErasedFile,
+  listProjectWorkspaceHashes,
+  listTransferPlacements,
   lockProjectFiles,
   Project,
   projectFilesWithContentHash,
@@ -44,9 +51,12 @@ import { refsOf } from "@nodetool-ai/protocol";
 import type { TransferDocumentKind } from "@nodetool-ai/protocol/api-schemas/transfer.js";
 import type { StorageAdapter } from "@nodetool-ai/storage";
 import { blobKey } from "@nodetool-ai/asset-services/blob-store";
+import { contentHashOfWorkspaceFile, requireProjectFolder } from "@nodetool-ai/asset-services/project-asset-file";
+import { getProjectFolderResolver } from "@nodetool-ai/runtime";
 import { pausePoint } from "@nodetool-ai/config/pause-points";
 import type { TransferRole } from "./cloud-transfer.js";
 import { TRANSFER_DOCUMENT_KINDS } from "./transfer-documents.js";
+import { listWorkspaceFiles } from "./workspace-files.js";
 
 /** Saved versions read per document when the references are collected. */
 const VERSION_LIMIT = 1000;
@@ -74,7 +84,8 @@ export class EraseRequestError extends Error {
 /** Current content that shows the file, so the erase is refused. */
 export type EraseBlocker =
   | { kind: TransferDocumentKind; document_id: string; name: string }
-  | { kind: "file"; asset_id: string; path: string };
+  | { kind: "file"; asset_id: string; path: string }
+  | { kind: "workspace_file"; path: string };
 
 /** Content that refers to the file and keeps referring to it after the erase. */
 export interface EraseReference {
@@ -148,10 +159,46 @@ async function ownedProject(host: EraseHost, userId: string, projectId: string, 
 }
 
 /**
+ * The workspace files of the project's folder with content `hash`, by path:
+ * files no asset or document names, and the files a committed transfer still
+ * has to place. Only a file of `size` bytes can match, so no other file is
+ * read. A file whose size and modification time match its hash row is not
+ * read either. A project without a folder, or a host without project
+ * folders, has none.
+ */
+async function workspaceFilesWithContentHash(project: Project, hash: string, size: number): Promise<string[]> {
+  const paths = new Set<string>();
+  // Oldest first, so the latest placement of a path wins.
+  const pending = new Map<string, { hash: string | null; assetId: string | null }>();
+  for (const placement of await listTransferPlacements(project.id)) {
+    pending.set(placement.path, { hash: placement.hash, assetId: placement.asset_id });
+  }
+  for (const [path, placement] of pending) {
+    // An asset's file is found through its asset row.
+    if (placement.hash === hash && !placement.assetId) paths.add(path);
+  }
+  if (getProjectFolderResolver() && project.workspace_id) {
+    const { workspace } = await requireProjectFolder(project.id, project.user_id);
+    const known = await listProjectWorkspaceHashes(project.id);
+    // `listWorkspaceFiles` leaves out the paths with a pending placement.
+    for (const file of await listWorkspaceFiles(project.user_id, project.id, workspace)) {
+      if (file.size !== size) continue;
+      const row = known.get(file.path);
+      const fileHash =
+        row && Number(row.size) === file.size && Number(row.mtime_ms) === Math.floor(file.modifiedAt)
+          ? row.hash
+          : await contentHashOfWorkspaceFile(workspace, file.path);
+      if (fileHash === hash) paths.add(file.path);
+    }
+  }
+  return [...paths].sort();
+}
+
+/**
  * What shows and what refers to the file. Inside a transaction each
  * document row stays locked until it ends.
  */
-async function inspect(project: Project, hash: string): Promise<Omit<ErasePreview, "size">> {
+async function inspect(project: Project, hash: string, size: number): Promise<Omit<ErasePreview, "size">> {
   const held = new Set(await assetIdsWithContentHash(hash));
   const projectAssets = await Asset.listByProject(project.user_id, project.id);
   const scopedAssetIds = new Set(
@@ -189,6 +236,9 @@ async function inspect(project: Project, hash: string): Promise<Omit<ErasePrevie
   for (const file of await projectFilesWithContentHash(project.id, hash)) {
     current.push({ kind: "file", asset_id: file.assetId, path: file.path });
   }
+  for (const path of await workspaceFilesWithContentHash(project, hash, size)) {
+    current.push({ kind: "workspace_file", path });
+  }
   for (const deleted of await deletedDocumentsOfProject(project.id)) {
     if (refers([...deletedDocumentRefFiles(deleted.payload)])) {
       references.push({ kind: deleted.kind, document_id: deleted.documentId, name: deleted.name, where: "deleted", version_ids: [] });
@@ -214,12 +264,13 @@ export async function previewErase(
 ): Promise<ErasePreview> {
   const project = await ownedProject(host, userId, input.project_id, input.hash);
   const size = await committedSize(project.id, input.hash);
-  return { ...(await inspect(project, input.hash)), size };
+  return { ...(await inspect(project, input.hash, size)), size };
 }
 
 /**
  * Erases the file with `hash` from the project. Erasing a file that is on
- * the list already answers with its row.
+ * the list already answers with its row, unless the project holds a
+ * committed row for the hash again: then the erase runs as for any file.
  */
 export async function eraseProjectFile(
   host: EraseHost,
@@ -231,7 +282,8 @@ export async function eraseProjectFile(
   const result = await withTransaction(async (): Promise<EraseResult> => {
     await lockProjectFiles(project.id);
     const erased = await getErasedFile(project.id, input.hash);
-    if (erased) {
+    const held = await readableProjectBlob({ projectId: project.id, hash: input.hash });
+    if (erased && (!held || held.committed_at === null)) {
       return {
         outcome: "erased",
         hash: erased.hash,
@@ -242,7 +294,7 @@ export async function eraseProjectFile(
       };
     }
     const size = await committedSize(project.id, input.hash);
-    const found = await inspect(project, input.hash);
+    const found = await inspect(project, input.hash, size);
     await pausePoint("erase.checked");
     if (found.current.length > 0) return { outcome: "refused", hash: input.hash, current: found.current };
     await deleteProjectBlobRows(project.id, input.hash);

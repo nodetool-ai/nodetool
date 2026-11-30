@@ -1184,8 +1184,25 @@ function writeFigureAnimation(
 ): void {
   const node = nodesOf(json)[index];
   const owner = idOf(json, index);
-  const isOwn = (animation: { [key: string]: unknown }): boolean =>
-    isRecord(animation.extras) && animation.extras[FIGURE_EXTRA] === owner;
+  const partIndices = figurePartIndices(json, index);
+  // A figure's animation is the one that drives its joints. The owner extra
+  // cannot tell: figure ids such as `node-1` recur across sets, so after
+  // `add_model` two figures' animations can carry the same owner, and an
+  // imported figure's animation carries an id its figure no longer has.
+  const jointNodes = new Set(partIndices.values());
+  const isOwn = (animation: { [key: string]: unknown }): boolean => {
+    const channels = Array.isArray(animation.channels) ? animation.channels : [];
+    return (
+      channels.length > 0 &&
+      channels.every(
+        (channel) =>
+          isRecord(channel) &&
+          isRecord(channel.target) &&
+          typeof channel.target.node === "number" &&
+          jointNodes.has(channel.target.node)
+      )
+    );
+  };
   if (json.animations) {
     json.animations = json.animations.filter((animation) => !isOwn(animation));
     if (json.animations.length === 0) {
@@ -1196,7 +1213,6 @@ function writeFigureAnimation(
   if (keys.length === 0) {
     return;
   }
-  const partIndices = figurePartIndices(json, index);
   const built = keys.map((key) => buildFigure(info.body, key.pose, info.height, key.bones).parts);
   const count = keys.length;
   const joints = FIGURE_JOINTS.length;

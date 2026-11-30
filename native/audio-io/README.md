@@ -16,11 +16,12 @@ specifies. It depends on the C++ standard library and miniaudio only.
 
 ## Threads
 
-`PlaybackDevice` is opened, started and closed on one control thread. Its
-render callback runs on the device's realtime thread. Its notification callback
-runs on a miniaudio or backend thread. Both receive the caller's `user`
-pointer, which must outlive the device. `close()` returns after the callbacks
-have stopped.
+`PlaybackDevice` is opened, started, stopped and closed on one control thread.
+Its render callback runs on the device's realtime thread. Its notification
+callback runs on a miniaudio or backend thread, and the backend can call it
+while `open` still runs, before the caller holds the device. Both receive the
+caller's `user` pointer, which must outlive the device. `close()` returns after
+the callbacks have stopped.
 
 `RealtimeSeqLockReader` belongs to one realtime thread. A read that overlaps a
 write 64 times keeps the destination unchanged and adds to `failedReads()`

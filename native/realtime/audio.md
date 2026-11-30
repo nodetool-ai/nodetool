@@ -81,7 +81,9 @@ interpolates the previous endpoint to the new endpoint over frames 0 through
 requires `timeConstant` in seconds, greater than zero and at most 60. Its per-sample
 coefficient is `exp(-1 / (timeConstant * sampleRate))`. A failed read uses
 `valid: false` and retains the previous target while smoothing continues. The initial endpoint is
-the IR default. Vector parameters cannot bind to audio kernels.
+the IR default, or the endpoint the running plan last rendered when the caller
+passes a state store (see [State across plan swaps](README.md#state-across-plan-swaps)).
+Vector parameters cannot bind to audio kernels.
 
 The host is responsible for taking the snapshot without concurrent mutation.
 Seqlock acquisition, applied revisions, control-register bindings and

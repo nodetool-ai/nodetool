@@ -6,12 +6,19 @@
  */
 import { useEffect } from "react";
 
-import { CloudWindowDraftDriver, type DraftableEditor } from "../lib/cloud/cloudWindowDrafts";
+import {
+  CloudWindowDraftDriver,
+  registerCloudWindowDraftDiscard,
+  type DraftableEditor
+} from "../lib/cloud/cloudWindowDrafts";
 import { CLOUD_WINDOW } from "../lib/cloud/cloudWindow";
 import { SAVER_TICK_MS } from "../lib/cloud/CloudDocumentSaver";
 import { desktopCloudLocalDraftsClient, LocalDraftStore, serverKeyOf } from "../lib/cloud/localDraftStore";
 import { registerCloudWindowFlush } from "../lib/cloud/cloudWindowClosing";
 import { cloudSyncStatusKey, reportCloudSyncStatus } from "../stores/CloudSyncStatusStore";
+
+/** How long a closed document's last save is followed before its draft is left for the next open. */
+export const DRAFT_SETTLE_LIMIT_MS = 30_000;
 
 export const useCloudWindowDrafts = (
   documentId: string,
@@ -50,12 +57,34 @@ export const useCloudWindowDrafts = (
     const timer = window.setInterval(tick, SAVER_TICK_MS);
     const unsubscribe = subscribe(tick);
     const unregister = registerCloudWindowFlush(async () => driver?.flush());
+    const unregisterDiscard = registerCloudWindowDraftDiscard(editor.kind, documentId, async () => driver?.discard());
     return () => {
       disposed = true;
       window.clearInterval(timer);
       unsubscribe();
       unregister();
       reportCloudSyncStatus(statusKey, null);
+      // The editor's last save starts as the document closes. The draft is
+      // accepted once that save lands, or thrown away if the person chose so.
+      const deadline = Date.now() + DRAFT_SETTLE_LIMIT_MS;
+      const follow = (): void => {
+        const closed = driver;
+        if (!closed) {
+          unregisterDiscard();
+          return;
+        }
+        void closed
+          .settle(Date.now())
+          .catch(() => false)
+          .then((settled) => {
+            if (settled || Date.now() >= deadline) {
+              unregisterDiscard();
+            } else {
+              window.setTimeout(follow, SAVER_TICK_MS);
+            }
+          });
+      };
+      follow();
     };
   }, [documentId, makeEditor, subscribe]);
 };

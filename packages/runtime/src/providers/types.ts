@@ -142,6 +142,7 @@ export interface AudioToAudioModel {
 }
 
 export interface AudioToAudioParams {
+  signal?: AbortSignal;
   model: AudioToAudioModel;
   /** What the transform should do, for endpoints that take direction. */
   prompt?: string | null;

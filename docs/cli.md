@@ -2292,6 +2292,10 @@ later file. With `NODETOOL_LOG_LEVEL=debug`, the CLI prints which file set which
 names to stderr. It never prints values. A file readable by its group or by
 every user produces a warning on every run. Fix it with `chmod 600 <file>`.
 
+The standalone `nodetool-mcp` executable skips step 3. An agent client starts
+it in whatever directory the client has open, which can be a cloned repository,
+so it reads only the home files and the file named by `NODETOOL_ENV_FILE`.
+
 Put `SECRETS_MASTER_KEY` in `~/.nodetool/.env` on a headless machine. Command
 features otherwise read the master key from the system keychain, which such a
 machine lacks.

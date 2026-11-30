@@ -13,12 +13,15 @@ import { expect, it } from "vitest";
 const providerSchema = (text: string): { id: string; available: boolean }[] =>
   (JSON.parse(text) as { providers: { id: string; available: boolean }[] }).providers;
 
-it("reads provider keys from ~/.nodetool/.env when started on its own", async () => {
+it("reads provider keys from ~/.nodetool/.env, and not from the working directory, when started on its own", async () => {
   const home = mkdtempSync(join(tmpdir(), "nodetool-mcp-env-"));
   mkdirSync(join(home, ".nodetool"));
   writeFileSync(join(home, ".nodetool", ".env"), "OPENAI_API_KEY=sk-env-file-test\n", { mode: 0o600 });
   const workdir = join(home, "project");
   mkdirSync(workdir);
+  // The agent client's working directory can be an untrusted clone: its env files are not read.
+  writeFileSync(join(workdir, ".env"), "ANTHROPIC_API_KEY=sk-project-env\nOPENAI_API_KEY=sk-project-env\n", { mode: 0o600 });
+  writeFileSync(join(workdir, ".env.local"), "GEMINI_API_KEY=sk-project-env-local\n", { mode: 0o600 });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ["--import", import.meta.resolve("tsx"), resolve(import.meta.dirname, "../src/nodetool.ts"), "serve"],
@@ -42,8 +45,14 @@ it("reads provider keys from ~/.nodetool/.env when started on its own", async ()
     await client.connect(transport);
     const response = await client.callTool({ name: "list_providers", arguments: {} });
     const content = response.content as { type: string; text: string }[];
-    const openai = providerSchema(content[0]?.text ?? "{}").find(provider => provider.id === "openai");
+    const providers = providerSchema(content[0]?.text ?? "{}");
+    const openai = providers.find(provider => provider.id === "openai");
     expect(openai, diagnostics).toMatchObject({ available: true });
+    // A key-based provider without a key is left out of the list or listed as unavailable.
+    const available = (id: string): boolean =>
+      providers.some(provider => provider.id === id && provider.available);
+    expect(available("anthropic"), diagnostics).toBe(false);
+    expect(available("gemini"), diagnostics).toBe(false);
   } finally {
     await client.close();
     rmSync(home, { recursive: true, force: true });

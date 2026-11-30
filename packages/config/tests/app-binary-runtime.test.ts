@@ -154,6 +154,28 @@ describe.skipIf(process.platform === "win32")("installAppBinary", () => {
     expect(await installedAppBinary("chrome", installDir, "linux")).toBeNull();
   });
 
+  it("fails instead of hanging when the archive cannot be written", async () => {
+    dir = await mkdtemp(join(tmpdir(), "nodetool-chrome-"));
+    const installDir = join(dir, "chrome");
+    // A directory where the archive goes: the write stream fails on open,
+    // after the first chunk has filled its buffer.
+    await mkdir(`${installDir}.download`);
+    const fetchImpl = fakeFetch({
+      [CHROME_JSON]: JSON.stringify({
+        channels: {
+          Stable: {
+            version: "140.0.1",
+            downloads: { chrome: [{ platform: "linux64", url: CHROME_ZIP }] }
+          }
+        }
+      }),
+      [CHROME_ZIP]: Buffer.alloc(4 * 1024 * 1024, 1)
+    });
+    await expect(
+      installAppBinary("chrome", { installDir, platform: "linux", arch: "x64", fetchImpl })
+    ).rejects.toThrow(/EISDIR/);
+  }, 5000);
+
   it("refuses a link that points outside the archive", async () => {
     dir = await mkdtemp(join(tmpdir(), "nodetool-chrome-"));
     const installDir = join(dir, "chrome");

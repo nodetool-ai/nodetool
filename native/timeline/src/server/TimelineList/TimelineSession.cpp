@@ -194,7 +194,9 @@ bool TimelineSession::switchToLocalFile(const QString& filePath, nt::app::Prefer
     teardownAutosave();
     clearActiveServerTarget();
 
-    m_model.setReadOnly(false);
+    // The model's read-only state is not lifted here. ProjectFolderState owns
+    // it for the project lock and lifts it when the next document's folder is
+    // not held. The lock does not notify again for an unchanged folder.
     m_model.setTimeline(std::move(*loaded.timeline));
     m_clock.setDurationMs(m_model.contentEndMs());
     m_clock.seek(0.0);
@@ -231,6 +233,12 @@ void TimelineSession::finishSwitch(const QUrl& server, const QString& timelineId
         fail(QStringLiteral("Could not save the current timeline. %1").arg(m_autosave->lastError()));
         return;
     }
+    // The same for a local file: replacing the document discards the saver's
+    // pending write, so an edit inside its debounce is written now.
+    if (m_flushLocal && !m_flushLocal()) {
+        fail(QStringLiteral("Could not save the current timeline."));
+        return;
+    }
 
     m_clock.pause();
     teardownAutosave();
@@ -238,7 +246,7 @@ void TimelineSession::finishSwitch(const QUrl& server, const QString& timelineId
     setActiveServerTarget(server, timelineId, token, m_cache.path());
     writeLoaderReport(server, timelineId, opened.report);
 
-    m_model.setReadOnly(false);
+    // Read-only stays with ProjectFolderState, as in switchToLocalFile().
     m_model.setTimeline(std::move(*opened.timeline));
     m_clock.setDurationMs(m_model.contentEndMs());
     m_clock.seek(0.0);
