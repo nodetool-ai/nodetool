@@ -524,10 +524,12 @@ void renderLoopIdleResizeSurfaceLossAndPollThread() {
     std::atomic<int> idleBatchesRan{0};
     require(loop->submitBatch([&] {
         idleBatchesRan.fetch_add(1, std::memory_order_relaxed);
+        // The render thread publishes stats after the unit returns, so a reader can see the unit run first.
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
         loop->batchDone();
     }), "submitBatch rejected while idle");
     require(waitUntil([&] { return idleBatchesRan.load() == 1; }), "batch unit did not drain while idle");
-    require(loop->stats().batchUnitsCompleted >= 1, "completed batch count did not advance while idle");
+    require(waitUntil([&] { return loop->stats().batchUnitsCompleted >= 1; }), "completed batch count did not advance while idle");
 
     // 2) Dirty single-frame render while paused, then back to idle.
     loop->markDirty();
@@ -753,8 +755,11 @@ void renderLoopSubmitGatePacingMatchesWp01() {
         }
     });
     batchWorker.join();
-    require(waitUntil([&] { return executed.load() == kBatches && loop->stats().framesRendered >= 24; }),
-            "batches did not drain under RenderLoop");
+    // Stats are published after a unit returns, so wait for the published count too.
+    require(waitUntil([&] {
+        const auto published = loop->stats();
+        return executed.load() == kBatches && published.framesRendered >= 24 && published.batchUnitsCompleted == kBatches;
+    }), "batches did not drain under RenderLoop");
     const auto s = loop->stats();
     require(s.maxBatchesAheadOfFrame <= 1, "RenderLoop allowed more than 1 batch ahead of a frame");
     require(s.batchUnitsCompleted == kBatches, "unexpected completed batch count");
