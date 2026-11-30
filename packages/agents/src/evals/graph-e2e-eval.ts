@@ -29,6 +29,9 @@ import { ProcessingContext } from "@nodetool-ai/runtime";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import type { GraphData } from "@nodetool-ai/protocol";
 import { authorGraph, type AuthorGraphOptions } from "../author-graph.js";
+import { catalogWithout } from "../examples/example-search.js";
+import type { ExampleWorkflowCatalog } from "../tools/mcp-tool-support.js";
+import type { WorkflowDslExporter } from "../tools/mcp-tools.js";
 import { EXECUTE_CODE_TOOL_NAME } from "../codeact/codeact-executor.js";
 import {
   checkExpectations,
@@ -36,8 +39,21 @@ import {
   type GraphPlannerEvalExpectations
 } from "./graph-planner-eval.js";
 import { applyRunPolicy } from "../run-policy.js";
+import {
+  contextSecretAvailability,
+  createCapabilityRun,
+  gateFromContext
+} from "../capabilities/index.js";
 import { judgeGoalAchievement, type GoalJudgeVerdict } from "./goal-judge.js";
 import { GRAPH_E2E_EVAL_CASES } from "./graph-e2e-cases.js";
+import {
+  AuthoringMetricsRecorder,
+  emptyAuthoringMetrics,
+  formatAuthoringMetricsLine,
+  summarizeAuthoringMetrics,
+  type AuthoringMetrics,
+  type AuthoringMetricsSummary
+} from "./authoring-metrics.js";
 import { isNumber, isObjectLike, isString } from "../utils/type-guards.js";
 
 /** One value the run surfaced through an output node. */
@@ -93,6 +109,12 @@ export interface GraphE2eExpectations {
 
 export interface GraphE2eEvalCase {
   id: string;
+  /**
+   * `<package>/<name>` of the shipped example this case was written from.
+   * Hidden from `search_examples` while the case runs, so retrieval cannot
+   * hand the agent the answer.
+   */
+  referenceExample?: string;
   description: string;
   /** What the planner is asked to build. */
   objective: string;
@@ -128,6 +150,8 @@ export interface GraphE2eCaseResult {
   skipped: boolean;
   /** A graph was accepted by the planner. */
   planned: boolean;
+  /** `validate_workflow` found no error in the planned graph. */
+  validated: boolean;
   /** The run reached `completed`. */
   executed: boolean;
   /** The judge (or, for judge-free cases, the output checks) says goal met. */
@@ -155,6 +179,10 @@ export interface GraphE2eCaseResult {
   runMs: number;
   durationMs: number;
   costUsd: number;
+  /** Tokens and validation calls the authoring run spent (plan phase only). */
+  metrics: AuthoringMetrics;
+  /** The run's first `validate_workflow` call passed; undefined when none ran. */
+  firstValidationPassed?: boolean;
   error?: string;
 }
 
@@ -167,6 +195,8 @@ export interface GraphE2eEvalReport {
     total: number;
     skipped: number;
     planned: number;
+    /** Planned graphs `validate_workflow` accepted. */
+    validated: number;
     executed: number;
     goalAchieved: number;
     /** goalAchieved / ran — the end-to-end success rate the gate reads. */
@@ -179,10 +209,19 @@ export interface GraphE2eEvalReport {
     avgPlanMs: number;
     avgRunMs: number;
     totalCostUsd: number;
+    /** Pass rate (end to end), validation rounds and tokens per success. */
+    metrics: AuthoringMetricsSummary;
   };
 }
 
 export interface RunGraphE2eEvalOptions {
+  /**
+   * Shipped examples for `search_examples`. Omitted, the author works without
+   * retrieval — the baseline.
+   */
+  examples?: ExampleWorkflowCatalog;
+  /** Renders a retrieved example as a sandbox DSL program. */
+  exportDsl?: WorkflowDslExporter;
   provider: BaseProvider;
   model: string;
   registry: NodeRegistry;
@@ -196,6 +235,12 @@ export interface RunGraphE2eEvalOptions {
    */
   executionProviderId?: string;
   executionModel?: string;
+  /**
+   * Checks a planned graph and returns its error messages (empty = valid).
+   * Defaults to `validate_workflow` against {@link registry}; harness tests
+   * with a stub registry pass their own.
+   */
+  validateGraph?: (graph: GraphData) => Promise<string[]>;
   /** Judge provider/model; defaults to the primary provider and model. */
   judgeProvider?: BaseProvider;
   judgeModel?: string;
@@ -356,6 +401,7 @@ function skippedResult(evalCase: GraphE2eEvalCase): GraphE2eCaseResult {
     description: evalCase.description,
     skipped: true,
     planned: false,
+    validated: false,
     executed: false,
     goalAchieved: false,
     success: false,
@@ -369,7 +415,8 @@ function skippedResult(evalCase: GraphE2eEvalCase): GraphE2eCaseResult {
     planMs: 0,
     runMs: 0,
     durationMs: 0,
-    costUsd: 0
+    costUsd: 0,
+    metrics: emptyAuthoringMetrics()
   };
 }
 
@@ -379,6 +426,7 @@ async function runCase(
 ): Promise<GraphE2eCaseResult> {
   const toolCalls: Record<string, number> = {};
   const costBefore = opts.provider.getTotalCost();
+  const recorder = new AuthoringMetricsRecorder(opts.provider);
   const startedAt = Date.now();
 
   // ---- phase 1: plan -----------------------------------------------------
@@ -399,11 +447,18 @@ async function runCase(
     if (opts.providers) authorOptions.providers = opts.providers;
     if (evalCase.inputs) authorOptions.inputs = evalCase.inputs;
     if (opts.maxIterations) authorOptions.maxIterations = opts.maxIterations;
+    if (opts.examples) {
+      authorOptions.examples = evalCase.referenceExample
+        ? catalogWithout(opts.examples, new Set([evalCase.referenceExample]))
+        : opts.examples;
+      if (opts.exportDsl) authorOptions.exportDsl = opts.exportDsl;
+    }
     if (opts.signal) authorOptions.signal = opts.signal;
     const gen = authorGraph(evalCase.objective, authorOptions);
     let res = await gen.next();
     while (!res.done) {
       const m = res.value;
+      recorder.observe(m);
       if (m.type === "tool_call_update") {
         const name = String(m.name ?? "unknown");
         toolCalls[name] = (toolCalls[name] ?? 0) + 1;
@@ -415,12 +470,31 @@ async function runCase(
     error = e instanceof Error ? e.message : String(e);
   }
   const planMs = Date.now() - startedAt;
+  // Read before the judge runs: the judge spends the same provider's tokens,
+  // and these metrics are about authoring.
+  const metrics = recorder.finish();
 
   const checks: EvalCheck[] = [
     { name: "planned", pass: graph !== null, detail: error }
   ];
   if (graph && evalCase.expectGraph) {
     checks.push(...checkExpectations(graph, evalCase.expectGraph));
+  }
+
+  // ---- phase 1b: validate -----------------------------------------------
+  // The product's own check, not the author's word for it: a graph that runs
+  // and pleases the judge but carries validation errors is not a success.
+  let validated = false;
+  if (graph) {
+    const issues = opts.validateGraph
+      ? await opts.validateGraph(graph)
+      : await validatePlannedGraph(graph, context, opts.registry);
+    validated = issues.length === 0;
+    checks.push({
+      name: "validated",
+      pass: validated,
+      detail: validated ? undefined : issues.slice(0, 5).join("; ")
+    });
   }
 
   // ---- phase 2: execute --------------------------------------------------
@@ -515,9 +589,10 @@ async function runCase(
     description: evalCase.description,
     skipped: false,
     planned: graph !== null,
+    validated,
     executed: run?.ok === true,
     goalAchieved,
-    success: graph !== null && run?.ok === true && goalAchieved,
+    success: graph !== null && validated && run?.ok === true && goalAchieved,
     score,
     checks,
     judge,
@@ -533,8 +608,42 @@ async function runCase(
     runMs,
     durationMs: Date.now() - startedAt,
     costUsd: opts.provider.getTotalCost() - costBefore,
+    metrics,
+    firstValidationPassed: recorder.firstValidationPassed,
     error
   };
+}
+
+/**
+ * Run `validate_workflow` over a planned graph and return its error messages
+ * (empty when the graph is valid). A check that cannot run is an error too.
+ */
+async function validatePlannedGraph(
+  graph: GraphData,
+  context: ProcessingContext,
+  registry: NodeRegistry
+): Promise<string[]> {
+  try {
+    const run = createCapabilityRun({
+      context,
+      gate: gateFromContext(context, "graph-e2e validation"),
+      nodeRegistry: registry,
+      availableSecrets: contextSecretAvailability(context)
+    });
+    const report = (await run.invoke("validate_workflow", { graph })) as {
+      ok?: boolean;
+      error?: string;
+      issues?: Array<{ severity?: string; message?: string }>;
+    };
+    if (report.error) return [report.error];
+    if (report.ok !== false) return [];
+    const errors = (report.issues ?? [])
+      .filter((i) => i.severity === "error")
+      .map((i) => i.message ?? "validation error");
+    return errors.length > 0 ? errors : ["validation failed"];
+  } catch (e) {
+    return [e instanceof Error ? e.message : String(e)];
+  }
 }
 
 export async function runGraphE2eEval(
@@ -584,6 +693,7 @@ export async function runGraphE2eEval(
       total: results.length,
       skipped: results.length - ran.length,
       planned: planned.length,
+      validated: ran.filter((r) => r.validated).length,
       executed: executed.length,
       goalAchieved: achieved.length,
       successRate: ran.length > 0 ? achieved.length / ran.length : 0,
@@ -592,7 +702,8 @@ export async function runGraphE2eEval(
       meanScore: mean((r) => r.score),
       avgPlanMs: mean((r) => r.planMs),
       avgRunMs: mean((r) => r.runMs),
-      totalCostUsd: ran.reduce((a, r) => a + r.costUsd, 0)
+      totalCostUsd: ran.reduce((a, r) => a + r.costUsd, 0),
+      metrics: summarizeAuthoringMetrics(results)
     }
   };
 }
@@ -650,5 +761,6 @@ export function formatGraphE2eReport(report: GraphE2eEvalReport): string {
       (s.totalCostUsd > 0 ? `  cost $${s.totalCostUsd.toFixed(4)}` : "") +
       (s.skipped > 0 ? `  (${s.skipped} skipped)` : "")
   );
+  lines.push(formatAuthoringMetricsLine(s.metrics));
   return lines.join("\n");
 }

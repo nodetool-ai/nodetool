@@ -44,12 +44,15 @@ Harness tests (scripted provider, no network): `tests/graph-planner-eval.test.ts
 
 The `graph-planner` suite stops at the graph: it scores structure, which says
 nothing about whether the workflow does what was asked. `src/evals/graph-e2e-
-{cases,eval}.ts` closes that loop — every case runs three phases and only counts
-as a success when all three hold:
+{cases,eval}.ts` closes that loop. It has 11 cases. Every case runs four
+phases and counts as a success only when all four hold:
 
 1. **plan** — `authorGraph()` produces a graph, scored structurally by the
    same `checkExpectations` the graph-planner suite uses.
-2. **execute** — `applyRunPolicy` (`src/run-policy.ts`) stamps the run's
+2. **validate** — the planned graph goes through the `validate_workflow`
+   capability against the live registry. A graph it refuses is not run. The
+   `validateGraph` option replaces this check in harness tests.
+3. **execute** — `applyRunPolicy` (`src/run-policy.ts`) stamps the run's
    provider/model onto the planner's Agent nodes (the planner leaves them
    model-less on purpose — the run owns that choice — so an unstamped graph
    dies on "Select a model"). This suite is its only importer, and the reason
@@ -59,7 +62,7 @@ as a success when all three hold:
    no execution dependency and the harness tests can drive scripted runs with
    no kernel; the CLI wires the real one over `ExecutionSession`
    (`packages/cli-harness/src/evals/graph-runner.ts`).
-3. **judge** — deterministic output checks (an output by name exists, is
+4. **judge** — deterministic output checks (an output by name exists, is
    non-empty, matches/doesn't match a literal) plus an LLM judge
    (`src/evals/goal-judge.ts`) that reads the case's goal statement and the
    actual outputs and answers `{achieved, score, reasoning}` as plain JSON. A
@@ -67,7 +70,7 @@ as a success when all three hold:
    the judge can. A provider failure or unparseable answer is reported as a
    judge error, never as a pass.
 
-Metrics per case: planned, executed, goalAchieved, score, submit rounds, node/
+Metrics per case: planned, validated, executed, goalAchieved, score, submit rounds, node/
 edge counts, plan and run duration, cost, plus the outputs themselves.
 Aggregate: end-to-end success rate (the `--min-success` gate), plan rate,
 execution rate, mean score. Cases whose graph needs a real model
@@ -87,6 +90,55 @@ npm run dev:nodetool -- eval graph-e2e -p anthropic -m ... --timeout 600000 --mi
 
 Harness tests (scripted provider, fake runner, no network):
 `tests/graph-e2e-eval.test.ts`.
+
+## Authoring metrics
+
+`src/evals/authoring-metrics.ts` adds the cost of authoring to the three graph
+suites (`graph-planner`, `graph-e2e`, `graph-examples`). An
+`AuthoringMetricsRecorder` reads the authoring message stream and the
+provider's usage totals for each case. It counts `validate_workflow` calls,
+the calls that refused the graph (`ok: false`, an error, or no answer because
+the capability threw), `search_examples` calls and tokens. The report prints
+one summary line:
+
+```
+metrics: pass <n>/<cases> (<%>)  avg rounds <r>  avg validations <v> (<refused> refused)  first-validation pass <%>  tokens <in> in / <out> out  tokens/success <t>
+```
+
+`formatAuthoringMetricsMarkdown` renders several runs as one comparison table
+for a PR body. Tests: `tests/authoring-metrics.test.ts`.
+
+## Example-derived eval suite (`graph-examples`)
+
+`src/evals/graph-examples-cases.ts` holds 100 graph-e2e cases generated from
+the shipped `nodetool-base` examples by
+`scripts/generate-graph-example-cases.ts`. The generator keeps native graphs
+with no ComfyUI nodes, at most 20 nodes, at least one output, no control edges
+and short inputs. It samples 100 of them in a stable hash order and assigns
+each to the `dev` or `held-out` split by a hash of its key. A case's objective
+is the example's description plus its input and output contract. It is scored
+by validate, run and judge, never by similarity to the reference graph.
+
+```bash
+npm run generate:graph-example-cases --workspace=packages/agents            # rewrite the cases
+npm run generate:graph-example-cases --workspace=packages/agents -- --check # fail on drift
+```
+
+The suite runs the `dev` split unless `--split held-out` or `--split all` is
+given. `--examples` gives the author `search_examples` over the shipped
+examples. The CLI removes every held-out example from that index, and the
+runner also hides each case's own reference example, so a case can never
+retrieve its answer. An A/B run of example retrieval is the same split with
+and without the flag:
+
+```bash
+npm run dev:nodetool -- eval graph-examples --list
+npm run dev:nodetool -- eval graph-examples -p anthropic -m claude-sonnet-5 --split dev
+npm run dev:nodetool -- eval graph-examples -p anthropic -m claude-sonnet-5 --split dev --examples
+```
+
+Tune on `dev` and report `held-out` once. Tests:
+`tests/graph-examples-cases.test.ts`.
 
 ## Code node authoring eval (`code-gen`)
 

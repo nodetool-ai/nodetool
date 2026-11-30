@@ -75,6 +75,27 @@ export function createExampleWorkflowCatalog(
   };
 }
 
+/** `workflowToDsl`, in the shape the agent toolbelt takes it. */
+export const exportWorkflowDsl: NonNullable<GetAllMcpToolsOptions["exportDsl"]> = (
+  graph,
+  opts
+) =>
+  workflowToDsl(graph as Parameters<typeof workflowToDsl>[0], opts);
+
+/**
+ * What `authorGraph` and the graph evals need for `search_examples`: the
+ * shipped example catalog and the exporter that renders a hit as sandbox DSL.
+ */
+export function exampleSearchDeps(options: ExampleSourceOptions = {}): {
+  examples: ExampleWorkflowCatalog;
+  exportDsl: NonNullable<GetAllMcpToolsOptions["exportDsl"]>;
+} {
+  return {
+    examples: createExampleWorkflowCatalog(options),
+    exportDsl: exportWorkflowDsl
+  };
+}
+
 /**
  * The injection half of `getAllMcpTools({...})` — everything except the node
  * registry and the provider map, which each call site supplies itself.
@@ -95,11 +116,7 @@ export function mcpToolHostDeps(
     // The host has a secret store, so `validate_workflow` can tell a
     // credential nobody set from one it simply could not look up.
     secretAvailability: contextSecretAvailability,
-    exportDsl: (graph, opts) =>
-      workflowToDsl(
-        graph as Parameters<typeof workflowToDsl>[0],
-        opts
-      ),
+    exportDsl: exportWorkflowDsl,
     listPackageAssets: async ({ limit }) =>
       listPackageAssets(options, ...(limit === undefined ? [] : [{ limit }])),
     // The same delete the projects router runs, so stored bytes and live runs

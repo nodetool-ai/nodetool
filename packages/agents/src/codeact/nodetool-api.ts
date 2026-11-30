@@ -38,7 +38,8 @@ export const NODETOOL_API_NAMESPACE_TOOLS: Record<string, readonly string[]> = {
     "debug_workflow",
     "validate_workflow",
     "resolve_workflow_escalation",
-    "get_example_workflow"
+    "get_example_workflow",
+    "search_examples"
   ],
   // Documented in the sandbox-packages section rather than in the namespace
   // list, but covered here so the two discovery tools are not also catalogued
@@ -875,6 +876,13 @@ const nodetool = (() => {
           example_name: example
         });
       },
+      /**
+       * Shipped examples like the graph you are about to build, best first,
+       * each with the @nodetool-ai/sandbox-dsl program that rebuilds it:
+       * {examples: [{name, package, description, node_types, dsl}]}.
+       */
+      searchExamples: (query, opts) =>
+        __need("search_examples")(__merge(opts, { query: query })),
       open(id) {
         if (typeof openWorkflow !== "function") {
           // Thrown synchronously: a caller without await still sees it.

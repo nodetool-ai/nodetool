@@ -18,7 +18,12 @@ typed pack — one generated function per node type — instead of the untyped
 discovery
 (`search_nodes`, `get_node_info`, `list_nodes`), `validate_workflow`, the
 Code-body harness (`validate_code`, `run_code`, `test_code`) and `find_model`
-when providers are configured. The graph comes back through `finish()` against
+when providers are configured. With an `examples` catalog the belt also
+carries `search_examples`, and the preamble tells the child to start from the
+closest shipped example (`nodetool.workflows.searchExamples`). Each hit comes
+back as a sandbox program from `workflowToDsl(graph, { target: "sandbox" })`:
+subpath imports from `@nodetool-ai/sandbox-dsl`, no editor ids, default values
+left out, ending in `return workflow(...)`. The graph comes back through `finish()` against
 a `{nodes, edges}` output schema: the object is already in the sandbox, so
 handing it over costs no tokens.
 

@@ -231,7 +231,7 @@ lazy implementation table disagree.
 
 | Module | Capabilities |
 |---|---|
-| `workflows` | `list_workflows`, `get_workflow`, `create_workflow`, `update_workflow`, `add_workflow_link`, `remove_workflow_link`, `delete_workflow`, `list_workflow_versions`, `get_workflow_version`, `create_workflow_version`, `restore_workflow_version`, `delete_workflow_version`, `set_workflow_access`, `run_workflow`, `debug_workflow`, `resolve_workflow_escalation`, `validate_workflow`, `start_background_job`, `get_example_workflow`, `export_workflow_digraph` |
+| `workflows` | `list_workflows`, `get_workflow`, `create_workflow`, `update_workflow`, `add_workflow_link`, `remove_workflow_link`, `delete_workflow`, `list_workflow_versions`, `get_workflow_version`, `create_workflow_version`, `restore_workflow_version`, `delete_workflow_version`, `set_workflow_access`, `run_workflow`, `debug_workflow`, `resolve_workflow_escalation`, `validate_workflow`, `start_background_job`, `get_example_workflow`, `search_examples`, `export_workflow_digraph` |
 | `nodes` | `list_nodes`, `search_nodes`, `get_node_info` |
 | `presets` | `list_presets`, `get_preset`, `compile_presets` — the camera and effect preset catalogue and the compiler that turns up to three presets into model-specific wording. `generate_image`, `edit_image`, `generate_video` and `animate_image` take `preset_ids`, and `edit_storyboard` sets a shot's `camera.preset_ids`. See [Presets](presets.md) and the [Preset Catalog Reference](developer/presets.md) |
 | `models` | `find_model`, `list_models`, `list_provider_models` |
@@ -388,6 +388,10 @@ from inside an agent:
 - **`create_workflow`**, **`search_nodes`**, **`list_nodes`**, **`get_node_info`**,
   **`get_example_workflow`**, **`export_workflow_digraph`** — build and inspect
   graphs against the live node registry.
+- **`search_examples`** — rank the shipped example workflows for a query (BM25
+  over name, tags, description, node types and comment text) and return each
+  hit as a sandbox DSL program the agent can adapt. CodeAct reaches it as
+  `nodetool.workflows.searchExamples(query, { limit })`.
 
 The full harness index — CLI commands, the browser surface, single-node runs,
 deploy, and tracing — is in the [root AGENTS.md](../AGENTS.md#agent-harnesses--tooling).

@@ -20,7 +20,8 @@ const WORKFLOW_TOOLS = [
   "list_workflows",
   "run_workflow",
   "resolve_workflow_escalation",
-  "get_example_workflow"
+  "get_example_workflow",
+  "search_examples"
 ].map(toolDef);
 
 const EXAMPLE_GRAPH = {
@@ -85,6 +86,19 @@ function createFakeRouter() {
           name: args["example_name"],
           package_name: args["package_name"],
           graph: EXAMPLE_GRAPH
+        });
+      case "search_examples":
+        return JSON.stringify({
+          query: args["query"],
+          indexed: 1,
+          examples: [
+            {
+              name: "Summarize",
+              package: "nodetool-base",
+              node_types: ["nodetool.input.StringInput"],
+              dsl: 'import { workflow } from "@nodetool-ai/sandbox-dsl";'
+            }
+          ]
         });
       default:
         return JSON.stringify({ error: `Unknown tool ${call.name}` });
@@ -302,6 +316,24 @@ describe("nodetool.workflows examples", () => {
     expect(calls[1]).toMatchObject({
       name: "get_example_workflow",
       args: { package_name: "nodetool-base", example_name: "Summarize" }
+    });
+  });
+
+  it("searchExamples(query, {limit}) calls search_examples", async () => {
+    const { executeTool, calls } = createFakeRouter();
+    const session = makeSession(WORKFLOW_TOOLS, executeTool);
+    const obs = await runAction(
+      session,
+      `const found = await nodetool.workflows.searchExamples(
+         "summarize a document", { limit: 2 }
+       );
+       return found.examples.map((e) => e.name);`
+    );
+    expect(obs.ok).toBe(true);
+    expect(obs.result).toEqual(["Summarize"]);
+    expect(calls[0]).toMatchObject({
+      name: "search_examples",
+      args: { query: "summarize a document", limit: 2 }
     });
   });
 });

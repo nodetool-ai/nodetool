@@ -276,6 +276,16 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     ],
   },
   {
+    name: "search_examples",
+    module: "workflows",
+    impl: "packages/agents/src/capabilities/workflows.ts",
+    contract: "b89525fa60bf",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/nodetool-api-workflows.test.ts",
+    ],
+  },
+  {
     name: "export_workflow_digraph",
     module: "workflows",
     impl: "packages/agents/src/capabilities/workflows.ts",
