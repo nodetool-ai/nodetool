@@ -168,7 +168,10 @@ export default function Home() {
           showBrief
         />
 
-        {/* 4. The cost behaviour: settle shots on stills before paying for
+        {/* 4. Testimonials: named people and teams, each with their own words. */}
+        <TestimonialsSection className="py-16 sm:py-24" />
+
+        {/* 5. The cost behaviour: settle shots on stills before paying for
             video. Prices come from the calculator catalog (stageCosts.ts). */}
         <SurfaceShowcase
           surfaceIds={["storyboard"]}
@@ -176,9 +179,6 @@ export default function Home() {
           intro="The storyboard holds one still per shot. Only the shots you approve become video."
           copy={HOME_SURFACE_COPY}
         />
-
-        {/* 5. Testimonials: named people and teams, each with their own words. */}
-        <TestimonialsSection className="py-16 sm:py-24" />
 
         {/* 6. The way in. The FAQ rows also emit the page's FAQPage schema. */}
         <FaqBlock

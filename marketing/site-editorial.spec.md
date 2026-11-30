@@ -68,12 +68,13 @@ Six blocks, in order:
 3. **Finished films.** Three films from `/storyboards`, each with the brief it
    started from, its shot count and length (`StoryboardTeaser` with
    `showBrief`). Add a cost only when the render recorded one.
-4. **The cost behaviour.** Approve the still before paying for the clip. The
+4. **Testimonials.** Right after the films, while the reader has just seen
+   what NodeTool makes. `TestimonialsSection` shows quotes from named people
+   and teams, verbatim, each with a photo or logo and a link where they gave
+   one. The quotes live in `src/data/testimonials.ts`. `/studio` and
+   `/agents` show the same section before their setup and spec blocks.
+5. **The cost behaviour.** Approve the still before paying for the clip. The
    prices come from `src/data/stageCosts.ts`.
-5. **Testimonials.** `TestimonialsSection`: quotes from named people and
-   teams, verbatim, each with a photo or logo and a link where they gave one.
-   The quotes live in `src/data/testimonials.ts`. `/studio` and `/agents`
-   show the same section before their setup and spec blocks.
 6. **The way in.** Five short FAQ answers cover hardware, accounts, costs, editions and
    editing the agent's work. They emit matching FAQPage schema. Keep the
    download and Cloud actions, with GitHub, Discord, and email in one line.
