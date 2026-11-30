@@ -78,6 +78,34 @@ class TestKeyframes : public QObject {
         QVERIFY(controller.locked());
         QVERIFY(!changed.isEmpty());
     }
+    // A move changes only the start and the track. The inspector notifies timingChanged,
+    // so the panels keep their bindings, and a move onto a locked track still locks it.
+    void aMoveNotifiesOnlyTheTiming() {
+        auto parsed = nt::parseTimelineJson(
+            R"({"name":"Inspector","width":640,"height":360,"fps":30,"durationMs":4000,"tracks":[{"id":"v","type":"video","name":"Video"},{"id":"w","type":"video","name":"Video 2"},{"id":"x","type":"video","name":"Locked","locked":true}],"clips":[{"id":"c","trackId":"v","mediaType":"image","name":"Picture","startMs":0,"durationMs":1000}]})");
+        QVERIFY(parsed.timeline);
+        TimelineModel model; model.setTimeline(std::move(*parsed.timeline));
+        ClipInspectorController controller; controller.setTimeline(&model); controller.setClipId("c");
+        QVERIFY(!controller.clip().isEmpty());
+        QSignalSpy changed(&controller, &ClipInspectorController::changed);
+        QSignalSpy timing(&controller, &ClipInspectorController::timingChanged);
+        const auto move = [&](const QString& track, double startMs) {
+            return model.applyEdit("test.move", {}, [&](QJsonObject raw, const QJsonObject&) {
+                auto clips = raw.value("clips").toArray();
+                auto clip = clips[0].toObject(); clip.insert("trackId", track); clip.insert("startMs", startMs); clips[0] = clip;
+                raw.insert("clips", clips); return raw;
+            });
+        };
+        QVERIFY(move("w", 500));
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(timing.count(), 1);
+        QCOMPARE(controller.startMs(), 500.0);
+        QCOMPARE(controller.clip().value("trackId").toString(), QString("w"));
+        QVERIFY(!controller.locked());
+        QVERIFY(move("x", 600));
+        QVERIFY(controller.locked());
+        QCOMPARE(changed.count(), 1);
+    }
     void inspectorCrossingExcludesDenseArrays() {
         TimelineModel model;
         auto doc = fixture();

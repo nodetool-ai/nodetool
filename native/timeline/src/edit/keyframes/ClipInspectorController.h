@@ -74,7 +74,9 @@ class ClipInspectorController : public QObject {
     Q_PROPERTY(QString selectedClipId READ selectedClipId NOTIFY changed)
     Q_PROPERTY(QString clipName READ clipName NOTIFY changed)
     Q_PROPERTY(QString mediaType READ mediaType NOTIFY changed)
-    Q_PROPERTY(double startMs READ startMs NOTIFY changed)
+    // A move changes only startMs and trackId. It notifies timingChanged, not changed, so the
+    // panels keep their bindings during a drag. `clip` holds the new values on its next read.
+    Q_PROPERTY(double startMs READ startMs NOTIFY timingChanged)
     Q_PROPERTY(double durationMs READ durationMs NOTIFY changed)
     Q_PROPERTY(double clipWidth READ clipWidth NOTIFY changed)
     Q_PROPERTY(double clipHeight READ clipHeight NOTIFY changed)
@@ -143,6 +145,7 @@ class ClipInspectorController : public QObject {
     Q_INVOKABLE QVariantMap effectParamSpec(const QString& type, const QString& key) const;
   signals:
     void changed();
+    void timingChanged();
     void playheadChanged();
     void playheadOnClipChanged();
     void activeChanged();

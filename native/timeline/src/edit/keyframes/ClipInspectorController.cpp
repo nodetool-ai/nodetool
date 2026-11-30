@@ -34,6 +34,7 @@ void ClipInspectorController::setTimeline(TimelineModel* model) {
             m_locked = true;
             m_clipMapValid = false;
             emit changed();
+            emit timingChanged();
             updatePlayhead(false);
         });
     }
@@ -49,6 +50,21 @@ void ClipInspectorController::keyChanged(const ChangeSet& changes) {
         // Notes and controller lanes are absent from every inspector property.
         // Keep the internal document current without invalidating scalar bindings.
         m_clip = selected();
+        return;
+    }
+    static const QSet<QString> timing{QStringLiteral("startMs"), QStringLiteral("trackId")};
+    if (!changes.fullReplacement && timing.contains(fields)) {
+        // A move: no inspector property except startMs reads these fields.
+        const auto next = selected();
+        if (next.isEmpty() || computeLocked(next) != m_locked) {
+            refresh();
+            return;
+        }
+        m_clip = next;
+        m_clipMapValid = false;
+        updateConnections();
+        emit timingChanged();
+        updatePlayhead(false);
         return;
     }
     refresh();
@@ -105,6 +121,8 @@ void ClipInspectorController::refresh(bool force) {
     m_clipMapValid = false;
     updateConnections();
     emit changed();
+    // startMs notifies through timingChanged only.
+    emit timingChanged();
     updatePlayhead(false);
 }
 void ClipInspectorController::updatePlayhead(bool forcePlayheadSignal) {
