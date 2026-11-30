@@ -54,6 +54,21 @@ describe("CodeNode — dynamic inputs", () => {
     expect(r).toEqual({ ok: true });
   });
 
+  it("passes a media ref's byte data as raw base64", async () => {
+    // A ref whose `data` is a byte array (an in-process node's output)
+    // must reach the guest as base64, the form `media.*` reads.
+    const bytes = new Uint8Array([137, 80, 78, 71]);
+    const r = await run("return { data: inputs.img.data }", {
+      img: { type: "image", data: bytes },
+      buf: { type: "image", data: Buffer.from(bytes) }
+    });
+    expect(r).toEqual({ data: "iVBORw==" });
+    const fromBuffer = await run("return { data: inputs.buf.data }", {
+      buf: { type: "image", data: Buffer.from(bytes) }
+    });
+    expect(fromBuffer).toEqual({ data: "iVBORw==" });
+  });
+
   it("skips inputs with invalid JS identifier names", async () => {
     const r = await run("return { ok: true }", { "my-input": 1, "2fast": 2 });
     expect(r).toEqual({ ok: true });

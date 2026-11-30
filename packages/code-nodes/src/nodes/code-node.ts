@@ -74,6 +74,7 @@ import { importHidden } from "@nodetool-ai/config";
 import {
   ALL_PLATFORMS,
   MissingRuntimePackageError,
+  isString,
   SANDBOX_CAPABILITY_PACK,
   type SandboxModuleResolution
 } from "@nodetool-ai/protocol";
@@ -1193,10 +1194,28 @@ type JsonSafeObject = { [key: string]: JsonSafeValue };
 function jsonSafe(value: NodeValue): JsonSafeValue {
   if (value === null || value === undefined) return value;
   try {
-    return JSON.parse(JSON.stringify(value));
+    return JSON.parse(JSON.stringify(value, bytesAsBase64));
   } catch {
     return null;
   }
+}
+
+/**
+ * JSON replacer that writes a media ref's byte `data` as raw base64, the form
+ * `media.*` reads. Without it a `Uint8Array` serializes to an index-keyed
+ * object and the ref is unreadable in the guest. The holder is consulted
+ * because a `Buffer`'s `toJSON` runs before the replacer sees the value.
+ */
+function bytesAsBase64(
+  this: Record<string, NodeValue>,
+  key: string,
+  serialized: JsonSafeValue
+): JsonSafeValue {
+  const raw = this[key];
+  const isRefData = key === "data" && isString(this["type"]);
+  return isRefData && raw instanceof Uint8Array
+    ? Buffer.from(raw).toString("base64")
+    : serialized;
 }
 
 /**
