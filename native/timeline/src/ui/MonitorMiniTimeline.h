@@ -9,9 +9,13 @@
 
 #include <QColor>
 #include <QImage>
+#include <QPointer>
 #include <QQuickPaintedItem>
 #include <QVariantList>
+#include <vector>
 #include <QtQmlIntegration/qqmlintegration.h>
+
+class TimelineModel;
 
 // Properties belong to the UI thread. Qt paints while the UI thread is blocked.
 class MonitorMiniTimeline : public QQuickPaintedItem {
@@ -27,6 +31,9 @@ class MonitorMiniTimeline : public QQuickPaintedItem {
     Q_PROPERTY(double rangeOutMs READ rangeOutMs WRITE setRangeOutMs NOTIFY changed)
     // The document's markers ({id, timeMs, color?, durationMs?}).
     Q_PROPERTY(QVariantList markers READ markers WRITE setMarkers NOTIFY changed)
+    // When set, the flags read the typed markers of this timeline, so a marker edit
+    // converts no marker list to QML. It replaces `markers`.
+    Q_PROPERTY(TimelineModel* timeline READ timeline WRITE setTimeline NOTIFY changed)
     Q_PROPERTY(double uiScale READ uiScale WRITE setUiScale NOTIFY changed)
     Q_PROPERTY(QColor tickColor READ tickColor WRITE setTickColor NOTIFY changed)
     Q_PROPERTY(QColor rangeColor READ rangeColor WRITE setRangeColor NOTIFY changed)
@@ -52,8 +59,12 @@ public:
     void setRangeInMs(double v);
     double rangeOutMs() const { return m_rangeOutMs; }
     void setRangeOutMs(double v);
-    QVariantList markers() const { return m_markers; }
+    QVariantList markers() const;
     void setMarkers(const QVariantList& v);
+    TimelineModel* timeline() const { return m_timeline; }
+    void setTimeline(TimelineModel* timeline);
+    // The marker of a flag index as {id, timeMs, color}, or an empty map.
+    Q_INVOKABLE QVariantMap marker(int index) const;
     double uiScale() const { return m_scale; }
     void setUiScale(double v);
     QColor tickColor() const { return m_tick; }
@@ -115,7 +126,16 @@ private:
     double m_zoomEnd = 1;
     double m_rangeInMs = -1;
     double m_rangeOutMs = -1;
+    struct Flag {
+        QString id;
+        double timeMs = 0;
+        QString color;
+    };
+    void setFlags(std::vector<Flag> flags);
+    void readTimelineMarkers();
     QVariantList m_markers;
+    std::vector<Flag> m_flags;
+    QPointer<TimelineModel> m_timeline;
     double m_scale = 1;
     QColor m_tick;
     QColor m_range;

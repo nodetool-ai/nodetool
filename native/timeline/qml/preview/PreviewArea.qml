@@ -448,7 +448,7 @@ Rectangle {
             zoomEnd: area.timeZoomEnd
             rangeInMs: area.clock.rangeInMs
             rangeOutMs: area.clock.rangeOutMs
-            markers: area.timeline.markers
+            timeline: area.timeline
             uiScale: Ui.Theme.uiScale
             tickColor: Ui.Theme.textDisabled
             rangeColor: Ui.Theme.borderControl
@@ -459,14 +459,14 @@ Rectangle {
             onSeekRequested: ms => area.clock.seek(ms)
             onScrubRequested: ms => area.clock.scrub(ms)
             onMarkerClicked: (index, modifiers) => {
-                const marker = markers[index]
+                const marker = scrubber.marker(index)
                 const additive = (modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
                 MarkerSession.select(marker.id, additive)
                 if (!additive) area.clock.seek(marker.timeMs)
             }
-            onMarkerDoubleClicked: index => MarkerSession.requestEdit(markers[index].id)
+            onMarkerDoubleClicked: index => MarkerSession.requestEdit(scrubber.marker(index).id)
             onMarkerMenuRequested: (index, menuX, menuY) => {
-                const marker = markers[index]
+                const marker = scrubber.marker(index)
                 if (!MarkerSession.isSelected(marker.id)) MarkerSession.select(marker.id)
                 markerMenu.context = { markerId: marker.id, timeMs: marker.timeMs, color: marker.color ?? "", editable: true }
                 markerMenu.popupAt(scrubber, menuX, menuY)

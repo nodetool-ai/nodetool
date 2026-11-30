@@ -232,6 +232,9 @@ public:
     // The tracks as JSON for QML properties that take JSON. Cached per track list, so
     // every listener of one notification shares one array and compares it in O(1).
     QJsonArray tracksJson() const;
+    // The clip as a QVariantMap without its notes, controllers and versions, for the
+    // inspector properties. Cached per clip node, so every inspector shares one map.
+    QVariantMap clipInspectorMap(const QString& clipId) const;
     QByteArray documentJson() const;
     // The JSON form of the typed root for the JSON edits and the gesture code
     // that still takes JSON (typed-document.md step 3.3). Cached per node.
@@ -379,6 +382,8 @@ private:
     quint64 m_clipValidationParses = 0;
     mutable SnapshotJsonCache m_jsonCache;
     mutable DocumentJsonView m_jsonView;
+    // clipInspectorMap cache: the clip node a map was built from, by clip id.
+    mutable QHash<QString, std::pair<nt::schema::Box<nt::schema::TimelineClip>, QVariantMap>> m_clipInspectorMaps;
     bool m_pushingCommand = false;
     // UI-only map. The model and published plans share each atomic handoff.
     mutable QHash<QString, std::shared_ptr<std::atomic<std::uint64_t>>> m_deviceRevisions;

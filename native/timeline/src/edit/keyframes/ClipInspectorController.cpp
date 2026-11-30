@@ -153,12 +153,8 @@ QJsonObject ClipInspectorController::selected() const {
 }
 QVariantMap ClipInspectorController::clip() const {
     if (!m_clipMapValid) {
-        auto fields = m_clip;
-        fields.remove("notes");
-        fields.remove("controllers");
-        fields.remove("versions");
-        if (m_timeline) { m_timeline->crossing("ClipInspector.clip", [&fields] { return fields; }); }
-        m_clipMap = fields.toVariantMap();
+        // refresh() set m_clip from the model, so the shared map is the same clip.
+        m_clipMap = m_timeline && !m_clip.isEmpty() ? m_timeline->clipInspectorMap(m_clipId) : QVariantMap{};
         m_clipMapValid = true;
     }
     return m_clipMap;

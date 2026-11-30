@@ -649,6 +649,7 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
     // The JSON caches hold the previous root (Astra F4). Release it with the document.
     m_jsonView.clear();
     m_jsonCache.clear();
+    m_clipInspectorMaps.clear();
     m_docIndex.clear();
     m_docIndex.update(m_root);
     m_runtimeClipChanges.clear();
@@ -863,6 +864,23 @@ double TimelineModel::contentEndMs() const {
 
 QJsonArray TimelineModel::clipsJson() const {
     return m_jsonView.clips(m_root);
+}
+
+QVariantMap TimelineModel::clipInspectorMap(const QString& clipId) const {
+    const auto* clip = findClip(clipId);
+    if (!clip) { return {}; }
+    if (const auto cached = m_clipInspectorMaps.constFind(clipId);
+        cached != m_clipInspectorMaps.cend() && &cached->first.get() == &clip->node.get()) {
+        return cached->second;
+    }
+    auto fields = clipObject(*clip);  // json-boundary: the inspector properties are a QVariantMap
+    fields.remove(u"notes");
+    fields.remove(u"controllers");
+    fields.remove(u"versions");
+    crossing("ClipInspector.clip", [&fields] { return fields; });
+    auto map = fields.toVariantMap();
+    m_clipInspectorMaps.insert(clipId, {clip->node, map});
+    return map;
 }
 
 QJsonArray TimelineModel::tracksJson() const {

@@ -1,4 +1,5 @@
 #include "ui/MonitorMiniTimeline.h"
+#include "model/TimelineModel.h"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -95,7 +96,51 @@ void MonitorMiniTimeline::setZoomStart(double v) { if (assign(m_zoomStart, std::
 void MonitorMiniTimeline::setZoomEnd(double v) { if (assign(m_zoomEnd, std::clamp(v, 0.0, 1.0))) { changedBackdrop(); } }
 void MonitorMiniTimeline::setRangeInMs(double v) { if (assign(m_rangeInMs, v)) { changedBackdrop(); } }
 void MonitorMiniTimeline::setRangeOutMs(double v) { if (assign(m_rangeOutMs, v)) { changedBackdrop(); } }
-void MonitorMiniTimeline::setMarkers(const QVariantList& v) { if (assign(m_markers, v)) { changedBackdrop(); } }
+void MonitorMiniTimeline::setMarkers(const QVariantList& v) {
+    if (!assign(m_markers, v) || m_timeline) { return; }
+    std::vector<Flag> flags;
+    flags.reserve(static_cast<std::size_t>(v.size()));
+    for (const QVariant& value : v) {
+        const QVariantMap marker = value.toMap();
+        flags.push_back({marker.value(QStringLiteral("id")).toString(), marker.value(QStringLiteral("timeMs")).toDouble(),
+                         marker.value(QStringLiteral("color")).toString()});
+    }
+    setFlags(std::move(flags));
+}
+void MonitorMiniTimeline::setTimeline(TimelineModel* timeline) {
+    if (m_timeline == timeline) { return; }
+    if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
+    m_timeline = timeline;
+    if (timeline) { connect(timeline, &TimelineModel::markersChanged, this, &MonitorMiniTimeline::readTimelineMarkers); }
+    readTimelineMarkers();
+}
+void MonitorMiniTimeline::readTimelineMarkers() {
+    std::vector<Flag> flags;
+    if (m_timeline) {
+        const auto& markers = m_timeline->timeline().document().markers;
+        flags.reserve(markers.size());
+        for (const auto& marker : markers) { flags.push_back({marker.idOr(), marker.timeMsOr(), marker.colorOr()}); }
+    }
+    setFlags(std::move(flags));
+}
+void MonitorMiniTimeline::setFlags(std::vector<Flag> flags) {
+    const bool same = flags.size() == m_flags.size() && std::equal(flags.cbegin(), flags.cend(), m_flags.cbegin(),
+        [](const Flag& a, const Flag& b) { return a.id == b.id && a.timeMs == b.timeMs && a.color == b.color; });
+    if (same) { return; }
+    m_flags = std::move(flags);
+    changedBackdrop();
+}
+QVariantList MonitorMiniTimeline::markers() const {
+    if (!m_timeline) { return m_markers; }
+    QVariantList out;
+    for (int i = 0; i < static_cast<int>(m_flags.size()); ++i) { out.append(marker(i)); }
+    return out;
+}
+QVariantMap MonitorMiniTimeline::marker(int index) const {
+    if (index < 0 || index >= static_cast<int>(m_flags.size())) { return {}; }
+    const auto& flag = m_flags[static_cast<std::size_t>(index)];
+    return {{QStringLiteral("id"), flag.id}, {QStringLiteral("timeMs"), flag.timeMs}, {QStringLiteral("color"), flag.color}};
+}
 void MonitorMiniTimeline::setUiScale(double v) { if (v > 0 && assign(m_scale, v)) { changedBackdrop(); } }
 void MonitorMiniTimeline::setTickColor(const QColor& c) { if (assign(m_tick, c)) { changedBackdrop(); } }
 void MonitorMiniTimeline::setRangeColor(const QColor& c) { if (assign(m_range, c)) { changedBackdrop(); } }
@@ -127,8 +172,8 @@ double MonitorMiniTimeline::timeAt(double x) const {
 int MonitorMiniTimeline::markerAt(double x, double y) const {
     if (y < 0 || y > kFlagHeight * m_scale) { return -1; }
     const double half = kFlagWidth * m_scale / 2;
-    for (qsizetype i = m_markers.size() - 1; i >= 0; --i) {
-        const double ms = m_markers.at(i).toMap().value(QStringLiteral("timeMs")).toDouble();
+    for (qsizetype i = static_cast<qsizetype>(m_flags.size()) - 1; i >= 0; --i) {
+        const double ms = m_flags[static_cast<std::size_t>(i)].timeMs;
         if (ms < shownStartMs() || ms > shownEndMs()) { continue; }
         if (std::abs(xForTime(ms) - x) <= half) { return static_cast<int>(i); }
     }
@@ -214,12 +259,10 @@ void MonitorMiniTimeline::rebuildBackdrop(double dpr) {
     // Marker flags: a pentagon in the marker's colour.
     bp.setPen(Qt::NoPen);
     const double half = kFlagWidth * s / 2;
-    for (const QVariant& value : std::as_const(m_markers)) {
-        const QVariantMap marker = value.toMap();
-        const double ms = marker.value(QStringLiteral("timeMs")).toDouble();
+    for (const auto& markerFlag : m_flags) {
+        const double ms = markerFlag.timeMs;
         if (!shows(ms)) { continue; }
-        const QString color = marker.value(QStringLiteral("color")).toString();
-        bp.setBrush(color.isEmpty() ? m_marker : QColor(color));
+        bp.setBrush(markerFlag.color.isEmpty() ? m_marker : QColor(markerFlag.color));
         const double x = xForTime(ms);
         const std::array flag{QPointF(x - half, 0), QPointF(x + half, 0), QPointF(x + half, kFlagShoulder * s),
                               QPointF(x, kFlagHeight * s), QPointF(x - half, kFlagShoulder * s)};
