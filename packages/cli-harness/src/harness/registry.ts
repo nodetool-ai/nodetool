@@ -1851,6 +1851,16 @@ export const HARNESSES: HarnessEntry[] = [
     docs: "native/realtime/spike/browser/README.md"
   },
   {
+    id: "realtime-browser-audio",
+    title: "Realtime wasm32 AudioWorklet build and per-kernel audio parity (WP24)",
+    command:
+      "python3 native/realtime/wasm/build_audio_wasm.py --native-build native/realtime/build --out native/realtime/build/wp24/wasm && " +
+      "node native/realtime/wasm/verify_audio_parity.mjs native/realtime/build/wp24/wasm native/realtime/build/nodetool-realtime",
+    kind: "execution",
+    capabilities: ["browser", "no-db"],
+    docs: "native/realtime/audio.md"
+  },
+  {
     id: "realtime-compiler",
     title: "Pure realtime graph compiler and IR snapshots",
     command: "npm run test --workspace=packages/realtime-compiler",
@@ -3422,6 +3432,12 @@ export const SURFACES: SurfaceEntry[] = [
     title: "Realtime graph-to-IR compiler",
     harnesses: ["realtime-compiler"],
     paths: ["packages/realtime-compiler/", "native/realtime/schema/"]
+  },
+  {
+    id: "realtime-browser-audio",
+    title: "Realtime wasm32 AudioWorklet executor and per-kernel browser parity",
+    harnesses: ["realtime-browser-audio", "realtime-compiler"],
+    paths: ["native/realtime/wasm/"]
   },
   {
     id: "native-graph-runner",

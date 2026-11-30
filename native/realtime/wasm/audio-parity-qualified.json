@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "designRef": "docs/plans/graph-runner-realtime.md#151-levels-of-agreement",
+  "level2PeakDiffDbfs": -90,
+  "buildRequirements": [
+    "No fast-math (-fno-fast-math / /fp:strict, RT-N6)",
+    "No FMA contraction (-ffp-contract=off, RT-N6)",
+    "No relaxed SIMD instructions on wasm32",
+    "All transcendentals (sine, exponential, power, tanh) and PRNG come from native/realtime/src/math.cpp",
+    "Explicit subnormal clearing (< 1e-30 -> 0) in decaying state and one-pole filters (RT-R13)",
+    "Range-checked float-to-integer conversions on both targets"
+  ],
+  "kernels": [
+    {
+      "name": "oscillator",
+      "level": 3,
+      "rationale": "Uses project math::sine and IEEE 754 arithmetic with bounded phase wrap"
+    },
+    {
+      "name": "noise",
+      "level": 3,
+      "rationale": "Uses project integer SplitMix64 hash in math::noise seeded from session seed and node ID"
+    },
+    {
+      "name": "gain",
+      "level": 3,
+      "rationale": "IEEE 754 multiplication with deterministic parameter ramp/onePole smoothing"
+    },
+    {
+      "name": "mix",
+      "level": 3,
+      "rationale": "IEEE 754 multiply-add without FMA contraction across two planar inputs"
+    },
+    {
+      "name": "biquad.lowpass",
+      "level": 3,
+      "rationale": "Transposed direct-form II double state with project math::sine/power and explicit 1e-30 state clearing"
+    },
+    {
+      "name": "biquad.highpass",
+      "level": 3,
+      "rationale": "Transposed direct-form II double state with project math::sine/power and explicit 1e-30 state clearing"
+    },
+    {
+      "name": "biquad.bandpass",
+      "level": 3,
+      "rationale": "Transposed direct-form II double state with project math::sine/power and explicit 1e-30 state clearing"
+    },
+    {
+      "name": "biquad.notch",
+      "level": 3,
+      "rationale": "Transposed direct-form II double state with project math::sine/power and explicit 1e-30 state clearing"
+    },
+    {
+      "name": "biquad.allpass",
+      "level": 3,
+      "rationale": "Transposed direct-form II double state with project math::sine/power and explicit 1e-30 state clearing"
+    },
+    {
+      "name": "biquad.peaking",
+      "level": 3,
+      "rationale": "Transposed direct-form II double state with project math::sine/power and explicit 1e-30 state clearing"
+    },
+    {
+      "name": "biquad.lowshelf",
+      "level": 3,
+      "rationale": "Transposed direct-form II double state with project math::sine/power, IEEE 754 sqrt, and explicit 1e-30 state clearing"
+    },
+    {
+      "name": "biquad.highshelf",
+      "level": 3,
+      "rationale": "Transposed direct-form II double state with project math::sine/power, IEEE 754 sqrt, and explicit 1e-30 state clearing"
+    },
+    {
+      "name": "delay",
+      "level": 3,
+      "rationale": "IEEE 754 wet/dry mix and feedback with explicit 1e-30 state clearing and bounded ring cursor"
+    },
+    {
+      "name": "sample-player",
+      "level": 3,
+      "rationale": "IEEE 754 planar PCM playback with gain multiplication and integer frame cursor"
+    },
+    {
+      "name": "level-meter",
+      "level": 3,
+      "rationale": "Bit-exact sample pass-through with IEEE 754 peak/RMS accumulation and sqrt"
+    }
+  ]
+}
