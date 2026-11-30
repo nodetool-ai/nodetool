@@ -429,6 +429,7 @@ MusicVoiceState musicVoiceStateFromJson(const Json &value) {
   out.loop = value.value("loop", false);
   out.music = value.value("music", true);
   out.startTick = value.value("startTick", std::uint64_t{0});
+  out.frame = value.value("frame", 0.0);
   if (value.contains("position") && value.at("position").is_array() && value.at("position").size() == 3) {
     const auto &p = value.at("position");
     out.position = std::array<float, 3>{p[0].get<float>(), p[1].get<float>(), p[2].get<float>()};
@@ -445,6 +446,7 @@ Json musicVoiceStateToJson(const MusicVoiceState &voice) {
       {"loop", voice.loop},
       {"music", voice.music},
       {"startTick", voice.startTick},
+      {"frame", voice.frame},
   };
   if (voice.position.has_value()) {
     out["position"] = Json::array({(*voice.position)[0], (*voice.position)[1], (*voice.position)[2]});
@@ -454,8 +456,10 @@ Json musicVoiceStateToJson(const MusicVoiceState &voice) {
 
 AudioDeviceDiagnostic audioDeviceDiagnosticFromJson(const Json &value) {
   AudioDeviceDiagnostic out;
+  out.available = value.value("available", false);
   out.backend = value.value("backend", std::string("null"));
   out.sampleRate = value.value("sampleRate", std::uint32_t{48000});
+  out.error = value.value("error", std::string{});
   out.bufferedFrames = value.value("bufferedFrames", std::size_t{0});
   out.droppedFrames = value.value("droppedFrames", std::uint64_t{0});
   out.underruns = value.value("underruns", std::uint64_t{0});
@@ -464,8 +468,10 @@ AudioDeviceDiagnostic audioDeviceDiagnosticFromJson(const Json &value) {
 
 Json audioDeviceDiagnosticToJson(const AudioDeviceDiagnostic &diag) {
   return {
+      {"available", diag.available},
       {"backend", diag.backend},
       {"sampleRate", diag.sampleRate},
+      {"error", diag.error},
       {"bufferedFrames", diag.bufferedFrames},
       {"droppedFrames", diag.droppedFrames},
       {"underruns", diag.underruns},
@@ -476,7 +482,7 @@ PlayerAudioReport playerAudioReportFromJson(const Json &value) {
   PlayerAudioReport out;
   out.generation = value.value("generation", std::uint64_t{0});
   out.tick = value.value("tick", std::uint64_t{0});
-  out.activeVoices = value.value("activeVoices", std::size_t{0});
+  out.activeVoices = value.value("activeVoices", value.value("voices", std::size_t{0}));
   if (value.contains("device") && value.at("device").is_object()) {
     out.device = audioDeviceDiagnosticFromJson(value.at("device"));
   }
@@ -485,7 +491,14 @@ PlayerAudioReport playerAudioReportFromJson(const Json &value) {
   }
   if (value.contains("diagnostics") && value.at("diagnostics").is_array()) {
     for (const auto &d : value.at("diagnostics")) {
-      if (d.is_string()) { out.diagnostics.push_back(d.get<std::string>()); }
+      if (d.is_object()) {
+        out.diagnostics.push_back(PlayerAudioDiagnostic{
+            d.value("code", std::string("audio")),
+            d.value("message", std::string{}),
+        });
+      } else if (d.is_string()) {
+        out.diagnostics.push_back(PlayerAudioDiagnostic{"audio", d.get<std::string>()});
+      }
     }
   }
   return out;
@@ -494,13 +507,17 @@ PlayerAudioReport playerAudioReportFromJson(const Json &value) {
 Json playerAudioReportToJson(const PlayerAudioReport &report) {
   Json music = Json::array();
   for (const auto &m : report.music) { music.push_back(musicVoiceStateToJson(m)); }
+  Json diagnostics = Json::array();
+  for (const auto &d : report.diagnostics) {
+    diagnostics.push_back({{"code", d.code}, {"message", d.message}});
+  }
   return {
       {"generation", report.generation},
       {"tick", report.tick},
       {"activeVoices", report.activeVoices},
       {"device", audioDeviceDiagnosticToJson(report.device)},
       {"music", std::move(music)},
-      {"diagnostics", report.diagnostics},
+      {"diagnostics", std::move(diagnostics)},
   };
 }
 

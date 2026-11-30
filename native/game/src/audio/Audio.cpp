@@ -132,8 +132,11 @@ std::vector<std::uint8_t> encodeWave(std::span<const float> stereo,
 struct AudioMixer::Impl {
   struct Voice {
     std::string id, asset, bus;
+    // Shared with the registered clip table so active voices remain valid
+    // independently of clip table map operations.
     std::shared_ptr<const PcmClip> clip;
     double frame = 0;
+    std::uint64_t startTick = 0;
     float volume = 1;
     bool loop = false, music = false;
     std::array<float, 3> position{};
@@ -207,38 +210,33 @@ void AudioMixer::setListener(std::array<float, 3> position) {
   }
   impl_->listener = position;
 }
-bool AudioMixer::consume(const nlohmann::json &e) {
-  const auto generation = e.at("generation").get<std::uint64_t>();
-  const auto tick = e.at("tick").get<std::uint64_t>();
-  const auto id = e.at("id").get<std::string>();
-  if (id.empty() || id.size() > 128) {
+bool AudioMixer::consume(const AudioEvent &e) {
+  if (e.id.empty() || e.id.size() > 128) {
     throw std::runtime_error("Invalid audio event id");
   }
-  if (generation != impl_->generation || tick < impl_->tick ||
-      impl_->seen.contains({tick, id})) {
+  if (e.generation != impl_->generation || e.tick < impl_->tick ||
+      impl_->seen.contains({e.tick, e.id})) {
     return false;
   }
-  const auto kind = e.at("kind").get<std::string>();
-  if (kind != "play" && kind != "stop") {
-    throw std::runtime_error("Invalid audio event kind");
-  }
-  const auto stopTarget =
-      kind == "stop" ? e.value("voiceId", id) : std::string{};
+  const std::string stopTarget =
+      e.kind == AudioEventKind::Stop ? (e.voiceId.empty() ? e.id : e.voiceId)
+                                     : std::string{};
   Impl::Voice voice;
-  if (kind == "play") {
-    voice.id = id;
-    voice.asset = e.at("assetId").get<std::string>();
+  if (e.kind == AudioEventKind::Play) {
+    voice.id = e.id;
+    voice.asset = e.assetId;
     auto clip = impl_->clips.find(voice.asset);
     if (clip == impl_->clips.end()) {
       throw std::runtime_error("Audio asset unavailable");
     }
     voice.clip = clip->second;
-    voice.bus = e.value("bus", std::string("sfx"));
-    voice.volume = bounded(e.value("volume", 1.0f));
-    voice.loop = e.value("loop", false);
-    voice.music = e.value("music", false);
-    if (e.contains("position")) {
-      voice.position = e.at("position").get<std::array<float, 3>>();
+    voice.bus = e.bus.empty() ? std::string("sfx") : e.bus;
+    voice.volume = bounded(e.volume);
+    voice.loop = e.loop;
+    voice.music = e.music;
+    voice.startTick = e.startTick.value_or(e.tick);
+    if (e.position.has_value()) {
+      voice.position = *e.position;
       for (float v : voice.position) {
         if (!std::isfinite(v)) {
           throw std::runtime_error("Invalid audio position");
@@ -250,26 +248,56 @@ bool AudioMixer::consume(const nlohmann::json &e) {
       throw std::runtime_error("Audio voice limit");
     }
   }
-  impl_->tick = tick;
-  while (!impl_->seen.empty() && impl_->seen.begin()->first < tick) {
+  impl_->tick = e.tick;
+  while (!impl_->seen.empty() && impl_->seen.begin()->first < e.tick) {
     impl_->seen.erase(impl_->seen.begin());
   }
   if (impl_->seen.size() >= 4096) {
     throw std::runtime_error("Audio event limit");
   }
-  impl_->seen.insert({tick, id});
-  if (kind == "stop") {
+  impl_->seen.insert({e.tick, e.id});
+  if (e.kind == AudioEventKind::Stop) {
     std::erase_if(impl_->voices,
                   [&](const auto &v) { return v.id == stopTarget; });
   } else {
-    std::erase_if(impl_->voices, [&](const auto &v) { return v.id == id; });
+    std::erase_if(impl_->voices, [&](const auto &v) { return v.id == e.id; });
     impl_->voices.push_back(std::move(voice));
   }
   return true;
 }
+bool AudioMixer::consume(const nlohmann::json &e) {
+  AudioEvent event;
+  event.generation = e.at("generation").get<std::uint64_t>();
+  event.tick = e.at("tick").get<std::uint64_t>();
+  event.id = e.at("id").get<std::string>();
+  const auto kind = e.at("kind").get<std::string>();
+  if (kind == "play") {
+    event.kind = AudioEventKind::Play;
+  } else if (kind == "stop") {
+    event.kind = AudioEventKind::Stop;
+  } else {
+    throw std::runtime_error("Invalid audio event kind");
+  }
+  if (event.kind == AudioEventKind::Stop) {
+    event.voiceId = e.value("voiceId", event.id);
+  } else {
+    event.assetId = e.at("assetId").get<std::string>();
+    event.bus = e.value("bus", std::string("sfx"));
+    event.volume = e.value("volume", 1.0f);
+    event.loop = e.value("loop", false);
+    event.music = e.value("music", false);
+    if (e.contains("startTick") && !e.at("startTick").is_null()) {
+      event.startTick = e.at("startTick").get<std::uint64_t>();
+    }
+    if (e.contains("position") && !e.at("position").is_null()) {
+      event.position = e.at("position").get<std::array<float, 3>>();
+    }
+  }
+  return consume(event);
+}
 void AudioMixer::reset(std::uint64_t generation, std::uint64_t tick,
-                       const nlohmann::json &music) {
-  if (!music.is_array() || music.size() > 128) {
+                       std::span<const MusicVoiceState> music) {
+  if (music.size() > 128) {
     throw std::runtime_error("Invalid music restore");
   }
   AudioMixer candidate(impl_->rate);
@@ -279,37 +307,90 @@ void AudioMixer::reset(std::uint64_t generation, std::uint64_t tick,
   candidate.impl_->generation = generation;
   candidate.impl_->tick = tick;
   for (const auto &entry : music) {
-    auto event = entry;
-    event["generation"] = generation;
-    event["tick"] = tick;
-    event["kind"] = "play";
-    event["music"] = true;
+    AudioEvent event;
+    event.generation = generation;
+    event.tick = tick;
+    event.id = entry.id;
+    event.kind = AudioEventKind::Play;
+    event.assetId = entry.assetId;
+    event.bus = entry.bus;
+    event.volume = entry.volume;
+    event.loop = entry.loop;
+    event.music = true;
+    event.position = entry.position;
+    event.startTick = entry.startTick;
     if (!candidate.consume(event)) {
       throw std::runtime_error("Duplicate restored music voice");
     }
-    double frame = entry.value("frame", 0.0);
     auto &voice = candidate.impl_->voices.back();
-    if (!std::isfinite(frame) || frame < 0) {
+    if (!std::isfinite(entry.frame) || entry.frame < 0.0) {
       throw std::runtime_error("Invalid music offset");
     }
-    voice.frame = voice.loop
-                      ? std::fmod(frame, voice.clip->stereo.size() / 2)
-                      : std::min(frame, double(voice.clip->stereo.size() / 2));
+    const double clipFrames =
+        static_cast<double>(voice.clip->stereo.size() / 2);
+    voice.frame = voice.loop ? std::fmod(entry.frame, clipFrames)
+                             : std::min(entry.frame, clipFrames);
   }
   impl_ = std::move(candidate.impl_);
 }
-nlohmann::json AudioMixer::musicState() const {
-  nlohmann::json result = nlohmann::json::array();
+void AudioMixer::reset(std::uint64_t generation, std::uint64_t tick,
+                       const nlohmann::json &music) {
+  if (!music.is_array() || music.size() > 128) {
+    throw std::runtime_error("Invalid music restore");
+  }
+  std::vector<MusicVoiceState> voices;
+  voices.reserve(music.size());
+  for (const auto &entry : music) {
+    if (!entry.is_object()) {
+      throw std::runtime_error("Invalid music restore");
+    }
+    MusicVoiceState state;
+    state.id = entry.at("id").get<std::string>();
+    state.assetId = entry.at("assetId").get<std::string>();
+    state.bus = entry.value("bus", std::string("sfx"));
+    state.volume = entry.value("volume", 1.0f);
+    state.loop = entry.value("loop", false);
+    state.music = true;
+    state.startTick = entry.value("startTick", tick);
+    state.frame = entry.value("frame", 0.0);
+    if (entry.contains("position") && !entry.at("position").is_null()) {
+      state.position = entry.at("position").get<std::array<float, 3>>();
+    }
+    voices.push_back(std::move(state));
+  }
+  reset(generation, tick, std::span<const MusicVoiceState>(voices));
+}
+std::vector<MusicVoiceState> AudioMixer::musicStateTyped() const {
+  std::vector<MusicVoiceState> result;
   for (const auto &v : impl_->voices) {
     if (v.music) {
-      nlohmann::json entry = {{"id", v.id},     {"assetId", v.asset},
-                              {"bus", v.bus},   {"volume", v.volume},
-                              {"loop", v.loop}, {"frame", v.frame}};
+      MusicVoiceState entry;
+      entry.id = v.id;
+      entry.assetId = v.asset;
+      entry.bus = v.bus;
+      entry.volume = v.volume;
+      entry.loop = v.loop;
+      entry.music = true;
+      entry.startTick = v.startTick;
+      entry.frame = v.frame;
       if (v.spatial) {
-        entry["position"] = v.position;
+        entry.position = v.position;
       }
-      result.push_back(entry);
+      result.push_back(std::move(entry));
     }
+  }
+  return result;
+}
+nlohmann::json AudioMixer::musicState() const {
+  nlohmann::json result = nlohmann::json::array();
+  for (const auto &v : musicStateTyped()) {
+    nlohmann::json entry = {{"id", v.id},     {"assetId", v.assetId},
+                            {"bus", v.bus},   {"volume", v.volume},
+                            {"loop", v.loop}, {"frame", v.frame}};
+    if (v.position.has_value()) {
+      entry["position"] = *v.position;
+    }
+    result.push_back(std::move(entry));
   }
   return result;
 }

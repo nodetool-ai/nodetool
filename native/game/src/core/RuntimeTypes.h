@@ -225,17 +225,26 @@ struct MusicVoiceState {
   bool loop = false;
   bool music = true;
   std::uint64_t startTick = 0;
+  double frame = 0.0;
   std::optional<std::array<float, 3>> position;
   bool operator==(const MusicVoiceState &) const = default;
 };
 
 struct AudioDeviceDiagnostic {
+  bool available = false;
   std::string backend = "null";
   std::uint32_t sampleRate = 48000;
+  std::string error;
   std::size_t bufferedFrames = 0;
   std::uint64_t droppedFrames = 0;
   std::uint64_t underruns = 0;
   bool operator==(const AudioDeviceDiagnostic &) const = default;
+};
+
+struct PlayerAudioDiagnostic {
+  std::string code = "audio";
+  std::string message;
+  bool operator==(const PlayerAudioDiagnostic &) const = default;
 };
 
 struct PlayerAudioReport {
@@ -244,7 +253,7 @@ struct PlayerAudioReport {
   std::size_t activeVoices = 0;
   AudioDeviceDiagnostic device;
   std::vector<MusicVoiceState> music;
-  std::vector<std::string> diagnostics;
+  std::vector<PlayerAudioDiagnostic> diagnostics;
   bool operator==(const PlayerAudioReport &) const = default;
 };
 

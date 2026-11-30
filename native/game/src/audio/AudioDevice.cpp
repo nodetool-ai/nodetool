@@ -13,6 +13,7 @@ struct AudioDevice::Impl {
   static constexpr std::size_t capacity = 262144;
   std::vector<float> ring = std::vector<float>(capacity);
   std::atomic<std::size_t> read{0}, write{0};
+  std::atomic<std::uint64_t> droppedFrames{0}, underruns{0};
   std::atomic<bool> flush{false};
   ma_device device{};
   bool initialized = false;
@@ -32,11 +33,15 @@ struct AudioDevice::Impl {
     }
     const auto r = state->read.load(std::memory_order_relaxed);
     const auto w = state->write.load(std::memory_order_acquire);
-    const auto n = std::min<std::size_t>(frames * 2, w - r);
+    const auto needed = static_cast<std::size_t>(frames) * 2;
+    const auto n = std::min<std::size_t>(needed, w - r);
     for (std::size_t i = 0; i < n; ++i) {
       out[i] = state->ring[(r + i) % capacity];
     }
-    std::fill(out + n, out + frames * 2, 0.0f);
+    if (n < needed) {
+      state->underruns.fetch_add(1, std::memory_order_relaxed);
+    }
+    std::fill(out + n, out + needed, 0.0f);
     state->read.store(r + n, std::memory_order_release);
   }
   ~Impl() {
@@ -94,6 +99,10 @@ std::size_t AudioDevice::submit(std::span<const float> stereo) {
   for (std::size_t i = 0; i < n; ++i) {
     impl_->ring[(w + i) % Impl::capacity] = stereo[i];
   }
+  if (n < stereo.size()) {
+    impl_->droppedFrames.fetch_add((stereo.size() - n) / 2,
+                                   std::memory_order_relaxed);
+  }
   impl_->write.store(w + n, std::memory_order_release);
   return n / 2;
 }
@@ -102,10 +111,26 @@ void AudioDevice::clear() {
     impl_->flush.store(true, std::memory_order_release);
   }
 }
+AudioDeviceDiagnostic AudioDevice::diagnosticTyped() const {
+  AudioDeviceDiagnostic out;
+  out.available = impl_->active;
+  out.backend = impl_->backend == Backend::Null ? "null" : "system";
+  out.sampleRate = impl_->rate;
+  out.error = impl_->error;
+  if (impl_->backend == Backend::System) {
+    const auto w = impl_->write.load(std::memory_order_acquire);
+    const auto r = impl_->read.load(std::memory_order_acquire);
+    out.bufferedFrames = w >= r ? (w - r) / 2 : 0;
+    out.droppedFrames = impl_->droppedFrames.load(std::memory_order_relaxed);
+    out.underruns = impl_->underruns.load(std::memory_order_relaxed);
+  }
+  return out;
+}
 nlohmann::json AudioDevice::diagnostic() const {
-  return {{"available", impl_->active},
-          {"backend", impl_->backend == Backend::Null ? "null" : "system"},
-          {"sampleRate", impl_->rate},
-          {"error", impl_->error}};
+  const auto diag = diagnosticTyped();
+  return {{"available", diag.available},
+          {"backend", diag.backend},
+          {"sampleRate", diag.sampleRate},
+          {"error", diag.error}};
 }
 } // namespace nodetool::game
