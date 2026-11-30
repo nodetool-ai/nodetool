@@ -62,7 +62,7 @@ called_from_lib:libLLVM.so
 # are invisible to TSan while its libc malloc/free/memcpy calls are
 # intercepted, producing false data races when the live render thread submits
 # work while the prepare/poll thread polls the shared device (RT-9.2 rule 5).
-# Suppress Rust-only crates and legacy Rust trait mangling (_$LT$) from the
+# Suppress Rust-only crates and legacy Rust mangling from the
 # static wgpu-native archive without suppressing any C++ symbols.
 race:wgpu_core
 race:wgpu_hal
@@ -86,4 +86,10 @@ race:smallvec::
 race:bitflags::
 race:arrayvec::
 race:rustc_hash::
-race:_$LT$
+# Legacy Rust mangling writes paths with '..', as in
+# _$LT$alloc..vec..drain..Drain$LT$T$GT$::drop. A '$' in a pattern anchors
+# the match at the end of the name, so a pattern cannot contain '$'. These
+# match the crate paths instead. C++ names never contain '..'.
+race:alloc..
+race:core..
+race:std..

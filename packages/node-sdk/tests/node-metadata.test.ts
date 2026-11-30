@@ -511,6 +511,36 @@ describe("getNodeMetadata – decorator-based properties", () => {
     expect(optionalProp!.required).toBe(false);
   });
 
+  it("derives required for a media input with an empty-ref default", () => {
+    const empty = { type: "image", uri: "", asset_id: null, data: null };
+    class MediaNode extends BaseNode {
+      static readonly nodeType = "nodetool.test.Media";
+      static readonly title = "Media";
+      static readonly description = "";
+
+      @prop({ type: "image", default: empty })
+      declare image: unknown;
+
+      @prop({ type: "image", default: empty, required: false })
+      declare mask: unknown;
+
+      @prop({ type: "audio", default: null })
+      declare audio: unknown;
+
+      async process() {
+        return {};
+      }
+    }
+
+    const meta = getNodeMetadata(
+      MediaNode as unknown as import("../src/base-node.js").NodeClass
+    );
+    const required = Object.fromEntries(
+      meta.properties.map((p) => [p.name, p.required])
+    );
+    expect(required).toEqual({ image: true, mask: false, audio: false });
+  });
+
   it("supports list and dict types in @prop", () => {
     class ComplexTypesNode extends BaseNode {
       static readonly nodeType = "nodetool.test.ComplexTypes";

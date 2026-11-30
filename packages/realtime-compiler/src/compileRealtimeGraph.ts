@@ -3,7 +3,7 @@ import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
 import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
 import { compileAudioGraph } from "./compileAudioGraph.js";
-import type { BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, RenderPass, RenderPlan, TextureContract } from "./Types.js";
+import type { BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, PlanParameter, RenderPass, RenderPlan, TextureContract } from "./Types.js";
 
 function copyTexture(texture: TextureContract, node: string): TextureContract {
   if (!PLAN_SCHEMA.properties.render.properties.passes.items.properties.output.properties.format.enum.some((value) => value === texture.format) ||
@@ -41,8 +41,9 @@ function compileMixed(input: CompileInput, audioOutputs: readonly string[]): Com
   const audioSet = new Set(audioOutputs);
   const renderOutputs = input.outputs.filter((id) => !audioSet.has(id));
   if (renderOutputs.length !== 1) { fail(renderOutputs[1], "outputs", "A plan has at most one render output"); }
-  const render = compile({ ...input, outputs: renderOutputs });
+  // Both regions draw from one session ledger. Audio allocates first, so render edits never move audio slots.
   const audio = compileAudioGraph({ ...input, outputs: audioOutputs });
+  const render = compile({ ...input, outputs: renderOutputs, allocation: audio.allocation });
   const audioStateful = new Set(audio.plan.control.stateful.map((op) => op.node));
   const shared = render.plan.control.stateful.find((op) => audioStateful.has(op.node));
   if (shared) { fail(shared.node, "stateful_domain", "A stateful control read by audio and render requires the signal history (WP22)"); }
@@ -57,9 +58,15 @@ function compileMixed(input: CompileInput, audioOutputs: readonly string[]): Com
     ops: [...render.plan.control.ops, ...audio.plan.control.ops],
     stateful: [...render.plan.control.stateful, ...audio.plan.control.stateful]
   };
-  const plan: RenderPlan = { ...audio.plan, slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)), control, render: render.plan.render };
+  // Section 11.1: a property read by both domains is one synced param that writes a register in each.
+  const params = new Map<string, PlanParameter>(audio.plan.params.map((param) => [identity(param.node, param.field), param]));
+  for (const param of render.plan.params) {
+    const key = identity(param.node, param.field); const shared = params.get(key);
+    params.set(key, shared ? { ...shared, sync: "synced", renderConstant: param.renderConstant } : param);
+  }
+  const plan: RenderPlan = { ...audio.plan, params: [...params.values()].sort((a, b) => a.slot - b.slot), slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)), control, render: render.plan.render };
   return { status: "ok", plan, boundaries: [...render.boundaries, ...audio.boundaries].sort((a, b) => compareNames(a.slot, b.slot)),
-    warnings: [...render.warnings, ...audio.warnings], allocation: audio.allocation, stateKeys: [...render.stateKeys, ...audio.stateKeys] };
+    warnings: [...render.warnings, ...audio.warnings], allocation: render.allocation, stateKeys: [...render.stateKeys, ...audio.stateKeys] };
 }
 function compile(input: CompileInput): CompileSuccess {
   const { descriptors, session } = input;
@@ -139,13 +146,15 @@ function compile(input: CompileInput): CompileSuccess {
     boundaries.push({ node: edge.source, output: edge.sourceHandle, slot: result.id, reason: "no_live_descriptor" });
     return result;
   }
-  function premultiply(edge: Edge, source: { id: string; contract: TextureContract; retained: boolean }) {
+  // RT-D3: lower the catalog's alpha conversions explicitly into IR. A source has one alpha mode,
+  // so its consumers share one conversion.
+  function convertAlpha(edge: Edge, source: { id: string; contract: TextureContract; retained: boolean }, alpha: TextureContract["alpha"]) {
     const existing = alphaConversions.get(source.id);
     if (existing) { return existing; }
-    // RT-D3: lower the catalog's straight ingress conversion explicitly into IR.
-    const id = synthetic("alpha", edge.source, edge.sourceHandle);
-    const contract: TextureContract = { ...source.contract, alpha: "premultiplied", size: { kind: "input", input: "source", scale: 1 } };
-    passes.push({ node: id, module: "alpha.straightToPremul@1", inputs: { source: source.id }, uniforms: [], retention: source.retained ? "retained" : "volatile", output: contract });
+    const id = synthetic(alpha === "premultiplied" ? "alpha" : "alpha-straight", edge.source, edge.sourceHandle);
+    const contract: TextureContract = { ...source.contract, alpha, size: { kind: "input", input: "source", scale: 1 } };
+    const module = alpha === "premultiplied" ? "alpha.straightToPremul@1" : "alpha.premulToStraight@1";
+    passes.push({ node: id, module, inputs: { source: source.id }, uniforms: [], retention: source.retained ? "retained" : "volatile", output: contract });
     const result = { id, contract, retained: source.retained };
     alphaConversions.set(source.id, result); return result;
   }
@@ -168,10 +177,11 @@ function compile(input: CompileInput): CompileSuccess {
         let source = texture(edge);
         if (contract.format && source.contract.format !== contract.format) { fail(id, "format", port); }
         if (source.contract.alpha !== contract.alpha) {
-          if (source.contract.alpha !== "straight" || contract.alpha !== "premultiplied" || source.contract.format !== "rgba8unorm") {
+          // The catalog conversion modules write rgba8unorm storage textures.
+          if (source.contract.format !== "rgba8unorm" || (contract.alpha !== "premultiplied" && contract.alpha !== "straight")) {
             fail(id, "alpha_conversion_required", port);
           }
-          source = premultiply(edge, source);
+          source = convertAlpha(edge, source, contract.alpha);
         }
         if (descriptor.retention === "retained" && !source.retained) { fail(id, "retention", "Retained input depends on a volatile output"); }
         if (source.contract.colorSpace !== contract.colorSpace) { warnings.push({ node: id, reason: "color_space", detail: port }); }
@@ -186,7 +196,7 @@ function compile(input: CompileInput): CompileSuccess {
   }
   const presented = texture(sinkEdge);
   const plan: RenderPlan = { schemaVersion: PLAN_SCHEMA.properties.schemaVersion.const, revision: input.revision,
-    session: { sampleRate: session.sampleRate, quantum: session.quantum, channels: session.channels, width: session.width, height: session.height, seed: session.seed }, params: [],
+    session: { sampleRate: session.sampleRate, quantum: session.quantum, channels: session.channels, width: session.width, height: session.height, seed: session.seed }, params: controls.params(allocation).sort((a, b) => a.slot - b.slot),
     slots: slots.sort((a, b) => compareNames(a.id, b.id)), control: controls.program(),
     render: { passes, present: { source: presented.id, colorSpace: sinkDescriptor.colorSpace } }, audio: { buffers: [], nodes: [], sinks: [] } };
   const stateKeys = controls.stateKeys();

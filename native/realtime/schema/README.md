@@ -23,7 +23,9 @@ Texture inputs identify a texture slot or a render-pass node. Each producer
 carries format, size rule, color-space tag and alpha mode. A consumer's trusted
 host registry provides its input contracts. Alpha mismatches require an explicit
 conversion pass. Color-space mismatches warn, as specified by design section
-6.2. Pass outputs are premultiplied.
+6.2. A pass output's alpha mode must equal its module's declared output, so only
+a conversion module such as `alpha.premulToStraight@1` produces straight alpha.
+A presented pass must be premultiplied.
 
 Host input contracts may mark an input optional. Missing required inputs and
 unknown input names are rejected. Optional inputs that are supplied still
@@ -48,6 +50,15 @@ register. The loader requires a producer in that domain and a scalar initial
 value. The offline host checks the prepared register width and resolves sparse
 parameter slots into a dense snapshot before execution. It samples bindings
 at each quantum endpoint. Unbound parameters retain their plan values.
+
+Optional `renderConstant` and `audioConstant` fields name the `constant`
+register that a param initializes in the render and audio control domains. The
+executors will replace that register with the param table value by the param's
+sync policy. The loader requires a register of each param's own in each named
+domain, a `constant` producer whose value count equals the param's width and
+`none` smoothing. A param with both fields must be `synced`. One with only
+`renderConstant` cannot be `audio`, and one with only `audioConstant` cannot be
+`immediate`. A param that names either field cannot carry `audioControl`.
 
 The `sync` field is `immediate`, `audio` or `synced` (design section 11.1). An
 audio kernel cannot read an `immediate` parameter. The loader rejects it with

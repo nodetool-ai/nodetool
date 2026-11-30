@@ -11,6 +11,7 @@ import type {
   StreamingOutputs
 } from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 
 /** Extra fields carried alongside a timestamped transcript chunk. */
 type TranscriptMetadata = {
@@ -138,7 +139,7 @@ export class RealtimeSpeechToTextNode extends BaseNode {
     context?: ProcessingContext
   ): Promise<void> {
     let apiKey = (await context?.getSecret("ELEVENLABS_API_KEY")) || "";
-    if (!apiKey) apiKey = process.env.ELEVENLABS_API_KEY || "";
+    if (!apiKey) apiKey = readCredentialEnv("ELEVENLABS_API_KEY") || "";
     if (!apiKey) throw new Error("ELEVENLABS_API_KEY is not configured");
 
     const modelId = String(this.model_id ?? "scribe_v2_realtime");

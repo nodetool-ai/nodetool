@@ -22,7 +22,7 @@ function windowLike(window: BrowserWindow): WindowLike {
     restore: () => window.restore(),
     show: () => window.show(),
     focus: () => window.focus(),
-    close: () => window.close(),
+    destroy: () => window.destroy(),
     loadURL: (url) => {
       window.loadURL(url).catch((error: unknown) => {
         logMessage(`The cloud window could not load ${url}: ${String(error)}`, "warn");

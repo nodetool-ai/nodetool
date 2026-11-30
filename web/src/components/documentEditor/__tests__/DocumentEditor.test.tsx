@@ -222,6 +222,50 @@ describe("DocumentEditor", () => {
     );
   });
 
+  it("shows an outside write in the open Markdown view and keeps it on the next keystroke", async () => {
+    let serverContent = SOURCE;
+    let serverUpdatedAt: string = asset.updated_at ?? "2026-01-01T00:00:00.000Z";
+    (useAssetStore.getState as jest.Mock).mockReturnValue({
+      get: jest.fn(async () => ({ ...asset, updated_at: serverUpdatedAt })),
+      add: jest.fn()
+    });
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => serverContent
+    })) as unknown as typeof fetch;
+
+    renderEditor();
+    await screen.findByRole("heading", { name: "Launch notes" });
+    await userEvent.click(screen.getByRole("button", { name: "Markdown" }));
+    const markdownArea = await screen.findByLabelText("markdown source");
+    await waitFor(() => expect(markdownArea).toHaveValue(SOURCE));
+
+    const outside = SOURCE.replace("write the plan", "write the plan, says the agent");
+    serverContent = outside;
+    serverUpdatedAt = "2026-01-01T00:07:00.000Z";
+    act(() => {
+      handleDocumentResourceChange("asset", {
+        event: "updated",
+        id: "doc-1",
+        updatedAt: serverUpdatedAt
+      });
+    });
+    await waitFor(() => expect(markdownArea).toHaveValue(outside));
+
+    // One keystroke applies the buffer the view holds: it must hold the outside write.
+    const typed = outside.replace("# Launch notes", "# Launch notes!");
+    fireEvent.change(markdownArea, { target: { value: typed } });
+    // The source applies after its debounce and the autosave follows.
+    await waitFor(
+      () =>
+        expect(trpcClient.assets.update.mutate).toHaveBeenCalledWith(
+          expect.objectContaining({ id: "doc-1", data: typed })
+        ),
+      { timeout: 5000 }
+    );
+  });
+
   it("renders Default Mode with two panels, clickable title header, and display controls without snapshot panes", async () => {
     const user = userEvent.setup();
     const { container } = renderEditor();

@@ -2,6 +2,7 @@ import { createLogger, getEnv } from "@nodetool-ai/config";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { ImageRef, AudioRef } from "@nodetool-ai/node-sdk";
 import type {
+  MediaRefValue,
   Message,
   MessageContent,
   ProcessingContext,
@@ -58,6 +59,7 @@ import {
   yieldSplitThinkChunks
 } from "./agent-thinking.js";
 import { meterProviderSpend } from "./provider-spend.js";
+import { sampleVideoFrames } from "./video-frames.js";
 import { buildControlTools } from "./agent-control-tools.js";
 import { agentActivityReporter, gateFromContext } from "@nodetool-ai/agents";
 import {
@@ -204,6 +206,7 @@ export class SummarizerNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",
@@ -218,6 +221,7 @@ export class SummarizerNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: {
       type: "audio",
       uri: "",
@@ -587,6 +591,7 @@ export class ExtractorNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",
@@ -601,6 +606,7 @@ export class ExtractorNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: {
       type: "audio",
       uri: "",
@@ -724,6 +730,7 @@ export class ClassifierNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",
@@ -738,6 +745,7 @@ export class ClassifierNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: {
       type: "audio",
       uri: "",
@@ -832,7 +840,7 @@ type DecisionNodeOutputs = {
   if_false?: unknown;
 };
 
-function isMediaRef(value: unknown, type: "image" | "audio"): boolean {
+function isMediaRef(value: unknown, type: "image" | "audio" | "video"): boolean {
   return isObjectLike(value) && (value as { type?: unknown }).type === type;
 }
 
@@ -847,14 +855,19 @@ function parseDecision(value: unknown): boolean | null {
 
 /**
  * The inputs a decision is about, as prompt text plus attached media. Image
- * and audio refs (and lists of them) are attached to the message; every
- * other value is rendered into an `<input>` block, JSON for structured data.
+ * and audio refs (and lists of them) are attached to the message. A video ref
+ * is attached as evenly spaced still frames, since chat models read images,
+ * not video. Every other value is rendered into an `<input>` block, JSON for
+ * structured data.
  */
-function describeDecisionInputs(inputs: ReadonlyArray<[string, unknown]>): {
+async function describeDecisionInputs(
+  inputs: ReadonlyArray<[string, unknown]>,
+  context: ProcessingContext | undefined
+): Promise<{
   text: string;
   images: unknown[];
   audios: unknown[];
-} {
+}> {
   const images: unknown[] = [];
   const audios: unknown[] = [];
   const blocks: string[] = [];
@@ -864,6 +877,20 @@ function describeDecisionInputs(inputs: ReadonlyArray<[string, unknown]>): {
     if (items.length > 0 && items.every((v) => isMediaRef(v, "image"))) {
       images.push(...items);
       blocks.push(`<input name="${name}">[${items.length} image(s) attached]</input>`);
+      continue;
+    }
+    if (items.length > 0 && items.every((v) => isMediaRef(v, "video"))) {
+      const lines: string[] = [];
+      for (const [index, video] of items.entries()) {
+        const frames = await sampleVideoFrames(video as MediaRefValue, context);
+        images.push(...frames);
+        lines.push(
+          `video ${index + 1}: ${frames.length} frames, evenly spaced from start to end`
+        );
+      }
+      blocks.push(
+        `<input name="${name}">[${items.length} video(s) attached as still frames in order; ${lines.join("; ")}]</input>`
+      );
       continue;
     }
     if (items.length > 0 && items.every((v) => isMediaRef(v, "audio"))) {
@@ -889,7 +916,7 @@ export class DecisionNode extends BaseNode {
   static readonly body = "content_card";
   static readonly title = "Decision";
   static readonly description =
-    "Let an LLM make a yes/no decision about the inputs, then route the value down the matching branch.\n    decision, judge, condition, branch, if, evaluate, approve, verify, gate, loop, agent\n\n    Write the question in prompt. Wire the value to route into value, and any other context as extra inputs; images and audio are shown to the model. decision carries the answer as a bool, reason explains it, and only the taken branch (if_true or if_false) emits value.\n\n    Use cases:\n    - Judge whether a draft or generated image meets a brief\n    - Drive a Loop's condition from a model's judgement\n    - Route items to different branches by a natural-language rule";
+    "Let an LLM make a yes/no decision about the inputs, then route the value down the matching branch.\n    decision, judge, condition, branch, if, evaluate, approve, approval, review, check, brand, guidelines, compliance, quality, verify, gate, loop, agent\n\n    Write the question in prompt. Wire the value to route into value, and any other context as extra inputs, such as brand guidelines. Images and audio are shown to the model, and a video is shown as evenly spaced frames. decision carries the answer as a bool, reason explains it, and only the taken branch (if_true or if_false) emits value.\n\n    Use cases:\n    - Approve generated images or video against brand guidelines before they reach the output\n    - Judge whether a draft or generated image meets a brief\n    - Drive a Loop's condition from a model's judgement\n    - Route items to different branches by a natural-language rule";
   static readonly metadataOutputTypes = {
     decision: "bool",
     reason: "str",
@@ -976,10 +1003,10 @@ export class DecisionNode extends BaseNode {
     }
 
     const value = this.value ?? null;
-    const inputs = describeDecisionInputs([
-      ["value", value],
-      ...this.dynamicProps.entries()
-    ]);
+    const inputs = await describeDecisionInputs(
+      [["value", value], ...this.dynamicProps.entries()],
+      context
+    );
     const userText = inputs.text
       ? `Question: ${question}\n\nInputs:\n${inputs.text}`
       : `Question: ${question}`;

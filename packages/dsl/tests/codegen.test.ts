@@ -75,7 +75,75 @@ describe("codegen output", () => {
     expect(content).toContain('createNode("nodetool.constant.Storyboard"');
     expect(content).toContain("value?: Connectable<Entity>;");
     expect(content).toContain('createNode("nodetool.constant.Entity"');
-    expect(content).toContain("StoryboardRef, Entity } from \"../types.js\"");
+    expect(content).toContain(
+      "StoryboardRef, Entity, ModelRef } from \"../types.js\""
+    );
+  });
+
+  test("a media input the node cannot run without is required", () => {
+    const content = fs.readFileSync(
+      path.join(generatedDir, "nodetool.image.ts"),
+      "utf-8"
+    );
+    const resizeImage = content.slice(
+      content.indexOf("export type ResizeImageInputs"),
+      content.indexOf("export interface ResizeImageOutputs")
+    );
+    expect(resizeImage).toContain("  image: Connectable<ImageRef>;");
+    expect(resizeImage).toContain("  width?: Connectable<number>;");
+  });
+
+  test("a media input declared required: false stays optional", () => {
+    const content = fs.readFileSync(
+      path.join(generatedDir, "lib.image.color.ts"),
+      "utf-8"
+    );
+    const invert = content.slice(
+      content.indexOf("export type InvertInputs"),
+      content.indexOf("export interface InvertOutputs")
+    );
+    expect(invert).toContain("  image: Connectable<ImageRef>;");
+    expect(invert).toContain("  mask?: Connectable<ImageRef>;");
+  });
+
+  test("a model input takes the ref of its capability", () => {
+    const content = fs.readFileSync(
+      path.join(generatedDir, "nodetool.image.ts"),
+      "utf-8"
+    );
+    expect(content).toContain(
+      'model?: Connectable<ModelRef<"image_model">>;'
+    );
+  });
+
+  test("inputs and factories carry the node's descriptions as JSDoc", () => {
+    const content = fs.readFileSync(
+      path.join(generatedDir, "nodetool.image.ts"),
+      "utf-8"
+    );
+    expect(content).toContain("  /** The image to scale. */\n  image: Connectable<ImageRef>;");
+    expect(content).toMatch(/\*\/\nexport function resizeImage\(/);
+  });
+
+  test("dynamic and untyped outputs accept any input they are wired into", () => {
+    const code = fs.readFileSync(
+      path.join(generatedDir, "nodetool.code.ts"),
+      "utf-8"
+    );
+    expect(code).toContain(
+      "export interface CodeOutputs {\n  [name: string]: any;\n}"
+    );
+    let checked = 0;
+    for (const file of fs.readdirSync(generatedDir)) {
+      const text = fs.readFileSync(path.join(generatedDir, file), "utf-8");
+      for (const block of text.split("export interface ").slice(1)) {
+        if (!/^\w+Outputs \{/.test(block)) continue;
+        const body = block.slice(0, block.indexOf("}"));
+        expect(body, `${file} ${block.split(" ")[0]}`).not.toMatch(/\bunknown\b/);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(400);
   });
 
   test("kie.dynamic_schema uses string model_info input", () => {

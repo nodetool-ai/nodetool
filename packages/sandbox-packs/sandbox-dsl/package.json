@@ -451,7 +451,8 @@
   },
   "files": [
     "SKILL.md",
-    "sandbox"
+    "sandbox",
+    "types"
   ],
   "keywords": [
     "nodetool",

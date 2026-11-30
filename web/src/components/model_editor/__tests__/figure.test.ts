@@ -1,10 +1,15 @@
 import * as THREE from "three";
 import {
   applyOperations,
+  buildFigure,
   createModel3DFile,
   FIGURE_BODIES,
+  FIGURE_EXTRA,
   FIGURE_JOINTS,
   FIGURE_POSES,
+  type FigureBody,
+  type FigureInfo,
+  type FigurePoseKey,
   type GltfNode
 } from "@nodetool-ai/model3d";
 
@@ -193,6 +198,94 @@ describe("a figure in the scene", () => {
     expect(material.color.getHexString()).toBe("b8b8b8");
     reshape.redo();
     expect(heightOf(figure).max).toBeCloseTo(1.2, 2);
+  });
+
+  describe("a keyed figure's animation", () => {
+    const keys: FigurePoseKey[] = [
+      { atMs: 0, pose: "stand" },
+      { atMs: 1000, pose: "sit" }
+    ];
+
+    /** A keyed figure and the clip the loader hands the editor for it. */
+    const keyedFigure = () => {
+      const figure = createFigure();
+      const info = { ...(figureInfoOf(figure) as FigureInfo), keys };
+      figure.userData[FIGURE_EXTRA] = info;
+      const built = keys.map((key) => buildFigure(info.body, key.pose, info.height).parts);
+      const times = keys.map((key) => key.atMs / 1000);
+      const parts = figureParts(figure);
+      const tracks: THREE.KeyframeTrack[] = FIGURE_JOINTS.map((joint, j) => {
+        const values = built.flatMap((frame) =>
+          new THREE.Quaternion()
+            .setFromEuler(
+              new THREE.Euler(
+                ...frame[j].rotation.map((deg) => THREE.MathUtils.degToRad(deg)) as [number, number, number]
+              )
+            )
+            .toArray()
+        );
+        return new THREE.QuaternionKeyframeTrack(
+          `${parts.get(joint)?.uuid}.quaternion`,
+          times,
+          values
+        );
+      });
+      const hips = new THREE.VectorKeyframeTrack(
+        `${parts.get("hips")?.uuid}.position`,
+        times,
+        built.flatMap((frame) => [...frame[0].translation])
+      );
+      const clip = new THREE.AnimationClip("Figure Pose", -1, [...tracks, hips]);
+      return { figure, clip, hips };
+    };
+
+    const hipsOf = (body: FigureBody, height: number): number[] =>
+      keys.flatMap((key) => [...buildFigure(body, key.pose, height).parts[0].translation]);
+
+    it("moves the hips track to the new height, and back on undo", () => {
+      const { figure, clip, hips } = keyedFigure();
+      const before = Array.from(hips.values);
+      expect(before).toEqual(hipsOf("male", 1.8).map((value) => Math.fround(value)));
+
+      const command = figurePatchCommand(figure, { height: 1.2 }, [clip]);
+      const expected = hipsOf("male", 1.2).map((value) => Math.fround(value));
+      expect(Array.from(hips.values)).toEqual(expected);
+      expect(hips.values[1]).toBeLessThan(before[1]);
+      // The editor and a running preview hold this clip: it is changed in place.
+      expect(clip.tracks.at(-1)).toBe(hips);
+      // The keys pass through, so the headless operations still find them.
+      expect(figureInfoOf(figure)?.keys).toEqual(keys);
+
+      command.undo();
+      expect(Array.from(hips.values)).toEqual(before);
+      command.redo();
+      expect(Array.from(hips.values)).toEqual(expected);
+    });
+
+    it("follows a new body and leaves a pose change and other clips alone", () => {
+      const { figure, clip, hips } = keyedFigure();
+      const other = keyedFigure();
+      const otherBefore = Array.from(other.hips.values);
+      const prop = new THREE.Mesh();
+      const propClip = new THREE.AnimationClip("Spin", -1, [
+        new THREE.VectorKeyframeTrack(`${prop.uuid}.position`, [0, 1], [0, 0, 0, 0, 1, 0])
+      ]);
+
+      const before = Array.from(hips.values);
+      figurePatchCommand(figure, { pose: "walk" }, [clip, other.clip, propClip]);
+      expect(Array.from(hips.values)).toEqual(before);
+
+      applyFigureInfo(
+        figure,
+        { ...(figureInfoOf(figure) as FigureInfo), body: "child", height: 1.2 },
+        [clip, other.clip, propClip]
+      );
+      expect(Array.from(hips.values)).toEqual(
+        hipsOf("child", 1.2).map((value) => Math.fround(value))
+      );
+      expect(Array.from(other.hips.values)).toEqual(otherBefore);
+      expect(Array.from(propClip.tracks[0].values)).toEqual([0, 0, 0, 0, 1, 0]);
+    });
   });
 
   it("refuses to pose another object and rebuilds a figure that lost a joint", () => {

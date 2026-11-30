@@ -57,8 +57,15 @@ bool SinkContinuity::apply(std::uint64_t node, std::uint64_t subgraph, std::span
 void SinkContinuity::endQuantum() noexcept {
     if (!m_swapped) { return; }
     m_swapped = false;
-    const auto end = m_sinks.begin() + static_cast<std::ptrdiff_t>(m_count);
-    m_count = static_cast<std::size_t>(std::stable_partition(m_sinks.begin(), end, [](const Sink& entry) { return entry.seen; }) - m_sinks.begin());
+    // In place and in order. std::stable_partition takes a heap buffer when
+    // an entry fails the predicate, and this runs on the audio render thread.
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < m_count; ++i) {
+        if (!m_sinks[i].seen) { continue; }
+        if (kept != i) { m_sinks[kept] = m_sinks[i]; }
+        ++kept;
+    }
+    m_count = kept;
 }
 
 } // namespace nt::realtime

@@ -43,6 +43,11 @@ public:
   virtual ~BatchGate() = default;
   virtual bool submitBatch(std::function<void()> unit) = 0;
   virtual void batchDone() = 0;
+  // False once the gate runs no more units, such as after the live session
+  // stops. It must then drop queued units without running them. A batch
+  // thread waiting on a submitted unit polls the device itself from then on,
+  // because the session's poll thread no longer does.
+  virtual bool accepting() const { return true; }
 };
 
 class Device {
@@ -62,6 +67,8 @@ public:
   // Attaches or detaches a live session's SubmitGate (RT-9.2 rules 1-5).
   // Thread-safe; while attached, upload(), run(), runInto(), and read() route
   // queue writes and submits through the gate and skip concurrent error scopes.
+  // Validation errors then come from the uncaptured-error callback, which also
+  // reports errors of the live session's own work on the shared device.
   virtual void attachBatchGate(std::shared_ptr<BatchGate>) {}
   virtual void detachBatchGate() {}
   // Non-blocking poll for the live session's prepare/poll thread (RT-9.2 rule 5).

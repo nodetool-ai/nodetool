@@ -551,9 +551,11 @@ interface PropertiesPanelProps {
   /** Bump to force re-read of mutated object values (e.g. after gizmo drag). */
   tick: number;
   record: RecordEdit;
+  /** The clips loaded with the model. A figure's own clip follows its body and height. */
+  animations?: readonly THREE.AnimationClip[];
 }
 
-const PropertiesPanel = ({ object, tick, record }: PropertiesPanelProps) => {
+const PropertiesPanel = ({ object, tick, record, animations }: PropertiesPanelProps) => {
   const { t } = useTranslation();
   const theme = useTheme();
   const [materialSlot, setMaterialSlot] = useState(0);
@@ -602,7 +604,7 @@ const PropertiesPanel = ({ object, tick, record }: PropertiesPanelProps) => {
       label: t("i18n-cont-model-editor-11.properties.change", { label: label.toLowerCase() }),
       mergeKey,
       get: () => figureInfoOf(object) ?? figure,
-      set: (info) => applyFigureInfo(object, info),
+      set: (info) => applyFigureInfo(object, info, animations),
       value: patchFigureInfo(figure, patch)
     });
   };

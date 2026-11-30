@@ -17,16 +17,18 @@ namespace nt::realtime {
 // Thread-safe. `submitFrame` and `afterFrame` run on the render thread.
 // `submitBatch` and `trySubmitBatch` run on batch threads (the runner's GPU
 // host). `batchDone` runs where the device's submitted-work-done callback
-// runs, which section 9.2 rule 5 puts on the prepare thread.
+// runs, which section 9.2 rule 5 puts on the prepare thread, and which
+// wgpu-native may also run on the render thread inside a submit.
 //
-// `m_mutex` guards the queue, the in-flight unit and the counters. A batch
-// unit is a callable that performs the unit's queue writes and its submit. A
-// batch thread constructs it, so its allocation happens there. The render
-// thread moves it out of a preallocated ring, runs it, and keeps it as the
-// in-flight unit. `batchDone` destroys it off the render thread. A unit that
-// the device finished before the render thread stored it is destroyed by the
-// next batch thread call. The render thread neither allocates nor frees for a
-// batch unit.
+// `m_mutex` guards the queue, the in-flight unit, the spent units and the
+// counters. A batch unit is a callable that performs the unit's queue writes
+// and its submit. A batch thread constructs it, so its allocation happens
+// there. The render thread moves it out of a preallocated ring, runs it, and
+// keeps it as the in-flight unit. A finished unit moves to a preallocated
+// spent ring, and `collectSpent` destroys it: every batch thread call and the
+// owner's poll thread run it. The render thread neither allocates nor frees
+// for a batch unit, whichever thread reports it done. When the spent ring is
+// full, `afterFrame` starts no unit until a collect makes room.
 class SubmitGate {
 public:
     using Unit = std::function<void()>;
@@ -71,23 +73,38 @@ public:
     // unchanged then.
     bool trySubmitBatch(Unit& unit);
 
-    // The device reported the in-flight unit as done. Destroys it.
+    // The device reported the in-flight unit as done. Moves it to the spent
+    // ring without destroying it.
     void batchDone();
-    // Wakes waiting batch threads and refuses new units. Queued units stay
-    // until the owner destroys the gate after the render thread stopped.
+    // Any thread but the render thread: destroys the spent units outside
+    // `m_mutex`. Returns the count destroyed.
+    std::size_t collectSpent();
+    // Wakes waiting batch threads and refuses new units.
     void close();
+    // Any thread but the render thread, after close() and after the render
+    // thread ran its last frame: destroys the units that were queued and
+    // never ran, and the spent units. A unit's destructor tells its submitter
+    // that it will not run.
+    std::size_t discardQueued();
 
     Stats stats() const;
     bool batchInFlight() const;
+    std::size_t spentUnits() const;
 
 private:
+    // Under m_mutex. Room was checked before the unit started.
+    void pushSpent(Unit unit) noexcept;
+
     mutable std::mutex m_mutex;
     std::condition_variable m_space; // batch threads wait for room
     std::vector<Unit> m_ring;
     std::uint64_t m_read = 0;
     std::uint64_t m_write = 0;
     Unit m_inFlight;
-    Unit m_spent; // a unit the device finished before the render thread stored it
+    // Finished units that wait for collectSpent. Preallocated.
+    std::vector<Unit> m_spent;
+    std::uint64_t m_spentRead = 0;
+    std::uint64_t m_spentWrite = 0;
     bool m_hasInFlight = false;
     bool m_closed = false;
     std::uint64_t m_batchesSinceFrame = 0;

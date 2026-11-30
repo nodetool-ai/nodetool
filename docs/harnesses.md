@@ -639,8 +639,10 @@ npm run dev:nodetool -- validate <id> --warnings-as-errors        # exit non-zer
 ```
 
 The same check is exposed to agents through the **`validate_workflow`** tool:
-pass an inline `graph` ({nodes, edges}) to check a graph being built, or a
-`workflow_id` to fetch and validate a saved one. The validator core is
+pass an inline `graph` ({nodes, edges}) to check a graph being built, a
+`code` program written with `@nodetool-ai/sandbox-dsl` (each issue then names
+the line of the node at fault), or a `workflow_id` to fetch and validate a
+saved one. The validator core is
 `validateGraph` in `@nodetool-ai/node-sdk`.
 
 The credential warning reaches that tool too, on a graph as well as a saved

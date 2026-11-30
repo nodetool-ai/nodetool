@@ -107,6 +107,41 @@ function isAssetType(typeStr: string | undefined): boolean {
   return ASSET_TYPES.has(typeStr);
 }
 
+/**
+ * Media types whose input a node cannot run without when the declared default
+ * is an empty placeholder. `text`, `dataframe` and the rest stay optional
+ * unless the node says otherwise: an empty table or text is a usable value.
+ */
+const DERIVED_REQUIRED_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  "image",
+  "audio",
+  "video",
+  "document"
+]);
+
+/**
+ * Whether a declared property must be supplied, by value or by edge.
+ *
+ * An explicit `required` in the declaration always wins. Without one, a media
+ * input (image, audio, video, document) whose default is an empty ref — the
+ * `{ type: "image", uri: "", asset_id: null, data: null }` placeholder — is
+ * required: the node has nothing to process until something is connected.
+ * A `null` or absent default derives nothing.
+ * Declare `required: false` on a media input the node can run without, such
+ * as an optional mask or reference image.
+ */
+export function isPropertyRequired(options: {
+  type: string;
+  required?: boolean;
+  default?: unknown;
+}): boolean {
+  if (options.required !== undefined) return options.required;
+  if (!DERIVED_REQUIRED_MEDIA_TYPES.has(options.type)) return false;
+  // A `null` or absent default is not the placeholder: a node that declares
+  // `default: null` means the input may stay unset.
+  return isObjectLike(options.default) && isUnsetAsset(options.default);
+}
+
 function isUnsetAsset(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   if (!isObjectLike(value)) return false;
@@ -200,7 +235,7 @@ export function validateNodeProperties(
     const value = Object.hasOwn(properties, name) ? properties[name] : undefined;
     const typeStr = meta.type;
 
-    if (meta.required) {
+    if (isPropertyRequired(meta)) {
       // Asset-typed fields hold object placeholders that pass the generic
       // emptiness check, so route them through the asset-specific check.
       const isAsset = isAssetType(typeStr);

@@ -13,7 +13,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -252,6 +254,32 @@ void sessionOnNullDevice() {
         stats = session->stats();
         require(stats.planRevision == 401, "the rejected plan leaves the edited plan running");
 
+        // Stateful control op in the audio domain: state links across swaps
+        // and continues at streamFrame with zero control rejections.
+        auto statefulCtrl = [&](std::uint64_t rev, double target) {
+            auto doc = nlohmann::json::parse(tonePlan(rev, 0.25, 440, "audio", 1, "00000002"));
+            doc["control"] = {
+                {"registers", 3},
+                {"ops", nlohmann::json::array({
+                    {{"node", "k_t"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", nlohmann::json::array()}, {"values", {target}}},
+                    {{"node", "k_tau"}, {"op", "constant"}, {"domain", "audio"}, {"out", 1}, {"in", nlohmann::json::array()}, {"values", {0.1}}},
+                })},
+                {"stateful", nlohmann::json::array({
+                    {{"node", "c_env"}, {"op", "damp"}, {"stateVersion", 1}, {"domain", "audio"}, {"out", 2}, {"in", {0, 1}}, {"values", nlohmann::json::array()}},
+                })},
+            };
+            doc["params"][1]["audioControl"] = 2;
+            return doc.dump();
+        };
+        session->update(statefulCtrl(403, 0.2));
+        require(session->waitForRevision(403, 2s), "first stateful control plan runs");
+        session->update(statefulCtrl(404, 0.3));
+        require(session->waitForRevision(404, 2s), "second stateful control plan links and continues cleanly");
+        stats = session->stats();
+        require(stats.controlStateBlocks == 1 && stats.linkedControlStates == 1,
+                "audio-domain stateful control op links across swaps");
+        require(stats.controlRejections == 0, "stateful control swap continues at streamFrame without rejection");
+
         // Device change: the ring is flushed and the clock gets a new generation.
         const auto generation = stats.clockGeneration;
         session->simulateDeviceChangeForTest();
@@ -308,15 +336,22 @@ void sessionParamsAndEvents() {
             "the synced write did not reach the audio-applied table");
     require(applied.streamFrame % 128 == 0, "the applied stream frame is not a quantum start");
 
+    // An edit that keeps the plan's own value (0.25) must not undo the host
+    // write (0.5): the table compares against the earlier plan, not itself.
     ParamValue before;
     require(session->params().tryLoad(1, before), "param read failed");
-    session->update(tonePlan(2, 0.5, 440, "synced"));
+    session->update(tonePlan(2, 0.25, 440, "synced"));
     require(session->waitForRevision(2, 5s), "the second plan never ran");
     ParamValue after;
-    require(session->params().tryLoad(1, after) && after.revision == before.revision,
-            "a plan with the same value replaced the host write");
+    require(session->params().tryLoad(1, after) && after.revision == before.revision && after.lanes[0] == 0.5,
+            "a plan with an unchanged value replaced the host write");
+    // A plan that changes the value replaces the host write.
+    session->update(tonePlan(3, 0.75, 440, "synced"));
+    require(session->waitForRevision(3, 5s), "the third plan never ran");
+    require(session->params().tryLoad(1, after) && after.lanes[0] == 0.75 && after.revision > before.revision,
+            "a plan with a changed value did not enter the table");
 
-    session->update(tonePlan(3, 0.25, 440, "synced", 4));
+    session->update(tonePlan(4, 0.25, 440, "synced", 4));
     const auto rejectDeadline = std::chrono::steady_clock::now() + 5s;
     while (session->stats().rejectedPlans == 0 && std::chrono::steady_clock::now() < rejectDeadline) {
         std::this_thread::sleep_for(1ms);
@@ -334,6 +369,27 @@ void sessionParamsAndEvents() {
     const auto stats = session->stats();
     require(stats.rejectedEvents == 1 && stats.quanta > quanta + 4, "a rejected event stopped the sound");
     require(stats.syncedParamsApplied >= 1 && stats.paramReadFailures == 0, "unexpected param counters");
+
+    // A value the audio plan cannot take must not stop the sound. The table
+    // refuses a non-finite lane. A finite double outside the float range is
+    // a valid table value, and the audio plan keeps the value of the quantum
+    // before and counts it.
+    const double notANumber[] = {std::nan("")};
+    const double infinite[] = {std::numeric_limits<double>::infinity()};
+    require(!session->setParam(1, notANumber) && !session->setParam(1, infinite), "a non-finite param write succeeded");
+    ParamValue kept;
+    require(session->params().tryLoad(1, kept) && kept.lanes[0] == 0.75, "a refused write replaced the value");
+    const double huge[] = {1e300};
+    require(session->setParam(1, huge), "a finite param write failed");
+    const auto hugeDeadline = std::chrono::steady_clock::now() + 5s;
+    while (session->stats().nonFiniteSamples == 0 && std::chrono::steady_clock::now() < hugeDeadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    require(session->sendEvent({0, 0, 1, 0}), "the reset event was not queued");
+    std::this_thread::sleep_for(50ms);
+    const auto afterHuge = session->stats();
+    require(afterHuge.nonFiniteSamples > 0, "an out-of-range param value was not counted");
+    require(afterHuge.rejectedEvents == 1, "an out-of-range param value made the plan reject a valid event");
 }
 
 void sessionPredictAudioSecondsAndMissingDeviceName() {
@@ -361,6 +417,137 @@ void sessionPredictAudioSecondsAndMissingDeviceName() {
     require(rejected == nullptr && !error.empty(), "missing requested audio device must fail instead of falling back");
 }
 
+// F12: the audible clock follows the stream frames the device plays. An
+// audio render thread that stalls makes the device play silence. The clock
+// must not count that silence, or the picture leads the sound afterwards.
+struct StallProbe {
+    std::atomic<bool> stalled{false};
+};
+
+void sessionClockIgnoresUnderrunSilence() {
+    StallProbe probe;
+    LiveAudioThreadHooks hooks;
+    hooks.user = &probe;
+    hooks.quantumStart = [](void* user, std::uint64_t streamFrame) {
+        auto& self = *static_cast<StallProbe*>(user);
+        if (streamFrame >= 48000 / 4 && !self.stalled.exchange(true)) { std::this_thread::sleep_for(150ms); }
+    };
+    LiveConfig config;
+    config.sampleRate = 48000;
+    config.requestRealtimeClass = false;
+    std::string error;
+    auto session = LiveSession::open(config, &error, hooks);
+    require(session != nullptr, "null session failed: " + error);
+    session->update(tonePlan(1, 0.25));
+    require(session->waitForRevision(1, 5s), "plan did not start");
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (session->stats().missingFrames <= 48000 / 20 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    require(session->stats().missingFrames > 48000 / 20, "the stall did not cause an underrun of 50 ms");
+    std::this_thread::sleep_for(100ms); // the render thread refills its lead
+    const double nowSec = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const double audible = session->predictAudioSeconds(nowSec);
+    const double rendered = static_cast<double>(session->stats().streamFrame) / 48000.0;
+    // The device cannot play a frame the render thread has not written yet.
+    require(audible <= rendered + 0.005, "the clock counts underrun silence: audible " + std::to_string(audible) +
+                                             " s is ahead of the rendered " + std::to_string(rendered) + " s");
+    require(audible > rendered - 0.25, "the clock fell behind the rendered audio");
+}
+
+template <typename Predicate>
+bool waitUntil(Predicate&& done, std::chrono::milliseconds timeout = 5s) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (done()) { return true; }
+        std::this_thread::sleep_for(1ms);
+    }
+    return done();
+}
+
+double steadySeconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// A reroute to a device with another output latency moves the clock anchor
+// by the difference. An anchor that keeps the first device's latency leaves
+// the picture ahead of the sound for the rest of the session.
+void sessionRerouteReadsTheNewLatency() {
+    LiveConfig config;
+    config.sampleRate = 48000;
+    config.requestRealtimeClass = false;
+    std::string error;
+    auto session = LiveSession::open(config, &error);
+    require(session != nullptr, "null session failed: " + error);
+    session->update(tonePlan(1, 0.25));
+    require(session->waitForRevision(1, 5s), "plan did not start");
+    std::this_thread::sleep_for(60ms);
+    const auto behind = [&session] {
+        const double audible = session->predictAudioSeconds(steadySeconds());
+        return static_cast<double>(session->stats().streamFrame) / 48000.0 - audible;
+    };
+    const double before = behind();
+    require(before < 0.25, "the null device is unexpectedly late: " + std::to_string(before));
+    const auto generation = session->stats().clockGeneration;
+    session->simulateDeviceChangeForTest(0.5);
+    require(waitUntil([&] { return session->stats().clockGeneration == generation + 1; }), "the reroute started no clock generation");
+    std::this_thread::sleep_for(60ms);
+    const double after = behind();
+    require(after > before + 0.4 && after < before + 0.6,
+            "the clock anchor kept the old output latency: " + std::to_string(before) + " s, then " + std::to_string(after) + " s");
+}
+
+// A device that stops on its own (a suspend, an unplugged named device) stops
+// draining the ring. The session reports that no device runs, keeps taking
+// plans and synced params so the picture can follow them at once, holds the
+// audible clock, and continues under a new clock generation on a restart.
+void sessionFollowsADeviceThatStops() {
+    LiveConfig config;
+    config.sampleRate = 48000;
+    config.maxParams = 4;
+    config.requestRealtimeClass = false;
+    std::string error;
+    auto session = LiveSession::open(config, &error);
+    require(session != nullptr, "null session failed: " + error);
+    session->update(tonePlan(1, 0.25, 440, "synced"));
+    require(session->waitForRevision(1, 5s), "plan did not start");
+    require(session->audioApplied().deviceRunning(), "an open session reports no running device");
+
+    require(session->stopDeviceForTest(), "the device did not stop");
+    require(waitUntil([&] { return !session->audioApplied().deviceRunning(); }), "a stopped device still counts as running");
+    std::this_thread::sleep_for(50ms); // the audio render thread fills the ring to its lead
+    const auto stopped = session->stats();
+
+    session->update(tonePlan(2, 0.25, 440, "synced"));
+    require(session->waitForRevision(2, 2s), "a plan published while the device is stopped never reached the audio domain");
+    AppliedPlans plans;
+    require(session->audioApplied().tryLoadPlans(plans) && plans.recent[0].planRevision == 2,
+            "the applied plan state does not name the plan taken while stopped");
+    const double gain[] = {0.5};
+    require(session->setParam(1, gain), "a param write failed");
+    AppliedParam applied;
+    require(waitUntil([&] { return session->audioApplied().tryLoadParam(1, applied) && applied.lanes[0] == 0.5; }, 2s),
+            "a synced write made while the device is stopped never reached the audio-applied table");
+
+    std::this_thread::sleep_for(200ms);
+    const auto later = session->stats();
+    require(later.streamFrame == stopped.streamFrame && later.callbackFrames == stopped.callbackFrames,
+            "a stopped device kept consuming audio");
+    const double rendered = static_cast<double>(later.streamFrame) / 48000.0;
+    require(session->predictAudioSeconds(steadySeconds() + 10.0) <= rendered,
+            "the audible clock ran past the rendered audio while the device is stopped");
+
+    require(session->startDeviceForTest(), "the device did not restart");
+    require(waitUntil([&] { return session->audioApplied().deviceRunning(); }), "a restarted device does not count as running");
+    require(waitUntil([&] { return session->stats().clockGeneration == stopped.clockGeneration + 1; }),
+            "a restart started no clock generation");
+    require(waitUntil([&] { return session->stats().streamFrame > later.streamFrame + 4800; }), "the sound did not continue after the restart");
+    require(session->stats().flushedFrames > stopped.flushedFrames, "a restart did not drop the frames from before the stop");
+    session->update(tonePlan(3, 0.25, 440, "synced"));
+    require(session->waitForRevision(3, 5s), "a plan after the restart never ran");
+    require(session->stats().nonFiniteSamples == 0 && session->stats().controlRejections == 0, "the tone renders cleanly");
+}
+
 int main() {
     try {
 #ifndef NT_SANITIZED
@@ -372,6 +559,9 @@ int main() {
         sessionOnNullDevice();
         sessionParamsAndEvents();
         sessionPredictAudioSecondsAndMissingDeviceName();
+        sessionClockIgnoresUnderrunSilence();
+        sessionRerouteReadsTheNewLatency();
+        sessionFollowsADeviceThatStops();
         std::cout << "realtime-live: all checks passed\n";
         return 0;
     } catch (const std::exception& failure) {

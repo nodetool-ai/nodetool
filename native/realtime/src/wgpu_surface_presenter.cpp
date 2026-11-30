@@ -1,12 +1,13 @@
 #include "nodetool/realtime/wgpu_surface_presenter.h"
 
+#include "nodetool/realtime/bounded_call.h"
+
 #include <webgpu/webgpu.h>
 #include <webgpu/wgpu.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <mutex>
 #include <thread>
 #include <type_traits>
@@ -119,90 +120,67 @@ bool submitClearPass(WGPUDevice device, WGPUQueue queue, WGPUTextureView targetV
     return true;
 }
 
-// Helper for bounded Wayland acquire (RT-R1): an occluded Wayland Fifo surface
-// can block inside wgpuSurfaceGetCurrentTexture. A dedicated helper thread runs
-// the blocking call so the render thread can time out cleanly and release any
-// late texture when the helper returns.
-struct WaylandAcquireHelper {
-    std::mutex mutex;
-    std::condition_variable cv;
-    bool requested = false;
-    bool ready = false;
-    bool stop = false;
-    WGPUSurface surface = nullptr;
-    WGPUSurfaceTexture result{nullptr, nullptr, WGPUSurfaceGetCurrentTextureStatus_Error};
-    std::thread worker;
+// RT-R1: an occluded Wayland Fifo surface can block inside
+// wgpuSurfaceGetCurrentTexture. BoundedCall runs that call on a helper thread
+// so the render thread can time out. The helper holds its own surface
+// reference, so the surface lives until a blocked call returns. A texture
+// that arrives after the owner left is released.
+using SurfaceAcquire = BoundedCall<WGPUSurfaceTexture>;
 
-    WaylandAcquireHelper() {
-        worker = std::thread([this] {
-            for (;;) {
-                WGPUSurface target = nullptr;
-                {
-                    std::unique_lock lock(mutex);
-                    cv.wait(lock, [this] { return stop || requested; });
-                    if (stop) { return; }
-                    target = surface;
-                }
-                WGPUSurfaceTexture tex{nullptr, nullptr, WGPUSurfaceGetCurrentTextureStatus_Error};
-                wgpuSurfaceGetCurrentTexture(target, &tex);
-                {
-                    const std::lock_guard lock(mutex);
-                    if (stop) {
-                        if (tex.texture) { wgpuTextureRelease(tex.texture); }
-                        return;
-                    }
-                    result = tex;
-                    ready = true;
-                    requested = false;
-                }
-                cv.notify_one();
-            }
+std::unique_ptr<SurfaceAcquire> makeBoundedAcquire(WGPUSurface surface) {
+    wgpuSurfaceAddRef(surface);
+    std::shared_ptr<std::remove_pointer_t<WGPUSurface>> reference(surface, wgpuSurfaceRelease);
+    return std::make_unique<SurfaceAcquire>(
+        [reference] {
+            WGPUSurfaceTexture texture{nullptr, nullptr, WGPUSurfaceGetCurrentTextureStatus_Error};
+            wgpuSurfaceGetCurrentTexture(reference.get(), &texture);
+            return texture;
+        },
+        [](WGPUSurfaceTexture& texture) {
+            if (texture.texture) { wgpuTextureRelease(texture.texture); }
+            texture.texture = nullptr;
         });
-    }
-
-    ~WaylandAcquireHelper() {
-        {
-            const std::lock_guard lock(mutex);
-            stop = true;
-        }
-        cv.notify_all();
-        if (worker.joinable()) { worker.join(); }
-        if (result.texture) {
-            wgpuTextureRelease(result.texture);
-            result.texture = nullptr;
-        }
-    }
-
-    WaylandAcquireHelper(const WaylandAcquireHelper&) = delete;
-    WaylandAcquireHelper& operator=(const WaylandAcquireHelper&) = delete;
-
-    bool tryAcquire(WGPUSurface target, std::chrono::milliseconds timeout, WGPUSurfaceTexture& out) {
-        std::unique_lock lock(mutex);
-        // If a previous timed-out call finished in the meantime, drop its stale texture first.
-        if (ready) {
-            if (result.texture) {
-                wgpuTextureRelease(result.texture);
-                result.texture = nullptr;
-            }
-            ready = false;
-        }
-        if (!requested) {
-            surface = target;
-            requested = true;
-            cv.notify_one();
-        }
-        if (!cv.wait_for(lock, timeout, [this] { return ready || stop; })) {
-            return false;
-        }
-        if (!ready) { return false; }
-        out = result;
-        result = {nullptr, nullptr, WGPUSurfaceGetCurrentTextureStatus_Error};
-        ready = false;
-        return true;
-    }
-};
+}
 
 } // namespace
+
+void DeviceLostSignal::mark(std::string reason) {
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_lost.load(std::memory_order_relaxed)) { return; }
+        m_reason = reason.empty() ? std::string("GPU device lost") : std::move(reason);
+    }
+    m_lost.store(true, std::memory_order_release);
+}
+
+std::string DeviceLostSignal::reason() const {
+    if (!lost()) { return {}; }
+    const std::lock_guard lock(m_mutex);
+    return m_reason;
+}
+
+std::function<std::string()> DeviceLostSignal::reasonSource(std::shared_ptr<const DeviceLostSignal> signal) {
+    return [signal = std::move(signal)] { return signal->reason(); };
+}
+
+void DeviceLostSignal::attach(void* deviceDescriptor, DeviceLostSignal& signal) {
+    auto& descriptor = *static_cast<WGPUDeviceDescriptor*>(deviceDescriptor);
+    descriptor.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
+    descriptor.deviceLostCallbackInfo.callback = [](WGPUDevice const*, WGPUDeviceLostReason reason, WGPUStringView message,
+                                                    void* ud, void*) {
+        // A callback cancelled at instance teardown is no loss.
+        if (reason == WGPUDeviceLostReason_CallbackCancelled) { return; }
+        std::string text = message.data && message.length != WGPU_STRLEN ? std::string(message.data, message.length)
+                           : message.data                               ? std::string(message.data)
+                                                                        : std::string();
+        static_cast<DeviceLostSignal*>(ud)->mark(text.empty() ? "GPU device lost" : "GPU device lost: " + text);
+    };
+    descriptor.deviceLostCallbackInfo.userdata1 = &signal;
+    descriptor.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType, WGPUStringView, void* ud, void*) {
+        static_cast<DeviceLostSignal*>(ud)->m_uncaptured.fetch_add(1, std::memory_order_relaxed);
+    };
+    descriptor.uncapturedErrorCallbackInfo.userdata1 = &signal;
+}
 
 struct WgpuSurfacePresenter::Storage {
     WGPUInstance instance = nullptr;
@@ -220,12 +198,20 @@ struct WgpuSurfacePresenter::Storage {
     // Render-thread current frame texture/view.
     Texture currentTexture;
     TextureView currentView;
-    std::unique_ptr<WaylandAcquireHelper> waylandHelper;
+    // Wayland only (RT-R1). A configure that arrives while a bounded acquire
+    // still runs on the helper thread waits here: wgpuSurfaceConfigure must
+    // not run beside wgpuSurfaceGetCurrentTexture on the same surface.
+    std::unique_ptr<SurfaceAcquire> boundedAcquire;
+    bool configurePending = false;
+    std::uint32_t pendingWidth = 1;
+    std::uint32_t pendingHeight = 1;
 
-    // Thread-safe device-lost state.
+    // Thread-safe device-lost state: markDeviceLost, or the device owner's
+    // record through sharedLost.
     std::atomic<bool> lost{false};
     mutable std::mutex lostMutex;
     std::string lostReason;
+    std::function<std::string()> sharedLost;
 };
 
 WgpuSurfacePresenter::WgpuSurfacePresenter(Key, std::unique_ptr<Storage> storage)
@@ -258,6 +244,7 @@ std::unique_ptr<WgpuSurfacePresenter> WgpuSurfacePresenter::open(const WgpuShare
     st->queue = static_cast<WGPUQueue>(sharedDevice.queue);
     st->descriptor = surfaceDesc;
     st->drawCallback = std::move(drawCallback);
+    st->sharedLost = sharedDevice.lostReason;
 
     std::string surfErr;
     st->surface = createSurfaceFromDescriptor(st->instance, surfaceDesc, &surfErr);
@@ -305,7 +292,7 @@ std::unique_ptr<WgpuSurfacePresenter> WgpuSurfacePresenter::open(const WgpuShare
     // Design 9.2 / F23: first surface paces with Fifo; secondary surfaces prefer Mailbox.
     st->presentMode = (!surfaceDesc.isFirstSurface && hasMailbox) ? WGPUPresentMode_Mailbox : WGPUPresentMode_Fifo;
     if (surfaceDesc.kind == SurfaceKind::WaylandSurface) {
-        st->waylandHelper = std::make_unique<WaylandAcquireHelper>();
+        st->boundedAcquire = makeBoundedAcquire(st->surface.get());
     }
     return std::make_unique<WgpuSurfacePresenter>(Key{}, std::move(st));
 }
@@ -317,6 +304,21 @@ bool WgpuSurfacePresenter::configure(std::uint32_t width, std::uint32_t height, 
     }
     m_storage->currentView.reset();
     m_storage->currentTexture.reset();
+    if (m_storage->boundedAcquire && !m_storage->boundedAcquire->waitIdle(std::chrono::milliseconds{0})) {
+        // RT-R1: the helper is still inside wgpuSurfaceGetCurrentTexture. The
+        // next acquire applies this configuration once it returns.
+        m_storage->configurePending = true;
+        m_storage->pendingWidth = width;
+        m_storage->pendingHeight = height;
+        m_storage->configured = true;
+        return true;
+    }
+    applyConfiguration(width, height);
+    return true;
+}
+
+void WgpuSurfacePresenter::applyConfiguration(std::uint32_t width, std::uint32_t height) {
+    m_storage->configurePending = false;
     WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
     WGPUSurfaceConfigurationExtras extras{
         {nullptr, static_cast<WGPUSType>(WGPUSType_SurfaceConfigurationExtras)}, // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange): wgpu-native extension sType
@@ -332,7 +334,6 @@ bool WgpuSurfacePresenter::configure(std::uint32_t width, std::uint32_t height, 
     cfg.presentMode = m_storage->presentMode;
     wgpuSurfaceConfigure(m_storage->surface.get(), &cfg);
     m_storage->configured = true;
-    return true;
 }
 
 AcquireStatus WgpuSurfacePresenter::acquire(std::chrono::milliseconds timeout) {
@@ -342,10 +343,13 @@ AcquireStatus WgpuSurfacePresenter::acquire(std::chrono::milliseconds timeout) {
     m_storage->currentTexture.reset();
 
     WGPUSurfaceTexture tex{nullptr, nullptr, WGPUSurfaceGetCurrentTextureStatus_Error};
-    if (m_storage->waylandHelper) {
-        if (!m_storage->waylandHelper->tryAcquire(m_storage->surface.get(), timeout, tex)) {
-            return AcquireStatus::Timeout;
+    if (m_storage->boundedAcquire) {
+        if (m_storage->configurePending) {
+            // A texture the helper returned under the old configuration is discarded.
+            if (!m_storage->boundedAcquire->waitIdle(timeout)) { return AcquireStatus::Timeout; }
+            applyConfiguration(m_storage->pendingWidth, m_storage->pendingHeight);
         }
+        if (!m_storage->boundedAcquire->tryRun(timeout, tex)) { return AcquireStatus::Timeout; }
     } else {
         wgpuSurfaceGetCurrentTexture(m_storage->surface.get(), &tex);
     }
@@ -379,15 +383,32 @@ void WgpuSurfacePresenter::present() {
     m_storage->currentTexture.reset();
 }
 
+// A surface texture that was acquired must be presented before the next
+// acquire. Clear it to black and present it, rather than show undefined
+// contents or drop it unpresented.
+void WgpuSurfacePresenter::abandonFrame() {
+    if (deviceLost() || !m_storage->currentView) { return; }
+    submitClearPass(m_storage->device, m_storage->queue, m_storage->currentView.get());
+    present();
+}
+
 void WgpuSurfacePresenter::unconfigure() {
     if (!m_storage) { return; }
     m_storage->currentView.reset();
     m_storage->currentTexture.reset();
-    m_storage->waylandHelper.reset();
-    if (m_storage->surface && m_storage->configured) {
-        wgpuSurfaceUnconfigure(m_storage->surface.get());
-        m_storage->configured = false;
+    bool helperIdle = true;
+    if (m_storage->boundedAcquire) {
+        // RT-R1: wait one acquire timeout for a running call, never longer.
+        helperIdle = m_storage->boundedAcquire->waitIdle(m_storage->descriptor.acquireTimeout);
+        m_storage->boundedAcquire.reset();
     }
+    if (m_storage->surface && m_storage->configured && helperIdle) {
+        wgpuSurfaceUnconfigure(m_storage->surface.get());
+    }
+    // A call that still blocks keeps its own surface reference. Its release
+    // after the call returns destroys the surface and its swapchain.
+    m_storage->configured = false;
+    m_storage->configurePending = false;
 }
 
 void WgpuSurfacePresenter::poll() {
@@ -397,13 +418,18 @@ void WgpuSurfacePresenter::poll() {
 }
 
 bool WgpuSurfacePresenter::deviceLost() const {
-    return m_storage && m_storage->lost.load(std::memory_order_acquire);
+    if (!m_storage) { return false; }
+    if (m_storage->lost.load(std::memory_order_acquire)) { return true; }
+    return m_storage->sharedLost && !m_storage->sharedLost().empty();
 }
 
 std::string WgpuSurfacePresenter::deviceLostReason() const {
     if (!m_storage) { return {}; }
-    const std::lock_guard lock(m_storage->lostMutex);
-    return m_storage->lostReason;
+    if (m_storage->lost.load(std::memory_order_acquire)) {
+        const std::lock_guard lock(m_storage->lostMutex);
+        return m_storage->lostReason;
+    }
+    return m_storage->sharedLost ? m_storage->sharedLost() : std::string();
 }
 
 std::uint32_t WgpuSurfacePresenter::surfaceFormat() const noexcept {
@@ -437,6 +463,7 @@ struct WgpuHeadlessBackend::Storage {
     std::atomic<bool> lost{false};
     mutable std::mutex lostMutex;
     std::string lostReason;
+    std::function<std::string()> sharedLost; // the device owner's record
 };
 
 WgpuHeadlessBackend::WgpuHeadlessBackend(Key, std::unique_ptr<Storage> storage)
@@ -466,6 +493,7 @@ std::unique_ptr<WgpuHeadlessBackend> WgpuHeadlessBackend::open(const WgpuSharedD
     st->queue = static_cast<WGPUQueue>(sharedDevice.queue);
     st->pacedPeriodSeconds = pacedPeriodSeconds > 0.0 ? pacedPeriodSeconds : 1.0 / 60.0;
     st->drawCallback = std::move(drawCallback);
+    st->sharedLost = sharedDevice.lostReason;
     auto backend = std::make_unique<WgpuHeadlessBackend>(Key{}, std::move(st));
     if (!backend->configure(width, height, error)) { return {}; }
     return backend;
@@ -539,13 +567,18 @@ void WgpuHeadlessBackend::poll() {
 }
 
 bool WgpuHeadlessBackend::deviceLost() const {
-    return m_storage && m_storage->lost.load(std::memory_order_acquire);
+    if (!m_storage) { return false; }
+    if (m_storage->lost.load(std::memory_order_acquire)) { return true; }
+    return m_storage->sharedLost && !m_storage->sharedLost().empty();
 }
 
 std::string WgpuHeadlessBackend::deviceLostReason() const {
     if (!m_storage) { return {}; }
-    const std::lock_guard lock(m_storage->lostMutex);
-    return m_storage->lostReason;
+    if (m_storage->lost.load(std::memory_order_acquire)) {
+        const std::lock_guard lock(m_storage->lostMutex);
+        return m_storage->lostReason;
+    }
+    return m_storage->sharedLost ? m_storage->sharedLost() : std::string();
 }
 
 void WgpuHeadlessBackend::markDeviceLost(std::string reason) {

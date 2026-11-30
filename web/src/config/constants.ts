@@ -30,6 +30,8 @@ export const NOTIFICATION_READING_WPM = 200; // average reading speed in words p
 
 // GITHUB STAR PROMPT
 export const GITHUB_REPO_URL = "https://github.com/nodetool-ai/nodetool";
+/** The invite used across nodetool.ai, the README and the app. */
+export const DISCORD_INVITE_URL = "https://discord.gg/WmQTWZRcYE";
 export const GITHUB_STAR_PROMPT_AFTER_MS = 10 * 60 * 1000; // 10 minutes of active use, summed across sessions
 export const GITHUB_STAR_PROMPT_TICK_MS = 30 * 1000; // how often active time is counted
 export const GITHUB_STAR_PROMPT_TIMEOUT = 20000; // 20 seconds on screen

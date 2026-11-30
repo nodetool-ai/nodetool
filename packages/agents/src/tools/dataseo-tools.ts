@@ -8,6 +8,9 @@
  */
 
 import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
+// Registers the DataForSEO keys as user credentials, which the gate reads.
+import "./serp-providers/index.js";
 import { isObjectLike, isString } from "../utils/type-guards.js";
 
 const API_BASE = "https://api.dataforseo.com";
@@ -19,10 +22,10 @@ async function getDataForSEOCredentials(
 ): Promise<{ login: string; password: string }> {
   const login =
     (await context.getSecret("DATA_FOR_SEO_LOGIN")) ??
-    process.env.DATA_FOR_SEO_LOGIN;
+    readCredentialEnv("DATA_FOR_SEO_LOGIN");
   const password =
     (await context.getSecret("DATA_FOR_SEO_PASSWORD")) ??
-    process.env.DATA_FOR_SEO_PASSWORD;
+    readCredentialEnv("DATA_FOR_SEO_PASSWORD");
 
   if (!login || !password) {
     throw new Error(

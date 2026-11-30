@@ -44,8 +44,9 @@ public:
     ParamTable& operator=(ParamTable&&) = delete;
 
     std::size_t size() const noexcept { return m_size; }
-    // Writers. Returns the new revision, or 0 when the slot is out of range or
-    // the value has 0 or more than 4 lanes. Revisions increase across slots.
+    // Writers. Returns the new revision, or 0 when the slot is out of range,
+    // the value has 0 or more than 4 lanes, or a lane is not finite. Revisions
+    // increase across slots.
     std::uint64_t write(std::size_t slot, std::span<const double> lanes);
     // Writers. As write, but returns 0 and keeps the revision when the slot
     // already holds this value.
@@ -152,8 +153,9 @@ public:
 
     // Reads each listed slot once at the start of the quantum at
     // `streamFrame`. A failed read keeps the value of the quantum before and
-    // is counted. Each synced slot whose revision changed is recorded in the
-    // applied table. Slots must be in range.
+    // is counted. Each synced slot whose current revision is not yet in the
+    // applied table is recorded there, including a slot an earlier plan read
+    // with the audio policy. Slots must be in range.
     void beginQuantum(std::span<const ParamRead> reads, std::uint64_t streamFrame, std::uint64_t clockGeneration) noexcept;
     const ParamValue& value(std::size_t slot) const noexcept { return m_values[slot]; }
     std::uint64_t failedReads() const noexcept { return m_failed; }
@@ -163,6 +165,8 @@ private:
     const ParamTable& m_table;
     AudioAppliedTable& m_appliedTable;
     std::vector<ParamValue> m_values;
+    // The revision of each slot last recorded in the applied table.
+    std::vector<std::uint64_t> m_recorded;
     std::uint64_t m_failed = 0;
     std::uint64_t m_applied = 0;
 };

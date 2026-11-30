@@ -390,6 +390,52 @@ nodetool run workflow.ts
 nodetool run workflow.ts --json
 ```
 
+### `nodetool workflows init <name>`
+
+Scaffolds a TypeScript workflow project for a person or a coding agent to edit:
+a workflow file named after `<name>`, `tsconfig.json`, a `package.json` that
+depends on `@nodetool-ai/dsl`, and an `AGENTS.md` (with a `CLAUDE.md` that
+points to it) describing the loop. The scaffold runs without API keys.
+
+**Options:**
+
+- `--dir <path>` — directory to create. Default: `./<name as a slug>`.
+- `--force` — write into a directory that is not empty.
+- `--json` — print the created directory and files as JSON.
+
+```bash
+nodetool workflows init "Caption images"
+cd caption-images
+npm install
+npx tsc --noEmit                 # type-check the graph
+npx nodetool run caption-images.ts
+npm run push                     # nodetool dsl push caption-images.ts --name "Caption images"
+```
+
+The tested recipes for streaming, map, choose, Code and Template dynamic
+handles, and model refs ship with the package in
+`node_modules/@nodetool-ai/dsl/recipes/`.
+
+### `nodetool dsl push <file>`
+
+Validates a TypeScript DSL workflow file with the checks `nodetool validate`
+runs, then saves it to the local library. The graph is stored in the shape the
+editor opens, with every node placed. A second push of the same name in the
+same project updates that workflow and keeps the replaced graph as the version
+"Before dsl push". Prints the workflow ID.
+
+**Options:**
+
+- `--name <name>` — workflow name. Default: the file name without its extension.
+- `--id <workflow_id>` — update this workflow instead of matching by name.
+- `--project <project_id>` — project to save into. Default: Personal.
+- `--description <text>`, `--tag <tag...>` — workflow description and tags.
+- `--force` — save even when validation reports errors.
+- `--json` — print the result, including the validation report, as JSON.
+
+A file that does not validate is not saved, and the command exits 1 with the
+report.
+
 ## Supervised runs
 
 `--supervise` puts an agent on the failure path: when a node invocation throws
@@ -2246,6 +2292,10 @@ later file. With `NODETOOL_LOG_LEVEL=debug`, the CLI prints which file set which
 names to stderr. It never prints values. A file readable by its group or by
 every user produces a warning on every run. Fix it with `chmod 600 <file>`.
 
+The standalone `nodetool-mcp` executable skips step 3. An agent client starts
+it in whatever directory the client has open, which can be a cloned repository,
+so it reads only the home files and the file named by `NODETOOL_ENV_FILE`.
+
 Put `SECRETS_MASTER_KEY` in `~/.nodetool/.env` on a headless machine. Command
 features otherwise read the master key from the system keychain, which such a
 machine lacks.
@@ -3523,7 +3573,7 @@ nodetool reliability update-goldens linear-text-pipeline
 Run one of the agent evaluation suites against a provider and model, and report
 its metrics — success rate, expectation score, tool calls, duration, and cost.
 
-**Suites:** `graph-planner`, `graph-e2e`, `code-gen`, `task-planner`, `subtask`,
+**Suites:** `graph-planner`, `graph-e2e`, `graph-examples`, `code-gen`, `task-planner`, `subtask`,
 `codeact`, `app-build`, `tool-loop`, `workflow-escalation`, `script-tools`,
 `jsscript-tools`, `sketch-tools`, `timeline-tools`, `storyboard-tools`,
 `model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`,
@@ -3542,6 +3592,8 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 - `--system-prompt <text>` — the caller preamble the planner suites plan behind (default: the AgentNode's own prompt).
 - `--no-agent-prompt` — plan with no caller preamble, which scores the bare planner contract.
 - `--judge-model <provider/model>` — the model that judges outputs in the self-judging suites (`graph-e2e`, `app-build`). Defaults to the run's own provider and model, which grades its own work.
+- `--examples` — give the graph author `search_examples` over the shipped examples (`graph-planner`, `graph-e2e`, `graph-examples`). Held-out examples and each case's own reference example stay out of the index.
+- `--split <name>` — which `graph-examples` cases to run: `dev` (default), `held-out` or `all`.
 - `--min-success <rate>` — exit non-zero when the success rate falls below this threshold (0..1).
 - `--min-score <rate>` — exit non-zero when the mean expectation score falls below this threshold (0..1).
 - `--min-cases <n>` — exit non-zero when fewer than `n` cases ran. Skipped cases do not count.
@@ -3559,6 +3611,10 @@ nodetool eval graph-planner --list
 nodetool eval graph-planner -p anthropic -m claude-sonnet-5
 nodetool eval timeline-tools -p openai -m gpt-5.4-mini --cases cut-and-trim,titles-with-motion
 nodetool eval graph-e2e -p anthropic -m claude-sonnet-5 --timeout 600000
+
+# Measure example retrieval: the same dev cases with and without search_examples
+nodetool eval graph-examples -p anthropic -m claude-sonnet-5 --split dev
+nodetool eval graph-examples -p anthropic -m claude-sonnet-5 --split dev --examples
 nodetool eval codeact -p anthropic -m claude-sonnet-5 --json --out report.json
 
 # Gate a run in CI

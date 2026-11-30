@@ -28,6 +28,7 @@ import { modelTakesReferenceVideo } from "@nodetool-ai/timeline";
 import type {
   BoardRenderContext,
   Entity,
+  ImageRef,
   Shot,
   ShotModelRef
 } from "@nodetool-ai/protocol";
@@ -99,14 +100,16 @@ export const __resetStartingShotsForTests = (): void => {
 };
 
 /** The stored asset id behind a media ref, when it has one. */
-const assetIdFromRef = (ref: unknown): string | undefined => {
-  if (!ref || typeof ref !== "object") return undefined;
-  const r = ref as { asset_id?: unknown; uri?: unknown };
-  if (typeof r.asset_id === "string" && r.asset_id.length > 0) {
-    return r.asset_id;
+const assetIdFromRef = (
+  ref: Partial<Pick<ImageRef, "asset_id" | "uri">> | null | undefined
+): string | undefined => {
+  if (!ref) return undefined;
+  const { asset_id: assetId, uri } = ref;
+  if (assetId && assetId.length > 0) {
+    return assetId;
   }
-  if (typeof r.uri === "string" && r.uri.startsWith("asset://")) {
-    const bare = r.uri.slice("asset://".length);
+  if (uri?.startsWith("asset://")) {
+    const bare = uri.slice("asset://".length);
     return bare.slice(0, bare.lastIndexOf("."));
   }
   return undefined;

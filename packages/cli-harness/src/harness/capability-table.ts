@@ -236,11 +236,11 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "validate_workflow",
     module: "workflows",
     impl: "packages/agents/src/capabilities/workflows.ts",
-    contract: "7af3e305f546",
+    contract: "4f4d26e7374f",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-workflow-source-lines.test.ts",
       "packages/agents/tests/nodetool-api-workflows.test.ts",
-      "packages/agents/tests/mcp-tools.test.ts",
     ],
     evals: [
       {
@@ -273,6 +273,16 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/mcp-tools.test.ts",
+    ],
+  },
+  {
+    name: "search_examples",
+    module: "workflows",
+    impl: "packages/agents/src/capabilities/workflows.ts",
+    contract: "b89525fa60bf",
+    selfcheck: "capability-suites",
+    suites: [
+      "packages/agents/tests/nodetool-api-workflows.test.ts",
     ],
   },
   {
@@ -3404,11 +3414,11 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "edit_storyboard",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "8053e8c4f655",
+    contract: "bf74cb5e9ef6",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboards.test.ts",
-      "packages/agents/tests/capabilities-storyboards-looks.test.ts",
+      "packages/agents/tests/capabilities-storyboard-still-sources.test.ts",
     ],
     evals: [
       {

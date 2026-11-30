@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        description: "Commit to diff against (default: head of the last successful run)"
+        description: "Commit to diff against, an ancestor of main (default: head of the last successful run)"
         required: false
         default: ""
 
@@ -79,6 +79,7 @@ jobs:
         run: |
           if [ -n "$REQUESTED" ]; then
             echo "head=$REQUESTED" >> "$GITHUB_OUTPUT"
+            echo "required=--required" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           HEAD_SHA=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mutation-changed.yml \
@@ -89,7 +90,10 @@ jobs:
         id: base
         env:
           PREVIOUS: ${{ steps.previous.outputs.head }}
-        run: node scripts/mutation-ci.mjs base "$PREVIOUS"
+          REQUIRED: ${{ steps.previous.outputs.required }}
+        # A base requested on dispatch must resolve: a typo fails the run
+        # instead of falling back to the 24 hour window.
+        run: node scripts/mutation-ci.mjs base $REQUIRED "$PREVIOUS"
       - name: Freeze the complete changed-function selection
         id: plan
         env:

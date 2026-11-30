@@ -1,7 +1,11 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { ImageRef, AudioRef } from "@nodetool-ai/node-sdk";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
-import { loadMediaRefBytes, safeFetch } from "@nodetool-ai/runtime";
+import {
+  loadMediaRefBytes,
+  readCredentialEnv,
+  safeFetch
+} from "@nodetool-ai/runtime";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import { sleep } from "@nodetool-ai/runtime/provider-transport";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
@@ -20,7 +24,7 @@ import {
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 function getGeminiApiKey(secrets: Record<string, string>): string {
-  const key = secrets.GEMINI_API_KEY || process.env.GEMINI_API_KEY || "";
+  const key = secrets.GEMINI_API_KEY || readCredentialEnv("GEMINI_API_KEY") || "";
   if (!key) throw new Error("GEMINI_API_KEY is not configured");
   return key;
 }
@@ -360,6 +364,7 @@ export class ImageGenerationNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",
@@ -670,6 +675,7 @@ export class ImageToVideoGeminiNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",

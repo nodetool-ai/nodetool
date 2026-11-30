@@ -11,7 +11,7 @@ Run one command to give Claude Code, Codex, OpenCode, or Antigravity access to N
 npx -y @nodetool-ai/cli-mcp install
 ```
 
-Restart the harness, then ask it: "Use NodeTool to list my workflows."
+Restart the harness, then ask it: "Use NodeTool to list my workflows." To have it build a workflow it keeps, see [Workflows as TypeScript files](#workflows-as-typescript-files).
 
 In the desktop app, the home screen finds Claude Code, Codex, and Antigravity on the machine and offers **Connect**, which writes the same entries.
 
@@ -97,6 +97,26 @@ The agent works with your NodeTool data and providers:
 
 The agent does the rest by writing JavaScript that NodeTool runs in a sandbox. The full list of tools is in the [MCP Tool Reference](developer/mcp-tools.md).
 
+## Workflows as TypeScript files
+
+An agent with a shell, such as Claude Code, Codex or Antigravity, can keep a
+workflow as a TypeScript file instead of a graph built in `execute_code`. The
+TypeScript compiler then catches a wrong input name, value type or output slot
+before anything runs. The server instructions tell the agent this loop:
+
+```bash
+npx nodetool workflows init "Caption images"   # scaffold, then npm install
+npx tsc --noEmit                               # type-check the graph
+npx nodetool run caption-images.ts             # run it locally
+npx nodetool dsl push caption-images.ts        # save it to the library
+```
+
+The scaffold's `AGENTS.md` describes the loop for the agent. Pushing again
+updates the workflow. The commands need the workflow feature:
+`nodetool packs add cli-workflow --yes`. See
+[`nodetool workflows init`](cli.md#nodetool-workflows-init-name) and the
+[TypeScript DSL guide](developer/ts-dsl-guide.md).
+
 ## Provider keys
 
 Store a key once in the NodeTool secret store:
@@ -108,9 +128,18 @@ nodetool secrets store OPENAI_API_KEY
 
 Keys you add in the desktop app's settings go to the same store. When a key is not in the store, the server reads the environment variable with the same name. To pass one through Claude Code, add `-e FAL_API_KEY=...` to `claude mcp add`.
 
-On a server without the desktop app or the `nodetool` CLI, put the keys in `~/.nodetool/.env`, one `NAME=value` per line. `nodetool-mcp serve` reads that file at startup, as the `nodetool` CLI does, and a variable already in the environment wins. Restrict the file with `chmod 600 ~/.nodetool/.env`. A machine without a system keychain also needs `SECRETS_MASTER_KEY` there before the secret store can be used.
+On a server without the desktop app or the `nodetool` CLI, put the keys in `~/.nodetool/.env`, one `NAME=value` per line. `nodetool-mcp serve` reads that file at startup, as the `nodetool` CLI does, and a variable already in the environment wins. It does not read `.env` or `.env.local` in the working directory, because an agent client can start it inside a repository you do not trust. Name another file with `NODETOOL_ENV_FILE`. Restrict the file with `chmod 600 ~/.nodetool/.env`. A machine without a system keychain also needs `SECRETS_MASTER_KEY` there before the secret store can be used.
 
 Tools that need no provider work without keys: node search, workflow validation, assets, and the local file tools.
+
+## Run in Docker
+
+[`packages/cli-mcp/Dockerfile`](https://github.com/nodetool-ai/nodetool/blob/main/packages/cli-mcp/Dockerfile) installs the published package and starts the server over stdio. MCP directories such as Glama build it to list the tools, and it starts without keys.
+
+```bash
+docker build -t nodetool-mcp packages/cli-mcp
+docker run -i --rm -e FAL_API_KEY=... nodetool-mcp
+```
 
 ## With and without Studio
 

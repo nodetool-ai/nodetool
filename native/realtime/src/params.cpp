@@ -1,6 +1,7 @@
 #include "nodetool/realtime/params.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace nt::realtime {
 
@@ -13,6 +14,9 @@ std::uint64_t ParamTable::writeIfChanged(std::size_t slot, std::span<const doubl
 
 std::uint64_t ParamTable::store(std::size_t slot, std::span<const double> lanes, bool onlyIfChanged) {
     if (slot >= m_size || lanes.empty() || lanes.size() > 4) { return 0; }
+    // A NaN or an infinity has no meaning for a reader, and the audio plan
+    // cannot render with one.
+    for (const double lane : lanes) { if (!std::isfinite(lane)) { return 0; } }
     ParamValue value;
     value.width = static_cast<std::uint32_t>(lanes.size());
     std::copy(lanes.begin(), lanes.end(), value.lanes.begin());
@@ -49,7 +53,7 @@ live::StagedSwapClock stagedSwapClock(const AppliedPlans& applied, const RenderC
 }
 
 AudioParamReader::AudioParamReader(const ParamTable& table, AudioAppliedTable& applied)
-    : m_table(table), m_appliedTable(applied), m_values(table.size()) {}
+    : m_table(table), m_appliedTable(applied), m_values(table.size()), m_recorded(table.size()) {}
 
 void AudioParamReader::beginQuantum(std::span<const ParamRead> reads, std::uint64_t streamFrame,
                                     std::uint64_t clockGeneration) noexcept {
@@ -60,10 +64,10 @@ void AudioParamReader::beginQuantum(std::span<const ParamRead> reads, std::uint6
             continue;
         }
         auto& current = m_values[read.slot];
-        if (next.revision == current.revision) { continue; }
-        current = next;
-        if (read.policy == SyncPolicy::synced) {
-            m_appliedTable.storeParam(read.slot, {next.revision, next.lanes, next.width, streamFrame, clockGeneration});
+        if (next.revision != current.revision) { current = next; }
+        if (read.policy == SyncPolicy::synced && m_recorded[read.slot] != current.revision) {
+            m_appliedTable.storeParam(read.slot, {current.revision, current.lanes, current.width, streamFrame, clockGeneration});
+            m_recorded[read.slot] = current.revision;
             ++m_applied;
         }
     }

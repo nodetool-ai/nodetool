@@ -552,6 +552,7 @@ export class ImageToVideoNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: { type: "image", uri: "", asset_id: null, data: null, metadata: null },
     title: "End Image",
     description:
@@ -3059,6 +3060,7 @@ export class LipSyncNode extends BaseNode {
 
   @prop({
     type: "video",
+    required: false,
     default: defaultVideoRef(),
     title: "Video",
     description: "The input video containing the face to drive"
@@ -3081,6 +3083,7 @@ export class LipSyncNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: { type: "image", uri: "" },
     title: "Image",
     description: "Optional source picture instead of a video"

@@ -203,6 +203,7 @@ const CAPABILITY_CATEGORY_SNAPSHOT: Record<string, PermissionCategory> = {
   reconcile_generation: "external",
   get_entity: "read",
   get_example_workflow: "read",
+  search_examples: "read",
   get_example_timeline: "read",
   get_example_timeline_source: "read",
   get_job: "read",

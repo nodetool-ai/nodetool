@@ -11,6 +11,7 @@ export type PreviewInputs = {
 export interface PreviewOutputs {
 }
 
+/** Preview values inside the workflow graph */
 export function preview(inputs: PreviewInputs, options?: NodeOptions): NodeWithOutputs<PreviewOutputs> {
   return createNode("nodetool.workflows.base_node.Preview", inputs, { id: options?.id, outputNames: [], outputTypes: {} });
 }

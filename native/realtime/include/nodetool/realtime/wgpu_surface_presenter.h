@@ -4,9 +4,11 @@
 // NT_REALTIME_OFFLINE_GPU=ON so headless core builds stay free of GPU SDKs.
 #include "render_loop.h"
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 
 namespace nt::realtime {
@@ -19,10 +21,43 @@ struct WgpuSharedDeviceContext {
     void* adapter = nullptr;  // WGPUAdapter
     void* device = nullptr;   // WGPUDevice
     void* queue = nullptr;    // WGPUQueue
+    // Design 17: the owner's record of the device's loss, read on the render
+    // and poll threads, so it must be thread-safe. Empty while the device
+    // works, else the reason. Only the owner sees the device-lost callback,
+    // so a presenter without it never learns of a loss.
+    std::function<std::string()> lostReason;
 
     bool valid() const noexcept {
         return instance != nullptr && adapter != nullptr && device != nullptr && queue != nullptr;
     }
+};
+
+// Thread-safe record of a device's loss for a device owner: a mutex guards
+// the reason, and an atomic flag lets readers skip the lock. The owner's
+// device-lost callback marks it, and `reasonSource` feeds
+// WgpuSharedDeviceContext::lostReason.
+class DeviceLostSignal {
+public:
+    void mark(std::string reason);
+    bool lost() const noexcept { return m_lost.load(std::memory_order_acquire); }
+    std::string reason() const;
+    // A reader for WgpuSharedDeviceContext::lostReason that keeps `signal` alive.
+    static std::function<std::string()> reasonSource(std::shared_ptr<const DeviceLostSignal> signal);
+    // Uncaptured validation errors the device reported, counted by attach.
+    std::uint64_t uncapturedErrors() const noexcept { return m_uncaptured.load(std::memory_order_relaxed); }
+    // Sets the device-lost callback of a WGPUDeviceDescriptor (passed as void*
+    // so this header needs no webgpu.h) to mark `signal`, and its uncaptured
+    // error callback to count errors: wgpu-native's default handler aborts the
+    // process, and every call on a lost device reports one until the render
+    // loop sees the loss. The signal must outlive the device: the callbacks
+    // can run while the device is released.
+    static void attach(void* deviceDescriptor, DeviceLostSignal& signal);
+
+private:
+    std::atomic<bool> m_lost{false};
+    std::atomic<std::uint64_t> m_uncaptured{0};
+    mutable std::mutex m_mutex; // guards m_reason
+    std::string m_reason;
 };
 
 // Frame draw callback invoked on the render thread inside SubmitGate::submitFrame().
@@ -56,6 +91,7 @@ public:
     AcquireStatus acquire(std::chrono::milliseconds timeout) override;
     bool renderAndSubmit(const RenderFrameContext& frame) override;
     void present() override;
+    void abandonFrame() override;
     void unconfigure() override;
     void poll() override;
     bool deviceLost() const override;
@@ -67,6 +103,8 @@ public:
     void markDeviceLost(std::string reason);
 
 private:
+    void applyConfiguration(std::uint32_t width, std::uint32_t height);
+
     std::unique_ptr<Storage> m_storage;
 };
 

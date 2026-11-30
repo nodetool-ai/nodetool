@@ -316,6 +316,12 @@ listed above add to, not replace, this list.
 
 ### Media refs (ImageRef / VideoRef / AudioRef / Model3DRef)
 
+- **An image, audio, video or document input whose default is the empty ref
+  placeholder is required** unless the `@prop` says `required: false`
+  (`isPropertyRequired` in node-sdk). Validation reports it unset, and the
+  generated DSL types make it a non-optional input. Declare `required: false`
+  on a media input the node can run without, such as an optional mask, end
+  frame or reference. A `default: null` media input derives nothing.
 - **`data` carries RAW base64 or a `Uint8Array` — never a `data:` URI.** The hot
   consumers (`decodeAssetBytes` in websocket, `asUint8Array` in openai-provider)
   do `Buffer.from(data, "base64")` with no prefix stripping, so a

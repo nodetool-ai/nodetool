@@ -10,9 +10,9 @@
 import {
   isCloudProfileEnv,
   isServerEnvOnlySetting,
-  mayUseServerCredential,
   registerUserCredentialKey
 } from "@nodetool-ai/config";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 
 export interface SearchResult {
   title: string;
@@ -91,7 +91,7 @@ async function getSecret(
 ): Promise<string | null> {
   return (
     (resolver?.getSecret?.(key) ?? null) ||
-    (mayUseServerCredential(key) ? process.env[key] : undefined) ||
+    readCredentialEnv(key) ||
     null
   );
 }

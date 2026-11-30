@@ -114,6 +114,19 @@ function stillOurs(item: ClaimedItem) {
 }
 
 /**
+ * Free an item whose claim is still ours but whose source moved while we
+ * worked: the result is discarded, and the new content must not wait for the
+ * lease to run out before it is extracted. A claim someone else took over has
+ * another lease version and is left alone.
+ */
+async function releaseOutdatedClaim(item: ClaimedItem): Promise<void> {
+  await getPortableDb()
+    .update(searchItems)
+    .set({ lease_owner: null, lease_expires_at: null })
+    .where(and(eq(searchItems.id, item.id), eq(searchItems.lease_version, item.leaseVersion)));
+}
+
+/**
  * Replace the item's body passages and mark it ready, or skipped with a
  * reason. Returns false when the claim was lost or the source changed
  * meanwhile: the item is pending again and the new extraction wins.
@@ -138,29 +151,46 @@ export async function completeItem(
       })
       .where(stillOurs(item))
       .returning({ id: searchItems.id });
-    if (updated.length === 0) return false;
+    if (updated.length === 0) {
+      await releaseOutdatedClaim(item);
+      return false;
+    }
     // Body passages are every chunk neither the inline write nor enrichment owns.
     const owned = await db
-      .select({ id: searchChunks.id, field: searchChunks.field })
+      .select({
+        id: searchChunks.id,
+        field: searchChunks.field,
+        text: searchChunks.text,
+        embedding_space: searchChunks.embedding_space
+      })
       .from(searchChunks)
       .where(eq(searchChunks.item_id, item.id));
-    const stale = owned
-      .filter((chunk) => !(KEPT_FIELDS as readonly string[]).includes(chunk.field))
-      .map((chunk) => chunk.id);
+    const replaced = owned.filter((chunk) => !(KEPT_FIELDS as readonly string[]).includes(chunk.field));
+    const stale = replaced.map((chunk) => chunk.id);
+    // A passage whose text did not change keeps its vector instead of being embedded again.
+    const before = new Map(replaced.map((chunk) => [chunk.id, chunk]));
     for (let start = 0; start < stale.length; start += 500) {
       await db.delete(searchChunks).where(inArray(searchChunks.id, stale.slice(start, start + 500)));
     }
     if (result.status === "ready") {
       const rows = result.chunks
         .filter((chunk) => chunk.text.trim())
-        .map((chunk, ordinal) => ({
-          id: `${item.id}_b${ordinal}`,
-          item_id: item.id,
-          ordinal,
-          field: chunk.field,
-          text: chunk.text,
-          locator: chunk.locator ?? null
-        }));
+        .map((chunk, ordinal) => {
+          const id = `${item.id}_b${ordinal}`;
+          const previous = before.get(id);
+          return {
+            id,
+            item_id: item.id,
+            ordinal,
+            field: chunk.field,
+            text: chunk.text,
+            locator: chunk.locator ?? null,
+            embedding_space:
+              previous && previous.field === chunk.field && previous.text === chunk.text
+                ? previous.embedding_space
+                : null
+          };
+        });
       for (let start = 0; start < rows.length; start += 200) {
         await db.insert(searchChunks).values(rows.slice(start, start + 200));
       }
@@ -181,7 +211,7 @@ export async function completeItem(
 export async function failItem(item: ClaimedItem, reason: string, now = new Date()): Promise<void> {
   const attempts = item.attempts + 1;
   const last = attempts >= MAX_ATTEMPTS;
-  await getPortableDb()
+  const recorded = await getPortableDb()
     .update(searchItems)
     .set({
       state: last ? "failed" : "pending",
@@ -193,7 +223,9 @@ export async function failItem(item: ClaimedItem, reason: string, now = new Date
       lease_owner: null,
       lease_expires_at: null
     })
-    .where(stillOurs(item));
+    .where(stillOurs(item))
+    .returning({ id: searchItems.id });
+  if (recorded.length === 0) await releaseOutdatedClaim(item);
 }
 
 /**
@@ -211,7 +243,10 @@ export async function dropClaimedItem(item: ClaimedItem): Promise<boolean> {
       .delete(searchItems)
       .where(stillOurs(item))
       .returning({ id: searchItems.id, imageVersion: searchItems.image_embedded_version });
-    if (removed.length === 0) return null;
+    if (removed.length === 0) {
+      await releaseOutdatedClaim(item);
+      return null;
+    }
     const chunks = await db
       .delete(searchChunks)
       .where(eq(searchChunks.item_id, item.id))

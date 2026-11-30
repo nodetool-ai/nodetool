@@ -268,7 +268,15 @@ describe("handleChatMessage: tool call loop", () => {
         model: "m"
       }
     });
-    await new Promise((r) => setTimeout(r, 200));
+    // The tool loop finishes in the background. A fixed wait failed under CI load.
+    await vi.waitFor(
+      () => {
+        expect(
+          sentMsgs(ws).some((m) => m.type === "message" && m.role === "tool")
+        ).toBe(true);
+      },
+      { timeout: 10_000 }
+    );
 
     const msgs = sentMsgs(ws);
 

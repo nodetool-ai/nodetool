@@ -125,14 +125,19 @@ function selectionContext(root, base) {
  * scheduled run. A previous head that is no longer an ancestor of HEAD (or
  * no previous run at all) falls back to the last first-parent commit made
  * before `since`, so a run covers at least that window.
+ *
+ * A base a person requested on dispatch is `required`: when it does not
+ * resolve to an ancestor of HEAD the run fails. Falling back would mutate a
+ * window nobody asked for and record a green run that skips the backlog.
  */
-export function resolveBase(root, previous, since = "24 hours ago") {
+export function resolveBase(root, previous, since = "24 hours ago", { required = false } = {}) {
   if (previous) {
     const ancestor = spawnSync("git", ["-C", root, "merge-base", "--is-ancestor", previous, "HEAD"]);
     if (ancestor.status === 0) {
       return git(root, "rev-parse", "--verify", `${previous}^{commit}`);
     }
   }
+  assert(!required || !previous, `Requested base ${JSON.stringify(previous)} is not a commit that HEAD descends from`);
   const before = git(root, "rev-list", "-1", "--first-parent", `--before=${since}`, "HEAD");
   return before || git(root, "rev-list", "--max-parents=0", "--first-parent", "HEAD");
 }
@@ -310,8 +315,10 @@ async function main(args) {
   const [command, ...rest] = args;
   const root = process.cwd();
   if (command === "base") {
-    assert(rest.length <= 1, "Usage: mutation-ci.mjs base [PREVIOUS_HEAD]");
-    const base = resolveBase(root, rest[0] ?? "");
+    const required = rest[0] === "--required";
+    const previous = required ? rest.slice(1) : rest;
+    assert(previous.length <= 1, "Usage: mutation-ci.mjs base [--required] [PREVIOUS_HEAD]");
+    const base = resolveBase(root, previous[0] ?? "", undefined, { required });
     if (process.env.GITHUB_OUTPUT) {
       writeFileSync(process.env.GITHUB_OUTPUT, `base=${base}\n`, { flag: "a" });
     }

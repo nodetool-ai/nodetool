@@ -4,8 +4,8 @@ name: Code health
 # coverage, CRAP scores and anti-slop findings (scripts/code-health.mjs).
 # The dashboard is published at https://docs.nodetool.ai/code-health/ by
 # jekyll.yml: a run on main dispatches it with this run's id, and every docs
-# deploy adds the `code-health-site` artifact of the latest successful run, since
-# a Pages deploy replaces the whole site. The numbers also land in the run's
+# deploy adds the `code-health-site` artifact of the latest run that has one,
+# since a Pages deploy replaces the whole site. The numbers also land in the run's
 # job summary.
 #
 # It reports and gates nothing, so it runs on a schedule and on dispatch only,
@@ -112,15 +112,24 @@ jobs:
           path: .code-health
           merge-multiple: true
 
-      # The trend lines come from the history the last successful run on main
-      # published. Without one the dashboard starts a new history.
+      # The trend lines come from the history of the latest earlier run on
+      # main that uploaded a dashboard. That run need not be green: this job
+      # reports after a failed shard too, and skipping its run would drop
+      # that day's point. Without one the dashboard starts a new history.
       - name: Fetch the previous history
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run_id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow code-health.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$run_id" ] && gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n code-health-site -D "$RUNNER_TEMP/previous"; then
-            echo "Read history from run $run_id."
+          found=""
+          for run_id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow code-health.yml --branch main --status completed --limit 30 --json databaseId --jq '.[].databaseId'); do
+            if [ "$run_id" = "$GITHUB_RUN_ID" ]; then continue; fi
+            if gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n code-health-site -D "$RUNNER_TEMP/previous" 2>/dev/null; then
+              found="$run_id"
+              break
+            fi
+          done
+          if [ -n "$found" ]; then
+            echo "Read history from run $found."
           else
             echo "::notice::No previous code-health history; starting a new one."
           fi

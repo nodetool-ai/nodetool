@@ -25,6 +25,7 @@ method throws when its backing tool is not on this belt.
 | `debug(id, params, {interactive, node_ids, reuse_results, include_graph, log_limit})` | Runs and reports. | `{workflow_id, run, job, workflow}`. An escalated debug answers `{workflow_id, run}` with the escalation under `run`. |
 | `resolve(sessionId, escalationId, action, {outputs, reason, apply_to})` | Answers an escalation. | The next escalation, or the final report |
 | `example("<package>/<name>")` | Loads a shipped example with its graph. A bare name reads from `nodetool-base`. | The example workflow |
+| `searchExamples(query, {limit})` | Ranks the shipped examples against a plain-words description of the workflow. Read a hit before authoring a graph from scratch. | `{examples: [{name, package, description, node_types, dsl}]}`. `dsl` is a `@nodetool-ai/sandbox-dsl` program that rebuilds the example. |
 | `versions(id, {limit})`, `getVersion(id, n)` | Lists and reads snapshots. | Version rows, newest first |
 | `snapshot(id, {name, description})` | Saves the current graph as a manual version. | The new version number |
 | `restore(id, n)` | Rolls the graph back. The graph it replaces is snapshotted first, so a restore can be undone. | — |

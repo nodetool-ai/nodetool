@@ -342,7 +342,7 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
             const auto& spec = data->schedule->passes()[i]; current = spec.node;
             const auto& module = catalog.at("modules").at(spec.module); auto& pass = data->passes[i]; pass.output = spec.output;
             require(module.at("kind") == "fragment" || module.at("kind") == "compute", "Recipes must be lowered to shader passes");
-            require(module.at("io").at("output").value("alpha", "premultiplied") == "premultiplied", "Catalog output must match premultiplied IR contract");
+            require((module.at("io").at("output").value("alpha", "premultiplied") == "premultiplied") == spec.premultiplied, "Catalog output alpha differs from IR");
             if (module.contains("uniform") && module["uniform"].is_object()) {
                 pass.size = module["uniform"].at("size"); require(pass.size > 0 && pass.size <= limits.maxUniformBufferBindingSize && pass.size % 4 == 0, "Invalid uniform block size");
                 std::vector<bool> occupied(pass.size / 4);
@@ -378,7 +378,8 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
             for (const auto& name : spec.inputs) {
                 require(contracts.contains(name), "IR input absent from catalog");
                 const auto source = plan["render"]["passes"][i]["inputs"][name].get<std::string>();
-                const bool premultiplied = !slotIds.contains(source) || data->schedule->slots()[slotIds.at(source)].premultiplied;
+                const bool premultiplied = slotIds.contains(source) ? data->schedule->slots()[slotIds.at(source)].premultiplied
+                                                                    : data->schedule->passes()[passIds.at(source)].premultiplied;
                 if (slotIds.contains(source)) { data->uploaded[slotIds.at(source)] = false; }
                 require(premultiplied == (contracts[name].value("alpha", "premultiplied") != "straight"), "Catalog input requires explicit alpha conversion");
             }

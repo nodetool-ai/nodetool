@@ -6454,7 +6454,13 @@
         },
         "showAllWays": "모든 시작 방법 보기",
         "showAllWaysHint": "스튜디오, 스킬, 바로 쓰는 예제, 내 프로젝트, 빈 문서",
-        "needHelp": "NodeTool이 처음인가요? 튜토리얼을 보거나 바로 실행되는 예제를 열어 보세요."
+        "needHelp": "NodeTool이 처음인가요? 튜토리얼을 보거나 바로 실행되는 예제를 열어 보세요.",
+        "community": {
+          "label": "커뮤니티",
+          "lead": "NodeTool은 오픈소스입니다.",
+          "star": "GitHub에서 스타 주기",
+          "discord": "Discord 참여하기"
+        }
       }
     }
   },
@@ -20325,6 +20331,8 @@
     "nextStep": "{{agents}}을(를) 다시 시작한 뒤 이렇게 물어보세요:",
     "examplePrompt": "NodeTool로 내 워크플로 목록을 보여줘.",
     "copyPrompt": "프롬프트 복사",
+    "codePromptIntro": "워크플로를 코드로 만들려면 이렇게 요청하세요:",
+    "codePrompt": "NodeTool로 워크플로를 TypeScript 파일로 만들어 줘. npx nodetool workflows init으로 시작하고, tsc로 검사한 뒤 nodetool dsl push로 저장해 줘.",
     "done": "완료",
     "dismiss": "숨기기",
     "connected": "연결됨",

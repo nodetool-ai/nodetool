@@ -80,13 +80,20 @@ struct LiveStats {
     // last published plan that linked a block of an earlier plan.
     std::uint64_t stateBlocks = 0;
     std::uint64_t linkedStates = 0;
+    // Stateful control blocks in the session's control state store, and the
+    // ops of the last published audio plan that linked an earlier block.
+    std::uint64_t controlStateBlocks = 0;
+    std::uint64_t linkedControlStates = 0;
 };
 
-// Test-only observation of the audio render thread. Both functions run on
-// that thread, around its steady-state loop.
+// Test-only observation of the audio render thread. Every function runs on
+// that thread: `loopEnter` and `loopExit` around its steady-state loop, and
+// `quantumStart` before each quantum it renders, with the quantum's stream
+// frame.
 struct LiveAudioThreadHooks {
     void (*loopEnter)(void* user) = nullptr;
     void (*loopExit)(void* user) = nullptr;
+    void (*quantumStart)(void* user, std::uint64_t streamFrame) = nullptr;
     void* user = nullptr;
 };
 
@@ -111,17 +118,24 @@ public:
     LiveSession& operator=(const LiveSession&) = delete;
 
     // Thread-safe: predicts the audible audio stream position (seconds) at a
-    // steady_clock monotonic presentation time (seconds) (design D7b, D7c).
+    // steady_clock monotonic presentation time (seconds) (design D7b, D7c,
+    // F12). The anchor is the stream frame the last device callback started
+    // with, heard one output latency after that callback, so silence written
+    // for an underrun and frames dropped by a flush do not move the clock.
+    // While the device is stopped the position holds at the rendered frames.
     double predictAudioSeconds(double presentationSeconds) const;
     // Queues a plan for the prepare thread, which loads, validates and
     // publishes it. A rejected plan leaves the active plan running.
     void update(std::string planJson);
     LiveStats stats() const;
     std::optional<Diagnostic> lastRejection() const;
-    // True once the audio render thread runs a plan with this revision.
+    // True once the audio render thread runs a plan with this revision. While
+    // the device is stopped, once it took the plan.
     bool waitForRevision(std::uint64_t revision, std::chrono::milliseconds timeout) const;
-    // Writes a param (section 11.1). False when the slot is outside the table
-    // or the value has 0 or more than 4 lanes. The latest value wins.
+    // Writes a param (section 11.1). False when the slot is outside the table,
+    // the value has 0 or more than 4 lanes, or a lane is not finite. The
+    // latest value wins. An audio param outside the float range keeps its
+    // last value and counts in `nonFiniteSamples`.
     bool setParam(std::uint32_t slot, std::span<const double> lanes);
     // Queues an event for the audio render thread (section 10.3). False when
     // the queue is full and the event was dropped.
@@ -129,8 +143,13 @@ public:
     // The tables a render thread reads (WP14). Valid while the session lives.
     const ParamTable& params() const;
     const AudioAppliedTable& audioApplied() const;
-    // Tests only: what the device reports on a reroute.
-    void simulateDeviceChangeForTest();
+    // Tests only: what the device reports on a reroute, with the output
+    // latency of the device it rerouted to when one is given.
+    void simulateDeviceChangeForTest(std::optional<double> outputLatencySeconds = std::nullopt);
+    // Tests only: stops and restarts the device's callbacks. The backend
+    // reports each as it reports a device that stops on its own and resumes.
+    bool stopDeviceForTest();
+    bool startDeviceForTest();
 
 private:
     // Shared with the session's two threads, which hold a weak_ptr and lock

@@ -19,10 +19,13 @@ const result = compileRealtimeGraph({ graph, descriptors, outputs: [outputId], s
 
 Descriptors are host-supplied contracts, not graph properties. Boundary textures
 require explicit output contracts. Plans preserve graph identities and use stable
-escaped slot names. A color-space mismatch warns. Straight RGBA8 inputs receive
+escaped slot names. A color-space mismatch warns. A straight RGBA8 source receives
 an explicit `alpha.straightToPremul@1` pass when a consumer requires premultiplied
-alpha. Consumers of the same source share the conversion. Dimensions, color-space
-tags and retention follow the source. Unsupported alpha conversions reject.
+alpha. A premultiplied RGBA8 source receives `alpha.premulToStraight@1` when a
+consumer requires straight alpha, as chroma key and denoise do. Consumers of the
+same source share the conversion. Dimensions, color-space tags and retention
+follow the source. Conversions of `rgba16float` sources reject, because the
+catalog's conversion modules write RGBA8.
 Cycles and workflow execution-control edges
 reject. Node and edge input order does not change the compiled plan.
 
@@ -59,6 +62,17 @@ Runtime targets follow the native host's [scalar checks](../../native/realtime/a
 Audio and render lowering use the same control compiler. Sharing a stateful
 producer between both domains still requires the deferred signal-history and
 handoff work.
+
+Each unconnected property that lowers to a constant register is a plan param:
+a shader's direct uniform, a constant control's value, and an input of an
+analytic or stateful control. The param names that register in `renderConstant`
+or `audioConstant` and has no smoothing. Following design section 11.1, a
+property read only by the render region is `immediate`, one read only by audio is
+`audio`, and one read by both, such as a shared analytic control, is one `synced`
+param with a register in each domain. Expression property leaves still fold at
+compile time, so editing one needs a new revision. A connected input reads its
+control register and gets no param. Audio and render regions of one plan share
+the ledger. Audio allocates first, so render edits never move audio slots.
 
 Pass the successful result's `allocation` back on the next call to preserve
 parameter slots. This detached session ledger reserves removed `(node, field)`
@@ -114,9 +128,9 @@ signals cannot feed the render region. A batch output used as both a texture and
 boundary rejects with `identity_collision`. The audio region keeps its plan, parameter
 slots, state keys and sink hashes when only the render region changes.
 
-WP16 remains open. Stateful controls shared across domains, render
-parameter slots, the full descriptor
-expression vocabulary, reverse/floating-point alpha conversion, delayed feedback,
+WP16 remains open. Stateful controls shared across domains, params for
+expression leaves, floating-point alpha conversion, the full descriptor
+expression vocabulary, delayed feedback,
 batch graph rewriting and cross-domain stateful handoffs remain unimplemented.
 This package does not register product node descriptors or integrate the runner,
 editor or live devices. Media preparation/publication and live slot lifecycle

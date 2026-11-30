@@ -3,6 +3,7 @@
 // SurfaceDescriptor validation, AdaptiveScale, RenderLoop idle/resize/surface
 // loss/Wayland timeout/poll-thread/detach lifecycle, and device-lost isolation
 // from a live audio session.
+#include "nodetool/realtime/bounded_call.h"
 #include "nodetool/realtime/live_session.h"
 #include "nodetool/realtime/render_loop.h"
 #include "nodetool/realtime/submit_gate.h"
@@ -15,13 +16,16 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -228,6 +232,7 @@ void gateUnderThreads() {
     std::thread completer([&] {
         while (!stop.load()) {
             if (gate.batchInFlight() && running.load() == 0) { gate.batchDone(); }
+            gate.collectSpent(); // the poll thread's part
             std::this_thread::yield();
         }
     });
@@ -358,6 +363,8 @@ struct FakeBackendState {
     int acquireCount = 0;
     int renderCount = 0;
     int presentCount = 0;
+    int abandonCount = 0;
+    int failSubmits = 0; // the next renderAndSubmit calls that fail
     int surfaceChangedFrames = 0;
     double lastRenderScale = 1.0;
     double clockSeconds = 1.0;
@@ -420,7 +427,17 @@ public:
         ++m_state->renderCount;
         m_state->lastRenderScale = frame.renderScale;
         if (frame.surfaceChanged) { ++m_state->surfaceChangedFrames; }
+        if (m_state->failSubmits > 0) {
+            --m_state->failSubmits;
+            return false;
+        }
         return true;
+    }
+
+    void abandonFrame() override {
+        const std::lock_guard lock(m_state->mutex);
+        recordRenderThreadLocked();
+        ++m_state->abandonCount;
     }
 
     void present() override {
@@ -565,7 +582,20 @@ void renderLoopIdleResizeSurfaceLossAndPollThread() {
                 "poll thread and render thread must be distinct");
     }
 
-    // 7) Detach surface (design section 7): unconfigures before returning.
+    // 7) A failed submit returns the acquired target before the next acquire.
+    int presentsBefore = 0;
+    {
+        const std::lock_guard lock(state->mutex);
+        state->failSubmits = 1;
+        presentsBefore = state->presentCount;
+    }
+    loop->markDirty();
+    require(waitUntil([&] {
+        const std::lock_guard lock(state->mutex);
+        return state->abandonCount == 1 && state->presentCount > presentsBefore;
+    }), "a failed submit did not abandon its frame before the next one");
+
+    // 8) Detach surface (design section 7): unconfigures before returning.
     loop->detachSurface();
     require(loop->stats().detached, "detachSurface did not mark loop detached");
     {
@@ -733,16 +763,161 @@ void renderLoopSubmitGatePacingMatchesWp01() {
 
 } // namespace
 
+// The render thread never destroys a batch unit, whichever thread reports it
+// done: not when batchDone runs inside the frame's submit or inside the unit,
+// and not when two units finish before any collect.
+struct DestroyedOn {
+    explicit DestroyedOn(std::atomic<std::thread::id>& where) : m_where(where) {}
+    ~DestroyedOn() { m_where = std::this_thread::get_id(); }
+    DestroyedOn(const DestroyedOn&) = delete;
+    DestroyedOn& operator=(const DestroyedOn&) = delete;
+
+private:
+    std::atomic<std::thread::id>& m_where;
+};
+
+void gateFreesOffTheRenderThread() {
+    SubmitGate gate(4);
+    std::array<std::atomic<std::thread::id>, 3> where{};
+    gate.submitBatch([token = std::make_shared<DestroyedOn>(where[0])] {});
+    // This unit reports itself done before afterFrame stores it.
+    gate.submitBatch([&gate, token = std::make_shared<DestroyedOn>(where[1])] { gate.batchDone(); });
+    gate.submitBatch([token = std::make_shared<DestroyedOn>(where[2])] {});
+    std::thread render([&] {
+        // 1: the device reports the unit done inside the next frame's submit.
+        gate.submitFrame([] {});
+        gate.afterFrame();
+        gate.submitFrame([&] { gate.batchDone(); });
+        // 2: the unit finishes before afterFrame stores it.
+        gate.afterFrame();
+        // 3: a third unit finishes before any collect, on the render thread too.
+        gate.submitFrame([] {});
+        gate.afterFrame();
+        gate.batchDone();
+    });
+    render.join();
+    require(gate.stats().completed == 3, "three units completed");
+    for (const auto& entry : where) {
+        require(entry.load() == std::thread::id{}, "the render thread destroyed a batch unit");
+    }
+    require(gate.spentUnits() == 3, "finished units wait for a collect");
+    require(gate.collectSpent() == 3 && gate.spentUnits() == 0, "the collect destroyed the spent units");
+    for (const auto& entry : where) {
+        require(entry.load() == std::this_thread::get_id(), "a spent unit was not destroyed by the collecting thread");
+    }
+
+    // Units that never ran are destroyed by discardQueued after the render thread stops.
+    SubmitGate closing(4);
+    std::atomic<std::thread::id> queued{};
+    closing.submitBatch([token = std::make_shared<DestroyedOn>(queued)] {});
+    closing.close();
+    require(closing.discardQueued() == 1 && queued.load() == std::this_thread::get_id(), "a queued unit outlived discardQueued");
+}
+
+// RT-R1: a call that blocks (an occluded Wayland surface) times out, a late
+// result is handed out by the next try, waitIdle discards a stale result, and
+// dropping the helper while its call blocks returns at once. The late result
+// of a dropped helper is discarded on the helper thread.
+// After a device loss the render thread runs no more units. The gate must
+// refuse new ones and destroy the queued ones, or a batch thread waits for
+// room that never comes and a queued submitter never learns its unit is gone.
+void renderLoopDeviceLossClosesTheGate() {
+    auto state = std::make_shared<FakeBackendState>();
+    RenderLoopConfig config;
+    config.modePeriodSeconds = 1.0 / 60.0;
+    config.width = 64;
+    config.height = 64;
+    config.submitGateCapacity = 2;
+    std::string err;
+    auto loop = RenderLoop::open(std::make_unique<FakeRenderBackend>(state), config, &err);
+    require(loop != nullptr, "RenderLoop::open failed: " + err);
+
+    // The first unit stays in flight (the device never reports it done), so
+    // the second one stays queued.
+    std::atomic<bool> firstRan{false};
+    std::atomic<std::thread::id> queuedDestroyedOn{};
+    require(loop->submitBatch([&firstRan] { firstRan.store(true, std::memory_order_release); }), "the first unit was refused");
+    require(waitUntil([&] { return firstRan.load(std::memory_order_acquire); }), "the first unit never ran");
+    require(loop->submitBatch([token = std::make_shared<DestroyedOn>(queuedDestroyedOn)] {}), "the second unit was refused");
+
+    {
+        const std::lock_guard lock(state->mutex);
+        state->lostReason = "simulated GPU reset";
+    }
+    state->deviceLost.store(true, std::memory_order_release);
+    require(waitUntil([&] { const auto stats = loop->stats(); return stats.deviceLost && stats.detached; }),
+            "the render thread did not stop on device loss");
+
+    SubmitGate::Unit late = [] {};
+    require(!loop->trySubmitBatch(late), "the gate took a unit after the render thread stopped");
+    require(!loop->submitBatch([] {}), "a blocking submit was accepted after the render thread stopped");
+    require(waitUntil([&] { return queuedDestroyedOn.load() != std::thread::id{}; }),
+            "a unit queued before the device loss was never destroyed");
+    {
+        const std::lock_guard lock(state->mutex);
+        require(state->hasRenderThreadId && queuedDestroyedOn.load() != state->renderThreadId,
+                "the render thread destroyed a batch unit");
+    }
+    loop->detachSurface();
+}
+
+void boundedCallNeverWaitsForABlockedCall() {
+    struct Gate {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool open = false;
+        void wait() {
+            std::unique_lock lock(mutex);
+            cv.wait(lock, [this] { return open; });
+            open = false;
+        }
+        void release() {
+            {
+                const std::lock_guard lock(mutex);
+                open = true;
+            }
+            cv.notify_all();
+        }
+    };
+    auto gate = std::make_shared<Gate>();
+    auto discarded = std::make_shared<std::atomic<int>>(0);
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    auto owned = std::make_unique<BoundedCall<int>>([gate, calls] { gate->wait(); return ++*calls; },
+                                                    [discarded](int&) { ++*discarded; });
+    auto& call = *owned;
+    int out = 0;
+    require(!call.tryRun(std::chrono::milliseconds{20}, out) && call.busy(), "a blocked call did not time out");
+    gate->release();
+    require(waitUntil([&] { return !call.busy(); }), "the released call did not return");
+    require(call.tryRun(std::chrono::milliseconds{0}, out) && out == 1, "the late result was not handed out");
+    gate->release();
+    require(call.tryRun(std::chrono::milliseconds{1000}, out) && out == 2, "a second call did not run");
+    // A result nobody took is discarded by waitIdle.
+    require(!call.tryRun(std::chrono::milliseconds{5}, out), "a blocked call returned");
+    gate->release();
+    require(call.waitIdle(std::chrono::milliseconds{1000}) && discarded->load() == 1, "waitIdle kept a stale result");
+    // Dropping the helper while its call blocks returns at once.
+    require(!call.tryRun(std::chrono::milliseconds{5}, out) && call.busy(), "a blocked call returned");
+    const auto dropping = std::chrono::steady_clock::now();
+    owned.reset();
+    require(std::chrono::steady_clock::now() - dropping < std::chrono::milliseconds{50}, "dropping the helper waited");
+    gate->release();
+    require(waitUntil([&] { return discarded->load() == 2; }), "the late result of a dropped helper was not discarded");
+}
+
 int main() {
     try {
         visualClockFollowsDriftingAudio();
         gateKeepsOneBatchAhead();
         gateUnderThreads();
+        gateFreesOffTheRenderThread();
+        boundedCallNeverWaitsForABlockedCall();
         surfaceDescriptorValidation();
         adaptiveScaleStepsDownAndRecovers();
         renderLoopIdleResizeSurfaceLossAndPollThread();
         renderLoopAdaptiveScaleUnderMisses();
         renderLoopDeviceLostIsolatesFromLiveAudio();
+        renderLoopDeviceLossClosesTheGate();
         renderLoopSubmitGatePacingMatchesWp01();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

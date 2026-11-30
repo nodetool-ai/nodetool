@@ -122,6 +122,9 @@ describe("LocalAgentsCard", () => {
       await screen.findByText("Claude Code and Antigravity can now use NodeTool")
     ).toBeInTheDocument();
     expect(screen.getByText("Use NodeTool to list my workflows.")).toBeInTheDocument();
+    expect(
+      screen.getByText(/build a workflow as a TypeScript file.*nodetool dsl push/)
+    ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(useOnboardingStore.getState().localAgentsDismissed).toBe(true);

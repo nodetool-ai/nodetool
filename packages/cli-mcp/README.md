@@ -10,7 +10,9 @@ This needs Node.js and npm only, so it also sets up a headless server or
 agent machine without the desktop app. Run through `npx`, `install` writes an
 `npx -y @nodetool-ai/cli-mcp serve` entry. Put provider keys in
 `~/.nodetool/.env`, one `NAME=value` per line, which `nodetool-mcp` reads at
-startup.
+startup. It also reads `~/.env` and the file named by `NODETOOL_ENV_FILE`. It
+does not read `.env` or `.env.local` in the working directory, because an
+agent client can start it inside a repository you do not trust.
 
 This independent command feature supplies the standalone `nodetool-mcp`
 executable. To use it through the default CLI instead:

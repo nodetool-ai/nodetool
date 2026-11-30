@@ -28,6 +28,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <unordered_map>
+#include <utility>
 
 namespace gr::host::gpu {
 namespace {
@@ -214,7 +215,8 @@ std::atomic<uint64_t> nextTextureId{1};
 
 // Thread affinity: thread-safe. Every public method takes `mutex_`, which
 // also serializes all use of the wgpu queue and of the device-wide error
-// scope stack. openShared() takes no lock and reads only members that are
+// scope stack. The methods that release it during a gated wait are serialized
+// by `gatedMutex_`. openShared() takes no lock and reads only members that are
 // fixed after open().
 class WgpuDevice final : public Device, public std::enable_shared_from_this<WgpuDevice> {
 public:
@@ -231,13 +233,18 @@ public:
   }
 
   void attachBatchGate(std::shared_ptr<BatchGate> gate) override {
+    discardUncaptured();
     std::lock_guard lock(gateMutex_);
     batchGate_ = std::move(gate);
   }
 
   void detachBatchGate() override {
-    std::lock_guard lock(gateMutex_);
-    batchGate_.reset();
+    {
+      std::lock_guard lock(gateMutex_);
+      batchGate_.reset();
+    }
+    // An error left by gated work must not fail the next ungated scope.
+    discardUncaptured();
   }
 
   void pollEvents() override {
@@ -257,6 +264,7 @@ public:
 
   uint64_t upload(const uint8_t* straight, uint32_t width, uint32_t height,
                   const std::string& run) override {
+    const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
     std::vector<uint8_t> pixels(straight, straight + size_t(width) * height * 4);
     premultiply(pixels.data(), size_t(width) * height);
@@ -292,6 +300,7 @@ public:
   uint64_t run(const Catalog& catalog, const std::string& key, const Json& params,
                const std::map<std::string, uint64_t>& inputIds, double width, double height,
                const std::string& run) override {
+    const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
     if (!(width > 0 && width <= 65535 && height > 0 && height <= 65535)) {
       throw std::runtime_error("invalid GPU output dimensions");
@@ -374,6 +383,7 @@ public:
 
   void runInto(const Catalog& catalog, const std::string& key, const Json& params,
                const std::map<std::string, uint64_t>& inputIds, uint64_t target) override {
+    const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
     Stored& stored = find(target);
     if (!stored.share) {
@@ -501,6 +511,7 @@ public:
   }
 
   std::vector<uint8_t> read(uint64_t id, uint32_t& width, uint32_t& height) override {
+    const std::lock_guard gated(gatedMutex_);
     std::unique_lock lock(mutex_);
     const Stored& stored = find(id);
     if (stored.share) {
@@ -592,7 +603,7 @@ public:
       wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, size_t(bd.size), cb);
       {
         std::unique_lock waitLock(wait->m);
-        wait->cv.wait(waitLock, [&wait] { return wait->done; });
+        waitGated(gate, waitLock, wait->cv, [&wait] { return wait->done; });
       }
       if (wait->status != WGPUMapAsyncStatus_Success) {
         wgpuBufferRelease(buffer);
@@ -726,6 +737,34 @@ private:
     return lost_;
   }
 
+  void discardUncaptured() {
+    const std::lock_guard lock(errorMutex_);
+    uncaptured_.clear();
+  }
+
+  // Error scopes are off while gated (RT-9.2 rule 4), so the uncaptured-error
+  // callback is the only report of a gated validation error. Returns and
+  // clears it.
+  std::string takeUncaptured() {
+    const std::lock_guard lock(errorMutex_);
+    return std::exchange(uncaptured_, std::string{});
+  }
+
+  // Waits on `cv` under `lk` until `done`. The live session's poll thread
+  // drives the callbacks that set `done` while `gate` is attached and
+  // accepting. After the session stops or the gate is detached, nothing else
+  // polls, so this thread polls the device itself.
+  template <typename Done>
+  void waitGated(const std::shared_ptr<BatchGate>& gate, std::unique_lock<std::mutex>& lk,
+                 std::condition_variable& cv, Done done) {
+    while (!cv.wait_for(lk, std::chrono::milliseconds(5), done)) {
+      if (currentGate() == gate && gate->accepting()) continue;
+      lk.unlock();
+      pollEvents();
+      lk.lock();
+    }
+  }
+
   // Runs `queueOps` on the live render thread through `gate` and waits until
   // the GPU finishes that submission (RT-9.2 rules 1-5). Never polls the
   // device from the batch thread: the live prepare/poll thread drives
@@ -790,14 +829,20 @@ private:
       wgpuQueueOnSubmittedWorkDone(queue, cb);
     });
 
-    std::unique_lock lk(state->m);
-    state->cv.wait(lk, [&state] { return state->done; });
+    {
+      std::unique_lock lk(state->m);
+      waitGated(gate, lk, state->cv, [&state] { return state->done; });
+    }
     if (state->cancelled) {
       throw std::runtime_error("GPU batch gate closed before submission completed");
     }
     const std::string lost = lostMessage();
     if (!lost.empty()) {
       throw std::runtime_error("the GPU device was lost: " + lost);
+    }
+    const std::string uncaptured = takeUncaptured();
+    if (!uncaptured.empty()) {
+      throw std::runtime_error("WebGPU validation: " + uncaptured);
     }
   }
 
@@ -882,6 +927,8 @@ private:
     }
 
     const auto gate = currentGate();
+    // An error reported before this run's encoding is not this run's.
+    if (gate) discardUncaptured();
     Encoding enc;
     enc.deferQueueWrites = (gate != nullptr);
     WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
@@ -906,6 +953,13 @@ private:
       WGPUCommandBufferDescriptor cbd = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
       WGPUCommandBuffer commands = wgpuCommandEncoderFinish(enc.encoder, &cbd);
       if (gate) {
+        // wgpu-native aborts the process when a submitted command buffer is
+        // invalid, so an encoding error must stop the run before submission.
+        const std::string encodeError = takeUncaptured();
+        if (!encodeError.empty()) {
+          wgpuCommandBufferRelease(commands);
+          throw std::runtime_error("WebGPU validation: " + encodeError);
+        }
         auto writes = std::move(enc.uniformWrites);
         WGPUQueue queue = queue_;
         lock.unlock();
@@ -1449,6 +1503,12 @@ private:
   }
 
   mutable std::recursive_mutex mutex_;
+  // Held for the whole of upload(), run(), runInto() and read(), and taken
+  // before `mutex_`. Those methods release `mutex_` while their unit waits in
+  // a BatchGate, and `uncaptured_` is the only validation report while gated.
+  // Without this, a second gated call would clear or take the report of the
+  // first one's encoding or submission.
+  std::mutex gatedMutex_;
   mutable std::mutex gateMutex_;
   std::shared_ptr<BatchGate> batchGate_;
   mutable std::mutex errorMutex_;

@@ -27,6 +27,8 @@ import {
  */
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type {
+  LiveAudioOutputDescriptor,
+  LiveDspDescriptor,
   NodeClass,
   StreamingInputs,
   StreamingOutputs
@@ -173,6 +175,11 @@ export class AudioToChunksNode extends BaseNode {
 
 export class ChunksToAudioNode extends BaseNode {
   static readonly audioSink = "render" as const;
+  static readonly liveDescriptor: LiveAudioOutputDescriptor = {
+    kind: "audio-output",
+    input: "chunk",
+    sink: "record"
+  };
 
   @prop({
     type: "float",
@@ -285,6 +292,11 @@ export class ChunksToAudioNode extends BaseNode {
 
 export class AudioOutputNode extends BaseNode {
   static readonly audioSink = "live" as const;
+  static readonly liveDescriptor: LiveAudioOutputDescriptor = {
+    kind: "audio-output",
+    input: "chunk",
+    sink: "device"
+  };
   static readonly nodeType = "nodetool.audio.realtime.AudioOutput";
   static readonly title = "Audio Out";
   static readonly description =
@@ -395,6 +407,26 @@ async function runStreamingFilter(
 export class StreamingLowPassNode extends LowPassFilterProperties {
   static readonly nodeType = "nodetool.audio.realtime.StreamingLowPass";
   static readonly title = "Streaming Low Pass";
+  static readonly liveDescriptor: LiveDspDescriptor = {
+    kind: "dsp",
+    kernel: "biquad.lowpass",
+    stateVersion: 1,
+    inputs: ["chunk"],
+    output: "chunk",
+    params: [
+      {
+        property: "cutoff_frequency_hz",
+        default: 5000,
+        smoothing: { kind: "onePole", timeConstant: 0.01 }
+      },
+      {
+        property: "q",
+        default: DEFAULT_Q,
+        smoothing: { kind: "onePole", timeConstant: 0.01 }
+      },
+      { property: "gain_db", default: 0, smoothing: { kind: "none" } }
+    ]
+  };
   static readonly description =
     "Applies a low-pass filter to a realtime audio stream, keeping filter state across chunks.\n    audio, stream, chunk, realtime, effect, equalizer\n\n    Use cases:\n    - Soften a live audio feed\n    - Remove high-frequency noise from streaming audio\n    - Create realtime dub-style effects";
   static readonly metadataOutputTypes = {
@@ -443,6 +475,26 @@ export class StreamingLowPassNode extends LowPassFilterProperties {
 export class StreamingHighPassNode extends HighPassFilterProperties {
   static readonly nodeType = "nodetool.audio.realtime.StreamingHighPass";
   static readonly title = "Streaming High Pass";
+  static readonly liveDescriptor: LiveDspDescriptor = {
+    kind: "dsp",
+    kernel: "biquad.highpass",
+    stateVersion: 1,
+    inputs: ["chunk"],
+    output: "chunk",
+    params: [
+      {
+        property: "cutoff_frequency_hz",
+        default: 80,
+        smoothing: { kind: "onePole", timeConstant: 0.01 }
+      },
+      {
+        property: "q",
+        default: DEFAULT_Q,
+        smoothing: { kind: "onePole", timeConstant: 0.01 }
+      },
+      { property: "gain_db", default: 0, smoothing: { kind: "none" } }
+    ]
+  };
   static readonly description =
     "Applies a high-pass filter to a realtime audio stream, keeping filter state across chunks.\n    audio, stream, chunk, realtime, effect, equalizer\n\n    Use cases:\n    - Remove rumble from a live microphone feed\n    - Clean up the low end of streaming audio\n    - Thin out streaming sources before mixing";
   static readonly metadataOutputTypes = {

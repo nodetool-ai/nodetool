@@ -72,6 +72,56 @@ describe("splitMarkdownBlocks", () => {
     expect(joinMarkdownBlocks("", blocks)).toBe(source);
   });
 
+  const kindsOf = (source: string) =>
+    splitMarkdownBlocks(source).blocks.map((block) => block.kind);
+
+  it("reads a paragraph that starts with inline HTML or an autolink as a paragraph", () => {
+    for (const source of [
+      "<kbd>Ctrl</kbd> + <kbd>S</kbd> saves.\n",
+      "<b>Note:</b> read this.\n",
+      "<https://example.com> is the site.\n",
+      "<span class=\"x\">inline</span> text\n",
+      "<img src=\"a.png\"> beside text\n"
+    ]) {
+      expect(kindsOf(source)).toEqual(["paragraph"]);
+      const { leading, blocks } = splitMarkdownBlocks(source);
+      expect(joinMarkdownBlocks(leading, blocks)).toBe(source);
+    }
+  });
+
+  it("still reads block-level HTML as an HTML block", () => {
+    for (const source of [
+      "<div>\nhi\n</div>\n",
+      "<details>\n<summary>More</summary>\n</details>\n",
+      "<p align=\"center\">centered</p>\n",
+      "<img src=\"a.png\" width=\"100\">\n",
+      "</div>\n",
+      "<!DOCTYPE html>\n",
+      "<?xml version=\"1.0\"?>\n",
+      "<!-- note -->\n",
+      "<script>\nlet a = 1;\n</script>\n"
+    ]) {
+      expect(kindsOf(source)).toEqual(["html"]);
+    }
+  });
+
+  it("reads a file that opens with a rule as rules and prose, not front matter", () => {
+    const source = "---\n\nIntro paragraph.\n\n---\n\nBody.\n";
+    expect(kindsOf(source)).toEqual(["rule", "paragraph", "rule", "paragraph"]);
+    expect(kindsOf("---\nIntro paragraph.\n\nMore.\n\n---\n")[0]).toBe("rule");
+  });
+
+  it("reads YAML between the opening lines as front matter", () => {
+    for (const source of [
+      "---\ntitle: x\ntags:\n  - a\n---\n\ntext\n",
+      "---\n# comment\ntitle: x\n---\n\ntext\n",
+      "---\n\"quoted key\": 1\n...\n\ntext\n",
+      "---\n---\n\ntext\n"
+    ]) {
+      expect(kindsOf(source)).toEqual(["front_matter", "paragraph"]);
+    }
+  });
+
   it("keeps CRLF, leading blank lines and a missing final newline", () => {
     for (const source of ["\n\n# A\r\n\r\npara\r\n", "para without newline", "", "\n\n\n", "a\n\n\n\nb"]) {
       const { leading, blocks } = splitMarkdownBlocks(source);
@@ -222,6 +272,15 @@ describe("mergeBlockDocuments", () => {
 });
 
 describe("size", () => {
+  it("classifies a tag line padded with many tabs in linear time", () => {
+    const line = `<a${"\t".repeat(50_000)}x`;
+    const started = performance.now();
+    const { blocks } = splitMarkdownBlocks(`${line}\n`);
+    const elapsed = performance.now() - started;
+    expect(blocks[0]?.kind).toBe("paragraph");
+    expect(elapsed).toBeLessThan(500);
+  });
+
   it("identifies and diffs a 50,000-word document quickly", () => {
     const paragraphs = Array.from({ length: 2500 }, (_, i) =>
       `Paragraph ${i} ${"lorem ipsum dolor sit amet ".repeat(4)}`

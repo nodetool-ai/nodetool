@@ -217,6 +217,10 @@ const COMMON_EXTERNAL_PACKAGES = [
   "openai",
   "ssh2",
   "cpu-features",
+
+  // The compiler behind typecheckDslProgram (packages/agents), loaded with
+  // createRequire. Without it the agent's graph type check is skipped.
+  "typescript",
 ];
 
 // Staged into _modules/ on the desktop profile only. All of these stay esbuild
@@ -647,6 +651,13 @@ async function stageShippedSandboxPacks(sourceDirRel) {
       await fsp.mkdir(path.dirname(dest), { recursive: true });
       await fsp.copyFile(src, dest);
       staged += 1;
+    }
+    // Declarations the host type-checks guest programs against
+    // (`typecheckDslProgram` in packages/agents). Not guest code, so they are
+    // not in the manifest; a pack that has them ships them in `types/`.
+    const typesDir = path.join(packRoot, "types");
+    if (fs.existsSync(typesDir)) {
+      await fsp.cp(typesDir, path.join(destRoot, "types"), { recursive: true });
     }
     packCount += 1;
     console.log(`  Staged ${pkgJson.name} (${new Set(files).size} file(s))`);

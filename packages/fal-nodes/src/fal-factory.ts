@@ -671,8 +671,10 @@ export function createFalNodeClass(manifestSpec: FalManifestEntry): NodeClass {
     // it before the run starts — and before an agent pays for the upstream
     // half of a graph. Only asset fields: the non-asset ones carry manifest
     // defaults that already satisfy the requirement.
-    if (field.required && assetKindOf(field.propType) !== null) {
-      propOptions.required = true;
+    if (assetKindOf(field.propType) !== null) {
+      // An optional asset input is declared `required: false`, or node-sdk
+      // would derive its empty-ref default as required.
+      propOptions.required = field.required === true;
     }
     if (field.description) propOptions.description = field.description;
     if (field.enumValues?.length) propOptions.values = field.enumValues;

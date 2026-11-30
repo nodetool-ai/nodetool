@@ -13,7 +13,7 @@ import type {
 import type { ImageRef, AudioRef } from "@nodetool-ai/node-sdk";
 import type { Chunk } from "@nodetool-ai/protocol";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { fetchExternalMedia } from "@nodetool-ai/runtime";
+import { fetchExternalMedia, readCredentialEnv } from "@nodetool-ai/runtime";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import { createLogger } from "@nodetool-ai/config";
 import { encodeWav } from "./gemini.js";
@@ -26,7 +26,7 @@ const OPENAI_API_BASE = "https://api.openai.com/v1";
 const log = createLogger("nodetool.llm-nodes.openai");
 
 function getApiKey(secrets: Record<string, string>): string {
-  const key = secrets.OPENAI_API_KEY || process.env.OPENAI_API_KEY || "";
+  const key = secrets.OPENAI_API_KEY || readCredentialEnv("OPENAI_API_KEY") || "";
   if (!key) throw new Error("OPENAI_API_KEY is not configured");
   return key;
 }
@@ -393,6 +393,7 @@ export class EditImageNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",
@@ -1147,7 +1148,7 @@ export class RealtimeAgentNode extends BaseNode {
     if (context && isCallable(context.getSecret)) {
       apiKey = (await context.getSecret("OPENAI_API_KEY")) ?? "";
     }
-    if (!apiKey) apiKey = process.env.OPENAI_API_KEY ?? "";
+    if (!apiKey) apiKey = readCredentialEnv("OPENAI_API_KEY") ?? "";
     if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
 
     const model = this.model;
@@ -1429,7 +1430,7 @@ export class RealtimeTranscriptionNode extends BaseNode {
     if (context && isCallable(context.getSecret)) {
       apiKey = (await context.getSecret("OPENAI_API_KEY")) ?? "";
     }
-    if (!apiKey) apiKey = process.env.OPENAI_API_KEY ?? "";
+    if (!apiKey) apiKey = readCredentialEnv("OPENAI_API_KEY") ?? "";
     if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
 
     const model = this.model;
@@ -1737,7 +1738,7 @@ export class LiveAgentNode extends BaseNode {
     if (context && isCallable(context.getSecret)) {
       apiKey = (await context.getSecret("OPENAI_API_KEY")) ?? "";
     }
-    if (!apiKey) apiKey = process.env.OPENAI_API_KEY ?? "";
+    if (!apiKey) apiKey = readCredentialEnv("OPENAI_API_KEY") ?? "";
     if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
 
     const backendModel = this.backend_model.trim();

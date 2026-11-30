@@ -199,6 +199,13 @@ struct RenderLoop::Impl {
         const auto sleepDur = config.pollInterval.count() > 0 ? config.pollInterval : 500us;
         while (!stop.stop_requested()) {
             backend->poll();
+            // Batch units the device finished are destroyed here, never on
+            // the render thread (design 9.2 rule 2).
+            // Once the render thread has left its loop (a device loss or a
+            // detach) no queued unit can run: they are destroyed here too, so
+            // their submitters learn that.
+            if (detached.load(std::memory_order_acquire)) { gate.discardQueued(); }
+            else { gate.collectSpent(); }
             pollCycles.fetch_add(1, std::memory_order_relaxed);
             if (backend->deviceLost()) {
                 recordDeviceLost(backend->deviceLostReason());
@@ -400,6 +407,7 @@ struct RenderLoop::Impl {
                     recordDeviceLost(backend->deviceLostReason());
                     break;
                 }
+                backend->abandonFrame();
                 dirty.store(true, std::memory_order_release);
                 visualClock.idle();
                 lastAcquireSec = -1.0;
@@ -417,6 +425,10 @@ struct RenderLoop::Impl {
             publishStats(st, visualClock, adaptiveScale, intervalCount, intervalTotalNs, intervalMaxNs);
         }
 
+        // No frame follows, so no batch unit can run: refuse new units and
+        // wake the batch threads that wait for room. A device loss leaves
+        // through here without detachSurface.
+        gate.close();
         // Design section 7: render thread releases/unconfigures the swapchain before exit.
         backend->unconfigure();
         detached.store(true, std::memory_order_release);
@@ -514,6 +526,9 @@ void RenderLoop::detachSurface() {
     if (m_impl->renderThread.joinable()) {
         m_impl->renderThread.join();
     }
+    // Units that never ran are destroyed now, so their submitters learn that
+    // they will not run instead of waiting for the loop's destruction.
+    m_impl->gate.discardQueued();
     m_impl->pollThread.request_stop();
     if (m_impl->pollThread.joinable()) {
         m_impl->pollThread.join();

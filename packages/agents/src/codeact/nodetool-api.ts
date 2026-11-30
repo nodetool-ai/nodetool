@@ -15,6 +15,7 @@
  */
 
 import { GRAPH_JSON_PRELUDE } from "../graph-dsl-core.js";
+import { DSL_SOURCE_LINES_PRELUDE } from "../graph-dsl-source-lines.js";
 import {
   GRAPH_DSL_PACKAGE,
   GRAPH_DSL_PROMPT_SECTION
@@ -38,7 +39,8 @@ export const NODETOOL_API_NAMESPACE_TOOLS: Record<string, readonly string[]> = {
     "debug_workflow",
     "validate_workflow",
     "resolve_workflow_escalation",
-    "get_example_workflow"
+    "get_example_workflow",
+    "search_examples"
   ],
   // Documented in the sandbox-packages section rather than in the namespace
   // list, but covered here so the two discovery tools are not also catalogued
@@ -747,7 +749,7 @@ const nodetool = (() => {
                 : graph
             )
           })
-        ),
+        ).then(__dslAnnotateNodeLines),
       /**
        * Change a saved workflow: {graph, name, description, tags,
        * expected_updated_at}. A graph is checked the way create() checks one.
@@ -760,7 +762,7 @@ const nodetool = (() => {
               : fields,
             { workflow_id: id }
           )
-        ),
+        ).then(__dslAnnotateNodeLines),
       rename: (id, name) =>
         __need("update_workflow")({ workflow_id: id, name: name }),
       versions: (id, opts) =>
@@ -782,7 +784,7 @@ const nodetool = (() => {
       run: (id, params, opts) =>
         __need("run_workflow")(
           __merge(opts, { workflow_id: id, params: params || {} })
-        ),
+        ).then(__dslAnnotateNodeLines),
       /**
        * Start a run and return a receipt — {job_id, id, status: "running"} —
        * without waiting for it. Pass it to nodetool.jobs.wait() and read the
@@ -795,11 +797,15 @@ const nodetool = (() => {
       debug: (id, params, opts) =>
         __need("debug_workflow")(
           __merge(opts, { workflow_id: id, params: params || {} })
-        ),
+        ).then(__dslAnnotateNodeLines),
       async validate(target) {
-        const report = await (typeof target === "string"
-          ? __need("validate_workflow")({ workflow_id: target })
-          : __need("validate_workflow")({ graph: __graphJson(target) }));
+        // Issues on nodes this action built carry the factory's line and a
+        // "line N: " prefix, so the throw below points at the code to fix.
+        const report = __dslAnnotateNodeLines(
+          await (typeof target === "string"
+            ? __need("validate_workflow")({ workflow_id: target })
+            : __need("validate_workflow")({ graph: __graphJson(target) }))
+        );
         // A report with errors is a refusal, not data: throw so a caller
         // that forgets to check report.ok cannot carry a broken graph into a
         // paid run.
@@ -844,7 +850,7 @@ const nodetool = (() => {
             escalation_id: escalationId,
             action: action
           })
-        ),
+        ).then(__dslAnnotateNodeLines),
       /**
        * One example workflow, graph included — a worked graph to read before
        * authoring one. Name is "<package>/<example>", or pass the package
@@ -875,6 +881,13 @@ const nodetool = (() => {
           example_name: example
         });
       },
+      /**
+       * Shipped examples like the graph you are about to build, best first,
+       * each with the @nodetool-ai/sandbox-dsl program that rebuilds it:
+       * {examples: [{name, package, description, node_types, dsl}]}.
+       */
+      searchExamples: (query, opts) =>
+        __need("search_examples")(__merge(opts, { query: query })),
       open(id) {
         if (typeof openWorkflow !== "function") {
           // Thrown synchronously: a caller without await still sees it.
@@ -1778,13 +1791,14 @@ const NAMESPACE_TOOLS_LITERAL = `const __NT_NAMESPACE_TOOLS = ${JSON.stringify(
 )};`;
 
 /** The full prelude: namespace map, graph normalizer, API definition. */
-export const NODETOOL_API_PRELUDE_FULL = `${NAMESPACE_TOOLS_LITERAL}\n${GRAPH_JSON_PRELUDE}\n${NODETOOL_API_PRELUDE}`;
+export const NODETOOL_API_PRELUDE_FULL = `${NAMESPACE_TOOLS_LITERAL}\n${GRAPH_JSON_PRELUDE}\n${DSL_SOURCE_LINES_PRELUDE}\n${NODETOOL_API_PRELUDE}`;
 
 /** Guest names {@link NODETOOL_API_PRELUDE_FULL} defines. */
 export const NODETOOL_API_GLOBALS = [
   "nodetool",
   "__NT_NAMESPACE_TOOLS",
-  "__graphJsonOf"
+  "__graphJsonOf",
+  "__dslAnnotateNodeLines"
 ] as const;
 
 interface PromptEntry {

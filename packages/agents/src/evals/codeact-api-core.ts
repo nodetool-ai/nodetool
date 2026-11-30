@@ -994,6 +994,25 @@ export function createCoreApiTools(recorder: CodeActToolRecorder): Tool[] {
       }
     ),
     tool(
+      "search_examples",
+      "Rank the shipped example workflows for a task description.",
+      { query: s, limit: { type: "number" } },
+      (params) => {
+        const words = str(params["query"]).toLowerCase().split(/\s+/);
+        const limit = Math.min(5, Math.max(1, Number(params["limit"] ?? 3) || 3));
+        const examples = EXAMPLE_WORKFLOWS.filter((e) =>
+          words.some(
+            (word) =>
+              word.length > 2 &&
+              `${e.name} ${e.description}`.toLowerCase().includes(word)
+          )
+        )
+          .slice(0, limit)
+          .map((e) => ({ ...summarize(e), graph: e.graph }));
+        return { query: str(params["query"]), examples };
+      }
+    ),
+    tool(
       "search_nodes",
       "Search the node catalog by keyword.",
       { query: { type: "array" }, n_results: { type: "number" } },

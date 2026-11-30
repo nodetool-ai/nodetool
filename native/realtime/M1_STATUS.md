@@ -750,8 +750,79 @@ mixed plans with the GPU build and requires WAV bytes equal to the audio-only pl
 and PNG bytes equal to the render-only plan. That check runs in CI only, because
 this host cannot fetch the GPU dependencies.
 
-WP16 remains open. Shared stateful controls, render parameter slots, batch graph
-rewriting, delayed feedback and the full expression vocabulary remain unimplemented.
+WP16 remains open. Shared stateful controls, batch graph rewriting, delayed
+feedback and the full expression vocabulary remain unimplemented.
+
+## WP16 render parameter slots
+
+An unconnected property uniform of a shader now compiles to a plan param with
+`immediate` sync, `none` smoothing and a new `renderConstant` field that names the
+render-domain constant register holding its initial value. Connected uniforms and
+expression property leaves get no param. Render and audio regions of a mixed plan
+draw slots from one session ledger, audio first.
+
+The loader rejects a render param whose register is missing, shared with another
+param, produced by a non-constant op or of a different width (`register`,
+`parameter`), one with `audio` sync (`param_sync`), one with smoothing
+(`smoothing`) and one that also names `audioControl` (`parameter`). Each check
+fails `realtime-plan-test` when removed. Compiler tests cover slot stability
+across value edits, node order, an inserted pass, removal and reintroduction, and
+the shared ledger. Removing the shared ledger, the connected or expression checks,
+or the ledger input each fails them. The render, expression and mixed snapshots
+and two plans with render params load through the core Release loader, and both
+control domains and the audio executor prepare from them.
+
+The render executor does not yet write param table values into the register.
+That wiring belongs to the runner integration (WP19).
+
+## WP16 control property params and sync policies
+
+Every unconnected property that lowers to a constant register is now a param:
+constant control values and the inputs of analytic and stateful controls, in
+addition to shader uniforms. `audioConstant` joins `renderConstant` (renamed from
+`renderControl`, which no executor read yet). A property read only by the render
+region is `immediate`, only by audio is `audio`, and by both is one `synced` param
+with a register in each domain, as design section 11.1 assigns. The shared
+`level` control of the mixed snapshot is the stored example.
+
+The loader rejects a param whose sync policy does not match the domains it names
+(`param_sync`), a missing, shared, non-constant or differently sized register in
+either domain (`register`, `parameter`), smoothing, and a combination with
+`audioControl`. Removing each of the five policy, smoothing and exclusion checks
+fails `realtime-plan-test`. Compiler tests cover the synced, audio-only and
+render-only policies, slot stability when a control moves between domains, the
+inputs of a stateful control, connected inputs and vector values. Dropping the
+synced merge, the audio-domain params, the constant-control params or the input
+params fails 3 to 12 tests each. Every stored snapshot that loaded before still
+loads through the core Release loader and prepares both control domains.
+
+The executors do not yet write param table values into either register (WP19).
+
+## WP16 premultiplied-to-straight conversion
+
+A consumer whose texture input requires straight alpha, such as chroma key or
+denoise, now receives an explicit `alpha.premulToStraight@1` pass from a
+premultiplied RGBA8 source. Consumers of one source share it, and it follows the
+source's retention and size. The conversion's output is the only straight pass
+output. The loader now checks a pass output's alpha against its module's
+declared output (`ModuleDefinition::outputAlpha`, read from the catalog) instead
+of requiring premultiplied everywhere, and rejects a presented straight pass.
+The offline GPU host records each pass's alpha and checks catalog outputs and
+inputs against it.
+
+Loader tests accept a premultiplied, straight, premultiplied chain and reject a
+conversion with a premultiplied output, an ordinary module with a straight
+output, a premultiplied source on a straight input, and a presented straight
+pass. Removing the module-output or present check fails `realtime-plan-test`.
+Compiler tests and the stored [reverse snapshot](../../packages/realtime-compiler/tests/fixtures/render-reverse-alpha-plan.json)
+cover insertion, sharing beside a premultiplied input of the same source,
+volatile retention, a straight batch source that needs no conversion, and
+`rgba16float` rejection. The snapshot loads through the core Release loader.
+`offline_gpu_test` gains a round trip through both conversion modules that must
+return the source bytes, and a premultiplied slot feeding a straight input must
+fail preparation. This host cannot build the GPU target, so that test runs in CI
+only. Floating-point conversion remains open, because the catalog's conversion
+modules write RGBA8 storage textures.
 
 ## WP11 audio-io extraction
 
@@ -878,6 +949,9 @@ and with Clang TSan. It checks:
   is done. Under threads: four batch threads queue 2,000 units, no two are
   ever in flight, no frame has more than one unit before it, and in
   unsanitized builds the render thread allocates nothing for a unit.
+- The render thread never destroys a unit, including one whose `batchDone`
+  runs inside its own submit. Finished units wait in a preallocated ring
+  until a batch or poll thread collects them.
 
 Inverted checks: a gate that ignores the in-flight unit, a clock without error
 correction, and an estimator that keeps the mode period each fail the test.

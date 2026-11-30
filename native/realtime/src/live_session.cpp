@@ -88,7 +88,16 @@ public:
                    EventQueue& events, SinkContinuity& continuity) noexcept {
         Result result;
         for (std::size_t i = 0; i < snapshot.size(); ++i) {
-            if (!bound[i]) { snapshot[i] = static_cast<float>(params.value(snapshotSlots[i]).lanes[0]); }
+            if (bound[i]) { continue; }
+            // The table holds doubles. A value the executor cannot take would
+            // make it reject every quantum, so the device would loop the last
+            // block: keep the value of the quantum before and count it.
+            const double value = params.value(snapshotSlots[i]).lanes[0];
+            if (std::isfinite(value) && std::abs(value) <= std::numeric_limits<float>::max()) {
+                snapshot[i] = static_cast<float>(value);
+            } else {
+                ++result.nonFinite;
+            }
         }
         const double rate = sampleRate;
         const double seconds = static_cast<double>(streamFrame + kQuantum) / rate;
@@ -139,10 +148,11 @@ public:
 };
 
 // Prepare thread. Loads, validates and lowers a plan for the audio domain.
-// `states` is the session's state store, which links the nodes whose state
-// key is equal to a block of an earlier plan (section 11.3).
+// `states` and `controlStates` are the session's state stores, which link
+// nodes whose state key is equal to a block of an earlier plan (section 11.3).
 std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry& registry,
-                                          const LiveConfig& config, AudioStateStore& states, Diagnostic& error) {
+                                          const LiveConfig& config, AudioStateStore& states,
+                                          ControlStateStore& controlStates, Diagnostic& error) {
     try {
         auto loaded = loadPlan(json, registry);
         if (!loaded.plan) {
@@ -168,7 +178,9 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
             error = audio.error.value_or(Diagnostic{"$plan", "structure", "Rejected without a diagnostic"});
             return {};
         }
-        auto control = ControlExecutor::prepare(plan, ControlDomain::audio);
+        ControlPrepareOptions controlOptions;
+        controlOptions.states = &controlStates;
+        auto control = ControlExecutor::prepare(plan, ControlDomain::audio, controlOptions);
         if (!control.executor) {
             error = control.error.value_or(Diagnostic{"$plan", "structure", "Rejected without a diagnostic"});
             return {};
@@ -351,6 +363,8 @@ struct CallbackStats {
     std::int64_t leadFrames = 0;
     std::int64_t minRingFillFrames = -1;
     std::uint64_t devicePeriodFrames = 0;
+    // The steady_clock time at which the first frame of the last callback
+    // is audible, and that frame's stream position.
     double clockAnchorSeconds = 0.0;
     double clockStreamSeconds = 0.0;
     bool hasClockAnchor = false;
@@ -387,15 +401,32 @@ struct LiveSession::Impl {
     // Set by the device notification thread, taken by the device callback.
     std::atomic<bool> flushRequested{false};
     std::atomic<std::uint64_t> deviceChanges{0};
+    // The GUI thread sets it once `device` is assigned and clears it before
+    // the device closes. The notification thread reads `device` and follows
+    // stops and starts only while it is set: the backend can notify from
+    // inside PlaybackDevice::open.
+    std::atomic<bool> deviceOpen{false};
+    // The device stopped calling back on its own (a suspend, a lost device).
+    // The notification thread writes, the audio render thread and
+    // `predictAudioSeconds` read.
+    std::atomic<bool> deviceStopped{false};
+    // Tests only: the latency a reroute reports, or negative for the device's own.
+    std::atomic<double> simulatedLatencySeconds{-1.0};
     // Section 11.3. Prepare thread only: it links the blocks into new plans
     // and removes the entries no plan names after drain.
     AudioStateStore states;
+    ControlStateStore controlStates;
     // Audio render thread only. Outlives the plans, so the first quantum of a
     // new plan can continue the old plan's sink output.
     SinkContinuity continuity;
     // Prepare thread writes, `stats` reads.
     std::atomic<std::uint64_t> stateBlocks{0};
     std::atomic<std::uint64_t> linkedStates{0};
+    std::atomic<std::uint64_t> controlStateBlocks{0};
+    std::atomic<std::uint64_t> linkedControlStates{0};
+    // Prepare thread only: the value each slot had in the plans published so
+    // far, revision 1 once a plan named the slot.
+    std::vector<ParamValue> planValues;
 
     playback::SeqLock<AudioStats> audioStats;
     playback::SeqLock<CallbackStats> callbackStats;
@@ -404,6 +435,10 @@ struct LiveSession::Impl {
     std::array<std::atomic<std::uint32_t>, kRenderBins> renderHistogram{};
     CallbackStats callback; // device callback only
     bool primed = false;     // device callback only
+    // The device's output latency in seconds. The GUI thread writes it
+    // before the device starts, the notification thread after a reroute or a
+    // restart, and the device callback reads it for the clock anchor.
+    std::atomic<double> outputLatencySeconds{0.0};
 
     // Guards jobs, stopPrepare and rejection. The prepare thread waits on cv.
     mutable std::mutex mutex;
@@ -422,7 +457,8 @@ struct LiveSession::Impl {
     std::jthread prepareThread;                    // GUI thread
 
     explicit Impl(const LiveConfig& c)
-        : config(c), audio(c.maxSlots), params(c.maxParams), applied(c.maxParams), events(c.eventCapacity) {}
+        : config(c), audio(c.maxSlots), params(c.maxParams), applied(c.maxParams), events(c.eventCapacity),
+          planValues(c.maxParams) {}
 
     // ---- device callback ----
     static void render(void* user, float* interleaved, std::uint32_t frames) {
@@ -430,6 +466,8 @@ struct LiveSession::Impl {
     }
     void renderDevice(std::span<float> out) {
         const auto frames = static_cast<std::int64_t>(out.size() / 2);
+        const double callbackSeconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (flushRequested.exchange(false, std::memory_order_acq_rel)) {
             // Section 17: a device change flushes the ring and starts a new clock anchor.
             const auto end = ring->readableEnd();
@@ -466,21 +504,59 @@ struct LiveSession::Impl {
         }
         callback.callbackFrames += static_cast<std::uint64_t>(frames);
         callback.leadFrames = lead.load(std::memory_order_relaxed);
-        callback.clockAnchorSeconds = std::chrono::duration<double>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-        callback.clockStreamSeconds = static_cast<double>(callback.callbackFrames) /
-            static_cast<double>(config.sampleRate);
+        // F12: ring positions are stream frames. The first frame of this
+        // buffer is heard one output latency after the callback started.
+        callback.clockAnchorSeconds = callbackSeconds + outputLatencySeconds.load(std::memory_order_relaxed);
+        callback.clockStreamSeconds = static_cast<double>(begin) / static_cast<double>(config.sampleRate);
         callback.hasClockAnchor = true;
         callbackStats.store(callback);
     }
     // ---- device notification thread ----
     static void notify(void* user, audio::PlaybackDevice::Notification notification) {
         auto& self = *static_cast<Impl*>(user);
-        if (notification == audio::PlaybackDevice::Notification::Rerouted) { self.deviceChanged(); }
+        switch (notification) {
+            case audio::PlaybackDevice::Notification::Rerouted:
+                self.deviceChanged();
+                break;
+            case audio::PlaybackDevice::Notification::Stopped:
+                // The device stopped on its own: no callback drains the ring
+                // until it starts again. The render thread stops waiting for
+                // the audible position (D7g), and the audio render thread
+                // keeps taking plans.
+                if (self.deviceOpen.load(std::memory_order_acquire)) {
+                    self.deviceStopped.store(true, std::memory_order_release);
+                    self.applied.setDeviceRunning(false);
+                }
+                break;
+            case audio::PlaybackDevice::Notification::Started:
+                // A resume after such a stop (PulseAudio suspend and resume
+                // send the pair without a reroute). The device facts may have
+                // changed and the ring holds frames from before the stop.
+                if (self.deviceOpen.load(std::memory_order_acquire) &&
+                    self.deviceStopped.exchange(false, std::memory_order_acq_rel)) {
+                    self.refreshOutputLatency();
+                    self.flushRequested.store(true, std::memory_order_release);
+                    self.applied.setDeviceRunning(true);
+                }
+                break;
+            default:
+                break;
+        }
     }
     void deviceChanged() {
         deviceChanges.fetch_add(1, std::memory_order_relaxed);
+        // Before the flush, so the first anchor of the new clock generation
+        // already carries the new device's latency.
+        refreshOutputLatency();
         flushRequested.store(true, std::memory_order_release);
+    }
+    void refreshOutputLatency() {
+        const double simulated = simulatedLatencySeconds.load(std::memory_order_acquire);
+        if (simulated >= 0.0) {
+            outputLatencySeconds.store(simulated, std::memory_order_relaxed);
+        } else if (deviceOpen.load(std::memory_order_acquire)) {
+            outputLatencySeconds.store(device->outputLatency().seconds, std::memory_order_relaxed);
+        }
     }
 
     // ---- audio render thread ----
@@ -495,21 +571,46 @@ struct LiveSession::Impl {
         const std::chrono::nanoseconds quantumBudget(static_cast<std::int64_t>(kQuantum) * 1'000'000'000 / config.sampleRate);
         audioStats.store(stats);
         if (hooks.loopEnter) { hooks.loopEnter(hooks.user); }
+        const auto quantumStart = hooks.quantumStart;
+        const auto takePlan = [this, &stats](std::uint64_t generation) {
+            if (!audio.takePending()) { return false; }
+            ++stats.planSwaps;
+            // Section 11.3: the new plan continues the session's stream on
+            // the state it linked, from this quantum.
+            audio.plan()->audio->continueAt(stats.streamFrame);
+            audio.plan()->control->continueAt(stats.streamFrame);
+            continuity.beginPlan();
+            // D7g: the render thread swaps a synced plan when this quantum is audible.
+            applied.storePlan({audio.plan()->revision, stats.streamFrame, generation});
+            return true;
+        };
         while (wait.ready() && !stop.stop_requested()) {
             if (ring->writeEnd() - ring->readFloor() >= lead.load(std::memory_order_relaxed)) {
+                if (deviceStopped.load(std::memory_order_acquire)) {
+                    // No callback drains the ring, so no quantum renders until
+                    // the device starts again. Plans and synced params still
+                    // reach the applied state, which the render thread takes
+                    // at once while no device runs (D7g).
+                    const auto generation = clockGeneration.load(std::memory_order_acquire);
+                    const bool swapped = takePlan(generation);
+                    const auto appliedBefore = reader.syncedApplied();
+                    if (auto* plan = audio.plan()) {
+                        reader.beginQuantum(plan->reads, stats.streamFrame, generation);
+                        stats.planRevision = plan->revision;
+                    }
+                    if (swapped || reader.syncedApplied() != appliedBefore) {
+                        stats.paramReadFailures = reader.failedReads();
+                        stats.syncedParamsApplied = reader.syncedApplied();
+                        stats.deferredTakes = audio.deferredTakes();
+                        audioStats.store(stats);
+                    }
+                }
                 wait.pause();
                 continue;
             }
+            if (quantumStart) { quantumStart(hooks.user, stats.streamFrame); }
             const auto generation = clockGeneration.load(std::memory_order_acquire);
-            if (audio.takePending()) {
-                ++stats.planSwaps;
-                // Section 11.3: the new plan continues the session's stream on
-                // the state it linked, from this quantum.
-                audio.plan()->audio->continueAt(stats.streamFrame);
-                continuity.beginPlan();
-                // D7g: the render thread swaps a synced plan when this quantum is audible.
-                applied.storePlan({audio.plan()->revision, stats.streamFrame, generation});
-            }
+            takePlan(generation);
             if (auto* plan = audio.plan()) {
                 const auto started = std::chrono::steady_clock::now();
                 reader.beginQuantum(plan->reads, stats.streamFrame, generation);
@@ -569,32 +670,46 @@ struct LiveSession::Impl {
             audio.drain();
             // Section 11.3: the blocks no plan names went with the plans drain destroyed.
             states.collect();
+            controlStates.collect();
             if (job) { publish(*job); }
             retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
             stateBlocks.store(states.size(), std::memory_order_relaxed);
+            controlStateBlocks.store(controlStates.size(), std::memory_order_relaxed);
         }
         // The audio render thread has stopped: destroy its plans here.
         audio.reclaim();
         states.collect();
+        controlStates.collect();
         stateBlocks.store(states.size(), std::memory_order_relaxed);
+        controlStateBlocks.store(controlStates.size(), std::memory_order_relaxed);
         retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
     }
     void publish(const std::string& json) {
         Diagnostic error;
-        auto plan = buildAudioPlan(json, registry, config, states, error);
+        auto plan = buildAudioPlan(json, registry, config, states, controlStates, error);
         if (!plan) {
+            // Section 11.3: a rejected plan leaves the store as the running plan uses it.
+            states.discard();
+            controlStates.collect();
             rejectedPlans.fetch_add(1, std::memory_order_relaxed);
             const std::lock_guard lock(mutex);
             rejection = std::move(error);
             return;
         }
         // Section 11.1: the plan's values enter the param table before the
-        // plan does. An unchanged value keeps its revision, so a host write
-        // survives a plan that carries the same value.
+        // plan does. A value the previous plan already carried for its slot
+        // is not written, so a host write survives an edit elsewhere in the
+        // graph. A changed or new value is written, and keeps the table's
+        // revision when the table already holds it.
         for (const auto& value : plan->initial) {
+            auto& previous = planValues[value.slot];
+            if (previous.revision != 0 && previous.width == value.width && previous.lanes == value.lanes) { continue; }
             params.writeIfChanged(value.slot, std::span<const double>(value.lanes.data(), value.width));
+            previous = {1, value.lanes, value.width};
         }
+        states.commit();
         linkedStates.store(plan->audio->linkedStates(), std::memory_order_relaxed);
+        linkedControlStates.store(plan->control->linkedStates(), std::memory_order_relaxed);
         if (audio.publishPlan(std::move(plan))) { unconsumedPlans.fetch_add(1, std::memory_order_relaxed); }
         publishedPlans.fetch_add(1, std::memory_order_relaxed);
     }
@@ -646,8 +761,11 @@ std::unique_ptr<LiveSession> LiveSession::open(const LiveConfig& config, std::st
         if (error) { *error = deviceError; }
         return {};
     }
+    impl->deviceOpen.store(true, std::memory_order_release);
+    impl->outputLatencySeconds.store(impl->device->outputLatency().seconds, std::memory_order_relaxed);
     if (config.backend == audio::PlaybackDevice::Backend::System && !config.deviceName.empty() &&
         !impl->device->selectedDevice()) {
+        impl->deviceOpen.store(false, std::memory_order_release);
         impl->device->close();
         if (error) { *error = "requested audio output device not found: " + config.deviceName; }
         return {};
@@ -674,6 +792,7 @@ std::unique_ptr<LiveSession> LiveSession::open(const LiveConfig& config, std::st
 LiveSession::~LiveSession() {
     // Section 7: stop the device, then join the audio render thread, then the
     // prepare thread, which destroys the plans before it returns.
+    m_impl->deviceOpen.store(false, std::memory_order_release);
     m_impl->applied.setDeviceRunning(false);
     m_impl->device->close();
     m_impl->audioThread.request_stop();
@@ -700,7 +819,12 @@ double LiveSession::predictAudioSeconds(double presentationSeconds) const {
         const auto a = m_impl->audioStats.load();
         return static_cast<double>(a.streamFrame) / static_cast<double>(m_impl->config.sampleRate);
     }
-    return c.clockStreamSeconds + (presentationSeconds - c.clockAnchorSeconds);
+    const double predicted = c.clockStreamSeconds + (presentationSeconds - c.clockAnchorSeconds);
+    if (!m_impl->deviceStopped.load(std::memory_order_acquire)) { return predicted; }
+    // A stopped device plays nothing, so the audible position holds at the
+    // frames rendered so far instead of following the wall clock.
+    const auto a = m_impl->audioStats.load();
+    return std::min(predicted, static_cast<double>(a.streamFrame) / static_cast<double>(m_impl->config.sampleRate));
 }
 
 LiveStats LiveSession::stats() const {
@@ -734,6 +858,8 @@ LiveStats LiveSession::stats() const {
     result.deviceChanges = m_impl->deviceChanges.load(std::memory_order_relaxed);
     result.stateBlocks = m_impl->stateBlocks.load(std::memory_order_relaxed);
     result.linkedStates = m_impl->linkedStates.load(std::memory_order_relaxed);
+    result.controlStateBlocks = m_impl->controlStateBlocks.load(std::memory_order_relaxed);
+    result.linkedControlStates = m_impl->linkedControlStates.load(std::memory_order_relaxed);
     result.sinkRamps = audio.sinkRamps;
     result.renderedQuanta = audio.renderedQuanta;
     result.renderMeanNs = audio.renderedQuanta == 0 ? 0 : audio.renderNsTotal / audio.renderedQuanta;
@@ -787,6 +913,13 @@ const ParamTable& LiveSession::params() const { return m_impl->params; }
 
 const AudioAppliedTable& LiveSession::audioApplied() const { return m_impl->applied; }
 
-void LiveSession::simulateDeviceChangeForTest() { m_impl->deviceChanged(); }
+void LiveSession::simulateDeviceChangeForTest(std::optional<double> outputLatencySeconds) {
+    if (outputLatencySeconds) { m_impl->simulatedLatencySeconds.store(*outputLatencySeconds, std::memory_order_release); }
+    m_impl->deviceChanged();
+}
+
+bool LiveSession::stopDeviceForTest() { return m_impl->device->stop(); }
+
+bool LiveSession::startDeviceForTest() { return m_impl->device->start(); }
 
 } // namespace nt::realtime

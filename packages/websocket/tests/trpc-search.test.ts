@@ -36,6 +36,7 @@ async function seed(): Promise<Asset> {
 describe("search router", () => {
   beforeEach(() => {
     initTestDb();
+    process.env.ADMIN_USER_IDS = USER_ID;
     setAssetBytesReader(async (asset) => new TextEncoder().encode(files.get(asset.name) ?? ""));
   });
 
@@ -44,6 +45,7 @@ describe("search router", () => {
     setAssetBytesReader(null);
     files.clear();
     delete process.env.NODETOOL_NODE_PROFILE;
+    delete process.env.ADMIN_USER_IDS;
     ModelObserver.clear();
     await closeDb();
   });
@@ -98,6 +100,22 @@ describe("search router", () => {
     process.env.NODETOOL_NODE_PROFILE = "cloud";
     await expect(caller.search.setup({ model: null })).rejects.toThrow(/operator/);
     expect((await caller.search.status()).can_set_up).toBe(false);
+  });
+
+  it("refuses the setup choice from an account that is not an admin", async () => {
+    const admin = createCaller(makeCtx());
+    await admin.search.setup({ model: { provider: "openai", model: "text-embedding-3-small" } });
+
+    const member = createCaller(makeCtx("member-2"));
+    await expect(member.search.setup({ model: null })).rejects.toThrow(/admin/);
+    await expect(
+      member.search.setup({ model: { provider: "mistral", model: "mistral-embed" } })
+    ).rejects.toThrow(/admin/);
+    expect((await member.search.status()).can_set_up).toBe(false);
+    expect((await admin.search.status()).semantic).toMatchObject({
+      choice: "on",
+      space: "openai:text-embedding-3-small"
+    });
   });
 
   it("answers similar_to with a note while search by meaning is off, and not found for an unknown item", async () => {

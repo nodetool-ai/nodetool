@@ -47,9 +47,15 @@ public:
     return false;
   }
 
+  // Waits until the canvas renders. False means the renderer failed: the scene
+  // graph reported an error, or the window was on screen for the whole timeout
+  // without a frame. A window that is not exposed (a minimised or hidden
+  // launch, a locked screen) cannot render, so it proves nothing about the
+  // renderer and the editor keeps hardware rendering.
   bool waitForCanvas(nodetool::EditorWindow &window) {
-    QElapsedTimer elapsed;
-    elapsed.start();
+    QElapsedTimer waiting;
+    waiting.start();
+    QElapsedTimer exposed;
     QEventLoop loop;
     QTimer poll;
     connect(&poll, &QTimer::timeout, &loop, [&] {
@@ -57,15 +63,23 @@ public:
       auto *quick = widget.quickWindow();
       const auto *handle = window.windowHandle();
       auto *renderer = quick->rendererInterface();
+      if (!handle || !handle->isExposed()) {
+        exposed.invalidate();
+      } else if (!exposed.isValid()) {
+        exposed.start();
+      }
       if (!error_.isEmpty()) {
         loop.quit();
-      } else if (handle && handle->isExposed() && quick->isSceneGraphInitialized() &&
+      } else if (exposed.isValid() && quick->isSceneGraphInitialized() &&
                  renderer->graphicsApi() != QSGRendererInterface::Null &&
                  renderer->getResource(quick, QSGRendererInterface::RhiResource)) {
         qInfo("nodetool-node-editor: using %s rendering.", graphicsApiName(renderer->graphicsApi()));
         loop.quit();
-      } else if (elapsed.durationElapsed() >= kGraphicsStartupTimeout) {
+      } else if (exposed.isValid() && exposed.durationElapsed() >= kGraphicsStartupTimeout) {
         sceneGraphError(QQuickWindow::ContextNotAvailable, tr("The graphics renderer did not initialize."));
+        loop.quit();
+      } else if (!exposed.isValid() && waiting.durationElapsed() >= kGraphicsStartupTimeout) {
+        qInfo("nodetool-node-editor: the window is not on screen yet, keeping hardware rendering.");
         loop.quit();
       }
     });

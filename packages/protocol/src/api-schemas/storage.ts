@@ -141,11 +141,16 @@ export const eraseFileInput = z.object({
 
 export type EraseFileInput = z.infer<typeof eraseFileInput>;
 
-/** Current content that shows the file: a document's current revision, or a file in the project's folder. */
+/**
+ * Current content that shows the file: a document's current revision, an
+ * asset's file in the project's folder (`file`), or a file of the folder that
+ * no asset names (`workspace_file`).
+ */
 export const eraseBlockerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("workflow"), document_id: z.string(), name: z.string() }),
   z.object({ kind: z.literal("timeline"), document_id: z.string(), name: z.string() }),
-  z.object({ kind: z.literal("file"), asset_id: z.string(), path: z.string() })
+  z.object({ kind: z.literal("file"), asset_id: z.string(), path: z.string() }),
+  z.object({ kind: z.literal("workspace_file"), path: z.string() })
 ]);
 
 export type EraseBlocker = z.infer<typeof eraseBlockerSchema>;

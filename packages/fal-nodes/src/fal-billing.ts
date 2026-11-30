@@ -16,6 +16,7 @@
 import {
   FalPlatformAuthError,
   falRequestCost,
+  readCredentialEnv,
   registerCostReconciler,
   type CostReconciler,
   type ReconciledCost
@@ -55,7 +56,7 @@ export async function fetchFalBillingCost(
 /** Register the FAL reconciler so the runner can refine FAL estimates. */
 export function registerFalCostReconciler(): void {
   const reconcile: CostReconciler = async ({ requestId, secrets }) => {
-    const apiKey = secrets?.FAL_API_KEY || process.env.FAL_API_KEY || "";
+    const apiKey = secrets?.FAL_API_KEY || readCredentialEnv("FAL_API_KEY") || "";
     if (!apiKey) return null;
     return fetchFalBillingCost(apiKey, requestId);
   };

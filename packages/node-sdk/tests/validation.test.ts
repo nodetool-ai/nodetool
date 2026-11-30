@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { BaseNode, type NodeValidationOptions } from "../src/base-node.js";
 import { prop } from "../src/decorators.js";
 import {
+  isPropertyRequired,
   validateNodeProperties,
   formatValidationIssues
 } from "../src/validation.js";
@@ -202,6 +203,7 @@ class OptionalAssetNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: { type: "audio", uri: "", asset_id: null, data: null, metadata: null },
     title: "Audio"
   })
@@ -209,10 +211,39 @@ class OptionalAssetNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: { type: "image", uri: "", asset_id: null, data: null, metadata: null },
     title: "Image"
   })
   declare image: unknown;
+
+  async process(): Promise<Record<string, unknown>> {
+    return {};
+  }
+}
+
+/** Media inputs that declare no `required`, so it is derived from the default. */
+class DerivedAssetNode extends BaseNode {
+  static readonly nodeType = "test.DerivedAsset";
+  static readonly title = "Derived Asset";
+  static readonly description = "Requiredness derived from media defaults";
+
+  @prop({
+    type: "image",
+    default: { type: "image", uri: "", asset_id: null, data: null, metadata: null },
+    title: "Image"
+  })
+  declare image: unknown;
+
+  @prop({ type: "video", default: null, title: "Video" })
+  declare video: unknown;
+
+  @prop({
+    type: "text",
+    default: { type: "text", uri: "", asset_id: null, data: null },
+    title: "Text"
+  })
+  declare text: unknown;
 
   async process(): Promise<Record<string, unknown>> {
     return {};
@@ -283,6 +314,63 @@ describe("validateNodeProperties — required asset fields", () => {
       image: { type: "image", uri: "", asset_id: null, data: null }
     });
     expect(issues).toHaveLength(0);
+  });
+});
+
+describe("isPropertyRequired", () => {
+  const emptyImage = { type: "image", uri: "", asset_id: null, data: null };
+
+  it("derives a media input with an empty-ref default as required", () => {
+    for (const type of ["image", "audio", "video", "document"]) {
+      expect(
+        isPropertyRequired({ type, default: { ...emptyImage, type } })
+      ).toBe(true);
+    }
+  });
+
+  it("keeps an explicit declaration over the derivation", () => {
+    expect(
+      isPropertyRequired({ type: "image", required: false, default: emptyImage })
+    ).toBe(false);
+    expect(isPropertyRequired({ type: "str", required: true, default: "" })).toBe(
+      true
+    );
+  });
+
+  it("derives nothing from a null, absent or filled default", () => {
+    expect(isPropertyRequired({ type: "image", default: null })).toBe(false);
+    expect(isPropertyRequired({ type: "image" })).toBe(false);
+    expect(
+      isPropertyRequired({
+        type: "image",
+        default: { ...emptyImage, uri: "https://example.com/x.png" }
+      })
+    ).toBe(false);
+  });
+
+  it("derives nothing for other types, media-like or not", () => {
+    expect(
+      isPropertyRequired({ type: "text", default: { ...emptyImage, type: "text" } })
+    ).toBe(false);
+    expect(isPropertyRequired({ type: "str", default: "" })).toBe(false);
+    expect(isPropertyRequired({ type: "list[image]", default: [] })).toBe(false);
+  });
+
+  it("is what validation enforces for an undeclared media input", () => {
+    const issues = DerivedAssetNode.validateProperties({
+      image: { type: "image", uri: "", asset_id: null, data: null },
+      video: null,
+      text: { type: "text", uri: "", asset_id: null, data: null }
+    });
+    expect(issues.map((issue) => [issue.property, issue.code])).toEqual([
+      ["image", "required"]
+    ]);
+    expect(
+      DerivedAssetNode.validateProperties(
+        { image: { type: "image", uri: "" } },
+        { connectedHandles: new Set(["image"]) }
+      )
+    ).toEqual([]);
   });
 });
 

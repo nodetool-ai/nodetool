@@ -251,6 +251,10 @@ export function createNode(nodeType, inputs, opts) {
     outputCorrelation: opts && opts.outputCorrelation
   };
   registry.set(nodeId, descriptor);
+  // A host that maps nodes back to source lines installs this hook; the
+  // stack it reads at this point still holds the factory's call site.
+  const onNodeCreated = globalThis.__nodetoolDslNodeCreated;
+  if (typeof onNodeCreated === "function") onNodeCreated(nodeId, nodeType);
 
   const known = new Set(outputNames);
   const output = (slot) => {

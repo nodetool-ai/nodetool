@@ -9,6 +9,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { openBugReport } from "./stores/BugReportStore";
 import { reportClientError } from "./utils/errorTraceReporting";
+import { DISCORD_INVITE_URL } from "./config/constants";
 
 const errorBoundaryStyles = (theme: Theme) =>
   css({
@@ -248,7 +249,7 @@ const ErrorBoundary: React.FC = () => {
         </Box>
         <Box className="contact-row">
           <a
-            href="https://discord.gg/GQqBKAWD"
+            href={DISCORD_INVITE_URL}
             className="contact-link"
             target="_blank"
             rel="noreferrer"

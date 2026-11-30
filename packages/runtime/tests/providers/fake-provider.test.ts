@@ -318,3 +318,41 @@ describe("explicit app fixture admission", () => {
     ).toContainEqual(expect.objectContaining({ id: "fake-app-greeting", name: expect.stringContaining("requires audio") }));
   });
 });
+
+describe("FakeProvider decision tool", () => {
+  const decisionTool = {
+    name: "decision_result",
+    description: "Submit the yes/no decision and its reason.",
+    inputSchema: { type: "object" }
+  };
+
+  it("answers yes on every Decision call, after the auto tool burst is spent", async () => {
+    const provider = new FakeProvider();
+    await provider.generateMessage({
+      messages: [{ role: "user", content: "list" }],
+      model: "fake-model-v1",
+      tools: [{ name: "add_item", description: "", inputSchema: {} }]
+    });
+    for (let i = 0; i < 3; i++) {
+      const reply = await provider.generateMessage({
+        messages: [{ role: "user", content: "On brand?" }],
+        model: "fake-model-v1",
+        tools: [decisionTool]
+      });
+      expect(reply.toolCalls).toHaveLength(1);
+      expect(reply.toolCalls?.[0]?.name).toBe("decision_result");
+      expect(reply.toolCalls?.[0]?.args).toEqual({ decision: true, reason: "fake decision" });
+    }
+  });
+
+  it("leaves preset tool calls in charge", async () => {
+    const preset: ToolCall = { id: "p", name: "decision_result", args: { decision: false, reason: "no" } };
+    const provider = new FakeProvider({ toolCalls: [preset] });
+    const reply = await provider.generateMessage({
+      messages: [{ role: "user", content: "On brand?" }],
+      model: "fake-model-v1",
+      tools: [decisionTool]
+    });
+    expect(reply.toolCalls).toEqual([preset]);
+  });
+});

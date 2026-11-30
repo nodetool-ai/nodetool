@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -53,6 +54,13 @@ void paramTableWrites() {
     require(table.tryLoad(2, value) && value.revision == second && value.width == 3 && value.lanes[2] == 3,
             "the stored value differs");
     require(!table.tryLoad(9, value), "an out-of-range read succeeded");
+    // A lane that is not finite never enters the table, so no reader sees it.
+    const double notANumber[] = {std::nan("")};
+    const double infinite[] = {1, std::numeric_limits<double>::infinity(), 3};
+    require(table.write(0, notANumber) == 0 && table.writeIfChanged(0, notANumber) == 0 && table.write(2, infinite) == 0,
+            "a non-finite value was written");
+    require(table.tryLoad(0, value) && value.revision == first && value.lanes[0] == 0.5, "a rejected write replaced the value");
+    require(table.tryLoad(2, value) && value.revision == second, "a rejected write took a revision");
 }
 
 // Section 15, synced change: a synced param changes once. The sound takes it
@@ -358,6 +366,29 @@ void stagedSwapUnderThreads() {
 
 } // namespace
 
+// A slot that an earlier plan read with the audio policy and a later plan
+// reads as synced: its value did not change, but the render thread still
+// needs it in the applied table, or the picture never takes it.
+void syncedAfterAudioPolicy() {
+    ParamTable table(2);
+    AudioAppliedTable applied(2);
+    AudioParamReader reader(table, applied);
+    const double value[] = {0.5};
+    const auto revision = table.write(1, value);
+    const ParamRead audio[] = {{1, SyncPolicy::audio}};
+    reader.beginQuantum(audio, 0, 0);
+    AppliedParam recorded;
+    require(applied.tryLoadParam(1, recorded) && recorded.revision == 0, "an audio-policy read reached the applied table");
+    const ParamRead synced[] = {{1, SyncPolicy::synced}};
+    reader.beginQuantum(synced, 128, 0);
+    require(applied.tryLoadParam(1, recorded) && recorded.revision == revision && recorded.lanes[0] == 0.5 &&
+                recorded.streamFrame == 128,
+            "a slot that switched to the synced policy was not recorded");
+    reader.beginQuantum(synced, 256, 0);
+    require(applied.tryLoadParam(1, recorded) && recorded.streamFrame == 128 && reader.syncedApplied() == 1,
+            "an unchanged synced slot was recorded twice");
+}
+
 int main() {
     try {
         paramTableWrites();
@@ -367,6 +398,7 @@ int main() {
         stageFallbacks();
         eventQueue();
         stagedSwapUnderThreads();
+        syncedAfterAudioPolicy();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

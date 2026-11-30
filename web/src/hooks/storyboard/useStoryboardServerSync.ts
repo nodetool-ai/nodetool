@@ -16,7 +16,7 @@ import {
   useStoryboardStore,
   type StoryboardBoard
 } from "../../stores/storyboard/StoryboardStore";
-import type { DocumentOp, Screenplay, Shot } from "@nodetool-ai/protocol";
+import type { DocumentOp, Shot } from "@nodetool-ai/protocol";
 import { getErrorMessage } from "../../utils/errorHandling";
 import {
   createDocumentSyncController,
@@ -45,6 +45,9 @@ type StoryboardWireDocument = StoryboardResponse["document"];
 
 /** The board as the document the server stores. The text view reads its Markdown from this. */
 export const boardToDocument = (board: StoryboardBoard): StoryboardWireDocument => {
+  // SAFETY: the wire document is the schema-validated form of the store
+  // board. Its screenplay and shot objects are passthrough records with a
+  // string `status`, so TypeScript cannot see that `Shot` satisfies them.
   const document = {
     screenplay: board.screenplay,
     shots: board.shots,
@@ -78,20 +81,23 @@ export const responseToBoard = (
   res: Pick<StoryboardResponse, "name" | "document" | "timelineId">
 ): Omit<StoryboardBoard, "id" | "updatedAt"> => {
   const doc = res.document;
+  // SAFETY: the server validated the document against the storyboard schema.
+  // Its passthrough screenplay, shots and model refs hold the same fields the
+  // store types name, and the wire `status` string is a `ShotStatus`.
   const board = {
-    screenplay: doc.screenplay as Screenplay | null,
-    shots: doc.shots as Shot[],
+    screenplay: doc.screenplay,
+    shots: doc.shots,
     title: res.name === "Untitled storyboard" ? "" : res.name,
     brief: doc.brief,
     style: doc.style,
     look_preset_ids: doc.look_preset_ids ?? [],
-    entityIds: (doc.entityIds as string[] | undefined) ?? [],
+    entityIds: doc.entityIds ?? [],
     aspectRatio: doc.aspectRatio,
     setupStage: doc.setupStage,
     genre: doc.genre,
-    directorModel: doc.directorModel as StoryboardBoard["directorModel"],
-    imageModel: doc.imageModel as StoryboardBoard["imageModel"],
-    videoModel: doc.videoModel as StoryboardBoard["videoModel"],
+    directorModel: doc.directorModel,
+    imageModel: doc.imageModel,
+    videoModel: doc.videoModel,
     importSource: doc.importSource ?? null,
     setupShotCount: doc.setupShotCount,
     setupDirectedFrom: doc.setupDirectedFrom ?? null,
@@ -125,10 +131,12 @@ const sameContent = (
 ): boolean => {
   if (a === b) return true;
   if (!a || !b) return false;
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  const aFields = new Map(Object.entries(a));
+  const bFields = new Map(Object.entries(b));
+  const keys = new Set([...aFields.keys(), ...bFields.keys()]);
   for (const key of keys) {
     if (UI_ONLY_FIELDS.has(key)) continue;
-    if (a[key as keyof StoryboardBoard] !== b[key as keyof StoryboardBoard]) {
+    if (aFields.get(key) !== bFields.get(key)) {
       return false;
     }
   }
@@ -171,6 +179,8 @@ export const useStoryboardServerSync = (
 
     const applyResponse = (res: StoryboardResponse): void => {
       if (disposed) return;
+      // SAFETY: the server validated the document, and the wire `status`
+      // string is a `ShotStatus` (see `responseToBoard`).
       const serverShots = res.document.shots as Shot[];
       const restoredClip =
         res.document.setupStage === "done" &&
@@ -258,6 +268,8 @@ export const useStoryboardServerSync = (
         return;
       }
       if (conflict.unit.kind === "shot" && conflict.external != null) {
+        // SAFETY: a "shot" unit conflict carries the server's shot, which the
+        // storyboard merge adapter reads from the validated document.
         const shot = conflict.external as Shot;
         if (s.boards[boardId]?.shots.some((candidate) => candidate.id === shot.id)) {
           s.updateShot(boardId, shot.id, shot);
@@ -267,60 +279,47 @@ export const useStoryboardServerSync = (
         return;
       }
       if (conflict.unit.kind !== "field" || !serverBoard) return;
-      const field = conflict.unit.id as keyof StoryboardBoard;
-      const value = serverBoard[field];
-      switch (field) {
+      switch (conflict.unit.id) {
         case "brief":
-          s.setBrief(boardId, value as string);
+          s.setBrief(boardId, serverBoard.brief);
           break;
         case "look_preset_ids":
-          if (Array.isArray(value)) {
-            s.setLookPresetIds(
-              boardId,
-              value.filter((id): id is string => typeof id === "string")
-            );
+          if (serverBoard.look_preset_ids) {
+            s.setLookPresetIds(boardId, serverBoard.look_preset_ids);
           }
           break;
         case "style":
-          s.setStyle(boardId, value as string);
+          s.setStyle(boardId, serverBoard.style);
           break;
         case "creativeContext":
-          s.setCreativeContext(
-            boardId,
-            value as StoryboardBoard["creativeContext"]
-          );
+          s.setCreativeContext(boardId, serverBoard.creativeContext);
           break;
         case "aspectRatio":
-          s.setAspectRatio(boardId, value as string);
+          s.setAspectRatio(boardId, serverBoard.aspectRatio);
           break;
         case "oneTake":
-          if (value) {
-            s.setOneTake(boardId, value as NonNullable<StoryboardBoard["oneTake"]>);
-          }
+          if (serverBoard.oneTake) s.setOneTake(boardId, serverBoard.oneTake);
           break;
         case "sceneClips":
-          s.setSceneClips(
-            boardId,
-            (value as StoryboardBoard["sceneClips"]) ?? []
-          );
+          s.setSceneClips(boardId, serverBoard.sceneClips ?? []);
           break;
         case "entityIds":
-          s.setEntityIds(boardId, value as string[]);
+          s.setEntityIds(boardId, serverBoard.entityIds);
           break;
         case "directorModel":
-          s.setDirectorModel(boardId, value as StoryboardBoard["directorModel"]);
+          s.setDirectorModel(boardId, serverBoard.directorModel);
           break;
         case "imageModel":
-          s.setImageModel(boardId, value as StoryboardBoard["imageModel"]);
+          s.setImageModel(boardId, serverBoard.imageModel);
           break;
         case "videoModel":
-          s.setVideoModel(boardId, value as StoryboardBoard["videoModel"]);
+          s.setVideoModel(boardId, serverBoard.videoModel);
           break;
         case "timelineId":
-          s.setTimelineLink(boardId, value as string | null);
+          s.setTimelineLink(boardId, serverBoard.timelineId);
           break;
         case "screenplay":
-          if (value) s.setScreenplay(boardId, value as Screenplay);
+          if (serverBoard.screenplay) s.setScreenplay(boardId, serverBoard.screenplay);
           break;
         default:
           break;

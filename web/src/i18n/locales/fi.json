@@ -6454,7 +6454,13 @@
         },
         "showAllWays": "Näytä kaikki aloitustavat",
         "showAllWaysHint": "Studiot, taidot, valmiit esimerkit, projektisi ja tyhjät dokumentit",
-        "needHelp": "Uusi NodeToolissa? Katso opetusvideo tai avaa esimerkki, joka toimii sellaisenaan."
+        "needHelp": "Uusi NodeToolissa? Katso opetusvideo tai avaa esimerkki, joka toimii sellaisenaan.",
+        "community": {
+          "label": "Yhteisö",
+          "lead": "NodeTool on avointa lähdekoodia.",
+          "star": "Anna tähti GitHubissa",
+          "discord": "Liity Discordiin"
+        }
       }
     }
   },
@@ -20325,6 +20331,8 @@
     "nextStep": "Käynnistä {{agents}} uudelleen ja kysy:",
     "examplePrompt": "Listaa työnkulkuni NodeToolin avulla.",
     "copyPrompt": "Kopioi kehote",
+    "codePromptIntro": "Jos haluat rakentaa työnkulun koodina, pyydä:",
+    "codePrompt": "Rakenna NodeToolilla työnkulku TypeScript-tiedostona. Aloita komennolla npx nodetool workflows init, tarkista se tsc:llä ja tallenna se komennolla nodetool dsl push.",
     "done": "Valmis",
     "dismiss": "Piilota",
     "connected": "Yhdistetty",

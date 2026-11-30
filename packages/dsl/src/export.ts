@@ -31,8 +31,32 @@ interface FactoryRef {
   metadata: NodeMetadata;
 }
 
+/** The guest pack a `target: "sandbox"` program imports from. */
+const SANDBOX_DSL_PACKAGE = "@nodetool-ai/sandbox-dsl";
+
 export interface WorkflowToDslOptions {
   workflowName?: string | null;
+  /**
+   * Which dialect to emit. `"typescript"` (the default) is a module for
+   * `@nodetool-ai/dsl` that exports the workflow. `"sandbox"` is a program for
+   * the `@nodetool-ai/sandbox-dsl` guest pack in the form its guide teaches:
+   * `workflow` from the pack root, each factory from its namespace module
+   * (`@nodetool-ai/sandbox-dsl/nodetool.image`), no type arguments, and a
+   * `return workflow(...)` an `execute_code` action can run as written.
+   */
+  target?: "typescript" | "sandbox";
+  /**
+   * Pin every node's id with `{ id }`. Defaults to true for the TypeScript
+   * target and false for the sandbox target, whose pack assigns ids from the
+   * node type.
+   */
+  includeIds?: boolean;
+  /**
+   * Leave out unwired properties whose value equals the node's declared
+   * default. Defaults to false, which keeps the program a faithful copy of
+   * every stored value. A program meant for reading is shorter without them.
+   */
+  omitDefaults?: boolean;
 }
 
 const JS_RESERVED = new Set([
@@ -453,7 +477,8 @@ function formatInputs(
   outputNameByNode: Map<
     string,
     { outputNames: string[]; defaultOutput?: string }
-  >
+  >,
+  defaults?: ReadonlyMap<string, unknown>
 ): string {
   const keys = new Set<string>([
     ...Object.keys(node.properties),
@@ -462,15 +487,30 @@ function formatInputs(
   const entries: string[] = [];
 
   for (const key of keys) {
-    const incomingEdge = incoming.find((edge) => edge.targetHandle === key);
-    const expression = incomingEdge
-      ? formatHandleExpression(
-          incomingEdge.source,
-          incomingEdge.sourceHandle,
-          variableNames,
-          outputNameByNode
-        )
-      : formatLiteral(node.properties[key], 1);
+    const edgesToKey = incoming.filter((edge) => edge.targetHandle === key);
+    if (
+      edgesToKey.length === 0 &&
+      defaults?.has(key) &&
+      sameValue(node.properties[key], defaults.get(key))
+    ) {
+      continue;
+    }
+    const handles = edgesToKey.map((edge) =>
+      formatHandleExpression(
+        edge.source,
+        edge.sourceHandle,
+        variableNames,
+        outputNameByNode
+      )
+    );
+    // Several edges into one handle are a list input fed element by element;
+    // the DSL wires one edge per handle in an array.
+    const expression =
+      handles.length > 1
+        ? `[${handles.join(", ")}]`
+        : handles.length === 1
+          ? handles[0]!
+          : formatLiteral(node.properties[key], 1);
     entries.push(`  ${formatKey(key)}: ${expression}`);
   }
 
@@ -479,6 +519,35 @@ function formatInputs(
   }
 
   return `{\n${entries.join(",\n")}\n}`;
+}
+
+/** Structural equality for JSON-like property values. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+    return false;
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, i) => sameValue(item, b[i]));
+  }
+  const ar = a as Record<string, unknown>;
+  const br = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(ar), ...Object.keys(br)]);
+  for (const key of keys) {
+    if (!sameValue(ar[key], br[key])) return false;
+  }
+  return true;
+}
+
+function propertyDefaults(metadata: NodeMetadata): Map<string, unknown> {
+  const defaults = new Map<string, unknown>();
+  for (const property of metadata.properties ?? []) {
+    if (property && "default" in property) {
+      defaults.set(property.name, property.default);
+    }
+  }
+  return defaults;
 }
 
 function formatHandleExpression(
@@ -504,9 +573,10 @@ function formatHandleExpression(
 
 function buildCreateNodeOptions(
   node: NormalizedNode,
-  outputNames: string[]
+  outputNames: string[],
+  includeId = true
 ): string {
-  const options: string[] = [`id: ${JSON.stringify(node.id)}`];
+  const options: string[] = includeId ? [`id: ${JSON.stringify(node.id)}`] : [];
   if (outputNames.length > 0) {
     options.push(
       `outputNames: [${outputNames.map((name) => JSON.stringify(name)).join(", ")}]`
@@ -551,6 +621,9 @@ export function workflowToDsl(
   graph: WorkflowLike,
   options: WorkflowToDslOptions = {}
 ): string {
+  const sandbox = options.target === "sandbox";
+  // A guest program has no use for editor ids: the pack assigns its own.
+  const includeIds = options.includeIds ?? !sandbox;
   const { nodes, edges } = normalizeGraph(graph);
   const orderedNodes = topologicalSort(nodes, edges);
   const outgoingBySource = new Map<string, NormalizedEdge[]>();
@@ -566,20 +639,13 @@ export function workflowToDsl(
     incomingByTarget.set(edge.target, incoming);
   }
 
-  const namespaceImports = new Set<string>();
-  const helperImports = new Set<string>(["workflow"]);
-  const usedIdentifiers = new Set<string>([
-    ...helperImports,
-    "createNode",
-    ...new Set([...getFactoryRefs().values()].map((ref) => ref.namespaceImport))
-  ]);
-  const variableNames = new Map<string, string>();
-  const outputNameByNode = new Map<
+  // Decide per node whether a generated factory can build it, before any
+  // variable is named: the sandbox form imports factories by name, and those
+  // names must be reserved first.
+  const plans = new Map<
     string,
-    { outputNames: string[]; defaultOutput?: string }
+    { ref: FactoryRef | undefined; outputNames: string[]; canUseFactory: boolean }
   >();
-  const nodeStatementByVar = new Map<string, string>();
-
   for (const node of orderedNodes) {
     const ref = getFactoryRefs().get(node.type);
     const outgoingHandles = [
@@ -616,8 +682,70 @@ export function workflowToDsl(
       (node.outputCorrelation === undefined ||
         JSON.stringify(node.outputCorrelation) ===
           JSON.stringify(ref.metadata.output_correlation));
+    plans.set(node.id, { ref, outputNames, canUseFactory });
+  }
 
-    const preferredName = node.name ?? extractClassName(node.type);
+  const helperImports = new Set<string>(["workflow"]);
+  const namespaceImports = new Set<string>();
+  // Sandbox form: one import per namespace module, factories by name. Two
+  // namespaces may export the same name (`text.concat`, `data.concat`), so a
+  // clash imports each under its namespace-qualified alias.
+  const sandboxLocals = new Map<string, string>();
+  const sandboxImports = new Map<string, Map<string, string>>();
+  if (sandbox) {
+    const namespacesByFactory = new Map<string, Set<string>>();
+    for (const plan of plans.values()) {
+      if (!plan.canUseFactory || !plan.ref) continue;
+      const set = namespacesByFactory.get(plan.ref.factoryName) ?? new Set();
+      set.add(plan.ref.metadata.namespace);
+      namespacesByFactory.set(plan.ref.factoryName, set);
+    }
+    for (const plan of plans.values()) {
+      if (!plan.canUseFactory || !plan.ref) continue;
+      const { factoryName, namespaceImport, metadata } = plan.ref;
+      const clash =
+        (namespacesByFactory.get(factoryName)?.size ?? 0) > 1 ||
+        factoryName === "workflow" ||
+        factoryName === "createNode";
+      const local = clash
+        ? `${namespaceImport}${factoryName[0]!.toUpperCase()}${factoryName.slice(1)}`
+        : factoryName;
+      sandboxLocals.set(metadata.node_type, local);
+      const imports = sandboxImports.get(metadata.namespace) ?? new Map();
+      imports.set(factoryName, local);
+      sandboxImports.set(metadata.namespace, imports);
+    }
+  }
+
+  const usedIdentifiers = new Set<string>([
+    ...helperImports,
+    "createNode",
+    ...(sandbox
+      ? sandboxLocals.values()
+      : new Set(
+          [...getFactoryRefs().values()].map((ref) => ref.namespaceImport)
+        ))
+  ]);
+  const variableNames = new Map<string, string>();
+  const outputNameByNode = new Map<
+    string,
+    { outputNames: string[]; defaultOutput?: string }
+  >();
+  const nodeStatementByVar = new Map<string, string>();
+
+  for (const node of orderedNodes) {
+    const { ref, outputNames, canUseFactory } = plans.get(node.id)!;
+
+    // An input or output node is known by the name a run addresses it with,
+    // which reads better than `stringInput_2` in a program meant for reading.
+    const ioName =
+      sandbox &&
+      /^nodetool\.(input|output)\./.test(node.type) &&
+      typeof node.properties["name"] === "string" &&
+      node.properties["name"]
+        ? `${node.properties["name"]} ${node.type.startsWith("nodetool.input.") ? "input" : "output"}`
+        : undefined;
+    const preferredName = node.name ?? ioName ?? extractClassName(node.type);
     const fallbackName = `${toCamelCase(extractClassName(node.type)) || "node"}Node`;
     const variableName = makeIdentifier(
       preferredName,
@@ -630,19 +758,28 @@ export function workflowToDsl(
       node,
       incomingByTarget.get(node.id) ?? [],
       variableNames,
-      outputNameByNode
+      outputNameByNode,
+      options.omitDefaults && ref ? propertyDefaults(ref.metadata) : undefined
     );
     const defaultOutput = outputNames.length === 1 ? outputNames[0] : undefined;
     outputNameByNode.set(node.id, { outputNames, defaultOutput });
 
     let statement: string;
-    if (canUseFactory) {
-      namespaceImports.add(ref.namespaceImport);
-      statement = `const ${variableName} = ${ref.namespaceImport}.${ref.factoryName}(${inputs}, { id: ${JSON.stringify(node.id)} });`;
+    if (canUseFactory && ref) {
+      const idOption = includeIds ? `, { id: ${JSON.stringify(node.id)} }` : "";
+      let callee: string;
+      if (sandbox) {
+        callee = sandboxLocals.get(ref.metadata.node_type)!;
+      } else {
+        namespaceImports.add(ref.namespaceImport);
+        callee = `${ref.namespaceImport}.${ref.factoryName}`;
+      }
+      statement = `const ${variableName} = ${callee}(${inputs}${idOption});`;
     } else {
       helperImports.add("createNode");
-      const optionsCode = buildCreateNodeOptions(node, outputNames);
-      statement = `const ${variableName} = createNode<Record<string, unknown>>(${JSON.stringify(node.type)}, ${inputs}${optionsCode});`;
+      const optionsCode = buildCreateNodeOptions(node, outputNames, includeIds);
+      const typeArgs = sandbox ? "" : "<Record<string, unknown>>";
+      statement = `const ${variableName} = createNode${typeArgs}(${JSON.stringify(node.type)}, ${inputs}${optionsCode});`;
     }
     nodeStatementByVar.set(variableName, statement);
   }
@@ -654,10 +791,24 @@ export function workflowToDsl(
     throw new Error("Workflow has no terminal nodes to export");
   }
 
-  const imports = [...helperImports, ...namespaceImports].sort();
   const terminalRefs = terminalNodes.map((node) => variableNames.get(node.id)!);
   const lines: string[] = [];
-  lines.push(`import { ${imports.join(", ")} } from "@nodetool-ai/dsl";`);
+  if (sandbox) {
+    lines.push(
+      `import { ${[...helperImports].sort().join(", ")} } from "${SANDBOX_DSL_PACKAGE}";`
+    );
+    for (const namespace of [...sandboxImports.keys()].sort()) {
+      const names = [...sandboxImports.get(namespace)!.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, local]) => (name === local ? name : `${name} as ${local}`));
+      lines.push(
+        `import { ${names.join(", ")} } from "${SANDBOX_DSL_PACKAGE}/${namespace}";`
+      );
+    }
+  } else {
+    const imports = [...helperImports, ...namespaceImports].sort();
+    lines.push(`import { ${imports.join(", ")} } from "@nodetool-ai/dsl";`);
+  }
   lines.push("");
 
   for (const node of orderedNodes) {
@@ -667,13 +818,15 @@ export function workflowToDsl(
       throw new Error(
         `Internal error: no statement for variable '${variableName}'`
       );
-    lines.push(`// ${node.id} — ${node.type}`);
+    lines.push(includeIds ? `// ${node.id} — ${node.type}` : `// ${node.type}`);
     lines.push(statement);
     lines.push("");
   }
 
   lines.push(
-    `export const ${workflowConstName(options.workflowName)} = workflow(${terminalRefs.join(", ")});`
+    sandbox
+      ? `return workflow(${terminalRefs.join(", ")});`
+      : `export const ${workflowConstName(options.workflowName)} = workflow(${terminalRefs.join(", ")});`
   );
   lines.push("");
   return lines.join("\n");

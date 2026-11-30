@@ -113,6 +113,36 @@ void acyclic(const std::vector<std::vector<std::size_t>>& edges, const std::vect
     }
 }
 
+// A param can initialize one constant register in each control domain. The executors replace
+// that register with the param table value by the param's sync policy (section 11.1).
+void constantParam(const Json& param, const Json& ops, const std::unordered_map<std::string, std::size_t>& registers,
+                   std::unordered_set<std::string>& bound) {
+    const bool render = param.contains("renderConstant");
+    const bool audio = param.contains("audioConstant");
+    if (!render && !audio) { return; }
+    const auto node = param["node"].get<std::string>();
+    if (param.contains("audioControl")) { reject(node, "parameter", "A param cannot both read and write control registers"); }
+    if (param["smooth"] != "none") { reject(node, "smoothing", "Constant register parameters apply without smoothing"); }
+    const auto& sync = param["sync"];
+    if ((render && audio && sync != "synced") || (!audio && sync == "audio") || (!render && sync == "immediate")) {
+        reject(node, "param_sync", "The sync policy must match the domains that read the parameter");
+    }
+    const auto& value = param["value"];
+    const std::size_t width = value.is_array() ? value.size() : 1;
+    for (const auto* domain : {"render", "audio"}) {
+        const auto* field = std::string_view(domain) == "render" ? "renderConstant" : "audioConstant";
+        if (!param.contains(field)) { continue; }
+        const auto key = std::string(domain) + ":" + std::to_string(param[field].get<unsigned>());
+        const auto found = registers.find(key);
+        if (found == registers.end() || !bound.insert(key).second) { reject(node, "register", "Parameter needs its own register in each domain"); }
+        // Analytic ops precede stateful ones in the register index.
+        if (found->second >= ops.size() || ops[found->second]["op"] != "constant") {
+            reject(node, "register", "Parameter register must have a constant producer");
+        }
+        if (ops[found->second]["values"].size() != width) { reject(node, "parameter", "Parameter width differs from its register"); }
+    }
+}
+
 void semantics(const Json& plan, const Registry& registry, const Plan* previous, std::vector<Diagnostic>& warnings) {
     std::unordered_set<unsigned> params;
     std::unordered_set<unsigned> immediateParams;
@@ -155,7 +185,9 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
             ops.push_back(&op); opNames.push_back(node);
         }
     }
+    std::unordered_set<std::string> constantBound;
     for (const auto& param : plan["params"]) {
+        constantParam(param, plan["control"]["ops"], registers, constantBound);
         if (!param.contains("audioControl")) { continue; }
         if (!param["value"].is_number() && !param["value"].is_boolean()) {
             reject(param["node"], "parameter", "Audio control bindings require scalar parameter values");
@@ -189,7 +221,6 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
     for (std::size_t i = 0; i < passes.size(); ++i) {
         const auto name = passes[i]["node"].get<std::string>();
         if (textures.contains(name) || nonTextures.contains(name) || !passIndices.emplace(name, i).second) { reject(name, "duplicate_node", name); }
-        if (passes[i]["output"]["alpha"] != "premultiplied") { reject(name, "alpha", "Pass outputs must be premultiplied"); }
         textures.emplace(name, &passes[i]["output"]); passNames.push_back(name);
     }
     std::vector<std::vector<std::size_t>> renderEdges(passes.size());
@@ -197,6 +228,7 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
         const auto& pass = passes[i]; const auto& name = passNames[i];
         const auto module = registry.modules.find(pass["module"].get<std::string>());
         if (module == registry.modules.end()) { reject(name, "unknown_module", pass["module"]); }
+        if (pass["output"]["alpha"] != module->second.outputAlpha) { reject(name, "alpha", "Pass output alpha differs from its module"); }
         for (const auto& [input, contract] : module->second.inputs) {
             if (!contract.optional && !pass["inputs"].contains(input)) { reject(name, "port", "Missing required module input: " + input); }
         }
@@ -227,6 +259,7 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
     if (plan["render"].contains("present")) {
         const auto source = plan["render"]["present"]["source"].get<std::string>();
         if (!textures.contains(source)) { reject(source, "missing_source", "Presenter requires a texture"); }
+        if (passIndices.contains(source) && (*textures.at(source))["alpha"] != "premultiplied") { reject(source, "alpha", "Presented passes must be premultiplied"); }
     }
 
     std::unordered_map<unsigned, std::string> buffers;

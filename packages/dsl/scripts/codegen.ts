@@ -151,8 +151,21 @@ const ALL_MEDIA_IMPORTS = [
   "StoryboardRef",
   "Entity",
   "GameSlotSpec",
-  "SlotFill"
+  "SlotFill",
+  "ModelRef"
 ];
+
+/**
+ * A model-typed property (`image_model`, `language_model`, `tts_model`, …)
+ * takes the ref `find_model` returns for that capability. The `type` literal
+ * pins the capability, so a language model ref wired into an image model input
+ * fails to type-check. The bare `model` type accepts a ref of any capability.
+ */
+function modelRefType(t: string): string | undefined {
+  if (t === "model") return "ModelRef";
+  if (t.endsWith("_model")) return `ModelRef<${JSON.stringify(t)}>`;
+  return undefined;
+}
 
 function mapType(tm: TypeMetadata): string {
   const t = tm.type.toLowerCase();
@@ -206,6 +219,9 @@ function mapType(tm: TypeMetadata): string {
   // Media refs
   if (MEDIA_TYPES[t]) return MEDIA_TYPES[t];
 
+  const modelRef = modelRefType(t);
+  if (modelRef) return modelRef;
+
   // Any / fallback
   if (t === "any" || t === "") return "unknown";
 
@@ -219,9 +235,61 @@ function collectMediaRefs(tm: TypeMetadata, refs: Set<string>): void {
   if (MEDIA_TYPES[t]) {
     refs.add(MEDIA_TYPES[t]);
   }
+  if (modelRefType(t)) refs.add("ModelRef");
   for (const arg of tm.type_args ?? []) {
     collectMediaRefs(arg, refs);
   }
+}
+
+/**
+ * An output slot's type. A slot typed `any` maps to `any`, not `unknown`: an
+ * untyped output (a Code node result, a dynamic slot) can feed any input, and
+ * `unknown` would reject every typed input it is wired into.
+ */
+function mapOutputType(tm: TypeMetadata): string {
+  return mapType(tm).replace(/\bunknown\b/g, "any");
+}
+
+/** Whether a property may be left out of the inputs bag. */
+function isOptionalProperty(prop: PropertyMetadata): boolean {
+  if (prop.required === true) return false;
+  return (
+    Object.prototype.hasOwnProperty.call(prop, "default") ||
+    prop.type.optional === true ||
+    prop.type.type === "optional"
+  );
+}
+
+/**
+ * Render a JSDoc block from prose, indented by `indent`. Returns no lines for
+ * empty prose. `*\/` in a description would end the comment early, so it is
+ * broken up.
+ */
+function jsDoc(text: string | null | undefined, indent = ""): string[] {
+  const body = (text ?? "").trim().replace(/\*\//g, "*\\/");
+  if (!body) return [];
+  const raw = body.split(/\r?\n/).map((line) => line.trimEnd());
+  // Node descriptions indent every line after the first (Python docstring
+  // style); drop the indent they share.
+  const rest = raw.slice(1).filter((line) => line.length > 0);
+  const shared = rest.length
+    ? Math.min(...rest.map((line) => line.length - line.trimStart().length))
+    : 0;
+  const lines = [raw[0], ...raw.slice(1).map((line) => line.slice(shared))];
+  if (lines.length === 1) return [`${indent}/** ${lines[0]} */`];
+  return [
+    `${indent}/**`,
+    ...lines.map((line) => (line ? `${indent} * ${line}` : `${indent} *`)),
+    `${indent} */`
+  ];
+}
+
+/** A property's JSDoc: its description, or its title when it has none. */
+function propertyDoc(prop: PropertyMetadata): string[] {
+  const description = (prop.description ?? "").trim();
+  if (description) return jsDoc(description, "  ");
+  if (prop.title && prop.title !== prop.name) return jsDoc(prop.title, "  ");
+  return [];
 }
 
 // ---------------------------------------------------------------------------
@@ -317,15 +385,6 @@ function mediaRefImports(nodes: NodeInfo[]): string[] {
   return ALL_MEDIA_IMPORTS.filter((ref) => refs.has(ref));
 }
 
-/** Whether a property is optional in the inputs bag. */
-function isOptionalProperty(prop: PropertyMetadata): boolean {
-  return (
-    Object.prototype.hasOwnProperty.call(prop, "default") ||
-    prop.type.optional === true ||
-    prop.type.type === "optional"
-  );
-}
-
 function propertyKey(name: string): string {
   return isValidIdentifier(name) ? name : JSON.stringify(name);
 }
@@ -363,6 +422,7 @@ function generateFlowFile(nodes: NodeInfo[]): string {
 
     lines.push(`export type ${className}Inputs = {`);
     for (const prop of meta.properties) {
+      lines.push(...propertyDoc(prop));
       const base = mapType(prop.type);
       const tsType = runContract
         ? `${base} | ${base.includes("|") ? `(${base})` : base}[]`
@@ -376,7 +436,10 @@ function generateFlowFile(nodes: NodeInfo[]): string {
 
     lines.push(`export interface ${className}Outputs {`);
     for (const out of meta.outputs) {
-      lines.push(`  ${propertyKey(out.name)}: ${mapType(out.type)};`);
+      lines.push(`  ${propertyKey(out.name)}: ${mapOutputType(out.type)};`);
+    }
+    if (meta.supports_dynamic_outputs) {
+      lines.push("  [name: string]: any;");
     }
     lines.push("}");
     lines.push("");
@@ -386,6 +449,7 @@ function generateFlowFile(nodes: NodeInfo[]): string {
       : `inputs?: ${className}Inputs`;
     const inputsExpr = hasProps ? "inputs" : "inputs ?? {}";
 
+    lines.push(...jsDoc(meta.description));
     lines.push(
       `export function ${callableName}(${inputsArg}): Promise<${className}Outputs> {`
     );
@@ -454,16 +518,9 @@ function generateFile(namespace: string, nodes: NodeInfo[]): string {
     const hasProps = meta.properties.length > 0;
     lines.push(`export type ${className}Inputs = {`);
     for (const prop of meta.properties) {
-      const tsType = mapType(prop.type);
-      const hasDefault = Object.prototype.hasOwnProperty.call(prop, "default");
-      const isOptionalType =
-        prop.type.optional || prop.type.type === "optional";
-      const optional = hasDefault || isOptionalType;
-      const propName = isValidIdentifier(prop.name)
-        ? prop.name
-        : JSON.stringify(prop.name);
+      lines.push(...propertyDoc(prop));
       lines.push(
-        `  ${propName}${optional ? "?" : ""}: Connectable<${tsType}>;`
+        `  ${propertyKey(prop.name)}${isOptionalProperty(prop) ? "?" : ""}: Connectable<${mapType(prop.type)}>;`
       );
     }
     if (meta.supports_dynamic_inputs) {
@@ -475,11 +532,10 @@ function generateFile(namespace: string, nodes: NodeInfo[]): string {
     // --- Outputs interface ---
     lines.push(`export interface ${className}Outputs {`);
     for (const out of meta.outputs) {
-      const tsType = mapType(out.type);
-      const outName = isValidIdentifier(out.name)
-        ? out.name
-        : JSON.stringify(out.name);
-      lines.push(`  ${outName}: ${tsType};`);
+      lines.push(`  ${propertyKey(out.name)}: ${mapOutputType(out.type)};`);
+    }
+    if (meta.supports_dynamic_outputs) {
+      lines.push("  [name: string]: any;");
     }
     lines.push("}");
     lines.push("");
@@ -512,6 +568,7 @@ function generateFile(namespace: string, nodes: NodeInfo[]): string {
 
     const optsExpr = `{ id: options?.id, ${baseOpts.join(", ")} }`;
 
+    lines.push(...jsDoc(meta.description));
     lines.push(
       `export function ${factoryName}(${inputsArg}, options?: NodeOptions): ${returnType} {`
     );

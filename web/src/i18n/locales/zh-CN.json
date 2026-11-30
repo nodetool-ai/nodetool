@@ -6454,7 +6454,13 @@
         },
         "showAllWays": "显示所有开始方式",
         "showAllWaysHint": "工作室、技能、现成示例、你的项目和空白文档",
-        "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。"
+        "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。",
+        "community": {
+          "label": "社区",
+          "lead": "NodeTool 是开源软件。",
+          "star": "在 GitHub 上加星标",
+          "discord": "加入 Discord"
+        }
       }
     }
   },
@@ -20325,6 +20331,8 @@
     "nextStep": "重启 {{agents}}，然后问它：",
     "examplePrompt": "用 NodeTool 列出我的工作流。",
     "copyPrompt": "复制提示词",
+    "codePromptIntro": "要以代码构建工作流，可以这样问：",
+    "codePrompt": "用 NodeTool 把工作流写成 TypeScript 文件。先运行 npx nodetool workflows init，用 tsc 检查，再用 nodetool dsl push 保存。",
     "done": "完成",
     "dismiss": "隐藏",
     "connected": "已连接",

@@ -444,7 +444,13 @@ describe("attach rule and history option on every shared kind", () => {
       const { id, version } = await sketchWithVersion();
       await share("sketch", id, "viewer");
 
-      await expect(guest().sketch.get({ id })).resolves.toBeDefined();
+      // The document itself does not carry the layer generations either.
+      const seen = await guest().sketch.get({ id });
+      expect(seen.document.layerBindings.map((b) => [b.layerId, b.versions])).toEqual([
+        ["l1", []]
+      ]);
+      const own = await owner().sketch.get({ id });
+      expect(own.document.layerBindings[0].versions).toHaveLength(1);
       await expect(guest().sketch.documentVersions.list({ id })).rejects.toMatchObject({
         code: "NOT_FOUND"
       });
@@ -469,6 +475,8 @@ describe("attach rule and history option on every shared kind", () => {
       expect((await guest().sketch.documentVersions.list({ id })).length).toBeGreaterThan(0);
       expect((await guest().sketch.documentVersions.get({ id, version })).version).toBe(version);
       expect(await guest().sketch.versions.list({ id, layerId: "l1" })).toHaveLength(1);
+      const seen = await guest().sketch.get({ id });
+      expect(seen.document.layerBindings[0].versions).toHaveLength(1);
     });
 
     it("editor lists sketch versions and layer generations without the history option", async () => {

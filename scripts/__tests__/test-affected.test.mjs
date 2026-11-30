@@ -426,7 +426,7 @@ describe("buildGateArgv", () => {
 
 describe("DOC_ONLY", () => {
   it("matches documentation and nothing that can change a run", () => {
-    for (const doc of ["AGENTS.md", "docs/a/b.md", ".github/workflows/x.yml", "LICENSE"]) {
+    for (const doc of ["AGENTS.md", "docs/a/b.md", ".github/workflows/x.yml", "LICENSE", "glama.json"]) {
       expect(DOC_ONLY.test(doc), doc).toBe(true);
     }
     for (const code of [

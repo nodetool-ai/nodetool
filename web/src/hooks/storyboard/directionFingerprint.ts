@@ -141,7 +141,7 @@ export function screenplayWithCreativeContext<T extends object>(
   }
   // The protocol screenplay schema is passthrough, but its shared TypeScript
   // interface predates this additive metadata field.
-  return { ...screenplay, creative_context: creativeContext } as unknown as T;
+  return { ...screenplay, creative_context: creativeContext };
 }
 
 export default directionFingerprint;
