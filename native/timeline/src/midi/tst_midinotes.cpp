@@ -45,6 +45,25 @@ QJsonObject noteWith(const QJsonObject& extra) {
 QJsonArray notesWith(const QJsonObject& extra) {
     return notesOf(nt::midi::setClipNotes(document(), {{"clipId", "c1"}, {"notes", QJsonArray{noteWith(extra)}}}));
 }
+nt::schema::Root typedRoot(const QJsonArray& notes, bool clipLocked = false) {
+    const auto raw = nt::midi::setClipNotes(document(), {{"clipId", "c1"}, {"notes", notes}});
+    auto clips = raw.value(u"clips").toArray();
+    auto clip = clips.at(0).toObject();
+    clip.insert("locked", clipLocked);
+    clips.replace(0, clip);
+    auto locked = raw;
+    locked.insert("clips", clips);
+    return std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(locked));
+}
+QJsonArray typedNotesOf(const nt::schema::Root& root) {
+    return root ? notesOf(root->toJson()) : QJsonArray{};
+}
+QJsonObject typedNote(const QJsonArray& notes, const QString& id) {
+    for (const auto& value : notes) {
+        if (value.toObject().value(u"id").toString() == id) { return value.toObject(); }
+    }
+    return {};
+}
 }  // namespace
 
 class TestMidiNotes : public QObject {
@@ -109,6 +128,47 @@ class TestMidiNotes : public QObject {
         const auto fractional = nt::midi::patchClipNotes("midi.resizeNotes", raw,
             {{"clipId", "c1"}, {"notes", QJsonArray{QJsonObject{{"id", "n"}, {"durationTick", 1}}}}});
         QCOMPARE(notesOf(fractional)[0].toObject().value("expression").toObject().value("pitch").toArray().last().toObject().value("value").toDouble(), -0.005);
+    }
+
+    void typedMoveClampsTheSelectionAsOneShape() {
+        const auto root = typedRoot({note(60, 90, 960, 480, "a"), note(125, 90, 100, 480, "b"), note(64, 90, 0, 480, "c")});
+        // Up by 5 stops where b reaches 127. a keeps its distance to b, and c is not selected.
+        auto moved = nt::midi::moveTypedNotes(root, "c1", {"a", "b"}, 0, 5);
+        QVERIFY(moved.root);
+        auto notes = typedNotesOf(moved.root);
+        QCOMPARE(typedNote(notes, "a").value("pitch").toInt(), 62);
+        QCOMPARE(typedNote(notes, "b").value("pitch").toInt(), 127);
+        QCOMPARE(typedNote(notes, "c"), typedNote(typedNotesOf(root), "c"));
+        // At 127 the selection cannot rise, and nothing changes.
+        QVERIFY(!nt::midi::moveTypedNotes(moved.root, "c1", {"a", "b"}, 0, 1).root);
+        // Down past 0 stops where a reaches pitch 0. Left past 0 stops where b reaches tick 0.
+        moved = nt::midi::moveTypedNotes(root, "c1", {"a", "missing", "b"}, -500, -100);
+        notes = typedNotesOf(moved.root);
+        QCOMPARE(typedNote(notes, "a").value("pitch").toInt(), 0);
+        QCOMPARE(typedNote(notes, "b").value("pitch").toInt(), 65);
+        QCOMPARE(typedNote(notes, "a").value("startTick").toInt(), 860);
+        QCOMPARE(typedNote(notes, "b").value("startTick").toInt(), 0);
+        // A wrong row hint falls back to a scan. Unknown ids, a locked clip and a non-finite delta change nothing.
+        const QHash<QString, std::size_t> stale{{"a", 2}, {"b", 0}};
+        notes = typedNotesOf(nt::midi::moveTypedNotes(root, "c1", {"a", "b"}, 1, 0, &stale).root);
+        QCOMPARE(typedNote(notes, "a").value("startTick").toInt(), 961);
+        QCOMPARE(typedNote(notes, "b").value("startTick").toInt(), 101);
+        QVERIFY(!nt::midi::moveTypedNotes(root, "c1", {"missing"}, 0, 1).root);
+        QVERIFY(!nt::midi::moveTypedNotes(typedRoot({note(60, 90, 0, 480, "a")}, true), "c1", {"a"}, 0, 1).root);
+        QVERIFY(!nt::midi::moveTypedNotes(root, "c1", {"a"}, qQNaN(), 1).root);
+        QVERIFY(!nt::midi::moveTypedNotes(root, "other", {"a"}, 0, 1).root);
+    }
+    void typedResizeKeepsAMinimumAndFitsTheExpression() {
+        auto withCurve = note(60, 90, 0, 480, "a");
+        withCurve.insert("expression", QJsonObject{{"pitch", QJsonArray{point(0, 0), point(480, 12)}}});
+        const auto root = typedRoot({withCurve, note(62, 90, 0, 3, "b")});
+        const auto resized = nt::midi::resizeTypedNotes(root, "c1", {"a", "b"}, -360, 1);
+        const auto notes = typedNotesOf(resized.root);
+        QCOMPARE(typedNote(notes, "a").value("durationTick").toInt(), 120);
+        QCOMPARE(typedNote(notes, "a").value("expression").toObject().value("pitch").toArray(), QJsonArray({point(0, 0), point(120, 3)}));
+        QCOMPARE(typedNote(notes, "b").value("durationTick").toInt(), 1);
+        // A length at its minimum stays, so the edit changes nothing.
+        QVERIFY(!nt::midi::resizeTypedNotes(resized.root, "c1", {"b"}, -1, 1).root);
     }
 
     void writesBothEventKindsAtomically() {

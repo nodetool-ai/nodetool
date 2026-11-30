@@ -136,6 +136,15 @@ class PianoRollController : public QObject {
     Q_INVOKABLE QVariantList selectedNotes(const QStringList& ids) const;
     Q_INVOKABLE QStringList selectNotes(const QString& action, const QStringList& ids = {}, double tick = 0) const;
     Q_INVOKABLE bool patchSelection(const QVariantList& values, const QStringList& replacedIds);
+    // Moves the notes `ids` by one shared tick and semitone delta as one undo entry. The delta is
+    // clamped so that no note leaves tick 0 or the pitch range. False when nothing moves.
+    Q_INVOKABLE bool moveSelection(const QStringList& ids, double deltaTick, double deltaPitch);
+    // Changes the length of the notes `ids` by `deltaTick`, never below `minTick`, as one undo entry.
+    Q_INVOKABLE bool resizeSelection(const QStringList& ids, double deltaTick, double minTick = 1);
+    // The inspector values of the notes `ids`, including the tool preview, read without a note
+    // conversion: {count, channel: {mixed, value}, releaseVelocity: {mixed, value}, and the
+    // velocity, pitch and startTick of the earliest note}. The pitch is -1 when no note is found.
+    Q_INVOKABLE QVariantMap selectionSummary(const QStringList& ids) const;
     Q_INVOKABLE QStringList splitNotes(const QStringList& ids, double tick);
     Q_INVOKABLE bool glueNotes(const QStringList& ids);
     Q_INVOKABLE bool finishNotes(const QString& action, const QStringList& ids);
@@ -183,6 +192,8 @@ class PianoRollController : public QObject {
     std::vector<nt::schema::MidiNote> m_toolNotes;
     QSet<QString> m_toolRemoved;
     bool applyPatch(const QString& name, QJsonObject payload);
+    // The note that the piano roll shows for `id`: the tool preview first, then the clip note.
+    const nt::schema::MidiNote* shownNote(const QString& id) const;
     struct DragNote {
         QString id;
         int row = 0;

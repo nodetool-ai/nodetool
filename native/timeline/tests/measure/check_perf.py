@@ -186,7 +186,9 @@ def main():
     base = loads(args.base_budget.read_text()) if args.base_budget else budget
     if base is not None:
         ratchet(budget, base, args.allow_new_budget)
-    frames = {'playback': 120, 'scroll': 120, 'zoom': 120, 'clip_drag': 90, 'note_drag': 60, 'model_change': 40, 'note_patch': 40}[args.scenario]
+    frames = {'playback': 120, 'scroll': 120, 'zoom': 120, 'clip_drag': 90, 'note_drag': 60, 'model_change': 40, 'note_patch': 40,
+              'trim_drag': 100, 'ripple_trim': 100, 'keyframe_drag': 100, 'effect_param_drag': 100,
+              'fader_drag': 100, 'split': 100, 'paste': 100, 'note_nudge': 60, 'note_nudge_all': 60}[args.scenario]
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QSG_RENDER_LOOP='basic',
                QT_SCALE_FACTOR='1', QT_FONT_DPI='96', QT_QUICK_CONTROLS_STYLE='Basic')
     if env.get('NT_TIMELINE_PERF_GPU') == '1':

@@ -733,6 +733,60 @@ bool PianoRollController::patchSelection(const QVariantList& values, const QStri
     return applyPatch("midi.patchNotes", {{"notes", updates}, {"addedNotes", additions},
         {"noteIds", QJsonArray::fromStringList(QStringList(remaining.begin(), remaining.end()))}});
 }
+bool PianoRollController::moveSelection(const QStringList& ids, double deltaTick, double deltaPitch) {
+    if (!editable() || ids.isEmpty()) { return false; }
+    // The edit runs inside applyEdit and reads the row index of the current notes as a hint.
+    const auto& rows = m_noteIndex;
+    const auto clipId = m_clipId;
+    return m_timeline->applyEdit(QStringLiteral("midi.moveNotes"), QJsonObject{{"clipId", clipId}},
+        nt::app::Edit([&rows, &clipId, &ids, deltaTick, deltaPitch](const nt::schema::Root& root, const QJsonObject&) {
+            return nt::midi::moveTypedNotes(root, clipId, ids, deltaTick, deltaPitch, &rows);
+        })) != 0;
+}
+bool PianoRollController::resizeSelection(const QStringList& ids, double deltaTick, double minTick) {
+    if (!editable() || ids.isEmpty()) { return false; }
+    const auto& rows = m_noteIndex;
+    const auto clipId = m_clipId;
+    return m_timeline->applyEdit(QStringLiteral("midi.resizeNotes"), QJsonObject{{"clipId", clipId}},
+        nt::app::Edit([&rows, &clipId, &ids, deltaTick, minTick](const nt::schema::Root& root, const QJsonObject&) {
+            return nt::midi::resizeTypedNotes(root, clipId, ids, deltaTick, minTick, &rows);
+        })) != 0;
+}
+const nt::schema::MidiNote* PianoRollController::shownNote(const QString& id) const {
+    for (const auto& note : m_toolNotes) { if (note.id == id) { return &note; } }
+    if (m_toolRemoved.contains(id)) { return nullptr; }
+    const auto row = m_noteIndex.constFind(id);
+    const auto& notes = typedNotes();
+    return row == m_noteIndex.cend() || *row >= notes.size() ? nullptr : &notes[*row];
+}
+QVariantMap PianoRollController::selectionSummary(const QStringList& ids) const {
+    // The order of selectedNotes(): clip rows first, notes without a row after them.
+    std::vector<std::pair<int, const nt::schema::MidiNote*>> rows;
+    rows.reserve(static_cast<std::size_t>(ids.size()));
+    for (const auto& id : ids) {
+        const auto* note = shownNote(id);
+        if (!note) { continue; }
+        const auto row = m_noteIndex.constFind(id);
+        rows.emplace_back(row == m_noteIndex.cend() ? maxNotes() : static_cast<int>(*row), note);
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const nt::schema::MidiNote* first = nullptr;
+    int64_t channel = 0, release = 0;
+    bool channelMixed = false, releaseMixed = false;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& note = *rows[i].second;
+        if (i == 0) { channel = note.channelOr(0); release = note.releaseVelocityOr(0); }
+        channelMixed = channelMixed || note.channelOr(0) != channel;
+        releaseMixed = releaseMixed || note.releaseVelocityOr(0) != release;
+        if (!first || note.startTick < first->startTick) { first = &note; }
+    }
+    return {{"count", static_cast<int>(rows.size())},
+            {"channel", QVariantMap{{"mixed", channelMixed}, {"value", static_cast<qint64>(channel)}}},
+            {"releaseVelocity", QVariantMap{{"mixed", releaseMixed}, {"value", static_cast<qint64>(release)}}},
+            {"velocity", first ? static_cast<qint64>(first->velocity) : qint64{100}},
+            {"pitch", first ? static_cast<qint64>(first->pitch) : qint64{-1}},
+            {"startTick", first ? static_cast<qint64>(first->startTick) : qint64{0}}};
+}
 bool PianoRollController::beginTool(const QString& kind) {
     cancelNoteDrag(); cancelTool();
     if (!editable() || (kind != "pencil" && kind != "brush" && kind != "erase" && kind != "expression")) { return false; }

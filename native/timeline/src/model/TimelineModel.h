@@ -226,6 +226,8 @@ public:
     quint64 externalEditGeneration() const { return m_externalEditGeneration; }
     // Receivers that the keyed notifiers reached, for the perf harness.
     qint64 keyedListenerCalls() const { return m_keyedListenerCalls; }
+    // Rows and headers that the JSON views encoded, for the perf harness.
+    qint64 jsonViewEncodes() const { return m_jsonView.encodes(); }
 
     // The document as the server holds it (D9 boundary): derived from `m_root`.
     QJsonArray clipsJson() const;

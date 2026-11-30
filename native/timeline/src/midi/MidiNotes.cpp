@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace nt::midi {
 namespace {
@@ -605,6 +606,149 @@ nt::app::EditResult setTypedClipEvents(const schema::Root& before, const QJsonOb
     });
     if (nextRoot == before) { return {}; }
     return {nextRoot, {}};
+}
+
+namespace {
+
+// The largest tick a note takes (2^53 - 1). It also keeps the casts to int64_t defined.
+constexpr double kMaxTick = 9007199254740991.0;
+
+// Math.round at the QML boundary: half steps round up, also below zero.
+double roundHalfUp(double value) { return std::floor(value + 0.5); }
+
+// The rows of the notes that `ids` name, ascending and without repeats.
+std::vector<std::size_t> noteRows(const schema::List<schema::MidiNote>& notes, const QStringList& ids,
+                                  const QHash<QString, std::size_t>* hint) {
+    std::vector<std::size_t> rows;
+    rows.reserve(static_cast<std::size_t>(ids.size()));
+    bool hinted = hint != nullptr;
+    if (hinted) {
+        for (const auto& id : ids) {
+            const auto row = hint->constFind(id);
+            if (row == hint->cend()) { continue; }
+            if (*row >= notes.size() || notes[*row].id != id) { hinted = false; break; }
+            rows.push_back(*row);
+        }
+    }
+    if (!hinted) {
+        rows.clear();
+        QHash<QString, std::size_t> positions;
+        positions.reserve(static_cast<qsizetype>(notes.size()));
+        std::size_t row = 0;
+        for (const auto& note : notes) { positions.insert(note.id, row++); }
+        for (const auto& id : ids) {
+            const auto found = positions.constFind(id);
+            if (found != positions.cend()) { rows.push_back(*found); }
+        }
+    }
+    std::sort(rows.begin(), rows.end());
+    rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+    return rows;
+}
+
+// The curve value at `tick`: the kind's neutral before the first point, linear between
+// points, held after the last (PianoRollNotes.js expressionValueAt).
+double expressionValueAt(const schema::List<schema::MidiExpressionPoint>& points, double neutral, int64_t tick) {
+    if (points.empty() || tick < points[0].tick) { return neutral; }
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (points[i].tick < tick) { continue; }
+        if (i == 0 || points[i].tick == tick) { return points[i].value; }
+        const auto& from = points[i - 1];
+        const auto span = static_cast<double>(points[i].tick - from.tick);
+        return from.value + (points[i].value - from.value) * static_cast<double>(tick - from.tick) / span;
+    }
+    return points[points.size() - 1].value;
+}
+
+// The note with its expression cut to its length (PianoRollNotes.js fitExpression). A cut
+// curve ends at the note end with its value there, rounded to two decimals.
+schema::MidiNote fitTypedExpression(schema::MidiNote note) {
+    if (!note.expression()) { return note; }
+    auto expression = note.expression()->get();
+    const int64_t end = note.durationTick;
+    bool changed = false;
+    const auto fit = [&](std::optional<schema::List<schema::MidiExpressionPoint>>& curve, double neutral) {
+        if (!curve) { return; }
+        std::vector<schema::MidiExpressionPoint> kept;
+        for (const auto& point : *curve) {
+            if (point.tick <= end) { kept.push_back(point); }
+        }
+        if (kept.size() == curve->size()) { return; }
+        changed = true;
+        if (kept.empty() || kept.back().tick < end) {
+            const double value = roundHalfUp(expressionValueAt(*curve, neutral, end) * 100) / 100;
+            kept.push_back(schema::MidiExpressionPoint{}.withTick(end).withValue(value));
+        }
+        curve = schema::List<schema::MidiExpressionPoint>(kept.begin(), kept.end());
+    };
+    fit(expression.pitch, 0);
+    fit(expression.volume, 1);
+    fit(expression.pan, 0);
+    fit(expression.brightness, 0.5);
+    if (!changed) { return note; }
+    note.editCold([&](schema::MidiNoteCold& cold) { cold.expression = schema::Box<schema::MidiNoteExpression>(std::move(expression)); });
+    return note;
+}
+
+// Applies `change` to the notes at `rows` and installs the list. No result when no note changes.
+template <typename Change>
+nt::app::EditResult changeTypedNotes(const schema::Root& before, std::size_t clipIdx,
+                                     const std::vector<std::size_t>& rows, Change&& change) {
+    auto notes = *before->clips[clipIdx].get().notes;
+    bool changed = false;
+    for (const auto row : rows) {
+        auto next = change(notes[row]);
+        if (next == notes[row]) { continue; }
+        changed = true;
+        notes = std::move(notes).set(row, std::move(next));
+    }
+    if (!changed) { return {}; }
+    const auto nextRoot = app::updateClipAt(before, clipIdx, [&](schema::TimelineClip clip) {
+        clip.notes = std::move(notes);
+        return clip;
+    });
+    if (nextRoot == before) { return {}; }
+    return {nextRoot, {}};
+}
+
+}  // namespace
+
+nt::app::EditResult moveTypedNotes(const schema::Root& before, const QString& clipId, const QStringList& ids,
+                                   double deltaTick, double deltaPitch, const QHash<QString, std::size_t>* rows) {
+    std::size_t clipIdx = 0;
+    if (!std::isfinite(deltaTick) || !std::isfinite(deltaPitch) || !isEditableTypedMidiClip(before, clipId, true, clipIdx)) { return {}; }
+    const auto& clip = before->clips[clipIdx].get();
+    if (!clip.notes) { return {}; }
+    const auto chosen = noteRows(*clip.notes, ids, rows);
+    if (chosen.empty()) { return {}; }
+    int64_t minStart = std::numeric_limits<int64_t>::max(), minPitch = 127, maxPitch = 0;
+    for (const auto row : chosen) {
+        const auto& note = (*clip.notes)[row];
+        minStart = std::min(minStart, note.startTick);
+        minPitch = std::min(minPitch, note.pitch);
+        maxPitch = std::max(maxPitch, note.pitch);
+    }
+    const auto dt = static_cast<int64_t>(std::max(-static_cast<double>(minStart), std::clamp(roundHalfUp(deltaTick), -kMaxTick, kMaxTick)));
+    const auto dp = static_cast<int64_t>(std::max(-static_cast<double>(minPitch),
+        std::min(static_cast<double>(127 - maxPitch), std::clamp(roundHalfUp(deltaPitch), -kMaxTick, kMaxTick))));
+    if (dt == 0 && dp == 0) { return {}; }
+    return changeTypedNotes(before, clipIdx, chosen, [dt, dp](const schema::MidiNote& note) {
+        return note.withStartTick(note.startTick + dt).withPitch(note.pitch + dp);
+    });
+}
+
+nt::app::EditResult resizeTypedNotes(const schema::Root& before, const QString& clipId, const QStringList& ids,
+                                     double deltaTick, double minTick, const QHash<QString, std::size_t>* rows) {
+    std::size_t clipIdx = 0;
+    if (!std::isfinite(deltaTick) || !isEditableTypedMidiClip(before, clipId, true, clipIdx)) { return {}; }
+    const auto& clip = before->clips[clipIdx].get();
+    if (!clip.notes) { return {}; }
+    const auto chosen = noteRows(*clip.notes, ids, rows);
+    const double shortest = std::max(1.0, std::isfinite(minTick) && minTick != 0 ? std::min(roundHalfUp(minTick), kMaxTick) : 1.0);
+    return changeTypedNotes(before, clipIdx, chosen, [shortest, deltaTick](const schema::MidiNote& note) {
+        const double length = std::max(shortest, std::min(roundHalfUp(static_cast<double>(note.durationTick) + deltaTick), kMaxTick));
+        return fitTypedExpression(note.withDurationTick(static_cast<int64_t>(length)));
+    });
 }
 
 nt::app::EditResult patchTypedNotes(const QString& name, const schema::Root& before, const QJsonObject& payload) {

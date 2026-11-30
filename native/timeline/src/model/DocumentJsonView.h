@@ -30,6 +30,7 @@ public:
         header.setOmitted(Field::Tracks);
         header.setOmitted(Field::Clips);
         QJsonObject result = header.toJson();
+        ++m_encodes;
         if (doc.has(Field::Tracks)) { result.insert(QStringLiteral("tracks"), tracks(root)); }
         if (doc.has(Field::Clips)) { result.insert(QStringLiteral("clips"), clips(root)); }
         m_documentRoot = root;
@@ -71,6 +72,8 @@ public:
 
     // The count of cached clip and track objects.
     qsizetype cachedRows() const { return m_clipCache.byAddress.size() + m_trackCache.byAddress.size(); }
+    // The count of toJson calls: one per encoded row or document header. A cached object adds nothing.
+    qint64 encodes() const { return m_encodes; }
 
 private:
     template <typename T>
@@ -81,7 +84,7 @@ private:
     };
 
     template <typename T>
-    static QJsonObject row(const nt::schema::Box<T>& box, Cache<T>& cache) {
+    QJsonObject row(const nt::schema::Box<T>& box, Cache<T>& cache) {
         const void* key = &box.get();
         const auto found = cache.byAddress.constFind(key);
         if (found != cache.byAddress.cend()) { return found->second; }
@@ -91,6 +94,7 @@ private:
             cache.byAddress.remove(*previous);
         }
         QJsonObject object = box.get().toJson();
+        ++m_encodes;
         cache.byAddress.insert(key, {box, object});
         cache.byId.insert(id, key);
         return object;
@@ -99,7 +103,7 @@ private:
     // Encodes the rows and keeps only their entries, so the cache holds one
     // document's boxes.
     template <typename T>
-    static QJsonArray rows(const nt::schema::Rows<T>& list, Cache<T>& cache) {
+    QJsonArray rows(const nt::schema::Rows<T>& list, Cache<T>& cache) {
         Cache<T> retained;
         retained.byAddress.reserve(static_cast<qsizetype>(list.size()));
         retained.byId.reserve(static_cast<qsizetype>(list.size()));
@@ -107,7 +111,9 @@ private:
         for (const auto& box : list) {
             const void* key = &box.get();
             const auto found = cache.byAddress.constFind(key);
-            QJsonObject object = found != cache.byAddress.cend() ? found->second : box.get().toJson();
+            const bool cached = found != cache.byAddress.cend();
+            QJsonObject object = cached ? found->second : box.get().toJson();
+            if (!cached) { ++m_encodes; }
             array.append(object);
             retained.byAddress.insert(key, {box, std::move(object)});
             retained.byId.insert(box.get().id, key);
@@ -124,4 +130,5 @@ private:
     QJsonArray m_tracks;
     Cache<nt::schema::TimelineClip> m_clipCache;
     Cache<nt::schema::TimelineTrack> m_trackCache;
+    qint64 m_encodes = 0;
 };

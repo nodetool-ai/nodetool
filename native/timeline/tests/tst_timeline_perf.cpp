@@ -1,4 +1,5 @@
 #include "app/startup/QmlGcStep.h"
+#include "audio/automation/Automation.h"
 #include "edit/keyframes/ClipInspectorController.h"
 #include "measure/StressDocument.h"
 #include "DockLayoutStore.h"
@@ -52,6 +53,7 @@
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QWheelEvent>
 #include <qpa/qwindowsysteminterface.h>
 
@@ -563,7 +565,7 @@ int main(int argc, char* argv[]) try {
     app.setApplicationName(QStringLiteral("NodeToolTimelineF6"));
 
     QCommandLineParser parser;
-    parser.addOption({QStringLiteral("scenario"), QStringLiteral("playback|scroll|zoom|clip_drag|note_drag|model_change|note_patch"), QStringLiteral("name"), QStringLiteral("playback")});
+    parser.addOption({QStringLiteral("scenario"), QStringLiteral("playback|scroll|zoom|clip_drag|note_drag|model_change|note_patch|trim_drag|ripple_trim|keyframe_drag|effect_param_drag|fader_drag|split|paste|note_nudge|note_nudge_all"), QStringLiteral("name"), QStringLiteral("playback")});
     parser.addOption({QStringLiteral("frames"), QStringLiteral("Measured frames"), QStringLiteral("n"), QStringLiteral("90")});
     parser.addOption({QStringLiteral("warmup"), QStringLiteral("Warmup frames"), QStringLiteral("n"), QStringLiteral("15")});
     parser.addOption({QStringLiteral("width"), QStringLiteral("Viewport width"), QStringLiteral("px"), QStringLiteral("1920")});
@@ -587,9 +589,21 @@ int main(int argc, char* argv[]) try {
     const QSize viewSize(parser.value(QStringLiteral("width")).toInt(), parser.value(QStringLiteral("height")).toInt());
 
     StressStats stress;
-    const auto parsed = nt::parseTimeline(buildStressDocument(stress));
+    auto stressDocument = buildStressDocument(stress);
+    if (scenario == "effect_param_drag") {
+        // The parameter drag needs one effect on the first video clip.
+        auto clips = stressDocument["clips"].toArray();
+        auto first = clips[0].toObject();
+        if (first["id"].toString() != "clip-v-0-0") { return 2; }
+        first.insert("effects", QJsonArray{QJsonObject{{"id", "perf-blur"}, {"type", "blur"}, {"enabled", true}, {"radius", 4}}});
+        clips[0] = first;
+        stressDocument.insert("clips", clips);
+    }
+    const auto parsed = nt::parseTimeline(stressDocument);
     if (!parsed.timeline || stress.tracks != 64 || stress.clips != 2000 || stress.midiNotes != 20000 || stress.markers != 500) { return 2; }
 
+    // The app registers the mixer edits at startup (src/audio/automation/Registrations.cpp).
+    nt::automation::registerEdits();
     MeasuredTimelineModel model;
     model.setTimeline(*parsed.timeline);
 
@@ -776,11 +790,15 @@ int main(int argc, char* argv[]) try {
     if (!dockStore) { return 2; }
     dockStore->dispatch({{"type", "reveal"}, {"panelId", "markers"}});
     dockStore->dispatch({{"type", "reveal"}, {"panelId", "effectControls"}});
+    if (scenario == "fader_drag") {
+        dockStore->dispatch({{"type", "reveal"}, {"panelId", "mixer"}});
+    }
     if (scenario == "model_change") {
         dockStore->dispatch({{"type", "reveal"}, {"panelId", "inspector"}});
         dockStore->dispatch({{"type", "reveal"}, {"panelId", "mixer"}});
     }
-    if (scenario == "note_drag" || scenario == "model_change" || scenario == "note_patch") {
+    const bool noteNudge = scenario == "note_nudge" || scenario == "note_nudge_all";
+    if (scenario == "note_drag" || scenario == "model_change" || scenario == "note_patch" || noteNudge) {
         dockStore->dispatch({{"type", "reveal"}, {"panelId", "pianoRoll"}});
     }
 
@@ -820,7 +838,7 @@ int main(int argc, char* argv[]) try {
     view->zoomTo(15.0, 0.0);
     view->setScrollLeftPx(0);
     view->setScrollTopPx(0);
-    gestures->setSelection({(scenario == "model_change" || scenario == "note_patch") ? QStringLiteral("clip-midi-hero") : QStringLiteral("clip-v-0-0")});
+    gestures->setSelection({(scenario == "model_change" || scenario == "note_patch") ? QStringLiteral("clip-midi-hero") : scenario == "keyframe_drag" ? QStringLiteral("clip-v-0-1") : QStringLiteral("clip-v-0-0")});
     for (int i = 0; i < warmup; ++i) renderFrame();
     if (!gpu && window.grabWindow().isNull()) { return 6; }
 
@@ -832,6 +850,16 @@ int main(int argc, char* argv[]) try {
         QWheelEvent ev(scenePos, scenePos, pixelDelta, QPoint(), Qt::NoButton, mods, Qt::NoScrollPhase, false);
         QCoreApplication::sendEvent(&window, &ev);
     };
+    // A key press and release as the platform delivers them: the shortcut override first, then
+    // the key events. QTest::keyClick also runs processEvents, which would render inside the action.
+    ulong keyStamp = 0;
+    auto sendKey = [&](Qt::Key key, Qt::KeyboardModifiers mods) {
+        keyStamp += 10;
+        if (!qt_sendShortcutOverrideEvent(&window, keyStamp, key, mods)) {
+            qt_handleKeyEvent(&window, QEvent::KeyPress, key, mods);
+        }
+        qt_handleKeyEvent(&window, QEvent::KeyRelease, key, mods);
+    };
     auto sendPinch = [&](QPointF scenePos, double value) {
         QNativeGestureEvent ev(Qt::ZoomNativeGesture, touchpadDevice.get(), 2, scenePos, scenePos, scenePos, value, {}, 0);
         QCoreApplication::sendEvent(&window, &ev);
@@ -840,6 +868,7 @@ int main(int argc, char* argv[]) try {
     const QPointF lanesCenter = area->mapToScene(QPointF(area->lanesLeft() + 400, area->rowsTop() + 80));
 
     QPointF dragStart;
+    QPointF releaseOffset(80, 0);
     bool dragActive = false;
     QQuickItem* pianoGrid = pianoRoll ? findItemByName(pianoRoll, QStringLiteral("pianoRollGrid")) : nullptr;
 
@@ -854,6 +883,49 @@ int main(int argc, char* argv[]) try {
             dragActive = true;
         } else {
             std::fprintf(stderr, "error: no visible clip found for clip_drag\n");
+            return 2;
+        }
+    } else if (scenario == "trim_drag" || scenario == "ripple_trim") {
+        gestures->setRippleMode(scenario == "ripple_trim");
+        auto* clipItem = findItemByName(root, QStringLiteral("clip-clip-v-0-0"));
+        auto* handle = clipItem ? findItemByName(clipItem, QStringLiteral("clipTrimEnd")) : nullptr;
+        if (!handle || !handle->isVisible()) {
+            std::fprintf(stderr, "error: no visible trim handle for %s\n", qPrintable(scenario));
+            return 2;
+        }
+        dragStart = handle->mapToScene(QPointF(handle->width() * 0.5, handle->height() * 0.5));
+        sendMouse(dragStart, Qt::LeftButton, Qt::LeftButton, QEvent::MouseButtonPress);
+        renderFrame();
+        dragActive = true;
+    } else if (scenario == "keyframe_drag") {
+        // clip-v-0-1 has no preset animation. Two opacity keys at 0 and 1000 ms clip time,
+        // and the loop moves the second one.
+        const auto stopwatch = model.applyEdit("keyframes.stopwatch", {{"clipId", "clip-v-0-1"}, {"row", "opacity"}, {"atMs", 0.0}});
+        const auto input = model.applyEdit("keyframes.input", {{"clipId", "clip-v-0-1"}, {"row", "opacity"}, {"input", 0}, {"value", 0.5}, {"atMs", 1000.0}});
+        if (stopwatch == 0 || input == 0) {
+            std::fprintf(stderr, "error: keyframe_drag setup failed (stopwatch %d, input %d)\n", stopwatch != 0, input != 0);
+            return 2;
+        }
+        model.undoStack()->clear();
+        renderFrame();
+    } else if (scenario == "paste") {
+        // Copy edits the clipboard only, and leaves the document and the undo stack.
+        model.applyEdit("copy", {{"selectedIds", QJsonArray{"clip-v-0-0"}}});
+    } else if (noteNudge) {
+        // Option-Up and Option-Down on the focused piano roll, with 200 or all 2000 notes selected.
+        if (!pianoRoll || pianoRollNotesCount != 2000) {
+            std::fprintf(stderr, "error: pianoRoll not ready for %s\n", qPrintable(scenario));
+            return 2;
+        }
+        QVariantList sel;
+        const int selected = scenario == "note_nudge_all" ? 2000 : 200;
+        for (int i = 0; i < selected; ++i) { sel.append(QStringLiteral("clip-midi-hero-n%1").arg(i)); }
+        pianoRoll->setProperty("selectedIds", sel);
+        window.requestActivate();
+        pianoRoll->forceActiveFocus();
+        renderFrame();
+        if (!pianoRoll->hasActiveFocus()) {
+            std::fprintf(stderr, "error: pianoRoll has no active focus\n");
             return 2;
         }
     } else if (scenario == QLatin1String("note_drag")) {
@@ -1067,6 +1139,12 @@ int main(int argc, char* argv[]) try {
     if (scenario == "note_drag" && !noteLayer) { return 10; }
     const int noteBuildsBefore = noteLayer ? noteLayer->contentBuildCount() : 0;
     int workloadError = 0;
+    const auto measuredEdit = [&](const char* name, const QJsonObject& payload, int frame) {
+        if (model.applyEdit(QString::fromLatin1(name), payload) == 0) {
+            std::fprintf(stderr, "error: %s changed nothing at frame %d\n", name, frame);
+            workloadError = 3;
+        }
+    };
     QJsonArray operations, visibleStates;
     std::vector<double> undoMs, redoMs;
     std::vector<QImage> diagnosticFrames;
@@ -1078,6 +1156,8 @@ int main(int argc, char* argv[]) try {
         QCoreApplication::processEvents();
     }
     model.resetListeners();
+    const qint64 jsonEncodesBefore = model.jsonViewEncodes();
+    const int undoCountBefore = model.undoStack()->count();
     const double tWall0 = nowMs();
 
     for (int fIdx = 0; fIdx < frames; ++fIdx) {
@@ -1168,6 +1248,28 @@ int main(int argc, char* argv[]) try {
             const double dx = 8.0 + (fIdx * 2.5);
             const double dy = ((fIdx % 16) - 8) * 1.5;
             sendMouse(dragStart + QPointF(dx, dy), Qt::LeftButton, Qt::NoButton, QEvent::MouseMove);
+        } else if (scenario == "trim_drag" || scenario == "ripple_trim") {
+            releaseOffset = QPointF(-(6.0 + fIdx * 1.5), 0.0);
+            sendMouse(dragStart + releaseOffset, Qt::LeftButton, Qt::NoButton, QEvent::MouseMove);
+        } else if (scenario == "keyframe_drag") {
+            measuredEdit("keyframes.move", {{"clipId", "clip-v-0-1"}, {"row", "opacity"},
+                    {"fromMs", 1000.0 + fIdx * 20.0}, {"toMs", 1020.0 + fIdx * 20.0}}, fIdx);
+        } else if (scenario == "effect_param_drag") {
+            measuredEdit("keyframes.input", {{"clipId", "clip-v-0-0"}, {"row", "effect:perf-blur:radius"},
+                    {"input", 0}, {"value", 2.0 + fIdx % 17}, {"atMs", QJsonValue::Null}}, fIdx);
+        } else if (scenario == "fader_drag") {
+            measuredEdit("setTrackVolume", {{"trackId", "track-a-0"}, {"db", -20.0 + fIdx * 0.2}}, fIdx);
+        } else if (scenario == "split") {
+            // One audio clip each frame, cut at its middle.
+            const int track = fIdx % 16;
+            const int column = fIdx / 16;
+            measuredEdit("splitClipAtTime", {{"clipId", QStringLiteral("clip-a-%1-%2").arg(track).arg(column)},
+                    {"atMs", column * 5600.0 + 2450.0}}, fIdx);
+        } else if (scenario == "paste") {
+            measuredEdit("paste", {{"atMs", 1000.0 + fIdx * 1750.0}}, fIdx);
+        } else if (noteNudge) {
+            // Up, Up, Down: each press is one edit, and the selection rises one semitone per cycle.
+            sendKey(fIdx % 3 == 2 ? Qt::Key_Down : Qt::Key_Up, Qt::AltModifier);
         }
         if (parser.isSet("refresh-oracle")) {
             ChangeSet refresh;
@@ -1209,7 +1311,7 @@ int main(int argc, char* argv[]) try {
         polishMs.push_back(f2 - f1);
         creations.classify();
         frameMs.push_back(f2 - f0 - checkMs);
-        if (scenario == "model_change" || scenario == "note_patch") {
+        if (scenario == "model_change" || scenario == "note_patch" || noteNudge) {
             QJsonObject delta;
             for (auto it = phases.begin(); it != phases.end(); ++it) {
                 delta[it.key()] = it.value().toDouble() - priorPhases[it.key()].toDouble();
@@ -1231,10 +1333,23 @@ int main(int argc, char* argv[]) try {
     if (scenario == "note_drag") {
         counters["noteLayerRebuildsDuringDrag"] = noteLayer->contentBuildCount() - noteBuildsBefore;
     }
+    if (noteNudge) {
+        // Each press is one undo entry. A selected note rises one semitone per three presses, an unselected one stays.
+        const auto before = *parsed.timeline->findClip("clip-midi-hero")->node.get().notes;
+        const auto after = *model.findSchemaClip(QStringLiteral("clip-midi-hero"))->notes;
+        const int lastSelected = scenario == "note_nudge_all" ? 1999 : 199;
+        const auto rise = [&](int row) { return after[static_cast<std::size_t>(row)].pitch - before[static_cast<std::size_t>(row)].pitch; };
+        if (model.undoStack()->count() - undoCountBefore != frames || rise(0) != frames / 3 || rise(lastSelected) != frames / 3
+            || (lastSelected < 1999 && rise(lastSelected + 1) != 0)) {
+            std::fprintf(stderr, "error: %s moved the wrong notes (entries %d, rise %lld)\n", qPrintable(scenario),
+                model.undoStack()->count() - undoCountBefore, static_cast<long long>(rise(0)));
+            workloadError = 3;
+        }
+    }
     double releaseMs = 0;
     if (dragActive) {
         const double releaseStart = nowMs();
-        sendMouse(dragStart + QPointF(80, 0), Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease);
+        sendMouse(dragStart + releaseOffset, Qt::NoButton, Qt::LeftButton, QEvent::MouseButtonRelease);
         renderFrame();
         releaseMs = nowMs() - releaseStart;
     }
@@ -1248,6 +1363,9 @@ int main(int argc, char* argv[]) try {
     // Include deferred persistence in the work budget, including flush failures.
     if (!localSaver.flush()) { return 11; }
     const double tWall1 = nowMs();
+    // JSON objects that the model's JSON views encoded for the edits, the gestures and the
+    // panels during the timed work. The JSON adapter's decode counts as jsonParses.
+    counters["editJsonConversions"] = model.jsonViewEncodes() - jsonEncodesBefore;
     // Diagnostics encode retained entities outside the measured work interval.
     counters["bytesKeptPerUndoStep"] = model.undoRetainedEntityBytes();
     counters["snapshotClipsKeptPerUndoStep"] = model.undoRetainedSnapshotClips();
@@ -1444,7 +1562,7 @@ int main(int argc, char* argv[]) try {
     if (scenario == "scroll" && (reboundClipRows == 0 || reboundTrackRows == 0)) { return 7; }
     if (scenario == "note_drag" && (liveNoteCount != 2000 || model.findClip(QStringLiteral("clip-midi-hero"))->node.get().notes == parsed.timeline->findClip("clip-midi-hero")->node.get().notes)) { return 8; }
     if (workloadError) { return workloadError; }
-    return ((scenario == "clip_drag" || scenario == "note_drag" || (scenario == "model_change" || scenario == "note_patch")) && !changed) ? 4 : 0;
+    return (scenario != "playback" && scenario != "scroll" && scenario != "zoom" && !changed) ? 4 : 0;
 } catch (const std::exception& error) {
     std::fprintf(stderr, "measurement failed: %s\n", error.what());
     return 2;

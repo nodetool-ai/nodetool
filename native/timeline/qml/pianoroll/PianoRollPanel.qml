@@ -223,7 +223,7 @@ Rectangle {
         timeline: root.editor ? root.editor.timeline : null
         onClipIdChanged: root.framed = false
         onNotesReset: { root.cancelNotePreview(); root.pruneSelection() }
-        onNotesPatched: ids => { root.cancelNotePreview(); root.pruneSelection() }
+        onNotesPatched: { root.cancelNotePreview(); root.pruneSelection() }
         onToolChanged: root.toolRevision += 1
         onControllersChanged: root.pruneSelection()
         onWindowChanged: { root.cancelNotePreview(); root.pruneSelection(); root.frameIfNeeded() }
@@ -318,10 +318,19 @@ Rectangle {
     }
     // Ticks of the lane's points are measured from this tick.
     readonly property real laneBaseTick: laneInfo.type === "expression" && editingNote ? editingNote.startTick : 0
-    readonly property var channelState: Notes.commonValue(selectedNotes(), selectedIds, "channel", 0)
-    readonly property var releaseState: Notes.commonValue(selectedNotes(), selectedIds, "releaseVelocity", 0)
+    // One typed read of the selection for the inspector, with no note conversion. The scalar
+    // dependencies refresh it after an edit or a tool preview.
+    readonly property var selectionSummary: {
+        const revision = controller.noteRevision
+        const active = controller.toolActive
+        const toolRevision = root.toolRevision
+        return controller.selectionSummary(selectedIds)
+    }
+    readonly property var channelState: selectionSummary.channel
+    readonly property var releaseState: selectionSummary.releaseVelocity
     // The velocity slider follows the earliest selected note, including its preview.
     readonly property int shownVelocity: {
+        if (!controller.noteDragActive) return selectionSummary.velocity
         let first = null
         for (const note of selectedNotes()) {
             if (selectedSet[note.id] && (first === null || note.startTick < first.startTick)) {
@@ -347,10 +356,9 @@ Rectangle {
         } else if (hoverPitch >= 0) {
             pitch = hoverPitch
             tick = hoverTick
-        } else {
-            let first = null
-            for (const note of selectedNotes()) if (selectedSet[note.id] && (first === null || note.startTick < first.startTick)) { first = note }
-            if (first) { pitch = first.pitch; tick = first.startTick }
+        } else if (selectionSummary.count > 0) {
+            pitch = selectionSummary.pitch
+            tick = selectionSummary.startTick
         }
         return Tools.positionText(pitch, tick, gridPhaseTick, beatTicks, controller.beatsPerBar)
     }
@@ -500,11 +508,12 @@ Rectangle {
             root.selectedIds = gridMouse.drag.selectionBefore
             gridMouse.drag = null
         }
-        gridMouse.marquee = null
+        // Each write notifies its bindings, also with an equal value, so only a set value is cleared.
+        if (gridMouse.marquee !== null) gridMouse.marquee = null
         controller.cancelTool()
-        root.dragIds = []
-        root.velocityGesture = null
-        velocityMouse.gesture = null
+        if (root.dragIds.length > 0) root.dragIds = []
+        if (root.velocityGesture !== null) root.velocityGesture = null
+        if (velocityMouse.gesture !== null) velocityMouse.gesture = null
         controller.cancelNoteDrag()
     }
 
@@ -647,7 +656,7 @@ Rectangle {
     function velocityCancel() { velocityGesture = null; controller.cancelNoteDrag() }
 
     function runAction(id) {
-        const current = selectedNotes(), ids = selectedIds
+        const ids = selectedIds
         if (!controller.valid) return
         switch (id) {
         case "undo": if (undoStack) undoStack.undo(); return
@@ -692,11 +701,11 @@ Rectangle {
         switch (id) {
         case "cut": clipboard = selectedNotes(); controller.removeNotes(ids); selectedIds = []; break
         case "delete": controller.removeNotes(ids); selectedIds = []; break
-        case "mute": write(Notes.toggleMute(current, ids)); break
-        case "transposeUp": write(Notes.moveNotes(current, ids, 0, 1)); break
-        case "transposeDown": write(Notes.moveNotes(current, ids, 0, -1)); break
-        case "octaveUp": write(Notes.moveNotes(current, ids, 0, 12)); break
-        case "octaveDown": write(Notes.moveNotes(current, ids, 0, -12)); break
+        case "mute": write(Notes.toggleMute(selectedNotes(), ids)); break
+        case "transposeUp": controller.moveSelection(ids, 0, 1); break
+        case "transposeDown": controller.moveSelection(ids, 0, -1); break
+        case "octaveUp": controller.moveSelection(ids, 0, 12); break
+        case "octaveDown": controller.moveSelection(ids, 0, -12); break
         case "forceLegato": controller.finishNotes("forceLegato", ids); break
         case "removeOverlaps": controller.finishNotes("removeOverlaps", ids); break
         case "deleteDuplicates":
@@ -713,7 +722,6 @@ Rectangle {
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
         const alt = (event.modifiers & Qt.AltModifier) !== 0
         const ids = root.selectedIds
-        const current = root.selectedNotes()
         if (event.key === Qt.Key_Escape && (controller.noteDragActive || gridMouse.drag || root.velocityGesture)) {
             root.cancelNotePreview()
             event.accepted = true
@@ -765,20 +773,21 @@ Rectangle {
             root.selectedIds = controller.splitNotes(ids, root.playheadTick())
             event.accepted = true
         } else if (ctrl && (event.key === Qt.Key_D || event.key === Qt.Key_R)) {
-            const chosen = root.selectedNotes()
+            const current = root.selectedNotes()
             let low = Infinity, high = 0
-            for (const note of chosen) { low = Math.min(low, note.startTick); high = Math.max(high, note.startTick + note.durationTick) }
+            for (const note of current) { low = Math.min(low, note.startTick); high = Math.max(high, note.startTick + note.durationTick) }
             const next = Notes.duplicateNotes(current, ids, high - low, root.newId)
             if (root.write(next.slice(current.length), [])) root.selectedIds = next.slice(current.length).map(note => note.id)
             event.accepted = true
         } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
             const increment = (alt && !ctrl) || !root.snapOn ? 1 : root.gridStepTicks
             const step = event.key === Qt.Key_Left ? -increment : increment
-            root.write(shift ? Notes.resizeNotes(current, ids, step, 1) : Notes.moveNotes(current, ids, step, 0))
+            if (shift) controller.resizeSelection(ids, step, 1)
+            else controller.moveSelection(ids, step, 0)
             event.accepted = true
         } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
             const magnitude = shift ? 12 : 1
-            root.write(Notes.moveNotes(current, ids, 0, event.key === Qt.Key_Up ? magnitude : -magnitude))
+            controller.moveSelection(ids, 0, event.key === Qt.Key_Up ? magnitude : -magnitude)
             event.accepted = true
         }
     }

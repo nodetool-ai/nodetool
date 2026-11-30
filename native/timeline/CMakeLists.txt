@@ -399,6 +399,7 @@ endforeach()
 
 # Headless stress workload. Private profiler API is pinned by the Qt version above.
 qt_add_executable(tst_timeline_perf tests/tst_timeline_perf.cpp src/edit/tracks/TrackEditRegistrations.cpp
+    src/edit/clipboard/ClipboardRegistrations.cpp
     src/app/startup/LocalDocumentSaver.h src/app/startup/LocalDocumentSaver.cpp)
 set_target_properties(tst_timeline_perf PROPERTIES MACOSX_BUNDLE FALSE)
 target_compile_options(tst_timeline_perf PRIVATE ${NT_WARNINGS})
@@ -416,7 +417,8 @@ add_test(NAME tst_timeline_aot_checker COMMAND ${Python3_EXECUTABLE}
 add_test(NAME tst_timeline_aot COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/measure/check_aot.py
     ${CMAKE_CURRENT_BINARY_DIR}/.rcc/qmlcache ${CMAKE_CURRENT_SOURCE_DIR}/budgets/aot-hot-files.json)
-foreach(scenario playback scroll zoom clip_drag note_drag model_change note_patch)
+foreach(scenario playback scroll zoom clip_drag note_drag model_change note_patch
+        trim_drag ripple_trim keyframe_drag effect_param_drag fader_drag split paste note_nudge note_nudge_all)
     add_test(NAME tst_timeline_perf_${scenario} COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/measure/check_perf.py
         --binary $<TARGET_FILE:tst_timeline_perf> --scenario ${scenario}
