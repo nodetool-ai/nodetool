@@ -1,6 +1,8 @@
 #include "EditorController.h"
+#include "NativeGameJsonCodec.h"
 #include "NativeGameReflection.h"
 #include "core/PlayerInput.h"
+#include "core/VisualHierarchy3D.h"
 #include "scripts/ScriptHost.h"
 #include <QFile>
 #include <QFileInfo>
@@ -15,17 +17,25 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <type_traits>
+
 namespace nodetool::game {
 namespace {
+using AuthoredEntity =
+    std::variant<schema::NativeGameEntity, schema::NativeGame2dEntity>;
+
 QVariant variant(const Json &value) {
   return QJsonDocument::fromJson(QByteArray::fromStdString(value.dump()))
       .toVariant();
 }
+
 Json jsonFromVariant(const QVariant &value) {
-  const auto wrapped = QJsonDocument(QJsonObject{{"v", QJsonValue::fromVariant(value)}})
-                           .toJson(QJsonDocument::Compact);
+  const auto wrapped =
+      QJsonDocument(QJsonObject{{"v", QJsonValue::fromVariant(value)}})
+          .toJson(QJsonDocument::Compact);
   return Json::parse(wrapped.toStdString()).at("v");
 }
+
 void appendReflectedFields(QVariantList &out,
                            const schema::reflect::StructMeta &meta,
                            const Json &obj, const QString &section,
@@ -43,7 +53,8 @@ void appendReflectedFields(QVariantList &out,
         continue;
       }
       if (const auto nested = schema::reflect::findStructMeta(field.typeName)) {
-        const Json &sub = present && obj.at(key).is_object() ? obj.at(key) : Json::object();
+        const Json &sub = present && obj.at(key).is_object() ? obj.at(key)
+                                                             : Json::object();
         appendReflectedFields(out, *nested, sub, QString::fromStdString(key),
                               fieldPath + ".", depth + 1);
       }
@@ -51,7 +62,8 @@ void appendReflectedFields(QVariantList &out,
     }
     QString kind;
     if (field.kind == FieldKind::String) {
-      kind = field.pattern.find('#') != std::string_view::npos ? "color" : "string";
+      kind = field.pattern.find('#') != std::string_view::npos ? "color"
+                                                               : "string";
     } else if (field.kind == FieldKind::Int) {
       kind = "int";
     } else if (field.kind == FieldKind::Double) {
@@ -61,12 +73,16 @@ void appendReflectedFields(QVariantList &out,
     } else if (field.kind == FieldKind::Enum) {
       kind = "enum";
     } else if (field.kind == FieldKind::Tuple &&
-               (field.tupleSize == 2 || field.tupleSize == 3 || field.tupleSize == 4)) {
-      kind = field.tupleSize == 2 ? "vec2" : field.tupleSize == 3 ? "vec3" : "quat";
+               (field.tupleSize == 2 || field.tupleSize == 3 ||
+                field.tupleSize == 4)) {
+      kind = field.tupleSize == 2   ? "vec2"
+             : field.tupleSize == 3 ? "vec3"
+                                    : "quat";
     } else {
       continue;
     }
-    if (!present && field.optional && key != "name" && key != "parentId" && depth == 0) {
+    if (!present && field.optional && key != "name" && key != "parentId" &&
+        depth == 0) {
       continue;
     }
     Json currentValue;
@@ -89,7 +105,8 @@ void appendReflectedFields(QVariantList &out,
     }
     QStringList enumValues;
     for (const auto sv : field.enumValues) {
-      enumValues.push_back(QString::fromUtf8(sv.data(), static_cast<qsizetype>(sv.size())));
+      enumValues.push_back(
+          QString::fromUtf8(sv.data(), static_cast<qsizetype>(sv.size())));
     }
     out.push_back(QVariantMap{
         {"path", fieldPath},
@@ -106,33 +123,174 @@ void appendReflectedFields(QVariantList &out,
     });
   }
 }
-Json findEntity(const Json &doc, const QString &id) {
-  for (const auto &s : doc.at("scenes")) {
-    for (const auto &e : s.at("entities")) {
-      if (e.at("id") == id.toStdString()) {
-        return e;
+
+const std::string &documentIdOf(const schema::NativeGameDocument &doc) {
+  static const std::string empty;
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+    return doc3d->id;
+  }
+  if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+    return doc2d->id;
+  }
+  return empty;
+}
+
+std::uint64_t documentRevisionOf(const schema::NativeGameDocument &doc) {
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+    return static_cast<std::uint64_t>(std::max<std::int64_t>(0, doc3d->revision));
+  }
+  if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+    return static_cast<std::uint64_t>(std::max<std::int64_t>(0, doc2d->revision));
+  }
+  return 0;
+}
+
+const std::vector<schema::NativeGameScript> &
+scriptsOf(const schema::NativeGameDocument &doc) {
+  static const std::vector<schema::NativeGameScript> empty;
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+    return doc3d->scripts;
+  }
+  if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+    return doc2d->scripts;
+  }
+  return empty;
+}
+
+AuthoredEntity findAuthoredEntity(const schema::NativeGameDocument &doc,
+                                  const QString &id) {
+  const std::string target = id.toStdString();
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+    for (const auto &scene : doc3d->scenes) {
+      for (const auto &entity : scene.entities) {
+        if (entity.id == target) {
+          return entity;
+        }
+      }
+    }
+  } else if (const auto *doc2d =
+                 std::get_if<schema::NativeGame2dDocument>(&doc)) {
+    for (const auto &scene : doc2d->scenes) {
+      for (const auto &entity : scene.entities) {
+        if (entity.id == target) {
+          return entity;
+        }
       }
     }
   }
   throw Error("validation_error", "Select an entity first");
 }
-std::string sceneFor(const Json &doc, const QString &id) {
-  for (const auto &s : doc.at("scenes")) {
-    for (const auto &e : s.at("entities")) {
-      if (e.at("id") == id.toStdString()) {
-        return s.at("id");
+
+std::string sceneForEntity(const schema::NativeGameDocument &doc,
+                           const QString &id) {
+  const std::string target = id.toStdString();
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+    for (const auto &scene : doc3d->scenes) {
+      for (const auto &entity : scene.entities) {
+        if (entity.id == target) {
+          return scene.id;
+        }
+      }
+    }
+  } else if (const auto *doc2d =
+                 std::get_if<schema::NativeGame2dDocument>(&doc)) {
+    for (const auto &scene : doc2d->scenes) {
+      for (const auto &entity : scene.entities) {
+        if (entity.id == target) {
+          return scene.id;
+        }
       }
     }
   }
   throw Error("validation_error", "Entity not found");
 }
-void compile(const Json &doc) {
+
+Json authoredEntityToJson(const AuthoredEntity &entity) {
+  return std::visit([](const auto &value) { return schema::toJson(value); },
+                    entity);
+}
+
+void compileTyped(const schema::NativeGameDocument &doc) {
   ScriptHost host;
-  for (const auto &s : doc.at("scripts")) {
-    host.validateSource(s.at("source"), s.at("id"));
+  for (const auto &script : scriptsOf(doc)) {
+    host.validateSource(script.source, script.id);
   }
 }
+
+QString classifyTyped(const TypedOperations &operations) {
+  return std::visit(
+      [](const auto &ops) -> QString {
+        for (const auto &op : ops) {
+          if (!std::holds_alternative<schema::NativeGameOperationSetTitle>(op)) {
+            return QStringLiteral("restart");
+          }
+        }
+        return QStringLiteral("presentation");
+      },
+      operations);
+}
+
+std::string computeAssetKey(const QString &path,
+                            const schema::NativeGameDocument &doc) {
+  std::string key = path.toStdString();
+  key.push_back('\0');
+  auto appendCommon = [&](const auto &asset) {
+    key.append(asset.id);
+    key.push_back('\x1f');
+    const auto kind = schema::toJsonString(asset.kind);
+    key.append(kind.data(), kind.size());
+    key.push_back('\x1f');
+    key.append(asset.path);
+    key.push_back('\x1f');
+    key.append(asset.digest);
+    key.push_back('\x1f');
+    key.append(std::to_string(asset.size));
+    key.push_back('\x1f');
+    for (const auto &dep : asset.dependencies) {
+      key.append(dep);
+      key.push_back(',');
+    }
+    key.push_back('\x1e');
+  };
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+    key.append("3d:");
+    for (const auto &asset : doc3d->assets) {
+      appendCommon(asset);
+      if (asset.importSettings.has_value()) {
+        key.append(std::to_string(asset.importSettings->maxVertices));
+        key.push_back(':');
+        key.append(std::to_string(asset.importSettings->maxIndices));
+        key.push_back(':');
+        key.append(std::to_string(asset.importSettings->maxNodes));
+        key.push_back('\x1e');
+      }
+    }
+  } else if (const auto *doc2d =
+                 std::get_if<schema::NativeGame2dDocument>(&doc)) {
+    key.append("2d:");
+    for (const auto &asset : doc2d->assets) {
+      appendCommon(asset);
+      if (asset.sampling.has_value()) {
+        const auto s = schema::toJsonString(*asset.sampling);
+        key.append(s.data(), s.size());
+      }
+      key.push_back('\x1e');
+    }
+  }
+  return key;
+}
+
+Json saveReportToJson(const JsonSaveHostReport &report) {
+  Json diags = Json::array();
+  for (const auto &msg : report.diagnostics) {
+    diags.push_back(msg);
+  }
+  return {{"persistence", report.persistence},
+          {"replay", report.replay},
+          {"diagnostics", std::move(diags)}};
+}
 } // namespace
+
 EditorController::EditorController(QObject *parent) : QObject(parent) {
   assetTimer_.setInterval(20);
   connect(&assetTimer_, &QTimer::timeout, this, [this] {
@@ -148,12 +306,20 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
     models_ = std::move(loaded.models);
     images_ = std::move(loaded.images);
     try {
-      if (document().at("assets").empty()) {
-        fonts_ = std::make_shared<RenderFonts>();
-      } else {
+      const auto *doc3d =
+          document_
+              ? std::get_if<schema::NativeGame3dDocument>(&document_->typed())
+              : nullptr;
+      if (loaded.error.isEmpty() && doc3d && !doc3d->assets.empty()) {
+        Json manifestJson = Json::array();
+        for (const auto &asset : doc3d->assets) {
+          manifestJson.push_back(schema::toJson(asset));
+        }
         PreparedAssets prepared(QFileInfo(path_).absolutePath().toStdString(),
-                                document().at("assets"));
-        fonts_ = prepareHudFonts3D(prepared, document().at("assets"));
+                                std::move(manifestJson));
+        fonts_ = prepareHudFonts3DTyped(prepared, doc3d->assets);
+      } else {
+        fonts_ = std::make_shared<RenderFonts>();
       }
     } catch (const std::exception &error) {
       loaded.error = QString::fromUtf8(error.what());
@@ -270,6 +436,7 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
     }
   });
 }
+
 EditorController::~EditorController() {
   halt();
   if (assetCancel_) {
@@ -279,6 +446,7 @@ EditorController::~EditorController() {
     assetLoad_.wait();
   }
 }
+
 void EditorController::halt() {
   if (playback_.joinable()) {
     playback_.request_stop();
@@ -290,27 +458,28 @@ void EditorController::halt() {
     diagnostic_ = QString::fromStdString(playbackError_);
   }
 }
+
 void EditorController::resume() {
-  if (!session_) {
+  if (!session_ || !document_) {
     return;
   }
   halt();
   advancing_ = true;
   playbackError_.clear();
   timer_.start();
-  const auto dimension = document().at("dimension").get<std::string>();
-  playback_ = std::jthread([this, dimension](std::stop_token stop) {
+  const bool docIs2D = is2D();
+  playback_ = std::jthread([this, docIs2D](std::stop_token stop) {
     auto next = std::chrono::steady_clock::now();
     while (!stop.stop_requested()) {
       try {
-        Json input;
+        std::map<std::string, bool> inputActions;
         {
           std::scoped_lock lock(inputMutex_);
-          input = actions_;
+          inputActions = actions_;
         }
-        const auto frame =
-            jsonSaves_.step(*session_, movementInput(input, dimension));
-        mailbox_->publish(frame);
+        auto frame = jsonSaves_.stepTyped(
+            *session_, movementInputTyped(inputActions, docIs2D));
+        mailbox_->publishTyped(std::move(frame));
       } catch (const std::exception &e) {
         playbackError_ = e.what();
         const auto error = QString::fromUtf8(e.what());
@@ -330,63 +499,135 @@ void EditorController::resume() {
     advancing_ = false;
   });
 }
-Json EditorController::document() const {
+
+const schema::NativeGameDocument &EditorController::typedDocument() const {
   if (!document_) {
     throw Error("unavailable", "Open a game first");
   }
-  return document_->inspect();
+  return document_->typed();
 }
+
+Json EditorController::document() const {
+  return schema::toJson(typedDocument());
+}
+
 qulonglong EditorController::revision() const {
-  return document_ ? document_->inspect().at("revision").get<std::uint64_t>()
+  return document_ ? static_cast<qulonglong>(documentRevisionOf(document_->typed()))
                    : 0;
 }
+
 QVariantList EditorController::entities() const {
   QVariantList rows;
-  if (document_) {
-    const auto &doc = document_->inspect();
-    for (const auto &s : doc.at("scenes")) {
-      for (const auto &entity : s.at("entities")) {
-        auto e = entity;
-        e["sceneId"] = s.at("id");
-        rows.push_back(variant(e));
+  if (!document_) {
+    return rows;
+  }
+  auto appendScenes = [&](const auto &scenes) {
+    for (const auto &scene : scenes) {
+      const QString sceneId = QString::fromStdString(scene.id);
+      for (const auto &entity : scene.entities) {
+        QVariantMap row;
+        row.insert(QStringLiteral("id"), QString::fromStdString(entity.id));
+        row.insert(QStringLiteral("name"), QString::fromStdString(entity.name));
+        row.insert(QStringLiteral("sceneId"), sceneId);
+        if (entity.parentId.has_value()) {
+          row.insert(QStringLiteral("parentId"),
+                     QString::fromStdString(*entity.parentId));
+        }
+        rows.push_back(std::move(row));
       }
     }
+  };
+  if (const auto *doc3d =
+          std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    appendScenes(doc3d->scenes);
+  } else if (const auto *doc2d =
+                 std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    appendScenes(doc2d->scenes);
   }
   return rows;
 }
+
 QVariantList EditorController::assets() const {
-  return document_ ? variant(document_->inspect().at("assets")).toList()
-                   : QVariantList{};
+  QVariantList rows;
+  if (!document_) {
+    return rows;
+  }
+  auto appendAssets = [&](const auto &items) {
+    for (const auto &asset : items) {
+      const auto kindSv = schema::toJsonString(asset.kind);
+      QVariantMap row;
+      row.insert(QStringLiteral("id"), QString::fromStdString(asset.id));
+      row.insert(QStringLiteral("kind"),
+                 QString::fromUtf8(kindSv.data(),
+                                   static_cast<qsizetype>(kindSv.size())));
+      row.insert(QStringLiteral("path"), QString::fromStdString(asset.path));
+      row.insert(QStringLiteral("digest"),
+                 QString::fromStdString(asset.digest));
+      row.insert(QStringLiteral("size"), static_cast<qint64>(asset.size));
+      rows.push_back(std::move(row));
+    }
+  };
+  if (const auto *doc3d =
+          std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    appendAssets(doc3d->assets);
+  } else if (const auto *doc2d =
+                 std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    appendAssets(doc2d->assets);
+  }
+  return rows;
 }
+
 QVariantList EditorController::scripts() const {
-  return document_ ? variant(document_->inspect().at("scripts")).toList()
-                   : QVariantList{};
+  QVariantList rows;
+  if (!document_) {
+    return rows;
+  }
+  for (const auto &script : scriptsOf(document_->typed())) {
+    QVariantMap row;
+    row.insert(QStringLiteral("id"), QString::fromStdString(script.id));
+    row.insert(QStringLiteral("source"), QString::fromStdString(script.source));
+    row.insert(QStringLiteral("stateVersion"),
+               static_cast<qint64>(script.stateVersion));
+    rows.push_back(std::move(row));
+  }
+  return rows;
 }
+
 QVariantMap EditorController::selection() const {
   try {
-    return variant(findEntity(document(), selected_)).toMap();
+    return variant(
+               authoredEntityToJson(findAuthoredEntity(typedDocument(), selected_)))
+        .toMap();
   } catch (...) {
     return {};
   }
 }
+
 QString EditorController::saveState() const {
   return dirty_ ? QStringLiteral("Unsaved draft") : QStringLiteral("Saved");
 }
-void EditorController::openDocument(Json doc, QString path) {
+
+void EditorController::openDocumentTyped(schema::NativeGameDocument doc,
+                                         QString path) {
   auto candidate = std::make_unique<Document>(std::move(doc));
-  compile(candidate->inspect());
+  compileTyped(candidate->typed());
   stop();
   document_ = std::move(candidate);
   path_ = std::move(path);
   selected_.clear();
   dirty_ = false;
-  savedBase_ = document_->inspect();
+  savedBase_ = document_->typed();
   localRevision_.reset();
   diagnostic_.clear();
   drag_.reset();
-  camera_ = Json::object();
+  camera_.reset();
   publish();
 }
+
+void EditorController::openDocument(Json doc, QString path) {
+  openDocumentTyped(validateDocumentTyped(doc), std::move(path));
+}
+
 Json EditorController::read(const QString &path) {
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024) {
@@ -394,6 +635,7 @@ Json EditorController::read(const QString &path) {
   }
   return Json::parse(file.readAll().toStdString());
 }
+
 void EditorController::write(const QString &path, const Json &value) {
   QSaveFile file(path);
   if (!file.open(QIODevice::WriteOnly)) {
@@ -404,21 +646,22 @@ void EditorController::write(const QString &path, const Json &value) {
     throw Error("file_error", "Atomic document save failed");
   }
 }
+
 bool EditorController::open(const QString &path, bool recover) {
   try {
-    auto authored = read(path);
+    auto authored = validateDocumentTyped(read(path));
     const auto durable = authored;
     const auto draftPath = path + ".draft.json";
     bool recovered = false;
     if (recover && QFile::exists(draftPath)) {
-      auto pending = read(draftPath);
-      if (pending.at("id") == authored.at("id") &&
-          pending.at("revision") >= authored.at("revision")) {
+      auto pending = validateDocumentTyped(read(draftPath));
+      if (documentIdOf(pending) == documentIdOf(authored) &&
+          documentRevisionOf(pending) >= documentRevisionOf(authored)) {
         authored = std::move(pending);
         recovered = true;
       }
     }
-    openDocument(std::move(authored), QFileInfo(path).absoluteFilePath());
+    openDocumentTyped(std::move(authored), QFileInfo(path).absoluteFilePath());
     dirty_ = recovered;
     savedBase_ = durable;
     emit changed();
@@ -427,20 +670,38 @@ bool EditorController::open(const QString &path, bool recover) {
     return fail(e);
   }
 }
+
 bool EditorController::save(const QString &requested) {
   try {
+    const auto &current = typedDocument();
     auto target =
         requested.isEmpty() ? path_ : QFileInfo(requested).absoluteFilePath();
     if (target.isEmpty()) {
       throw Error("file_error", "Choose a save path");
     }
-    if (target == path_ && QFile::exists(target) &&
-        read(target) != savedBase_) {
-      throw Error("conflict",
-                  "Saved document changed externally. Reopen before saving.");
+    if (target == path_ && QFile::exists(target)) {
+      bool changedExternally = !savedBase_.has_value();
+      if (!changedExternally) {
+        try {
+          changedExternally =
+              validateDocumentTyped(read(target)) != *savedBase_;
+        } catch (const Error &err) {
+          if (err.code == "file_error") {
+            throw;
+          }
+          changedExternally = true;
+        } catch (...) {
+          changedExternally = true;
+        }
+      }
+      if (changedExternally) {
+        throw Error(
+            "conflict",
+            "Saved document changed externally. Reopen before saving.");
+      }
     }
-    write(target, document());
-    savedBase_ = document();
+    write(target, schema::toJson(current));
+    savedBase_ = current;
     path_ = target;
     dirty_ = false;
     QFile::remove(path_ + ".draft.json");
@@ -451,10 +712,11 @@ bool EditorController::save(const QString &requested) {
     return fail(e);
   }
 }
+
 void EditorController::draft() {
-  if (!path_.isEmpty()) {
+  if (!path_.isEmpty() && document_) {
     try {
-      write(path_ + ".draft.json", document());
+      write(path_ + ".draft.json", schema::toJson(document_->typed()));
     } catch (const std::exception &e) {
       diagnostic_ =
           QStringLiteral(
@@ -463,6 +725,7 @@ void EditorController::draft() {
     }
   }
 }
+
 bool EditorController::discardDraft() {
   if (path_.isEmpty()) {
     return false;
@@ -470,27 +733,34 @@ bool EditorController::discardDraft() {
   QFile::remove(path_ + ".draft.json");
   return open(path_, false);
 }
+
 void EditorController::select(const QString &id) {
   selected_ = id;
   emit changed();
 }
+
 QString EditorController::selectedJson() const {
   try {
-    return QString::fromStdString(findEntity(document(), selected_).dump(2));
+    return QString::fromStdString(
+        authoredEntityToJson(findAuthoredEntity(typedDocument(), selected_))
+            .dump(2));
   } catch (...) {
     return {};
   }
 }
+
 QString EditorController::source(const QString &id) const {
   if (document_) {
-    for (const auto &s : document_->inspect().at("scripts")) {
-      if (s.at("id") == id.toStdString()) {
-        return QString::fromStdString(s.at("source").get<std::string>());
+    const std::string target = id.toStdString();
+    for (const auto &script : scriptsOf(document_->typed())) {
+      if (script.id == target) {
+        return QString::fromStdString(script.source);
       }
     }
   }
   return {};
 }
+
 QString EditorController::classify(const QString &text) const {
   try {
     const auto ops = Json::parse(text.toStdString());
@@ -504,6 +774,7 @@ QString EditorController::classify(const QString &text) const {
     return "restart";
   }
 }
+
 void EditorController::commit(const Json &operations, std::uint64_t expected) {
   const bool running = advancing_;
   halt();
@@ -511,15 +782,15 @@ void EditorController::commit(const Json &operations, std::uint64_t expected) {
     if (!document_) {
       throw Error("unavailable", "Open a game first");
     }
-    auto candidate = Document(document());
+    auto candidate = Document(document_->typed());
     candidate.transact({{"requestId", "prepare"},
                         {"expectedRevision", expected},
                         {"operations", operations}});
-    compile(candidate.inspect());
+    compileTyped(candidate.typed());
     const auto effect = classify(QString::fromStdString(operations.dump()));
     std::unique_ptr<Session> prepared;
     if (session_ && effect == "restart") {
-      prepared = std::make_unique<Session>(candidate.inspect());
+      prepared = std::make_unique<Session>(candidate.typed());
     }
     document_->transact(
         {{"requestId",
@@ -548,6 +819,68 @@ void EditorController::commit(const Json &operations, std::uint64_t expected) {
     throw;
   }
 }
+
+void EditorController::commitTyped(const TypedOperations &operations,
+                                   std::uint64_t expected) {
+  const bool running = advancing_;
+  halt();
+  try {
+    if (!document_) {
+      throw Error("unavailable", "Open a game first");
+    }
+    auto makeTransaction = [&](std::string requestId) -> TypedTransaction {
+      if (const auto *ops3d =
+              std::get_if<std::vector<schema::NativeGameOperation>>(
+                  &operations)) {
+        schema::NativeGameTransaction tx;
+        tx.requestId = std::move(requestId);
+        tx.expectedRevision = static_cast<std::int64_t>(expected);
+        tx.operations = *ops3d;
+        tx.omittedFields_.reset();
+        return tx;
+      }
+      const auto &ops2d =
+          std::get<std::vector<schema::NativeGame2dOperation>>(operations);
+      schema::NativeGame2dTransaction tx;
+      tx.requestId = std::move(requestId);
+      tx.expectedRevision = static_cast<std::int64_t>(expected);
+      tx.operations = ops2d;
+      tx.omittedFields_.reset();
+      return tx;
+    };
+    auto candidate = Document(document_->typed());
+    candidate.transactTyped(makeTransaction("prepare"));
+    compileTyped(candidate.typed());
+    const auto effect = classifyTyped(operations);
+    std::unique_ptr<Session> prepared;
+    if (session_ && effect == "restart") {
+      prepared = std::make_unique<Session>(candidate.typed());
+    }
+    document_->transactTyped(makeTransaction(
+        QUuid::createUuid().toString(QUuid::Id128).toStdString()));
+    if (prepared) {
+      session_ = std::move(prepared);
+      jsonSaves_ = JsonSaveHost{};
+    }
+    if (!externalEdit_) {
+      localRevision_ = revision();
+    }
+    dirty_ = true;
+    editEffect_ = effect;
+    diagnostic_.clear();
+    draft();
+    publish();
+    if (running) {
+      resume();
+    }
+  } catch (...) {
+    if (running) {
+      resume();
+    }
+    throw;
+  }
+}
+
 bool EditorController::transact(const QString &text, qulonglong expected) {
   try {
     commit(Json::parse(text.toStdString()), expected);
@@ -556,6 +889,7 @@ bool EditorController::transact(const QString &text, qulonglong expected) {
     return fail(e);
   }
 }
+
 bool EditorController::editEntity(const QString &text) {
   try {
     auto entity = Json::parse(text.toStdString());
@@ -564,7 +898,7 @@ bool EditorController::editEntity(const QString &text) {
                   "Entity identity cannot change in the inspector");
     }
     commit(Json::array({{{"kind", "updateEntity"},
-                         {"sceneId", sceneFor(document(), selected_)},
+                         {"sceneId", sceneForEntity(typedDocument(), selected_)},
                          {"entity", entity}}}),
            revision());
     return true;
@@ -572,6 +906,7 @@ bool EditorController::editEntity(const QString &text) {
     return fail(e);
   }
 }
+
 QVariantList EditorController::selectedFields() const {
   QVariantList out;
   if (!document_ || selected_.isEmpty()) {
@@ -583,13 +918,15 @@ QVariantList EditorController::selectedFields() const {
     return out;
   }
   try {
-    const auto entity = findEntity(document(), selected_);
+    const auto entity =
+        authoredEntityToJson(findAuthoredEntity(document_->typed(), selected_));
     appendReflectedFields(out, *meta, entity, "Entity", "");
   } catch (...) {
     return {};
   }
   return out;
 }
+
 bool EditorController::editEntityField(const QString &path,
                                        const QVariant &value) {
   try {
@@ -601,7 +938,8 @@ bool EditorController::editEntityField(const QString &path,
       throw Error("validation_error",
                   "Entity identity cannot change in the inspector");
     }
-    auto entity = findEntity(document(), selected_);
+    auto entity =
+        authoredEntityToJson(findAuthoredEntity(typedDocument(), selected_));
     Json *cursor = &entity;
     for (qsizetype i = 0; i + 1 < segments.size(); ++i) {
       const auto key = segments[i].toStdString();
@@ -620,7 +958,7 @@ bool EditorController::editEntityField(const QString &path,
       (*cursor)[leaf] = converted;
     }
     commit(Json::array({{{"kind", "updateEntity"},
-                         {"sceneId", sceneFor(document(), selected_)},
+                         {"sceneId", sceneForEntity(typedDocument(), selected_)},
                          {"entity", entity}}}),
            revision());
     return true;
@@ -628,25 +966,42 @@ bool EditorController::editEntityField(const QString &path,
     return fail(e);
   }
 }
+
 bool EditorController::editScript(const QString &id,
                                   const QString &sourceText) {
   try {
-    auto s =
-        Json{{"id", id.toStdString()}, {"source", sourceText.toStdString()}};
-    const auto doc = document();
-    for (const auto &old : doc.at("scripts")) {
-      if (old.at("id") == id.toStdString()) {
-        s = old;
-        s["source"] = sourceText.toStdString();
+    const auto &doc = typedDocument();
+    const std::string targetId = id.toStdString();
+    schema::NativeGameScript script;
+    script.id = targetId;
+    script.source = sourceText.toStdString();
+    script.stateVersion = 1;
+    script.omittedFields_.reset();
+    for (const auto &existing : scriptsOf(doc)) {
+      if (existing.id == targetId) {
+        script = existing;
+        script.source = sourceText.toStdString();
+        script.omittedFields_.reset(1);
         break;
       }
     }
-    commit(Json::array({{{"kind", "setScript"}, {"script", s}}}), revision());
+    schema::NativeGameOperationSetScript op;
+    op.kind = "setScript";
+    op.script = std::move(script);
+    op.omittedFields_.reset();
+    if (is2D()) {
+      commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)},
+                  revision());
+    } else {
+      commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)},
+                  revision());
+    }
     return true;
   } catch (const std::exception &e) {
     return fail(e);
   }
 }
+
 bool EditorController::undo() {
   const bool running = advancing_;
   halt();
@@ -655,12 +1010,12 @@ bool EditorController::undo() {
       throw Error("conflict", "An agent edited after your last command. Review "
                               "the current document before undoing.");
     }
-    auto backup = document();
-    document_->undo(revision());
+    const auto backup = typedDocument();
+    document_->undoTyped(revision());
     try {
-      compile(document_->inspect());
+      compileTyped(document_->typed());
       if (session_) {
-        session_ = std::make_unique<Session>(document());
+        session_ = std::make_unique<Session>(document_->typed());
         jsonSaves_ = JsonSaveHost{};
       }
     } catch (...) {
@@ -684,6 +1039,7 @@ bool EditorController::undo() {
     return fail(e);
   }
 }
+
 bool EditorController::redo() {
   const bool running = advancing_;
   halt();
@@ -692,12 +1048,12 @@ bool EditorController::redo() {
       throw Error("conflict", "An agent edited after your last command. Review "
                               "the current document before redoing.");
     }
-    auto backup = document();
-    document_->redo(revision());
+    const auto backup = typedDocument();
+    document_->redoTyped(revision());
     try {
-      compile(document_->inspect());
+      compileTyped(document_->typed());
       if (session_) {
-        session_ = std::make_unique<Session>(document());
+        session_ = std::make_unique<Session>(document_->typed());
         jsonSaves_ = JsonSaveHost{};
       }
     } catch (...) {
@@ -721,20 +1077,22 @@ bool EditorController::redo() {
     return fail(e);
   }
 }
+
 bool EditorController::beginDrag(const QString &mode) {
   try {
     if (mode != "translate" && mode != "rotate" && mode != "scale") {
       throw Error("validation_error", "Unknown transform tool");
     }
-    auto entity = findEntity(document(), selected_);
+    auto entity = findAuthoredEntity(typedDocument(), selected_);
     drag_ = Drag{revision(), mode, entity, entity};
     return true;
   } catch (const std::exception &e) {
     return fail(e);
   }
 }
+
 void EditorController::previewDrag(double x, double y, double z, double snap) {
-  if (!drag_) {
+  if (!drag_ || !document_) {
     return;
   }
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
@@ -750,46 +1108,54 @@ void EditorController::previewDrag(double x, double y, double z, double snap) {
       v = std::round(v / snap) * snap;
     }
   }
-  if (is2D()) {
-    auto &t = d.preview["transform"];
-    const auto &original = d.entity["transform"];
+  if (auto *e2d = std::get_if<schema::NativeGame2dEntity>(&d.preview)) {
+    const auto &original =
+        std::get<schema::NativeGame2dEntity>(d.entity).transform;
+    auto &t = e2d->transform;
     if (d.mode == "rotate") {
-      t["rotation"] = original.value("rotation", 0.0) + values[0];
+      t.rotation = original.rotation + values[0];
     } else if (d.mode == "scale") {
-      t["scaleX"] = original.value("scaleX", 1.0) + values[0];
-      t["scaleY"] = original.value("scaleY", 1.0) + values[1];
+      t.scaleX = original.scaleX + values[0];
+      t.scaleY = original.scaleY + values[1];
     } else {
-      t["x"] = original.value("x", 0.0) + values[0];
-      t["y"] = original.value("y", 0.0) + values[1];
+      t.x = original.x + values[0];
+      t.y = original.y + values[1];
     }
-  } else if (d.mode == "rotate") {
-    const auto &r = d.entity["transform"]["rotation"];
-    const auto q = QQuaternion::fromEulerAngles(
-                       float(values[0]), float(values[1]), float(values[2])) *
-                   QQuaternion(r[3].get<float>(), r[0].get<float>(),
-                               r[1].get<float>(), r[2].get<float>());
-    d.preview["transform"]["rotation"] = {q.x(), q.y(), q.z(), q.scalar()};
-  } else {
-    const char *field = d.mode == "scale" ? "scale" : "position";
-    for (int i = 0; i < 3; ++i) {
-      d.preview["transform"][field][i] =
-          d.entity["transform"][field][i].get<double>() + values[i];
+    t.omittedFields_.reset();
+    e2d->omittedFields_.reset(3);
+  } else if (auto *e3d = std::get_if<schema::NativeGameEntity>(&d.preview)) {
+    const auto &original =
+        std::get<schema::NativeGameEntity>(d.entity).transform;
+    auto &t = e3d->transform;
+    if (d.mode == "rotate") {
+      const auto &r = original.rotation;
+      const auto q =
+          QQuaternion::fromEulerAngles(float(values[0]), float(values[1]),
+                                       float(values[2])) *
+          QQuaternion(float(r[3]), float(r[0]), float(r[1]), float(r[2]));
+      t.rotation = {q.x(), q.y(), q.z(), q.scalar()};
+    } else if (d.mode == "scale") {
+      for (int i = 0; i < 3; ++i) {
+        t.scale[i] = original.scale[i] + values[i];
+      }
+    } else {
+      for (int i = 0; i < 3; ++i) {
+        t.position[i] = original.position[i] + values[i];
+      }
     }
+    t.omittedFields_.reset();
+    e3d->omittedFields_.reset(3);
   }
-  auto frame =
-      Json{{"tick", 0},
-           {"entities",
-            resolvePrefabs(document(), document().at("initialSceneId"))}};
-  for (auto &e : frame["entities"]) {
-    if (e.at("id") == selected_.toStdString()) {
-      e = d.preview;
+  try {
+    mailbox_->publishTyped(buildPreviewFrame(document_->typed(), &d.preview));
+    if (viewport_) {
+      viewport_->update();
     }
-  }
-  mailbox_->publish(frame);
-  if (viewport_) {
-    viewport_->update();
+  } catch (const std::exception &e) {
+    diagnostic_ = QString::fromUtf8(e.what());
   }
 }
+
 bool EditorController::endDrag() {
   if (!drag_) {
     return false;
@@ -797,24 +1163,41 @@ bool EditorController::endDrag() {
   const auto drag = *drag_;
   drag_.reset();
   try {
-    commit(Json::array({{{"kind", "updateEntity"},
-                         {"sceneId", sceneFor(document(), selected_)},
-                         {"entity", drag.preview}}}),
-           drag.revision);
+    const std::string sceneId = sceneForEntity(typedDocument(), selected_);
+    if (const auto *e3d = std::get_if<schema::NativeGameEntity>(&drag.preview)) {
+      schema::NativeGameOperationUpdateEntity op;
+      op.kind = "updateEntity";
+      op.sceneId = sceneId;
+      op.entity = *e3d;
+      op.omittedFields_.reset();
+      commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)},
+                  drag.revision);
+    } else if (const auto *e2d =
+                   std::get_if<schema::NativeGame2dEntity>(&drag.preview)) {
+      schema::NativeGame2dOperationUpdateEntity op;
+      op.kind = "updateEntity";
+      op.sceneId = sceneId;
+      op.entity = *e2d;
+      op.omittedFields_.reset();
+      commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)},
+                  drag.revision);
+    }
     return true;
   } catch (const std::exception &e) {
     publish();
     return fail(e);
   }
 }
+
 void EditorController::cancelDrag() {
   drag_.reset();
   publish();
 }
+
 bool EditorController::start() {
   try {
     halt();
-    session_ = std::make_unique<Session>(document());
+    session_ = std::make_unique<Session>(typedDocument());
     jsonSaves_ = JsonSaveHost{};
     diagnostic_ =
         "Play saves use temporary memory and are cleared when play restarts.";
@@ -825,15 +1208,17 @@ bool EditorController::start() {
     return fail(e);
   }
 }
+
 void EditorController::stop() {
   halt();
   session_.reset();
   {
     std::scoped_lock lock(inputMutex_);
-    actions_ = Json::object();
+    actions_.clear();
   }
   publish();
 }
+
 bool EditorController::step() {
   halt();
   try {
@@ -843,8 +1228,12 @@ bool EditorController::step() {
     if (!playbackError_.empty()) {
       throw Error("script_error", playbackError_);
     }
-    jsonSaves_.step(*session_,
-                    movementInput(actions_, document().at("dimension")));
+    std::map<std::string, bool> inputActions;
+    {
+      std::scoped_lock lock(inputMutex_);
+      inputActions = actions_;
+    }
+    jsonSaves_.stepTyped(*session_, movementInputTyped(inputActions, is2D()));
     publish();
     return true;
   } catch (const std::exception &e) {
@@ -852,22 +1241,54 @@ bool EditorController::step() {
     return fail(e);
   }
 }
+
 bool EditorController::applySimulation() {
   halt();
   try {
     if (!session_) {
       throw Error("unavailable", "Start play first");
     }
-    auto entity = findEntity(document(), selected_);
-    const auto frame = session_->frame();
-    for (const auto &runtime : frame.at("entities")) {
-      if (runtime.at("id") == selected_.toStdString()) {
-        entity["transform"] = runtime.at("transform");
-        commit(Json::array({{{"kind", "updateEntity"},
-                             {"sceneId", sceneFor(document(), selected_)},
-                             {"entity", entity}}}),
-               revision());
-        return true;
+    const auto &doc = typedDocument();
+    auto entity = findAuthoredEntity(doc, selected_);
+    const auto frame = session_->frameTyped();
+    const std::string targetId = selected_.toStdString();
+    const std::string sceneId = sceneForEntity(doc, selected_);
+    if (auto *e3d = std::get_if<schema::NativeGameEntity>(&entity)) {
+      if (const auto *f3d = std::get_if<schema::NativeFrame3D>(&frame)) {
+        for (const auto &runtime : f3d->entities) {
+          if (runtime.id == targetId) {
+            e3d->transform = runtime.transform;
+            e3d->transform.omittedFields_.reset();
+            e3d->omittedFields_.reset(3);
+            schema::NativeGameOperationUpdateEntity op;
+            op.kind = "updateEntity";
+            op.sceneId = sceneId;
+            op.entity = *e3d;
+            op.omittedFields_.reset();
+            commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)},
+                        revision());
+            return true;
+          }
+        }
+      }
+    } else if (auto *e2d = std::get_if<schema::NativeGame2dEntity>(&entity)) {
+      if (const auto *f2d = std::get_if<schema::NativeFrame2D>(&frame)) {
+        for (const auto &runtime : f2d->entities) {
+          if (runtime.id == targetId) {
+            e2d->transform = runtime.transform;
+            e2d->transform.omittedFields_.reset();
+            e2d->omittedFields_.reset(3);
+            schema::NativeGame2dOperationUpdateEntity op;
+            op.kind = "updateEntity";
+            op.sceneId = sceneId;
+            op.entity = *e2d;
+            op.omittedFields_.reset();
+            commitTyped(
+                std::vector<schema::NativeGame2dOperation>{std::move(op)},
+                revision());
+            return true;
+          }
+        }
       }
     }
     throw Error("validation_error",
@@ -876,6 +1297,7 @@ bool EditorController::applySimulation() {
     return fail(e);
   }
 }
+
 void EditorController::navigateCamera(double x, double y, double z) {
   if (!document_) {
     return;
@@ -883,35 +1305,71 @@ void EditorController::navigateCamera(double x, double y, double z) {
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
     return;
   }
-  if (is2D()) {
-    if (camera_.empty()) {
-      camera_ = document().value(
-          "camera2d",
-          Json{{"width", 16}, {"height", 9}, {"zoom", 1}, {"x", 0}, {"y", 0}});
+  if (const auto *doc2d =
+          std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    if (!camera_.has_value() ||
+        !std::holds_alternative<schema::NativeFrame2DCamera>(*camera_)) {
+      schema::NativeFrame2DCamera cam;
+      cam.width = 16.0;
+      cam.height = 9.0;
+      cam.zoom = 1.0;
+      cam.x = 0.0;
+      cam.y = 0.0;
+      if (doc2d->camera2d.has_value()) {
+        cam.width = doc2d->camera2d->width;
+        cam.height = doc2d->camera2d->height;
+        cam.zoom = doc2d->camera2d->zoom;
+      }
+      cam.omittedFields_.reset();
+      camera_ = cam;
     }
-    camera_["x"] = camera_.value("x", 0.0) + x;
-    camera_["y"] = camera_.value("y", 0.0) + y;
-    camera_["zoom"] =
-        std::clamp(camera_.value("zoom", 1.0) * std::exp(z), 0.01, 100.0);
+    auto &cam = std::get<schema::NativeFrame2DCamera>(*camera_);
+    cam.x += x;
+    cam.y += y;
+    cam.zoom = std::clamp(cam.zoom * std::exp(z), 0.01, 100.0);
     publish();
     return;
   }
-  if (camera_.empty()) {
-    camera_ = document().value(
-        "camera",
-        Json{{"position", {0, 4, 8}}, {"target", {0, 0, 0}}, {"fov", 60}});
+  const auto *doc3d =
+      std::get_if<schema::NativeGame3dDocument>(&document_->typed());
+  if (!doc3d) {
+    return;
   }
-  for (int i = 0; i < 3; ++i) {
-    const auto v = i == 0 ? x : i == 1 ? y : z;
-    camera_["position"][i] = camera_["position"][i].get<double>() + v;
-    camera_["target"][i] = camera_["target"][i].get<double>() + v;
+  if (!camera_.has_value() ||
+      !std::holds_alternative<schema::NativeGameFixedCamera>(*camera_)) {
+    schema::NativeGameFixedCamera cam;
+    cam.position = {0.0, 4.0, 8.0};
+    cam.target = {0.0, 0.0, 0.0};
+    cam.fov = 60.0;
+    if (doc3d->camera.has_value()) {
+      if (const auto *fc =
+              std::get_if<schema::NativeGameFixedCamera>(&*doc3d->camera)) {
+        cam = *fc;
+      } else if (const auto *fp = std::get_if<schema::NativeGameFirstPersonCamera>(
+                     &*doc3d->camera)) {
+        cam.fov = fp->fov;
+        cam.near = fp->near;
+        cam.far = fp->far;
+      }
+    }
+    cam.omittedFields_.reset();
+    camera_ = cam;
   }
+  auto &cam = std::get<schema::NativeGameFixedCamera>(*camera_);
+  cam.position[0] += x;
+  cam.position[1] += y;
+  cam.position[2] += z;
+  cam.target[0] += x;
+  cam.target[1] += y;
+  cam.target[2] += z;
   publish();
 }
+
 void EditorController::setAction(const QString &action, bool active) {
   std::scoped_lock lock(inputMutex_);
   actions_[action.toStdString()] = active;
 }
+
 void EditorController::attachViewport(GameViewport *viewport) {
   viewport_ = viewport;
   viewport_->setMailbox(mailbox_);
@@ -920,12 +1378,12 @@ void EditorController::attachViewport(GameViewport *viewport) {
   viewport_->setFonts(fonts_);
   publish();
 }
+
 void EditorController::prepareAssets() {
   if (!document_) {
     return;
   }
-  const auto key =
-      path_.toStdString() + document_->inspect().at("assets").dump();
+  const auto key = computeAssetKey(path_, document_->typed());
   if (key == assetKey_) {
     return;
   }
@@ -943,8 +1401,12 @@ void EditorController::prepareAssets() {
     launchAssets();
   }
 }
+
 void EditorController::launchAssets() {
-  const auto doc = document();
+  if (!document_) {
+    return;
+  }
+  const auto doc = document_->typed();
   const auto path = path_;
   const auto key = assetKey_;
   assetCancel_ = std::make_shared<std::atomic<bool>>(false);
@@ -954,19 +1416,40 @@ void EditorController::launchAssets() {
     auto images = std::make_shared<RenderImages>();
     QString error;
     try {
-      if (!doc.at("assets").empty()) {
-        if (path.isEmpty()) {
-          throw Error("asset_error",
-                      "Save the document before loading workspace assets");
-        }
-        PreparedAssets prepared(QFileInfo(path).absolutePath().toStdString(),
-                                doc.at("assets"));
-        *images = prepareImages(prepared, doc.at("assets"));
-        for (const auto &asset : doc.at("assets")) {
-          if (asset.at("kind") == "model") {
-            (*models)[asset.at("id").get<std::string>()] = prepared.model(
-                asset.at("id"), [cancelled] { return cancelled->load(); });
+      if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+        if (!doc3d->assets.empty()) {
+          if (path.isEmpty()) {
+            throw Error("asset_error",
+                        "Save the document before loading workspace assets");
           }
+          Json manifestJson = Json::array();
+          for (const auto &asset : doc3d->assets) {
+            manifestJson.push_back(schema::toJson(asset));
+          }
+          PreparedAssets prepared(QFileInfo(path).absolutePath().toStdString(),
+                                  std::move(manifestJson));
+          *images = prepareImagesTyped(prepared, doc3d->assets);
+          for (const auto &asset : doc3d->assets) {
+            if (asset.kind == schema::NativeGameAssetKind::Model) {
+              (*models)[asset.id] = prepared.model(
+                  asset.id, [cancelled] { return cancelled->load(); });
+            }
+          }
+        }
+      } else if (const auto *doc2d =
+                     std::get_if<schema::NativeGame2dDocument>(&doc)) {
+        if (!doc2d->assets.empty()) {
+          if (path.isEmpty()) {
+            throw Error("asset_error",
+                        "Save the document before loading workspace assets");
+          }
+          Json manifestJson = Json::array();
+          for (const auto &asset : doc2d->assets) {
+            manifestJson.push_back(schema::toJson(asset));
+          }
+          PreparedAssets prepared(QFileInfo(path).absolutePath().toStdString(),
+                                  std::move(manifestJson));
+          *images = prepareImagesTyped(prepared, doc2d->assets);
         }
       }
     } catch (const std::exception &e) {
@@ -975,32 +1458,229 @@ void EditorController::launchAssets() {
     return AssetResult{key, models, images, error};
   });
 }
+
+schema::NativeFrame EditorController::buildPreviewFrame(
+    const schema::NativeGameDocument &typedDoc,
+    const AuthoredEntity *overrideEntity) const {
+  if (const auto *doc2d =
+          std::get_if<schema::NativeGame2dDocument>(&typedDoc)) {
+    const auto resolved = resolvePrefabsTyped(typedDoc, doc2d->initialSceneId);
+    const auto *override2d =
+        overrideEntity ? std::get_if<schema::NativeGame2dEntity>(overrideEntity)
+                       : nullptr;
+    std::vector<schema::NativeFrameEntity2D> frameEntities;
+    frameEntities.reserve(resolved.size());
+    for (const auto &entry : resolved) {
+      const auto &e2d = std::get<RuntimeEntity2D>(entry);
+      const auto &a =
+          (override2d && e2d.authored.id == override2d->id) ? *override2d
+                                                            : e2d.authored;
+      schema::NativeFrameEntity2D fe;
+      fe.id = a.id;
+      fe.name = a.name;
+      fe.parentId = a.parentId;
+      fe.prefabId = a.prefabId;
+      fe.prefabOverrides = a.prefabOverrides;
+      fe.transform = a.transform;
+      fe.body2d = a.body2d;
+      fe.collider2d = a.collider2d;
+      fe.sprite = a.sprite;
+      fe.animator = a.animator;
+      fe.tilemap = a.tilemap;
+      fe.camera2d = a.camera2d;
+      fe.light2d = a.light2d;
+      fe.gameplay = a.gameplay;
+      fe.props = a.props;
+      fe.assetIds = a.assetIds;
+      fe.behaviors = a.behaviors;
+      fe.omittedFields_ = a.omittedFields_;
+      frameEntities.push_back(std::move(fe));
+    }
+    schema::NativeFrame2D frame;
+    frame.omittedFields_.set();
+    frame.tick = 0;
+    frame.omittedFields_.reset(0);
+    frame.sceneId = doc2d->initialSceneId;
+    frame.omittedFields_.reset(2);
+    frame.score = 0.0;
+    frame.omittedFields_.reset(8);
+    frame.health = 100.0;
+    frame.omittedFields_.reset(9);
+    frame.dimension = "2d";
+    frame.omittedFields_.reset(12);
+    frame.entities = std::move(frameEntities);
+    frame.omittedFields_.reset(15);
+    // Bit 14 (worldTransforms) remains set so Scene2D derives world poses from
+    // authored local parent hierarchies during open, stop, and drag previews.
+    if (camera_.has_value()) {
+      if (const auto *cam2d =
+              std::get_if<schema::NativeFrame2DCamera>(&*camera_)) {
+        frame.camera = *cam2d;
+        frame.omittedFields_.reset(16);
+      }
+    }
+    return frame;
+  }
+
+  const auto &doc3d = std::get<schema::NativeGame3dDocument>(typedDoc);
+  const auto resolvedPrefabs =
+      resolvePrefabsTyped(typedDoc, doc3d.initialSceneId);
+  const auto *override3d =
+      overrideEntity ? std::get_if<schema::NativeGameEntity>(overrideEntity)
+                     : nullptr;
+  std::vector<RuntimeEntity3D> entities3d;
+  entities3d.reserve(resolvedPrefabs.size());
+  for (const auto &entry : resolvedPrefabs) {
+    auto e3d = std::get<RuntimeEntity3D>(entry);
+    if (override3d && e3d.authored.id == override3d->id) {
+      e3d.authored = *override3d;
+    }
+    entities3d.push_back(std::move(e3d));
+  }
+  const schema::NativeGameScene *activeScene = nullptr;
+  for (const auto &scene : doc3d.scenes) {
+    if (scene.id == doc3d.initialSceneId) {
+      activeScene = &scene;
+      break;
+    }
+  }
+  const std::string activeCameraId =
+      activeScene ? activeScene->activeCameraId.value_or(std::string{})
+                  : std::string{};
+  schema::NativeGameFixedCamera fallbackCamera;
+  if (doc3d.camera.has_value()) {
+    if (const auto *fc =
+            std::get_if<schema::NativeGameFixedCamera>(&*doc3d.camera)) {
+      fallbackCamera = *fc;
+    } else if (const auto *fp = std::get_if<schema::NativeGameFirstPersonCamera>(
+                   &*doc3d.camera)) {
+      fallbackCamera.fov = fp->fov;
+      fallbackCamera.near = fp->near;
+      fallbackCamera.far = fp->far;
+    }
+  }
+  const bool hasEditorCamera =
+      camera_.has_value() &&
+      std::holds_alternative<schema::NativeGameFixedCamera>(*camera_);
+  if (hasEditorCamera) {
+    fallbackCamera = std::get<schema::NativeGameFixedCamera>(*camera_);
+  }
+
+  auto resolved = resolveVisualHierarchy3DTyped(
+      entities3d, fallbackCamera,
+      hasEditorCamera ? std::string_view{} : std::string_view{activeCameraId});
+
+  std::vector<schema::NativeFrameEntity3D> frameEntities;
+  frameEntities.reserve(resolved.entities.size());
+  for (const auto &e3d : resolved.entities) {
+    const auto &a = e3d.authored;
+    schema::NativeFrameEntity3D fe;
+    fe.id = a.id;
+    fe.name = a.name;
+    fe.parentId = a.parentId;
+    fe.prefabId = a.prefabId;
+    fe.prefabOverrides = a.prefabOverrides;
+    fe.body = a.body;
+    fe.collider = a.collider;
+    fe.character = a.character;
+    fe.gameplay = a.gameplay;
+    if (a.visual.has_value()) {
+      fe.visual = std::visit(
+          [](const auto &vis) -> schema::NativeFrameEntity3DVisual {
+            using T = std::decay_t<decltype(vis)>;
+            if constexpr (std::is_same_v<T, schema::NativeGameVisualModel>) {
+              schema::NativeFrameEntity3DVisualModel m;
+              m.kind = vis.kind;
+              m.assetId = vis.assetId;
+              m.cameraRelative = vis.cameraRelative;
+              m.castShadow = vis.castShadow;
+              m.receiveShadow = vis.receiveShadow;
+              m.omittedFields_ = vis.omittedFields_;
+              return m;
+            } else {
+              return vis;
+            }
+          },
+          *a.visual);
+    }
+    fe.camera3d = a.camera3d;
+    fe.animator3d = a.animator3d;
+    fe.light3d = a.light3d;
+    fe.decal3d = a.decal3d;
+    fe.particles = a.particles;
+    fe.transform = a.transform;
+    fe.props = a.props;
+    fe.assetIds = a.assetIds;
+    fe.behaviors = a.behaviors;
+    fe.omittedFields_ = a.omittedFields_;
+    frameEntities.push_back(std::move(fe));
+  }
+
+  schema::NativeFrame3D frame;
+  frame.omittedFields_.set();
+  frame.tick = 0;
+  frame.omittedFields_.reset(0);
+  frame.sceneId = doc3d.initialSceneId;
+  frame.omittedFields_.reset(2);
+  frame.score = 0.0;
+  frame.omittedFields_.reset(8);
+  frame.health = 100.0;
+  frame.omittedFields_.reset(9);
+  frame.hud = doc3d.hud;
+  frame.omittedFields_.reset(11);
+  frame.dimension = "3d";
+  frame.omittedFields_.reset(12);
+  if (activeScene && activeScene->environment.has_value()) {
+    frame.environment = activeScene->environment;
+  }
+  if (doc3d.presentation.has_value()) {
+    frame.presentation = doc3d.presentation;
+  }
+  frame.worldTransforms = std::move(resolved.worldTransforms);
+  frame.omittedFields_.reset(15);
+  frame.entities = std::move(frameEntities);
+  frame.omittedFields_.reset(16);
+  frame.camera = std::move(resolved.camera);
+  frame.omittedFields_.reset(17);
+  return frame;
+}
+
 void EditorController::publish() {
   prepareAssets();
   if (document_) {
-    auto doc = document();
-    Json frame =
+    auto doc = document_->typed();
+    schema::NativeFrame frame =
         session_
-            ? (advancing_ && mailbox_->latest() ? *mailbox_->latest()
-                                                : session_->frame())
-            : Json{{"tick", 0},
-                   {"entities", resolvePrefabs(doc, doc.at("initialSceneId"))},
-                   {"score", 0},
-                   {"health", 100}};
-    if (!camera_.empty()) {
-      frame["camera"] = camera_;
-      if (!is2D()) {
-        doc["camera"] = camera_;
+            ? (advancing_ && mailbox_->latestTyped() ? *mailbox_->latestTyped()
+                                                     : session_->frameTyped())
+            : buildPreviewFrame(doc);
+    if (camera_.has_value()) {
+      if (const auto *cam2d =
+              std::get_if<schema::NativeFrame2DCamera>(&*camera_)) {
+        if (auto *f2d = std::get_if<schema::NativeFrame2D>(&frame)) {
+          f2d->camera = *cam2d;
+          f2d->omittedFields_.reset(16);
+        }
+      } else if (const auto *cam3d =
+                     std::get_if<schema::NativeGameFixedCamera>(&*camera_)) {
+        if (auto *f3d = std::get_if<schema::NativeFrame3D>(&frame)) {
+          f3d->camera = *cam3d;
+          f3d->omittedFields_.reset(17);
+        }
+        if (auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+          doc3d->camera = *cam3d;
+        }
       }
     }
-    mailbox_->publish(frame);
+    mailbox_->publishTyped(std::move(frame));
     if (viewport_) {
-      viewport_->setDocument(doc);
+      viewport_->setDocumentTyped(std::move(doc));
       viewport_->update();
     }
   }
   emit changed();
 }
+
 bool EditorController::fail(const std::exception &e) {
   diagnostic_ = QString::fromUtf8(e.what());
   if (const auto *error = dynamic_cast<const Error *>(&e);
@@ -1012,10 +1692,12 @@ bool EditorController::fail(const std::exception &e) {
   emit changed();
   return false;
 }
+
 bool EditorController::listen(const QString &name) {
   server_.setSocketOptions(QLocalServer::UserAccessOption);
   return server_.listen(name);
 }
+
 Json EditorController::dispatch(const Json &request) {
   struct External {
     bool &value;
@@ -1023,7 +1705,7 @@ Json EditorController::dispatch(const Json &request) {
     ~External() { value = false; }
   } external(externalEdit_);
   if (request.contains("documentId") &&
-      request.at("documentId") != document().at("id")) {
+      request.at("documentId") != documentIdOf(typedDocument())) {
     throw Error("conflict", "Editor document identity changed");
   }
   const auto op = request.at("operation").get<std::string>();
@@ -1032,7 +1714,7 @@ Json EditorController::dispatch(const Json &request) {
             {"revision", revision()},
             {"playing", playing()},
             {"dirty", dirty_},
-            {"jsonSaveStorage", jsonSaves_.report()},
+            {"jsonSaveStorage", saveReportToJson(jsonSaves_.reportTyped())},
             {"diagnostic", diagnostic_.toStdString()}};
   }
   if (op == "transaction") {

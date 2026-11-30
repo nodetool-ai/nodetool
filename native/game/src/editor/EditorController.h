@@ -9,9 +9,12 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <atomic>
+#include <deque>
 #include <future>
+#include <map>
 #include <optional>
 #include <thread>
+#include <variant>
 namespace nodetool::game {
 class EditorController final : public QObject {
   Q_OBJECT
@@ -32,7 +35,9 @@ class EditorController final : public QObject {
 public:
   explicit EditorController(QObject *parent = nullptr);
   ~EditorController() override;
+  void openDocumentTyped(schema::NativeGameDocument document, QString path = {});
   void openDocument(Json document, QString path = {});
+  const schema::NativeGameDocument &typedDocument() const;
   Json document() const;
   QVariantList entities() const;
   QVariantList assets() const;
@@ -46,7 +51,9 @@ public:
   qulonglong revision() const;
   bool playing() const { return bool(session_); }
   bool is2D() const {
-    return document_ && document_->inspect().value("dimension", "3d") == "2d";
+    return document_ &&
+           std::holds_alternative<schema::NativeGame2dDocument>(
+               document_->typed());
   }
   bool dirty() const { return dirty_; }
   QString editEffect() const { return editEffect_; }
@@ -82,11 +89,15 @@ signals:
   void changed();
 
 private:
+  using AuthoredEntity =
+      std::variant<schema::NativeGameEntity, schema::NativeGame2dEntity>;
+  using EditorCamera =
+      std::variant<schema::NativeGameFixedCamera, schema::NativeFrame2DCamera>;
   struct Drag {
     std::uint64_t revision;
     QString mode;
-    Json entity;
-    Json preview;
+    AuthoredEntity entity;
+    AuthoredEntity preview;
   };
   std::unique_ptr<Document> document_;
   std::unique_ptr<Session> session_;
@@ -96,14 +107,14 @@ private:
   QTimer timer_;
   QLocalServer server_;
   int connections_ = 0;
-  Json actions_ = Json::object();
+  std::map<std::string, bool> actions_;
   std::shared_ptr<FrameMailbox> mailbox_ = std::make_shared<FrameMailbox>();
   QPointer<GameViewport> viewport_;
   std::jthread playback_;
   std::mutex inputMutex_;
   std::atomic<bool> advancing_ = false;
   std::string playbackError_;
-  Json savedBase_;
+  std::optional<schema::NativeGameDocument> savedBase_;
   bool externalEdit_ = false;
   std::optional<std::uint64_t> localRevision_;
   std::map<std::string, std::pair<Json, Json>> requests_;
@@ -111,7 +122,7 @@ private:
   std::size_t requestBytes_ = 0;
   void halt();
   void resume();
-  Json camera_ = Json::object();
+  std::optional<EditorCamera> camera_;
   std::string assetKey_;
   std::shared_ptr<const RenderModels> models_;
   std::shared_ptr<const RenderImages> images_;
@@ -129,6 +140,10 @@ private:
   std::shared_ptr<std::atomic<bool>> assetCancel_;
   QTimer assetTimer_;
   void commit(const Json &operations, std::uint64_t expected);
+  void commitTyped(const TypedOperations &operations, std::uint64_t expected);
+  schema::NativeFrame
+  buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
+                    const AuthoredEntity *overrideEntity = nullptr) const;
   void publish();
   void draft();
   bool fail(const std::exception &error);

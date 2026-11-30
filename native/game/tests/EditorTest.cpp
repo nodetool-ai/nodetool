@@ -446,6 +446,96 @@ private slots:
     QVERIFY(editor.undo());
     QCOMPARE(editor.document().at("scenes")[0].at("entities")[0].at("gameplay").at("collectible").get<bool>(), false);
   }
+  void typedPreviewPlayAndApplySimulation() {
+    auto doc3dJson = fixture();
+    doc3dJson["scripts"][0]["source"] =
+        "({onUpdate(i){return {commands:[{kind:'setPosition',entityId:'parent',position:[5,0,0]}]};}})";
+    doc3dJson["scenes"][0]["entities"] = Json::array({
+        {{"id", "parent"},
+         {"name", "Parent"},
+         {"transform", {{"position", {1.0, 0.0, 0.0}}}},
+         {"body", {{"type", "kinematic"}}},
+         {"collider", {{"shape", "box"}, {"halfExtents", {0.5, 0.5, 0.5}}}},
+         {"behaviors", Json::array({{{"id", "move"}, {"scriptId", "valid"}}})},
+         {"visual", {{"kind", "primitive"}, {"shape", "box"}}}},
+        {{"id", "child"},
+         {"name", "Child"},
+         {"parentId", "parent"},
+         {"transform", {{"position", {0.0, 2.0, 0.0}}}},
+         {"visual", {{"kind", "primitive"}, {"shape", "box"}}}},
+    });
+    EditorController editor;
+    editor.openDocumentTyped(validateDocumentTyped(doc3dJson));
+    QVERIFY(std::holds_alternative<schema::NativeGame3dDocument>(
+        editor.typedDocument()));
+    const auto initialFrame = editor.mailbox()->latestTyped();
+    QVERIFY(initialFrame != nullptr);
+    const auto *f3d = std::get_if<schema::NativeFrame3D>(initialFrame.get());
+    QVERIFY(f3d != nullptr);
+    QVERIFY(f3d->worldTransforms.contains("child"));
+    QCOMPARE(f3d->worldTransforms.at("child").position[0], 1.0);
+    QCOMPARE(f3d->worldTransforms.at("child").position[1], 2.0);
+
+    editor.navigateCamera(1.0, 2.0, 3.0);
+    const auto camFrame = editor.mailbox()->latestTyped();
+    QVERIFY(camFrame != nullptr);
+    const auto *camF3d = std::get_if<schema::NativeFrame3D>(camFrame.get());
+    QVERIFY(camF3d != nullptr);
+    const auto *fixedCam =
+        std::get_if<schema::NativeGameFixedCamera>(&camF3d->camera);
+    QVERIFY(fixedCam != nullptr);
+    QCOMPARE(fixedCam->position[0], 1.0);
+    QCOMPARE(fixedCam->position[1], 6.0);
+    QCOMPARE(fixedCam->position[2], 11.0);
+
+    editor.select("child");
+    QVERIFY(editor.beginDrag("translate"));
+    editor.previewDrag(2.0, 0.0, 0.0, 0.0);
+    const auto dragFrame = editor.mailbox()->latestTyped();
+    QVERIFY(dragFrame != nullptr);
+    const auto *dragF3d = std::get_if<schema::NativeFrame3D>(dragFrame.get());
+    QVERIFY(dragF3d != nullptr);
+    QCOMPARE(dragF3d->worldTransforms.at("child").position[0], 3.0);
+    QVERIFY(editor.endDrag());
+    const auto &committed3d =
+        std::get<schema::NativeGame3dDocument>(editor.typedDocument());
+    QCOMPARE(committed3d.scenes[0].entities[1].transform.position[0], 2.0);
+
+    editor.select("parent");
+    QVERIFY(editor.start());
+    QVERIFY(editor.step());
+    const auto playFrame = editor.mailbox()->latestTyped();
+    QVERIFY(playFrame != nullptr);
+    const auto *playF3d = std::get_if<schema::NativeFrame3D>(playFrame.get());
+    QVERIFY(playF3d != nullptr);
+    QVERIFY(playF3d->tick >= 1);
+    QVERIFY(editor.applySimulation());
+    const auto &applied3d =
+        std::get<schema::NativeGame3dDocument>(editor.typedDocument());
+    QCOMPARE(applied3d.scenes[0].entities[0].transform.position[0], 5.0);
+    editor.stop();
+
+    auto doc2dJson = fixture();
+    doc2dJson["dimension"] = "2d";
+    doc2dJson["schemaVersion"] = 5;
+    doc2dJson["scenes"][0]["entities"][0].erase("visual");
+    editor.openDocumentTyped(validateDocumentTyped(doc2dJson));
+    QVERIFY(std::holds_alternative<schema::NativeGame2dDocument>(
+        editor.typedDocument()));
+    const auto edit2d = editor.mailbox()->latestTyped();
+    QVERIFY(edit2d != nullptr);
+    const auto *editF2d = std::get_if<schema::NativeFrame2D>(edit2d.get());
+    QVERIFY(editF2d != nullptr);
+    QVERIFY(editF2d->omittedFields_.test(14));
+    QVERIFY(editor.start());
+    QVERIFY(editor.step());
+    const auto play2d = editor.mailbox()->latestTyped();
+    QVERIFY(play2d != nullptr);
+    const auto *playF2d = std::get_if<schema::NativeFrame2D>(play2d.get());
+    QVERIFY(playF2d != nullptr);
+    QVERIFY(!playF2d->omittedFields_.test(14));
+    editor.stop();
+  }
 };
 QTEST_MAIN(EditorTest)
 #include "EditorTest.moc"
