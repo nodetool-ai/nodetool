@@ -1317,6 +1317,11 @@ export function registerEvalCommand(program: Command): void {
         "--split <name>",
         "graph-examples only: dev (default), held-out or all"
       )
-      .action((opts: EvalCliOptions) => runSuite(suite, opts));
+      .action(async (opts: EvalCliOptions) => {
+        await runSuite(suite, opts);
+        // A graph run that touched the GPU leaves Dawn's event poller alive,
+        // so the loop never drains. Exit once the report is out.
+        process.exit(process.exitCode ?? 0);
+      });
   }
 }

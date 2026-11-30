@@ -21,8 +21,9 @@ import { FileStorageAdapter } from "@nodetool-ai/storage";
 import { createGraphNodeTypeResolver } from "@nodetool-ai/node-sdk";
 import { buildFullRegistry } from "@nodetool-ai/cli-execution/node-registry";
 import { installLocalModelInterfaces } from "@nodetool-ai/cli-execution/local-model-interfaces";
-import { createFakeMediaProvider } from "./fake-media-provider.js";
+import { FAKE_MEDIA_PROVIDER_ID, createFakeMediaProvider } from "./fake-media-provider.js";
 import { isRecord, isString } from "@nodetool-ai/cli-common/predicates";
+import { checkoutPackageAssetsDir } from "@nodetool-ai/cli-common/package-assets";
 
 /**
  * Build the runner the eval harness calls once per planned graph. The registry
@@ -59,6 +60,13 @@ export async function createEvalGraphRunner(
   // configured", which scored a harness gap as a graph failure.
   await (options.openDb ?? openLocalDb)();
   await installLocalModelInterfaces();
+  // A case's inputs are an example's shipped `package://` files. Point the
+  // runtime at this checkout's copy, as `debug` does, so they load with no
+  // server running.
+  if (!process.env["NODETOOL_PACKAGE_ASSETS_DIR"]) {
+    const packageAssets = checkoutPackageAssetsDir();
+    if (packageAssets) process.env["NODETOOL_PACKAGE_ASSETS_DIR"] = packageAssets;
+  }
   const registry = await buildFullRegistry();
   const fake = options.fakeProvider;
   const realProviders = new Set(options.realProviderIds ?? []);
@@ -160,7 +168,7 @@ async function openLocalDb(): Promise<void> {
  * package file (`package://…`, which `npm run media:pull` fetches) by a tiny
  * valid file of the same kind, inline. A machine without the media then runs
  * the case the same way as one with it; the outputs are judged on the graph
- * anyway.
+ * anyway. An unselected media model input gets the fake model of its kind.
  */
 async function inlineFakeMedia(
   params: Record<string, unknown>,
@@ -173,12 +181,30 @@ async function inlineFakeMedia(
   return out;
 }
 
+/**
+ * The fake model an unselected media model input gets. An example ships its
+ * `VideoModelInput` and the like empty because its user picks the model, and
+ * the run refuses an unselected model. Language models get the run's model in
+ * `withRunLanguageModel` instead.
+ */
+const FAKE_MODEL_FOR_KIND: Readonly<Record<string, string | undefined>> = {
+  image_model: "fake-image",
+  video_model: "fake-video",
+  tts_model: "fake-tts",
+  asr_model: "fake-asr",
+  embedding_model: "fake-embedding"
+};
+
 async function fakeMediaFor(value: unknown, fake: BaseProvider): Promise<unknown> {
   if (Array.isArray(value)) {
     return Promise.all(value.map((v) => fakeMediaFor(v, fake)));
   }
   if (!isRecord(value)) return value;
   const ref = value;
+  const fakeModel = isString(ref["type"]) ? FAKE_MODEL_FOR_KIND[ref["type"]] : undefined;
+  if (fakeModel && !ref["id"]) {
+    return { ...ref, provider: FAKE_MEDIA_PROVIDER_ID, id: fakeModel, name: fakeModel };
+  }
   const uri = ref["uri"];
   if (!isString(uri) || !uri.startsWith("package://")) return value;
   const bytes = await fakeBytes(ref["type"], fake);

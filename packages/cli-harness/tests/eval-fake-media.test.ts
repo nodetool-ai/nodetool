@@ -247,4 +247,28 @@ describe("eval graph runner with --fake-media", () => {
     const image = result.outputs.find((o) => o.name === "image");
     expect([...imageBytesOf(image?.value).slice(0, 4)]).toEqual(PNG_MAGIC);
   }, 60_000);
+
+  it("gives an unselected media model input the fake model of its kind", async () => {
+    const graph: GraphData = {
+      nodes: [
+        { id: "in", type: "nodetool.input.VideoModelInput", data: { name: "video_model" } },
+        { id: "out", type: "nodetool.output.Output", data: { name: "model" } }
+      ],
+      edges: [
+        { source: "in", sourceHandle: "output", target: "out", targetHandle: "value" }
+      ]
+    } as GraphData;
+
+    const result = await run({
+      graph,
+      params: { video_model: { type: "video_model", provider: "", id: "", name: "" } },
+      timeoutMs: 30_000
+    });
+
+    expect({ ok: result.ok, error: result.error }).toMatchObject({ ok: true });
+    expect(result.outputs.find((o) => o.name === "model")?.value).toMatchObject({
+      provider: FAKE_MEDIA_PROVIDER_ID,
+      id: "fake-video"
+    });
+  }, 60_000);
 });

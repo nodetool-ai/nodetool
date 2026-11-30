@@ -66,6 +66,16 @@ function inputTypeLabel(type: string): string {
 }
 
 /**
+ * The event a manual-trigger case is fired with: a payload and the caller
+ * that sent it, as a script or another workflow would push it.
+ */
+const SAMPLE_MANUAL_EVENT = {
+  data: { job: "render-batch", items: 3 },
+  source: "release-script",
+  timestamp: "2026-01-15T09:30:00.000Z"
+};
+
+/**
  * The event a webhook case is woken with. Without one the trigger never
  * fires, the run completes with no outputs, and a correct graph fails.
  */
@@ -199,7 +209,9 @@ function buildCase(file: string): GraphExampleEvalCase | null {
   const { branchGroups, branchOutputs } = exclusiveBranchOutputs(nodes, edges);
   const triggerPayload = doc.nodeTypes.includes("nodetool.triggers.WebhookTrigger")
     ? SAMPLE_WEBHOOK_EVENT
-    : undefined;
+    : doc.nodeTypes.includes("nodetool.triggers.ManualTrigger")
+      ? SAMPLE_MANUAL_EVENT
+      : undefined;
   return {
     id: `ex-${slug(doc.name)}`,
     description: doc.name,

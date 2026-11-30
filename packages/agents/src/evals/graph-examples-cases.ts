@@ -122,6 +122,14 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "objective": "The trigger you reach for when nothing external should decide the timing — a person does. It waits, and whatever payload you hand it comes out of `data`, with the caller in `source` so two senders stay distinguishable. Useful as the front of a pipeline you want to fire by hand, from a script, or from another workflow.\n\nThe workflow takes no inputs.\n\nIt ends in output nodes named exactly: payload, source, fired_at.",
     "goal": "The trigger you reach for when nothing external should decide the timing — a person does. It waits, and whatever payload you hand it comes out of `data`, with the caller in `source` so two senders stay distinguishable. Useful as the front of a pipeline you want to fire by hand, from a script, or from another workflow. Every named output (payload, source, fired_at) holds the result the description promises for the given inputs.",
     "inputs": {},
+    "triggerPayload": {
+      "data": {
+        "job": "render-batch",
+        "items": 3
+      },
+      "source": "release-script",
+      "timestamp": "2026-01-15T09:30:00.000Z"
+    },
     "referenceNodeTypes": [
       "nodetool.output.Output",
       "nodetool.triggers.ManualTrigger"
