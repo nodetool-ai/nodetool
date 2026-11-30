@@ -106,17 +106,18 @@ test.describe("marketing smoke", () => {
     await expect(cta).toHaveAttribute("href", "/download");
   });
 
-  test("homepage keeps to its five blocks and one line per shared fact", async ({
+  test("homepage keeps to its six blocks and one line per shared fact", async ({
     page
   }) => {
     await page.goto("/");
     // site-editorial.spec.md § Homepage: hero, workflow payoff, finished
-    // films, cost behaviour, way in. A new h2 here means a section was added without
+    // films, cost behaviour, testimonials, way in. A new h2 here means a section was added without
     // removing one.
     await expect(page.locator("#content h2")).toHaveText([
       "Made it once? Run it again.",
       "Finished films, with the brief behind each.",
       "Approve the still before you pay for the clip.",
+      "From people making things with NodeTool.",
       "Frequently asked questions",
       "Start making with NodeTool."
     ]);

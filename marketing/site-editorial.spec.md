@@ -50,7 +50,7 @@ breaks a rule here fixes the rule or the page in the same PR.
 
 ## Homepage
 
-Five blocks, in order:
+Six blocks, in order:
 
 1. **The overview.** The `<h1>` is "The open-source AI studio you actually
    control." The subhead names storyboard, generate, and cut on a live
@@ -70,7 +70,11 @@ Five blocks, in order:
    `showBrief`). Add a cost only when the render recorded one.
 4. **The cost behaviour.** Approve the still before paying for the clip. The
    prices come from `src/data/stageCosts.ts`.
-5. **The way in.** Five short FAQ answers cover hardware, accounts, costs, editions and
+5. **Testimonials.** `TestimonialsSection`: quotes from named people and
+   teams, verbatim, each with a photo or logo and a link where they gave one.
+   The quotes live in `src/data/testimonials.ts`. `/studio` and `/agents`
+   show the same section before their setup and spec blocks.
+6. **The way in.** Five short FAQ answers cover hardware, accounts, costs, editions and
    editing the agent's work. They emit matching FAQPage schema. Keep the
    download and Cloud actions, with GitHub, Discord, and email in one line.
 

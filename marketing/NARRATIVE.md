@@ -19,7 +19,7 @@ open-source AI studio you actually control.", and the subhead opens
 "Storyboard, generate, and cut video on a live timeline". Under the reel, three linked cards cover films, the agent, and the
 live timeline. Node workflows follow in "Made it once? Run it again."
 [site-editorial.spec.md § Homepage](site-editorial.spec.md#homepage) holds the
-five blocks.
+six blocks.
 
 ## Shared copy
 
@@ -133,7 +133,7 @@ Hero → **one shot changed, the rest of the cut kept** → **approve the still
 before paying for the clip** → spec strip → FAQ → download.
 
 [site-editorial.spec.md § Homepage](site-editorial.spec.md#homepage) holds the
-five blocks and why each is there. Everything the homepage used to carry now
+six blocks and why each is there. Everything the homepage used to carry now
 lives on the page that owns it: the editor tour and the films that open as
 timelines on `/studio`, the ad library and recipes on `/marketing`, the plan
 table on `/pricing`, models on `/models`, the node canvas on
@@ -329,10 +329,10 @@ gap, in order of value:
    in, film out, which every hosted platform can also show.
 3. A recorded run of the trailer recipe on the editable-sequence variant, so
    the flagship example ends where the hero claim says it does.
-4. Short user quotes about time saved or control regained, and named teams
-   under a "how teams are using NodeTool" heading. This is the beat the
-   reference pages fill with customer stories and we currently fill with
-   recipes. Recipes are honest and they are not the same thing.
+4. More named user quotes about time saved or control regained. The first
+   three (Edvard Toth, Oleg Airen, Readya) run in `TestimonialsSection` on the
+   homepage, `/studio` and `/agents`. Add a quote only with the person's own
+   words and name, and never add a title or role they did not give.
 
 Until those exist, do not compensate with adjectives. A missing testimonial is
 better than a manufactured superlative, and a borrowed "used by millions" line

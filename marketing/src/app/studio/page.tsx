@@ -10,6 +10,7 @@ import ProjectSection from "../../components/ProjectSection";
 import StudioHero from "../../components/StudioHero";
 import SpecStrip from "../../components/SpecStrip";
 import SurfaceShowcase from "../../components/SurfaceShowcase";
+import TestimonialsSection from "../../components/TestimonialsSection";
 import TimelineEditorDemo from "../../components/TimelineEditorDemo";
 import TimelineShowcase from "../../components/TimelineShowcase";
 import { EDITIONS } from "../../data/editions";
@@ -88,6 +89,8 @@ export default function StudioPage() {
           </div>
         </div>
       </section>
+
+      <TestimonialsSection className="rhythm-section" />
 
       <section
         id="studio-setup"

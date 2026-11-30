@@ -13,6 +13,7 @@ import SurfaceShowcase, {
 } from "../components/SurfaceShowcase";
 import StoryboardTeaser from "../components/storyboards/StoryboardTeaser";
 import FaqBlock from "../components/FaqBlock";
+import TestimonialsSection from "../components/TestimonialsSection";
 import { ArrowRight, Download } from "lucide-react";
 import { SmartDownloadButton } from "./SmartDownloadButton";
 import { track } from "../lib/analytics";
@@ -176,7 +177,10 @@ export default function Home() {
           copy={HOME_SURFACE_COPY}
         />
 
-        {/* 5. The way in. The FAQ rows also emit the page's FAQPage schema. */}
+        {/* 5. Testimonials: named people and teams, each with their own words. */}
+        <TestimonialsSection className="py-16 sm:py-24" />
+
+        {/* 6. The way in. The FAQ rows also emit the page's FAQPage schema. */}
         <FaqBlock
           surface="landing"
           className="mt-16 sm:mt-24"
