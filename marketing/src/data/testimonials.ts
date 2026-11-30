@@ -27,7 +27,7 @@ export const TESTIMONIALS: readonly Testimonial[] = [
   {
     id: "oleg-airen",
     quote:
-      "I already use NodeTool for screenwriting, directing and working with agents on film production, and Storyboard is next. I see it becoming one environment for filmmaking, where trained agents handle the routine work and I stop switching between programs.",
+      "Currently, I already use NodeTool for screenwriting, directing, and working with agents in film production. Going forward, I plan to integrate its well-thought-out Storyboard system, as well as test its 3D animatics, video editor, and DAW. I see NodeTool as a unified environment for AI filmmaking, where trained agents will take over the routine work and eliminate the need to switch between different programs, making the process faster and more professional!",
     name: "Oleg Airen",
     image: "/testimonials/oleg-airen.webp",
     imageKind: "portrait",
@@ -35,7 +35,7 @@ export const TESTIMONIALS: readonly Testimonial[] = [
   {
     id: "readya",
     quote:
-      "Readya ships updates constantly. With NodeTool, a short brief becomes an editable storyboard for our therapist tutorials, and when the product changes we regenerate only the shots that changed instead of starting over.",
+      "We use NodeTool to turn Readya’s frequent feature updates into clear, professional tutorials and application guides for therapists. A short brief becomes an editable storyboard and timeline we can refine by hand, then quickly regenerate only the shots that change when the product does.",
     name: "Readya",
     href: "https://readya.io/",
     image: "/testimonials/readya.webp",
