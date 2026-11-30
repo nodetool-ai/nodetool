@@ -1,5 +1,6 @@
 #include <cmath>
 #include "AutomationController.h"
+#include <QMetaMethod>
 #include "audio/NodeJson.h"
 #include "model/DocumentFields.h"
 #include "Automation.h"
@@ -107,16 +108,26 @@ void AutomationController::commitDevice(const QString& deviceId,const QJsonObjec
 }
 void AutomationController::refresh() {
     QJsonObject channel;
-    QJsonArray tracks;
     if (timeline_) {
-        // channelState_ and tracksState_ feed QML properties and m_channels.apply, which take JSON.
-        const auto& document=timeline_->timeline().document();
-        tracks=nt::doc::tracksJson(document);
-        if (master) { channel=nt::doc::masterJson(document); }
+        // channelState_ feeds QML properties, which take JSON.
+        if (master) { channel=nt::doc::masterJson(timeline_->timeline().document()); }
         else if (const auto* track=timeline_->timeline().findTrack(trackId.toStdString())) { channel=timeline_->trackObject(*track); }  // json-boundary: channelState_ is a QML property
     }
     if (channel!=channelState_) { channelState_=channel; emit channelChanged(); }
+    refreshTracks();
+}
+// The track list feeds the mixer channels and tracksChanged. Most controllers serve one
+// track header and use neither, so they skip the list: a track edit reaches every
+// controller, and the list work per controller was the largest cost of that edit.
+void AutomationController::refreshTracks() {
+    if (!m_channelsUsed && !isSignalConnected(QMetaMethod::fromSignal(&AutomationController::tracksChanged))) { return; }
+    // One array cached per track list in the model, so the compare is O(1) when it is unchanged.
+    const QJsonArray tracks = timeline_ ? timeline_->tracksJson() : QJsonArray{};  // json-boundary: m_channels.apply takes JSON
     if (tracks!=tracksState_) { tracksState_=tracks; m_channels.apply(tracks); emit tracksChanged(); }
+}
+MixerChannelModel* AutomationController::channels() {
+    if (!m_channelsUsed) { m_channelsUsed = true; refreshTracks(); }
+    return &m_channels;
 }
 void AutomationController::setTimeline(TimelineModel* timeline) {
     if (timeline_ == timeline) { return; }
@@ -194,7 +205,7 @@ QVariantMap AutomationController::channel() const {
 }
 QVariantList AutomationController::tracks() const {
     if (!timeline_) { return {}; }
-    return nt::doc::tracksJson(timeline_->timeline().document()).toVariantList();
+    return timeline_->tracksJson().toVariantList();  // json-boundary: QML property tracks
 }
 QVariant AutomationController::call(const QString& name, const QJsonArray& args) const {
     if (name==u"moveAutomationPoint") { ++pointMoveCalls_; }

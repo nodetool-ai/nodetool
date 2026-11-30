@@ -140,7 +140,8 @@ public:
     QVariantMap channel() const;
     MixerChannelRow channelRow() const { return MixerChannelRow(channelState_); }
     int pointMoveCalls() const { return pointMoveCalls_; }
-    MixerChannelModel* channels() { return &m_channels; }
+    // The mixer channels fill on first use. A track header controller never reads them.
+    MixerChannelModel* channels();
     QVariantList tracks() const;
     Q_INVOKABLE QVariant call(const QString& name, const QJsonArray& args) const;
     Q_INVOKABLE QString newId() const;
@@ -187,7 +188,9 @@ private:
     QJsonObject channelState_;
     QJsonArray tracksState_;
     MixerChannelModel m_channels;
+    bool m_channelsUsed = false;
     void refresh();
+    void refreshTracks();
 };
 
 // UI thread only. The QML engine owns the singleton and its reading cache.
