@@ -12,16 +12,21 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
-#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
 #include <Jolt/RegisterTypes.h>
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <mutex>
 #include <set>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
 namespace nodetool::game {
 namespace {
 class Broad final : public JPH::BroadPhaseLayerInterface {
@@ -44,31 +49,54 @@ public:
            ((b & 65535U) & (1U << (a >> 16U))) != 0;
   }
 };
-JPH::ObjectLayer layer(const Json &collider) {
-  const auto group = collider.value("layer", 0U),
-             mask = collider.value("mask", 65535U);
-  if (group > 15 || mask > 65535) {
+
+JPH::ObjectLayer makeObjectLayer(std::int64_t group, std::int64_t mask) {
+  if (group < 0 || group > 15 || mask < 0 || mask > 65535) {
     throw Error("validation_error", "Invalid collision layer or mask");
   }
-  return (group << 16U) | mask;
+  return (static_cast<JPH::ObjectLayer>(group) << 16U) |
+         static_cast<JPH::ObjectLayer>(mask);
 }
-JPH::Vec3 vec(const Json &x) {
-  for (const auto &value : x) {
-    const auto n = value.get<double>();
+
+JPH::ObjectLayer colliderLayer(const std::optional<schema::NativeGameCollider> &collider) {
+  if (!collider.has_value()) {
+    return makeObjectLayer(0, 65535);
+  }
+  if (const auto *primitive = std::get_if<schema::NativeGameColliderOption0>(&*collider)) {
+    return makeObjectLayer(primitive->layer, primitive->mask);
+  }
+  if (const auto *mesh = std::get_if<schema::NativeGameColliderOption1>(&*collider)) {
+    return makeObjectLayer(mesh->layer, mesh->mask);
+  }
+  return makeObjectLayer(0, 65535);
+}
+
+JPH::Vec3 toJoltVec(const Vec3 &v) {
+  for (double n : v) {
     if (!std::isfinite(n) || std::abs(n) > 1000000.) {
       throw Error("validation_error",
                   "Physics vector exceeds finite world bounds");
     }
   }
-  return JPH::Vec3(x.at(0).get<float>(), x.at(1).get<float>(),
-                   x.at(2).get<float>());
+  return JPH::Vec3(static_cast<float>(v[0]), static_cast<float>(v[1]),
+                   static_cast<float>(v[2]));
 }
-Json jsonVec(JPH::Vec3Arg v) {
-  return Json::array({v.GetX(), v.GetY(), v.GetZ()});
+
+JPH::Quat toJoltQuat(const Quat &r) {
+  return JPH::Quat(static_cast<float>(r[0]), static_cast<float>(r[1]),
+                   static_cast<float>(r[2]), static_cast<float>(r[3]));
 }
-Json jsonPos(JPH::RVec3Arg v) {
-  return Json::array({v.GetX(), v.GetY(), v.GetZ()});
+
+Vec3 fromJoltVec(JPH::Vec3Arg v) {
+  return Vec3{static_cast<double>(v.GetX()), static_cast<double>(v.GetY()),
+              static_cast<double>(v.GetZ())};
 }
+
+Vec3 fromJoltPos(JPH::RVec3Arg v) {
+  return Vec3{static_cast<double>(v.GetX()), static_cast<double>(v.GetY()),
+              static_cast<double>(v.GetZ())};
+}
+
 std::string encode(const std::string &s) {
   static constexpr char hex[] = "0123456789abcdef";
   std::string out;
@@ -79,6 +107,7 @@ std::string encode(const std::string &s) {
   }
   return out;
 }
+
 std::string decode(const std::string &s) {
   if (s.size() % 2 || s.size() > 32 * 1024 * 1024) {
     throw Error("snapshot_error", "Invalid physics bytes");
@@ -99,6 +128,7 @@ std::string decode(const std::string &s) {
   }
   return out;
 }
+
 struct JoltRuntime {
   std::unique_ptr<JPH::Factory> factory;
   JoltRuntime() {
@@ -112,10 +142,12 @@ struct JoltRuntime {
     JPH::Factory::sInstance = nullptr;
   }
 };
+
 void init() {
   static JoltRuntime runtime;
   (void)runtime;
 }
+
 #ifdef __EMSCRIPTEN__
 JPH::TempAllocatorImpl &browserScratch() {
   // Browser dispatch is synchronous and single-threaded, including all worlds.
@@ -123,8 +155,8 @@ JPH::TempAllocatorImpl &browserScratch() {
   return allocator;
 }
 #endif
-
 } // namespace
+
 struct PhysicsWorld::Impl : JPH::ContactListener {
   Broad broad;
   BroadFilter broadFilter;
@@ -136,9 +168,13 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
   JPH::TempAllocatorImpl allocator{64 * 1024 * 1024};
 #endif
   JPH::JobSystemSingleThreaded jobs{JPH::cMaxPhysicsJobs};
-  Json authored;
+  std::vector<RuntimeEntity3D> authored;
   std::map<JPH::uint32, std::string> names;
   std::map<std::pair<JPH::uint32, JPH::uint32>, bool> activeContacts;
+  std::map<std::string, JPH::BodyID> bodies;
+  std::map<std::string, JPH::Ref<JPH::CharacterVirtual>> characters;
+  std::uint32_t nextCharacterId = 1;
+
   void OnContactAdded(const JPH::Body &a, const JPH::Body &b,
                       const JPH::ContactManifold &,
                       JPH::ContactSettings &) override {
@@ -158,125 +194,160 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
                b = pair.GetBody2ID().GetIndexAndSequenceNumber();
     activeContacts.erase({std::min(a, b), std::max(a, b)});
   }
-  std::map<std::string, JPH::BodyID> bodies;
-  std::map<std::string, JPH::Ref<JPH::CharacterVirtual>> characters;
-  Json restoredIds;
-  std::uint32_t nextCharacterId = 1;
-  explicit Impl(const Json &entities, Json ids = Json::object())
-      : authored(entities), restoredIds(std::move(ids)) {
+
+  explicit Impl(std::span<const RuntimeEntity3D> entities,
+                const std::map<std::string, JPH::uint32> *restoredIds = nullptr)
+      : authored(entities.begin(), entities.end()) {
     init();
     world.SetContactListener(this);
     world.Init(20000, 0, 40000, 20000, broad, broadFilter, pairFilter);
-    for (const auto &e : entities) {
-      add(e);
+    for (const auto &e : authored) {
+      add(e, restoredIds);
     }
   }
-  void add(const Json &e) {
-    const auto id = e.at("id").get<std::string>();
-    if (!e.contains("collider") && !e.contains("character")) {
+
+  void add(const RuntimeEntity3D &e,
+           const std::map<std::string, JPH::uint32> *restoredIds = nullptr) {
+    const auto &entity = e.authored;
+    const auto &id = entity.id;
+    if (!entity.collider.has_value() && !entity.character.has_value()) {
       return;
     }
-    if (e.contains("body") && e.contains("character")) {
+    if (entity.body.has_value() && entity.character.has_value()) {
       throw Error("validation_error",
                   "Character and body cannot own the same transform");
     }
-    for (const auto &value : e.at("transform").at("scale")) {
-      if (value.get<double>() != 1.) {
+    for (double value : entity.transform.scale) {
+      if (value != 1.) {
         throw Error("validation_error", "Physics scale must be identity");
       }
     }
-    const auto c = e.value("collider", Json::object());
-    const auto shape = c.value("shape", std::string("capsule"));
+
     JPH::RefConst<JPH::Shape> geometry;
-    if (shape == "mesh") {
-      if (e.contains("character") ||
-          e.value("body", Json::object())
-                  .value("type", std::string("static")) != "static") {
-        throw Error("validation_error", "Triangle mesh requires a static body");
-      }
-      const auto &vertices = c.at("vertices");
-      const auto &indices = c.at("indices");
-      if (indices.size() % 3) {
-        throw Error("validation_error", "Mesh indices require triangles");
-      }
-      JPH::TriangleList triangles;
-      triangles.reserve(indices.size() / 3);
-      for (std::size_t i = 0; i < indices.size(); i += 3) {
-        for (int j = 0; j < 3; ++j) {
-          if (indices[i + j].get<std::size_t>() >= vertices.size()) {
-            throw Error("validation_error", "Mesh index out of range");
-          }
+    bool isSensor = false;
+    JPH::ObjectLayer objLayer = makeObjectLayer(0, 65535);
+
+    if (entity.collider.has_value()) {
+      if (const auto *mesh =
+              std::get_if<schema::NativeGameColliderOption1>(&*entity.collider)) {
+        if (entity.character.has_value() ||
+            (entity.body.has_value() &&
+             entity.body->type != schema::NativeGameBodyType::Static)) {
+          throw Error("validation_error", "Triangle mesh requires a static body");
         }
-        triangles.emplace_back(
-            vec(vertices[indices[i].get<std::size_t>()]),
-            vec(vertices[indices[i + 1].get<std::size_t>()]),
-            vec(vertices[indices[i + 2].get<std::size_t>()]));
+        const auto &vertices = mesh->vertices;
+        const auto &indices = mesh->indices;
+        if (indices.size() % 3 != 0) {
+          throw Error("validation_error", "Mesh indices require triangles");
+        }
+        JPH::TriangleList triangles;
+        triangles.reserve(indices.size() / 3);
+        for (std::size_t i = 0; i < indices.size(); i += 3) {
+          for (int j = 0; j < 3; ++j) {
+            const auto idx = indices[i + j];
+            if (idx < 0 || static_cast<std::size_t>(idx) >= vertices.size()) {
+              throw Error("validation_error", "Mesh index out of range");
+            }
+          }
+          triangles.emplace_back(
+              toJoltVec(vertices[static_cast<std::size_t>(indices[i])]),
+              toJoltVec(vertices[static_cast<std::size_t>(indices[i + 1])]),
+              toJoltVec(vertices[static_cast<std::size_t>(indices[i + 2])]));
+        }
+        auto result = JPH::MeshShapeSettings(triangles).Create();
+        if (result.HasError()) {
+          throw Error("validation_error",
+                      "Invalid prepared mesh: " + std::string(result.GetError()));
+        }
+        geometry = result.Get();
+        isSensor = mesh->sensor;
+        objLayer = makeObjectLayer(mesh->layer, mesh->mask);
+      } else if (const auto *primitive =
+                     std::get_if<schema::NativeGameColliderOption0>(&*entity.collider)) {
+        // When shape was omitted in JSON, preserve the legacy default of capsule.
+        const auto effectiveShape =
+            primitive->omittedFields_.test(0)
+                ? schema::NativeGameColliderOption0Shape::Capsule
+                : primitive->shape;
+        if (effectiveShape == schema::NativeGameColliderOption0Shape::Box) {
+          const auto half = toJoltVec(primitive->halfExtents);
+          const auto minimum = std::min({half.GetX(), half.GetY(), half.GetZ()});
+          if (minimum < .0001F) {
+            throw Error("validation_error",
+                        "Box extents must be at least .0001 meters");
+          }
+          geometry = new JPH::BoxShape(half, std::min(.05F, minimum * .5F));
+        } else if (effectiveShape == schema::NativeGameColliderOption0Shape::Sphere) {
+          const auto radius = static_cast<float>(primitive->radius);
+          if (radius < .0001F) {
+            throw Error("validation_error", "Sphere radius too small");
+          }
+          geometry = new JPH::SphereShape(radius);
+        } else {
+          const auto radius = static_cast<float>(primitive->radius);
+          const auto height = static_cast<float>(primitive->halfHeight);
+          if (radius < .0001F || height < .0001F) {
+            throw Error("validation_error", "Capsule dimensions too small");
+          }
+          geometry = new JPH::CapsuleShape(height, radius);
+        }
+        isSensor = primitive->sensor;
+        objLayer = makeObjectLayer(primitive->layer, primitive->mask);
+      } else {
+        geometry = new JPH::CapsuleShape(.5F, .5F);
       }
-      auto result = JPH::MeshShapeSettings(triangles).Create();
-      if (result.HasError()) {
-        throw Error("validation_error",
-                    "Invalid prepared mesh: " + std::string(result.GetError()));
-      }
-      geometry = result.Get();
-    } else if (shape == "box") {
-      const auto half = vec(c.value("halfExtents", Json::array({.5, .5, .5})));
-      const auto minimum = std::min({half.GetX(), half.GetY(), half.GetZ()});
-      if (minimum < .0001F) {
-        throw Error("validation_error",
-                    "Box extents must be at least .0001 meters");
-      }
-      geometry = new JPH::BoxShape(half, std::min(.05F, minimum * .5F));
-    } else if (shape == "sphere") {
-      const auto radius = c.value("radius", .5F);
-      if (radius < .0001F) {
-        throw Error("validation_error", "Sphere radius too small");
-      }
-      geometry = new JPH::SphereShape(radius);
     } else {
-      const auto radius = c.value("radius", .5F),
-                 height = c.value("halfHeight", .5F);
-      if (radius < .0001F || height < .0001F) {
-        throw Error("validation_error", "Capsule dimensions too small");
-      }
-      geometry = new JPH::CapsuleShape(height, radius);
+      geometry = new JPH::CapsuleShape(.5F, .5F);
     }
-    const auto p = vec(e.at("transform").at("position"));
-    const auto r = e.at("transform").at("rotation");
-    JPH::Quat q(r[0].get<float>(), r[1].get<float>(), r[2].get<float>(),
-                r[3].get<float>());
-    if (e.contains("character")) {
+
+    const auto p = toJoltVec(entity.transform.position);
+    const auto q = toJoltQuat(entity.transform.rotation);
+
+    if (entity.character.has_value()) {
       JPH::CharacterVirtualSettings settings;
       settings.mShape = geometry;
       settings.mID = JPH::CharacterID(nextCharacterId++);
       settings.mMaxSlopeAngle =
-          e["character"].value("maxSlopeDegrees", 45.F) * JPH::JPH_PI / 180.F;
+          static_cast<float>(entity.character->maxSlopeDegrees) * JPH::JPH_PI / 180.F;
       characters[id] =
           new JPH::CharacterVirtual(&settings, JPH::RVec3(p), q, &world);
       characters[id]->SetLinearVelocity(
-          vec(e.value("velocity", Json::array({0, 0, 0}))));
+          toJoltVec(e.velocity.value_or(Vec3{0.0, 0.0, 0.0})));
     } else {
-      const auto b = e.value("body", Json::object());
-      const auto type = b.value("type", std::string("static"));
-      const auto motion = type == "dynamic"     ? JPH::EMotionType::Dynamic
-                          : type == "kinematic" ? JPH::EMotionType::Kinematic
-                                                : JPH::EMotionType::Static;
+      const auto bodyType = entity.body.has_value()
+                                ? entity.body->type
+                                : schema::NativeGameBodyType::Static;
+      const auto motion =
+          bodyType == schema::NativeGameBodyType::Dynamic     ? JPH::EMotionType::Dynamic
+          : bodyType == schema::NativeGameBodyType::Kinematic ? JPH::EMotionType::Kinematic
+                                                              : JPH::EMotionType::Static;
       JPH::BodyCreationSettings settings(geometry, JPH::RVec3(p), q, motion,
-                                         layer(c));
-      settings.mIsSensor = c.value("sensor", false);
+                                         objLayer);
+      settings.mIsSensor = isSensor;
       if (motion == JPH::EMotionType::Dynamic) {
         settings.mOverrideMassProperties =
             JPH::EOverrideMassProperties::CalculateInertia;
-        settings.mMassPropertiesOverride.mMass = b.value("mass", 1.F);
+        settings.mMassPropertiesOverride.mMass =
+            entity.body.has_value() ? static_cast<float>(entity.body->mass) : 1.F;
       }
-      settings.mLinearVelocity =
-          vec(e.value("velocity", b.value("velocity", Json::array({0, 0, 0}))));
-      if (restoredIds.contains(id)) {
-        const JPH::BodyID assigned(restoredIds.at(id).get<JPH::uint32>());
-        if (!world.GetBodyInterface().CreateBodyWithID(assigned, settings)) {
-          throw Error("snapshot_error", "Invalid body identity");
+      const Vec3 initialVelocity =
+          e.velocity.has_value()
+              ? *e.velocity
+              : (entity.body.has_value() ? entity.body->velocity : Vec3{0.0, 0.0, 0.0});
+      settings.mLinearVelocity = toJoltVec(initialVelocity);
+      if (restoredIds) {
+        if (const auto restoredIt = restoredIds->find(id);
+            restoredIt != restoredIds->end()) {
+          const JPH::BodyID assigned(restoredIt->second);
+          if (!world.GetBodyInterface().CreateBodyWithID(assigned, settings)) {
+            throw Error("snapshot_error", "Invalid body identity");
+          }
+          bodies[id] = assigned;
+          world.GetBodyInterface().AddBody(assigned, JPH::EActivation::Activate);
+        } else {
+          bodies[id] = world.GetBodyInterface().CreateAndAddBody(
+              settings, JPH::EActivation::Activate);
         }
-        bodies[id] = assigned;
-        world.GetBodyInterface().AddBody(assigned, JPH::EActivation::Activate);
       } else {
         bodies[id] = world.GetBodyInterface().CreateAndAddBody(
             settings, JPH::EActivation::Activate);
@@ -287,6 +358,7 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
       names[bodies[id].GetIndexAndSequenceNumber()] = id;
     }
   }
+
   ~Impl() {
     characters.clear();
     auto &bi = world.GetBodyInterface();
@@ -297,15 +369,27 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
     }
   }
 };
-PhysicsWorld::PhysicsWorld(const Json &e)
-    : impl_((init(), std::make_unique<Impl>(e).release())) {}
-void PhysicsWorld::ImplDeleter::operator()(Impl *impl) const noexcept { delete impl; }
+
+PhysicsWorld::PhysicsWorld(std::span<const RuntimeEntity3D> entities)
+    : impl_((init(), std::make_unique<Impl>(entities).release())) {}
+
+void PhysicsWorld::ImplDeleter::operator()(Impl *impl) const noexcept {
+  delete impl;
+}
 PhysicsWorld::PhysicsWorld(PhysicsWorld &&) noexcept = default;
 PhysicsWorld &PhysicsWorld::operator=(PhysicsWorld &&) noexcept = default;
-void PhysicsWorld::reconcile(const Json &entities) {
+
+void PhysicsWorld::reconcileTyped(std::span<const RuntimeEntity> entities) {
+  std::vector<RuntimeEntity3D> nextAuthored;
+  nextAuthored.reserve(entities.size());
   std::set<std::string> ids;
-  for (const auto &e : entities) {
-    ids.insert(e.at("id").get<std::string>());
+  for (const auto &entry : entities) {
+    const auto *e3d = std::get_if<RuntimeEntity3D>(&entry);
+    if (!e3d) {
+      throw Error("validation_error", "3D physics world requires 3D entities");
+    }
+    ids.insert(e3d->authored.id);
+    nextAuthored.push_back(*e3d);
   }
   auto &bi = impl_->world.GetBodyInterface();
   for (auto it = impl_->bodies.begin(); it != impl_->bodies.end();) {
@@ -325,51 +409,65 @@ void PhysicsWorld::reconcile(const Json &entities) {
       ++it;
     }
   }
-  for (const auto &e : entities) {
-    const auto id = e.at("id").get<std::string>();
+  for (const auto &e : nextAuthored) {
+    const auto &id = e.authored.id;
     if (!impl_->bodies.contains(id) && !impl_->characters.contains(id)) {
       impl_->add(e);
     }
   }
-  impl_->authored = entities;
+  impl_->authored = std::move(nextAuthored);
 }
-void PhysicsWorld::step(const Json &intents) {
+
+void PhysicsWorld::stepTyped(const std::map<std::string, MovementIntent> &intents) {
   auto &x = *impl_;
   constexpr float dt = 1.F / 60.F;
   for (const auto &e : x.authored) {
-    const auto id = e.at("id").get<std::string>();
-    auto it = x.characters.find(id);
+    const auto &entity = e.authored;
+    auto it = x.characters.find(entity.id);
     if (it == x.characters.end()) {
       continue;
     }
     auto &c = *it->second;
-    const auto in = intents.value(id, Json::object());
-    auto move = vec(in.value("move", Json::array({0, 0, 0})));
-    if (move.LengthSq() > 1) {
+    Vec3 moveVec{0.0, 0.0, 0.0};
+    bool jump = false;
+    if (const auto intentIt = intents.find(entity.id); intentIt != intents.end()) {
+      const auto &in = intentIt->second;
+      if (const auto *v3 = std::get_if<Vec3>(&in.move)) {
+        moveVec = *v3;
+      } else if (const auto *v2 = std::get_if<schema::NativeGame2dVector>(&in.move)) {
+        moveVec = Vec3{v2->x, 0.0, v2->y};
+      }
+      jump = in.jump;
+    }
+    auto move = toJoltVec(moveVec);
+    if (move.LengthSq() > 1.F) {
       move = move.Normalized();
     }
+    const auto &characterCfg = entity.character.value();
+    const float speed = static_cast<float>(characterCfg.speed);
+    const float jumpSpeed = static_cast<float>(characterCfg.jumpSpeed);
+    const float stepHeight = static_cast<float>(characterCfg.stepHeight);
+
     auto velocity = c.GetLinearVelocity();
     const bool grounded =
         c.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
-    velocity.SetX(move.GetX() * e["character"].value("speed", 5.F));
-    velocity.SetZ(move.GetZ() * e["character"].value("speed", 5.F));
+    velocity.SetX(move.GetX() * speed);
+    velocity.SetZ(move.GetZ() * speed);
     if (grounded) {
       velocity.SetY(c.GetGroundVelocity().GetY());
-      if (in.value("jump", false)) {
-        velocity.SetY(e["character"].value("jumpSpeed", 6.F));
+      if (jump) {
+        velocity.SetY(jumpSpeed);
       }
     } else {
       velocity += x.world.GetGravity() * dt;
     }
     c.SetLinearVelocity(velocity);
     JPH::CharacterVirtual::ExtendedUpdateSettings settings;
-    settings.mWalkStairsStepUp =
-        JPH::Vec3(0, e["character"].value("stepHeight", .3F), 0);
+    settings.mWalkStairsStepUp = JPH::Vec3(0.F, stepHeight, 0.F);
+    const auto objLayer = colliderLayer(entity.collider);
     c.ExtendedUpdate(dt, x.world.GetGravity(), settings,
-                     x.world.GetDefaultBroadPhaseLayerFilter(
-                         layer(e.value("collider", Json::object()))),
-                     x.world.GetDefaultLayerFilter(
-                         layer(e.value("collider", Json::object()))),
+                     x.world.GetDefaultBroadPhaseLayerFilter(objLayer),
+                     x.world.GetDefaultLayerFilter(objLayer),
                      {}, {}, x.allocator);
   }
   checkCancellation();
@@ -381,70 +479,119 @@ void PhysicsWorld::step(const Json &intents) {
     throw Error("physics_error", "Jolt step capacity exceeded");
   }
 }
-void PhysicsWorld::command(const Json &command) {
+
+void PhysicsWorld::commandTyped(const PhysicsCommand &command) {
   auto &x = *impl_;
-  const auto id = command.at("entityId").get<std::string>();
-  const auto kind = command.at("kind").get<std::string>();
-  auto body = x.bodies.find(id);
-  auto character = x.characters.find(id);
-  if (body == x.bodies.end() && character == x.characters.end()) {
-    throw Error("command_error", "Entity has no physics owner: " + id);
-  }
+  auto lookupBodyType = [&](const std::string &id) -> schema::NativeGameBodyType {
+    const auto authored = std::find_if(
+        x.authored.begin(), x.authored.end(),
+        [&](const RuntimeEntity3D &e) { return e.authored.id == id; });
+    if (authored != x.authored.end() && authored->authored.body.has_value()) {
+      return authored->authored.body->type;
+    }
+    return schema::NativeGameBodyType::Static;
+  };
+  auto requireEntityId =
+      [](const std::optional<std::string> &entityId) -> const std::string & {
+    if (!entityId.has_value() || entityId->empty()) {
+      throw Error("command_error", "Physics command requires entityId");
+    }
+    return *entityId;
+  };
   auto &bi = x.world.GetBodyInterface();
-  if (body != x.bodies.end()) {
-    const auto authored =
-        std::find_if(x.authored.begin(), x.authored.end(),
-                     [&](const Json &e) { return e.at("id") == id; });
-    const auto type = authored->value("body", Json::object())
-                          .value("type", std::string("static"));
-    if ((kind == "setVelocity" && type == "static") ||
-        (kind == "applyImpulse" && type != "dynamic")) {
-      throw Error("command_error", "Command requires movable body");
-    }
-  }
-  if (kind == "setPosition") {
-    auto p = vec(command.at("position"));
-    if (character != x.characters.end()) {
-      character->second->SetPosition(JPH::RVec3(p));
-    } else {
-      bi.SetPosition(body->second, JPH::RVec3(p), JPH::EActivation::Activate);
-    }
-  } else if (kind == "setVelocity") {
-    auto v = vec(command.at("velocity"));
-    if (character != x.characters.end()) {
-      character->second->SetLinearVelocity(v);
-    } else {
-      bi.SetLinearVelocity(body->second, v);
-    }
-  } else if (kind == "applyImpulse") {
-    if (body == x.bodies.end()) {
-      throw Error("command_error", "Cannot apply impulse to virtual character");
-    }
-    bi.AddImpulse(body->second, vec(command.at("impulse")));
-  }
+  std::visit(
+      [&](const auto &cmd) {
+        using T = std::decay_t<decltype(cmd)>;
+        if constexpr (std::is_same_v<T, schema::NativeGameScriptCommandSetPosition>) {
+          const auto &id = requireEntityId(cmd.entityId);
+          auto body = x.bodies.find(id);
+          auto character = x.characters.find(id);
+          if (body == x.bodies.end() && character == x.characters.end()) {
+            throw Error("command_error", "Entity has no physics owner: " + id);
+          }
+          const auto p = toJoltVec(cmd.position);
+          if (character != x.characters.end()) {
+            character->second->SetPosition(JPH::RVec3(p));
+          } else {
+            bi.SetPosition(body->second, JPH::RVec3(p), JPH::EActivation::Activate);
+          }
+        } else if constexpr (std::is_same_v<T, schema::NativeGameScriptCommandSetVelocity>) {
+          const auto &id = requireEntityId(cmd.entityId);
+          auto body = x.bodies.find(id);
+          auto character = x.characters.find(id);
+          if (body == x.bodies.end() && character == x.characters.end()) {
+            throw Error("command_error", "Entity has no physics owner: " + id);
+          }
+          if (body != x.bodies.end() &&
+              lookupBodyType(id) == schema::NativeGameBodyType::Static) {
+            throw Error("command_error", "Command requires movable body");
+          }
+          const auto v = toJoltVec(cmd.velocity);
+          if (character != x.characters.end()) {
+            character->second->SetLinearVelocity(v);
+          } else {
+            bi.SetLinearVelocity(body->second, v);
+          }
+        } else if constexpr (std::is_same_v<T, schema::NativeGameScriptCommandApplyImpulse>) {
+          const auto &id = requireEntityId(cmd.entityId);
+          auto body = x.bodies.find(id);
+          auto character = x.characters.find(id);
+          if (body == x.bodies.end() && character == x.characters.end()) {
+            throw Error("command_error", "Entity has no physics owner: " + id);
+          }
+          if (body != x.bodies.end() &&
+              lookupBodyType(id) != schema::NativeGameBodyType::Dynamic) {
+            throw Error("command_error", "Command requires movable body");
+          }
+          if (body == x.bodies.end()) {
+            throw Error("command_error", "Cannot apply impulse to virtual character");
+          }
+          bi.AddImpulse(body->second, toJoltVec(cmd.impulse));
+        } else {
+          throw Error("command_error", "Unsupported 2D physics command in 3D world");
+        }
+      },
+      command);
 }
-Json PhysicsWorld::entities() const {
-  auto result = impl_->authored;
-  for (auto &e : result) {
-    const auto id = e.at("id").get<std::string>();
+
+std::vector<SpatialEntityState> PhysicsWorld::entitiesTyped() const {
+  std::vector<SpatialEntityState> result;
+  result.reserve(impl_->authored.size());
+  const auto &bi = impl_->world.GetBodyInterface();
+  for (const auto &e : impl_->authored) {
+    const auto &id = e.authored.id;
+    SpatialEntityState state;
+    state.id = id;
+    schema::NativeGameTransform transform = e.authored.transform;
+    state.velocity = e.velocity;
+    state.grounded = e.grounded;
+
     auto b = impl_->bodies.find(id);
     auto c = impl_->characters.find(id);
     if (b != impl_->bodies.end()) {
-      const auto &bi = impl_->world.GetBodyInterface();
-      e["transform"]["position"] = jsonPos(bi.GetPosition(b->second));
+      transform.position = fromJoltPos(bi.GetPosition(b->second));
+      transform.omittedFields_.reset(0);
       const auto q = bi.GetRotation(b->second);
-      e["transform"]["rotation"] = {q.GetX(), q.GetY(), q.GetZ(), q.GetW()};
-      e["velocity"] = jsonVec(bi.GetLinearVelocity(b->second));
+      transform.rotation = {static_cast<double>(q.GetX()),
+                            static_cast<double>(q.GetY()),
+                            static_cast<double>(q.GetZ()),
+                            static_cast<double>(q.GetW())};
+      transform.omittedFields_.reset(1);
+      state.velocity = fromJoltVec(bi.GetLinearVelocity(b->second));
     } else if (c != impl_->characters.end()) {
-      e["transform"]["position"] = jsonPos(c->second->GetPosition());
-      e["velocity"] = jsonVec(c->second->GetLinearVelocity());
-      e["grounded"] = c->second->GetGroundState() ==
-                      JPH::CharacterBase::EGroundState::OnGround;
+      transform.position = fromJoltPos(c->second->GetPosition());
+      transform.omittedFields_.reset(0);
+      state.velocity = fromJoltVec(c->second->GetLinearVelocity());
+      state.grounded = c->second->GetGroundState() ==
+                       JPH::CharacterBase::EGroundState::OnGround;
     }
+    state.transform = std::move(transform);
+    result.push_back(std::move(state));
   }
   return result;
 }
-Json PhysicsWorld::contacts() const {
+
+std::vector<ContactEvent> PhysicsWorld::contactsTyped() const {
   std::map<std::pair<std::string, std::string>, bool> pairs;
   auto add = [&](const std::string &a, const std::string &b, bool sensor) {
     pairs[{std::min(a, b), std::max(a, b)}] = sensor;
@@ -463,42 +610,72 @@ Json PhysicsWorld::contacts() const {
       }
     }
   }
-  Json result = Json::array();
+  std::vector<ContactEvent> result;
+  result.reserve(pairs.size());
   for (const auto &[pair, sensor] : pairs) {
-    result.push_back(
-        {{"a", pair.first}, {"b", pair.second}, {"sensor", sensor}});
+    ContactEvent ev;
+    ev.kind = "contact";
+    ev.a = pair.first;
+    ev.b = pair.second;
+    ev.sensor = sensor;
+    result.push_back(std::move(ev));
   }
   return result;
 }
-Json PhysicsWorld::query(const Json &command) const {
-  const auto origin = vec(command.at("origin"));
-  auto direction = vec(command.at("direction"));
+
+SpatialQueryResult PhysicsWorld::queryTyped(const SpatialQuery &query) const {
+  const auto *origin3 = std::get_if<Vec3>(&query.origin);
+  const auto *dir3 = std::get_if<Vec3>(&query.direction);
+  if (!origin3 || !dir3) {
+    throw Error("command_error", "3D raycast requires 3D origin and direction");
+  }
+  const auto origin = toJoltVec(*origin3);
+  auto direction = toJoltVec(*dir3);
   if (direction.LengthSq() < 1e-10F) {
     throw Error("command_error", "Ray direction must be nonzero");
   }
-  direction = direction.Normalized() * command.value("maxDistance", 100.F);
+  if (!std::isfinite(query.maxDistance)) {
+    throw Error("validation_error", "Ray maxDistance must be finite");
+  }
+  direction = direction.Normalized() * static_cast<float>(query.maxDistance);
   JPH::RayCastResult result;
   const bool hit = impl_->world.GetNarrowPhaseQuery().CastRay(
       JPH::RRayCast(JPH::RVec3(origin), direction), result);
-  Json out{{"queryId", command.at("queryId")}, {"hit", hit}};
+  SpatialQueryResult out;
+  out.queryId = query.queryId;
+  out.ownerId = query.ownerId;
+  out.hit = hit;
   if (hit) {
-    for (const auto &[id, body] : impl_->bodies) {
-      if (body == result.mBodyID) {
-        out["entityId"] = id;
-        break;
+    if (const auto nameIt =
+            impl_->names.find(result.mBodyID.GetIndexAndSequenceNumber());
+        nameIt != impl_->names.end()) {
+      out.entityId = nameIt->second;
+    } else {
+      for (const auto &[id, body] : impl_->bodies) {
+        if (body == result.mBodyID) {
+          out.entityId = id;
+          break;
+        }
       }
     }
-    out["fraction"] = result.mFraction;
+    out.fraction = static_cast<double>(result.mFraction);
     const auto position = origin + direction * result.mFraction;
-    out["position"] = jsonVec(position);
+    out.position = fromJoltVec(position);
     const JPH::BodyLockRead lock(impl_->world.GetBodyLockInterface(), result.mBodyID);
-    if (!lock.Succeeded()) { throw Error("physics_error", "Ray hit body is unavailable"); }
-    const auto normal = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, JPH::RVec3(position));
-    if (!std::isfinite(normal.GetX()) || !std::isfinite(normal.GetY()) || !std::isfinite(normal.GetZ()) || normal.LengthSq() < 1e-10F) { throw Error("physics_error", "Ray hit surface normal is invalid"); }
-    out["normal"] = jsonVec(normal.Normalized());
+    if (!lock.Succeeded()) {
+      throw Error("physics_error", "Ray hit body is unavailable");
+    }
+    const auto normal = lock.GetBody().GetWorldSpaceSurfaceNormal(
+        result.mSubShapeID2, JPH::RVec3(position));
+    if (!std::isfinite(normal.GetX()) || !std::isfinite(normal.GetY()) ||
+        !std::isfinite(normal.GetZ()) || normal.LengthSq() < 1e-10F) {
+      throw Error("physics_error", "Ray hit surface normal is invalid");
+    }
+    out.normal = fromJoltVec(normal.Normalized());
   }
   return out;
 }
+
 Json PhysicsWorld::snapshot() const {
   JPH::StateRecorderImpl stream;
   impl_->world.SaveState(stream);
@@ -522,23 +699,46 @@ Json PhysicsWorld::snapshot() const {
           {"characters", characters},
           {"contacts", pairs}};
 }
+
 void PhysicsWorld::restore(const Json &saved) {
-  impl_.reset(std::make_unique<Impl>(impl_->authored, saved.at("bodyIds")).release());
-  impl_->nextCharacterId = saved.at("nextCharacterId");
-  impl_->activeContacts.clear();
+  if (!saved.is_object() || !saved.contains("bodyIds") ||
+      !saved.at("bodyIds").is_object()) {
+    throw Error("snapshot_error", "Invalid physics snapshot");
+  }
+  std::map<std::string, JPH::uint32> bodyIds;
+  for (const auto &[id, rawId] : saved.at("bodyIds").items()) {
+    bodyIds[id] = rawId.get<JPH::uint32>();
+  }
+  const auto nextCharacterId = saved.at("nextCharacterId").get<std::uint32_t>();
+  std::map<std::pair<JPH::uint32, JPH::uint32>, bool> contacts;
   for (const auto &c : saved.value("contacts", Json::array())) {
-    impl_->activeContacts[{c.at(0).get<JPH::uint32>(),
-                           c.at(1).get<JPH::uint32>()}] = c.at(2).get<bool>();
+    contacts[{c.at(0).get<JPH::uint32>(), c.at(1).get<JPH::uint32>()}] =
+        c.at(2).get<bool>();
   }
   const auto bytes = decode(saved.at("world").get<std::string>());
+
+  auto next = std::make_unique<Impl>(impl_->authored, &bodyIds);
+  if (next->bodies.size() != bodyIds.size()) {
+    throw Error("snapshot_error", "Mismatched physics body layout");
+  }
+  for (const auto &[id, rawId] : bodyIds) {
+    (void)rawId;
+    if (!next->bodies.contains(id)) {
+      throw Error("snapshot_error", "Unknown physics body identity");
+    }
+  }
+  next->nextCharacterId = nextCharacterId;
+  next->activeContacts = std::move(contacts);
+
   JPH::StateRecorderImpl stream;
   stream.WriteBytes(bytes.data(), bytes.size());
   stream.Rewind();
-  if (!impl_->world.RestoreState(stream) || stream.IsFailed()) {
+  if (!next->world.RestoreState(stream) || stream.IsFailed()) {
     throw Error("snapshot_error", "Invalid physics world state");
   }
-  for (const auto &[id, c] : impl_->characters) {
-    const auto data = decode(saved.at("characters").at(id).get<std::string>());
+  const auto &savedCharacters = saved.at("characters");
+  for (const auto &[id, c] : next->characters) {
+    const auto data = decode(savedCharacters.at(id).get<std::string>());
     JPH::StateRecorderImpl state;
     state.WriteBytes(data.data(), data.size());
     state.Rewind();
@@ -547,5 +747,24 @@ void PhysicsWorld::restore(const Json &saved) {
       throw Error("snapshot_error", "Invalid character state");
     }
   }
+  impl_.reset(next.release());
+}
+
+PhysicsSnapshot PhysicsWorld::snapshotTyped() const {
+  return PhysicsSnapshot{schema::OpaqueJson{snapshot().dump()}};
+}
+
+void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
+  if (saved.raw.raw.empty()) {
+    throw Error("snapshot_error", "Empty physics snapshot");
+  }
+  Json parsed;
+  try {
+    parsed = Json::parse(saved.raw.raw);
+  } catch (const Json::exception &err) {
+    throw Error("snapshot_error",
+                std::string("Invalid physics snapshot JSON: ") + err.what());
+  }
+  restore(parsed);
 }
 } // namespace nodetool::game
