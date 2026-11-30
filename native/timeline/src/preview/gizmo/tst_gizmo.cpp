@@ -412,6 +412,37 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         window.setRenderTarget({});
         control.invalidate();
     }
+    // The gizmo evaluates a clip with no camera, parent, link or cut alone. Other clips
+    // in the document must not change its geometry.
+    void otherClipsLeaveTheGeometryUnchanged() {
+        auto c = clip();
+        c.insert("transform", QJsonObject{{"position", QJsonObject{{"x", 20}, {"y", 10}}}, {"rotation", 0.3}});
+        c.insert("animations", QJsonArray{animation()});
+        TimelineModel alone;
+        load(alone, c);
+        TimelineModel crowded;
+        QJsonArray clips{c};
+        for (int i = 0; i < 40; ++i) {
+            clips.append(QJsonObject{{"id", QString("other-%1").arg(i)}, {"trackId", i % 2 ? "v" : "v2"}, {"mediaType", "image"},
+                                     {"startMs", i % 2 ? 2200 + i * 10 : 0}, {"durationMs", 3000}, {"width", 50}, {"height", 50},
+                                     {"transform", QJsonObject{{"scale", QJsonObject{{"x", 2}, {"y", 2}}}}}});
+        }
+        QJsonObject raw{{"name", "Test"}, {"fps", 30}, {"width", 200}, {"height", 100}, {"durationMs", 3000},
+                        {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"name", "Video"}, {"type", "video"}, {"index", 0}},
+                                              QJsonObject{{"id", "v2"}, {"name", "Video 2"}, {"type", "video"}, {"index", 1}}}},
+                        {"clips", clips}};
+        auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
+        QVERIFY(parsed.timeline);
+        crowded.setTimeline(std::move(*parsed.timeline));
+        PlaybackClock clock;
+        TransformGizmoController single;
+        bind(single, alone, clock);
+        TransformGizmoController many;
+        bind(many, crowded, clock);
+        QVERIFY(single.available());
+        QVERIFY(many.available());
+        QCOMPARE(many.clipCorners(), single.clipCorners());
+    }
     void geometryAndDrag() {
         const auto s = space();
         const nt::ClipTransform identity;

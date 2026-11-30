@@ -227,6 +227,25 @@ void TransformGizmoController::onClockTimeChanged() {
     }
     refresh();
 }
+namespace {
+// The timeline with only `clip`: the settings, tracks, scene and document stay.
+// Revision 0 keeps the solo evaluation out of the caches keyed by revision.
+nt::Timeline soloTimeline(const nt::Timeline& timeline, const nt::Clip& clip) {
+    nt::Timeline solo;
+    solo.id = timeline.id;
+    solo.fps = timeline.fps;
+    solo.dropFrame = timeline.dropFrame;
+    solo.width = timeline.width;
+    solo.height = timeline.height;
+    solo.durationMs = timeline.durationMs;
+    solo.tracks = timeline.tracks;
+    solo.clips = {clip};
+    solo.scene = timeline.scene;
+    solo.root = timeline.root;
+    return solo;
+}
+}  // namespace
+
 void TransformGizmoController::refresh() {
     m_clockStaticValid = false;
     const bool wasAvailable = m_available;
@@ -241,7 +260,32 @@ void TransformGizmoController::refresh() {
         const auto clip = std::find_if(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) { return c.id == id; });
         if (clip != timeline.clips.end() && (clip->mediaType == nt::MediaType::Video || clip->mediaType == nt::MediaType::Image)) {
             const double clockMs = m_clock->time();
-            const auto layers = nt::activeLayersAt(timeline, clockMs);
+            // What else the clip's layer depends on. The same facts decide whether its
+            // geometry is time-invariant on each side of [startMs, endMs), so scrubbing
+            // skips the scene evaluation.
+            const auto* cs = clip->scene.get();
+            const auto& node = clip->node.get();
+            const bool hasCamera = timeline.scene && timeline.scene->camera2d;
+            const bool linked = (cs && (!cs->parentId.empty() || cs->matteSource)) ||
+                nt::preview::fieldPresent(node.transitionIn, node.extras, u"transitionIn") ||
+                node.extras.contains(u"transitionOut") ||
+                nt::preview::fieldPresent(node.reframe, node.extras, u"reframe") ||
+                node.extras.contains(u"links") ||
+                nt::preview::fieldPresent(node.trackBinding, node.extras, u"trackBinding") ||
+                node.extras.contains(u"audioLinks") || node.extras.contains(u"beat") || node.extras.contains(u"flex");
+            const bool clipStatic = !hasCamera && !linked &&
+                (!cs || ((!cs->animations || cs->animations->empty()) && !cs->paramCurves && !cs->repeater &&
+                         !cs->temporalEcho && !cs->steppedFps));
+            const bool trackHasTransitions = std::any_of(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) {
+                return c.trackId == clip->trackId &&
+                       (nt::preview::fieldPresent(c.node.get().transitionIn, c.node.get().extras, u"transitionIn") ||
+                        c.node.get().extras.contains(u"transitionOut"));
+            });
+            // A clip with no camera, parent, matte, link or cut gets the same layer when it is
+            // evaluated alone. The whole scene costs several ms in a long document.
+            const auto layers = !hasCamera && !linked && !trackHasTransitions
+                ? nt::activeLayersAt(soloTimeline(timeline, *clip), clockMs)
+                : nt::activeLayersAt(timeline, clockMs);
             const auto layer = std::find_if(layers.begin(), layers.end(), [&](const auto& l) {
                 return l.clipId == id && (l.kind == "video" || l.kind == "image");
             });
@@ -263,28 +307,7 @@ void TransformGizmoController::refresh() {
                     m_available = true;
                 }
             }
-            // Check whether this clip's gizmo geometry is time-invariant on
-            // each side of [startMs, endMs), so scrubbing skips activeLayersAt().
-            const auto* cs = clip->scene.get();
-            const bool hasCamera = timeline.scene && timeline.scene->camera2d;
-            const bool clipStatic =
-                !hasCamera &&
-                (!cs || (cs->parentId.empty() && (!cs->animations || cs->animations->empty()) &&
-                         !cs->paramCurves && !cs->repeater && !cs->temporalEcho && !cs->steppedFps &&
-                         !cs->matteSource)) &&
-                !nt::preview::fieldPresent(clip->node.get().transitionIn, clip->node.get().extras, u"transitionIn") &&
-                !clip->node.get().extras.contains(u"transitionOut") &&
-                !nt::preview::fieldPresent(clip->node.get().reframe, clip->node.get().extras, u"reframe") &&
-                !clip->node.get().extras.contains(u"links") &&
-                !nt::preview::fieldPresent(clip->node.get().trackBinding, clip->node.get().extras, u"trackBinding") &&
-                !clip->node.get().extras.contains(u"audioLinks") &&
-                !clip->node.get().extras.contains(u"beat") && !clip->node.get().extras.contains(u"flex");
             if (clipStatic) {
-                const bool trackHasTransitions = std::any_of(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) {
-                    return c.trackId == clip->trackId &&
-                           (nt::preview::fieldPresent(c.node.get().transitionIn, c.node.get().extras, u"transitionIn") ||
-                            c.node.get().extras.contains(u"transitionOut"));
-                });
                 if (!trackHasTransitions) {
                     m_clockStaticStartMs = clip->startMs;
                     m_clockStaticEndMs = clip->endMs();
