@@ -1,7 +1,7 @@
 import type { Logger } from "@nodetool-ai/config";
 import type { TRPCError } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
-import { captureError } from "../error-traces.js";
+import { captureError } from "@nodetool-ai/error-trace-services";
 import { isObjectLike } from "../lib/wire-values.js";
 
 export type TrpcErrorLogLevel = "warn" | "error";

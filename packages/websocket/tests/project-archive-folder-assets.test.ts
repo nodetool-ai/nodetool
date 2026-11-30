@@ -60,19 +60,19 @@ import {
   reconcileInBackground,
   scanFolder
 } from "@nodetool-ai/project-services/project-index";
-import { lookupExternalAssetPath } from "../src/lib/external-asset-lookup.js";
+import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 import {
   getAssetStorageKey,
   getAssetThumbnailKey
-} from "../src/lib/asset-paths.js";
+} from "@nodetool-ai/asset-services/asset-paths";
 import {
   importProjectArchive,
   prepareProjectExport,
   writeProjectArchive,
   type ProjectArchiveManifest
-} from "../src/lib/project-archive.js";
-import { projectArchiveHost } from "../src/lib/project-archive-host.js";
-import { collectZip } from "../src/lib/zip-stream.js";
+} from "@nodetool-ai/project-services/project-archive";
+import { projectArchiveHost } from "@nodetool-ai/project-services/project-archive-host";
+import { collectZip } from "@nodetool-ai/project-services/zip-stream";
 import {
   projectWithFolder,
   useProjectFolders,

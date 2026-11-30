@@ -31,7 +31,7 @@ import {
 import type { StorageAdapter } from "@nodetool-ai/storage";
 import { bridge } from "../lib/bridge.js";
 import { getUserId, type HttpApiOptions } from "../http-api.js";
-import { getAssetAdapter } from "../lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { isJsonContentType } from "../lib/json-body.js";
 
 const ISOLATE_HOST = "isolate-subject route";

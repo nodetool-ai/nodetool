@@ -18,7 +18,7 @@ import {
   writeStoryboardZip,
   type StoryboardExportInput
 } from "../lib/storyboard-export.js";
-import { streamZip, type ExportSource } from "../lib/zip-stream.js";
+import { streamZip, type ExportSource } from "@nodetool-ai/project-services/zip-stream";
 import { readMissingPackageMedia } from "@nodetool-ai/config";
 
 interface RouteOptions {

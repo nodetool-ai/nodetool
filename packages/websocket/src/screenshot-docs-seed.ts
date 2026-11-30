@@ -39,9 +39,9 @@ import {
   OWNER_METADATA_KEY
 } from "@nodetool-ai/vectorstore";
 
-import { getAssetFileName } from "./lib/asset-paths.js";
+import { getAssetFileName } from "@nodetool-ai/asset-services/asset-paths";
 import { seedStylePresets } from "./lib/style-presets.js";
-import { storeAssetWithThumbnail } from "./lib/thumbnail.js";
+import { storeAssetWithThumbnail } from "@nodetool-ai/asset-services/thumbnail";
 
 // This file compiles to packages/websocket/dist/, so the repo root is three
 // levels up either way (src or dist → websocket → packages → root).

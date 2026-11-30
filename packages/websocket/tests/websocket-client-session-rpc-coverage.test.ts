@@ -52,7 +52,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
 let retrieveImpl: (uri: string) => Promise<Uint8Array | null> = async () =>
   new Uint8Array([1, 2, 3, 4]);
 vi.mock("@nodetool-ai/asset-services/storage", async (orig) => {
-  const actual = await orig<typeof import("../src/lib/storage.js")>();
+  const actual = await orig<typeof import("@nodetool-ai/asset-services/storage")>();
   return {
     ...actual,
     getAssetAdapter: vi.fn(() => ({

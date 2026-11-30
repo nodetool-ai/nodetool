@@ -8,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileStorageAdapter } from "@nodetool-ai/storage";
-import { getAssetAdapter } from "../src/lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 
 const mocks = vi.hoisted(() => ({
   assetCreate: vi.fn(),
@@ -42,7 +42,7 @@ vi.mock("@nodetool-ai/asset-services/storage", () => ({
 }));
 
 vi.mock("@nodetool-ai/asset-services/thumbnail", async (orig) => {
-  const actual = await orig<typeof import("../src/lib/thumbnail.js")>();
+  const actual = await orig<typeof import("@nodetool-ai/asset-services/thumbnail")>();
   return { ...actual, generateThumbnailForStoredAsset: mocks.generateThumb };
 });
 

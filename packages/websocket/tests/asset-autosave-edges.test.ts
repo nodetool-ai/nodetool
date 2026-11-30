@@ -31,8 +31,8 @@ import {
   extractEmbeddedImage,
   primaryTextOutputName
 } from "../src/session/asset-autosave.js";
-import { retrieveAssetBytes } from "../src/lib/asset-paths.js";
-import { getAssetAdapter } from "../src/lib/storage.js";
+import { retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 
 // A valid 1x1 PNG so the bytes store and the sharp thumbnail path both work.
 const PNG_1x1 = new Uint8Array([

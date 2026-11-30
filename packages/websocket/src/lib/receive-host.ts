@@ -9,7 +9,7 @@ import type { ReceiveHost } from "@nodetool-ai/project-services/cloud-receive";
 import type { EffectiveAccessItem } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import { grantedAccess, type AccessKind } from "./document-access.js";
 import { readableFilesOf } from "./document-refs.js";
-import { getAssetAdapter } from "./storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 
 /**
  * The access a receive works under. A public workflow gives none (review

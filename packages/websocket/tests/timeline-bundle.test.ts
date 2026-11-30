@@ -18,7 +18,7 @@ import {
   verifyTimelineBundleChecksums,
   type BundledTimeline,
   type FetchedTimelineAsset
-} from "../src/lib/timeline-bundle.js";
+} from "@nodetool-ai/project-services/timeline-bundle";
 
 type Clip = BundledTimeline["clips"][number];
 

@@ -24,9 +24,9 @@ import {
   ProjectArchiveError,
   ProjectLinkedFilesError,
   writeProjectArchive
-} from "../lib/project-archive.js";
-import { projectArchiveHost } from "../lib/project-archive-host.js";
-import { streamZip } from "../lib/zip-stream.js";
+} from "@nodetool-ai/project-services/project-archive";
+import { projectArchiveHost } from "@nodetool-ai/project-services/project-archive-host";
+import { streamZip } from "@nodetool-ai/project-services/zip-stream";
 
 interface RouteOptions {
   apiOptions: HttpApiOptions;

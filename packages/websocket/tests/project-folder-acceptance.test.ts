@@ -47,7 +47,7 @@ import {
   workflowFileAdapter
 } from "@nodetool-ai/project-services/workflow-file";
 import { startHeadlessJob } from "../src/headless-job-runner.js";
-import { lookupExternalAssetPath } from "../src/lib/external-asset-lookup.js";
+import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";

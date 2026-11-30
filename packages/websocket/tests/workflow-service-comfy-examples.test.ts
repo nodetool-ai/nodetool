@@ -13,7 +13,7 @@ vi.mock("../src/lib/document-refs.js", () => ({
 vi.mock("../src/configured-providers.js", () => ({ loadConfiguredProviders: async () => ({}) }));
 vi.mock("../src/lib/example-apps.js", () => ({ localizeLanguageModels: (graph: unknown) => graph }));
 vi.mock("../src/triggers/registration-sync.js", () => ({ syncRegistrations: async () => undefined }));
-vi.mock("../src/example-workflows.js", () => ({
+vi.mock("@nodetool-ai/project-services/example-workflows", () => ({
   loadExampleGraph: mocks.loadExampleGraph,
   defaultExamplePackageName: () => "nodetool-base"
 }));

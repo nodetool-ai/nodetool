@@ -16,8 +16,8 @@ import {
 } from "../lib/asset-model-interface.js";
 import { textDocumentModelInterfaces } from "@nodetool-ai/asset-services/text-documents";
 import { createFalGenerationLifecycleHooks } from "@nodetool-ai/execution";
-import { documentModelInterfaces } from "../lib/document-model-interfaces.js";
-import { getAssetAdapter, getTempAdapter } from "../lib/storage.js";
+import { documentModelInterfaces } from "@nodetool-ai/document-services";
+import { getAssetAdapter, getTempAdapter } from "@nodetool-ai/asset-services/storage";
 import { createTempUrlResolver } from "../lib/temp-url-resolver.js";
 
 /**

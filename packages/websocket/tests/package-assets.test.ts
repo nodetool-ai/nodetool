@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { getAllMcpTools } from "@nodetool-ai/agents";
 import { resetPackageMediaManifests } from "@nodetool-ai/config";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { listPackageAssets } from "../src/lib/package-assets.js";
+import { listPackageAssets } from "@nodetool-ai/project-services/package-assets";
 import { mcpToolHostDeps } from "../src/mcp-tool-deps.js";
 
 let root: string;

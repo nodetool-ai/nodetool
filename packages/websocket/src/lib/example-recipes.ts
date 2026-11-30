@@ -26,9 +26,9 @@ import {
   type RecipeBundle,
   type RecipeModelRef
 } from "@nodetool-ai/protocol/api-schemas/recipes.js";
-import { deriveExampleAssetsDir, resolveExampleJsonPath } from "../example-workflows.js";
+import { deriveExampleAssetsDir, resolveExampleJsonPath } from "@nodetool-ai/project-services/example-workflows";
 import { getExampleAppSummary } from "./example-apps.js";
-import { withCacheBuster } from "./example-thumbnail.js";
+import { withCacheBuster } from "@nodetool-ai/project-services/example-thumbnail";
 import { isString } from "./wire-values.js";
 
 const BUNDLE_SUFFIX = ".recipe.json";

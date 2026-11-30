@@ -39,9 +39,9 @@ import {
 import { FileStorageAdapter } from "@nodetool-ai/storage";
 import { createRunSupervisor } from "./run-supervisor.js";
 import { textDocumentModelInterfaces } from "@nodetool-ai/asset-services/text-documents";
-import { documentModelInterfaces } from "./lib/document-model-interfaces.js";
+import { documentModelInterfaces } from "@nodetool-ai/document-services";
 import { resolveProjectWorkspace } from "./lib/workflow-workspace.js";
-import { getAssetAdapter } from "./lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 
 const log = createLogger("nodetool.websocket.headless-job");
 

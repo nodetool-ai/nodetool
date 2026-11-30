@@ -4,7 +4,7 @@ import {
   getAssetFileName,
   normalizeAssetContentType,
   retrieveAssetBytes
-} from "../src/lib/asset-paths.js";
+} from "@nodetool-ai/asset-services/asset-paths";
 
 describe("getAssetFileName", () => {
   it("maps image and audio types to their extensions", () => {

@@ -19,7 +19,7 @@ import type {
 } from "@nodetool-ai/execution/service";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import { ApiErrorCode } from "../error-codes.js";
-import { getAssetAdapter } from "./storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { throwApiError } from "../trpc/error-formatter.js";
 import type { HttpApiOptions } from "../http-api.js";
 

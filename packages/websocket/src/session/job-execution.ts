@@ -20,7 +20,7 @@ import { syncCustomProviderRegistry } from "../custom-providers.js";
 import { randomUUID } from "node:crypto";
 import { operationTarget, parseInputStateKey } from "@nodetool-ai/app-runtime";
 import { ApiErrorCode } from "../error-codes.js";
-import { captureError } from "../error-traces.js";
+import { captureError } from "@nodetool-ai/error-trace-services";
 import { admitSpend, releaseSpend, reserveSpend } from "../credit-gate.js";
 import { admitQuota, quotaNeedsForGraph } from "../quota-gate.js";
 import { JobConcurrencyQueue } from "../job-queue.js";

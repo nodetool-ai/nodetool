@@ -29,10 +29,10 @@ import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import { RECOMMENDED_MODELS } from "@nodetool-ai/runtime";
 import { loadConfiguredProviders } from "../configured-providers.js";
 import { ApiErrorCode } from "../error-codes.js";
-import { deriveExampleAssetsDir } from "../example-workflows.js";
+import { deriveExampleAssetsDir } from "@nodetool-ai/project-services/example-workflows";
 import { throwApiError } from "../trpc/error-formatter.js";
 import { importApplicationBundle } from "./applications-service.js";
-import { withCacheBuster } from "./example-thumbnail.js";
+import { withCacheBuster } from "@nodetool-ai/project-services/example-thumbnail";
 
 const BUNDLE_SUFFIX = ".app.json";
 const EXAMPLES_THUMBNAILS_PREFIX = "/api/workflows/examples/thumbnails/";

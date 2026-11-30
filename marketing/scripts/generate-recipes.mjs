@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 // `@nodetool-ai/websocket` specifier: the package entry pulls in the whole
 // Fastify server, and tsx would resolve the specifier to a stale `dist/`.
 // The codec itself only needs fflate and node:crypto.
-import { packWorkflowsBundle } from "../../packages/websocket/src/lib/workflow-bundle.ts";
+import { packWorkflowsBundle } from "@nodetool-ai/workflow-services/workflow-bundle";
 import { recipePresentation } from "./recipes.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

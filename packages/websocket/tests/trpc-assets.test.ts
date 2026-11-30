@@ -32,7 +32,7 @@ vi.mock("@nodetool-ai/config", async (orig) => {
 
 // Keep router orchestration at the storage boundary, including safe-root writes.
 vi.mock("@nodetool-ai/asset-services/thumbnail", async (orig) => {
-  const actual = await orig<typeof import("../src/lib/thumbnail.js")>();
+  const actual = await orig<typeof import("@nodetool-ai/asset-services/thumbnail")>();
   return {
     ...actual,
     storeAssetThumbnail: vi.fn().mockResolvedValue(undefined)
@@ -45,8 +45,8 @@ vi.mock("@nodetool-ai/search-services", () => ({
 
 import { Asset, Project } from "@nodetool-ai/models";
 import { searchAssets } from "@nodetool-ai/search-services";
-import { getAssetAdapter } from "../src/lib/storage.js";
-import { storeAssetThumbnail } from "../src/lib/thumbnail.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
+import { storeAssetThumbnail } from "@nodetool-ai/asset-services/thumbnail";
 
 const createCaller = createCallerFactory(appRouter);
 

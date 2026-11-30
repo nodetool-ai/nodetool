@@ -48,7 +48,7 @@ import {
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
-import { lookupExternalAssetPath } from "../src/lib/external-asset-lookup.js";
+import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 import { handleAssetsRoot } from "../src/http-api.js";
 import {
   projectWithFolder,

@@ -95,11 +95,11 @@ import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { loadSharpOrThrow } from "@nodetool-ai/runtime";
-import { getAssetAdapter } from "./lib/storage.js";
+import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { createTempUrlResolver } from "./lib/temp-url-resolver.js";
 import { generationAdmissionFor } from "./lib/generation-admission.js";
 import { registerDslFlowBackend } from "./flow-backend.js";
-import { normalizeAssetContentType } from "./lib/asset-paths.js";
+import { normalizeAssetContentType } from "@nodetool-ai/asset-services/asset-paths";
 import { toAssetResponse } from "./lib/asset-response.js";
 import {
   createAssetModelInterface,

@@ -26,7 +26,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
 });
 
 vi.mock("@nodetool-ai/asset-services/storage", async (orig) => {
-  const actual = await orig<typeof import("../src/lib/storage.js")>();
+  const actual = await orig<typeof import("@nodetool-ai/asset-services/storage")>();
   return {
     ...actual,
     getAssetAdapter: vi.fn(() => ({
