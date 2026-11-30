@@ -134,6 +134,8 @@ uint32_t nt_rt_audio_load_plan(
         return 0;
     }
     try {
+        // A rejected earlier load can leave staged state blocks. They must not commit with this plan.
+        engine->stateStore.discard();
         auto parsed = Plan::parse(std::string_view(plan_json, json_len));
         if (!parsed.is_object()) {
             engine->lastError = "$audio [structure]: Plan root must be a JSON object";
@@ -231,6 +233,8 @@ uint32_t nt_rt_audio_load_plan(
             engine->quantumIndex = 0;
             engine->streamFrame = 0;
         }
+        // The accepted plan's new blocks become the blocks that later plans link.
+        engine->stateStore.commit();
         engine->active = std::move(candidate);
         engine->stateStore.collect();
         engine->lastError.clear();
