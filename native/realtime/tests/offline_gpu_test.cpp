@@ -235,7 +235,7 @@ void floatAlphaRoundTrip(const Plan& catalog) {
     golden(read(*gpu, 0), {128, 0, 0, 128});
     auto missing = catalog; missing["modules"]["alpha.premulToStraight@1"].erase("working");
     const auto result = OfflineGpu::prepare(fixture.plan, fixture.registry, missing.dump());
-    require(!result.gpu && result.error->node == "pass-0", "Float pass ran without a float specialization");
+    require(!result.gpu && result.error && result.error->node == "pass-0", "Float pass ran without a float specialization");
 }
 void computeAndRejections(const Plan& catalog) {
     Fixture fixture; fixture.slot("source", true); fixture.add(catalog, "alpha.straightToPremul@1", {{"source", "source"}});
