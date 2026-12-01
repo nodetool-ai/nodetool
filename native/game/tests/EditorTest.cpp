@@ -707,16 +707,35 @@ private slots:
       QVERIFY(hasKey(addable, "light3d"));
       QVERIFY(hasKey(addable, "particles"));
       QVERIFY(hasKey(addable, "decal3d"));
-      QVERIFY(hasKey(addable, "animator3d"));
+      // cube has a primitive visual, so animator3d is gated until a model visual is attached.
+      QVERIFY(!hasKey(addable, "animator3d"));
       QCOMPARE(findEntry(addable, "decal3d").value("requiresEditorInput").toBool(),
                true);
-      QCOMPARE(
-          findEntry(addable, "animator3d").value("requiresEditorInput").toBool(),
-          true);
       QCOMPARE(findEntry(addable, "light3d").value("defaultVariant").toString(),
                QString("point"));
       QCOMPARE(findEntry(addable, "light3d").value("variantOptions").toStringList(),
                QStringList({"directional", "point"}));
+
+      // Verify animator3d becomes addable when a model visual is attached.
+      auto docWithModel = doc;
+      docWithModel["assets"] = Json::array({{
+          {"id", "hero-mesh"},
+          {"kind", "model"},
+          {"digest", std::string(64, 'a')},
+          {"path", "assets/hero.glb"},
+          {"size", 1024},
+      }});
+      docWithModel["scenes"][0]["entities"][0]["visual"] = {
+          {"kind", "model"}, {"assetId", "hero-mesh"}};
+      EditorController modelEditor;
+      modelEditor.openDocument(docWithModel);
+      modelEditor.select("cube");
+      const auto addableWithModel = modelEditor.addableComponents();
+      QVERIFY(hasKey(addableWithModel, "animator3d"));
+      QCOMPARE(findEntry(addableWithModel, "animator3d")
+                   .value("requiresEditorInput")
+                   .toBool(),
+               true);
 
       // Swap body -> character and verify body is now excluded.
       QVERIFY(editor.removeComponent("body"));
