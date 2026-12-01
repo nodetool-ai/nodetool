@@ -156,6 +156,11 @@ ColumnLayout {
             nodeType: root.descriptor.nodeType || ""
             onEditStarted: root.begin()
             onValueCommitted: value => root.commit(value)
+            onOpenDialogRequested: draft => {
+                root.cancelDraft()
+                root.host.openCodeEditor(root.nodeId, root.descriptor.name || "code", draft,
+                                         root.descriptor.nodeType || "", root.title, root.writable)
+            }
         }
     }
     Component {
@@ -199,8 +204,11 @@ ColumnLayout {
         id: numberField
         Ui.NumberField {
             objectName: "property-" + root.descriptor.name
+            integer: root.descriptor.kind === "integer"
+            minDecimals: root.descriptor.kind === "integer" ? 0 : 1
+            showSlider: root.descriptor.showSlider !== false
             value: typeof root.effectiveValue === "number" ? root.effectiveValue : 0
-            displayValue: typeof root.effectiveValue === "number" ? String(root.effectiveValue) : ""
+            displayValue: typeof root.effectiveValue === "number" ? formatValue(root.effectiveValue) : ""
             placeholderText: "Not set"
             from: typeof root.descriptor.min === "number" ? root.descriptor.min : -Infinity
             to: typeof root.descriptor.max === "number" ? root.descriptor.max : Infinity
@@ -484,7 +492,7 @@ ColumnLayout {
     Ui.Text {
         visible: text !== ""
         tone: Ui.Text.Error
-        text: root.error || (fieldLoader.item && ["number", "integer"].includes(root.descriptor.kind) && (!fieldLoader.item.draftValid || !fieldLoader.item.valid) ? "Enter a valid " + root.descriptor.kind + " within the allowed range." : "")
+        text: root.error || (fieldLoader.item && ["number", "integer"].includes(root.descriptor.kind) && (fieldLoader.item.editing || fieldLoader.item.text.trim() !== "") && (!fieldLoader.item.draftValid || !fieldLoader.item.valid) ? "Enter a valid " + root.descriptor.kind + " within the allowed range." : "")
         role: Ui.Typography.SansCaption
         Layout.fillWidth: true
         wrapMode: Text.Wrap

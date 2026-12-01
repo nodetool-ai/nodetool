@@ -23,6 +23,7 @@ Item {
         if (!loader.item) return
         if (loader.item.focusEditor) loader.item.focusEditor()
         else loader.item.forceActiveFocus(Qt.MouseFocusReason)
+        if ((kind === "number" || kind === "integer") && loader.item.selectAll) loader.item.selectAll()
         if (kind === "boolean") commit(!value)
         if (kind === "choice") loader.item.popup.open()
         if (kind === "model" || resource) loader.item.openPicker()
@@ -95,6 +96,15 @@ Item {
             writable: true
             onValueCommitted: value => root.commit(value)
             onEditCanceled: root.cancel()
+            onOpenDialogRequested: draft => {
+                const targetHost = root.host
+                const nodeId = targetHost.selection
+                const name = root.descriptor.name || "code"
+                const nodeType = root.descriptor.nodeType || ""
+                const label = root.descriptor.label || name
+                root.cancel()
+                targetHost.openCodeEditor(nodeId, name, draft, nodeType, label, true)
+            }
         }
     }
     Component {
@@ -125,8 +135,11 @@ Item {
             topPadding: 0
             bottomPadding: 0
             verticalAlignment: TextInput.AlignVCenter
+            integer: root.kind === "integer"
+            minDecimals: root.kind === "integer" ? 0 : 1
+            showSlider: root.descriptor.showSlider !== false
             value: typeof root.value === "number" ? root.value : 0
-            displayValue: typeof root.value === "number" ? String(root.value) : ""
+            displayValue: typeof root.value === "number" ? formatValue(root.value) : ""
             from: typeof root.descriptor.min === "number" ? root.descriptor.min : -Infinity
             to: typeof root.descriptor.max === "number" ? root.descriptor.max : Infinity
             stepSize: typeof root.descriptor.step === "number" ? root.descriptor.step : 1

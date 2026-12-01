@@ -317,6 +317,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(nodeInspector_.fields(), &node_editor::PropertyHost::commitRequested, this, &EditorWindow::commitFinishedEdit);
   connect(nodeInspector_.fields(), &node_editor::PropertyHost::removeRequested, this, &EditorWindow::removeProperty);
   connect(nodeInspector_.fields(), &node_editor::PropertyHost::reportRequested, this, [this](const QString &source, const QString &text) { reportBug({.source = source, .errorText = text}); });
+  connect(nodeInspector_.fields(), &node_editor::PropertyHost::codeEditorRequested, this, &EditorWindow::showCodeEditorDialog);
   connect(nodeInspector_.history(), &node_editor::GenerationReplay::pinRequested, this, &EditorWindow::pinGeneration);
   connect(nodeInspector_.history(), &node_editor::GenerationReplay::toggleReplayRequested, this, &EditorWindow::toggleReplayGeneration);
   connect(nodeInspector_.history(), &node_editor::GenerationReplay::clearReplayRequested, this, &EditorWindow::clearReplayGenerations);
@@ -1256,6 +1257,7 @@ EditorWindow::~EditorWindow() {
     }
     return;
   }
+  if (codeEditorDialog_) { codeEditorDialog_->reject(); }
   // native-rules #2: naked delete of a member that also has a Qt parent, order managed by hand
   delete canvasDropDialog_.data();
   // native-rules #2: naked delete of a member that also has a Qt parent, order managed by hand

@@ -194,6 +194,10 @@ public:
   void showComfyWorkflowDialog(const QString &nodeId);
   // CompositorEditorModal.tsx: the Compositor node's layout editor.
   void showCompositorLayoutDialog(const QString &nodeId);
+  // Spacious code editor dialog for editing a node's code property from
+  // either the inspector or the canvas inline overlay.
+  void showCodeEditorDialog(const QString &nodeId, const QString &name, const QString &draft,
+                            const QString &nodeType, const QString &title, bool writable);
   void restoreTabs();
   void persistTabs() const;
   // The server this launch started from the app package. It listens on a new
@@ -493,6 +497,7 @@ private:
   void clearDynamicPortDialogs();
   void showDynamicTypeMenu(const QString &id, const QString &name, const QRectF &sceneAnchor);
   QPointer<QDialog> dynamicPortDialog_;
+  QPointer<QDialog> codeEditorDialog_;
   EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindowOptions options = {});
   EditorWindow *tabOwner_ = nullptr;
   std::optional<QPointF> catalogPoint_;
