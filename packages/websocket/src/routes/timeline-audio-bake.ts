@@ -58,10 +58,6 @@ export const bakeAudioAnimationRequest = z.object({
   replace: z.boolean().optional()
 });
 
-export type BakeAudioAnimationRequest = z.infer<
-  typeof bakeAudioAnimationRequest
->;
-
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data ?? null), {
     status,
