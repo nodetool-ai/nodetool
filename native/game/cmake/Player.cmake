@@ -59,8 +59,8 @@ target_sources(game_render PRIVATE
 qt_add_shaders(game_render game_pbr_shaders GLSL "300 es,330" PREFIX "/game" BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/render" FILES
   src/render/shaders/sky_filter.vert src/render/shaders/sky_cube_to_uv.frag src/render/shaders/sky_pmrem.frag
   src/render/shaders/sky_background.vert src/render/shaders/sky_background.frag
-  src/render/shaders/pbr.vert src/render/shaders/pbr_skinned.vert src/render/shaders/pbr.frag src/render/shaders/pbr_transparent.frag
-  src/render/shaders/pbr_shadow.vert src/render/shaders/pbr_shadow_skinned.vert src/render/shaders/pbr_shadow.frag
+  src/render/shaders/pbr.vert src/render/shaders/pbr_skinned.vert src/render/shaders/pbr_instanced.vert src/render/shaders/pbr.frag src/render/shaders/pbr_transparent.frag
+  src/render/shaders/pbr_shadow.vert src/render/shaders/pbr_shadow_skinned.vert src/render/shaders/pbr_shadow_instanced.vert src/render/shaders/pbr_shadow.frag
   src/render/shaders/entity_id.vert src/render/shaders/entity_id_skinned.vert src/render/shaders/entity_id.frag
   src/render/shaders/gtao.frag src/render/shaders/gtao_denoise.frag
   src/render/shaders/scene_copy.vert src/render/shaders/scene_copy.frag src/render/shaders/scene_hud.frag

@@ -121,10 +121,11 @@ struct ShadowPass3D::State {
   }
 
   QRhiGraphicsPipeline *shadowPipeline(const ShadowPassExecuteInput3D &input,
-                                       const SceneDraw3D &draw) {
+                                       const SceneDraw3D &draw,
+                                       bool instanced = false) {
     const std::uint32_t key =
         (draw.material.flags[2] > .5F ? 1U : 0U) | (draw.mirrored ? 2U : 0U) |
-        (draw.skinned ? 4U : 0U);
+        (draw.skinned ? 4U : 0U) | (instanced ? 8U : 0U);
     if (shadowPipelines.contains(key)) {
       return shadowPipelines.at(key).get();
     }
@@ -137,11 +138,13 @@ struct ShadowPass3D::State {
                                         : QRhiGraphicsPipeline::Front);
     value->setFrontFace(draw.mirrored ? QRhiGraphicsPipeline::CW
                                       : QRhiGraphicsPipeline::CCW);
+    const char *vertexShaderPath =
+        draw.skinned
+            ? ":/game/shaders/pbr_shadow_skinned.vert.qsb"
+            : (instanced ? ":/game/shaders/pbr_shadow_instanced.vert.qsb"
+                         : ":/game/shaders/pbr_shadow.vert.qsb");
     value->setShaderStages(
-        {{QRhiShaderStage::Vertex,
-          loadSceneShader(draw.skinned
-                              ? ":/game/shaders/pbr_shadow_skinned.vert.qsb"
-                              : ":/game/shaders/pbr_shadow.vert.qsb")},
+        {{QRhiShaderStage::Vertex, loadSceneShader(vertexShaderPath)},
          {QRhiShaderStage::Fragment,
           loadSceneShader(":/game/shaders/pbr_shadow.frag.qsb")}});
     QRhiVertexInputLayout layout;
@@ -154,6 +157,19 @@ struct ShadowPass3D::State {
            {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
            {1, 4, QRhiVertexInputAttribute::Float4, 0},
            {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)}});
+    } else if (instanced) {
+      layout.setBindings(
+          {{sizeof(SceneVertex3D)},
+           {sizeof(SceneInstanceData3D), QRhiVertexInputBinding::PerInstance,
+            1}});
+      layout.setAttributes(
+          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
+           {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
+           {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
+           {1, 4, QRhiVertexInputAttribute::Float4, 0},
+           {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)},
+           {1, 6, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
+           {1, 7, QRhiVertexInputAttribute::Float4, 12 * sizeof(float)}});
     } else {
       layout.setBindings({{sizeof(SceneVertex3D)}});
       layout.setAttributes(
@@ -426,7 +442,7 @@ ShadowPassStats3D ShadowPass3D::execute(const ShadowPassExecuteInput3D &input,
       updates = nullptr;
       const auto dimensions = target.target->pixelSize();
       for (const auto &draw : *input.draws) {
-        if (!draw.cast || draw.decal) {
+        if (!draw.cast || draw.decal || draw.instanced) {
           continue;
         }
         input.cb->setGraphicsPipeline(s.shadowPipeline(input, draw));
@@ -464,6 +480,41 @@ ShadowPassStats3D ShadowPass3D::execute(const ShadowPassExecuteInput3D &input,
         result.triangles += (draw.mesh->indexCount ? draw.mesh->indexCount
                                                    : draw.mesh->vertexCount) /
                             3;
+      }
+      if (input.instancedBatches && input.instanceBuffer) {
+        for (const auto &batch : *input.instancedBatches) {
+          if (!batch.cast || batch.instanceCount == 0) {
+            continue;
+          }
+          const auto &draw = (*input.draws)[batch.representativeDraw];
+          input.cb->setGraphicsPipeline(s.shadowPipeline(input, draw, true));
+          input.cb->setViewport(
+              {0, 0, float(dimensions.width()), float(dimensions.height())});
+          const QRhiCommandBuffer::DynamicOffset offsets[] = {
+              {1, quint32(draw.uniform * input.materialStride)},
+              {8, quint32(target.uniform * s.passStride)}};
+          input.cb->setShaderResources(s.shadowBinding(input, draw), 2,
+                                       offsets);
+          const QRhiCommandBuffer::VertexInput vertexInputs[] = {
+              {draw.mesh->vertices.get(), 0},
+              {input.instanceBuffer, batch.instanceOffsetBytes}};
+          input.cb->setVertexInput(0, 2, vertexInputs, draw.mesh->indices.get(),
+                                   0, QRhiCommandBuffer::IndexUInt32);
+          if (draw.mesh->indexCount) {
+            input.cb->drawIndexed(static_cast<quint32>(draw.mesh->indexCount),
+                                  batch.instanceCount, 0, 0, 0);
+          } else {
+            input.cb->draw(static_cast<quint32>(draw.mesh->vertexCount),
+                           batch.instanceCount, 0, 0);
+          }
+          ++result.drawCalls;
+          result.triangles +=
+              static_cast<std::size_t>(batch.instanceCount) *
+              static_cast<std::size_t>(
+                  (draw.mesh->indexCount ? draw.mesh->indexCount
+                                         : draw.mesh->vertexCount) /
+                  3);
+        }
       }
       input.cb->endPass();
     }

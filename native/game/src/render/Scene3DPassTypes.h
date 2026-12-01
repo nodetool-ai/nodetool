@@ -37,6 +37,9 @@ inline constexpr std::size_t kSkinPaletteBlockBytes =
     kMaxGpuJoints * 3 * 4 * sizeof(float);
 inline constexpr int kSkinPaletteBinding = 10;
 inline constexpr int kGtaoMapBinding = 11;
+inline constexpr std::size_t kInitialInstanceBufferBytes = 64ULL * 1024ULL;
+inline constexpr std::size_t kMaxInstanceBufferBytes =
+    16ULL * 1024ULL * 1024ULL;
 
 struct SceneVertex3D {
   float x = 0, y = 0, z = 0, nx = 0, ny = 0, nz = 0, u = 0, v = 0, r = 1, g = 1,
@@ -65,6 +68,18 @@ struct alignas(16) SceneGpuMatrix3D {
   }
 };
 static_assert(sizeof(SceneGpuMatrix3D) == 64);
+
+struct alignas(16) SceneInstanceData3D {
+  SceneGpuMatrix3D model;
+};
+static_assert(sizeof(SceneInstanceData3D) == 64);
+
+struct SceneInstancedBatch3D {
+  std::size_t representativeDraw = 0;
+  quint32 instanceOffsetBytes = 0;
+  quint32 instanceCount = 0;
+  bool cast = true;
+};
 
 struct alignas(16) SceneUniform3D {
   SceneGpuMatrix3D viewProjection, view, inverseViewProjection;
@@ -118,6 +133,8 @@ struct SceneDraw3D {
   bool additive = false;
   bool mirrored = false;
   bool skinned = false;
+  bool cameraRelative = false;
+  bool instanced = false;
   quint32 skinPaletteOffset = 0;
   float depth = 0;
   int uniform = 0;
@@ -218,9 +235,11 @@ struct ShadowPassExecuteInput3D {
   QRhiBuffer *materialBuffer = nullptr;
   int materialStride = 0;
   QRhiBuffer *skinPaletteBuffer = nullptr;
+  QRhiBuffer *instanceBuffer = nullptr;
   const std::map<std::string, SceneTextureEntry3D> *textures = nullptr;
   SceneSamplerCache3D *samplers = nullptr;
   const std::vector<SceneDraw3D> *draws = nullptr;
+  const std::vector<SceneInstancedBatch3D> *instancedBatches = nullptr;
 };
 
 struct ShadowPassStats3D {
@@ -278,6 +297,7 @@ struct ForwardPbrPassInput3D {
   QRhiBuffer *materialBuffer = nullptr;
   int materialStride = 0;
   QRhiBuffer *skinPaletteBuffer = nullptr;
+  QRhiBuffer *instanceBuffer = nullptr;
   QRhiTexture *directionalDepth = nullptr;
   QRhiTexture *pointDepth = nullptr;
   QRhiTexture *skyEnvironment = nullptr;
@@ -289,6 +309,7 @@ struct ForwardPbrPassInput3D {
   const std::map<std::string, SceneTextureEntry3D> *textures = nullptr;
   SceneSamplerCache3D *samplers = nullptr;
   std::vector<SceneDraw3D> *draws = nullptr;
+  const std::vector<SceneInstancedBatch3D> *instancedBatches = nullptr;
   Sky3D *sky = nullptr;
   Effects3D *effects = nullptr;
 };
@@ -297,6 +318,7 @@ struct ForwardPbrPassOutput3D {
   QRhiTexture *hdrTexture = nullptr;
   QRhiTexture *linearDepthTexture = nullptr;
   QRhiTexture *depthTexture = nullptr;
+  std::size_t drawCalls = 0;
   std::size_t triangles = 0;
   std::size_t pipelineCount = 0;
 };

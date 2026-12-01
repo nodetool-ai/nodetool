@@ -109,12 +109,13 @@ struct ForwardPbrPass3D::State {
   }
 
   QRhiGraphicsPipeline *pipeline(const ForwardPbrPassInput3D &input,
-                                 const SceneDraw3D &draw, bool transparent) {
+                                 const SceneDraw3D &draw, bool transparent,
+                                 bool instanced = false) {
     const std::uint32_t key =
         (transparent ? 1U : 0U) | (draw.material.flags[2] > .5F ? 2U : 0U) |
         (draw.decal ? 4U : 0U) | (draw.depthWrite ? 8U : 0U) |
         (draw.additive ? 16U : 0U) | (draw.mirrored ? 32U : 0U) |
-        (draw.skinned ? 64U : 0U);
+        (draw.skinned ? 64U : 0U) | (instanced ? 128U : 0U);
     auto found = pipelines.find(key);
     if (found != pipelines.end()) {
       return found->second.get();
@@ -134,10 +135,13 @@ struct ForwardPbrPass3D::State {
       value->setDepthBias(-2);
       value->setSlopeScaledDepthBias(-2);
     }
+    const char *vertexShaderPath =
+        draw.skinned
+            ? ":/game/shaders/pbr_skinned.vert.qsb"
+            : (instanced ? ":/game/shaders/pbr_instanced.vert.qsb"
+                         : ":/game/shaders/pbr.vert.qsb");
     value->setShaderStages(
-        {{QRhiShaderStage::Vertex,
-          loadSceneShader(draw.skinned ? ":/game/shaders/pbr_skinned.vert.qsb"
-                                       : ":/game/shaders/pbr.vert.qsb")},
+        {{QRhiShaderStage::Vertex, loadSceneShader(vertexShaderPath)},
          {QRhiShaderStage::Fragment,
           loadSceneShader(transparent
                               ? ":/game/shaders/pbr_transparent.frag.qsb"
@@ -153,6 +157,20 @@ struct ForwardPbrPass3D::State {
            {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
            {1, 4, QRhiVertexInputAttribute::Float4, 0},
            {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)}});
+    } else if (instanced) {
+      layout.setBindings(
+          {{sizeof(SceneVertex3D)},
+           {sizeof(SceneInstanceData3D), QRhiVertexInputBinding::PerInstance,
+            1}});
+      layout.setAttributes(
+          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
+           {0, 1, QRhiVertexInputAttribute::Float3, 3 * sizeof(float)},
+           {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
+           {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
+           {1, 4, QRhiVertexInputAttribute::Float4, 0},
+           {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)},
+           {1, 6, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
+           {1, 7, QRhiVertexInputAttribute::Float4, 12 * sizeof(float)}});
     } else {
       layout.setBindings({{sizeof(SceneVertex3D)}});
       layout.setAttributes(
@@ -219,6 +237,31 @@ struct ForwardPbrPass3D::State {
       input.cb->drawIndexed(value.mesh->indexCount);
     } else {
       input.cb->draw(value.mesh->vertexCount);
+    }
+  }
+
+  void drawInstancedBatch(const ForwardPbrPassInput3D &input,
+                          const SceneInstancedBatch3D &batch) {
+    const auto &rep = (*input.draws)[batch.representativeDraw];
+    input.cb->setGraphicsPipeline(pipeline(input, rep, false, true));
+    input.cb->setViewport(
+        {0, 0, float(size.width()), float(size.height())});
+    const QRhiCommandBuffer::DynamicOffset offset{
+        1, quint32(rep.uniform * input.materialStride)};
+    input.cb->setShaderResources(binding(input, rep, false), 1, &offset);
+    // Pass per-batch byte offset in VertexInput so firstInstance stays 0 across
+    // Metal, Vulkan, OpenGL 3.3 Core, and GLES 3.0.
+    const QRhiCommandBuffer::VertexInput vertexInputs[] = {
+        {rep.mesh->vertices.get(), 0},
+        {input.instanceBuffer, batch.instanceOffsetBytes}};
+    input.cb->setVertexInput(0, 2, vertexInputs, rep.mesh->indices.get(), 0,
+                             QRhiCommandBuffer::IndexUInt32);
+    if (rep.mesh->indexCount) {
+      input.cb->drawIndexed(static_cast<quint32>(rep.mesh->indexCount),
+                            batch.instanceCount, 0, 0, 0);
+    } else {
+      input.cb->draw(static_cast<quint32>(rep.mesh->vertexCount),
+                     batch.instanceCount, 0, 0);
     }
   }
 };
@@ -403,18 +446,37 @@ ForwardPbrPass3D::execute(const ForwardPbrPassInput3D &input,
                       updates);
   updates = nullptr;
   input.sky->drawBackground(input.cb);
+  std::size_t drawCalls = 0;
   std::size_t triangles = 0;
   for (auto &draw : *input.draws) {
-    if (draw.material.surface[3] < 1.5F && !draw.decal) {
+    if (draw.material.surface[3] < 1.5F && !draw.decal && !draw.instanced) {
       s.drawItem(input, draw, false);
+      ++drawCalls;
       triangles += (draw.mesh->indexCount ? draw.mesh->indexCount
                                           : draw.mesh->vertexCount) /
                    3;
     }
   }
+  if (input.instancedBatches && input.instanceBuffer) {
+    for (const auto &batch : *input.instancedBatches) {
+      if (batch.instanceCount == 0) {
+        continue;
+      }
+      const auto &rep = (*input.draws)[batch.representativeDraw];
+      s.drawInstancedBatch(input, batch);
+      ++drawCalls;
+      triangles +=
+          static_cast<std::size_t>(batch.instanceCount) *
+          static_cast<std::size_t>(
+              (rep.mesh->indexCount ? rep.mesh->indexCount
+                                    : rep.mesh->vertexCount) /
+              3);
+    }
+  }
   for (auto &draw : *input.draws) {
     if (draw.decal) {
       s.drawItem(input, draw, false);
+      ++drawCalls;
       triangles += draw.mesh->vertexCount / 3;
     }
   }
@@ -442,12 +504,14 @@ ForwardPbrPass3D::execute(const ForwardPbrPassInput3D &input,
     for (const auto &item : transparent) {
       if (item.draw) {
         s.drawItem(input, *item.draw, true);
+        ++drawCalls;
         triangles +=
             (item.draw->mesh->indexCount ? item.draw->mesh->indexCount
                                          : item.draw->mesh->vertexCount) /
             3;
       } else {
         input.effects->drawBatch(input.cb, item.particle);
+        ++drawCalls;
         triangles += input.effects->batches()[item.particle].count / 3;
       }
     }
@@ -458,6 +522,7 @@ ForwardPbrPass3D::execute(const ForwardPbrPassInput3D &input,
       .hdrTexture = s.hdr.get(),
       .linearDepthTexture = s.linearDepth.get(),
       .depthTexture = s.depth.get(),
+      .drawCalls = drawCalls,
       .triangles = triangles,
       .pipelineCount = s.pipelines.size(),
   };

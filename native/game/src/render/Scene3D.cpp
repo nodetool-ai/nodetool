@@ -22,6 +22,7 @@
 #include <QVector3D>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -59,6 +60,59 @@ struct alignas(16) CopyUniform {
   SceneVec4 parameters{};
 };
 static_assert(sizeof(CopyUniform) == 80);
+
+std::uint32_t canonicalFloatBits(float value) {
+  if (value == 0.0F) {
+    return 0U;
+  }
+  return std::bit_cast<std::uint32_t>(value);
+}
+
+struct InstancedBatchKey {
+  std::uintptr_t mesh = 0;
+  std::array<std::uint32_t, 20> materialBits{};
+  std::string base;
+  std::string normal;
+  std::string metallicRoughness;
+  SceneSamplerKey3D baseSampler{};
+  SceneSamplerKey3D normalSampler{};
+  SceneSamplerKey3D metallicRoughnessSampler{};
+  bool cast = true;
+  bool mirrored = false;
+  bool depthWrite = true;
+  bool additive = false;
+
+  auto operator<=>(const InstancedBatchKey &) const = default;
+};
+
+InstancedBatchKey makeInstancedBatchKey(const SceneDraw3D &draw) {
+  InstancedBatchKey key;
+  key.mesh = reinterpret_cast<std::uintptr_t>(draw.mesh);
+  const auto packVec4 = [](const SceneVec4 &src,
+                           std::array<std::uint32_t, 20> &dst,
+                           std::size_t offset) {
+    for (std::size_t i = 0; i < 4; ++i) {
+      dst[offset + i] = canonicalFloatBits(src[i]);
+    }
+  };
+  packVec4(draw.material.baseColor, key.materialBits, 0);
+  packVec4(draw.material.emissiveNormal, key.materialBits, 4);
+  packVec4(draw.material.surface, key.materialBits, 8);
+  packVec4(draw.material.flags, key.materialBits, 12);
+  packVec4(draw.material.sampling, key.materialBits, 16);
+  key.base = draw.base;
+  key.normal = draw.normal;
+  key.metallicRoughness = draw.metallicRoughness;
+  key.baseSampler = makeSceneSamplerKey(draw.baseSampler);
+  key.normalSampler = makeSceneSamplerKey(draw.normalSampler);
+  key.metallicRoughnessSampler =
+      makeSceneSamplerKey(draw.metallicRoughnessSampler);
+  key.cast = draw.cast;
+  key.mirrored = draw.mirrored;
+  key.depthWrite = draw.depthWrite;
+  key.additive = draw.additive;
+  return key;
+}
 
 QVector3D vector(const std::array<double, 3> &value) {
   return {static_cast<float>(value[0]), static_cast<float>(value[1]),
@@ -485,11 +539,15 @@ struct Scene3D::State {
   std::unique_ptr<QRhiBuffer> materialBuffer;
   std::unique_ptr<QRhiBuffer> copyBuffer;
   std::unique_ptr<QRhiBuffer> skinPaletteBuffer;
+  std::unique_ptr<QRhiBuffer> instanceBuffer;
   int materialStride = 0;
   std::size_t skinPaletteCapacity = 0;
   std::size_t skinPaletteUsedBytes = 0;
+  std::size_t instanceBufferCapacity = 0;
+  std::size_t instanceBufferUsedBytes = 0;
   std::size_t lastSkinnedDrawCount = 0;
   std::size_t lastSkinnedSkeletonCount = 0;
+  std::size_t lastInstancedEntityCount = 0;
   std::unique_ptr<QRhiTexture> dfg;
   std::unique_ptr<QRhiTexture> whiteAo;
   QRhiTexture::Format whiteAoFormat = QRhiTexture::R8;
@@ -548,6 +606,8 @@ struct Scene3D::State {
   std::optional<DynamicCacheScope> dynamicCacheScope;
 
   std::vector<SceneDraw3D> draws;
+  std::vector<SceneInstancedBatch3D> instancedBatches;
+  std::vector<SceneInstanceData3D> instanceUploadScratch;
   std::vector<std::string> entityIdTable;
 
   // Render-thread-only skeletal animation evaluation state (R13 GPU skinning).
@@ -843,6 +903,110 @@ struct Scene3D::State {
     }
   }
 
+  void ensureInstanceBuffer(std::size_t requiredBytes) {
+    if (instanceBuffer && instanceBufferCapacity >= requiredBytes) {
+      return;
+    }
+    if (requiredBytes > kMaxInstanceBufferBytes) {
+      throw Error("resource_limit",
+                  "Scene GPU instance buffer budget exceeded");
+    }
+    const std::size_t grown = std::max(
+        requiredBytes,
+        std::max(kInitialInstanceBufferBytes, instanceBufferCapacity * 2));
+    const std::size_t newCapacity = std::min(kMaxInstanceBufferBytes, grown);
+    instanceBuffer.reset(rhi->newBuffer(QRhiBuffer::Dynamic,
+                                        QRhiBuffer::VertexBuffer,
+                                        static_cast<int>(newCapacity)));
+    if (!instanceBuffer->create()) {
+      throw Error("render", "Scene instance buffer allocation failed");
+    }
+    instanceBufferCapacity = newCapacity;
+  }
+
+  void buildInstancedBatches(QRhiResourceUpdateBatch *update) {
+    instancedBatches.clear();
+    instanceUploadScratch.clear();
+    instanceBufferUsedBytes = 0;
+    lastInstancedEntityCount = 0;
+
+    for (auto &draw : draws) {
+      draw.instanced = false;
+    }
+    const bool instancingSupported =
+        rhi != nullptr && (rhi->backend() == QRhi::Null ||
+                           rhi->isFeatureSupported(QRhi::Instancing));
+    if (!instancingSupported || draws.size() < 2) {
+      return;
+    }
+
+    struct Group {
+      std::vector<std::size_t> drawIndices;
+    };
+    std::vector<Group> groups;
+    std::map<InstancedBatchKey, std::size_t> keyToGroup;
+
+    for (std::size_t i = 0; i < draws.size(); ++i) {
+      const auto &draw = draws[i];
+      if (!draw.mesh || draw.mesh->dynamic ||
+          (draw.mesh->indexCount <= 0 && draw.mesh->vertexCount <= 0) ||
+          draw.skinned || draw.decal || draw.cameraRelative || draw.additive ||
+          !draw.depthWrite || draw.material.surface[3] >= 1.5F) {
+        continue;
+      }
+      auto key = makeInstancedBatchKey(draw);
+      auto [it, inserted] = keyToGroup.emplace(std::move(key), groups.size());
+      if (inserted) {
+        groups.emplace_back();
+      }
+      groups[it->second].drawIndices.push_back(i);
+    }
+
+    std::vector<bool> instancedEntitiesSeen(entityIdTable.size(), false);
+    for (const auto &group : groups) {
+      if (group.drawIndices.size() < 2) {
+        continue;
+      }
+      const std::size_t batchBytes =
+          group.drawIndices.size() * sizeof(SceneInstanceData3D);
+      const std::size_t currentBytes =
+          instanceUploadScratch.size() * sizeof(SceneInstanceData3D);
+      if (batchBytes > kMaxInstanceBufferBytes ||
+          currentBytes > kMaxInstanceBufferBytes - batchBytes) {
+        continue;
+      }
+      SceneInstancedBatch3D batch;
+      batch.representativeDraw = group.drawIndices.front();
+      batch.instanceOffsetBytes = static_cast<quint32>(currentBytes);
+      batch.instanceCount = static_cast<quint32>(group.drawIndices.size());
+      batch.cast = draws[batch.representativeDraw].cast;
+
+      for (const std::size_t drawIdx : group.drawIndices) {
+        auto &draw = draws[drawIdx];
+        draw.instanced = true;
+        instanceUploadScratch.push_back(
+            SceneInstanceData3D{draw.material.model});
+        if (draw.entityPickId > 0 &&
+            draw.entityPickId < instancedEntitiesSeen.size() &&
+            !instancedEntitiesSeen[draw.entityPickId]) {
+          instancedEntitiesSeen[draw.entityPickId] = true;
+          ++lastInstancedEntityCount;
+        }
+      }
+      instancedBatches.push_back(batch);
+    }
+
+    if (!instanceUploadScratch.empty()) {
+      const std::size_t bytes =
+          instanceUploadScratch.size() * sizeof(SceneInstanceData3D);
+      ensureInstanceBuffer(bytes);
+      update->updateDynamicBuffer(instanceBuffer.get(), 0,
+                                  static_cast<int>(bytes),
+                                  instanceUploadScratch.data());
+      instanceBufferUsedBytes = bytes;
+    }
+  }
+
   const std::vector<QMatrix4x4> &restNodeWorlds(const PreparedModel &model) {
     if (auto found = restWorldCache.find(&model);
         found != restWorldCache.end()) {
@@ -996,6 +1160,7 @@ struct Scene3D::State {
       shadowPass.invalidateBindings();
       prepass.invalidateBindings();
       meshes.clear();
+      instancedBatches.clear();
       textures.clear();
       imageKeys.clear();
       meshBytes = 0;
@@ -1438,6 +1603,7 @@ struct Scene3D::State {
                        mat, id, view, update, vis->castShadow.value_or(true),
                        false, entity.id, pickId, isGpuSkinned,
                        skinPaletteOffset);
+            draws.back().cameraRelative = vis->cameraRelative.value_or(false);
             if (isGpuSkinned) {
               ++lastSkinnedDrawCount;
             }
@@ -1928,6 +2094,7 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
     draw.additive = batch.additive;
   }
   s.trimDynamicMeshes();
+  s.buildInstancedBatches(update);
 
   ShadowPassPlanInput3D shadowPlanInput;
   shadowPlanInput.rhi = rhi;
@@ -1968,9 +2135,11 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   shadowExecInput.materialBuffer = s.materialBuffer.get();
   shadowExecInput.materialStride = s.materialStride;
   shadowExecInput.skinPaletteBuffer = s.skinPaletteBuffer.get();
+  shadowExecInput.instanceBuffer = s.instanceBuffer.get();
   shadowExecInput.textures = &s.textures;
   shadowExecInput.samplers = &s.samplers;
   shadowExecInput.draws = &s.draws;
+  shadowExecInput.instancedBatches = &s.instancedBatches;
   const auto shadowStats = s.shadowPass.execute(shadowExecInput, update);
 
   PrepassOutput3D prepassOut;
@@ -2022,6 +2191,7 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   forwardInput.materialBuffer = s.materialBuffer.get();
   forwardInput.materialStride = s.materialStride;
   forwardInput.skinPaletteBuffer = s.skinPaletteBuffer.get();
+  forwardInput.instanceBuffer = s.instanceBuffer.get();
   forwardInput.directionalDepth = s.shadowPass.directionalDepthTexture();
   forwardInput.pointDepth = s.shadowPass.pointDepthTexture();
   forwardInput.skyEnvironment = s.sky.environmentTexture();
@@ -2033,6 +2203,7 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   forwardInput.textures = &s.textures;
   forwardInput.samplers = &s.samplers;
   forwardInput.draws = &s.draws;
+  forwardInput.instancedBatches = &s.instancedBatches;
   forwardInput.sky = &s.sky;
   forwardInput.effects = &s.effects;
   const auto forwardOutput = s.forwardPass.execute(forwardInput, update);
@@ -2052,7 +2223,7 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
       postReport.active
           ? (4 + (postReport.bloom ? 13 : 0) + (postReport.vignette ? 1 : 0))
           : 0;
-  const std::size_t sceneDrawCalls = s.draws.size() + s.effects.batches().size();
+  const std::size_t sceneDrawCalls = forwardOutput.drawCalls;
   const std::size_t fullscreenDrawCalls = postPasses + gtaoOut.passCount + 3;
   const auto *cube = s.sky.cubeTexture();
   std::size_t skyTexBytes =
@@ -2125,6 +2296,9 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   setExtra("skinnedDraws", std::to_string(s.lastSkinnedDrawCount));
   setExtra("skinnedSkeletons", std::to_string(s.lastSkinnedSkeletonCount));
   setExtra("skinPaletteBytes", std::to_string(s.skinPaletteUsedBytes));
+  setExtra("instancedBatches", std::to_string(s.instancedBatches.size()));
+  setExtra("instancedEntities", std::to_string(s.lastInstancedEntityCount));
+  setExtra("instanceBufferBytes", std::to_string(s.instanceBufferUsedBytes));
   setExtra("gtaoEnabled", gtaoEnabled_ ? "true" : "false");
   setExtra("gtaoTextureBytes", std::to_string(gtaoOut.textureBytes));
   setExtra("renderCpuMs", formatTimingMs(renderCpuMs));

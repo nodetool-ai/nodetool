@@ -1,5 +1,6 @@
 #include "render/GameViewport.h"
 #include "render/Scene3D.h"
+#include "render/Scene3DPassTypes.h"
 #include "render/Sky3D.h"
 #include "NativeGameJsonCodec.h"
 #include "boundary/RuntimeJsonCodec.h"
@@ -10,6 +11,7 @@
 #include <QMatrix4x4>
 #include <QMouseEvent>
 #include <QOffscreenSurface>
+#include <QQuaternion>
 #include <QSurfaceFormat>
 #include <QTemporaryDir>
 #include <QVector3D>
@@ -1995,6 +1997,492 @@ private slots:
           QRhi::create(QRhi::OpenGLES2, &glParams, QRhi::EnableTimestamps));
       if (glRhi) {
         runGtaoOnBackend(glRhi.get(), true);
+        if (QTest::currentTestFailed()) {
+          return;
+        }
+        ++testedBackends;
+      }
+    }
+    if (testedBackends == 0) {
+      QSKIP("No real GPU QRhi backend available in this offscreen environment");
+    }
+  }
+
+  void scene3dHardwareInstancingCollapsesRepeatedStaticMeshes() {
+    initializePbrShaders();
+
+    const auto runInstancingOnBackend = [&](QRhi *rhi, bool checkPixels) {
+      constexpr int width = 256;
+      constexpr int height = 192;
+      const QSize viewportSize(width, height);
+
+      std::unique_ptr<QRhiTexture> colorTex(
+          rhi->newTexture(QRhiTexture::RGBA8, viewportSize, 1,
+                          QRhiTexture::RenderTarget |
+                              QRhiTexture::UsedAsTransferSource));
+      QVERIFY(colorTex->create());
+      QRhiTextureRenderTargetDescription rtDesc{
+          QRhiColorAttachment(colorTex.get())};
+      std::unique_ptr<QRhiTextureRenderTarget> target(
+          rhi->newTextureRenderTarget(rtDesc));
+      std::unique_ptr<QRhiRenderPassDescriptor> pass(
+          target->newCompatibleRenderPassDescriptor());
+      target->setRenderPassDescriptor(pass.get());
+      QVERIFY(target->create());
+
+      auto models = std::make_shared<SceneModels3D>();
+      auto images = std::make_shared<RenderImages>();
+      auto fonts = std::make_shared<RenderFonts>();
+
+      schema::NativeGame3dDocument doc;
+      doc.schemaVersion = 5;
+      doc.engine = "native-cpp-1";
+      doc.dimension = "3d";
+      doc.id = "hardware-instancing-doc";
+      doc.title = "Hardware Instancing Test";
+      doc.revision = 1;
+      doc.initialSceneId = "main";
+
+      schema::NativeGameEnvironment3D env;
+      env.background = "#101824";
+      env.ambient.color = "#ffffff";
+      env.ambient.intensity = 0.45;
+      env.shadows.enabled = true;
+      env.shadows.mapSize = int64_t(512);
+      env.shadows.extent = 16.0;
+      schema::NativeGameEnvironment3DShadowsCascades cascades;
+      cascades.count = 2;
+      cascades.split = 0.5;
+      cascades.maxDistance = 40.0;
+      env.shadows.cascades = cascades;
+      env.postProcessing.enabled = true;
+      env.postProcessing.toneMapping = "agx";
+      env.postProcessing.antialias = "smaa";
+      env.postProcessing.exposure = 1.0;
+
+      schema::NativeGameFixedCamera cam;
+      cam.position = {0.0, 9.5, 13.5};
+      cam.target = {0.0, 0.0, 0.0};
+      cam.fov = 45.0;
+      cam.near = 0.1;
+      cam.far = 100.0;
+
+      schema::NativeFrameEntity3D sun;
+      sun.id = "sun";
+      sun.transform.position = {6.0, 12.0, 8.0};
+      const QQuaternion sunRot =
+          QQuaternion::fromEulerAngles(-38.0F, 28.0F, 0.0F).normalized();
+      sun.transform.rotation = {sunRot.x(), sunRot.y(), sunRot.z(),
+                                sunRot.scalar()};
+      schema::NativeGameLight3DDirectional dirLight;
+      dirLight.kind = "directional";
+      dirLight.color = "#fff4e0";
+      dirLight.intensity = 2.4;
+      dirLight.castShadow = true;
+      sun.light3d = dirLight;
+
+      schema::NativeFrameEntity3D ground;
+      ground.id = "ground";
+      ground.transform.position = {0.0, -1.2, 0.0};
+      schema::NativeGameVisualPrimitive groundVis;
+      groundVis.kind = "primitive";
+      groundVis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+      groundVis.size = {30.0, 0.4, 30.0};
+      groundVis.castShadow = false;
+      groundVis.receiveShadow = true;
+      schema::NativeGameMaterial3D groundMat;
+      groundMat.color = "#5a6878";
+      groundMat.metalness = 0.0;
+      groundMat.roughness = 0.85;
+      groundVis.material = groundMat;
+      ground.visual = groundVis;
+
+      auto buildGridFrame = [&](bool forceDistinctMaterials) {
+        schema::NativeFrame3D frame;
+        frame.dimension = "3d";
+        frame.tick = 1;
+        frame.generation = 1;
+        frame.sceneId = "main";
+        frame.environment = env;
+        frame.camera = cam;
+        frame.entities.push_back(sun);
+        frame.entities.push_back(ground);
+        for (int row = 0; row < 8; ++row) {
+          for (int col = 0; col < 8; ++col) {
+            const int idx = row * 8 + col;
+            schema::NativeFrameEntity3D cube;
+            cube.id = "cube-" + std::to_string(idx);
+            cube.transform.position = {(col - 3.5) * 1.45,
+                                       0.25 * double((row + col) % 3),
+                                       (row - 3.5) * 1.45};
+            const QQuaternion rot =
+                QQuaternion::fromEulerAngles(float((row * 17) % 35),
+                                             float((col * 29) % 90), 0.0F)
+                    .normalized();
+            cube.transform.rotation = {rot.x(), rot.y(), rot.z(), rot.scalar()};
+            cube.transform.scale = {0.55 + 0.14 * double(col % 3),
+                                    0.50 + 0.22 * double(row % 3),
+                                    0.60 + 0.12 * double((row + col) % 3)};
+            schema::NativeGameVisualPrimitive vis;
+            vis.kind = "primitive";
+            vis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+            vis.size = {1.0, 1.0, 1.0};
+            vis.castShadow = true;
+            vis.receiveShadow = true;
+            schema::NativeGameMaterial3D mat;
+            mat.color = "#c86432";
+            mat.metalness = 0.15;
+            mat.roughness = 0.55;
+            mat.alphaMode = schema::NativeGameMaterial3DAlphaMode::Opaque;
+            // Opaque materials ignore alphaCutoff in shaders, so varying it
+            // forces the non-instanced path without altering shaded pixels.
+            mat.alphaCutoff =
+                forceDistinctMaterials ? (0.01 * double(idx + 1)) : 0.5;
+            vis.material = mat;
+            cube.visual = vis;
+            frame.entities.push_back(std::move(cube));
+          }
+        }
+        return frame;
+      };
+
+      const auto renderAndReadback = [&](Scene3D &renderer,
+                                         const schema::NativeFrame3D &f,
+                                         const std::shared_ptr<const SceneModels3D>
+                                             &frameModels,
+                                         QRhiReadbackResult &rb) {
+        QRhiCommandBuffer *cb = nullptr;
+        const auto began = rhi->beginOffscreenFrame(&cb);
+        if (began != QRhi::FrameOpSuccess) {
+          throw Error("render", "beginOffscreenFrame failed");
+        }
+        const RenderReport r = renderer.renderTyped(
+            rhi, cb, target.get(), doc, f, frameModels, images, fonts);
+        if (checkPixels) {
+          auto *rbBatch = rhi->nextResourceUpdateBatch();
+          rbBatch->readBackTexture(QRhiReadbackDescription(colorTex.get()),
+                                   &rb);
+          cb->resourceUpdate(rbBatch);
+        }
+        const auto ended = rhi->endOffscreenFrame();
+        if (ended != QRhi::FrameOpSuccess) {
+          throw Error("render", "endOffscreenFrame failed");
+        }
+        rhi->finish();
+        return r;
+      };
+
+      const schema::NativeFrame3D instancedFrame = buildGridFrame(false);
+      const schema::NativeFrame3D referenceFrame = buildGridFrame(true);
+
+      Scene3D instancedScene;
+      instancedScene.setEntityPickingEnabled(checkPixels);
+      QRhiReadbackResult rbInstanced;
+      const RenderReport instReport =
+          renderAndReadback(instancedScene, instancedFrame, models, rbInstanced);
+
+      QVERIFY(instReport.entitiesRendered >= std::size_t(64));
+      QCOMPARE(instReport.entitiesRendered, std::size_t(65));
+      QCOMPARE(std::stoull(instReport.extras.at("instancedBatches").raw),
+               std::size_t(1));
+      QCOMPARE(std::stoull(instReport.extras.at("instancedEntities").raw),
+               std::size_t(64));
+      QCOMPARE(std::stoull(instReport.extras.at("instanceBufferBytes").raw),
+               std::size_t(64) * sizeof(SceneInstanceData3D));
+      QVERIFY2(instReport.drawCalls < std::size_t(15),
+               qPrintable(QString("Expected instanced drawCalls < 15, got %1")
+                              .arg(instReport.drawCalls)));
+      QCOMPARE(instReport.drawCalls, std::size_t(2));
+      QCOMPARE(std::stoull(instReport.extras.at("shadowDrawCalls").raw),
+               std::size_t(2));
+
+      Scene3D referenceScene;
+      QRhiReadbackResult rbReference;
+      const RenderReport refReport =
+          renderAndReadback(referenceScene, referenceFrame, models, rbReference);
+
+      QCOMPARE(refReport.entitiesRendered, std::size_t(65));
+      QCOMPARE(std::stoull(refReport.extras.at("instancedBatches").raw),
+               std::size_t(0));
+      QCOMPARE(std::stoull(refReport.extras.at("instancedEntities").raw),
+               std::size_t(0));
+      QCOMPARE(refReport.drawCalls, std::size_t(65));
+      QCOMPARE(std::stoull(refReport.extras.at("shadowDrawCalls").raw),
+               std::size_t(128));
+      QCOMPARE(instReport.extras.at("sceneTriangles").raw,
+               refReport.extras.at("sceneTriangles").raw);
+      QCOMPARE(instReport.extras.at("shadowTriangles").raw,
+               refReport.extras.at("shadowTriangles").raw);
+
+      const auto assertPixelParity = [&](const QRhiReadbackResult &a,
+                                         const QRhiReadbackResult &b,
+                                         const char *label) {
+        QCOMPARE(a.pixelSize, b.pixelSize);
+        QCOMPARE(a.data.size(), b.data.size());
+        QVERIFY(!a.data.isEmpty());
+        const int h = a.pixelSize.height();
+        const int w = a.pixelSize.width();
+        const std::size_t rowBytes =
+            static_cast<std::size_t>(a.data.size()) /
+            static_cast<std::size_t>(h);
+        int maxDiff = 0;
+        int nonBackgroundPixels = 0;
+        for (int y = 0; y < h; ++y) {
+          const auto *rowA = reinterpret_cast<const std::uint8_t *>(
+              a.data.constData() + static_cast<std::size_t>(y) * rowBytes);
+          const auto *rowB = reinterpret_cast<const std::uint8_t *>(
+              b.data.constData() + static_cast<std::size_t>(y) * rowBytes);
+          for (int x = 0; x < w; ++x) {
+            for (int c = 0; c < 3; ++c) {
+              const int diff = std::abs(int(rowA[x * 4 + c]) -
+                                        int(rowB[x * 4 + c]));
+              maxDiff = std::max(maxDiff, diff);
+            }
+            if (rowA[x * 4] > 40 || rowA[x * 4 + 1] > 40 ||
+                rowA[x * 4 + 2] > 40) {
+              ++nonBackgroundPixels;
+            }
+          }
+        }
+        QVERIFY2(nonBackgroundPixels > 1000,
+                 qPrintable(QString("%1: expected rendered scene pixels")
+                                .arg(label)));
+        QVERIFY2(maxDiff <= 2,
+                 qPrintable(QString("%1: expected maxChannelDiff <= 2, got %2")
+                                .arg(label)
+                                .arg(maxDiff)));
+      };
+
+      if (checkPixels) {
+        assertPixelParity(rbInstanced, rbReference, "64-cube-grid");
+
+        // Verify GPU Prepass3D picking still resolves individual instances.
+        QMatrix4x4 view, projection;
+        view.lookAt(QVector3D(0.0F, 9.5F, 13.5F), QVector3D(0.0F, 0.0F, 0.0F),
+                    QVector3D(0.0F, 1.0F, 0.0F));
+        projection.perspective(45.0F, float(width) / float(height), 0.1F,
+                               100.0F);
+        const QMatrix4x4 vp = projection * view;
+        const auto projectToTopLeftPixel = [&](QVector3D worldPos) -> QPoint {
+          const QVector4D clipPos = vp * QVector4D(worldPos, 1.0F);
+          const float ndcX = clipPos.x() / clipPos.w();
+          const float ndcY = clipPos.y() / clipPos.w();
+          const int px = static_cast<int>((ndcX * 0.5F + 0.5F) * float(width));
+          const int py =
+              static_cast<int>((0.5F - ndcY * 0.5F) * float(height));
+          return QPoint(px, py);
+        };
+        for (const int idx : {0, 27, 63}) {
+          const auto &cube = instancedFrame.entities[2 + std::size_t(idx)];
+          const QVector3D center(float(cube.transform.position[0]),
+                                 float(cube.transform.position[1]),
+                                 float(cube.transform.position[2]));
+          const QPoint px = projectToTopLeftPixel(center);
+          const auto picked = instancedScene.pickEntityId(px.x(), px.y());
+          QVERIFY2(picked.has_value(),
+                   qPrintable(QString("Expected Prepass3D pick hit for %1")
+                                  .arg(QString::fromStdString(cube.id))));
+          QCOMPARE(*picked, cube.id);
+        }
+      }
+
+      // Also verify indexed glTF meshes, mirrored-scale batch separation (CW
+      // vs CCW), and exclusion of cameraRelative models.
+      auto makeIndexedBoxModel = [](float alphaCutoff) {
+        auto model = std::make_shared<PreparedModel>();
+        model->source = {{"nodes", AssetJson::array({AssetJson::object()})}};
+        ModelMaterial mat;
+        mat.color = {0.25F, 0.72F, 0.85F, 1.0F};
+        mat.metallic = 0.2F;
+        mat.roughness = 0.45F;
+        mat.alphaMode = "OPAQUE";
+        mat.alphaCutoff = alphaCutoff;
+        model->materials.push_back(mat);
+
+        ModelPrimitive prim;
+        prim.material = 0;
+        const std::array<std::array<float, 3>, 6> normals = {
+            {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0},
+             {0, -1, 0}}};
+        const std::array<std::array<std::array<float, 3>, 4>, 6> faces = {{
+            {{{-0.5F, -0.5F, 0.5F},
+              {0.5F, -0.5F, 0.5F},
+              {0.5F, 0.5F, 0.5F},
+              {-0.5F, 0.5F, 0.5F}}},
+            {{{0.5F, -0.5F, -0.5F},
+              {-0.5F, -0.5F, -0.5F},
+              {-0.5F, 0.5F, -0.5F},
+              {0.5F, 0.5F, -0.5F}}},
+            {{{0.5F, -0.5F, 0.5F},
+              {0.5F, -0.5F, -0.5F},
+              {0.5F, 0.5F, -0.5F},
+              {0.5F, 0.5F, 0.5F}}},
+            {{{-0.5F, -0.5F, -0.5F},
+              {-0.5F, -0.5F, 0.5F},
+              {-0.5F, 0.5F, 0.5F},
+              {-0.5F, 0.5F, -0.5F}}},
+            {{{-0.5F, 0.5F, 0.5F},
+              {0.5F, 0.5F, 0.5F},
+              {0.5F, 0.5F, -0.5F},
+              {-0.5F, 0.5F, -0.5F}}},
+            {{{-0.5F, -0.5F, -0.5F},
+              {0.5F, -0.5F, -0.5F},
+              {0.5F, -0.5F, 0.5F},
+              {-0.5F, -0.5F, 0.5F}}},
+        }};
+        for (std::size_t f = 0; f < 6; ++f) {
+          const auto baseIdx = static_cast<std::uint32_t>(prim.vertices.size());
+          for (std::size_t k = 0; k < 4; ++k) {
+            ModelVertex v;
+            v.position = faces[f][k];
+            v.normal = normals[f];
+            prim.vertices.push_back(v);
+          }
+          prim.indices.insert(prim.indices.end(),
+                              {baseIdx, baseIdx + 1, baseIdx + 2, baseIdx,
+                               baseIdx + 2, baseIdx + 3});
+        }
+        model->meshes = {{prim}};
+        ModelNode node;
+        node.local = identityMatrix();
+        node.mesh = 0;
+        node.skin = -1;
+        model->nodes = {node};
+        model->roots = {0};
+        return model;
+      };
+
+      auto indexedModels = std::make_shared<SceneModels3D>();
+      (*indexedModels)["box-shared"] = makeIndexedBoxModel(0.5F);
+      for (int i = 0; i < 5; ++i) {
+        (*indexedModels)["box-ref-" + std::to_string(i)] =
+            makeIndexedBoxModel(0.1F * float(i + 1));
+      }
+
+      auto buildIndexedFrame = [&](bool useDistinctAssets) {
+        schema::NativeFrame3D frame;
+        frame.dimension = "3d";
+        frame.tick = 2;
+        frame.generation = 1;
+        frame.sceneId = "main";
+        frame.environment = env;
+        schema::NativeGameFixedCamera idxCam;
+        idxCam.position = {0.0, 2.5, 9.0};
+        idxCam.target = {0.0, 0.0, 0.0};
+        idxCam.fov = 45.0;
+        idxCam.near = 0.1;
+        idxCam.far = 100.0;
+        frame.camera = idxCam;
+        frame.entities.push_back(sun);
+
+        struct Spec {
+          const char *id;
+          std::array<double, 3> pos;
+          std::array<double, 3> scale;
+          bool cameraRelative;
+        };
+        const std::array<Spec, 5> specs = {{
+            {"idx-pos-0", {-3.0, 0.0, 0.0}, {1.2, 0.7, 0.9}, false},
+            {"idx-pos-1", {-1.0, 0.2, 0.5}, {0.8, 1.3, 1.0}, false},
+            {"idx-neg-0", {1.2, 0.0, 0.0}, {-1.1, 0.9, 1.0}, false},
+            {"idx-neg-1", {3.0, -0.1, 0.4}, {-0.9, 1.2, 0.8}, false},
+            {"idx-camrel", {0.0, 2.0, 0.0}, {0.7, 0.7, 0.7}, true},
+        }};
+        for (std::size_t i = 0; i < specs.size(); ++i) {
+          schema::NativeFrameEntity3D e;
+          e.id = specs[i].id;
+          e.transform.position = specs[i].pos;
+          e.transform.scale = specs[i].scale;
+          schema::NativeFrameEntity3DVisualModel vis;
+          vis.kind = "model";
+          vis.assetId = useDistinctAssets ? ("box-ref-" + std::to_string(i))
+                                          : "box-shared";
+          vis.castShadow = true;
+          vis.receiveShadow = true;
+          if (specs[i].cameraRelative) {
+            vis.cameraRelative = true;
+          }
+          e.visual = vis;
+          frame.entities.push_back(std::move(e));
+        }
+        return frame;
+      };
+
+      QRhiReadbackResult rbIdxInstanced;
+      const RenderReport idxInstReport = renderAndReadback(
+          instancedScene, buildIndexedFrame(false), indexedModels,
+          rbIdxInstanced);
+      QCOMPARE(idxInstReport.entitiesRendered, std::size_t(5));
+      QCOMPARE(std::stoull(idxInstReport.extras.at("instancedBatches").raw),
+               std::size_t(2));
+      QCOMPARE(std::stoull(idxInstReport.extras.at("instancedEntities").raw),
+               std::size_t(4));
+      QCOMPARE(idxInstReport.drawCalls, std::size_t(3));
+      QCOMPARE(std::stoull(idxInstReport.extras.at("shadowDrawCalls").raw),
+               std::size_t(6));
+
+      QRhiReadbackResult rbIdxRef;
+      const RenderReport idxRefReport = renderAndReadback(
+          referenceScene, buildIndexedFrame(true), indexedModels, rbIdxRef);
+      QCOMPARE(std::stoull(idxRefReport.extras.at("instancedBatches").raw),
+               std::size_t(0));
+      QCOMPARE(idxRefReport.drawCalls, std::size_t(5));
+      QCOMPARE(std::stoull(idxRefReport.extras.at("shadowDrawCalls").raw),
+               std::size_t(10));
+
+      if (checkPixels) {
+        assertPixelParity(rbIdxInstanced, rbIdxRef,
+                          "indexed-mirrored-cameraRelative");
+      }
+    };
+
+    // Always verify batching & draw-call collapse on QRhi::Null.
+    {
+      QRhiNullInitParams nullParams;
+      std::unique_ptr<QRhi> nullRhi(QRhi::create(QRhi::Null, &nullParams));
+      QVERIFY(bool(nullRhi));
+      runInstancingOnBackend(nullRhi.get(), false);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+    }
+
+    int testedBackends = 0;
+#ifdef Q_OS_MACOS
+    {
+      QRhiMetalInitParams metalParams;
+      std::unique_ptr<QRhi> metalRhi(QRhi::create(QRhi::Metal, &metalParams));
+      if (metalRhi) {
+        runInstancingOnBackend(metalRhi.get(), true);
+        if (QTest::currentTestFailed()) {
+          return;
+        }
+        ++testedBackends;
+      }
+    }
+#endif
+    const bool tryOpenGl =
+#ifdef Q_OS_MACOS
+        QGuiApplication::platformName() != QLatin1String("offscreen");
+#else
+        true;
+#endif
+    if (tryOpenGl) {
+      QRhiGles2InitParams glParams;
+      std::unique_ptr<QOffscreenSurface> glSurface;
+#ifdef Q_OS_MACOS
+      QSurfaceFormat format;
+      format.setVersion(3, 3);
+      format.setProfile(QSurfaceFormat::CoreProfile);
+      glParams.format = format;
+      glSurface.reset(QRhiGles2InitParams::newFallbackSurface(format));
+#else
+      glSurface.reset(QRhiGles2InitParams::newFallbackSurface());
+#endif
+      glParams.fallbackSurface = glSurface.get();
+      std::unique_ptr<QRhi> glRhi(QRhi::create(QRhi::OpenGLES2, &glParams));
+      if (glRhi) {
+        runInstancingOnBackend(glRhi.get(), true);
         if (QTest::currentTestFailed()) {
           return;
         }
