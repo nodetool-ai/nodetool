@@ -207,6 +207,7 @@ implement is answered with `{"error": "Unknown command"}`.
 | [`update_node_properties`](#update_node_properties) | Change node properties on a live run |
 | [`get_status`](#get_status) | Report active runs |
 | [`set_mode`](#set_mode) | Choose binary or text frames |
+| [`set_local_paths`](#set_local_paths) | Add local file paths to asset reads and run outputs |
 | [`clear_models`](#clear_models) | Unload cached models |
 | [`set_open_project`](#set_open_project) | Name the project this connection has open |
 | [`chat_message`](#chat_message), [`resume_chat`](#resume_chat), [`list_chat_turns`](#list_chat_turns), [`set_permission_mode`](#set_permission_mode) | Chat turns, see [Chat API](chat-api.md) |
@@ -415,6 +416,31 @@ value gets `{ "error": "mode must be binary or text" }`.
 ```json
 { "command": "set_mode", "data": { "mode": "text" } }
 ```
+
+### `set_local_paths`
+
+Ask for the local file behind each media reference, so a native client on the
+same machine reads or memory-maps the file instead of downloading it. With
+`enabled: true`, `list_assets` and `get_asset` replies carry `local_path` on
+each asset, and every media ref in `node_update.result`,
+`output_update.value` and `generation_complete.outputs` carries `local_path`
+next to its `uri`. `local_path` is null when no file holds the bytes or the
+caller may not read them.
+
+```json
+{ "command": "set_local_paths", "data": { "enabled": true } }
+```
+
+```json
+{ "message": "Local paths on", "local_paths": true }
+```
+
+Paths are given only by a local server with file storage, not with
+`NODETOOL_ENV=production`. Elsewhere the reply is `"local_paths": false` and
+frames stay unchanged. A missing or non-boolean `enabled` gets
+`{ "error": "enabled must be true or false" }`. Over HTTP, the
+`x-nodetool-local-paths: 1` header and the tRPC query `storage.localPaths` do
+the same.
 
 ### `clear_models`
 

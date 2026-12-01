@@ -1355,6 +1355,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
   "storage.unerase": {
     gap: "Taking a file off the erased list is available in the app; the agent has no capability for it."
   },
+  "storage.localPaths": {
+    withheld:
+      "An absolute host path is for a native client on the same machine " +
+      "that reads the file in place. A run reads stored bytes through " +
+      "read_asset and its workspace, never by host path."
+  },
   "storage.signUrl": {
     withheld:
       "A signed URL grants whoever holds it direct object access, " +
