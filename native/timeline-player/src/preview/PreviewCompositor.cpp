@@ -395,13 +395,62 @@ void PreviewCompositor::timelineReplaced() {
 }
 
 namespace {
-// Keys that only the mix reads. A difference in any other key counts as visual, so an unknown
-// field costs one repaint and never a stale frame.
-bool sameIgnoring(const QJsonObject& a, const QJsonObject& b, std::initializer_list<const char*> keys) {
-    if (a == b) { return true; }
-    QJsonObject x = a, y = b;
-    for (const char* key : keys) { x.remove(QLatin1String(key)); y.remove(QLatin1String(key)); }
-    return x == y;
+// Each `visual*` copy clears the fields that only the mix, the header or the
+// track list reads, both as a member and as an `extras` key (a value that
+// failed to decode). Equal copies paint the same frame. A difference in any
+// other field counts as visual, so an unknown field costs one repaint and never
+// a stale frame. The copies share their lists and boxes, so no JSON is encoded.
+void dropExtras(QJsonObject& extras, std::initializer_list<const char*> keys) {
+    if (extras.isEmpty()) { return; }
+    for (const char* key : keys) { extras.remove(QLatin1String(key)); }
+}
+nt::schema::Document visualHeader(nt::schema::Document d) {
+    using Field = nt::schema::Document::Field;
+    d.tracks = {};
+    d.clips = {};
+    d.markers = {};
+    d.editCold([](auto& cold) {
+        cold.name = {};
+        cold.durationMs = 0;
+        cold.tempo.reset();
+    });
+    for (const Field field : {Field::Name, Field::DurationMs, Field::Tracks, Field::Clips, Field::Markers}) { d.setOmitted(field); }
+    d.master.reset();
+    dropExtras(d.extras, {"clips", "tracks", "markers", "master", "tempo", "name", "durationMs"});
+    return d;
+}
+nt::schema::TimelineTrack visualTrack(nt::schema::TimelineTrack t, bool sound) {
+    t.name = {};
+    t.locked = false;
+    t.setOmitted(nt::schema::TimelineTrack::Field::Name);
+    t.setOmitted(nt::schema::TimelineTrack::Field::Locked);
+    t.muted.reset();
+    t.solo.reset();
+    t.volumeDb.reset();
+    t.pan.reset();
+    t.heightPx.reset();
+    t.instrument.reset();
+    t.chords.reset();
+    dropExtras(t.extras, {"muted", "solo", "volumeDb", "pan", "locked", "name", "heightPx", "instrument", "chords"});
+    if (sound) {
+        t.automation.reset();
+        t.automationMode.reset();
+        dropExtras(t.extras, {"automation", "automationMode"});
+    }
+    return t;
+}
+nt::schema::TimelineClip visualClip(nt::schema::TimelineClip c) {
+    c.editCold([](auto& cold) {
+        cold.name = {};
+        cold.muted.reset();
+        cold.linkId.reset();
+        cold.audioRole.reset();
+    });
+    c.setOmitted(nt::schema::TimelineClip::Field::Name);
+    c.volumeDb.reset();
+    c.audioEffects.reset();
+    dropExtras(c.extras, {"volumeDb", "muted", "name", "audioPath", "linkId", "audioEffects", "audioRole"});
+    return c;
 }
 bool audioOnlyClip(const nt::Timeline& t, const nt::Clip& c) {
     if (c.mediaType == nt::MediaType::Audio || c.mediaType == nt::MediaType::Midi) { return true; }
@@ -413,13 +462,14 @@ bool audioOnlyClip(const nt::Timeline& t, const nt::Clip& c) {
 bool sameVisualContent(const nt::Timeline& a, const nt::Timeline& b) {
     if (a.width != b.width || a.height != b.height || a.fps != b.fps || a.matteClipId != b.matteClipId ||
         a.matteEffectId != b.matteEffectId || a.tracks.size() != b.tracks.size()) { return false; }
-    if (!sameIgnoring(a.raw, b.raw, {"clips", "tracks", "markers", "master", "tempo", "name", "durationMs"})) { return false; }
+    if (a.root != b.root && visualHeader(a.document()) != visualHeader(b.document())) { return false; }
     for (std::size_t i = 0; i < a.tracks.size(); ++i) {
-        if (a.tracks[i].id != b.tracks[i].id ||
-            !sameIgnoring(a.tracks[i].raw, b.tracks[i].raw,
-                          {"muted", "solo", "volumeDb", "pan", "automation", "locked", "name", "heightPx", "instrument", "chords"})) {
-            return false;
-        }
+        if (a.tracks[i].id != b.tracks[i].id) { return false; }
+        const auto& x = a.tracks[i].node.get();
+        const auto& y = b.tracks[i].node.get();
+        if (&x == &y) { continue; }
+        const bool sound=a.tracks[i].type==nt::TrackType::Audio || a.tracks[i].type==nt::TrackType::Midi || a.tracks[i].type==nt::TrackType::Chord;
+        if (visualTrack(x, sound) != visualTrack(y, sound)) { return false; }
     }
     std::size_t i = 0, j = 0;
     for (;;) {
@@ -428,7 +478,8 @@ bool sameVisualContent(const nt::Timeline& a, const nt::Timeline& b) {
         if (i == a.clips.size() || j == b.clips.size()) { return i == a.clips.size() && j == b.clips.size(); }
         const nt::Clip& x = a.clips[i++];
         const nt::Clip& y = b.clips[j++];
-        if (x.id != y.id || !sameIgnoring(x.raw, y.raw, {"volumeDb", "muted", "name", "audioPath", "linkId", "audioEffects", "audioRole"})) {
+        if (x.id != y.id || x.mediaPath != y.mediaPath || x.generatedMattePath != y.generatedMattePath ||
+            (&x.node.get() != &y.node.get() && visualClip(x.node.get()) != visualClip(y.node.get()))) {
             return false;
         }
     }
@@ -1082,6 +1133,7 @@ PreviewCompositorRenderer::TapResult PreviewCompositorRenderer::renderSceneTap(Q
     if (m_interop) m_interop->flush();
     nt::FrameContext fctx;
     fctx.rhi = m_rhi;
+    fctx.cb = cb;
     fctx.updates = updates;
     fctx.frameNumber = m_frame;
     fctx.retire = &m_retire;

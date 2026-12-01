@@ -1,4 +1,5 @@
 #include "edit/speed/SpeedOperations.h"
+#include "edit/TimingEdits.h"
 #include "edit/clipboard/ClipboardOps.h"
 #include "app/EditRegistry.h"
 #include "model/TimelineJson.h"
@@ -362,7 +363,7 @@ class TestFClipboard : public QObject {
     void pasteAttributesRetimesSpeed() {
         // B20: Speed from a 2x source retimes the target, as the web does. The
         // app registers the speed edit from an executable-only registrar.
-        nt::app::overrideEdit("setClipSpeed", nt::speed::setClipSpeed);
+        nt::app::overrideEdit("setClipSpeed", &nt::edit::timing::setClipSpeed);
         auto parsed = nt::parseTimelineJson(
             R"({"name":"F","width":640,"height":360,"fps":30,"durationMs":10000,"tracks":[{"id":"v","type":"video","index":0}],"clips":[{"id":"t","name":"Target","mediaType":"video","trackId":"v","startMs":0,"durationMs":2000}]})");
         QVERIFY(parsed.timeline);
@@ -371,7 +372,7 @@ class TestFClipboard : public QObject {
         QVERIFY(model.applyEdit("pasteAttributes", {{"selectedIds", QJsonArray{"t"}}, {"groups", QJsonArray{"speed"}},
             {"source", QJsonObject{{"id", "s"}, {"mediaType", "video"}, {"speedMultiplier", 2.0}}}}));
         QCOMPARE(model.undoStack()->count(), 1);
-        const auto clip = model.timeline().clips.front().raw;
+        const auto clip = model.clipObject(model.timeline().clips.front());  // json-boundary: test reads the JSON document
         QCOMPARE(clip.value("durationMs").toDouble(), 1000.0);
         QCOMPARE(clip.value("speedMultiplier").toDouble(), 2.0);
     }
@@ -386,7 +387,7 @@ class TestFClipboard : public QObject {
         if (action == "paste" || action == "pasteInsert") {
             const auto copy = nt::app::findEdit("copy");
             QVERIFY2(copy, "unknown edit copy");
-            copy(model.timeline().raw, {{"selectedIds", QJsonArray{"c"}}});
+            copy(model.documentObject(), {{"selectedIds", QJsonArray{"c"}}});  // json-boundary: test reads the JSON document
         }
         QJsonObject payload{{"clipId", "g"},
                             {"selectedIds", QJsonArray{"g"}},

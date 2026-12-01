@@ -1,5 +1,7 @@
 #pragma once
 
+#include "model/generated/TimelineSchema.h"
+
 #include <QJsonObject>
 #include <QString>
 #include <functional>
@@ -13,6 +15,7 @@ struct RulerRequest {
     double fps = 0;
     QString gridDivision;
     QJsonObject document;
+    nt::schema::Root root;
 };
 struct RulerTick {
     double timeMs = 0;

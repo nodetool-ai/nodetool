@@ -1,4 +1,5 @@
 #include "SourceMonitor.h"
+#include "model/DocumentFields.h"
 #include "SourceRange.h"
 #include "assets/AssetClip.h"
 #include "assets/librarypreview/PreviewDuration.h"
@@ -88,7 +89,7 @@ void SourceMonitor::startOpen(const Request& request) {
             {"currentAssetId", asset.value("id")}, {"muted", false}};
         nt::Clip media;
         if (request.local) {
-            media.raw = clip;
+            media.node = nt::doc::clipNode(clip);
             media.mediaType = type == "audio" ? nt::MediaType::Audio : type == "image" ? nt::MediaType::Image : nt::MediaType::Video;
             media.mediaPath = request.mediaPath.toStdString(); media.audioPath = request.audioPath.toStdString();
             protection->protect(request.mediaPath, generation); protection->protect(request.audioPath, generation);

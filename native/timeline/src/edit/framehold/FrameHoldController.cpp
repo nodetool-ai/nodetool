@@ -1,29 +1,29 @@
 // Behaviour ported from FilmCraft (https://github.com/storytold/filmcraft), MIT OR Apache-2.0.
 #include "FrameHoldController.h"
 #include "FrameHold.h"
+#include "edit/TypedEdits.h"
 #include "edit/clipboard/RawDocument.h"
 #include "edit/targeting/TargetingEdits.h"
 #include <algorithm>
 #include <cmath>
 
 namespace {
-QVariantMap reply(const nt::framehold::Result& result, bool applied) {
+QVariantMap reply(const nt::framehold::TypedResult& result, bool applied) {
     return {{"ok", result.ok() && applied}, {"unchanged", result.unchanged},
         {"error", result.ok() && !applied ? "No frame holds changed." : result.error},
         {"clipIds", result.ok() && applied ? result.clipIds : QStringList{}}};
 }
-nt::framehold::Result noTimeline() { return {{}, {}, "Open a timeline before adding a frame hold."}; }
-QStringList changedHolds(const QJsonObject& before, const QJsonObject& after, double atMs) {
-    QHash<QString, QJsonObject> old;
-    for (const auto& value : before.value("clips").toArray()) {
-        const auto c = value.toObject(); old.insert(nt::edit::clipId(c), c);
-    }
+nt::framehold::TypedResult noTimeline() { return {{}, {}, "Open a timeline before adding a frame hold."}; }
+// The holds at `atMs` that the edit added or changed.
+QStringList changedHolds(const nt::schema::Root& before, const nt::schema::Root& after, double atMs) {
+    if (!before || !after) { return {}; }
+    QHash<QString, const nt::schema::TimelineClip*> old;
+    for (const auto& box : before->clips) { old.insert(box->id, &box.get()); }
     QStringList ids;
-    for (const auto& value : after.value("clips").toArray()) {
-        const auto c = value.toObject();
-        if (nt::framehold::isHold(c) && nt::edit::clipStartMs(c) == atMs && old.value(nt::edit::clipId(c)) != c) {
-            ids.append(nt::edit::clipId(c));
-        }
+    for (const auto& box : after->clips) {
+        const auto& c = box.get();
+        const auto* was = old.value(c.id);
+        if (nt::edit::isHoldRemap(c) && c.startMsOr() == atMs && (!was || !(*was == c))) { ids.append(c.id); }
     }
     return ids;
 }
@@ -34,25 +34,25 @@ void FrameHoldController::setTimeline(TimelineModel* model) {
 }
 QVariantMap FrameHoldController::add(const QStringList& ids, double atMs) {
     if (!m_timeline) { return reply(noTimeline(), false); }
-    const auto before = m_timeline->timeline().raw;
-    auto result = nt::framehold::addFrameHold(before, ids, atMs);
+    const auto before = m_timeline->root();
+    auto result = nt::framehold::addFrameHoldTyped(before, ids, atMs);
     if (!result.ok()) { return reply(result, false); }
     const bool applied = m_timeline->applyEdit("frameHold.add", {{"clipIds", QJsonArray::fromStringList(ids)}, {"atMs", atMs}});
-    result.clipIds = changedHolds(before, m_timeline->timeline().raw, atMs);
+    result.clipIds = changedHolds(before, m_timeline->root(), atMs);
     return reply(result, applied);
 }
 QVariantMap FrameHoldController::insertSegment(const QString& id, double atMs, double durationMs) {
     if (!m_timeline) { return reply(noTimeline(), false); }
-    const auto before = m_timeline->timeline().raw;
-    auto result = nt::framehold::insertFrameHoldSegment(before, id, atMs, durationMs);
+    const auto before = m_timeline->root();
+    auto result = nt::framehold::insertFrameHoldSegmentTyped(before, id, atMs, durationMs);
     if (!result.ok()) { return reply(result, false); }
     const bool applied = m_timeline->applyEdit("frameHold.insertSegment", {{"clipId", id}, {"atMs", atMs}, {"durationMs", durationMs}});
-    result.clipIds = changedHolds(before, m_timeline->timeline().raw, atMs);
+    result.clipIds = changedHolds(before, m_timeline->root(), atMs);
     return reply(result, applied);
 }
 QVariantMap FrameHoldController::setOptions(const QVariantMap& request) {
     if (!m_timeline) { return reply(noTimeline(), false); }
-    auto result = nt::framehold::setFrameHoldOptions(m_timeline->timeline().raw,
+    auto result = nt::framehold::setFrameHoldOptionsTyped(m_timeline->root(),
         {request.value("clipIds").toStringList(), request.value("enabled", true).toBool(),
             request.value("holdOn", "in").toString(), request.value("playheadMs").toDouble(), request.value("timeMs").toDouble()});
     if (!result.ok()) { return reply(result, false); }
@@ -60,10 +60,8 @@ QVariantMap FrameHoldController::setOptions(const QVariantMap& request) {
 }
 QVariantMap FrameHoldController::clipJson(const QString& id) const {
     if (!m_timeline) { return {}; }
-    for (const auto& value : m_timeline->timeline().raw.value("clips").toArray()) {
-        if (value.toObject().value("id").toString() == id) { return value.toObject().toVariantMap(); }
-    }
-    return {};
+    const auto* clip = m_timeline->findClip(id);
+    return clip ? m_timeline->clipObject(*clip).toVariantMap() : QVariantMap{};  // json-boundary: JSON-only API or QML payload
 }
 double FrameHoldController::holdSourceMs(const QString& id) const {
     const auto clip = QJsonObject::fromVariantMap(clipJson(id));
@@ -71,7 +69,7 @@ double FrameHoldController::holdSourceMs(const QString& id) const {
 }
 QStringList FrameHoldController::targetsAt(const QStringList& selection, double atMs) const {
     if (!m_timeline || !std::isfinite(atMs)) { return {}; }
-    const auto& raw = m_timeline->timeline().raw;
+    const auto& raw = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     const auto doc = nt::edit::structure::editDocument(raw);
     nt::edit::IdSet across;
     for (const auto& c : doc.clips) {

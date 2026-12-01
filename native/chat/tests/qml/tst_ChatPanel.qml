@@ -157,6 +157,54 @@ TestCase {
     function typeLetters(text) {
         for (let i = 0; i < text.length; ++i) keyClick(text[i].toUpperCase().charCodeAt(0))
     }
+    function visibleChildren(item) {
+        const names = []
+        for (let i = 0; i < item.children.length; ++i)
+            if (item.children[i].visible) {
+                const child = item.children[i]
+                names.push(itemName(child) + "@" + child.x + "," + child.y + " " + child.width + "x" + child.height)
+            }
+        return names
+    }
+    function isOverlay(item) {
+        return String(item).startsWith("QQuickOverlay")
+    }
+    // The deepest visible item at a point in the window, last child first.
+    // The popup overlay covers the window, so skip it when no popup is open.
+    function topItemAt(item, x, y) {
+        if (!item.visible) return null
+        for (let i = item.children.length - 1; i >= 0; --i) {
+            const child = item.children[i]
+            if (isOverlay(child) && visibleChildren(child).length === 0) continue
+            const point = item.mapToItem(child, x, y)
+            if (point.x < 0 || point.y < 0 || point.x >= child.width || point.y >= child.height)
+                continue
+            const found = topItemAt(child, point.x, point.y)
+            if (found) return found
+        }
+        return item
+    }
+    function itemName(item) {
+        return item ? (item.objectName || String(item)) : "none"
+    }
+    function wheelState(view, conversation, startY, lowestY, steps, movements) {
+        const root = view.Window.contentItem
+        const center = view.mapToItem(root, view.width / 2, view.height / 2)
+        let overlay = []
+        for (let i = 0; i < root.children.length; ++i)
+            if (isOverlay(root.children[i])) overlay = visibleChildren(root.children[i])
+        return "steps=" + steps + " movements=" + movements
+            + " startY=" + startY + " lowestY=" + lowestY + " contentY=" + view.contentY
+            + " originY=" + view.originY + " contentHeight=" + view.contentHeight
+            + " height=" + view.height + " contentEnd=" + conversation.contentEnd
+            + " interactive=" + view.interactive + " moving=" + view.moving
+            + " followBottom=" + conversation.followBottom
+            + " anchoringTurn=" + conversation.anchoringTurn
+            + " holdingViewport=" + conversation.holdingViewport
+            + " windowActive=" + view.Window.active
+            + " popups=[" + overlay.join(",") + "]"
+            + " top=" + itemName(topItemAt(root, center.x, center.y))
+    }
     function findVisible(item, name) {
         if (!item.visible) return null
         if (item.objectName === name) return item
@@ -732,6 +780,26 @@ TestCase {
         wait(80)
         if (directory) grabImage(panel).save(directory + "/compact-tools-expanded.png")
     }
+    // The assistant panel at the music editor's right-panel width, for a
+    // visual comparison with the design reference.
+    Component { id: narrowPanel; ChatPanel { width: 380; height: 760; session: testSession } }
+    function test_assistantPanelRender() {
+        testDriver.replay("assistant-panel")
+        const narrow = createTemporaryObject(narrowPanel, test)
+        verify(narrow !== null)
+        wait(300)
+        const directory = testDriver.screenshotDirectory()
+        // Twice the logical size, as the 2x design reference.
+        if (directory) {
+            let saved = false
+            narrow.grabToImage(function(result) { result.saveToFile(directory + "/assistant-panel.png"); saved = true },
+                Qt.size(narrow.width * 2, narrow.height * 2))
+            tryVerify(function() { return saved })
+        }
+        tryVerify(function() { return findVisible(narrow, "planCard") !== null })
+        verify(findVisible(narrow, "toolRowBusy") !== null)
+        verify(findVisible(narrow, "toolRowDone") !== null)
+    }
     function test_toolResultKeepsArguments() {
         testDriver.replay("tool-calls")
         tryVerify(function() { return findText(panel, "Read notes.txt") !== null })
@@ -1212,11 +1280,24 @@ TestCase {
         view.positionViewAtEnd()
         wait(30)
         // Wheel scrolling is movement too. A drag over the rows would select
-        // their text instead.
-        for (let i = 0; i < 10; ++i) {
+        // their text instead. Scroll until the view is past the follow
+        // threshold instead of a fixed number of steps.
+        // On the Windows runner the wheel sometimes does not move the view.
+        // The failure message records the view state to find the cause.
+        const startY = view.contentY
+        let lowestY = startY
+        let movements = 0
+        const countMovement = function() { ++movements }
+        view.movementStarted.connect(countMovement)
+        let steps = 0
+        for (; steps < 60 && conversation.nearEnd; ++steps) {
             mouseWheel(view, view.width / 2, view.height / 2, 0, 120)
             wait(20)
+            lowestY = Math.min(lowestY, view.contentY)
         }
+        view.movementStarted.disconnect(countMovement)
+        verify(!conversation.nearEnd, "wheel scrolling left the view near the end: "
+               + wheelState(view, conversation, startY, lowestY, steps, movements))
         tryCompare(view, "moving", false)
         compare(conversation.followBottom, false)
         const jump = findChild(conversation, "chatScrollToLatest")

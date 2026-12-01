@@ -309,6 +309,8 @@ QtObject {
     readonly property string statusDot: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8"
     readonly property string memory: "M15 9H9v6h6zm-2 4h-2v-2h2zm8-2V9h-2V7c0-1.1-.9-2-2-2h-2V3h-2v2h-2V3H9v2H7c-1.1 0-2 .9-2 2v2H3v2h2v2H3v2h2v2c0 1.1.9 2 2 2h2v2h2v-2h2v2h2v-2h2c1.1 0 2-.9 2-2v-2h2v-2h-2v-2zm-4 6H7V7h10z"
     // Timeline
+    // NodeTool glyph, not Material: an automation curve through two points.
+    readonly property string automationCurve: "M5 13.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5M19 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5M7.3 14.8c3.4-.2 4.4-6.3 9.3-6.9l.3 2c-3.6.4-4.4 6.7-9.5 6.9z"
     readonly property string timeline: "M23 8c0 1.1-.9 2-2 2-.18 0-.35-.02-.51-.07l-3.56 3.55c.05.16.07.34.07.52 0 1.1-.9 2-2 2s-2-.9-2-2c0-.18.02-.36.07-.52l-2.55-2.55c-.16.05-.34.07-.52.07s-.36-.02-.52-.07l-4.55 4.56c.05.16.07.33.07.51 0 1.1-.9 2-2 2s-2-.9-2-2 .9-2 2-2c.18 0 .35.02.51.07l4.56-4.55C8.02 9.36 8 9.18 8 9c0-1.1.9-2 2-2s2 .9 2 2c0 .18-.02.36-.07.52l2.55 2.55c.16-.05.34-.07.52-.07s.36.02.52.07l3.55-3.56C19.02 8.35 19 8.18 19 8c0-1.1.9-2 2-2s2 .9 2 2"
     // The web Projects rail icon, drawn as strokes: a framed grid with a header row and a side column.
     readonly property string toolProjects: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM3 9h18M9 21V9"
@@ -324,4 +326,9 @@ QtObject {
     readonly property string verticalAlignCenter: "M8 19h3v4h2v-4h3l-4-4zm8-14h-3V1h-2v4H8l4 4zM4 11v2h16v-2z"
     readonly property string verticalAlignBottom: "M16 13h-3V3h-2v10H8l4 4zM4 19v2h16v-2z"
     readonly property string viewColumn: "M3 5v14h18V5zm5.33 12H5V7h3.33zm5.34 0h-3.33V7h3.33zM19 17h-3.33V7H19z"
+    // Assistant panel polish: the plan card's checklist states.
+    readonly property string checklist: "M22 7h-9v2h9zm0 8h-9v2h9zM5.54 11 2 7.46l1.41-1.41 2.12 2.12 4.24-4.24 1.41 1.41zm0 8L2 15.46l1.41-1.41 2.12 2.12 4.24-4.24 1.41 1.41z"
+    readonly property string checkCircle: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8z"
+    readonly property string circleOutline: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8"
+    readonly property string circleHalf: "M12 22c5.52 0 10-4.48 10-10S17.52 2 12 2 2 6.48 2 12s4.48 10 10 10zm1-17.93c3.94.49 7 3.86 7 7.93s-3.05 7.44-7 7.93V4.07z"
 }

@@ -1,5 +1,6 @@
 #include "server/ServerTimeline.h"
 
+#include "model/DocumentFields.h"
 #include "model/TimelineJson.h"
 #include "server/FieldAudit.h"
 #include "server/ServerClient.h"
@@ -33,6 +34,8 @@ QString extensionFor(const QUrl& url, const QString& contentType) {
         {QStringLiteral("video/quicktime"), QStringLiteral("mov")}, {QStringLiteral("image/png"), QStringLiteral("png")},
         {QStringLiteral("image/jpeg"), QStringLiteral("jpg")},  {QStringLiteral("image/webp"), QStringLiteral("webp")},
         {QStringLiteral("audio/wav"), QStringLiteral("wav")},   {QStringLiteral("audio/mpeg"), QStringLiteral("mp3")},
+        {QStringLiteral("model/gltf-binary"), QStringLiteral("glb")},
+        {QStringLiteral("model/gltf+json"), QStringLiteral("gltf")},
     };
     const auto it = byType.find(contentType.toLower());
     return it != byType.end() ? it->second : QStringLiteral("bin");
@@ -87,7 +90,7 @@ bool showsAsset(const QString& status) {
     return status == u"generated" || status == u"stale" || status == u"locked" || status == u"generating";
 }
 
-bool needsPicture(MediaType t) { return t == MediaType::Video || t == MediaType::Image; }
+bool needsPicture(MediaType t) { return t == MediaType::Video || t == MediaType::Image || t == MediaType::Model3d; }
 bool needsAudio(MediaType t) { return t == MediaType::Video || t == MediaType::Audio; }
 
 }  // namespace
@@ -244,10 +247,20 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     int mediaClips = 0;
     for (size_t i = 0; i < tl.clips.size(); ++i) {
         const Clip& clip = tl.clips[i];
-        const auto matte = clip.raw.value("generatedMatte").toObject();
-        const auto matteId = matte.value("assetId").toString();
-        if (matte.value("status").toString("ready") == "ready" && !matteId.isEmpty() &&
-            matte.value("mediaPath").toString().isEmpty()) {
+        const schema::TimelineClip& node = clip.node.get();
+        const QString matteId = nt::doc::generatedMatteAssetId(node);
+        QString matteStatus = QStringLiteral("ready");
+        QString matteMediaPath;
+        if (node.generatedMatte()) {
+            const auto& matte = node.generatedMatte()->get();
+            matteStatus = matte.statusOr(QStringLiteral("ready"));
+            matteMediaPath = matte.extras.value(u"mediaPath").toString();
+        } else {
+            const QJsonObject matte = node.extras.value(u"generatedMatte").toObject();
+            matteStatus = matte.value(u"status").toString(QStringLiteral("ready"));
+            matteMediaPath = matte.value(u"mediaPath").toString();
+        }
+        if (matteStatus == "ready" && !matteId.isEmpty() && matteMediaPath.isEmpty()) {
             const auto ref = parseRef(matteId);
             if (ref.kind != AssetRef::Invalid) {
                 Need& n = needs[ref.id];
@@ -264,8 +277,8 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         const bool aud = needsAudio(clip.mediaType);
         if (!pic && !aud) continue;
         ++mediaClips;
-        const QString refText = clip.raw.value(u"currentAssetId").toString();
-        const QString status = clip.raw.value(u"status").toString();
+        const QString refText = clip.node.get().currentAssetIdOr();
+        const QString status = clip.node.get().statusOr();
         if (refText.isEmpty() || !showsAsset(status)) {
             missing.append(QJsonObject{{QStringLiteral("clipId"), QString::fromStdString(clip.id)},
                                        {QStringLiteral("assetId"), refText},
@@ -284,7 +297,7 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
         Need& n = needs[ref.id];
         n.ref = ref;
         n.picture = n.picture || pic;
-        n.proxyEligible = n.proxyEligible || pic;
+        n.proxyEligible = n.proxyEligible || (clip.mediaType == MediaType::Video);
         n.audio = n.audio || aud;
         n.clips.push_back(i);
     }
@@ -512,13 +525,13 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     if (options.probeMedia && probe) {
         std::map<std::string, QString> rejections;
         for (const Clip& clip : tl.clips) {
-            if (clip.mediaPath.empty() || !needsPicture(clip.mediaType)) continue;
+            if (clip.mediaPath.empty() || !needsPicture(clip.mediaType) || clip.mediaType == MediaType::Model3d) continue;
             if (QString::fromStdString(clip.mediaPath).startsWith(missingDir)) continue;
             auto it = rejections.find(clip.mediaPath);
             if (it == rejections.end()) it = rejections.emplace(clip.mediaPath, probe(clip.mediaPath)).first;
             if (it->second.isEmpty()) continue;
             rejected.append(QJsonObject{{QStringLiteral("clipId"), QString::fromStdString(clip.id)},
-                                        {QStringLiteral("assetId"), clip.raw.value(u"currentAssetId").toString()},
+                                        {QStringLiteral("assetId"), clip.node.get().currentAssetIdOr()},
                                         {QStringLiteral("path"), QString::fromStdString(clip.mediaPath)},
                                         {QStringLiteral("reason"), it->second}});
         }

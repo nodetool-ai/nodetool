@@ -96,6 +96,7 @@ private:
                                 const QString &toolCallId);
   QJsonObject normalizePlanningReferences(const QString &operation,
                                           const QJsonObject &original,
+                                          const nt::schema::Root &originalRoot,
                                           const QJsonObject &canonical,
                                           const QString &toolCallId);
   bool savePlanning();
@@ -112,6 +113,8 @@ private:
   QTimer m_planningTimeout;
   QJsonObject m_planningReview;
   QJsonObject m_planningObserved;
+  // The root that m_planningObserved encodes. Any edit makes a new root (D5).
+  nt::schema::Root m_planningRoot;
   QJsonObject m_preparedDocument;
   QJsonArray m_generationRequests;
   QJsonObject m_activeGenerationRequest;

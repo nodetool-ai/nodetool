@@ -233,7 +233,7 @@ QVariantMap SourceViewerState::captureRange() const {
 }
 bool SourceViewerState::canPlace(const QString& trackId, bool video, bool audio, ClipGestureController* gestures) const {
     return gestures && gestures->timeline() && !m_asset.isEmpty() &&
-        nt::sourceedit::sourceDropDestinations(gestures->timeline()->timeline().raw, trackId, video, audio).error.isEmpty();
+        nt::sourceedit::sourceDropDestinations(gestures->timeline()->documentObject(), trackId, video, audio).error.isEmpty();  // json-boundary: JSON-only API or QML payload
 }
 bool SourceViewerState::applyPlacement(nt::sourceedit::Placement placement, ClipGestureController* gestures) {
     if (!gestures || !gestures->timeline()) { setError("Open a timeline to place this source."); return false; }
@@ -241,7 +241,7 @@ bool SourceViewerState::applyPlacement(nt::sourceedit::Placement placement, Clip
     placement.videoClipId = nt::edit::newId();
     placement.audioClipId = nt::edit::newId();
     QString error;
-    const auto result = nt::sourceedit::placeSource(timeline->timeline().raw, nt::targeting::TrackTargeting::current().state(), placement, &error);
+    const auto result = nt::sourceedit::placeSource(timeline->documentObject(), nt::targeting::TrackTargeting::current().state(), placement, &error);  // json-boundary: JSON-only API or QML payload
     if (!result) { setError(error); return false; }
     const auto payload = nt::sourceedit::placementToJson(placement);
     const bool applied = m_mediaBrowser && m_mediaBrowser->timeline() == timeline ? m_mediaBrowser->placeSource(payload) : timeline->applyEdit("source.place", payload) != 0;
@@ -256,7 +256,7 @@ bool SourceViewerState::applyPlacement(nt::sourceedit::Placement placement, Clip
 bool SourceViewerState::place(const QString& mode, const QString& trackId, double startMs, double snapMs,
                               bool video, bool audio, const QVariantMap& capturedRange, ClipGestureController* gestures) {
     if (!gestures || !gestures->timeline()) { setError("Open a timeline to place this source."); return false; }
-    const auto destinations = nt::sourceedit::sourceDropDestinations(gestures->timeline()->timeline().raw, trackId, video, audio);
+    const auto destinations = nt::sourceedit::sourceDropDestinations(gestures->timeline()->documentObject(), trackId, video, audio);  // json-boundary: JSON-only API or QML payload
     if (!destinations.error.isEmpty()) { setError(destinations.error); return false; }
     const auto range = QJsonObject::fromVariantMap(capturedRange);
     if (!range.value("asset").isObject() || !range.value("inMs").isDouble() || !range.value("outMs").isDouble()) {
@@ -312,7 +312,7 @@ bool SourceViewerState::perform(const QString& kind, ClipGestureController* gest
         (kind != "append" && kind != "insert" && kind != "overwrite")) { return false; }
     auto* timeline = gestures->timeline();
     QSet<QString> tracks;
-    for (const auto& value : timeline->timeline().raw.value("tracks").toArray()) { tracks.insert(value.toObject().value("id").toString()); }
+    for (const auto& track : timeline->timeline().document().tracks) { tracks.insert(track.get().idOr()); }
     bool pruned = false;
     for (auto* patch : {&m_videoPatch, &m_audioPatch}) {
         if (!patch->isEmpty() && !tracks.contains(*patch)) { patch->clear(); pruned = true; }
@@ -332,7 +332,7 @@ bool SourceViewerState::perform(const QString& kind, ClipGestureController* gest
         return applyPlacement(p, gestures);
     }
     const auto before = timeline->clipsJson();
-    const auto result = nt::sourceedit::performSourceEdit(kind, timeline->timeline().raw,
+    const auto result = nt::sourceedit::performSourceEdit(kind, timeline->documentObject(),  // json-boundary: JSON-only API or QML payload
         nt::targeting::TrackTargeting::current().state(), QJsonObject::fromVariantMap(m_marks),
         gestures->clock()->time(), QJsonObject::fromVariantMap(m_asset));
     if (!result) {

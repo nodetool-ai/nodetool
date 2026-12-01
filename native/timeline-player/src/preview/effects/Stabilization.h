@@ -1,4 +1,5 @@
 #pragma once
+#include "preview/ClipFieldJson.h"
 #include "preview/effects/ClipAnalysis.h"
 #include "preview/effects/MotionAnalysis.h"
 
@@ -83,8 +84,8 @@ inline StabilizationMatrix stabilizationMatrix(const Clip& clip,const QJsonObjec
     StabilizationSample sample{time,selected.value("x").toDouble(),selected.value("y").toDouble(),
                                selected.value("angle").toDouble(),selected.value("scale").toDouble(1)};
     if (!(sample.scale>0) || !std::isfinite(sample.x+sample.y+sample.angle+sample.scale)) { return stabilizationIdentity; }
-    const auto authored=clip.raw.value("crop").toObject();
-    std::array crop{authored.value("left").toDouble(),authored.value("top").toDouble(),authored.value("right").toDouble(),authored.value("bottom").toDouble()};
+    const auto authored=nt::preview::cropEdges(clip.node.get());
+    std::array crop{authored.left,authored.top,authored.right,authored.bottom};
     if (std::any_of(crop.begin(),crop.end(),[](double v) { return !std::isfinite(v) || v<0; }) || crop[0]+crop[2]>=1-1e-4 || crop[1]+crop[3]>=1-1e-4) { crop={0,0,0,0}; }
     const double zoom=std::min(std::clamp(effect.value("maxZoom").toDouble(1.1),1.,1.5),
         1+(data.value("requiredZoom").toDouble()-1)*strength/std::min(1-crop[0]-crop[2],1-crop[1]-crop[3]));

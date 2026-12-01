@@ -1,3 +1,6 @@
+#include <QFontInfo>
+#include <QFontMetricsF>
+#include <cmath>
 #include "runtime/ChatSession.h"
 #include "runtime/ComposerRules.h"
 #include "model/MessageModel.h"
@@ -152,6 +155,21 @@ private slots:
             {"tool_calls", QJsonArray{QJsonObject{{"id", "plan-call"}, {"name", "create_plan"}}}}});
         model.addPart({{"type", "tool_result_update"}, {"tool_call_id", "plan-call"}, {"result", cases[0].toObject()["input"]}});
         QCOMPARE(partAt(partsFor(model), 0)["planText"].toString(), text);
+    }
+    // The todo_write checklist feeds the plan card, not raw JSON details.
+    void todoWriteBecomesPlanCard() {
+        MessageModel model;
+        const QJsonArray todos{QJsonObject{{"content", "Probe PPQ"}, {"status", "completed"}},
+            QJsonObject{{"content", "Set tempo"}, {"status", "in_progress"}},
+            QJsonObject{{"content", "Verify state"}, {"status", "pending"}}};
+        model.upsert({{"id", "todo-message"}, {"role", "assistant"}, {"content", ""},
+            {"tool_calls", QJsonArray{QJsonObject{{"id", "todo-call"}, {"name", "todo_write"},
+                {"args", QJsonObject{{"todos", todos}}}}}}});
+        const auto part = partAt(partsFor(model), 0);
+        QCOMPARE(part["todos"].toList().size(), 3);
+        QCOMPARE(part["todoDone"].toInt(), 1);
+        QCOMPARE(part["todos"].toList()[1].toMap()["status"].toString(), QStringLiteral("in_progress"));
+        QVERIFY(part["argumentsText"].toString().isEmpty());
     }
     // Study 20: a question sent with text parts showed as a full-width card
     // instead of the user's bubble.
@@ -497,7 +515,7 @@ private slots:
         QVERIFY(sections.first().toMap()["text"].toString().contains("[NodeTool](https://nodetool.ai)"));
         QVERIFY(sections.last().toMap()["text"].toString().contains("[NodeTool](https://nodetool.ai)"));
     }
-    // ChatThreadView.styles.ts: a reply reads at 165% line height with space
+    // A reply reads at 1.6 times the font size with space
     // between blocks, a small gap between list items and room above a heading.
     void readingRhythmSpacesBlocks() {
         QTextDocument document;
@@ -509,7 +527,9 @@ private slots:
         QCOMPARE(blocks.size(), 6);
         for (const auto &block : blocks) {
             QCOMPARE(block.blockFormat().lineHeightType(), int(QTextBlockFormat::ProportionalHeight));
-            QCOMPARE(block.blockFormat().lineHeight(), 165.0);
+            const auto font = document.defaultFont();
+            const qreal size = font.pixelSize() > 0 ? font.pixelSize() : QFontInfo(font).pixelSize();
+            QCOMPARE(block.blockFormat().lineHeight(), std::round(160 * size / QFontMetricsF(font).lineSpacing()));
         }
         QCOMPARE(blocks[0].blockFormat().topMargin(), 0.0);
         QCOMPARE(blocks[0].blockFormat().bottomMargin(), 12.0);

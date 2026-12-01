@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "preview/transitions/TransitionResolver.h"
 
 #include "scene/ClipScene.h"
@@ -42,7 +43,7 @@ Vec2 directionVector(const std::string& d, double amount) {
 
 // `cutEffect` in transition.ts.
 std::optional<QJsonObject> cutEffect(const std::string& type, double progress, const Clip& clip) {
-    const QJsonObject t = clip.raw.value(u"transitionIn").toObject();
+    const QJsonObject t = nt::preview::transitionInJson(clip.node.get());  // json-boundary: cutEffect reads transition keys by dynamic name
     const auto numeric = [&t](const char* key, double fallback) {
         const QJsonValue v = t.value(QLatin1String(key));
         return v.isDouble() && std::isfinite(v.toDouble()) ? v.toDouble() : fallback;
@@ -187,7 +188,7 @@ std::unordered_map<std::string, LayerTransition> resolveDocumentTransitions(std:
         buckets[{c->trackId, key}].push_back(c);
     }
     std::unordered_map<std::string, LayerTransition> out;
-    out.reserve(clips.size());
+    out.reserve(buckets.size());
     for (auto& [key, siblings] : buckets) {
         const auto byStart = [](const Clip* a, const Clip* b) { return a->startMs < b->startMs; };
         if (!std::is_sorted(siblings.begin(), siblings.end(), byStart)) {

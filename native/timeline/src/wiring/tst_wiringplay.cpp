@@ -26,7 +26,7 @@ private slots:
     void cleanup() { clock.pause(); clock.setLoop(false); clock.clearRange(); clock.setRate(1); view.reset(); }
     void shuttle() {
         const auto before = doc();
-        QSignalSpy clips(&model, &TimelineModel::clipsChanged);
+        QSignalSpy clips(&model, &TimelineModel::changed);
         QSignalSpy tracks(model.tracks(), &QAbstractItemModel::dataChanged);
         for (auto direction : {-1, 1}) {
             key(Qt::Key_K);
@@ -99,7 +99,7 @@ private slots:
                 QJsonObject{{"property", "offsetY"}, {"keyframes", QJsonArray{QJsonObject{{"t", 0.25}, {"value", 10}}, QJsonObject{{"t", 0.75}, {"value", 80}}}}}
             }}}}}});
         clips[0] = c; fixture.insert("clips", clips); replace(fixture);
-        const auto before = doc(); QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        const auto before = doc(); QSignalSpy changes(&model, &TimelineModel::changed);
         auto* mark = item("clip-keyframe-c-500"); QVERIFY2(mark, "B12: clip keyframe diamonds must mount in production ClipBody");
         clock.seek(1500);
         const auto aboveDiamond = mark->mapToScene({mark->width() / 2, -20}).toPoint();
@@ -131,7 +131,7 @@ private slots:
     void playheadGrabWithoutDiamond() {
         const auto before = doc();
         clock.seek(1500);
-        QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        QSignalSpy changes(&model, &TimelineModel::changed);
         QSignalSpy tracks(model.tracks(), &QAbstractItemModel::dataChanged);
         auto* lane = item("trackLane-v"); QVERIFY(lane);
         auto* playhead = item("playhead"); QVERIFY(playhead);

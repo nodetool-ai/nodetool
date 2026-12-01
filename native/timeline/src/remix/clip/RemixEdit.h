@@ -7,6 +7,8 @@
 // take and shows the take list unchanged. Every function returns the document
 // it was given when it refuses, so a caller can tell a refused edit.
 
+#include "model/DocumentEdit.h"
+
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
@@ -38,14 +40,20 @@ QString revertRefusal(const QJsonObject& raw, const QString& clipId);
 // Shown as the take label: "Remix 0:32".
 QString takeLabel(double durationMs);
 
-// Edit "clip.remix". Payload: clipId, assetId (the baked asset), takeId,
-// createdAt, durationMs (the exact baked length), sourceDurationMs? (the source
-// asset's length, for its take), remix {targetMs, segments, variations, bpm,
-// beats, cuts, stretch}. One edit appends the take or takes, makes the new
-// asset the clip's media and sets its length.
+// Edits "clip.remix" and "clip.remix.revert" on a document held as JSON (a command-line check, a test): the
+// typed edit decides, and a refusal returns `raw` unchanged.
 QJsonObject applyRemix(QJsonObject raw, const QJsonObject& payload);
-// Edit "clip.remix.revert". Payload: clipId. Makes the take the remix was made
-// from the active one again and gives the clip back its length and source window.
 QJsonObject revertRemix(QJsonObject raw, const QJsonObject& payload);
 
 }  // namespace nt::remix
+
+namespace nt::remix::typed {
+// Edit "clip.remix". Payload: clipId, assetId (the baked asset), takeId, createdAt, durationMs (the exact
+// baked length), sourceDurationMs? (the source asset's length, for its take), remix {targetMs, segments,
+// variations, bpm, beats, cuts, stretch}. One edit appends the take or takes, makes the new asset the
+// clip's media and sets its length. A refusal returns a null root.
+app::EditResult applyRemix(const schema::Root& root, const QJsonObject& payload);
+// Edit "clip.remix.revert". Payload: clipId. Makes the take the remix was made from the active one again
+// and gives the clip back its length and source window.
+app::EditResult revertRemix(const schema::Root& root, const QJsonObject& payload);
+}  // namespace nt::remix::typed

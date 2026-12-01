@@ -1,16 +1,11 @@
 // Behaviour ported from FilmCraft (https://github.com/storytold/filmcraft), MIT OR Apache-2.0.
 #pragma once
+#include "model/DocumentEdit.h"
+
 #include <QJsonObject>
 #include <QStringList>
 
 namespace nt::framehold {
-struct Result {
-    QJsonObject doc;
-    QStringList clipIds;
-    QString error;
-    bool unchanged = false;  // the document already says this, which is not a failure to report
-    bool ok() const { return error.isEmpty(); }
-};
 struct OptionsRequest {
     QStringList clipIds;
     bool enabled = true;
@@ -20,7 +15,15 @@ struct OptionsRequest {
 };
 bool isHold(const QJsonObject& clip);
 double sourceMsAt(const QJsonObject& clip, double timelineMs);
-Result addFrameHold(const QJsonObject& doc, const QStringList& clipIds, double atMs);
-Result insertFrameHoldSegment(const QJsonObject& doc, const QString& clipId, double atMs, double durationMs);
-Result setFrameHoldOptions(const QJsonObject& doc, const OptionsRequest& request);
+// The frame hold edits on the typed rows. `root` is null when the document does not change.
+struct TypedResult {
+    nt::schema::Root root;
+    QStringList clipIds;
+    QString error;
+    bool unchanged = false;  // the document already says this, which is not a failure to report
+    bool ok() const { return error.isEmpty(); }
+};
+TypedResult addFrameHoldTyped(const nt::schema::Root& root, const QStringList& clipIds, double atMs);
+TypedResult insertFrameHoldSegmentTyped(const nt::schema::Root& root, const QString& clipId, double atMs, double durationMs);
+TypedResult setFrameHoldOptionsTyped(const nt::schema::Root& root, const OptionsRequest& request);
 }

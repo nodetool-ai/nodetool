@@ -92,9 +92,9 @@ QJsonObject ColorMatchController::findClip(const QString& id) const {
 }
 QJsonObject ColorMatchController::trackOf(const QJsonObject& clip) const {
     if (!m_capture || !m_capture->timeline()) return {};
-    for (const auto& value : m_capture->timeline()->timeline().raw.value("tracks").toArray()) {
-        const auto track = value.toObject();
-        if (track.value("id") == clip.value("trackId")) return track;
+    const auto trackId = clip.value("trackId").toString();
+    for (const auto& track : m_capture->timeline()->root()->tracks) {
+        if (track.get().idOr() == trackId) return track.get().toJson();  // json-boundary: trackOf returns a JSON track
     }
     return {};
 }

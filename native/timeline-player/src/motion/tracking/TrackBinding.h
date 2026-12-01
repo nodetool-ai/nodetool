@@ -56,27 +56,68 @@ inline QJsonObject sampleSmoothedTrack(const QJsonArray& samples, double sourceM
     return sampleTrack(filtered, sourceMs);
 }
 
+// The binding fields as they read: the typed member when it decoded, else its
+// `extras` value (a binding that failed to decode lives in the clip's extras).
+struct BindingFields {
+    QJsonValue trackId;
+    QString mode;
+    double smoothing = 0;
+    double offsetX = 0;
+    double offsetY = 0;
+    double scale = 1;
+    double rotationOffset = 0;
+};
+
+inline BindingFields bindingFields(const schema::TimelineClip& node) {
+    BindingFields out;
+    if (!node.trackBinding()) {
+        const QJsonObject b = node.extras.value(u"trackBinding").toObject();
+        const QJsonObject offset = b.value(u"offset").toObject();
+        return {b.value(u"trackId"), b.value(u"mode").toString(), b.value(u"smoothing").toDouble(),
+                offset.value(u"x").toDouble(), offset.value(u"y").toDouble(), b.value(u"scale").toDouble(1),
+                b.value(u"rotationOffset").toDouble()};
+    }
+    const auto& b = node.trackBinding()->get();
+    out.trackId = b.has(schema::TrackBinding::Field::TrackId) ? QJsonValue(b.trackId) : b.extras.value(u"trackId");
+    out.mode = b.modeOr();
+    out.smoothing = b.smoothing ? *b.smoothing : b.extras.value(u"smoothing").toDouble();
+    if (b.offset) {
+        out.offsetX = b.offset->get().xOr();
+        out.offsetY = b.offset->get().yOr();
+    } else {
+        const QJsonObject offset = b.extras.value(u"offset").toObject();
+        out.offsetX = offset.value(u"x").toDouble();
+        out.offsetY = offset.value(u"y").toDouble();
+    }
+    out.scale = b.scale ? *b.scale : b.extras.value(u"scale").toDouble(1);
+    out.rotationOffset = b.rotationOffset ? *b.rotationOffset : b.extras.value(u"rotationOffset").toDouble();
+    return out;
+}
+
+inline QJsonValue ownerAssetId(const schema::TimelineClip& node) {
+    return node.currentAssetId() ? QJsonValue(*node.currentAssetId()) : node.extras.value(u"currentAssetId");
+}
+
 inline std::optional<TrackOffset> resolveTrackBinding(
     const Clip& clip, const QJsonArray& tracks,
     const std::unordered_map<std::string, const Clip*>& owners,
     double steppedTimeMs, double width, double height) {
-    const auto binding = clip.raw.value(u"trackBinding").toObject();
-    const auto mode = binding.value(u"mode").toString();
+    const auto binding = bindingFields(clip.node.get());
+    const auto& mode = binding.mode;
     if (mode != u"position" && mode != u"position_scale") return {};
     for (const auto& value : tracks) {
         const auto track = value.toObject();
-        if (track.value(u"id") != binding.value(u"trackId")) continue;
+        if (track.value(u"id") != binding.trackId) continue;
         if (track.value(u"status").toString() != u"ready") return {};
         const auto owner = owners.find(track.value(u"clipId").toString().toStdString());
-        if (owner == owners.end() || track.value(u"sourceAssetId") != owner->second->raw.value(u"currentAssetId")) return {};
+        if (owner == owners.end() || track.value(u"sourceAssetId") != ownerAssetId(owner->second->node.get())) return {};
         const double sourceMs = clipSourceMsAt(*owner->second, steppedTimeMs);
-        const auto sample = sampleSmoothedTrack(track.value(u"samples").toArray(), sourceMs, binding.value(u"smoothing").toDouble());
+        const auto sample = sampleSmoothedTrack(track.value(u"samples").toArray(), sourceMs, binding.smoothing);
         if (!sample.value(u"x").isDouble() || !sample.value(u"y").isDouble()) return {};
-        const auto offset = binding.value(u"offset").toObject();
-        return TrackOffset{(sample.value(u"x").toDouble() - 0.5) * width + offset.value(u"x").toDouble(),
-                           (sample.value(u"y").toDouble() - 0.5) * height + offset.value(u"y").toDouble(),
-                           mode == u"position_scale" ? binding.value(u"scale").toDouble(1) : 1,
-                           binding.value(u"rotationOffset").toDouble()};
+        return TrackOffset{(sample.value(u"x").toDouble() - 0.5) * width + binding.offsetX,
+                           (sample.value(u"y").toDouble() - 0.5) * height + binding.offsetY,
+                           mode == u"position_scale" ? binding.scale : 1,
+                           binding.rotationOffset};
     }
     return {};
 }

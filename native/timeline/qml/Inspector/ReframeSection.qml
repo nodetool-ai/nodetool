@@ -17,7 +17,7 @@ Item {
     readonly property var reframeTrack: reframe ? mediaTracks.find(t => t.id === reframe.trackId) : undefined
     readonly property bool stale: !!clip && edits.evaluate({op: "isReframeStale", clip: clip, track: reframeTrack})
     readonly property real playheadMs: playbackClock ? playbackClock.time : 0
-    readonly property bool playheadInClip: !!clip && playheadMs >= clip.startMs && playheadMs <= clip.startMs + clip.durationMs
+    readonly property bool playheadInClip: !!clip && playheadMs >= selectedClip.startMs && playheadMs <= selectedClip.startMs + selectedClip.durationMs
     readonly property string clipId: clip ? clip.id : ""
     property real focusX: 0.5
     property real focusY: 0.5

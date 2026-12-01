@@ -1,4 +1,5 @@
 #include "bench/BenchReport.h"
+#include "model/DocumentEdit.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
@@ -6,7 +7,10 @@
 #include "preview/hw/HwWindow.h"
 #include "preview/layers/SceneHooks.h"
 #include "preview/layers/LayerRegistry.h"
+#include "render3d/Render3dRegistrations.h"
+#include <QFile>
 #include <QGuiApplication>
+#include <QTemporaryDir>
 #include <QDir>
 #include <QCryptographicHash>
 #include <QJsonArray>
@@ -176,6 +180,78 @@ private slots:
     void init() {
         QFETCH_GLOBAL(bool, fp16);
         testFormat = fp16 ? nt::WorkingFormat::Rgba16F : nt::WorkingFormat::Rgba8;
+    }
+    // The picture comparison sees every change a clip key can make, and ignores the mix-only keys.
+    void visualComparisonCoversEveryClipKey() {
+        TimelineModel model;
+        model.setTimeline(picture());
+        PreviewCompositor compositor;
+        compositor.setTimeline(&model);
+        const auto edit = [&](const QString& key, const QJsonValue& value) {
+            QJsonArray clips = model.clipsJson();  // json-boundary: the test drives commitEdit
+            auto first = clips.at(0).toObject();
+            first.insert(key, value);
+            clips.replace(0, first);
+            QVERIFY(model.commitEdit("Edit", model.clipsJson(), clips));  // json-boundary: the test drives commitEdit
+        };
+        const int base = compositor.visualEditCount();
+        const QList<QPair<QString, QJsonValue>> mixOnly{
+            {"volumeDb", -3.0}, {"muted", true}, {"name", "x"}, {"audioPath", "x"}, {"linkId", "x"},
+            {"audioEffects", QJsonArray{QJsonObject{{"id", "ae"}, {"type", "gain"}, {"enabled", true}}}},
+            {"audioRole", "dialogue"}};
+        for (const auto& [key, value] : mixOnly) {
+            edit(key, value);
+            QVERIFY2(compositor.visualEditCount() == base, qPrintable(key));
+        }
+        int expected = base;
+        const QList<QPair<QString, QJsonValue>> visual{
+            {"opacity", 0.5}, {"hidden", true}, {"startMs", 100.0},
+            {"crop", QJsonObject{{"left", 0.1}, {"right", 0}, {"top", 0}, {"bottom", 0}}},
+            {"effects", QJsonArray{QJsonObject{{"id", "e"}, {"type", "gain"}, {"enabled", true}}}},
+            {"futureField", 7}};
+        for (const auto& [key, value] : visual) {
+            edit(key, value);
+            QCOMPARE(compositor.visualEditCount(), ++expected);
+        }
+    }
+    // The typed track and document-header comparisons see a visual field change
+    // and ignore the mix-only, name and header-only fields.
+    void visualComparisonCoversTrackAndHeaderKeys() {
+        using nt::schema::Document;
+        using nt::schema::TimelineTrack;
+        TimelineModel model;
+        model.setTimeline(picture());
+        PreviewCompositor compositor;
+        compositor.setTimeline(&model);
+        const auto track = [&](std::function<TimelineTrack(TimelineTrack)> fn) {
+            QVERIFY(model.applyEdit("Track", {}, [fn](const nt::schema::Root& root, const QJsonObject&) {
+                return nt::app::EditResult{nt::app::updateTrack(root, QStringLiteral("v"), fn), {}};
+            }));
+        };
+        const auto header = [&](std::function<Document(Document)> fn) {
+            QVERIFY(model.applyEdit("Header", {}, [fn](const nt::schema::Root& root, const QJsonObject&) {
+                return nt::app::EditResult{nt::app::updateRoot(root, fn), {}};
+            }));
+        };
+        const int base = compositor.visualEditCount();
+        track([](TimelineTrack t) { t.volumeDb = -6.0; return t; });
+        track([](TimelineTrack t) { t.muted = true; return t; });
+        track([](TimelineTrack t) { return t.withName(QStringLiteral("renamed")); });
+        track([](TimelineTrack t) { t.heightPx = 80.0; return t; });
+        track([](TimelineTrack t) { t.extras.insert(QStringLiteral("instrument"), 3); return t; });
+        header([](Document d) { return d.withName(QStringLiteral("renamed")); });
+        header([](Document d) { return d.withDurationMs(20000.0); });
+        header([](Document d) { d.extras.insert(QStringLiteral("tempo"), 3); return d; });
+        QCOMPARE(compositor.visualEditCount(), base);
+
+        track([](TimelineTrack t) { return t.withVisible(false); });
+        QCOMPARE(compositor.visualEditCount(), base + 1);
+        track([](TimelineTrack t) { t.extras.insert(QStringLiteral("futureField"), 7); return t; });
+        QCOMPARE(compositor.visualEditCount(), base + 2);
+        header([](Document d) { d.extras.insert(QStringLiteral("futureHeader"), 7); return d; });
+        QCOMPARE(compositor.visualEditCount(), base + 3);
+        header([](Document d) { d.editCold([&](auto& cold) { cold.dropFrame = true; }); return d; });
+        QCOMPARE(compositor.visualEditCount(), base + 4);
     }
     void defaultPresentationBaseline() {
         Monitor monitor;
@@ -550,6 +626,79 @@ private slots:
         }
         QVERIFY(monitor.item->setProperty("canvasRegion", QRectF(0, 0, 1, 1)));
         QCOMPARE(monitor.frame(false), before);
+    }
+    void model3dCompositesThroughMonitorAfterRegisterMedia() {
+        auto hooks = nt::render3d::registerRender3dHooks();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // Minimal valid unlit green quad GLB centered at origin facing +Z.
+        const float pos[] = {-1.f, -1.f, 0.f,  1.f, -1.f, 0.f,  1.f, 1.f, 0.f,  -1.f, 1.f, 0.f};
+        const std::uint16_t idx[] = {0, 1, 2, 0, 2, 3};
+        QByteArray bin;
+        bin.append(reinterpret_cast<const char*>(pos), sizeof(pos));
+        bin.append(reinterpret_cast<const char*>(idx), sizeof(idx));
+        while (bin.size() % 4 != 0) bin.append('\0');
+        QByteArray json = R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_unlit"],)"
+            R"("scenes":[{"nodes":[0]}],"scene":0,"nodes":[{"mesh":0}],)"
+            R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],)"
+            R"("materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0.1,0.95,0.2,1.0]},"doubleSided":true,"extensions":{"KHR_materials_unlit":{}}}],)"
+            R"("buffers":[{"byteLength":60}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":12}],)"
+            R"("accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},)"
+            R"({"bufferView":1,"componentType":5123,"count":6,"type":"SCALAR"}]})";
+        while (json.size() % 4 != 0) json.append(' ');
+        const auto put32 = [](QByteArray& out, std::uint32_t v) {
+            out.append(char(v & 0xff)); out.append(char((v >> 8) & 0xff));
+            out.append(char((v >> 16) & 0xff)); out.append(char((v >> 24) & 0xff));
+        };
+        QByteArray glb;
+        const std::uint32_t total = 12u + 8u + std::uint32_t(json.size()) + 8u + std::uint32_t(bin.size());
+        put32(glb, 0x46546c67u); put32(glb, 2u); put32(glb, total);
+        put32(glb, std::uint32_t(json.size())); put32(glb, 0x4e4f534au); glb.append(json);
+        put32(glb, std::uint32_t(bin.size())); put32(glb, 0x004e4942u); glb.append(bin);
+        const QString glbPath = dir.filePath(QStringLiteral("quad.glb"));
+        QFile f(glbPath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        QCOMPARE(f.write(glb), glb.size());
+        f.close();
+
+        const QJsonObject clipObj{
+            {"id", "m3d"}, {"trackId", "v"}, {"mediaType", "model3d"}, {"status", "generated"},
+            {"currentAssetId", "0123456789abcdef0123456789abcdef"}, {"startMs", 0}, {"durationMs", 4000},
+            {"model3dStyle", QJsonObject{
+                {"camera", QJsonObject{{"mode", "orbit"}, {"azimuthDeg", 0}, {"elevationDeg", 0}, {"fovDeg", 45}, {"zoom", 1}}},
+                {"animation", QJsonObject{{"loop", true}, {"speed", 1}}},
+                {"lighting", "studio"}, {"lightIntensity", 1}, {"background", QJsonObject{{"transparent", true}}},
+            }},
+        };
+        const auto parsed = nt::parseTimeline(QJsonObject{{"width", 320}, {"height", 180}, {"fps", 30},
+            {"durationMs", 4000}, {"tracks", QJsonArray{QJsonObject{{"id", "v"}, {"type", "video"}, {"visible", true}}}},
+            {"clips", QJsonArray{clipObj}}});
+        QVERIFY(parsed.timeline.has_value());
+
+        Monitor monitor;
+        monitor.model.setTimeline(*parsed.timeline);
+        const int beforeEdits = monitor.item->visualEditCount();
+        nt::Clip media = parsed.timeline->clips.front();
+        media.mediaPath = glbPath.toStdString();
+        media.originalMediaPath = glbPath.toStdString();
+        monitor.model.registerMedia(media);
+        QVERIFY2(monitor.item->visualEditCount() > beforeEdits, "registerMedia did not trigger PreviewCompositor repaint");
+
+        QImage result;
+        for (int i = 0; i < 40; ++i) {
+            result = monitor.frame();
+            const QColor center = result.pixelColor(160, 90);
+            if (center.green() > 150) { break; }
+            QTest::qWait(15);
+        }
+        const QColor center = result.pixelColor(160, 90);
+        const QColor corner = result.pixelColor(4, 4);
+        QVERIFY2(center.green() > 150 && center.red() < 120,
+                 qPrintable(QStringLiteral("expected green 3D quad at center, got rgba(%1,%2,%3,%4)")
+                                .arg(center.red()).arg(center.green()).arg(center.blue()).arg(center.alpha())));
+        QVERIFY2(corner.red() < 10 && corner.green() < 10 && corner.blue() < 10,
+                 qPrintable(QStringLiteral("expected dark background at corner, got rgba(%1,%2,%3,%4)")
+                                .arg(corner.red()).arg(corner.green()).arg(corner.blue()).arg(corner.alpha())));
     }
 };
 QTEST_MAIN(MonitorCompositorTest)

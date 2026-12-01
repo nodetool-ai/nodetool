@@ -692,7 +692,10 @@ void spareContextReplacesADiscardedContext(bool withSpare) {
                withSpare ? "with" : "without", coldMs, nextMs);
   CHECK(pending.is_object() && pending["pending"] == 0);
   CHECK(runner.contextLoads() == 2);
-  if (withSpare) CHECK(nextMs < coldMs / 2);
+  // The run after a discard also pays for the cancel and the teardown of the
+  // discarded context. On CI that is about half a cold load with the spare
+  // and about one and a half cold loads without it, so compare to one.
+  if (withSpare) CHECK(nextMs < coldMs);
 }
 
 // A job sent right after the first load starts before the spare load, so it

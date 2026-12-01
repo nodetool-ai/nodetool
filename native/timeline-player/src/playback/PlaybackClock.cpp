@@ -1,6 +1,8 @@
 #include "playback/PlaybackClock.h"
 #include "audio/ShuttleStretch.h"
 
+#include <QCoreApplication>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -8,13 +10,22 @@
 using nt::playback::DeviceInfo;
 
 namespace {
+// While the device crosses the loop itself, the audible time stays below the
+// loop end by construction. Reaching this far past it means the device
+// missed the wrap, and the transport seeks as it does without the device.
+constexpr double kEngineLoopSlackMs = 1.0;
+
 std::int64_t steadyNowNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
 }  // namespace
 
-PlaybackClock::PlaybackClock(QObject* parent) : QObject(parent), m_nowNs(steadyNowNs) {}
+PlaybackClock::PlaybackClock(QObject* parent) : QObject(parent), m_nowNs(steadyNowNs) {
+    m_cpuTimer.setInterval(nt::audio::AudioCpuThresholds::kUiPollIntervalMs);
+    m_cpuTimer.setTimerType(Qt::CoarseTimer);
+    connect(&m_cpuTimer, &QTimer::timeout, this, &PlaybackClock::pollAudioCpu);
+}
 
 void PlaybackClock::setNowSource(std::function<std::int64_t()> nowNs) {
     std::lock_guard lock(m_mutex);
@@ -23,6 +34,7 @@ void PlaybackClock::setNowSource(std::function<std::int64_t()> nowNs) {
 
 void PlaybackClock::setAudioFeed(nt::playback::AudioClockFeed* feed) {
     bool changed = false;
+    bool playingNow = false;
     {
         std::lock_guard lock(m_mutex);
         if (feed == m_feed) return;
@@ -33,6 +45,28 @@ void PlaybackClock::setAudioFeed(nt::playback::AudioClockFeed* feed) {
         m_source = Source::Monotonic;
         if (m_playing) anchorLocked(t, now);
         changed = changed != (m_source == Source::Audio);
+        playingNow = m_playing;
+    }
+    m_lastCpuCallbacks = 0;
+    m_lastCpuGeneration = 0;
+    if (feed) {
+        if (playingNow) {
+            m_overload.beginPlayback(feed->cpu.xruns());
+        } else {
+            m_overload.reset();
+        }
+        if (QCoreApplication::instance()) {
+            m_cpuTimer.start();
+        }
+    } else {
+        m_cpuTimer.stop();
+        m_overload.reset();
+        if (m_audioCpuLoad != 0.0 || m_audioCpuPeak != 0.0 || m_audioDropouts != 0) {
+            m_audioCpuLoad = 0.0;
+            m_audioCpuPeak = 0.0;
+            m_audioDropouts = 0;
+            emit audioCpuChanged();
+        }
     }
     if (changed) emit audioMasterChanged();
 }
@@ -48,6 +82,7 @@ void PlaybackClock::setDurationMs(double ms) {
         // Keep the current anchors; the next tick applies stop/loop behavior
         // at the new end. Explicit In/Out bounds remain authoritative.
         updateBoundsLocked();
+        refreshEngineLoopLocked();
     }
     emit durationMsChanged();
 }
@@ -74,6 +109,7 @@ void PlaybackClock::setRangeIn(double ms) {
             m_rangeOutMs = -1.0;
         }
         updateBoundsLocked();
+        refreshEngineLoopLocked();
     }
     emit rangeChanged();
 }
@@ -86,6 +122,7 @@ void PlaybackClock::setRangeOut(double ms) {
             m_rangeInMs = -1.0;
         }
         updateBoundsLocked();
+        refreshEngineLoopLocked();
     }
     emit rangeChanged();
 }
@@ -96,6 +133,7 @@ void PlaybackClock::clearRange() {
         m_rangeInMs = -1.0;
         m_rangeOutMs = -1.0;
         updateBoundsLocked();
+        refreshEngineLoopLocked();
     }
     emit rangeChanged();
 }
@@ -132,6 +170,7 @@ double PlaybackClock::resolveStartLocked(double ms) const {
 
 void PlaybackClock::setLoop(bool loop) {
     bool sourceChanged = false;
+    double beforeMove=-1;
     {
         std::lock_guard lock(m_mutex);
         if (loop == m_loop) {
@@ -144,10 +183,12 @@ void PlaybackClock::setLoop(bool loop) {
             const bool wasAudio = m_source == Source::Audio;
             updateBoundsLocked();
             m_timeMs = resolveStartLocked(live);
+            if (m_timeMs!=live) { beforeMove=live; }
             anchorLocked(m_timeMs, now);
             sourceChanged = wasAudio != (m_source == Source::Audio);
         }
     }
+    if (beforeMove>=0) { emit aboutToSeek(beforeMove); }
     emit loopChanged();
     emit timeChanged();
     if (sourceChanged) {
@@ -182,9 +223,27 @@ double PlaybackClock::rawTimeLocked(std::int64_t nowNs) const {
     return m_monoAnchorMs + static_cast<double>(nowNs - m_monoAnchorNs) / 1.0e6 * m_rate;
 }
 
+bool PlaybackClock::engineLoopsLocked() const {
+    return m_feed && m_playing && m_rate == 1.0 && m_source == Source::Audio && (m_loop || m_spanLoops) &&
+           m_endMs > m_floorMs;
+}
+
+void PlaybackClock::refreshEngineLoopLocked() {
+    const bool loops = engineLoopsLocked();
+    if (loops == (m_command.loopEndMs > m_command.loopStartMs) &&
+        (!loops || (m_command.loopStartMs == m_floorMs && m_command.loopEndMs == m_endMs))) {
+        return;
+    }
+    // A new range continues the timeline where the device has it.
+    sendCommandLocked(false, 0.0, m_nowNs());
+}
+
 void PlaybackClock::sendCommandLocked(bool seek, double seekMs, std::int64_t nowNs) {
     if (!m_feed) return;
     m_command.seq += 1;
+    const bool loops = engineLoopsLocked();
+    m_command.loopStartMs = loops ? m_floorMs : -1.0;
+    m_command.loopEndMs = loops ? m_endMs : -1.0;
     m_command.playing = m_playing && m_rate > 0.0;
     m_command.keepPitch = m_keepShuttlePitch && nt::audio::shuttleKeepsPitch(m_rate);
     if (!m_scrubAudio) m_command.scrub = false;
@@ -248,6 +307,7 @@ void PlaybackClock::play() {
         anchorLocked(m_timeMs, m_nowNs());
         sourceChanged = wasAudio != (m_source == Source::Audio);
     }
+    onPlaybackStarted();
     emit playingChanged();
     emit timeChanged();
     if (sourceChanged) emit audioMasterChanged();
@@ -269,6 +329,7 @@ void PlaybackClock::pause() {
             sendCommandLocked(false, 0.0, now);
         }
     }
+    m_overload.endPlayback();
     if (wasInToOut) {
         emit playingInToOutChanged();
     }
@@ -293,6 +354,10 @@ void PlaybackClock::stop() {
 }
 
 void PlaybackClock::playInToOut() {
+    const double from=currentTimeMs();
+    if (playing() && (m_rangeInMs >= 0.0 ? m_rangeInMs : 0.0) != from) {
+        emit aboutToSeek(from);
+    }
     bool started = false;
     bool rateChangedNow = false;
     bool rangeModeChanged = false;
@@ -320,6 +385,7 @@ void PlaybackClock::playInToOut() {
         emit rateChanged();
     }
     if (started) {
+        onPlaybackStarted();
         emit playingChanged();
     }
     if (sourceChanged) {
@@ -329,6 +395,10 @@ void PlaybackClock::playInToOut() {
 }
 
 void PlaybackClock::playSpan(double fromMs, double toMs, double restMs, bool looping) {
+    const double from=currentTimeMs();
+    if (playing() && clampTime(toMs) > clampTime(fromMs) && clampTime(fromMs) != from) {
+        emit aboutToSeek(from);
+    }
     bool started = false;
     bool rateChangedNow = false;
     bool rangeModeEnded = false;
@@ -364,6 +434,7 @@ void PlaybackClock::playSpan(double fromMs, double toMs, double restMs, bool loo
         emit rateChanged();
     }
     if (started) {
+        onPlaybackStarted();
         emit playingChanged();
     }
     if (sourceChanged) {
@@ -379,6 +450,7 @@ void PlaybackClock::shuttle(int direction) {
     bool started = false;
     bool rateChangedNow = false;
     bool sourceChanged = false;
+    double beforeMove=-1;
     {
         std::lock_guard lock(m_mutex);
         const auto now = m_nowNs();
@@ -393,14 +465,17 @@ void PlaybackClock::shuttle(int direction) {
         m_playing = true;
         updateBoundsLocked();
         m_timeMs = resolveStartLocked(live);
+        if (m_timeMs!=live) { beforeMove=live; }
         // Restart even at the maximum shuttle rate, as TracksRegion does.
         anchorLocked(m_timeMs, now);
         sourceChanged = wasAudio != (m_source == Source::Audio);
     }
+    if (beforeMove>=0) { emit aboutToSeek(beforeMove); }
     if (rateChangedNow) {
         emit rateChanged();
     }
     if (started) {
+        onPlaybackStarted();
         emit playingChanged();
     }
     if (sourceChanged) {
@@ -415,6 +490,8 @@ void PlaybackClock::shuttleStop() {
 }
 
 void PlaybackClock::seek(double ms) {
+    const double from=currentTimeMs();
+    if (clampTime(ms) != from) { emit aboutToSeek(from); }
     bool sourceChanged = false;
     {
         std::lock_guard lock(m_mutex);
@@ -445,6 +522,7 @@ void PlaybackClock::scrub(double ms) {
 
 void PlaybackClock::setRate(double rate) {
     bool sourceChanged = false;
+    double beforeMove=-1;
     bool timeChangedNow = false;
     {
         std::lock_guard lock(m_mutex);
@@ -458,6 +536,7 @@ void PlaybackClock::setRate(double rate) {
             m_rate = rate;
             updateBoundsLocked();
             const double resolved = resolveStartLocked(t);
+            if (resolved!=t) { beforeMove=t; }
             m_monoAnchorMs = resolved;
             m_monoAnchorNs = now;
             if (m_source == Source::Audio && rate <= 0.0) {
@@ -480,6 +559,7 @@ void PlaybackClock::setRate(double rate) {
         }
         sourceChanged = wasAudio != (m_source == Source::Audio);
     }
+    if (beforeMove>=0) { emit aboutToSeek(beforeMove); }
     emit rateChanged();
     if (timeChangedNow) {
         emit timeChanged();
@@ -491,6 +571,7 @@ void PlaybackClock::tick() {
     bool stopped = false;
     bool rangeModeCleared = false;
     bool sourceChanged = false;
+    double beforeMoveMs = -1.0;
     {
         std::lock_guard lock(m_mutex);
         if (!m_playing) {
@@ -511,12 +592,19 @@ void PlaybackClock::tick() {
             // D21 step 4: a device change. Re-anchor at the time the old
             // device facts give, and refill the PCM from there.
             anchorLocked(rawTimeLocked(now), now);
+        } else if (m_source == Source::Audio) {
+            // Track live PDC / limiter latency changes without issuing a transport seek.
+            m_device.outputLatencySec = device.outputLatencySec;
         } else if (m_source == Source::Monotonic && usable) {
             anchorLocked(rawTimeLocked(now), now);
         }
         const double t = rawTimeLocked(now);
-        if (m_rate > 0.0 && m_endMs > 0.0 && t >= m_endMs) {
+        // MD19: the device wraps at the loop end by itself, and the time read
+        // from it is already wrapped. It goes past the end only after a miss.
+        const bool engineLoops = m_source == Source::Audio && m_command.loopEndMs > m_command.loopStartMs;
+        if (m_rate > 0.0 && m_endMs > 0.0 && t >= m_endMs + (engineLoops ? kEngineLoopSlackMs : 0.0)) {
             if ((m_loop || m_spanLoops) && m_endMs > m_floorMs) {
+                beforeMoveMs=m_endMs;
                 m_timeMs = m_floorMs;
                 ++m_seekSerial;
                 anchorLocked(m_timeMs, now);
@@ -532,7 +620,10 @@ void PlaybackClock::tick() {
             sendCommandLocked(false, 0.0, now);
             stopped = true;
         } else {
-            m_timeMs = std::max(0.0, t);
+            // A wrap the device made counts as a seek for what follows the
+            // clock (motion blur restarts its history).
+            if (engineLoops && t + 1.0 < m_timeMs) { beforeMoveMs=m_endMs; ++m_seekSerial; }
+            m_timeMs = std::max(0.0, engineLoops ? std::min(t, m_endMs) : t);
         }
         if (stopped && m_playingInToOut) {
             m_playingInToOut = false;
@@ -540,6 +631,7 @@ void PlaybackClock::tick() {
         }
         if (stopped && spanActive()) {
             if (m_spanRestMs >= 0.0) {
+                beforeMoveMs = m_timeMs;
                 m_timeMs = clampTime(m_spanRestMs);
                 ++m_seekSerial;
                 sendCommandLocked(true, m_timeMs, now);
@@ -549,7 +641,10 @@ void PlaybackClock::tick() {
         }
         sourceChanged = wasAudio != (m_source == Source::Audio);
     }
+    // Notify outside the clock lock, before transport/time observers see the new position.
+    if (beforeMoveMs >= 0.0) { emit aboutToSeek(beforeMoveMs); }
     if (stopped) {
+        m_overload.endPlayback();
         emit playingChanged();
     }
     if (rangeModeCleared) {
@@ -592,4 +687,91 @@ void PlaybackClock::setKeepShuttlePitch(bool enabled) {
         }
     }
     emit keepShuttlePitchChanged();
+}
+
+void PlaybackClock::onPlaybackStarted() {
+    clearAudioOverloadNotice();
+    nt::playback::AudioClockFeed* feed = nullptr;
+    {
+        std::lock_guard lock(m_mutex);
+        feed = m_feed;
+    }
+    m_overload.beginPlayback(feed ? feed->cpu.xruns() : 0);
+}
+
+void PlaybackClock::setStopOnAudioOverload(bool enabled) {
+    if (m_stopOnAudioOverload == enabled) {
+        return;
+    }
+    m_stopOnAudioOverload = enabled;
+    if (enabled) {
+        nt::playback::AudioClockFeed* feed = nullptr;
+        bool playingNow = false;
+        {
+            std::lock_guard lock(m_mutex);
+            feed = m_feed;
+            playingNow = m_playing;
+        }
+        if (playingNow) {
+            m_overload.beginPlayback(feed ? feed->cpu.xruns() : 0);
+        }
+    }
+    emit stopOnAudioOverloadChanged();
+}
+
+void PlaybackClock::clearAudioOverloadNotice() {
+    if (m_audioOverloadNotice.isEmpty()) {
+        return;
+    }
+    m_audioOverloadNotice.clear();
+    emit audioOverloadNoticeChanged();
+}
+
+void PlaybackClock::pollAudioCpu() {
+    nt::playback::AudioClockFeed* feed = nullptr;
+    bool playingNow = false;
+    std::int64_t nowNs = 0;
+    {
+        std::lock_guard lock(m_mutex);
+        feed = m_feed;
+        playingNow = m_playing;
+        nowNs = m_nowNs();
+    }
+    if (!feed) {
+        return;
+    }
+    const auto snap = feed->cpu.readAndResetPeak();
+    bool cpuChanged = false;
+    if (snap.callbacks != m_lastCpuCallbacks || snap.generation != m_lastCpuGeneration) {
+        m_lastCpuCallbacks = snap.callbacks;
+        m_lastCpuGeneration = snap.generation;
+        if (m_audioCpuLoad != snap.smoothedLoad || m_audioCpuPeak != snap.peakLoad) {
+            m_audioCpuLoad = snap.smoothedLoad;
+            m_audioCpuPeak = snap.peakLoad;
+            cpuChanged = true;
+        }
+    }
+    const auto nextDropouts = static_cast<qint64>(snap.xruns);
+    if (m_audioDropouts != nextDropouts) {
+        m_audioDropouts = nextDropouts;
+        cpuChanged = true;
+    }
+    if (cpuChanged) {
+        emit audioCpuChanged();
+    }
+
+    const auto event = m_overload.update(snap, nowNs, playingNow);
+    if (playingNow && m_stopOnAudioOverload && event.triggered()) {
+        pause();
+        const auto count = static_cast<qint64>(event.dropoutsInWindow);
+        const QString reason =
+            QStringLiteral("Playback stopped: audio CPU overload (%1 %2). Freeze or remove a heavy instrument.")
+                .arg(count)
+                .arg(count == 1 ? QStringLiteral("dropout") : QStringLiteral("dropouts"));
+        if (m_audioOverloadNotice != reason) {
+            m_audioOverloadNotice = reason;
+            emit audioOverloadNoticeChanged();
+        }
+        emit audioOverloadStopped(reason, count);
+    }
 }

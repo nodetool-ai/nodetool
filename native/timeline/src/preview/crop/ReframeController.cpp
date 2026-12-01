@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "ReframeController.h"
 #include "ReframeEditing.h"
 #include "app/EditRegistry.h"
@@ -18,8 +19,7 @@ void ReframeController::setModel(TimelineModel* model) {
     m_model = model;
     if (model) {
         connect(model, &TimelineModel::beforeCommand, this, &ReframeController::cancelGesture);
-        // The model emits timelineChanged after every clipsChanged, so one connection hears both.
-        connect(model, &TimelineModel::timelineChanged, this, [this] { if (!m_writing) { refresh(); } });
+        connect(model, &TimelineModel::changed, this, [this] { if (!m_writing) { refresh(); } });
         connect(model, &TimelineModel::previewChanged, this, [this] { if (!m_writing && !m_gesture) { refresh(); } });
         connect(model, &TimelineModel::documentReplaced, this, [this] { m_before = {}; m_gesture = false; });
     }
@@ -29,15 +29,13 @@ void ReframeController::setModel(TimelineModel* model) {
 void ReframeController::refresh() {
     ++m_revision;
     emit documentChanged();
-    const auto tracks = m_model ? m_model->timeline().raw.value(u"mediaTracks").toArray() : QJsonArray{};
+    const auto tracks = m_model ? nt::preview::mediaTracksJson(m_model->timeline().document()) : QJsonArray{};  // json-boundary: m_mediaTracks is a QML property of QJsonArray
     if (tracks != m_mediaTracks) {
         m_mediaTracks = tracks;
         emit mediaTracksChanged();
     }
 }
-QVariantMap ReframeController::document() const {
-    return m_model ? m_model->timeline().raw.toVariantMap() : QVariantMap{};
-}
+
 bool ReframeController::apply(const QString& action, const QJsonObject& payload) {
     finishGesture();
     return m_model && m_model->applyEdit(action, payload);
@@ -48,7 +46,7 @@ void ReframeController::beginGesture(const QString& action, const QJsonObject& p
         return;
     }
     m_cancelled = false;
-    m_before = m_model->timeline().raw;
+    m_before = m_model->documentObject();  // json-boundary: the reframe gesture edits run on the JSON document
     m_lastPreview = m_model->clipsJson();
     m_payload = payload;
     m_generation = m_model->documentGeneration();
@@ -150,9 +148,10 @@ bool ReframeController::hasReframe(const QStringList& selection) const {
     const auto& timeline = m_model->timeline();
     const auto id = selection.first().toStdString();
     const auto clip = std::ranges::find(timeline.clips, id, &nt::Clip::id);
-    return clip != timeline.clips.end() && clip->raw.contains("reframe") &&
+    return clip != timeline.clips.end() &&
+           nt::preview::fieldPresent(clip->node.get().reframe(), clip->node.get().extras, u"reframe") &&
            (clip->mediaType == nt::MediaType::Video || clip->mediaType == nt::MediaType::Image ||
-            clip->raw.value("mediaType") == "overlay");
+            clip->node.get().mediaTypeOr() == "overlay");
 }
 
 QVariantMap ReframeController::previewState(const QStringList& selection, double timeMs) const {
@@ -162,9 +161,10 @@ QVariantMap ReframeController::previewState(const QStringList& selection, double
     const auto& timeline = m_model->timeline();
     const auto id = selection.first().toStdString();
     const auto clip = std::ranges::find(timeline.clips, id, &nt::Clip::id);
-    if (clip == timeline.clips.end() || !clip->raw.contains("reframe") ||
+    if (clip == timeline.clips.end() ||
+        !nt::preview::fieldPresent(clip->node.get().reframe(), clip->node.get().extras, u"reframe") ||
         (clip->mediaType != nt::MediaType::Video && clip->mediaType != nt::MediaType::Image &&
-         clip->raw.value("mediaType") != "overlay")) {
+         clip->node.get().mediaTypeOr() != "overlay")) {
         return {};
     }
     const auto plan = nt::buildFramePlan(timeline, timeMs);
@@ -172,15 +172,11 @@ QVariantMap ReframeController::previewState(const QStringList& selection, double
     if (found == plan.layers.end()) {
         return {};
     }
-    const auto doc = m_model->timeline().raw;
-    QJsonObject track;
-    for (const auto& value : doc.value("mediaTracks").toArray()) {
-        if (value.toObject().value("id") == clip->raw.value("reframe").toObject().value("trackId")) {
-            track = value.toObject();
-            break;
-        }
+        QJsonObject track;
+    if (const auto trackId = nt::preview::reframeTrackId(clip->node.get()); !trackId.isEmpty()) {
+        track = nt::preview::mediaTrackJson(timeline.document(), trackId);  // json-boundary: reframe functions take a JSON track
     }
-    const auto reframe = nt::reframe::renderableReframe(clip->raw, track).toObject();
+    const auto reframe = nt::reframe::renderableReframe(nt::preview::reframeView(clip->node.get()), track).toObject();  // json-boundary: renderableReframe takes a JSON clip
     const auto sampled = nt::reframe::sampleReframeAt(reframe, found->layer.sourceTimeMs, track);
     auto layer = found->layer;
     layer.sourceWidth = reframe.value("sourceWidth").toInt(layer.sourceWidth);
@@ -191,7 +187,7 @@ QVariantMap ReframeController::previewState(const QStringList& selection, double
     const auto resolved = nt::reframe::resolveReframeCrop(reframe, layer.sourceTimeMs,
         {{"width", layer.sourceWidth}, {"height", layer.sourceHeight}},
         {{"width", timeline.width}, {"height", timeline.height}}, track);
-    const auto crop = resolved.isObject() ? resolved.toObject() : clip->raw.value("crop").toObject();
+    const auto crop = resolved.isObject() ? resolved.toObject() : nt::preview::cropJson(clip->node.get());
     const auto rect = nt::reframe::cropRectPx(crop, layer.sourceWidth, layer.sourceHeight);
     layer.sourceRect = {static_cast<float>(rect["x"].toDouble() / layer.sourceWidth),
                         static_cast<float>(rect["y"].toDouble() / layer.sourceHeight),

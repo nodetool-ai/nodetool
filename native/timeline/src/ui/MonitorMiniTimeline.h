@@ -9,10 +9,28 @@
 
 #include <QColor>
 #include <QImage>
+#include <QPointer>
 #include <QQuickPaintedItem>
 #include <QVariantList>
+#include <vector>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+class TimelineModel;
+
+struct MiniTimelineMarker {
+    Q_GADGET
+    QML_VALUE_TYPE(miniTimelineMarker)
+    Q_PROPERTY(QString id MEMBER id)
+    Q_PROPERTY(double timeMs MEMBER timeMs)
+    Q_PROPERTY(QString color MEMBER color)
+public:
+    QString id;
+    double timeMs = 0;
+    QString color;
+    bool operator==(const MiniTimelineMarker&) const = default;
+};
+
+// Properties belong to the UI thread. Qt paints while the UI thread is blocked.
 class MonitorMiniTimeline : public QQuickPaintedItem {
     Q_OBJECT
     QML_ELEMENT
@@ -26,6 +44,9 @@ class MonitorMiniTimeline : public QQuickPaintedItem {
     Q_PROPERTY(double rangeOutMs READ rangeOutMs WRITE setRangeOutMs NOTIFY changed)
     // The document's markers ({id, timeMs, color?, durationMs?}).
     Q_PROPERTY(QVariantList markers READ markers WRITE setMarkers NOTIFY changed)
+    // When set, the flags read the typed markers of this timeline, so a marker edit
+    // converts no marker list to QML. It replaces `markers`.
+    Q_PROPERTY(TimelineModel* timeline READ timeline WRITE setTimeline NOTIFY changed)
     Q_PROPERTY(double uiScale READ uiScale WRITE setUiScale NOTIFY changed)
     Q_PROPERTY(QColor tickColor READ tickColor WRITE setTickColor NOTIFY changed)
     Q_PROPERTY(QColor rangeColor READ rangeColor WRITE setRangeColor NOTIFY changed)
@@ -51,8 +72,12 @@ public:
     void setRangeInMs(double v);
     double rangeOutMs() const { return m_rangeOutMs; }
     void setRangeOutMs(double v);
-    QVariantList markers() const { return m_markers; }
+    QVariantList markers() const;
     void setMarkers(const QVariantList& v);
+    TimelineModel* timeline() const { return m_timeline; }
+    void setTimeline(TimelineModel* timeline);
+    // The marker of a flag index as a typed gadget, or a default empty record.
+    Q_INVOKABLE MiniTimelineMarker marker(int index) const;
     double uiScale() const { return m_scale; }
     void setUiScale(double v);
     QColor tickColor() const { return m_tick; }
@@ -100,6 +125,8 @@ protected:
 
 private:
     void changedValue();
+    void positionPlayhead();
+    QQuickPaintedItem* m_playheadItem; // QObject child owned by this item, UI thread only.
     void changedBackdrop();
     void rebuildBackdrop(double dpr);
     void setScrubbing(bool on);
@@ -112,7 +139,16 @@ private:
     double m_zoomEnd = 1;
     double m_rangeInMs = -1;
     double m_rangeOutMs = -1;
+    struct Flag {
+        QString id;
+        double timeMs = 0;
+        QString color;
+    };
+    void setFlags(std::vector<Flag> flags);
+    void readTimelineMarkers();
     QVariantList m_markers;
+    std::vector<Flag> m_flags;
+    QPointer<TimelineModel> m_timeline;
     double m_scale = 1;
     QColor m_tick;
     QColor m_range;

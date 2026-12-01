@@ -1,0 +1,277 @@
+#pragma once
+
+#include "MoogParams.h"
+#include "../dsp/MoogContour.h"
+#include "../dsp/MoogLadderFilter.h"
+#include "../dsp/MoogMath.h"
+#include "../dsp/MoogMixer.h"
+#include "../dsp/MoogVco.h"
+
+#include <cmath>
+#include <cstdint>
+
+namespace moogx {
+
+// Complete circuit-modeled Minimoog Model D voice:
+// 3 discrete VCOs -> CP3 Transistor Mixer (+ Post-VCA Overload Feedback) ->
+// 4x Oversampled ZDF 24 dB/oct Transistor Ladder Filter -> VCA + Dual ADS Contours
+class MoogVoice
+{
+public:
+    void prepare(double sampleRate, uint32_t voiceIndex) noexcept
+    {
+        sampleRate_ = std::max(1.0, sampleRate);
+        invSampleRate_ = 1.0 / sampleRate_;
+        voiceIndex_ = voiceIndex;
+
+        const uint32_t seedBase = 0x19701001u + voiceIndex * 7919u;
+        osc1_.prepare(sampleRate_, false, seedBase + 11u);
+        osc2_.prepare(sampleRate_, false, seedBase + 37u);
+        osc3_.prepare(sampleRate_, true,  seedBase + 73u);
+        noise_.prepare(seedBase + 131u);
+        mixer_.prepare(sampleRate_);
+        filter_.prepare(sampleRate_);
+        filterEnv_.prepare(sampleRate_);
+        ampEnv_.prepare(sampleRate_);
+        glideSmoother_.prepare(sampleRate_, 0.01);
+        cutoffSmoother_.prepare(sampleRate_, 0.004);
+        reset();
+    }
+
+    void reset() noexcept
+    {
+        osc1_.reset(0.0);
+        osc2_.reset(0.17);
+        osc3_.reset(0.31);
+        noise_.reset();
+        mixer_.reset();
+        filter_.reset();
+        filterEnv_.reset();
+        ampEnv_.reset();
+        lfoPhase_ = 0.0;
+        lastVcaOut_ = 0.0f;
+        activeNote_ = -1;
+        held_ = false;
+        velocity_ = 1.0f;
+        targetPitch_ = 60.0;
+        glideSmoother_.reset(60.0);
+        cutoffSmoother_.reset(1200.0);
+        age_ = 0;
+        paraNote1_ = paraNote2_ = paraNote3_ = 60.0;
+    }
+
+    void startNote(int midiNote, float velocity, bool retriggerEnvelopes, bool jumpPitchImmediately) noexcept
+    {
+        activeNote_ = midiNote;
+        held_ = true;
+        // Authentic Minimoog keyboard wasn't velocity-sensitive, so apply a very gentle, musical
+        // dynamic range (0.72 .. 1.0) so MIDI controllers still feel expressive without losing Model D punch!
+        velocity_ = 0.72f + 0.28f * dsp::clampf(velocity, 0.0f, 1.0f);
+        targetPitch_ = static_cast<double>(midiNote);
+        paraNote1_ = paraNote2_ = paraNote3_ = targetPitch_;
+
+        if (jumpPitchImmediately)
+            glideSmoother_.reset(targetPitch_);
+
+        if (retriggerEnvelopes || !ampEnv_.isActive())
+        {
+            filterEnv_.noteOn(false);
+            ampEnv_.noteOn(false);
+        }
+    }
+
+    void setParaphonicNotes(double n1, double n2, double n3) noexcept
+    {
+        paraNote1_ = n1;
+        paraNote2_ = n2;
+        paraNote3_ = n3;
+    }
+
+    void glideToNote(int midiNote, float velocity, bool retriggerEnvelopes) noexcept
+    {
+        activeNote_ = midiNote;
+        held_ = true;
+        velocity_ = 0.72f + 0.28f * dsp::clampf(velocity, 0.0f, 1.0f);
+        targetPitch_ = static_cast<double>(midiNote);
+        if (retriggerEnvelopes)
+        {
+            filterEnv_.noteOn(false);
+            ampEnv_.noteOn(false);
+        }
+    }
+
+    void stopNote() noexcept
+    {
+        held_ = false;
+        filterEnv_.noteOff();
+        ampEnv_.noteOff();
+    }
+
+    bool isActive() const noexcept { return ampEnv_.isActive() || held_; }
+    bool isHeld() const noexcept { return held_; }
+    int  getActiveNote() const noexcept { return activeNote_; }
+    uint64_t getAge() const noexcept { return age_; }
+    void setAge(uint64_t a) noexcept { age_ = a; }
+    float getOverloadLed() const noexcept { return mixer_.getOverloadLed(); }
+
+    // Render one mono sample for this voice
+    inline float processSample(const SynthParams& p,
+                               double pitchBendSemitones,
+                               bool paraphonicMode) noexcept
+    {
+        if (!ampEnv_.isActive() && !held_)
+        {
+            lastVcaOut_ = 0.0f;
+            return 0.0f;
+        }
+
+        // Exponential RC glide (portamento)
+        if (p.glideOn && p.glideTime > 0.001f)
+        {
+            // Map 0..1 logarithmically to 4 ms .. 1.8 s
+            const double glideSec = 0.004 * std::pow(450.0, static_cast<double>(p.glideTime));
+            glideSmoother_.setTimeConstant(glideSec);
+        }
+        else
+        {
+            glideSmoother_.setTimeConstant(0.0005); // Crisp instant pitch without zipper click
+        }
+
+        const double glidedMidi = glideSmoother_.process(targetPitch_);
+        const double totalGlobalSemi = static_cast<double>(p.masterTune) + pitchBendSemitones;
+
+        // Dedicated triangle LFO for optional non-Osc3 vibrato/filter-mod
+        const double lfoFreq = dsp::clampd(static_cast<double>(p.lfoRate), 0.1, 25.0);
+        lfoPhase_ += lfoFreq * invSampleRate_;
+        if (lfoPhase_ >= 1.0) lfoPhase_ -= 1.0;
+        const float lfoTri = (lfoPhase_ < 0.5)
+                                 ? static_cast<float>(4.0 * lfoPhase_ - 1.0)
+                                 : static_cast<float>(3.0 - 4.0 * lfoPhase_);
+
+        // Noise generator (always runs so it can feed both Mixer and Mod Mix)
+        const float noiseSample = noise_.process(p.noisePink);
+
+        // Compute base frequencies (Paraphonic mode routes 3 distinct notes to Osc 1/2/3!)
+        const double midi1 = paraphonicMode ? paraNote1_ : glidedMidi;
+        const double midi2 = paraphonicMode ? paraNote2_ : glidedMidi;
+        const double midi3 = paraphonicMode ? paraNote3_ : glidedMidi;
+
+        const double baseHz1 = 440.0 * std::pow(2.0, (midi1 - 69.0 + totalGlobalSemi) / 12.0);
+        const double baseHz2 = 440.0 * std::pow(2.0, (midi2 - 69.0 + totalGlobalSemi) / 12.0);
+        const double baseHz3 = 440.0 * std::pow(2.0, (midi3 - 69.0 + totalGlobalSemi) / 12.0);
+
+        // Osc 3 runs first so its instantaneous signal can modulate Osc 1 & 2 Pitch and Filter Cutoff!
+        const double driftAmt = static_cast<double>(p.analogDrift);
+        const double f3 = osc3_.computeFrequency(baseHz3,
+                                                 static_cast<dsp::VcoRange>(p.osc3Range),
+                                                 static_cast<double>(p.osc3Freq),
+                                                 0.0,
+                                                 p.osc3KbdCtrl,
+                                                 driftAmt);
+        const float s3 = osc3_.process(f3, static_cast<dsp::VcoWaveform>(p.osc3Wave));
+
+        // Mod Mix blends Osc 3 (0.0) and Noise or Dedicated LFO (1.0)
+        const float altMod = p.modAltNoise ? noiseSample : lfoTri;
+        const float modSource = s3 * (1.0f - p.modMix) + altMod * p.modMix;
+        const double modDepth = static_cast<double>(dsp::clampf(p.modWheel, 0.0f, 1.0f));
+
+        // Oscillator pitch modulation (up to +/- 3.5 semitones at full mod wheel; subtle vibrato at 0.15-0.35)
+        const double oscModSemi = p.oscModOn ? (static_cast<double>(modSource) * modDepth * 3.5) : 0.0;
+
+        const double f1 = osc1_.computeFrequency(baseHz1,
+                                                 static_cast<dsp::VcoRange>(p.osc1Range),
+                                                 0.0,
+                                                 oscModSemi,
+                                                 true,
+                                                 driftAmt);
+        const double f2 = osc2_.computeFrequency(baseHz2,
+                                                 static_cast<dsp::VcoRange>(p.osc2Range),
+                                                 static_cast<double>(p.osc2Freq),
+                                                 oscModSemi,
+                                                 true,
+                                                 driftAmt);
+
+        const float s1 = osc1_.process(f1, static_cast<dsp::VcoWaveform>(p.osc1Wave));
+        const float s2 = osc2_.process(f2, static_cast<dsp::VcoWaveform>(p.osc2Wave));
+
+        // CP3 Discrete Transistor Mixer + Post-VCA Overload Feedback Loop
+        dsp::MoogMixer::Inputs mixIn;
+        mixIn.osc1 = s1;
+        mixIn.osc2 = s2;
+        mixIn.osc3 = s3;
+        mixIn.noise = noiseSample;
+        mixIn.feedback = lastVcaOut_;
+
+        dsp::MoogMixer::Settings mixSet;
+        mixSet.osc1Level = p.mixOsc1Vol;
+        mixSet.osc1On = p.mixOsc1On;
+        mixSet.osc2Level = p.mixOsc2Vol;
+        mixSet.osc2On = p.mixOsc2On;
+        mixSet.osc3Level = p.mixOsc3Vol;
+        mixSet.osc3On = p.mixOsc3On;
+        mixSet.noiseLevel = p.mixNoiseVol;
+        mixSet.noiseOn = p.mixNoiseOn;
+        mixSet.overloadLevel = p.mixOverloadVol;
+        mixSet.overloadOn = p.mixOverloadOn;
+
+        const float mixerOut = mixer_.process(mixIn, mixSet);
+
+        // Dual Authentic Minimoog ADS Contours
+        const double fEnv = filterEnv_.process(p.fEnvAttack, p.fEnvDecay, p.fEnvSustain, p.decaySwitchOn);
+        const double aEnv = ampEnv_.process(p.aEnvAttack, p.aEnvDecay, p.aEnvSustain, p.decaySwitchOn);
+
+        // Smooth base cutoff to eliminate zipper noise on UI sweeps
+        const double baseCut = cutoffSmoother_.process(static_cast<double>(p.filterCutoff));
+
+        // Keyboard Tracking: KBD CTRL 1 = 1/3, KBD CTRL 2 = 2/3, both = 1.0 (exact 12-TET pitch tracking!)
+        const double kbdTrack = (p.filterKbd1 ? (1.0 / 3.0) : 0.0)
+                                + (p.filterKbd2 ? (2.0 / 3.0) : 0.0);
+        const double kbdOctaves = kbdTrack * (glidedMidi - 69.0) / 12.0;
+
+        // Filter Contour opens cutoff up to +6.5 octaves
+        const double envOctaves = fEnv * static_cast<double>(p.filterContour) * 6.5;
+
+        // Audio-rate / LFO Filter FM when FILTER MOD switch is ON (up to +/- 3.8 octaves!)
+        const double fmOctaves = p.filterModOn
+                                     ? (static_cast<double>(modSource) * modDepth * 3.8)
+                                     : 0.0;
+
+        const double modCutoffHz = baseCut * std::pow(2.0, kbdOctaves + envOctaves + fmOctaves);
+
+        // 4x Oversampled ZDF Nonlinear 24 dB/oct Transistor Ladder Filter
+        const double bassComp = p.filterBassComp ? 0.32 : 0.0;
+        const float filtered = filter_.process(mixerOut, modCutoffHz, static_cast<double>(p.filterEmphasis), bassComp);
+
+        // Final discrete VCA (gentle analog saturation on peaks + contour amplitude)
+        const float vcaOut = dsp::fastTanh(filtered * static_cast<float>(aEnv) * velocity_ * 1.15f);
+        lastVcaOut_ = vcaOut;
+        return vcaOut;
+    }
+
+private:
+    double sampleRate_ = 48000.0;
+    double invSampleRate_ = 1.0 / 48000.0;
+    uint32_t voiceIndex_ = 0;
+
+    dsp::MoogVco osc1_;
+    dsp::MoogVco osc2_;
+    dsp::MoogVco osc3_;
+    dsp::MoogNoise noise_;
+    dsp::MoogMixer mixer_;
+    dsp::MoogLadderFilter filter_;
+    dsp::MoogContour filterEnv_;
+    dsp::MoogContour ampEnv_;
+    dsp::OnePoleSmoother glideSmoother_;
+    dsp::OnePoleSmoother cutoffSmoother_;
+
+    double lfoPhase_ = 0.0;
+    float lastVcaOut_ = 0.0f;
+    int activeNote_ = -1;
+    bool held_ = false;
+    float velocity_ = 1.0f;
+    double targetPitch_ = 60.0;
+    double paraNote1_ = 60.0, paraNote2_ = 60.0, paraNote3_ = 60.0;
+    uint64_t age_ = 0;
+};
+
+} // namespace moogx

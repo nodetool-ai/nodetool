@@ -2,6 +2,10 @@
 
 #include "miniaudio.h"
 
+#if defined(__APPLE__) && defined(MA_SUPPORT_COREAUDIO)
+#include <CoreAudio/CoreAudio.h>
+#endif
+
 #include <algorithm>
 #include <utility>
 #include <vector>
@@ -17,13 +21,55 @@ struct PlaybackDevice::Impl {
     bool contextReady = false;
     bool deviceReady = false;
     Callbacks callbacks;
+#if defined(__APPLE__) && defined(MA_SUPPORT_COREAUDIO)
+    AudioObjectID overloadDeviceId = kAudioObjectUnknown;
+#endif
 
     Impl() = default;
     Impl(const Impl&) = delete;
     Impl& operator=(const Impl&) = delete;
     ~Impl() { close(); }
 
+#if defined(__APPLE__) && defined(MA_SUPPORT_COREAUDIO)
+    static OSStatus coreAudioOverloadListener(AudioObjectID, UInt32, const AudioObjectPropertyAddress*,
+                                              void* user) noexcept {
+        const auto& cbs = static_cast<Impl*>(user)->callbacks;
+        if (cbs.overload) {
+            cbs.overload(cbs.user);
+        }
+        return noErr;
+    }
+
+    void attachCoreAudioOverloadListener() {
+        if (!deviceReady || !callbacks.overload || device.pContext->backend != ma_backend_coreaudio) {
+            return;
+        }
+        const AudioObjectID id = device.coreaudio.deviceObjectIDPlayback;
+        if (id == kAudioObjectUnknown) {
+            return;
+        }
+        const AudioObjectPropertyAddress address{
+            kAudioDeviceProcessorOverload, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+        if (AudioObjectAddPropertyListener(id, &address, &Impl::coreAudioOverloadListener, this) == noErr) {
+            overloadDeviceId = id;
+        }
+    }
+
+    void detachCoreAudioOverloadListener() {
+        if (overloadDeviceId == kAudioObjectUnknown) {
+            return;
+        }
+        const AudioObjectPropertyAddress address{
+            kAudioDeviceProcessorOverload, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+        AudioObjectRemovePropertyListener(overloadDeviceId, &address, &Impl::coreAudioOverloadListener, this);
+        overloadDeviceId = kAudioObjectUnknown;
+    }
+#endif
+
     void close() {
+#if defined(__APPLE__) && defined(MA_SUPPORT_COREAUDIO)
+        detachCoreAudioOverloadListener();
+#endif
         // ma_device_uninit stops the device and waits for its callbacks.
         if (deviceReady) {
             ma_device_uninit(&device);
@@ -97,6 +143,9 @@ std::unique_ptr<PlaybackDevice> PlaybackDevice::open(const Config& config, const
     }
     if (ma_device_init(&impl->context, &device, &impl->device) != MA_SUCCESS) return fail("cannot open the audio device");
     impl->deviceReady = true;
+#if defined(__APPLE__) && defined(MA_SUPPORT_COREAUDIO)
+    impl->attachCoreAudioOverloadListener();
+#endif
 
     auto result = std::make_unique<PlaybackDevice>(Key{}, std::move(impl));
     const Impl& d = *result->m_impl;
@@ -120,6 +169,14 @@ void PlaybackDevice::close() {
     m_impl->close();
 }
 
+int PlaybackDevice::periodFrames() const {
+    return static_cast<int>(m_impl->device.playback.internalPeriodSizeInFrames);
+}
+
+double PlaybackDevice::internalSampleRate() const {
+    return static_cast<double>(m_impl->device.playback.internalSampleRate);
+}
+
 PlaybackDevice::Latency PlaybackDevice::outputLatency() const {
     const Impl& d = *m_impl;
     Latency latency;
@@ -135,7 +192,7 @@ PlaybackDevice::Latency PlaybackDevice::outputLatency() const {
 #endif
     // Elsewhere: the device buffer.
     latency.seconds = static_cast<double>(d.device.playback.internalPeriodSizeInFrames * d.device.playback.internalPeriods) /
-                      m_sampleRate;
+                      internalSampleRate();
     return latency;
 }
 

@@ -15,11 +15,8 @@ namespace {
 using nt::remix::activeRemix;
 
 QJsonObject clipById(TimelineModel* model, const QString& id) {
-    if (!model) { return {}; }
-    for (const auto& value : model->clipsJson()) {
-        if (value.toObject().value("id").toString() == id) { return value.toObject(); }
-    }
-    return {};
+    const auto* clip = model ? model->findClip(id) : nullptr;
+    return clip ? model->clipObject(*clip) : QJsonObject{};  // json-boundary: the remix functions take the clip as JSON
 }
 // The clip an action works on: the one under the pointer, else the first selected audio clip.
 QString target(TimelineModel* model, const QStringList& selection, const QVariantMap& context) {
@@ -45,6 +42,9 @@ TimelineModel* modelOf(const QVariantMap& context) {
 // The clip an item is about: the one the clip menu carries, else the target the menu bar's
 // context (gestures and timeline) selects.
 QJsonObject clipOf(const QVariantMap& context) {
+    // Menu contexts contain presentation fields. Take metadata stays in the model.
+    const auto current = clipById(modelOf(context), targetOf(context));
+    if (!current.isEmpty()) { return current; }
     if (context.contains("clip")) {
         const auto clip = QJsonObject::fromVariantMap(context.value("clip").toMap());
         if (!clip.isEmpty()) { return clip; }
@@ -64,8 +64,8 @@ RemixSession* sessionOf(ClipGestureController& g) {
 }
 
 const bool registered = [] {
-    nt::app::registerEdit("clip.remix", nt::remix::applyRemix);
-    nt::app::registerEdit("clip.remix.revert", nt::remix::revertRemix);
+    nt::app::registerEdit("clip.remix", nt::remix::typed::applyRemix);
+    nt::app::registerEdit("clip.remix.revert", nt::remix::typed::revertRemix);
 
     using C = ClipGestureController&;
     using V = const QVariantMap&;

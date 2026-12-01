@@ -1,6 +1,7 @@
 #include "model/TimelineJson.h"
 #include "preview/SceneEval.h"
 #include "scene/ClipScene.h"
+#include "TestDocument.h"
 #include "motion/beat/Beat.h"
 #include <QTest>
 #include <QFileInfo>
@@ -40,15 +41,15 @@ private slots:
         auto& source = timeline.clips[0];
         auto& follower = timeline.clips[1];
         source.startMs = 1000; source.durationMs = 4000; source.opacity = 1;
-        source.raw.insert("animations", QJsonArray{QJsonObject{{"id", "beat"}, {"enabled", true}, {"role", "in"},
+        nt::testjson::put(source, "animations", QJsonArray{QJsonObject{{"id", "beat"}, {"enabled", true}, {"role", "in"},
             {"preset", "fade"}, {"durationMs", 1000}, {"delayMs", 100},
             {"beat", QJsonObject{{"scope", "sequence"}, {"index", 4}, {"offsetMs", 50}}}}});
-        source.scene = nt::scene::parseClipScene(source.raw);
+        source.scene = nt::testjson::parse(source);
         follower.startMs = 1000; follower.durationMs = 4000;
-        follower.raw.insert("animationLinks", QJsonArray{QJsonObject{{"target", "opacity"},
+        nt::testjson::put(follower, "animationLinks", QJsonArray{QJsonObject{{"target", "opacity"},
             {"sourceClipId", QString::fromStdString(source.id)}, {"source", "opacity"}}});
-        follower.scene = nt::scene::parseClipScene(follower.raw);
-        timeline.raw.insert("tempo", QJsonObject{{"bpm", 60}, {"offsetMs", 200}});
+        follower.scene = nt::testjson::parse(follower);
+        nt::testjson::put(timeline, "tempo", QJsonObject{{"bpm", 60}, {"offsetMs", 200}});
         for (int i = 0; i < 3; ++i) {
             const auto layers = nt::activeLayersAt(timeline, 3500);
             const auto found = std::find_if(layers.begin(), layers.end(), [&](const auto& layer) { return layer.clipId == follower.id; });
@@ -62,15 +63,15 @@ private slots:
         auto& timeline = *result.timeline;
         auto& clip = timeline.clips.front();
         clip.startMs = 0; clip.durationMs = 4000;
-        clip.raw.insert("repeater", QJsonObject{{"count", 2}, {"timeStepMs", 100}});
-        clip.raw.insert("temporalEcho", QJsonObject{{"copies", 1}, {"intervalMs", 50}, {"opacityDecay", 1}});
+        nt::testjson::put(clip, "repeater", QJsonObject{{"count", 2}, {"timeStepMs", 100}});
+        nt::testjson::put(clip, "temporalEcho", QJsonObject{{"copies", 1}, {"intervalMs", 50}, {"opacityDecay", 1}});
         const auto animation = [](const char* scope) {
             return QJsonObject{{"id", "beat"}, {"enabled", true}, {"role", "in"}, {"preset", "slide"},
                 {"durationMs", 1000}, {"easing", "linear"}, {"beat", QJsonObject{{"scope", scope}, {"index", 2}}}};
         };
         for (const char* scope : {"sequence", "clip"}) {
-            clip.raw.insert("animations", QJsonArray{animation(scope)});
-            clip.scene = nt::scene::parseClipScene(clip.raw);
+            nt::testjson::put(clip, "animations", QJsonArray{animation(scope)});
+            clip.scene = nt::testjson::parse(clip);
             const auto layers = nt::activeLayersAt(timeline, 750);
             const auto x = [&](const std::string& suffix) {
                 const auto it = std::find_if(layers.begin(), layers.end(), [&](const auto& layer) { return layer.clipId == clip.id + suffix; });
@@ -91,14 +92,14 @@ private slots:
         }
         auto group = clip;
         group.id = "beat-group"; group.mediaType = nt::MediaType::Group;
-        group.raw.remove("repeater"); group.raw.remove("temporalEcho");
-        group.raw.insert("mediaType", "group"); group.raw.insert("animations", QJsonArray{animation("sequence")});
-        group.scene = nt::scene::parseClipScene(group.raw);
+        nt::testjson::drop(group, "repeater"); nt::testjson::drop(group, "temporalEcho");
+        nt::testjson::put(group, "mediaType", "group"); nt::testjson::put(group, "animations", QJsonArray{animation("sequence")});
+        group.scene = nt::testjson::parse(group);
         timeline.clips.push_back(group);
         auto& child = timeline.clips[1];
         child.startMs = 0; child.durationMs = 4000;
-        child.raw.insert("parentId", "beat-group");
-        child.scene = nt::scene::parseClipScene(child.raw);
+        nt::testjson::put(child, "parentId", "beat-group");
+        child.scene = nt::testjson::parse(child);
         const auto layers = nt::activeLayersAt(timeline, 750);
         const auto found = std::find_if(layers.begin(), layers.end(), [&](const auto& layer) { return layer.clipId == child.id; });
         QVERIFY(found != layers.end());
@@ -112,20 +113,20 @@ private slots:
         auto& timeline = *result.timeline;
         auto& clip = timeline.clips.front();
         clip.startMs = 1000; clip.durationMs = 4000;
-        clip.raw.insert("animations", QJsonArray{QJsonObject{{"id", "beat"}, {"enabled", true}, {"role", "in"},
+        nt::testjson::put(clip, "animations", QJsonArray{QJsonObject{{"id", "beat"}, {"enabled", true}, {"role", "in"},
             {"preset", "fade"}, {"durationMs", 1000}, {"delayMs", 100},
             {"beat", QJsonObject{{"scope", "sequence"}, {"index", 4}, {"offsetMs", 50}}}}});
-        clip.scene = nt::scene::parseClipScene(clip.raw);
-        timeline.raw.insert("tempo", QJsonObject{{"bpm", 60}, {"offsetMs", 200}});
-        const auto original = clip.raw;
+        clip.scene = nt::testjson::parse(clip);
+        nt::testjson::put(timeline, "tempo", QJsonObject{{"bpm", 60}, {"offsetMs", 200}});
+        const auto original = nt::testjson::json(clip);
         const auto layers = nt::activeLayersAt(timeline, 3500);
         const auto found = std::find_if(layers.begin(), layers.end(), [&](const auto& layer) { return layer.clipId == clip.id; });
         QVERIFY(found != layers.end());
         qInfo().noquote() << "BEAT_SAMPLE" << found->opacity;
         QVERIFY(std::abs(found->opacity - 0.385875) < 1e-9);
         const auto defs = clip.scene->animations;
-        const auto animations = clip.raw.value("animations").toArray();
-        const auto tempo = timeline.raw.value("tempo").toObject();
+        const auto animations = nt::testjson::json(clip).value("animations").toArray();
+        const auto tempo = nt::testjson::json(timeline).value("tempo").toObject();
         const auto originalDefs = nt::motion::resolvedBeatDefinitions(defs, animations, 1000, tempo);
         const auto repeatedDefs = nt::motion::resolvedBeatDefinitions(defs, animations, 1500, tempo);
         const auto originalCompiled = nt::scene::compileAnimations(*originalDefs, 4000, {});
@@ -133,7 +134,7 @@ private slots:
         const auto originalSample = nt::scene::sampleAnimations(originalCompiled, 2500, {});
         const auto repeatedSample = nt::scene::sampleAnimations(repeatedCompiled, 2000, {});
         QVERIFY(std::abs(originalSample.opacity - repeatedSample.opacity) < 1e-9);
-        QCOMPARE(clip.raw, original);
+        QCOMPARE(nt::testjson::json(clip), original);
     }
 };
 QTEST_GUILESS_MAIN(TestBeat)

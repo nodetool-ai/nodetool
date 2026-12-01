@@ -1,9 +1,9 @@
+#include "model/DocumentJsonView.h"
 #include "server/AutosaveController.h"
 #include "server/ServerTimelineProbe.h"
 #include "server/AssetCache.h"
 #include "server/sync/DocumentApplier.h"
 
-#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QEventLoop>
@@ -24,6 +24,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <future>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -35,11 +37,7 @@ namespace {
 // native-rules #14: namespace-scope mutable atomic counter shared by all controllers
 std::atomic<int> liveWorkers{0};
 
-QByteArray contentHash(const QJsonObject& document) {
-    return QCryptographicHash::hash(QJsonDocument(document).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256);
-}
-
-QJsonObject saveContent(const QJsonObject& raw) {
+QJsonObject saveContentOf(const QJsonObject& raw) {
     QJsonObject content{{QStringLiteral("document"), documentForSave(raw)}};
     for (const auto* key : {"fps", "width", "height"}) {
         content.insert(QLatin1String(key), raw.value(QLatin1String(key)));
@@ -47,16 +45,65 @@ QJsonObject saveContent(const QJsonObject& raw) {
     return content;
 }
 
+QJsonObject rawOf(const nt::schema::Root& root) { return root ? root->toJson() : QJsonObject{}; }
+
+// The typed save projection: the document with the sequence-row fields that a
+// save does not send cleared. fps, width and height stay, as in saveContent.
+nt::schema::Document saveProjection(const nt::schema::Document& doc) {
+    auto projected = doc;
+    projected.editCold([](auto& cold) {
+        cold.id.clear();
+        cold.projectId.clear();
+        cold.workflowId.reset();
+        cold.name.clear();
+        cold.durationMs = 0;
+        cold.createdAt.clear();
+        cold.updatedAt.clear();
+        cold.schemaVersion.reset();
+    });
+    using Field = nt::schema::Document::Field;
+    for (const Field field : {Field::Id, Field::ProjectId, Field::Name, Field::DurationMs, Field::CreatedAt, Field::UpdatedAt}) {
+        projected.setOmitted(field);
+    }
+    // A row key with a wrong JSON type is in `extras` (D2). The save drops it too.
+    for (const char* key : {"id", "projectId", "workflowId", "name", "durationMs", "createdAt", "updatedAt",
+                            "schemaVersion"}) {
+        projected.extras.remove(QLatin1String(key));
+    }
+    return projected;
+}
+
+bool sameDocument(const nt::schema::Root& a, const nt::schema::Root& b) {
+    return a == b || (a && b && *a == *b);
+}
+
 // No answer, a server error or throttling: worth another try. A conflict or
 // a rejected document is not.
 bool transient(const QueryResult& r) {
     if (r.error.code == u"WRONG_SERVER") return false;  // never written, never retried
     const int status = r.error.httpStatus;
+    if (status >= 400 && status < 500) {
+        return status == 408 || status == 429;
+    }
     return r.error.code == u"NETWORK" || r.error.code == u"TIMEOUT" || r.error.code == u"TOO_MANY_REQUESTS" ||
            r.error.code == u"INTERNAL_SERVER_ERROR" || status == 0 || status == 429 || status >= 500;
 }
 
 }  // namespace
+
+QJsonObject documentForSave(const nt::schema::Root& root) { return documentForSave(rawOf(root)); }
+
+QJsonObject saveContent(const nt::schema::Root& root) { return saveContentOf(rawOf(root)); }
+
+bool sameSaveContent(const nt::schema::Root& a, const nt::schema::Root& b) {
+    if (a == b) { return true; }
+    if (!a || !b) { return false; }
+    return saveProjection(*a) == saveProjection(*b);
+}
+
+nt::schema::Root rootFromJson(const QJsonObject& rawSequence) {
+    return std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(rawSequence));
+}
 
 QJsonObject documentForSave(const QJsonObject& raw) {
     QJsonObject doc = raw;
@@ -79,15 +126,20 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
       m_base(std::move(baseUpdatedAt)),
       m_client(std::make_unique<ServerClient>(m_target.server, m_target.token)) {
     m_client->setExpectedInstance(m_target.expectedInstance);
-    m_ackHash = currentHash();  // the loaded content is what the server holds
-    m_committedHash = m_ackHash;
-    m_mergeBase = sync::mergeDocumentOf(m_document());
+    m_ackRoot = m_document();  // the loaded content is what the server holds
+    m_committedRoot = m_ackRoot;
+    m_mergeBase = sync::mergeDocumentOf(rawOf(m_ackRoot));
     const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     if (!appData.isEmpty()) m_fallbackDirs << QDir(appData).filePath(QStringLiteral("recovery"));
     m_fallbackDirs << QDir(QDir::tempPath()).filePath(QStringLiteral("nodetool-timeline-recovery"));
     findEarlierCopies();
+    m_timer.setTimerType(Qt::PreciseTimer);
     m_timer.setSingleShot(true);
-    m_timer.setInterval(750);  // D34
+    m_timer.setInterval(5000);  // D34: 5 s idle, at most 30 s of continued edits.
+    m_deadline.setTimerType(Qt::PreciseTimer);
+    m_deadline.setSingleShot(true);
+    m_deadline.setInterval(30000);
+    connect(&m_deadline, &QTimer::timeout, this, &AutosaveController::debounceExpired);
     connect(&m_timer, &QTimer::timeout, this, &AutosaveController::debounceExpired);
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, [this]() {
@@ -108,6 +160,7 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
 }
 
 AutosaveController::~AutosaveController() {
+    if ((m_timer.isActive() || m_deadline.isActive()) && !m_quitDeadline) { flushBeforeQuit(2000); }
     m_changes.reset();
     // Fetch workers own their inputs and result and delete themselves after
     // finishing. Both workers share one shutdown wait budget.
@@ -180,7 +233,8 @@ void AutosaveController::startExternalSync() {
 
 void AutosaveController::syncOpenProject() {
     if (m_changes) {
-        m_changes->setOpenProject(m_document().value(u"projectId").toString());
+        const auto root = m_document();
+        m_changes->setOpenProject(root && root->has(nt::schema::Document::Field::ProjectId) ? root->projectId() : QString());
     }
 }
 
@@ -192,6 +246,7 @@ void AutosaveController::externalChanged(QString event, QString updatedAt, QJson
         m_fetchedLeases.clear();
         m_externalConflicts.clear();
         m_timer.stop();
+        m_deadline.stop();
         m_retry.stop();
         keepConflictCopy();
         m_externalState = QStringLiteral("deleted");
@@ -231,7 +286,7 @@ void AutosaveController::processExternal() {
         return;
     }
     if (m_fetched) {
-        if (currentHash() != m_committedHash) {
+        if (previewActive()) {
             m_externalRetry.start();
             return;
         }
@@ -259,7 +314,7 @@ void AutosaveController::processExternal() {
     if (m_fetching || !m_pendingExternal || m_recoveryStopped) {
         return;
     }
-    if (currentHash() != m_committedHash) {
+    if (previewActive()) {
         m_externalRetry.start();
         return;
     }
@@ -282,6 +337,7 @@ void AutosaveController::fetchExternal(bool recovery) {
         m_activeWithoutOps = true;
     }
     m_timer.stop();
+    m_deadline.stop();
     m_retry.stop();
     m_externalState = recovery ? QStringLiteral("recovering") : QStringLiteral("fetching");
     m_fetchElapsed.start();
@@ -339,8 +395,8 @@ void AutosaveController::fetchExternal(bool recovery) {
 
 bool AutosaveController::applyFetched() {
     const auto& resolved = *m_fetched;
-    const auto& serverRaw = resolved.raw;
-    const QString revision = serverRaw.value("updatedAt").toString();
+    const QString revision = resolved.document().updatedAtOr();
+    const auto serverRaw = DocumentJsonView().document(resolved.root);  // json-boundary: the sync merge and applier take a JSON document
     // web/src/stores/timeline/TimelineStore.ts:1998-2006, and
     // useTimelineExternalSync.ts:107-131: recheck revision AND dirty after fetch.
     const auto candidate = QDateTime::fromString(revision, Qt::ISODateWithMs);
@@ -370,7 +426,7 @@ bool AutosaveController::applyFetched() {
         }
         const bool hasOps = m_activeHasOps && (!m_pendingExternal || m_pendingHasOps);
         try {
-            const auto merged = sync::mergeTimelineDocuments(m_mergeBase, sync::mergeDocumentOf(m_document()),
+            const auto merged = sync::mergeTimelineDocuments(m_mergeBase, sync::mergeDocumentOf(rawOf(m_document())),
                 sync::mergeDocumentOfSequence(serverRaw, m_mergeBase),
                 hasOps ? std::optional{ops} : std::nullopt, m_activeWithoutOps);
             raw = sync::applyMergeDocument(serverRaw, merged.doc);
@@ -413,10 +469,10 @@ bool AutosaveController::applyFetched() {
         });
     }
     m_base = revision;
-    m_ackHash = contentHash(saveContent(serverRaw));
+    m_ackRoot = rootFromJson(serverRaw);
     m_ackComplete = true;
     m_mergeBase = nextBase;
-    m_committedHash = currentHash();
+    m_committedRoot = m_document();
     QHash<QString, const nt::Clip*> resolvedClips;
     if (!conflicts.isEmpty()) {
         for (const auto& clip : resolved.clips) {
@@ -482,7 +538,7 @@ QVariantList AutosaveController::externalConflicts() const {
 }
 
 bool AutosaveController::acceptExternalConflict(const QString& id, QObject* timeline) {
-    if (!timeline || m_saving || m_fetching || currentHash() != m_committedHash) {
+    if (!timeline || m_saving || m_fetching || previewActive()) {
         return false;
     }
     for (qsizetype i = 0; i < m_externalConflicts.size(); ++i) {
@@ -540,17 +596,18 @@ void AutosaveController::clearLocalCopyIfClean() {
     }
     if (!m_keptCopy.isEmpty() && !QFile::exists(m_keptCopy)) {
         m_keptCopy.clear();
-        m_copyHash.clear();
+        m_copyRoot = {};
         m_recoveryError.clear();
     }
 }
 
-QByteArray AutosaveController::currentHash() const { return contentHash(saveContent(m_document())); }
+bool AutosaveController::previewActive() const { return !sameSaveContent(m_document(), m_committedRoot); }
 
-bool AutosaveController::dirty() const { return currentHash() != m_ackHash; }
+// D22: the current root against the root that the server acknowledged.
+bool AutosaveController::dirty() const { return !sameSaveContent(m_document(), m_ackRoot); }
 
 QString AutosaveController::keptCopy() const {
-    return contentHash(m_document()) == m_copyHash ? m_keptCopy : QString();
+    return sameDocument(m_document(), m_copyRoot) ? m_keptCopy : QString();
 }
 
 QString AutosaveController::recoveryError() const {
@@ -573,9 +630,9 @@ void AutosaveController::syncClean() {
 
 void AutosaveController::documentChanged() {
     if (m_syncing) return;
-    const auto committed = currentHash();
-    const bool newEdit = committed != m_committedHash;
-    m_committedHash = committed;
+    const auto committed = m_document();
+    const bool newEdit = !sameSaveContent(committed, m_committedRoot);
+    m_committedRoot = committed;
     syncClean();
     if (m_deleted || m_conflict) {
         keepConflictCopy();
@@ -595,26 +652,31 @@ void AutosaveController::documentChanged() {
 
 void AutosaveController::setAutosave(bool on) {
     m_autosave = on;
-    if (!on) m_timer.stop();
+    if (!on) { m_timer.stop(); m_deadline.stop(); }
     else if (dirty()) {
         scheduleSave();
     }
 }
 
 void AutosaveController::scheduleSave() {
-    if (m_autosave) m_timer.start();  // restarts: 750 ms after the last command
+    if (m_autosave) {
+        if (!m_deadline.isActive()) { m_deadline.start(); }
+        m_timer.start();
+    }
 }
 
 void AutosaveController::debounceExpired() {
     if (!m_autosave || m_saving || m_fetching || m_flushing) {
         return;
     }
-    if (currentHash() != m_committedHash) {
+    if (previewActive()) {
         // replaceClips previews emit no undo notification. Cancellation also
         // emits none, so keep checking until the committed content returns.
         m_timer.start();
         return;
     }
+    m_timer.stop();
+    m_deadline.stop();
     syncClean();
     if (m_recoveryStopped || m_deleted) {
         keepConflictCopy();
@@ -681,7 +743,7 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         return false;
     };
     if (!timeline || earlierCopy().isEmpty() || m_saving || m_restoringEarlier ||
-        currentHash() != m_committedHash) {
+        previewActive()) {
         return fail(QStringLiteral("The earlier copy cannot be restored during an edit or save."));
     }
     QFile file(earlierCopy());
@@ -729,7 +791,7 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
 
     const ServerOpenOptions options{m_target.server, m_target.timelineId, m_cache,
         m_target.token, true, m_target.expectedInstance, {}};
-    const QByteArray startingHash = currentHash();
+    const auto startingRoot = m_document();
     const QPointer<AutosaveController> guard(this);
     const QPointer<QObject> target(timeline);
     // native-rules #1: std::shared_ptr result shared with the worker, no justification comment
@@ -739,10 +801,10 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
     auto* worker = QThread::create([options, raw, result] {
         *result = resolveProbedTimelineDocumentMedia(options, raw);
     });
-    connect(worker, &QThread::finished, this, [guard, target, result, raw, startingHash] {
+    connect(worker, &QThread::finished, this, [guard, target, result, raw, startingRoot] {
         if (!guard) return;
         guard->m_restoringEarlier = false;
-        if (!target || guard->m_saving || guard->currentHash() != startingHash) {
+        if (!target || guard->m_saving || !sameSaveContent(guard->m_document(), startingRoot)) {
             guard->m_earlierCopyError = QStringLiteral("The timeline changed while loading earlier media. Restore the copy again.");
             emit guard->stateChanged();
             return;
@@ -849,14 +911,49 @@ void AutosaveController::removeCopy(const QString& suffix) const {
 
 SaveResult AutosaveController::saveNow() { return save(*m_client); }
 
+AutosaveController::Encoded AutosaveController::encodeOnWorker(const nt::schema::Root& root) {
+    // The worker owns the promise and a copy of the root pointer. The nodes
+    // are immutable, so it reads them with no lock (D8). This thread waits in
+    // an event loop, as ServerClient::mutate does, so edits can arrive.
+    std::promise<Encoded> done;
+    auto result = done.get_future();
+    QEventLoop loop;
+    std::unique_ptr<QThread> worker(QThread::create(
+        [root, hook = m_beforeEncode, done = std::move(done)]() mutable {
+            if (hook) { hook(); }
+            Encoded encoded;
+            encoded.document = rawOf(root);
+            encoded.content = saveContentOf(encoded.document);
+            done.set_value(std::move(encoded));
+        }));
+    connect(worker.get(), &QThread::finished, &loop, &QEventLoop::quit);
+    worker->start();
+    loop.exec();
+    worker->wait();
+    return result.get();
+}
+
+SaveDocumentResult AutosaveController::saveDocument() {
+    m_timer.stop();
+    m_deadline.stop();
+    m_retry.stop();
+    const auto result = saveNow();
+    QString error = result.error;
+    if (!result.ok && !result.recoveryError.isEmpty()) {
+        if (!error.isEmpty()) error += QStringLiteral("; ");
+        error += result.recoveryError;
+    }
+    return {.ok = result.ok, .error = error, .conflict = result.conflict};
+}
+
 SaveResult AutosaveController::keepConflictCopy() {
     SaveResult result;
     result.conflict = true;
     result.error = QStringLiteral("a conflict is open; edits are kept locally, not on the server");
     const auto current = m_document();
-    result.keptCopy = writeCopyWithFallbacks(QStringLiteral("local"), current, &result.recoveryError);
+    result.keptCopy = writeCopyWithFallbacks(QStringLiteral("local"), rawOf(current), &result.recoveryError);
     m_keptCopy = result.keptCopy;
-    m_copyHash = contentHash(current);
+    m_copyRoot = current;
     m_recoveryError = result.recoveryError;
     emit stateChanged();
     return result;
@@ -868,7 +965,7 @@ SaveResult AutosaveController::save(ServerClient& client) {
         result.error = QStringLiteral("a save is in flight");
         return result;
     }
-    if (currentHash() != m_committedHash) {
+    if (previewActive()) {
         result.error = QStringLiteral("an uncommitted preview is active; save waits for commit or cancellation");
         scheduleSave();
         return result;
@@ -885,10 +982,13 @@ SaveResult AutosaveController::save(ServerClient& client) {
     }
     m_saving = true;
     m_timer.stop();
+    m_deadline.stop();
     emit stateChanged();
-    const QJsonObject raw = m_document();
-    QJsonObject input = saveContent(raw);
-    const QByteArray sentHash = contentHash(input);
+    // D22: the request holds the root that it captured until its result arrives.
+    const auto captured = m_document();
+    const Encoded encoded = encodeOnWorker(captured);
+    const QJsonObject& raw = encoded.document;
+    QJsonObject input = encoded.content;
     input.insert(QStringLiteral("id"), m_target.timelineId);
     input.insert(QStringLiteral("baseUpdatedAt"), m_base);
     const QueryResult r = client.mutate(QStringLiteral("timeline.update"), input);
@@ -913,7 +1013,9 @@ SaveResult AutosaveController::save(ServerClient& client) {
         m_base = result.updatedAt;
         m_mergeBase = sync::mergeDocumentOf(raw);
         m_casRecoveries = 0;
-        m_ackHash = sentHash;  // acknowledged even when fields were dropped
+        // The captured root, never the current one: an edit made while the
+        // worker encoded or the request was out stays dirty (D22).
+        m_ackRoot = captured;  // acknowledged even when fields were dropped
         m_ackComplete = result.stripped.isEmpty();
         m_retryAttempt = 0;
         m_retry.stop();
@@ -923,14 +1025,15 @@ SaveResult AutosaveController::save(ServerClient& client) {
         if (!result.stripped.isEmpty()) {
             // D4: the server dropped these; the sent document keeps them.
             QString why;
-            const QJsonObject current = m_document();
+            const auto current = m_document();
             const QString previousCopy = keptCopy();
-            result.keptCopy = writeCopyWithFallbacks(QStringLiteral("stripped"), current, &why);
+            result.keptCopy = writeCopyWithFallbacks(QStringLiteral("stripped"), rawOf(current), &why);
             stripCopyWritten = !result.keptCopy.isEmpty();
             if (!stripCopyWritten) result.keptCopy = previousCopy;
             result.recoveryError = why;
+            result.ok = !result.keptCopy.isEmpty();
             m_keptCopy = result.keptCopy;
-            m_copyHash = contentHash(current);
+            m_copyRoot = current;
             m_recoveryError = why;
             std::fprintf(stderr, "save: warning: the server dropped %d field(s): %s; sent document kept in %s\n",
                          static_cast<int>(result.stripped.size()), qPrintable(result.stripped.join(u", ")),
@@ -948,7 +1051,7 @@ SaveResult AutosaveController::save(ServerClient& client) {
         }
         if (result.stripped.isEmpty() && !dirty()) {
             m_keptCopy.clear();
-            m_copyHash.clear();
+            m_copyRoot = {};
             m_recoveryError.clear();
         }
         clearLocalCopyIfClean();
@@ -957,7 +1060,7 @@ SaveResult AutosaveController::save(ServerClient& client) {
         return result;
     }
     // The current document, edits made during the request included.
-    const QJsonObject current = m_document();
+    const auto current = m_document();
     QString why;
     if (r.error.apiCode == u"ALREADY_EXISTS" || r.error.code == u"CONFLICT") {
         m_conflict = true;
@@ -977,10 +1080,10 @@ SaveResult AutosaveController::save(ServerClient& client) {
         return result;
     }
     result.error = r.describe();
-    result.keptCopy = writeCopy(QStringLiteral("recovery"), current, &why);
+    result.keptCopy = writeCopy(QStringLiteral("recovery"), rawOf(current), &why);
     result.recoveryError = why;
     m_keptCopy = result.keptCopy;
-    m_copyHash = contentHash(current);
+    m_copyRoot = current;
     m_recoveryError = why;
     m_lastError = result.error;
     if (!why.isEmpty()) m_lastError += QStringLiteral("; the recovery copy failed: %1").arg(why);
@@ -1003,6 +1106,7 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
     m_flushing = true;
     const auto finishFlush = qScopeGuard([this] { m_flushing = false; });
     m_timer.stop();
+    m_deadline.stop();
     m_retry.stop();
     if (!dirty() && m_ackComplete && !m_deleted) {
         return true;
@@ -1045,10 +1149,11 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
     const QString suffix = m_recoveryStopped || m_deleted || m_casRecoveries > 0 ? QStringLiteral("local")
                                      : !dirty() && !m_ackComplete ? QStringLiteral("stripped")
                                                                   : QStringLiteral("recovery");
-    const QJsonObject doc = m_document();
+    const auto root = m_document();
+    const QJsonObject doc = rawOf(root);
     const QString path = writeCopyWithFallbacks(suffix, doc, &m_recoveryError);
     m_keptCopy = path;
-    m_copyHash = contentHash(doc);
+    m_copyRoot = root;
     emit stateChanged();
     if (path.isEmpty()) {
         std::fprintf(stderr, "save: error: quitting with unsaved edits that no folder took: %s\n",

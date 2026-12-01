@@ -1,3 +1,4 @@
+#include "model/DocumentEdit.h"
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "LocalActivityStore.h"
 #include "export/ExportController.h"
@@ -38,7 +39,7 @@ private slots:
         nt::Timeline timeline;
         timeline.id = mode.toStdString();
         timeline.name = "Activity test";
-        timeline.raw = {{"id", mode}, {"name", "Activity test"}};
+        timeline.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"id", mode}, {"name", "Activity test"}}));
         TimelineModel model;
         model.setTimeline(std::move(timeline));
         const auto before = model.documentJson();
@@ -47,7 +48,7 @@ private slots:
         controller.setExecutable(QCoreApplication::applicationFilePath());
         QSignalSpy finished(&controller, &ExportController::finished);
         controller.start(output.filePath(mode + ".wav"), "wav");
-        const auto scope = nt::activity::localScope(model.timeline().raw);
+        const auto scope = nt::activity::localScope(model.documentObject());  // json-boundary: localScope takes a JSON document
         auto& store = nt::activity::LocalActivityStore::instance();
         QTRY_COMPARE(store.rows(scope).size(), 1);
         const auto id = store.rows(scope).first().toMap().value("id").toString();

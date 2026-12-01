@@ -1,4 +1,6 @@
 #include "ReframeEditing.h"
+#include "app/EditRegistry.h"
+#include "edit/ClipChromeEdits.h"
 #include "preview/SceneEval.h"
 #include "scene/ClipScene.h"
 #include <QJsonArray>
@@ -119,78 +121,88 @@ QJsonObject reframeViewportPointToSource(double x, double y, const QJsonObject& 
     return {{"x", clamp01(number(crop, "left") + (a.d * dx - a.c * dy) / det / number(g, "sourceWidth"))},
             {"y", clamp01(number(crop, "top") + (-a.b * dx + a.a * dy) / det / number(g, "sourceHeight"))}};
 }
-QJsonObject edit(QJsonObject doc, const QString& action, const QJsonObject& payload) {
-    auto clips = doc.value("clips").toArray();
+nt::app::EditResult editTyped(const nt::schema::Root& root, const QString& action, const QJsonObject& payload) {
+    using namespace nt::schema;
     const auto id = payload.value("clipId").toString();
     if (id.isEmpty()) {
-        return doc;
+        return {};
     }
-    for (qsizetype i = 0; i < clips.size(); ++i) {
-        auto clip = clips[i].toObject();
-        if (clip.value("id").toString() != id) {
-            continue;
+    const auto at = nt::edit::chrome::findClipRow(root, id);
+    if (!at || nt::edit::chrome::clipOrTrackLocked(root, root->clips[*at].get())) {
+        return {};
+    }
+    auto clip = root->clips[*at].get();
+    if (action == "setClipCropEdge") {
+        const auto edge = payload.value("edge").toString();
+        if (std::ranges::find(edges, edge) == edges.end() || !payload.value("value").isDouble()) {
+            return {};
         }
-        if (clip.value("locked").toBool()) {
-            return doc;
+        ClipCrop crop = clip.crop() ? clip.crop()->get() : ClipCrop{0, 0, 0, 0};
+        const double value = payload.value("value").toDouble();
+        if (edge == "left") { crop = crop.withLeft(value); }
+        else if (edge == "right") { crop = crop.withRight(value); }
+        else if (edge == "top") { crop = crop.withTop(value); }
+        else { crop = crop.withBottom(value); }
+        const bool keep = hasCrop({{"left", crop.leftOr()}, {"right", crop.rightOr()}, {"top", crop.topOr()}, {"bottom", crop.bottomOr()}});
+        clip.editCold([&](auto& cold) {
+            if (keep) { cold.crop = Box<ClipCrop>(std::move(crop)); } else { cold.crop.reset(); }
+        });
+        dropExtrasKey(clip.extras, QStringLiteral("crop"));
+    } else if (action == "setClipReframeSubject") {
+        const auto mode = payload.value("mode").toString();
+        if (mode != "auto" && mode != "center" && mode != "track") {
+            return {};
         }
-        for (const auto& value : doc.value("tracks").toArray()) {
-            const auto track = value.toObject();
-            if (track.value("id") == clip.value("trackId") && track.value("locked").toBool()) {
-                return doc;
-            }
-        }
-        if (action == "setClipCropEdge") {
-            const auto edge = payload.value("edge").toString();
-            if (std::ranges::find(edges, edge) == edges.end() || !payload.value("value").isDouble()) {
-                return doc;
-            }
-            auto crop = clip.contains("crop") ? clip.value("crop").toObject() : noCrop();
-            crop.insert(edge, payload.value("value"));
-            if (hasCrop(crop)) {
-                clip.insert("crop", crop);
-            } else {
-                clip.remove("crop");
-            }
-        } else if (action == "setClipReframeSubject") {
-            const auto mode = payload.value("mode").toString();
-            if (mode != "auto" && mode != "center" && mode != "track") {
-                return doc;
-            }
-            auto reframe = clip.value("reframe").toObject();
-            reframe.insert("mode", mode);
-            const auto trackId = payload.value("trackId").toString();
-            if (mode == "track" && !trackId.isEmpty()) {
-                reframe.insert("trackId", trackId);
-            } else {
-                reframe.remove("trackId");
-            }
-            clip.insert("reframe", reframe);
-        } else if (action == "addClipReframeKeyframe") {
-            for (const auto& key : {"sourceMs", "x", "y"}) {
-                if (!payload.value(key).isDouble() || !std::isfinite(payload.value(key).toDouble())) {
-                    return doc;
-                }
-            }
-            QJsonObject keyframe{
-                {"sourceMs", payload.value("sourceMs")}, {"x", payload.value("x")}, {"y", payload.value("y")}};
-            if (payload.contains("zoom")) {
-                if (!payload.value("zoom").isDouble() || !std::isfinite(payload.value("zoom").toDouble())) {
-                    return doc;
-                }
-                keyframe.insert("zoom", payload.value("zoom"));
-            }
-            const auto r = clip.contains("reframe") ? clip.value("reframe").toObject() : QJsonObject{{"mode", "auto"}};
-            clip.insert("reframe", addReframeKeyframe(r, keyframe));
-        } else if (action == "clearClipReframe") {
-            clip = clearReframe(clip);
+        ClipReframe reframe = clip.reframe() ? clip.reframe()->get() : ClipReframe{};
+        reframe.mode = *fromJsonString_ClipReframeMode(mode);
+        dropExtrasKey(reframe.extras, QStringLiteral("mode"));
+        const auto trackId = payload.value("trackId").toString();
+        if (mode == "track" && !trackId.isEmpty()) {
+            reframe.trackId = trackId;
         } else {
-            return doc;
+            reframe.trackId.reset();
         }
-        clips[i] = clip;
-        doc.insert("clips", clips);
-        return doc;
+        dropExtrasKey(reframe.extras, QStringLiteral("trackId"));
+        clip.editCold([&](auto& cold) { cold.reframe = Box<ClipReframe>(std::move(reframe)); });
+        dropExtrasKey(clip.extras, QStringLiteral("reframe"));
+    } else if (action == "addClipReframeKeyframe") {
+        for (const auto& key : {"sourceMs", "x", "y"}) {
+            if (!payload.value(key).isDouble() || !std::isfinite(payload.value(key).toDouble())) {
+                return {};
+            }
+        }
+        ReframeKeyframe keyframe;
+        keyframe.sourceMs = payload.value("sourceMs").toDouble();
+        keyframe.x = payload.value("x").toDouble();
+        keyframe.y = payload.value("y").toDouble();
+        if (payload.contains("zoom")) {
+            if (!payload.value("zoom").isDouble() || !std::isfinite(payload.value("zoom").toDouble())) {
+                return {};
+            }
+            keyframe.zoom = payload.value("zoom").toDouble();
+        }
+        ClipReframe reframe;
+        if (clip.reframe()) {
+            reframe = clip.reframe()->get();
+        } else {
+            reframe.mode = ClipReframeMode::Auto;
+        }
+        std::vector<ReframeKeyframe> keys;
+        if (reframe.keyframes) { keys.assign(reframe.keyframes->begin(), reframe.keyframes->end()); }
+        std::erase_if(keys, [&](const auto& key) { return key.sourceMsOr() == keyframe.sourceMs; });
+        keys.push_back(keyframe);
+        std::stable_sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) { return a.sourceMsOr() < b.sourceMsOr(); });
+        reframe.keyframes = List<ReframeKeyframe>(keys.begin(), keys.end());
+        dropExtrasKey(reframe.extras, QStringLiteral("keyframes"));
+        clip.editCold([&](auto& cold) { cold.reframe = Box<ClipReframe>(std::move(reframe)); });
+        dropExtrasKey(clip.extras, QStringLiteral("reframe"));
+    } else if (action == "clearClipReframe") {
+        if (clip.reframe()) { clip.editCold([](auto& cold) { cold.reframe.reset(); }); }
+        dropExtrasKey(clip.extras, QStringLiteral("reframe"));
+    } else {
+        return {};
     }
-    return doc;
+    return {nt::edit::chrome::replaceClipRow(root, *at, std::move(clip)), {}};
 }
 QJsonValue evaluate(const QJsonObject& r) {
     const auto op = r.value("op").toString();
@@ -204,7 +216,11 @@ QJsonValue evaluate(const QJsonObject& r) {
         return cropRectPx(r.value("crop").toObject(), r.value("width").toDouble(), r.value("height").toDouble());
     }
     if (op == "edit") {
-        return edit(r.value("doc").toObject(), r.value("action").toString(), r.value("payload").toObject());
+        const auto action = r.value("action").toString();
+        const auto payload = r.value("payload").toObject();
+        // json-boundary: the request carries the document as JSON.
+        return nt::app::applyTypedToRaw(r.value("doc").toObject(),
+                                        [&](const nt::schema::Root& root) { return editTyped(root, action, payload); });
     }
     const auto framing = r.value("reframe").toObject(), track = r.value("track").toObject();
     const auto time = r.value("sourceMs").toDouble();

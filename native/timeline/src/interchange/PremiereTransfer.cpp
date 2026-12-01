@@ -53,10 +53,11 @@ QString paramCurveNote(const nt::Timeline& timeline) {
     QStringList names;
     int clips = 0;
     for (const auto& clip : timeline.clips) {
-        const auto curves = clip.raw.value(u"paramCurves").toArray();
-        clips += curves.isEmpty() ? 0 : 1;
-        for (const auto& curve : curves) {
-            const auto property = curve.toObject().value(u"property").toString();
+        const auto& curves = clip.node.get().paramCurves;
+        clips += curves && !curves->empty() ? 1 : 0;
+        if (!curves) { continue; }
+        for (const auto& curve : *curves) {
+            const auto property = curve.propertyOr();
             const QString name = property == u"volumeDb"       ? QStringLiteral("Volume")
                                  : property == u"depthPx"      ? QStringLiteral("Depth")
                                  : property == u"perspective"  ? QStringLiteral("Perspective")
@@ -110,7 +111,7 @@ QString PremiereTransfer::unavailableReason() const {
 }
 
 QString PremiereTransfer::projectId() const {
-    return m_timeline ? m_timeline->timeline().raw.value("projectId").toString() : QString();
+    return m_timeline ? m_timeline->timeline().document().projectIdOr() : QString();
 }
 
 QString PremiereTransfer::localPath(const QString& location) {

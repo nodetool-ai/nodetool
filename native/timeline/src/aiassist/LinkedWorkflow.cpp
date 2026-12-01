@@ -1,5 +1,8 @@
 #include "aiassist/LinkedWorkflow.h"
 #include "aiassist/AssistDocument.h"
+#include "aiassist/JsonBoundary.h"
+#include "aiassist/StoryEdits.h"
+#include "edit/TypedEdits.h"
 #include "edit/clipboard/RawDocument.h"
 #include <QJsonArray>
 #include <QHash>
@@ -47,32 +50,6 @@ QJsonObject lineClip(const QString& scriptId, const QJsonObject& line, const QJs
     if (!words.isEmpty()) { clip.insert("caption", QJsonObject{{"words", words}}); }
     return clip;
 }
-QJsonObject updateClip(QJsonObject clip, const QJsonObject& fresh, const QJsonObject& take) {
-    for (const auto& key : {"name", "prompt", "speaker", "provider", "model", "voice"}) {
-        if (fresh.contains(key)) { clip.insert(key, fresh.value(key)); } else { clip.remove(key); }
-    }
-    if (clip.value("currentAssetId") == take.value("assetId")) { return clip; }
-    auto versions = clip.value("versions").toArray();
-    QJsonObject version;
-    for (const auto& candidate : versions) {
-        if (candidate.toObject().value("assetId") == take.value("assetId")) { version = candidate.toObject(); break; }
-    }
-    if (version.isEmpty()) {
-        version = {{"id", freshId()}, {"createdAt", take.value("createdAt")}, {"workflowUpdatedAt", take.value("createdAt")},
-            {"jobId", ""}, {"assetId", take.value("assetId")}, {"dependencyHash", ""}, {"paramOverridesSnapshot", QJsonObject{}},
-            {"status", "success"}, {"durationMs", fresh.value("durationMs")}, {"source", "generated"}};
-        versions.append(version);
-    }
-    clip.insert("currentAssetId", take.value("assetId"));
-    clip.insert("activeTakeId", version.value("id"));
-    clip.insert("versions", versions);
-    clip.insert("durationMs", fresh.value("durationMs"));
-    clip.insert("status", "generated");
-    if (fresh.contains("caption")) { clip.insert("caption", fresh.value("caption")); } else { clip.remove("caption"); }
-    clip.remove("inPointMs");
-    clip.remove("outPointMs");
-    return clip;
-}
 // Union occupied intervals once, then locate each new line without rescanning every clip.
 void occupy(std::map<double, double>& intervals, double start, double end) {
     auto it = intervals.lower_bound(start);
@@ -97,9 +74,66 @@ double firstFree(const std::map<double, double>& intervals, double start, double
     return start;
 }
 }
-QJsonObject reconcileScript(QJsonObject timeline, const QJsonObject& script) {
+QJsonObject reconcileScript(QJsonObject timeline, const QJsonObject& script) { return typed::viaTyped(timeline, typed::reconcileScript, script); }
+QJsonObject syncStoryboardShot(QJsonObject timeline, const QJsonObject& payload) { return typed::viaTyped(timeline, typed::syncStoryboardShot, payload); }
+}
+namespace nt::aiassist::typed {
+
+namespace {
+using schema::TimelineClip;
+// A line clip that follows a fresh take of its script line (the typed twin of `updateClip`).
+TimelineClip updatedLineClip(TimelineClip clip, const TimelineClip& fresh, const QJsonObject& take) {
+    clip = clip.withName(fresh.nameOr());
+    clip.editCold([&](auto& cold) {
+        cold.prompt = fresh.prompt();
+        cold.speaker = fresh.speaker();
+        cold.provider = fresh.provider();
+        cold.model = fresh.model();
+        cold.voice = fresh.voice();
+    });
+    for (const auto* key : {"name", "prompt", "speaker", "provider", "model", "voice"}) { schema::dropExtrasKey(clip.extras, QString::fromLatin1(key)); }
+    const QString assetId = take.value("assetId").toString();
+    if (clip.currentAssetIdOr() == assetId && clip.currentAssetId().has_value()) { return clip; }
+    auto versions = clip.versions();
+    QString versionId;
+    for (const auto& candidate : versions) {
+        if (candidate.assetIdOr() == assetId) { versionId = candidate.idOr(); break; }
+    }
+    if (versionId.isEmpty()) {
+        versionId = freshId();
+        schema::ClipVersion version;
+        if (take.value("createdAt").isString()) {
+            version = version.withCreatedAt(take.value("createdAt").toString()).withWorkflowUpdatedAt(take.value("createdAt").toString());
+        } else {
+            version.setOmitted(schema::ClipVersion::Field::CreatedAt, true);
+            version.setOmitted(schema::ClipVersion::Field::WorkflowUpdatedAt, true);
+        }
+        version = version.withId(versionId)
+                      .withJobId(QString()).withAssetId(assetId).withDependencyHash(QString()).withParamOverridesSnapshot(QJsonObject{})
+                      .withStatus(schema::ClipVersionStatus::Success);
+        version.durationMs = fresh.durationMsOr();
+        version.source = schema::ClipVersionSource::Generated;
+        versions = versions.push_back(std::move(version));
+    }
+    clip = clip.withVersions(std::move(versions)).withDurationMs(fresh.durationMsOr()).withStatus(schema::TimelineClipStatus::Generated);
+    clip.editCold([&](auto& cold) {
+        cold.currentAssetId = assetId;
+        cold.activeTakeId = versionId;
+        cold.caption = fresh.caption();
+    });
+    for (const auto* key : {"currentAssetId", "activeTakeId", "caption", "inPointMs", "outPointMs"}) { schema::dropExtrasKey(clip.extras, QString::fromLatin1(key)); }
+    clip.inPointMs.reset();
+    clip.outPointMs.reset();
+    return clip;
+}
+}  // namespace
+using app::EditResult;
+using schema::Box;
+using schema::TimelineClip;
+
+EditResult reconcileScript(const schema::Root& root, const QJsonObject& script) {
     const auto scriptId = script.value("id").toString();
-    if (scriptId.isEmpty()) { return timeline; }
+    if (scriptId.isEmpty()) { return {}; }
     const auto document = script.value("document").toObject();
     QHash<QString, QJsonObject> cast;
     for (const auto& value : document.value("cast").toArray()) { const auto speaker = value.toObject(); cast.insert(speaker.value("id").toString(), speaker); }
@@ -114,109 +148,119 @@ QJsonObject reconcileScript(QJsonObject timeline, const QJsonObject& script) {
             takes.insert(line.value("id").toString(), take);
         }
     }
-    QJsonArray clips;
+    std::vector<Box<TimelineClip>> clips;
     QHash<QString, qsizetype> owned;
     QString trackId;
-    for (const auto& value : timeline.value("clips").toArray()) {
-        auto clip = value.toObject();
-        const auto lineId = clip.value("scriptLineId").toString();
-        if (clip.value("scriptId").toString() == scriptId && !lineId.isEmpty()) {
-            if (trackId.isEmpty()) { trackId = clip.value("trackId").toString(); }
+    for (const auto& box : root->clips) {
+        const auto& clip = box.get();
+        const auto lineId = clip.scriptLineIdOr();
+        if (clip.scriptIdOr() == scriptId && !lineId.isEmpty()) {
+            if (trackId.isEmpty()) { trackId = clip.trackIdOr(); }
             if (!takes.contains(lineId)) { continue; }
-            owned.insert(lineId, clips.size());
+            owned.insert(lineId, static_cast<qsizetype>(clips.size()));
         }
-        clips.append(clip);
+        clips.push_back(box);
     }
     for (const auto& line : lines) {
         const auto id = line.value("id").toString();
         if (!owned.contains(id)) { continue; }
         const auto index = owned.value(id);
-        const auto clip = clips.at(index).toObject();
-        clips[index] = updateClip(clip, lineClip(scriptId, line, takes.value(id), cast, clip.value("trackId").toString(), clip.value("startMs").toDouble()), takes.value(id));
+        const auto& clip = clips[static_cast<std::size_t>(index)].get();
+        const auto fresh = lineClip(scriptId, line, takes.value(id), cast, clip.trackIdOr(), clip.startMsOr());
+        const auto updated = updatedLineClip(clip, newClip(fresh), takes.value(id));
+        if (!(updated == clip)) { clips[static_cast<std::size_t>(index)] = Box<TimelineClip>(updated); }
     }
-    auto tracks = timeline.value("tracks").toArray();
+    auto tracks = root->tracks;
     if (trackId.isEmpty() && !lines.isEmpty()) {
         trackId = freshId();
-        tracks.append(QJsonObject{{"id", trackId}, {"name", "Voiceover"}, {"type", "audio"}, {"index", tracks.size()}, {"visible", true}, {"locked", false}});
+        tracks = tracks.push_back(newTrack({{"id", trackId}, {"name", "Voiceover"}, {"type", "audio"}, {"index", static_cast<int>(tracks.size())},
+                                            {"visible", true}, {"locked", false}}));
     }
     std::map<double, double> occupied;
-    for (const auto& value : clips) {
-        const auto clip = value.toObject();
-        if (clip.value("trackId").toString() == trackId) { const auto start = clip.value("startMs").toDouble(); occupy(occupied, start, start + clip.value("durationMs").toDouble()); }
+    for (const auto& box : clips) {
+        const auto& clip = box.get();
+        if (clip.trackIdOr() == trackId) { occupy(occupied, clip.startMsOr(), clip.startMsOr() + clip.durationMsOr()); }
     }
     double anchor = 0;
     for (const auto& line : lines) {
         const auto id = line.value("id").toString();
-        QJsonObject clip;
-        if (owned.contains(id)) { clip = clips.at(owned.value(id)).toObject(); }
-        else {
-            clip = lineClip(scriptId, line, takes.value(id), cast, trackId, anchor);
-            const auto start = firstFree(occupied, anchor, clip.value("durationMs").toDouble());
-            clip.insert("startMs", start);
-            occupy(occupied, start, start + clip.value("durationMs").toDouble());
-            clips.append(clip);
+        double start, duration;
+        if (owned.contains(id)) {
+            const auto& clip = clips[static_cast<std::size_t>(owned.value(id))].get();
+            start = clip.startMsOr();
+            duration = clip.durationMsOr();
+        } else {
+            auto json = lineClip(scriptId, line, takes.value(id), cast, trackId, anchor);
+            duration = json.value("durationMs").toDouble();
+            start = firstFree(occupied, anchor, duration);
+            json.insert("startMs", start);
+            occupy(occupied, start, start + duration);
+            clips.push_back(Box<TimelineClip>(newClip(json)));
         }
-        anchor = clip.value("startMs").toDouble() + clip.value("durationMs").toDouble() + std::max(0.0, line.value("pauseAfterMs").toDouble());
+        anchor = start + duration + std::max(0.0, line.value("pauseAfterMs").toDouble());
     }
-    timeline.insert("tracks", tracks);
-    timeline.insert("clips", clips);
-    return timeline;
+    return finish(root, root->withTracks(std::move(tracks)).withClips(schema::Rows<TimelineClip>(clips.begin(), clips.end())));
 }
-QJsonObject syncStoryboardShot(QJsonObject timeline, const QJsonObject& payload) {
+
+EditResult syncStoryboardShot(const schema::Root& root, const QJsonObject& payload) {
     const auto assetId = payload.value("assetId").toString();
-    if (assetId.isEmpty()) { return timeline; }
-    auto clips = timeline.value("clips").toArray();
+    if (assetId.isEmpty()) { return {}; }
     QStringList boardIds;
     QSet<QString> seenBoards;
-    for (const auto& value : clips) {
-        const auto board = value.toObject().value("storyboardBoardId").toString();
+    for (const auto& box : root->clips) {
+        const auto board = box->storyboardBoardIdOr();
         if (!board.isEmpty() && !seenBoards.contains(board)) { boardIds.append(board); seenBoards.insert(board); }
     }
     const auto boardId = resolveId(payload.value("boardId").toString(), boardIds);
-    if (!boardId) { return timeline; }
+    if (!boardId) { return {}; }
     QStringList shotIds;
     QSet<QString> seenShots;
-    for (const auto& value : clips) {
-        const auto clip = value.toObject();
-        const auto shot = clip.value("storyboardShotId").toString();
-        if (clip.value("storyboardBoardId").toString() == *boardId && !shot.isEmpty() && !seenShots.contains(shot)) { shotIds.append(shot); seenShots.insert(shot); }
+    for (const auto& box : root->clips) {
+        const auto& clip = box.get();
+        const auto shot = clip.storyboardShotIdOr();
+        if (clip.storyboardBoardIdOr() == *boardId && !shot.isEmpty() && !seenShots.contains(shot)) { shotIds.append(shot); seenShots.insert(shot); }
     }
     const auto shotId = resolveId(payload.value("shotId").toString(), shotIds);
-    if (!shotId) { return timeline; }
-    const auto locked = nt::edit::lockedUserTargetIds(nt::edit::structure::editDocument(timeline));
+    if (!shotId) { return {}; }
+    nt::edit::DocIndex index(root);
+    const auto locked = index.lockedTargetIds();
     const auto takeMs = payload.value("durationMs").toDouble();
     const bool knownDuration = payload.value("durationMs").isDouble() && std::isfinite(takeMs) && takeMs > 0;
-    for (qsizetype i = 0; i < clips.size(); ++i) {
-        auto clip = clips.at(i).toObject();
-        const auto element = clip.value("storyboardElementId");
-        const auto media = clip.value("mediaType").toString();
-        if (clip.value("storyboardBoardId").toString() != *boardId || clip.value("storyboardShotId").toString() != *shotId ||
-            !clip.value("scriptLineId").toString().isEmpty() || (media != "video" && media != "audio") ||
-            (!element.isUndefined() && element.toString() != "$source" && element.toString() != "$source-audio") ||
-            locked.contains(clip.value("id").toString()) || clip.value("locked").toBool() || clip.value("currentAssetId").toString() == assetId) { continue; }
-        clip.insert("currentAssetId", assetId);
-        clip.insert("status", "generated");
-        QJsonValue activeTake;
-        for (const auto& value : clip.value("versions").toArray()) {
-            const auto version = value.toObject();
-            if (version.value("assetId").toString() == assetId) { activeTake = version.value("id"); break; }
+    nt::edit::ClipChanges changes(index);
+    for (std::size_t i = 0; i < index.clipCount(); ++i) {
+        const auto& source = index.clipAt(i);
+        const bool hasElement = source.storyboardElementId().has_value() || source.extras.contains(u"storyboardElementId");
+        const auto element = source.storyboardElementIdOr();
+        const auto media = source.mediaTypeOr();
+        if (source.storyboardBoardIdOr() != *boardId || source.storyboardShotIdOr() != *shotId || !source.scriptLineIdOr().isEmpty() ||
+            (media != u"video" && media != u"audio") || (hasElement && element != u"$source" && element != u"$source-audio") ||
+            locked.count(source.idOr()) || source.lockedOr() || source.currentAssetIdOr() == assetId) { continue; }
+        auto clip = source;
+        QString activeTake;
+        for (const auto& version : clip.cold().versions) {
+            if (version.assetIdOr() == assetId) { activeTake = version.idOr(); break; }
         }
-        if (activeTake.isUndefined() || activeTake.isNull()) { clip.remove("activeTakeId"); }
-        else { clip.insert("activeTakeId", activeTake); }
+        clip.editCold([&](auto& cold) {
+            cold.currentAssetId = assetId;
+            if (activeTake.isNull()) { cold.activeTakeId.reset(); } else { cold.activeTakeId = activeTake; }
+        });
+        schema::dropExtrasKey(clip.extras, QStringLiteral("currentAssetId"));
+        schema::dropExtrasKey(clip.extras, QStringLiteral("activeTakeId"));
+        clip = clip.withStatus(schema::TimelineClipStatus::Generated);
         if (knownDuration) {
             const double rate = nt::edit::sourceRate(clip);
-            const double span = clip.value("durationMs").toDouble() * rate;
-            const double inPoint = clip.value("inPointMs").toDouble();
+            const double span = clip.durationMsOr() * rate;
+            const double inPoint = clip.inPointMsOr(0);
             if (inPoint + span > takeMs) {
-                clip.remove("timeRemap");
-                clip.insert("outPointMs", takeMs);
-                if (span <= takeMs) { clip.insert("inPointMs", takeMs - span); }
-                else { clip.insert("inPointMs", 0); clip.insert("durationMs", std::max(1.0, std::floor(takeMs / rate))); }
+                clip.editCold([](auto& cold) { cold.timeRemap.reset(); });
+                schema::dropExtrasKey(clip.extras, QStringLiteral("timeRemap"));
+                nt::edit::setClipOutPointMs(clip, takeMs);
+                if (span <= takeMs) { nt::edit::setClipInPointMs(clip, takeMs - span); }
+                else { nt::edit::setClipInPointMs(clip, 0); nt::edit::setClipDurationMs(clip, std::max(1.0, std::floor(takeMs / rate))); }
             }
         }
-        clips[i] = clip;
+        changes.set(i, std::move(clip));
     }
-    timeline.insert("clips", clips);
-    return timeline;
+    return {changes.commit(), {}};
 }
 }

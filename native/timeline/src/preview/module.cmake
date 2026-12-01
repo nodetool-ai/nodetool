@@ -44,11 +44,13 @@ function(nt_preview_tests)
     # module.
     qt_add_executable(tst_editpreview tests/tst_editpreview.cpp
         src/model/TimelineModel.h src/model/TimelineModel.cpp
+        src/audio/automation/AutomationRecorder.h
+        src/audio/automation/AutomationRecorder.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
     set_target_properties(tst_editpreview PROPERTIES MACOSX_BUNDLE FALSE)
     target_compile_definitions(tst_editpreview PRIVATE NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     target_compile_options(tst_editpreview PRIVATE ${NT_WARNINGS})
-    target_link_libraries(tst_editpreview PRIVATE nodetool_timeline_player timeline_core timeline_decode Qt6::Gui Qt6::GuiPrivate Qt6::Qml
+    target_link_libraries(tst_editpreview PRIVATE timeline_audio nodetool_timeline_player timeline_core timeline_decode Qt6::Gui Qt6::GuiPrivate Qt6::Qml
         Qt6::Quick Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
     add_test(NAME tst_editpreview COMMAND tst_editpreview)
     # The label `render` marks the tests that need the platform QRhi: no

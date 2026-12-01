@@ -54,7 +54,9 @@ void TranscriptSession::setTimeline(TimelineModel* timeline) {
     if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
     m_timeline = timeline;
     if (timeline) {
-        connect(timeline, &TimelineModel::clipsChanged, this, &TranscriptSession::scheduleRefresh);
+        connect(timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty()) { scheduleRefresh(); }
+        });
     }
     m_dirty = true;
     flush();
@@ -83,8 +85,8 @@ void TranscriptSession::setActive(bool active) {
     emit activeChanged();
 }
 
-QJsonObject TranscriptSession::document() const { return m_timeline ? m_timeline->timeline().raw : QJsonObject{}; }
-double TranscriptSession::fps() const { return document().value("fps").toDouble(30); }
+QJsonObject TranscriptSession::document() const { return m_timeline ? m_timeline->documentObject() : QJsonObject{}; }  // json-boundary: the transcript edits read the clips as JSON
+double TranscriptSession::fps() const { return m_timeline ? m_timeline->timeline().document().fpsOr(30) : 30.0; }
 double TranscriptSession::playheadMs() const { return m_gestures && m_gestures->clock() ? m_gestures->clock()->time() : 0; }
 
 void TranscriptSession::scheduleRefresh() {
@@ -144,18 +146,24 @@ void TranscriptSession::refreshTranscribeTarget() {
     QString id, name;
     double earliest = 0;
     bool haveSelected = false;
-    for (const auto& value : document().value("clips").toArray()) {
-        const auto clip = value.toObject();
-        const auto type = clip.value("mediaType").toString();
-        if ((type != "audio" && type != "video") || clip.value("currentAssetId").toString().isEmpty()) { continue; }
-        if (clip.value("reverse").toBool() || clip.contains("timeRemap") || !clip.value("caption").toObject().value("words").toArray().isEmpty()) { continue; }
-        const bool isSelected = chosen.contains(clip.value("id").toString());
-        const double start = clip.value("startMs").toDouble();
-        if (id.isEmpty() || (isSelected && !haveSelected) || (isSelected == haveSelected && start < earliest)) {
-            id = clip.value("id").toString();
-            name = clip.value("name").toString();
-            earliest = start;
-            haveSelected = isSelected;
+    if (m_timeline && m_timeline->root()) {
+        for (const auto& box : m_timeline->root()->clips) {
+            const auto& clip = box.get();
+            const auto type = clip.mediaTypeOr();
+            if ((type != "audio" && type != "video") || clip.currentAssetIdOr().isEmpty()) { continue; }
+            const bool hasTimeRemap = clip.timeRemap().has_value() || clip.extras.contains(u"timeRemap");
+            const bool hasCaptionWords = clip.caption()
+                ? !clip.caption()->get().words.empty()
+                : !clip.extras.value(u"caption").toObject().value(u"words").toArray().isEmpty();
+            if (clip.extras.value(u"reverse").toBool() || hasTimeRemap || hasCaptionWords) { continue; }
+            const bool isSelected = chosen.contains(clip.id);
+            const double start = clip.startMsOr();
+            if (id.isEmpty() || (isSelected && !haveSelected) || (isSelected == haveSelected && start < earliest)) {
+                id = clip.id;
+                name = clip.nameOr();
+                earliest = start;
+                haveSelected = isSelected;
+            }
         }
     }
     if (id != m_transcribeId || name != m_transcribeName) {

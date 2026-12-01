@@ -11,8 +11,8 @@ inline constexpr int maxAnalysisFrames = 18000;
 struct LuminanceSample { double timeMs, logLuma; bool cut = false; };
 
 inline QJsonObject analysisSource(const Clip& clip) {
-    return {{"assetId",clip.raw.value("currentAssetId").toString()},
-            {"mediaPath",clip.raw.value("mediaPath").toString()}};
+    return {{"assetId",clip.node.get().currentAssetIdOr()},
+            {"mediaPath",clip.node.get().extras.value(u"mediaPath").toString()}};
 }
 inline std::pair<double,double> analysisRange(const Clip& clip) {
     double first=clipSourceMsAt(clip,clip.startMs), last=clipSourceMsAt(clip,clip.startMs+clip.durationMs);

@@ -3,6 +3,7 @@
 #include "scene/Animation.h"
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -18,8 +19,9 @@ void SpeedController::setModel(TimelineModel* model) {
     m_model = model;
     m_gesture = false;
     if (model) {
-        // The model emits timelineChanged after every clipsChanged, so one connection hears both.
-        connect(model, &TimelineModel::timelineChanged, this, &SpeedController::documentChanged);
+        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() || changes.documentFields.contains("mediaTracks") || changes.documentFields.contains("tempo") || changes.documentFields.contains("fps") || changes.documentFields.contains("width") || changes.documentFields.contains("height")) { emit documentChanged(); }
+        });
         connect(model, &TimelineModel::documentReplaced, this, [this] {
             m_cancelled = m_gesture;
             m_gesture = false;
@@ -29,9 +31,7 @@ void SpeedController::setModel(TimelineModel* model) {
     emit modelChanged();
     emit documentChanged();
 }
-QVariantMap SpeedController::document() const {
-    return m_model ? m_model->timeline().raw.toVariantMap() : QVariantMap{};
-}
+
 bool SpeedController::apply(const QString& action, const QJsonObject& payload) {
     return m_model && m_model->applyEdit(action, payload);
 }
@@ -41,7 +41,7 @@ void SpeedController::beginGesture(const QString& action, const QJsonObject& pay
     if (!m_model) {
         return;
     }
-    m_before = m_model->timeline().raw;
+    m_before = m_model->documentObject();  // json-boundary: JSON-only API or QML payload
     m_preview = m_model->clipsJson();
     m_generation = m_model->documentGeneration();
     m_gesture = true;
@@ -124,4 +124,13 @@ QVariant SpeedController::parseDuration(const QString& text, double fps, double 
     }
     const double ms = std::floor(total * 1000 / std::max(1.0, fps) + 0.5);
     return std::max(0.0, sign == 0 ? ms : currentMs + sign * ms);
+}
+
+double SpeedController::clipDurationMs(const QString& id) const {
+    const auto* clip = m_model ? m_model->findClip(id) : nullptr;
+    return clip ? clip->durationMs : 0.0;
+}
+double SpeedController::clipSourceRate(const QString& id) const {
+    const auto* clip = m_model ? m_model->findClip(id) : nullptr;
+    return clip && !clip->speedBaked ? std::max(0.0001, clip->speedMultiplier) : 1.0;
 }

@@ -11,6 +11,7 @@
 #include <QVariantMap>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <QtQmlIntegration/qqmlintegration.h>
 class BeatVoicing : public nt::assets::TimelineMediaConsumer {
@@ -58,6 +59,9 @@ private:
     QJsonObject m_generationResult;
     QJsonObject m_transcription;
     QJsonObject m_observedClip;
+    // The clip node that m_observedClip encodes. Any edit of the clip makes a
+    // new node (D5), so apply() compares node addresses.
+    std::optional<nt::schema::Box<nt::schema::TimelineClip>> m_observedNode;
     QJsonObject m_candidate;
     std::optional<nt::Clip> m_candidateMedia;
     MediaResolver m_mediaResolver = [](auto& client, const QString&, const auto& asset, const auto& clip,
