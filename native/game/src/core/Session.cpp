@@ -16,6 +16,7 @@ EM_JS(int, nativeGameEntropy, (unsigned char *destination, int length), {
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <random>
 #include <set>
 #include <string_view>
@@ -69,23 +70,6 @@ entityBehaviorsOf(const RuntimeEntity &entity) noexcept {
         return e.authored.behaviors;
       },
       entity);
-}
-
-const std::optional<schema::NativeGameGameplay> &
-entityGameplayOf(const RuntimeEntity &entity) noexcept {
-  return std::visit(
-      [](const auto &e) -> const std::optional<schema::NativeGameGameplay> & {
-        return e.authored.gameplay;
-      },
-      entity);
-}
-
-std::uint64_t entityRuntimeAgeOf(const RuntimeEntity &entity) noexcept {
-  return std::visit([](const auto &e) { return e.runtimeAge; }, entity);
-}
-
-void setEntityRuntimeAge(RuntimeEntity &entity, std::uint64_t age) noexcept {
-  std::visit([age](auto &e) { e.runtimeAge = age; }, entity);
 }
 
 void setEntitySpawnTick(RuntimeEntity &entity, std::uint64_t tick) noexcept {
@@ -331,70 +315,36 @@ void finiteTree(const Json &value, std::size_t depth = 0) {
   }
 }
 
-constexpr int kMaxFlushRounds = 16;
-
-// Collects all entities reachable from `roots` via `parentId` links and returns
-// their indices in `entities` ordered strictly children-before-parents
-// (descending hierarchy depth, then reverse entity ID for deterministic order).
-std::vector<std::size_t> collectCascadeDestroyOrder(
-    std::span<const RuntimeEntity> entities,
-    const std::vector<std::string> &roots) {
-  if (roots.empty() || entities.empty()) { return {}; }
-  std::unordered_map<std::string_view, std::size_t> byId;
-  std::unordered_map<std::string_view, std::vector<std::size_t>> children;
-  byId.reserve(entities.size());
-  for (std::size_t i = 0; i < entities.size(); ++i) {
-    const auto &id = entityIdOf(entities[i]);
-    byId.emplace(id, i);
-    if (const auto &parentId = entityParentIdOf(entities[i]);
-        parentId.has_value()) {
-      children[*parentId].push_back(i);
-    }
+std::span<const schema::NativeGameBehavior>
+authoredBehaviorsOf(const ImmutableAuthoredRef &ref) noexcept {
+  if (const auto *a3d = ref.as3D()) {
+    return a3d->behaviors;
   }
-  std::vector<bool> visited(entities.size(), false);
-  std::vector<std::size_t> queue;
-  for (const auto &rootId : roots) {
-    const auto found = byId.find(rootId);
-    if (found != byId.end() && !visited[found->second]) {
-      visited[found->second] = true;
-      queue.push_back(found->second);
-    }
+  if (const auto *a2d = ref.as2D()) {
+    return a2d->behaviors;
   }
-  for (std::size_t head = 0; head < queue.size(); ++head) {
-    const std::size_t idx = queue[head];
-    const auto &id = entityIdOf(entities[idx]);
-    if (const auto cIt = children.find(id); cIt != children.end()) {
-      for (const std::size_t childIdx : cIt->second) {
-        if (!visited[childIdx]) {
-          visited[childIdx] = true;
-          queue.push_back(childIdx);
-        }
-      }
-    }
-  }
-  if (queue.empty()) { return {}; }
-
-  std::vector<std::size_t> depths(entities.size(), 0);
-  for (const std::size_t idx : queue) {
-    std::size_t depth = 0;
-    std::size_t cursor = idx;
-    while (depth < entities.size()) {
-      const auto &parentId = entityParentIdOf(entities[cursor]);
-      if (!parentId.has_value()) { break; }
-      const auto parentFound = byId.find(*parentId);
-      if (parentFound == byId.end()) { break; }
-      ++depth;
-      cursor = parentFound->second;
-    }
-    depths[idx] = depth;
-  }
-
-  std::sort(queue.begin(), queue.end(), [&](std::size_t a, std::size_t b) {
-    if (depths[a] != depths[b]) { return depths[a] > depths[b]; }
-    return entityIdOf(entities[a]) > entityIdOf(entities[b]);
-  });
-  return queue;
+  return {};
 }
+
+struct MutSetVisual3D {
+  entt::entity entity = entt::null;
+  Quat rotation{0.0, 0.0, 0.0, 1.0};
+};
+struct MutPlayAnimation2D {
+  entt::entity entity = entt::null;
+  std::string clip;
+  std::uint64_t tick = 0;
+};
+struct MutSetVisual2D {
+  entt::entity entity = entt::null;
+  schema::NativeGame2dVisualOverride patch;
+};
+struct MutHealth {
+  entt::entity entity = entt::null;
+  double delta = 0.0;
+};
+using StagedEntityMutation =
+    std::variant<MutSetVisual3D, MutPlayAnimation2D, MutSetVisual2D, MutHealth>;
 
 struct TaggedCommand {
   std::string sourceEntityId;
@@ -620,22 +570,73 @@ void validateTypedInput(const TickInput &input, bool is2D) {
   }
 }
 
-void applyHealthDelta(RuntimeEntity &entity, double delta) {
-  std::visit(
-      [delta](auto &e) {
-        auto &gp = e.authored.gameplay;
-        if (!gp.has_value()) {
-          gp = schema::NativeGameGameplay{};
-          gp->omittedFields_.set();
-        }
-        const double cur =
-            gp->omittedFields_.test(schema::NativeGameGameplay::kOmitted_health)
-                ? 100.0
-                : gp->health;
-        gp->health = std::clamp(cur + delta, 0.0, 1'000'000.0);
-        gp->omittedFields_.reset(schema::NativeGameGameplay::kOmitted_health);
-      },
-      entity);
+void applyHealthDelta(SceneRegistry &registry, entt::entity entity,
+                      double delta) {
+  auto &raw = registry.raw();
+  auto *gp = raw.try_get<schema::NativeGameGameplay>(entity);
+  if (!gp) {
+    schema::NativeGameGameplay created;
+    created.omittedFields_.set();
+    gp = &raw.emplace<schema::NativeGameGameplay>(entity, std::move(created));
+    registry.markPoolsDirty();
+  }
+  const double cur =
+      gp->omittedFields_.test(schema::NativeGameGameplay::kOmitted_health)
+          ? 100.0
+          : gp->health;
+  gp->health = std::clamp(cur + delta, 0.0, 1'000'000.0);
+  gp->omittedFields_.reset(schema::NativeGameGameplay::kOmitted_health);
+}
+
+void restoreBehaviorsFromMaps(
+    SceneRegistry &registry,
+    const std::map<std::string, schema::OpaqueJson> &states,
+    const std::map<std::string, std::vector<TimerEntry>> &timers,
+    const std::map<std::string, bool> &started) {
+  auto &raw = registry.raw();
+  std::unordered_set<std::string> matchedKeys;
+  for (auto [entity, identity, ref] :
+       raw.view<IdentityComponent, ImmutableAuthoredRef>().each()) {
+    for (const auto &b : authoredBehaviorsOf(ref)) {
+      const auto key = behaviorKey(identity.id, b.id);
+      const auto stIt = states.find(key);
+      const auto tmIt = timers.find(key);
+      const auto startedIt = started.find(key);
+      if (stIt != states.end() || tmIt != timers.end() ||
+          startedIt != started.end()) {
+        auto &brc = raw.get_or_emplace<BehaviorRuntimeComponent>(entity);
+        auto &inst = brc.behaviors[b.id];
+        if (stIt != states.end()) { inst.state = stIt->second; }
+        if (tmIt != timers.end()) { inst.timers = tmIt->second; }
+        if (startedIt != started.end()) { inst.started = startedIt->second; }
+        matchedKeys.insert(key);
+      }
+    }
+  }
+  auto applyUnmatched = [&](const std::string &key, auto &&assign) {
+    if (matchedKeys.contains(key)) { return; }
+    std::size_t pos = key.find('/');
+    while (pos != std::string::npos) {
+      const std::string_view prefix(key.data(), pos);
+      const entt::entity entity = registry.findById(prefix);
+      if (entity != entt::null) {
+        const std::string bid(key.data() + pos + 1, key.size() - pos - 1);
+        auto &brc = raw.get_or_emplace<BehaviorRuntimeComponent>(entity);
+        assign(brc.behaviors[bid]);
+        return;
+      }
+      pos = key.find('/', pos + 1);
+    }
+  };
+  for (const auto &[k, v] : states) {
+    applyUnmatched(k, [&](BehaviorInstanceRuntime &inst) { inst.state = v; });
+  }
+  for (const auto &[k, v] : timers) {
+    applyUnmatched(k, [&](BehaviorInstanceRuntime &inst) { inst.timers = v; });
+  }
+  for (const auto &[k, v] : started) {
+    applyUnmatched(k, [&](BehaviorInstanceRuntime &inst) { inst.started = v; });
+  }
 }
 
 void eraseMusicById(std::vector<schema::NativePresentationEvent> &music,
@@ -660,8 +661,8 @@ Session::Session(schema::NativeGameDocument document, std::uint32_t seed)
     : Session(schema::toJson_NativeGameDocument(document), seed) {}
 
 Session::Session(Json document, std::uint32_t seed)
-    : document_(validateDocument(std::move(document))), rng_(seed),
-      seed_(seed) {
+    : document_(validateDocument(std::move(document))),
+      registry_(SceneDimension::Dim3D), rng_(seed), seed_(seed) {
 #ifdef __EMSCRIPTEN__
   if (!nativeGameEntropy(snapshotKey_.data(),
                          static_cast<int>(snapshotKey_.size()))) {
@@ -716,8 +717,9 @@ void Session::requireRecoverable() const {
 }
 
 void Session::createSpatialWorld() {
+  const auto view = ensureEntityView();
   if (!is2D_) {
-    physics_ = makeSpatialWorldTyped(entities_, false);
+    physics_ = makeSpatialWorldTyped(view, false);
     return;
   }
   const auto &doc2d = std::get<schema::NativeGame2dDocument>(typedDocument_);
@@ -731,7 +733,7 @@ void Session::createSpatialWorld() {
       break;
     }
   }
-  physics_ = makeSpatialWorldTyped(entities_, true, gravity, 60.0);
+  physics_ = makeSpatialWorldTyped(view, true, gravity, 60.0);
 }
 
 void Session::cacheAuthoredOrder(const std::string &sceneId,
@@ -746,33 +748,282 @@ void Session::cacheAuthoredOrder(const std::string &sceneId,
   authoredOrderSceneId_.swap(nextSceneId);
 }
 
+void Session::insertEntitiesIntoRegistry(
+    std::span<const RuntimeEntity> entities) {
+  auto &raw = registry_.raw();
+  std::vector<std::pair<entt::entity, std::string>> pendingParents;
+  for (std::size_t i = 0; i < entities.size(); ++i) {
+    const auto &item = entities[i];
+    if (const auto *e3d = std::get_if<RuntimeEntity3D>(&item)) {
+      const auto &a = e3d->authored;
+      const entt::entity e = registry_.createEntity(a.id, a.name);
+      const auto orderIt = authoredOrderSeed_.find(a.id);
+      const std::size_t authoredOrder =
+          orderIt != authoredOrderSeed_.end()
+              ? orderIt->second
+              : std::numeric_limits<std::size_t>::max();
+      raw.emplace<AuthoredOrderComponent>(
+          e, AuthoredOrderComponent{authoredOrder});
+      // Shared immutable authored payload for O(1) rollback clones.
+      auto authoredPtr = std::make_shared<schema::NativeGameEntity>(a);
+      raw.emplace<ImmutableAuthoredRef>(
+          e, ImmutableAuthoredRef{std::move(authoredPtr), i});
+      raw.emplace<LifecycleMetaComponent>(
+          e, LifecycleMetaComponent{e3d->spawnTick, e3d->runtimeAge, false});
+      raw.emplace<schema::NativeGameTransform>(e, a.transform);
+      if (a.body.has_value()) {
+        raw.emplace<schema::NativeGameBody>(e, *a.body);
+      }
+      if (a.collider.has_value()) {
+        raw.emplace<schema::NativeGameCollider>(e, *a.collider);
+      }
+      if (a.character.has_value()) {
+        raw.emplace<schema::NativeGameCharacter>(e, *a.character);
+      }
+      if (a.gameplay.has_value()) {
+        raw.emplace<schema::NativeGameGameplay>(e, *a.gameplay);
+      }
+      if (a.visual.has_value()) {
+        raw.emplace<schema::NativeGameVisual>(e, *a.visual);
+      }
+      if (a.camera3d.has_value()) {
+        raw.emplace<schema::NativeGameCamera3D>(e, *a.camera3d);
+      }
+      if (a.animator3d.has_value()) {
+        raw.emplace<schema::NativeGameAnimator3D>(e, *a.animator3d);
+      }
+      if (a.light3d.has_value()) {
+        raw.emplace<schema::NativeGameLight3D>(e, *a.light3d);
+      }
+      if (a.decal3d.has_value()) {
+        raw.emplace<schema::NativeGameDecal3D>(e, *a.decal3d);
+      }
+      if (a.particles.has_value()) {
+        raw.emplace<schema::NativeGameParticles>(e, *a.particles);
+      }
+      if (e3d->velocity.has_value() || e3d->grounded.has_value()) {
+        raw.emplace<PhysicsState3D>(
+            e, PhysicsState3D{e3d->velocity, e3d->grounded});
+      }
+      if (e3d->visualOverride.has_value()) {
+        raw.emplace<VisualOverride3D>(e, VisualOverride3D{*e3d->visualOverride});
+      }
+      if (!a.behaviors.empty()) {
+        raw.emplace<BehaviorRuntimeComponent>(e);
+      }
+      if (a.parentId.has_value() && !a.parentId->empty()) {
+        pendingParents.emplace_back(e, *a.parentId);
+      }
+    } else if (const auto *e2d = std::get_if<RuntimeEntity2D>(&item)) {
+      const auto &a = e2d->authored;
+      const entt::entity e = registry_.createEntity(a.id, a.name);
+      const auto orderIt = authoredOrderSeed_.find(a.id);
+      const std::size_t authoredOrder =
+          orderIt != authoredOrderSeed_.end()
+              ? orderIt->second
+              : std::numeric_limits<std::size_t>::max();
+      raw.emplace<AuthoredOrderComponent>(
+          e, AuthoredOrderComponent{authoredOrder});
+      // Shared immutable authored payload for O(1) rollback clones.
+      auto authoredPtr = std::make_shared<schema::NativeGame2dEntity>(a);
+      raw.emplace<ImmutableAuthoredRef>(
+          e, ImmutableAuthoredRef{std::move(authoredPtr), i});
+      raw.emplace<LifecycleMetaComponent>(
+          e, LifecycleMetaComponent{e2d->spawnTick, e2d->runtimeAge, false});
+      raw.emplace<schema::NativeGame2dTransform>(e, a.transform);
+      if (a.body2d.has_value()) {
+        raw.emplace<schema::NativeGame2dEntityBody2d>(e, *a.body2d);
+      }
+      if (a.collider2d.has_value()) {
+        raw.emplace<schema::NativeGame2dEntityCollider2d>(e, *a.collider2d);
+      }
+      if (a.tilemap.has_value()) {
+        raw.emplace<schema::NativeGame2dEntityTilemap>(e, *a.tilemap);
+      }
+      if (a.gameplay.has_value()) {
+        raw.emplace<schema::NativeGameGameplay>(e, *a.gameplay);
+      }
+      if (a.sprite.has_value()) {
+        raw.emplace<schema::NativeGame2dEntitySprite>(e, *a.sprite);
+      }
+      if (a.animator.has_value()) {
+        raw.emplace<schema::NativeGame2dEntityAnimator>(e, *a.animator);
+      }
+      if (a.camera2d.has_value()) {
+        raw.emplace<schema::NativeGame2dEntityCamera2d>(e, *a.camera2d);
+      }
+      if (a.light2d.has_value()) {
+        raw.emplace<schema::NativeGame2dEntityLight2d>(e, *a.light2d);
+      }
+      if (e2d->velocity.has_value() || e2d->touching.has_value()) {
+        raw.emplace<PhysicsState2D>(
+            e, PhysicsState2D{
+                   e2d->velocity, e2d->touching,
+                   e2d->touching.has_value()
+                       ? std::optional<bool>{e2d->touching->down}
+                       : std::nullopt});
+      }
+      if (e2d->visualOverride.has_value()) {
+        raw.emplace<VisualOverride2D>(e, VisualOverride2D{*e2d->visualOverride});
+      }
+      if (e2d->animation.has_value()) {
+        raw.emplace<ActiveClip2D>(
+            e, ActiveClip2D{*e2d->animation, e2d->animationTick.value_or(0)});
+      }
+      if (!a.behaviors.empty()) {
+        raw.emplace<BehaviorRuntimeComponent>(e);
+      }
+      if (a.parentId.has_value() && !a.parentId->empty()) {
+        pendingParents.emplace_back(e, *a.parentId);
+      }
+    }
+  }
+  for (const auto &[child, parentId] : pendingParents) {
+    const entt::entity parent = registry_.findById(parentId);
+    if (parent != entt::null) {
+      registry_.setParent(child, parent);
+    }
+  }
+  entityViewDirty_ = true;
+}
+
+RuntimeEntity3D Session::materializeEntity3D(entt::entity entity) const {
+  const auto &raw = registry_.raw();
+  const auto &ref = raw.get<ImmutableAuthoredRef>(entity);
+  const auto &meta = raw.get<LifecycleMetaComponent>(entity);
+  RuntimeEntity3D out;
+  out.authored = *ref.as3D();
+  out.authored.transform = raw.get<schema::NativeGameTransform>(entity);
+  if (meta.transformWritten) {
+    out.authored.omittedFields_.reset(
+        schema::NativeGameEntity::kOmitted_transform);
+  }
+  if (const auto *gp = raw.try_get<schema::NativeGameGameplay>(entity)) {
+    out.authored.gameplay = *gp;
+  } else {
+    out.authored.gameplay.reset();
+  }
+  out.spawnTick = meta.spawnTick;
+  out.runtimeAge = meta.runtimeAge;
+  if (const auto *ps = raw.try_get<PhysicsState3D>(entity)) {
+    out.velocity = ps->velocity;
+    out.grounded = ps->grounded;
+  }
+  if (const auto *vo = raw.try_get<VisualOverride3D>(entity)) {
+    out.visualOverride = vo->value;
+  }
+  return out;
+}
+
+RuntimeEntity2D Session::materializeEntity2D(entt::entity entity) const {
+  const auto &raw = registry_.raw();
+  const auto &ref = raw.get<ImmutableAuthoredRef>(entity);
+  const auto &meta = raw.get<LifecycleMetaComponent>(entity);
+  RuntimeEntity2D out;
+  out.authored = *ref.as2D();
+  out.authored.transform = raw.get<schema::NativeGame2dTransform>(entity);
+  if (meta.transformWritten) {
+    out.authored.omittedFields_.reset(
+        schema::NativeGame2dEntity::kOmitted_transform);
+  }
+  if (const auto *gp = raw.try_get<schema::NativeGameGameplay>(entity)) {
+    out.authored.gameplay = *gp;
+  } else {
+    out.authored.gameplay.reset();
+  }
+  out.spawnTick = meta.spawnTick;
+  out.runtimeAge = meta.runtimeAge;
+  if (const auto *ps = raw.try_get<PhysicsState2D>(entity)) {
+    out.velocity = ps->velocity;
+    out.touching = ps->touching;
+  }
+  if (const auto *vo = raw.try_get<VisualOverride2D>(entity)) {
+    out.visualOverride = vo->value;
+  }
+  if (const auto *ac = raw.try_get<ActiveClip2D>(entity)) {
+    out.animation = ac->clip;
+    out.animationTick = ac->animationTick;
+  }
+  return out;
+}
+
+RuntimeEntity Session::materializeEntity(entt::entity entity) const {
+  if (is2D_) {
+    return materializeEntity2D(entity);
+  }
+  return materializeEntity3D(entity);
+}
+
+std::vector<RuntimeEntity>
+Session::materializeAllEntities(bool includePendingDestroy) const {
+  std::vector<RuntimeEntity> result;
+  result.reserve(registry_.liveCount());
+  const auto &raw = registry_.raw();
+  if (includePendingDestroy) {
+    for (const entt::entity entity : raw.view<IdentityComponent>()) {
+      result.push_back(materializeEntity(entity));
+    }
+  } else {
+    for (const entt::entity entity :
+         raw.view<IdentityComponent>(entt::exclude<PendingDestroyTag>)) {
+      result.push_back(materializeEntity(entity));
+    }
+  }
+  if (registry_.poolsDirty()) {
+    std::sort(result.begin(), result.end(),
+              [](const RuntimeEntity &a, const RuntimeEntity &b) {
+                return entityIdOf(a) < entityIdOf(b);
+              });
+  }
+  return result;
+}
+
+std::span<const RuntimeEntity> Session::ensureEntityView() const {
+  if (!entityViewDirty_) {
+    return entityView_;
+  }
+  entityView_.clear();
+  entityView_.reserve(registry_.liveCount());
+  const auto &raw = registry_.raw();
+  for (const entt::entity entity :
+       raw.view<IdentityComponent>(entt::exclude<PendingDestroyTag>)) {
+    entityView_.push_back(materializeEntity(entity));
+  }
+  if (registry_.poolsDirty()) {
+    std::sort(entityView_.begin(), entityView_.end(),
+              [](const RuntimeEntity &a, const RuntimeEntity &b) {
+                return entityIdOf(a) < entityIdOf(b);
+              });
+  }
+  entityViewDirty_ = false;
+  return entityView_;
+}
+
 void Session::openScene(const std::string &id) {
   sceneId_ = id;
   uiOverrides_.clear();
-  entities_ = resolvePrefabsTyped(typedDocument_, id);
-  cacheAuthoredOrder(id, entities_);
-  std::sort(entities_.begin(), entities_.end(),
-            [](const RuntimeEntity &a, const RuntimeEntity &b) {
-              return entityIdOf(a) < entityIdOf(b);
-            });
-  for (const auto &e : entities_) {
+  auto resolved = resolvePrefabsTyped(typedDocument_, id);
+  cacheAuthoredOrder(id, resolved);
+  registry_ =
+      SceneRegistry(is2D_ ? SceneDimension::Dim2D : SceneDimension::Dim3D);
+  insertEntitiesIntoRegistry(resolved);
+  registry_.syncPoolOrder();
+  for (const auto &e : resolved) {
     usedIds_.insert(entityIdOf(e));
   }
+  entityViewDirty_ = true;
   createSpatialWorld();
-  states_.clear();
-  timers_.clear();
-  started_.clear();
   contacts_.clear();
   queries_.clear();
   removed_.clear();
 }
 
-ScriptResult Session::invokeTyped(const std::string &entityId,
+ScriptResult Session::invokeTyped(entt::entity entity,
+                                  const std::string &entityId,
                                   const schema::NativeGameBehavior &behavior,
                                   const TickInput &input,
                                   const ScriptWorld &world,
                                   const ScriptLifecycle &lifecycle) {
-  const auto id = behaviorKey(entityId, behavior.id);
   const auto source = sources_.find(behavior.scriptId);
   if (source == sources_.end()) {
     throw Error("script_error", "Missing script");
@@ -786,10 +1037,15 @@ ScriptResult Session::invokeTyped(const std::string &entityId,
   call.source = source->second.source;
   call.sourceDigest = source->second.digest;
   call.tick = tick_;
-  if (const auto st = states_.find(id); st != states_.end()) {
-    call.state = st->second;
-  } else {
-    call.state = schema::OpaqueJson{"{}"};
+  if (entity != entt::null && registry_.isAlive(entity)) {
+    if (const auto *brc =
+            registry_.raw().try_get<BehaviorRuntimeComponent>(entity)) {
+      if (const auto it = brc->behaviors.find(behavior.id);
+          it != brc->behaviors.end()) {
+        call.state = it->second.state;
+        call.timers = it->second.timers;
+      }
+    }
   }
   call.props = behavior.props;
   for (const auto &event : events_) {
@@ -814,15 +1070,13 @@ ScriptResult Session::invokeTyped(const std::string &entityId,
   }
   call.lifecycle = lifecycle;
   call.rngState = rng_;
-  if (const auto tm = timers_.find(id); tm != timers_.end()) {
-    call.timers = tm->second;
-  }
   call.input = input;
   call.limits.maxCommands = static_cast<int>(behavior.maxCommands);
   call.limits.maxTickMs = std::max(1, static_cast<int>(std::ceil(behavior.maxTickMs)));
   call.limits.maxStateBytes = static_cast<int>(behavior.maxStateBytes);
   call.limits.maxTimers = static_cast<int>(behavior.maxTimers);
 
+  // Never hold component pointers/references across ScriptHost::invokeTyped.
   auto result = scripts_.invokeTyped(call, world, behavior.maxTickMs);
   for (const auto &log : result.logs) {
     if (logs_.size() >= 256) {
@@ -836,10 +1090,14 @@ ScriptResult Session::invokeTyped(const std::string &entityId,
     item.omittedFields_.reset();
     logs_.push_back(std::move(item));
   }
-  states_[id] = result.state;
-  timers_[id] = result.timers;
+  if (entity != entt::null && registry_.isAlive(entity)) {
+    auto &brc = registry_.raw().get_or_emplace<BehaviorRuntimeComponent>(entity);
+    auto &inst = brc.behaviors[behavior.id];
+    inst.state = result.state;
+    inst.timers = result.timers;
+    inst.started = true;
+  }
   rng_ = result.rngState;
-  started_[id] = true;
   return result;
 }
 
@@ -932,9 +1190,8 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     bool hasFullCheckpoint = false;
     InternalCheckpoint fullCheckpoint;
     bool savedScriptState = false;
-    std::map<std::string, schema::OpaqueJson> states;
-    std::map<std::string, std::vector<TimerEntry>> timers;
-    std::map<std::string, bool> started;
+    std::vector<std::pair<entt::entity, BehaviorRuntimeComponent>>
+        savedBehaviors;
     std::vector<RuntimeEntity> removed;
     std::optional<std::pair<double, double>> cameraYawPitch;
     std::uint32_t rng = 1;
@@ -956,31 +1213,39 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           camera.maxPitch);
     }
 
-    bool anyBehaviors = !removed_.empty();
+    const auto &rawConst = registry_.raw();
+    const auto *brcStorage = rawConst.storage<BehaviorRuntimeComponent>();
+    const bool anyBehaviors =
+        !removed_.empty() || (brcStorage != nullptr && !brcStorage->empty());
     std::map<std::string, MovementIntent> intents;
     const bool jumpEdge = input.jump && !previousInput_.jump;
-    for (const auto &e : entities_) {
-      if (!anyBehaviors && !entityBehaviorsOf(e).empty()) {
-        anyBehaviors = true;
+    if (!is2D_) {
+      for (auto [entity, identity, character] :
+           rawConst
+               .view<IdentityComponent, schema::NativeGameCharacter>(
+                   entt::exclude<PendingDestroyTag>)
+               .each()) {
+        (void)entity;
+        (void)character;
+        MovementIntent intent;
+        intent.move = input.move.value_or(Vec3{0.0, 0.0, 0.0});
+        intent.jump = jumpEdge;
+        intent.actions = input.actions;
+        intents.emplace(identity.id, std::move(intent));
       }
-      if (!is2D_) {
-        const auto &e3d = std::get<RuntimeEntity3D>(e);
-        if (e3d.authored.character.has_value()) {
-          MovementIntent intent;
-          intent.move = input.move.value_or(Vec3{0.0, 0.0, 0.0});
-          intent.jump = jumpEdge;
-          intent.actions = input.actions;
-          intents.emplace(e3d.authored.id, std::move(intent));
-        }
-      } else {
-        const auto &e2d = std::get<RuntimeEntity2D>(e);
-        if (e2d.authored.body2d.has_value() && input.move.has_value()) {
-          MovementIntent intent;
-          intent.move = *input.move;
-          intent.jump = jumpEdge;
-          intent.actions = input.actions;
-          intents.emplace(e2d.authored.id, std::move(intent));
-        }
+    } else if (input.move.has_value()) {
+      for (auto [entity, identity, body] :
+           rawConst
+               .view<IdentityComponent, schema::NativeGame2dEntityBody2d>(
+                   entt::exclude<PendingDestroyTag>)
+               .each()) {
+        (void)entity;
+        (void)body;
+        MovementIntent intent;
+        intent.move = *input.move;
+        intent.jump = jumpEdge;
+        intent.actions = input.actions;
+        intents.emplace(identity.id, std::move(intent));
       }
     }
 
@@ -998,7 +1263,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     logs_.clear();
 
     if (anyBehaviors) {
-      const ScriptWorld scriptWorld(entities_);
+      const ScriptWorld scriptWorld(ensureEntityView());
       std::map<std::string, std::vector<ContactEvent>> contactIndex;
       for (const auto &event : events_) {
         if (const auto *c =
@@ -1015,9 +1280,16 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           contactIndex[ce.b].push_back(std::move(ce));
         }
       }
-      rb.states = states_;
-      rb.timers = timers_;
-      rb.started = started_;
+      // Snapshot pre-script BehaviorRuntimeComponent state for atomic rollback.
+      {
+        const auto brcView =
+            registry_.raw().view<BehaviorRuntimeComponent>(
+                entt::exclude<PendingDestroyTag>);
+        rb.savedBehaviors.reserve(brcView.size_hint());
+        for (auto [entity, brc] : brcView.each()) {
+          rb.savedBehaviors.emplace_back(entity, brc);
+        }
+      }
       rb.removed = removed_;
       rb.savedScriptState = true;
 
@@ -1028,14 +1300,11 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           scriptBudget.checkBudget();
           ScriptLifecycle life;
           life.destroy = true;
-          auto result = invokeTyped(eid, b, input, scriptWorld, life);
+          auto result =
+              invokeTyped(entt::null, eid, b, input, scriptWorld, life);
           for (auto &c : result.commands) {
             commands.push_back(TaggedCommand{eid, std::move(c)});
           }
-          const auto k = behaviorKey(eid, b.id);
-          states_.erase(k);
-          timers_.erase(k);
-          started_.erase(k);
           if (commands.size() > 4096) {
             throw Error("resource_limit", "Tick command limit exceeded");
           }
@@ -1043,16 +1312,47 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       }
       removed_.clear();
 
-      for (const auto &e : entities_) {
-        const auto &eid = entityIdOf(e);
-        const auto &behaviors = entityBehaviorsOf(e);
+      // Rule 1: Materialize entity handles before invoking QuickJS.
+      std::vector<entt::entity> scriptedEntities;
+      {
+        const auto view =
+            registry_.raw().view<IdentityComponent, BehaviorRuntimeComponent>(
+                entt::exclude<PendingDestroyTag>);
+        scriptedEntities.reserve(view.size_hint());
+        for (const entt::entity entity : view) {
+          scriptedEntities.push_back(entity);
+        }
+      }
+      if (registry_.poolsDirty()) {
+        std::sort(scriptedEntities.begin(), scriptedEntities.end(),
+                  [this](entt::entity a, entt::entity b) {
+                    return registry_.idOf(a) < registry_.idOf(b);
+                  });
+      }
+
+      for (const entt::entity entity : scriptedEntities) {
+        if (!registry_.isValid(entity)) { continue; }
+        const auto *identity =
+            registry_.raw().try_get<IdentityComponent>(entity);
+        const auto *ref =
+            registry_.raw().try_get<ImmutableAuthoredRef>(entity);
+        if (!identity || !ref) { continue; }
+        // Rule 2: Copy id and shared immutable ref so no EnTT pointer crosses invokeTyped.
+        const std::string eid = identity->id;
+        const ImmutableAuthoredRef authoredCopy = *ref;
+        const auto behaviors = authoredBehaviorsOf(authoredCopy);
         if (behaviors.empty()) { continue; }
         for (const auto &b : behaviors) {
           checkCancellation();
           scriptBudget.checkBudget();
-          const auto k = behaviorKey(eid, b.id);
-          const auto stIt = started_.find(k);
-          const bool started = (stIt != started_.end() && stIt->second);
+          bool started = false;
+          if (const auto *brc =
+                  registry_.raw().try_get<BehaviorRuntimeComponent>(entity)) {
+            if (const auto it = brc->behaviors.find(b.id);
+                it != brc->behaviors.end()) {
+              started = it->second.started;
+            }
+          }
           ScriptLifecycle life;
           life.start = !started;
           life.started = started;
@@ -1061,7 +1361,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
               cIt != contactIndex.end()) {
             life.contacts = cIt->second;
           }
-          auto result = invokeTyped(eid, b, input, scriptWorld, life);
+          auto result = invokeTyped(entity, eid, b, input, scriptWorld, life);
           for (auto &c : result.commands) {
             commands.push_back(TaggedCommand{eid, std::move(c)});
           }
@@ -1075,15 +1375,28 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           commands.begin(), commands.end(),
           [](const TaggedCommand &tc) { return isTransitionCommand(tc.command); });
       if (leavingScene) {
-        for (const auto &e : entities_) {
-          const auto &eid = entityIdOf(e);
-          destroyedThisTick.insert(eid);
-          for (const auto &b : entityBehaviorsOf(e)) {
+        for (auto [entity, identity] :
+             registry_.raw()
+                 .view<IdentityComponent>(entt::exclude<PendingDestroyTag>)
+                 .each()) {
+          (void)entity;
+          destroyedThisTick.insert(identity.id);
+        }
+        for (const entt::entity entity : scriptedEntities) {
+          if (!registry_.isValid(entity)) { continue; }
+          const auto *identity =
+              registry_.raw().try_get<IdentityComponent>(entity);
+          const auto *ref =
+              registry_.raw().try_get<ImmutableAuthoredRef>(entity);
+          if (!identity || !ref) { continue; }
+          const std::string eid = identity->id;
+          const ImmutableAuthoredRef authoredCopy = *ref;
+          for (const auto &b : authoredBehaviorsOf(authoredCopy)) {
             checkCancellation();
             scriptBudget.checkBudget();
             ScriptLifecycle life;
             life.destroy = true;
-            auto result = invokeTyped(eid, b, input, scriptWorld, life);
+            auto result = invokeTyped(entity, eid, b, input, scriptWorld, life);
             for (auto &c : result.commands) {
               commands.push_back(TaggedCommand{eid, std::move(c)});
             }
@@ -1106,23 +1419,13 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     std::vector<schema::NativeGameEvent> nextEvents;
     std::vector<schema::NativePresentationEvent> stagedPresentation;
     std::vector<PhysicsCommand> stagedPhysicsCommands;
-    std::vector<std::pair<std::size_t, std::function<void(RuntimeEntity &)>>>
-        stagedEntityMutations;
+    std::vector<StagedEntityMutation> stagedEntityMutations;
     std::vector<std::tuple<std::string, std::string, schema::OpaqueJson>>
         stagedUiEdits;
     std::vector<schema::NativePresentationEvent> stagedMusic = music_;
     bool musicModified = false;
     double stagedScoreDelta = 0.0;
     std::string transition;
-
-    // Index entity positions once for O(1) command validation without mutating entities_.
-    std::unordered_map<std::string_view, std::size_t> entityIdx;
-    if (!commands.empty()) {
-      entityIdx.reserve(entities_.size());
-      for (std::size_t i = 0; i < entities_.size(); ++i) {
-        entityIdx.emplace(entityIdOf(entities_[i]), i);
-      }
-    }
 
     auto processMainCommand = [&](const TaggedCommand &tc) {
       const std::string &srcId = tc.sourceEntityId;
@@ -1234,10 +1537,10 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                       std::is_same_v<T, schema::NativeGameScriptCommandMove>) {
                     const std::string &targetId =
                         cmd.entityId.has_value() ? *cmd.entityId : srcId;
-                    const auto found = entityIdx.find(targetId);
-                    if (found == entityIdx.end() ||
-                        !std::get<RuntimeEntity3D>(entities_[found->second])
-                             .authored.character.has_value()) {
+                    const entt::entity target = registry_.findById(targetId);
+                    if (!registry_.isValid(target) ||
+                        !registry_.raw().all_of<schema::NativeGameCharacter>(
+                            target)) {
                       throw Error("command_error",
                                   "Movement target is not a character");
                     }
@@ -1250,10 +1553,10 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                                      schema::NativeGame2dScriptCommandMove>) {
                     const std::string &targetId =
                         cmd.entityId.has_value() ? *cmd.entityId : srcId;
-                    const auto found = entityIdx.find(targetId);
-                    if (found == entityIdx.end() ||
-                        !std::get<RuntimeEntity2D>(entities_[found->second])
-                             .authored.body2d.has_value()) {
+                    const entt::entity target = registry_.findById(targetId);
+                    if (!registry_.isValid(target) ||
+                        !registry_.raw()
+                             .all_of<schema::NativeGame2dEntityBody2d>(target)) {
                       throw Error("command_error",
                                   "Movement target is not a character");
                     }
@@ -1280,15 +1583,14 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                           T, schema::NativeGameScriptCommandSetVisual>) {
                     const std::string &targetId =
                         cmd.entityId.has_value() ? *cmd.entityId : srcId;
-                    const auto found = entityIdx.find(targetId);
-                    if (found == entityIdx.end()) {
+                    const entt::entity target = registry_.findById(targetId);
+                    if (!registry_.isValid(target)) {
                       throw Error("command_error", "Unknown visual entity");
                     }
-                    const std::size_t idx = found->second;
-                    const auto &e3d = std::get<RuntimeEntity3D>(entities_[idx]);
-                    if (e3d.authored.body.has_value() ||
-                        e3d.authored.collider.has_value() ||
-                        e3d.authored.character.has_value()) {
+                    if (registry_.raw().any_of<schema::NativeGameBody,
+                                               schema::NativeGameCollider,
+                                               schema::NativeGameCharacter>(
+                            target)) {
                       throw Error(
                           "command_error",
                           "3D visual rotation requires a nonphysical entity");
@@ -1304,64 +1606,44 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                           "Visual rotation quaternion must be normalized");
                     }
                     stagedEntityMutations.emplace_back(
-                        idx, [rotation](RuntimeEntity &e) {
-                          auto &e3 = std::get<RuntimeEntity3D>(e);
-                          schema::NativeGame3dVisualOverride ov;
-                          ov.rotation = rotation;
-                          ov.omittedFields_.reset();
-                          e3.visualOverride = ov;
-                        });
+                        MutSetVisual3D{target, rotation});
                   } else if constexpr (
                       std::is_same_v<
                           T, schema::NativeGame2dScriptCommandPlayAnimation>) {
                     const std::string &targetId =
                         cmd.entityId.has_value() ? *cmd.entityId : srcId;
-                    const auto found = entityIdx.find(targetId);
-                    if (found == entityIdx.end()) {
+                    const entt::entity target = registry_.findById(targetId);
+                    if (!registry_.isValid(target)) {
                       throw Error("command_error", "Unknown visual entity");
                     }
-                    const std::size_t idx = found->second;
-                    const auto &e2d = std::get<RuntimeEntity2D>(entities_[idx]);
-                    if (!e2d.authored.sprite.has_value()) {
+                    if (!registry_.raw()
+                             .all_of<schema::NativeGame2dEntitySprite>(target)) {
                       throw Error("command_error", "Unknown sprite entity");
                     }
-                    if (!e2d.authored.animator.has_value() ||
-                        !e2d.authored.animator->clips.has_value() ||
-                        !e2d.authored.animator->clips->contains(cmd.clip)) {
+                    const auto *animator =
+                        registry_.raw()
+                            .try_get<schema::NativeGame2dEntityAnimator>(target);
+                    if (!animator || !animator->clips.has_value() ||
+                        !animator->clips->contains(cmd.clip)) {
                       throw Error("command_error", "Unknown animation clip");
                     }
-                    const std::string clip = cmd.clip;
-                    const std::uint64_t nextTick = tick_ + 1;
                     stagedEntityMutations.emplace_back(
-                        idx, [clip, nextTick](RuntimeEntity &e) {
-                          auto &e2 = std::get<RuntimeEntity2D>(e);
-                          e2.animation = clip;
-                          e2.animationTick = nextTick;
-                        });
+                        MutPlayAnimation2D{target, cmd.clip, tick_ + 1});
                   } else if constexpr (
                       std::is_same_v<
                           T, schema::NativeGame2dScriptCommandSetVisual>) {
                     const std::string &targetId =
                         cmd.entityId.has_value() ? *cmd.entityId : srcId;
-                    const auto found = entityIdx.find(targetId);
-                    if (found == entityIdx.end()) {
+                    const entt::entity target = registry_.findById(targetId);
+                    if (!registry_.isValid(target)) {
                       throw Error("command_error", "Unknown visual entity");
                     }
-                    const std::size_t idx = found->second;
-                    const auto &e2d = std::get<RuntimeEntity2D>(entities_[idx]);
-                    if (!e2d.authored.sprite.has_value()) {
+                    if (!registry_.raw()
+                             .all_of<schema::NativeGame2dEntitySprite>(target)) {
                       throw Error("command_error", "Unknown sprite entity");
                     }
-                    const auto patch = cmd.visual;
                     stagedEntityMutations.emplace_back(
-                        idx, [patch](RuntimeEntity &e) {
-                          auto &e2 = std::get<RuntimeEntity2D>(e);
-                          if (!e2.visualOverride.has_value()) {
-                            e2.visualOverride =
-                                schema::NativeGame2dVisualOverride{};
-                          }
-                          mergeVisualOverride2D(*e2.visualOverride, patch);
-                        });
+                        MutSetVisual2D{target, cmd.visual});
                   } else if constexpr (
                       std::is_same_v<T, schema::NativeGameScriptCommandSpawn> ||
                       std::is_same_v<
@@ -1379,15 +1661,12 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                                      schema::NativeGameScriptCommandHealth>) {
                     const std::string &targetId =
                         cmd.entityId.has_value() ? *cmd.entityId : srcId;
-                    const auto found = entityIdx.find(targetId);
-                    if (found == entityIdx.end()) {
+                    const entt::entity target = registry_.findById(targetId);
+                    if (!registry_.isValid(target)) {
                       throw Error("command_error", "Unknown health entity");
                     }
-                    const double delta = cmd.amount;
                     stagedEntityMutations.emplace_back(
-                        found->second, [delta](RuntimeEntity &e) {
-                          applyHealthDelta(e, delta);
-                        });
+                        MutHealth{target, cmd.amount});
                   } else if constexpr (
                       std::is_same_v<T, schema::NativeGameScriptCommandEmit>) {
                     schema::NativeGameEventOption1 ev;
@@ -1512,17 +1791,15 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
 
     std::vector<RuntimeEntity> preExpandedSpawns;
     std::unordered_set<std::string> pendingSpawnIds;
-    auto expandSpawn = [&](const auto &spawnEntity) {
+    auto expandSpawn = [&](const auto &spawnEntity,
+                           std::span<const RuntimeEntity> existingView) {
       const auto &eid = spawnEntity.id;
       if (usedIds_.contains(eid) || pendingSpawnIds.contains(eid) ||
-          std::any_of(entities_.begin(), entities_.end(),
-                      [&](const RuntimeEntity &v) {
-                        return entityIdOf(v) == eid;
-                      })) {
+          registry_.findById(eid) != entt::null) {
         throw Error("command_error", "Spawn id already exists");
       }
-      auto created =
-          validateAndExpandSpawnEntityTyped(typedDocument_, entities_, spawnEntity);
+      auto created = validateAndExpandSpawnEntityTyped(
+          typedDocument_, existingView, spawnEntity);
       for (auto &item : created) {
         const auto &cid = entityIdOf(item);
         if (usedIds_.contains(cid) || !pendingSpawnIds.insert(cid).second) {
@@ -1533,8 +1810,15 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         preExpandedSpawns.push_back(std::move(item));
       }
     };
-    for (const auto &ps : pendingSpawns) {
-      std::visit(expandSpawn, ps.entity);
+    if (!pendingSpawns.empty()) {
+      const auto existingView = ensureEntityView();
+      for (const auto &ps : pendingSpawns) {
+        std::visit(
+            [&](const auto &spawnEntity) {
+              expandSpawn(spawnEntity, existingView);
+            },
+            ps.entity);
+      }
     }
 
     checkCancellation();
@@ -1543,22 +1827,31 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     // scripts, cascading despawns, active camera despawn, or parented spawn against a despawn).
     bool mightThrowPostPhysics = false;
     {
-      std::vector<std::string> candidateDespawnRoots = pendingDespawnRoots;
-      for (const auto &e : entities_) {
-        const auto &gp = entityGameplayOf(e);
-        if (!gp.has_value()) { continue; }
-        bool mayDespawn = gp->collectible;
-        if (!mayDespawn && gp->lifetimeTicks.has_value()) {
-          if (entityRuntimeAgeOf(e) + 1 >=
-              static_cast<std::uint64_t>(*gp->lifetimeTicks)) {
+      std::vector<entt::entity> candidateDespawnHandles;
+      candidateDespawnHandles.reserve(pendingDespawnRoots.size());
+      for (const auto &rootId : pendingDespawnRoots) {
+        const entt::entity handle = registry_.findById(rootId);
+        if (registry_.isValid(handle)) {
+          candidateDespawnHandles.push_back(handle);
+        }
+      }
+      for (auto [entity, meta, gp] :
+           registry_.raw()
+               .view<LifecycleMetaComponent, schema::NativeGameGameplay>(
+                   entt::exclude<PendingDestroyTag>)
+               .each()) {
+        bool mayDespawn = gp.collectible;
+        if (!mayDespawn && gp.lifetimeTicks.has_value()) {
+          if (meta.runtimeAge + 1 >=
+              static_cast<std::uint64_t>(*gp.lifetimeTicks)) {
             mayDespawn = true;
           }
         }
         if (mayDespawn) {
-          candidateDespawnRoots.push_back(entityIdOf(e));
+          candidateDespawnHandles.push_back(entity);
         }
       }
-      if (!candidateDespawnRoots.empty()) {
+      if (!candidateDespawnHandles.empty()) {
         for (const auto &spawned : preExpandedSpawns) {
           if (entityParentIdOf(spawned).has_value()) {
             mightThrowPostPhysics = true;
@@ -1581,14 +1874,13 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
               }
             }
           }
-          for (const std::size_t idx :
-               collectCascadeDestroyOrder(entities_, candidateDespawnRoots)) {
-            const auto &e = entities_[idx];
-            if (!entityBehaviorsOf(e).empty()) {
+          for (const entt::entity doomed :
+               registry_.collectSubtreeDestroyOrder(candidateDespawnHandles)) {
+            if (registry_.raw().all_of<BehaviorRuntimeComponent>(doomed)) {
               mightThrowPostPhysics = true;
               break;
             }
-            if (!activeCamId.empty() && entityIdOf(e) == activeCamId) {
+            if (!activeCamId.empty() && registry_.idOf(doomed) == activeCamId) {
               mightThrowPostPhysics = true;
               break;
             }
@@ -1602,13 +1894,14 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     if (!transition.empty() || !stagedPhysicsCommands.empty() ||
         mightThrowPostPhysics) {
       rb.fullCheckpoint = captureInternalCheckpoint();
-      rb.fullCheckpoint.snapshot.rngState = rb.rng;
-      rb.fullCheckpoint.snapshot.cameraYawPitch = rb.cameraYawPitch;
+      rb.fullCheckpoint.rngState = rb.rng;
+      rb.fullCheckpoint.cameraYawPitch = rb.cameraYawPitch;
       if (rb.savedScriptState) {
-        rb.fullCheckpoint.snapshot.states = rb.states;
-        rb.fullCheckpoint.snapshot.timers = rb.timers;
-        rb.fullCheckpoint.snapshot.started = rb.started;
-        rb.fullCheckpoint.snapshot.removed = rb.removed;
+        auto &cpRaw = rb.fullCheckpoint.registry->raw();
+        for (const auto &[entity, savedBrc] : rb.savedBehaviors) {
+          cpRaw.emplace_or_replace<BehaviorRuntimeComponent>(entity, savedBrc);
+        }
+        rb.fullCheckpoint.removed = rb.removed;
       }
       rb.hasFullCheckpoint = true;
     }
@@ -1621,8 +1914,31 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     for (auto &[widgetId, field, value] : stagedUiEdits) {
       uiOverrides_[widgetId][field] = std::move(value);
     }
-    for (const auto &[idx, apply] : stagedEntityMutations) {
-      apply(entities_[idx]);
+    if (!stagedEntityMutations.empty()) {
+      auto &raw = registry_.raw();
+      for (const auto &mutation : stagedEntityMutations) {
+        std::visit(
+            [&](const auto &m) {
+              using M = std::decay_t<decltype(m)>;
+              if constexpr (std::is_same_v<M, MutSetVisual3D>) {
+                schema::NativeGame3dVisualOverride ov;
+                ov.rotation = m.rotation;
+                ov.omittedFields_.reset();
+                raw.emplace_or_replace<VisualOverride3D>(
+                    m.entity, VisualOverride3D{std::move(ov)});
+              } else if constexpr (std::is_same_v<M, MutPlayAnimation2D>) {
+                raw.emplace_or_replace<ActiveClip2D>(
+                    m.entity, ActiveClip2D{m.clip, m.tick});
+              } else if constexpr (std::is_same_v<M, MutSetVisual2D>) {
+                auto &vo = raw.get_or_emplace<VisualOverride2D>(m.entity);
+                mergeVisualOverride2D(vo.value, m.patch);
+              } else if constexpr (std::is_same_v<M, MutHealth>) {
+                applyHealthDelta(registry_, m.entity, m.delta);
+              }
+            },
+            mutation);
+      }
+      entityViewDirty_ = true;
     }
     for (const auto &pc : stagedPhysicsCommands) {
       physics_->commandTyped(pc);
@@ -1633,47 +1949,50 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     measure("physicsMs");
 
     const auto spatial = physics_->entitiesTyped();
-    std::unordered_map<std::string_view, const SpatialEntityState *> spatialIndex;
-    spatialIndex.reserve(spatial.size());
-    for (const auto &s : spatial) {
-      spatialIndex.emplace(s.id, &s);
-    }
-    for (auto &e : entities_) {
-      const auto found = spatialIndex.find(entityIdOf(e));
-      if (found == spatialIndex.end()) { continue; }
-      const auto &s = *found->second;
-      if (auto *e3d = std::get_if<RuntimeEntity3D>(&e)) {
-        if (const auto *t3 =
-                std::get_if<schema::NativeGameTransform>(&s.transform)) {
-          e3d->authored.transform = *t3;
-          e3d->authored.omittedFields_.reset(
-              schema::NativeGameEntity::kOmitted_transform);
-        }
-        if (s.velocity.has_value()) {
-          if (const auto *v3 = std::get_if<Vec3>(&*s.velocity)) {
-            e3d->velocity = *v3;
+    if (!spatial.empty()) {
+      auto &raw = registry_.raw();
+      for (const auto &s : spatial) {
+        const entt::entity entity = registry_.findById(s.id);
+        if (!registry_.isValid(entity)) { continue; }
+        if (!is2D_) {
+          if (const auto *t3 =
+                  std::get_if<schema::NativeGameTransform>(&s.transform)) {
+            raw.emplace_or_replace<schema::NativeGameTransform>(entity, *t3);
+            raw.get<LifecycleMetaComponent>(entity).transformWritten = true;
           }
-        }
-        if (s.grounded.has_value()) {
-          e3d->grounded = *s.grounded;
-        }
-      } else if (auto *e2d = std::get_if<RuntimeEntity2D>(&e)) {
-        if (const auto *t2 =
-                std::get_if<schema::NativeGame2dTransform>(&s.transform)) {
-          e2d->authored.transform = *t2;
-          e2d->authored.omittedFields_.reset(
-              schema::NativeGame2dEntity::kOmitted_transform);
-        }
-        if (s.velocity.has_value()) {
-          if (const auto *v2 =
-                  std::get_if<schema::NativeGame2dVector>(&*s.velocity)) {
-            e2d->velocity = *v2;
+          if (s.velocity.has_value() || s.grounded.has_value()) {
+            auto &ps = raw.get_or_emplace<PhysicsState3D>(entity);
+            if (s.velocity.has_value()) {
+              if (const auto *v3 = std::get_if<Vec3>(&*s.velocity)) {
+                ps.velocity = *v3;
+              }
+            }
+            if (s.grounded.has_value()) {
+              ps.grounded = *s.grounded;
+            }
           }
-        }
-        if (s.touching.has_value()) {
-          e2d->touching = *s.touching;
+        } else {
+          if (const auto *t2 =
+                  std::get_if<schema::NativeGame2dTransform>(&s.transform)) {
+            raw.emplace_or_replace<schema::NativeGame2dTransform>(entity, *t2);
+            raw.get<LifecycleMetaComponent>(entity).transformWritten = true;
+          }
+          if (s.velocity.has_value() || s.touching.has_value()) {
+            auto &ps = raw.get_or_emplace<PhysicsState2D>(entity);
+            if (s.velocity.has_value()) {
+              if (const auto *v2 =
+                      std::get_if<schema::NativeGame2dVector>(&*s.velocity)) {
+                ps.velocity = *v2;
+              }
+            }
+            if (s.touching.has_value()) {
+              ps.touching = *s.touching;
+              ps.grounded = s.touching->down;
+            }
+          }
         }
       }
+      entityViewDirty_ = true;
     }
     measure("spatialSyncMs");
 
@@ -1722,22 +2041,26 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       queries_.push_back(std::move(result));
     }
 
-    for (auto &e : entities_) {
-      const auto &gp = entityGameplayOf(e);
-      if (!gp.has_value()) { continue; }
-      if (gp->lifetimeTicks.has_value()) {
-        const auto age = entityRuntimeAgeOf(e) + 1;
-        setEntityRuntimeAge(e, age);
-        if (age >= static_cast<std::uint64_t>(*gp->lifetimeTicks)) {
-          pendingDespawnRoots.push_back(entityIdOf(e));
+    for (auto [entity, identity, meta, gp] :
+         registry_.raw()
+             .view<IdentityComponent, LifecycleMetaComponent,
+                   schema::NativeGameGameplay>(entt::exclude<PendingDestroyTag>)
+             .each()) {
+      (void)entity;
+      if (gp.lifetimeTicks.has_value()) {
+        const auto age = meta.runtimeAge + 1;
+        meta.runtimeAge = age;
+        entityViewDirty_ = true;
+        if (age >= static_cast<std::uint64_t>(*gp.lifetimeTicks)) {
+          pendingDespawnRoots.push_back(identity.id);
         }
       }
-      if (gp->collectible && touchingEntities.contains(entityIdOf(e))) {
-        score_ += gp->scoreValue;
-        pendingDespawnRoots.push_back(entityIdOf(e));
+      if (gp.collectible && touchingEntities.contains(identity.id)) {
+        score_ += gp.scoreValue;
+        pendingDespawnRoots.push_back(identity.id);
         schema::NativeGameEventOption2 col;
         col.kind = "collected";
-        col.entityId = entityIdOf(e);
+        col.entityId = identity.id;
         col.omittedFields_.reset();
         nextEvents.emplace_back(std::move(col));
       }
@@ -1747,7 +2070,8 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     bool structureChanged = !preExpandedSpawns.empty();
 
     auto applyFlushCommand = [&](const TaggedCommand &tc,
-                                 std::vector<std::string> *nextDespawns) {
+                                 std::vector<std::string> *nextDespawns,
+                                 std::span<const RuntimeEntity> flushView) {
       const std::string &srcId = tc.sourceEntityId;
       std::visit(
           [&](const auto &dimCmd) {
@@ -1763,7 +2087,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                       std::is_same_v<T, schema::NativeGameScriptCommandSpawn> ||
                       std::is_same_v<
                           T, schema::NativeGame2dScriptCommandSpawn>) {
-                    expandSpawn(cmd.entity);
+                    expandSpawn(cmd.entity, flushView);
                     structureChanged = true;
                   } else if constexpr (
                       std::is_same_v<T, schema::NativeGameScriptCommandScore>) {
@@ -1950,15 +2274,12 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                                      schema::NativeGameScriptCommandHealth>) {
                     const std::string &targetId =
                         cmd.entityId.has_value() ? *cmd.entityId : srcId;
-                    auto found = std::find_if(
-                        entities_.begin(), entities_.end(),
-                        [&](const RuntimeEntity &v) {
-                          return entityIdOf(v) == targetId;
-                        });
-                    if (found == entities_.end()) {
+                    const entt::entity target = registry_.findById(targetId);
+                    if (!registry_.isAlive(target)) {
                       throw Error("command_error", "Unknown health entity");
                     }
-                    applyHealthDelta(*found, cmd.amount);
+                    applyHealthDelta(registry_, target, cmd.amount);
+                    entityViewDirty_ = true;
                   } else if constexpr (
                       std::is_same_v<T, schema::NativeGameScriptCommandQuery> ||
                       std::is_same_v<
@@ -1992,18 +2313,14 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                           T, schema::NativeGameScriptCommandSetVisual>) {
                     const std::string &targetId =
                         cmd.entityId.has_value() ? *cmd.entityId : srcId;
-                    auto found = std::find_if(
-                        entities_.begin(), entities_.end(),
-                        [&](const RuntimeEntity &v) {
-                          return entityIdOf(v) == targetId;
-                        });
-                    if (found == entities_.end()) {
+                    const entt::entity target = registry_.findById(targetId);
+                    if (!registry_.isAlive(target)) {
                       throw Error("command_error", "Unknown visual entity");
                     }
-                    auto &e3d = std::get<RuntimeEntity3D>(*found);
-                    if (e3d.authored.body.has_value() ||
-                        e3d.authored.collider.has_value() ||
-                        e3d.authored.character.has_value()) {
+                    if (registry_.raw().any_of<schema::NativeGameBody,
+                                               schema::NativeGameCollider,
+                                               schema::NativeGameCharacter>(
+                            target)) {
                       throw Error(
                           "command_error",
                           "3D visual rotation requires a nonphysical entity");
@@ -2020,52 +2337,49 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                     schema::NativeGame3dVisualOverride ov;
                     ov.rotation = cmd.rotation;
                     ov.omittedFields_.reset();
-                    e3d.visualOverride = ov;
+                    registry_.raw().emplace_or_replace<VisualOverride3D>(
+                        target, VisualOverride3D{std::move(ov)});
+                    entityViewDirty_ = true;
                   } else if constexpr (
                       std::is_same_v<
                           T, schema::NativeGame2dScriptCommandPlayAnimation>) {
                     const std::string &targetId =
                         cmd.entityId.has_value() ? *cmd.entityId : srcId;
-                    auto found = std::find_if(
-                        entities_.begin(), entities_.end(),
-                        [&](const RuntimeEntity &v) {
-                          return entityIdOf(v) == targetId;
-                        });
-                    if (found == entities_.end()) {
+                    const entt::entity target = registry_.findById(targetId);
+                    if (!registry_.isAlive(target)) {
                       throw Error("command_error", "Unknown visual entity");
                     }
-                    auto &e2d = std::get<RuntimeEntity2D>(*found);
-                    if (!e2d.authored.sprite.has_value()) {
+                    if (!registry_.raw()
+                             .all_of<schema::NativeGame2dEntitySprite>(target)) {
                       throw Error("command_error", "Unknown sprite entity");
                     }
-                    if (!e2d.authored.animator.has_value() ||
-                        !e2d.authored.animator->clips.has_value() ||
-                        !e2d.authored.animator->clips->contains(cmd.clip)) {
+                    const auto *animator =
+                        registry_.raw()
+                            .try_get<schema::NativeGame2dEntityAnimator>(target);
+                    if (!animator || !animator->clips.has_value() ||
+                        !animator->clips->contains(cmd.clip)) {
                       throw Error("command_error", "Unknown animation clip");
                     }
-                    e2d.animation = cmd.clip;
-                    e2d.animationTick = tick_ + 1;
+                    registry_.raw().emplace_or_replace<ActiveClip2D>(
+                        target, ActiveClip2D{cmd.clip, tick_ + 1});
+                    entityViewDirty_ = true;
                   } else if constexpr (
                       std::is_same_v<
                           T, schema::NativeGame2dScriptCommandSetVisual>) {
                     const std::string &targetId =
                         cmd.entityId.has_value() ? *cmd.entityId : srcId;
-                    auto found = std::find_if(
-                        entities_.begin(), entities_.end(),
-                        [&](const RuntimeEntity &v) {
-                          return entityIdOf(v) == targetId;
-                        });
-                    if (found == entities_.end()) {
+                    const entt::entity target = registry_.findById(targetId);
+                    if (!registry_.isAlive(target)) {
                       throw Error("command_error", "Unknown visual entity");
                     }
-                    auto &e2d = std::get<RuntimeEntity2D>(*found);
-                    if (!e2d.authored.sprite.has_value()) {
+                    if (!registry_.raw()
+                             .all_of<schema::NativeGame2dEntitySprite>(target)) {
                       throw Error("command_error", "Unknown sprite entity");
                     }
-                    if (!e2d.visualOverride.has_value()) {
-                      e2d.visualOverride = schema::NativeGame2dVisualOverride{};
-                    }
-                    mergeVisualOverride2D(*e2d.visualOverride, cmd.visual);
+                    auto &vo =
+                        registry_.raw().get_or_emplace<VisualOverride2D>(target);
+                    mergeVisualOverride2D(vo.value, cmd.visual);
+                    entityViewDirty_ = true;
                   } else {
                     throw Error("command_error", "Unsupported command");
                   }
@@ -2075,42 +2389,61 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           tc.command);
     };
 
-    int flushRound = 0;
-    while (!pendingDespawnRoots.empty()) {
-      const auto toDestroy =
-          collectCascadeDestroyOrder(entities_, pendingDespawnRoots);
-      pendingDespawnRoots.clear();
-      if (toDestroy.empty()) { break; }
-      if (flushRound >= kMaxFlushRounds) {
+    auto markRootsPending = [&](std::vector<std::string> &roots) {
+      for (const auto &rootId : roots) {
+        const entt::entity root = registry_.findById(rootId);
+        if (root != entt::null) {
+          registry_.markPendingDestroy(root);
+        }
+      }
+      roots.clear();
+    };
+
+    markRootsPending(pendingDespawnRoots);
+    std::size_t flushRound = 0;
+    while (registry_.hasPendingDestroys()) {
+      if (flushRound >= SceneRegistry::kMaxDestroyFlushRounds) {
         throw Error("resource_limit", "Structural flush exceeded 16 rounds");
       }
       ++flushRound;
 
+      const std::vector<entt::entity> toDestroy =
+          registry_.collectCascadeDestroyOrder();
+      if (toDestroy.empty()) { break; }
+
       // Phase 1: invoke onDestroy while the complete hierarchy is still intact and queryable.
       bool roundHasBehaviors = false;
-      for (const std::size_t idx : toDestroy) {
-        const auto &e = entities_[idx];
-        if (destroyedThisTick.contains(entityIdOf(e))) { continue; }
-        if (!entityBehaviorsOf(e).empty()) {
+      for (const entt::entity entity : toDestroy) {
+        const auto eid = registry_.idOf(entity);
+        if (destroyedThisTick.contains(std::string(eid))) { continue; }
+        if (registry_.raw().all_of<BehaviorRuntimeComponent>(entity)) {
           roundHasBehaviors = true;
           break;
         }
       }
       if (roundHasBehaviors) {
-        const ScriptWorld flushWorld(entities_);
+        const auto flushView =
+            materializeAllEntities(/*includePendingDestroy=*/true);
+        const ScriptWorld flushWorld(flushView);
         std::vector<TaggedCommand> flushCommands;
-        for (const std::size_t idx : toDestroy) {
-          const auto &e = entities_[idx];
-          const auto &eid = entityIdOf(e);
+        for (const entt::entity entity : toDestroy) {
+          if (!registry_.isAlive(entity)) { continue; }
+          const auto *identity =
+              registry_.raw().try_get<IdentityComponent>(entity);
+          const auto *ref =
+              registry_.raw().try_get<ImmutableAuthoredRef>(entity);
+          if (!identity || !ref) { continue; }
+          const std::string eid = identity->id;
           if (destroyedThisTick.contains(eid)) { continue; }
-          const auto &behaviors = entityBehaviorsOf(e);
+          const ImmutableAuthoredRef authoredCopy = *ref;
+          const auto behaviors = authoredBehaviorsOf(authoredCopy);
           if (behaviors.empty()) { continue; }
           for (const auto &b : behaviors) {
             checkCancellation();
             scriptBudget.checkBudget();
             ScriptLifecycle life;
             life.destroy = true;
-            auto result = invokeTyped(eid, b, input, flushWorld, life);
+            auto result = invokeTyped(entity, eid, b, input, flushWorld, life);
             for (auto &c : result.commands) {
               flushCommands.push_back(TaggedCommand{eid, std::move(c)});
               if (++totalCommands > 4096) {
@@ -2121,31 +2454,22 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         }
         scriptBudget.checkBudget();
         for (const auto &c : flushCommands) {
-          applyFlushCommand(c, &pendingDespawnRoots);
+          applyFlushCommand(c, &pendingDespawnRoots, flushView);
         }
       }
 
-      // Phase 2: detach and erase children before parents, releasing behavior state/timers/started.
-      std::vector<bool> eraseMask(entities_.size(), false);
-      for (const std::size_t idx : toDestroy) {
-        const auto &e = entities_[idx];
-        const auto &eid = entityIdOf(e);
-        destroyedThisTick.insert(eid);
-        for (const auto &b : entityBehaviorsOf(e)) {
-          const auto k = behaviorKey(eid, b.id);
-          states_.erase(k);
-          timers_.erase(k);
-          started_.erase(k);
+      // Phase 2: detach and destroy children before parents via SceneRegistry,
+      // automatically releasing BehaviorRuntimeComponent state/timers/started.
+      for (const entt::entity entity : toDestroy) {
+        const auto eid = registry_.idOf(entity);
+        if (!eid.empty()) {
+          destroyedThisTick.emplace(eid);
         }
-        eraseMask[idx] = true;
       }
-      std::vector<RuntimeEntity> surviving;
-      surviving.reserve(entities_.size() - toDestroy.size());
-      for (std::size_t i = 0; i < entities_.size(); ++i) {
-        if (!eraseMask[i]) { surviving.push_back(std::move(entities_[i])); }
-      }
-      entities_ = std::move(surviving);
+      registry_.flushDestroyedPhase2(toDestroy);
+      markRootsPending(pendingDespawnRoots);
       structureChanged = true;
+      entityViewDirty_ = true;
     }
 
     if (structureChanged) {
@@ -2158,39 +2482,53 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           }
         }
       }
-      for (auto &spawned : preExpandedSpawns) {
-        usedIds_.insert(entityIdOf(spawned));
-        entities_.push_back(std::move(spawned));
+      if (!preExpandedSpawns.empty()) {
+        insertEntitiesIntoRegistry(preExpandedSpawns);
+        for (const auto &spawned : preExpandedSpawns) {
+          usedIds_.insert(entityIdOf(spawned));
+        }
       }
-      std::sort(entities_.begin(), entities_.end(),
-                [](const RuntimeEntity &a, const RuntimeEntity &b) {
-                  return entityIdOf(a) < entityIdOf(b);
-                });
-      physics_->reconcileTyped(entities_);
+      if (registry_.poolsDirty()) {
+        registry_.syncPoolOrder();
+      }
+      entityViewDirty_ = true;
+      physics_->reconcileTyped(ensureEntityView());
     }
 
     if (!transition.empty() && !leavingScene) {
-      std::vector<std::string> survivingIds;
-      survivingIds.reserve(entities_.size());
-      for (const auto &e : entities_) {
-        survivingIds.push_back(entityIdOf(e));
+      std::vector<entt::entity> survivingRoots;
+      for (const entt::entity entity :
+           registry_.raw().view<IdentityComponent>(
+               entt::exclude<PendingDestroyTag>)) {
+        if (registry_.parentOf(entity) == entt::null) {
+          survivingRoots.push_back(entity);
+        }
       }
       const auto outgoingOrder =
-          collectCascadeDestroyOrder(entities_, survivingIds);
-      const ScriptWorld outgoingWorld(entities_);
+          registry_.collectSubtreeDestroyOrder(survivingRoots);
+      const auto outgoingView =
+          materializeAllEntities(/*includePendingDestroy=*/false);
+      const ScriptWorld outgoingWorld(outgoingView);
       std::vector<TaggedCommand> outgoingCommands;
-      for (const std::size_t idx : outgoingOrder) {
-        const auto &e = entities_[idx];
-        const auto &eid = entityIdOf(e);
+      for (const entt::entity entity : outgoingOrder) {
+        if (!registry_.isValid(entity)) { continue; }
+        const auto *identity =
+            registry_.raw().try_get<IdentityComponent>(entity);
+        const auto *ref =
+            registry_.raw().try_get<ImmutableAuthoredRef>(entity);
+        if (!identity || !ref) { continue; }
+        const std::string eid = identity->id;
         if (destroyedThisTick.contains(eid)) { continue; }
-        const auto &behaviors = entityBehaviorsOf(e);
+        const ImmutableAuthoredRef authoredCopy = *ref;
+        const auto behaviors = authoredBehaviorsOf(authoredCopy);
         if (behaviors.empty()) { continue; }
         for (const auto &b : behaviors) {
           checkCancellation();
           scriptBudget.checkBudget();
           ScriptLifecycle life;
           life.destroy = true;
-          auto result = invokeTyped(eid, b, input, outgoingWorld, life);
+          auto result =
+              invokeTyped(entity, eid, b, input, outgoingWorld, life);
           for (auto &c : result.commands) {
             outgoingCommands.push_back(TaggedCommand{eid, std::move(c)});
             if (++totalCommands > 4096) {
@@ -2200,7 +2538,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         }
       }
       for (const auto &c : outgoingCommands) {
-        applyFlushCommand(c, nullptr);
+        applyFlushCommand(c, nullptr, outgoingView);
       }
     }
 
@@ -2265,9 +2603,13 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         rng_ = rb.rng;
         cameraYawPitch_ = rb.cameraYawPitch;
         if (rb.savedScriptState) {
-          states_ = std::move(rb.states);
-          timers_ = std::move(rb.timers);
-          started_ = std::move(rb.started);
+          auto &raw = registry_.raw();
+          for (auto &[entity, savedBrc] : rb.savedBehaviors) {
+            if (registry_.isAlive(entity)) {
+              raw.emplace_or_replace<BehaviorRuntimeComponent>(
+                  entity, std::move(savedBrc));
+            }
+          }
           removed_ = std::move(rb.removed);
         }
         logs_.clear();
@@ -2296,27 +2638,25 @@ schema::NativeGameFixedCamera Session::resolveFixedCamera3D() const {
   const auto &doc3d = std::get<schema::NativeGame3dDocument>(typedDocument_);
   if (firstPersonCamera_.has_value()) {
     const auto &fp = *firstPersonCamera_;
-    std::unordered_map<std::string_view, const RuntimeEntity3D *> byId;
-    byId.reserve(entities_.size());
-    for (const auto &entity : entities_) {
-      const auto &e3d = std::get<RuntimeEntity3D>(entity);
-      byId.emplace(e3d.authored.id, &e3d);
-    }
-    const auto found = byId.find(fp.targetId);
-    if (found == byId.end()) {
+    const entt::entity target = registry_.findById(fp.targetId);
+    if (!registry_.isValid(target)) {
       throw Error("validation_error", "First-person camera target is unavailable",
                   "/camera/targetId");
     }
-    const RuntimeEntity3D *target = found->second;
-    Vector3 position = target->authored.transform.position;
-    while (target->authored.parentId.has_value()) {
-      const auto parentIt = byId.find(*target->authored.parentId);
-      if (parentIt == byId.end()) {
+    const auto &raw = registry_.raw();
+    entt::entity cur = target;
+    Vector3 position = raw.get<schema::NativeGameTransform>(cur).position;
+    const auto *curAuthored = raw.get<ImmutableAuthoredRef>(cur).as3D();
+    while (curAuthored && curAuthored->parentId.has_value() &&
+           !curAuthored->parentId->empty()) {
+      const entt::entity parent = registry_.parentOf(cur);
+      if (!registry_.isValid(parent)) {
         throw Error("validation_error", "First-person camera parent is unavailable",
                     "/camera/targetId");
       }
-      target = parentIt->second;
-      const auto &transform = target->authored.transform;
+      cur = parent;
+      curAuthored = raw.get<ImmutableAuthoredRef>(cur).as3D();
+      const auto &transform = raw.get<schema::NativeGameTransform>(cur);
       for (std::size_t axis = 0; axis < 3; ++axis) {
         position[axis] *= transform.scale[axis];
       }
@@ -2369,9 +2709,17 @@ ScriptCameraAim Session::resolveCameraAimTyped() const {
   }
   if (!activeCameraId.empty()) {
     std::vector<RuntimeEntity3D> entities3d;
-    entities3d.reserve(entities_.size());
-    for (const auto &e : entities_) {
-      entities3d.push_back(std::get<RuntimeEntity3D>(e));
+    entities3d.reserve(registry_.liveCount());
+    for (const entt::entity entity :
+         registry_.raw().view<IdentityComponent>(
+             entt::exclude<PendingDestroyTag>)) {
+      entities3d.push_back(materializeEntity3D(entity));
+    }
+    if (registry_.poolsDirty()) {
+      std::sort(entities3d.begin(), entities3d.end(),
+                [](const RuntimeEntity3D &a, const RuntimeEntity3D &b) {
+                  return a.authored.id < b.authored.id;
+                });
     }
     schema::NativeGameFixedCamera emptyFallback;
     emptyFallback.omittedFields_.set();
@@ -2464,15 +2812,18 @@ Json Session::frame() const {
 }
 
 schema::NativeFrame Session::baseFrameTyped() const {
+  const auto &raw = registry_.raw();
   std::map<std::string, std::int64_t> authoredOrder;
   for (const auto &[k, v] : authoredOrderSeed_) {
-    authoredOrder.emplace(k, static_cast<std::int64_t>(v));
+    authoredOrder.emplace_hint(authoredOrder.end(), k,
+                               static_cast<std::int64_t>(v));
   }
   std::size_t nextOrder = (is2D_ ? 128 : 0) + authoredOrder.size();
-  for (const auto &entity : entities_) {
-    const auto &id = entityIdOf(entity);
-    if (!authoredOrder.contains(id)) {
-      authoredOrder.emplace(id, static_cast<std::int64_t>(nextOrder++));
+  for (auto [entity, identity] :
+       raw.view<IdentityComponent>(entt::exclude<PendingDestroyTag>).each()) {
+    (void)entity;
+    if (!authoredOrder.contains(identity.id)) {
+      authoredOrder.emplace(identity.id, static_cast<std::int64_t>(nextOrder++));
     }
   }
 
@@ -2486,13 +2837,21 @@ schema::NativeFrame Session::baseFrameTyped() const {
     const auto &doc2d = std::get<schema::NativeGame2dDocument>(typedDocument_);
     double health = 100.0;
     const auto healthTarget = doc2d.healthEntityId.value_or(std::string{});
-    for (const auto &e : entities_) {
-      const auto &e2d = std::get<RuntimeEntity2D>(e);
-      if (!healthTarget.empty() ? e2d.authored.id == healthTarget
-                                : e2d.authored.body2d.has_value()) {
-        health = e2d.authored.gameplay.has_value()
-                     ? e2d.authored.gameplay->health
-                     : 100.0;
+    if (!healthTarget.empty()) {
+      const entt::entity target = registry_.findById(healthTarget);
+      if (registry_.isValid(target)) {
+        const auto *gp = raw.try_get<schema::NativeGameGameplay>(target);
+        health = gp ? gp->health : 100.0;
+      }
+    } else {
+      for (auto [entity, identity, body] :
+           raw.view<IdentityComponent, schema::NativeGame2dEntityBody2d>(
+                  entt::exclude<PendingDestroyTag>)
+               .each()) {
+        (void)identity;
+        (void)body;
+        const auto *gp = raw.try_get<schema::NativeGameGameplay>(entity);
+        health = gp ? gp->health : 100.0;
         break;
       }
     }
@@ -2512,70 +2871,83 @@ schema::NativeFrame Session::baseFrameTyped() const {
       }
     }
 
-    std::unordered_map<std::string_view, std::size_t> defIndex;
-    defIndex.reserve(entities_.size());
-    for (std::size_t i = 0; i < entities_.size(); ++i) {
-      defIndex.emplace(std::get<RuntimeEntity2D>(entities_[i]).authored.id, i);
+    bool hasHierarchy = false;
+    for (auto [entity, h] :
+         raw.view<HierarchyComponent>(entt::exclude<PendingDestroyTag>).each()) {
+      (void)entity;
+      if (h.depth > 0) {
+        hasHierarchy = true;
+        break;
+      }
     }
 
-    std::vector<bool> resolved(entities_.size(), false);
-    std::vector<schema::NativeGame2dTransform> resolvedTransforms(entities_.size());
-    std::vector<std::size_t> chain;
-    for (std::size_t i = 0; i < entities_.size(); ++i) {
-      if (resolved[i]) { continue; }
-      chain.clear();
-      std::optional<std::size_t> cur = i;
-      while (cur.has_value() && !resolved[*cur]) {
-        if (chain.size() >= entities_.size()) {
-          throw Error("render", "Invalid 2D parent hierarchy");
+    auto localTransform2D = [&](entt::entity entity) {
+      schema::NativeGame2dTransform local =
+          raw.get<schema::NativeGame2dTransform>(entity);
+      if (const auto *vo = raw.try_get<VisualOverride2D>(entity)) {
+        if (vo->value.rotation.has_value()) {
+          local.rotation = *vo->value.rotation;
         }
-        chain.push_back(*cur);
-        const auto &parentId =
-            std::get<RuntimeEntity2D>(entities_[*cur]).authored.parentId;
-        if (parentId.has_value() && !parentId->empty()) {
-          const auto pIt = defIndex.find(*parentId);
-          if (pIt == defIndex.end()) {
+        if (vo->value.scaleX.has_value()) { local.scaleX = *vo->value.scaleX; }
+        if (vo->value.scaleY.has_value()) { local.scaleY = *vo->value.scaleY; }
+      }
+      local.omittedFields_.reset();
+      return local;
+    };
+
+    std::map<std::string, schema::NativeGame2dTransform> worldTransforms;
+    if (hasHierarchy) {
+      std::unordered_map<entt::entity, schema::NativeGame2dTransform>
+          resolvedMap;
+      resolvedMap.reserve(registry_.liveCount());
+      std::vector<entt::entity> chain;
+      const std::size_t maxDepth = registry_.liveCount();
+      for (const entt::entity entity :
+           raw.view<IdentityComponent>(entt::exclude<PendingDestroyTag>)) {
+        if (resolvedMap.contains(entity)) { continue; }
+        chain.clear();
+        entt::entity cur = entity;
+        while (cur != entt::null && !resolvedMap.contains(cur)) {
+          if (chain.size() >= maxDepth) {
             throw Error("render", "Invalid 2D parent hierarchy");
           }
-          cur = pIt->second;
-        } else {
-          cur.reset();
+          chain.push_back(cur);
+          const auto *a = raw.get<ImmutableAuthoredRef>(cur).as2D();
+          if (a && a->parentId.has_value() && !a->parentId->empty()) {
+            const entt::entity parent = registry_.parentOf(cur);
+            if (!registry_.isValid(parent)) {
+              throw Error("render", "Invalid 2D parent hierarchy");
+            }
+            cur = parent;
+          } else {
+            cur = entt::null;
+          }
+        }
+        while (!chain.empty()) {
+          const entt::entity curEntity = chain.back();
+          chain.pop_back();
+          schema::NativeGame2dTransform local = localTransform2D(curEntity);
+          const entt::entity parent = registry_.parentOf(curEntity);
+          if (parent != entt::null) {
+            const auto &p = resolvedMap.at(parent);
+            const double angle = p.rotation;
+            const double x = local.x * p.scaleX;
+            const double y = local.y * p.scaleY;
+            local.x = p.x + std::cos(angle) * x - std::sin(angle) * y;
+            local.y = p.y + std::sin(angle) * x + std::cos(angle) * y;
+            local.rotation = angle + local.rotation;
+            local.scaleX = p.scaleX * local.scaleX;
+            local.scaleY = p.scaleY * local.scaleY;
+          }
+          resolvedMap.emplace(curEntity, std::move(local));
         }
       }
-      while (!chain.empty()) {
-        const std::size_t idx = chain.back();
-        chain.pop_back();
-        const auto &definition = std::get<RuntimeEntity2D>(entities_[idx]);
-        schema::NativeGame2dTransform local = definition.authored.transform;
-        if (definition.visualOverride.has_value()) {
-          const auto &ov = *definition.visualOverride;
-          if (ov.rotation.has_value()) { local.rotation = *ov.rotation; }
-          if (ov.scaleX.has_value()) { local.scaleX = *ov.scaleX; }
-          if (ov.scaleY.has_value()) { local.scaleY = *ov.scaleY; }
-        }
-        local.omittedFields_.reset();
-        if (definition.authored.parentId.has_value() &&
-            !definition.authored.parentId->empty()) {
-          const auto &p = resolvedTransforms[defIndex.at(*definition.authored.parentId)];
-          const double angle = p.rotation;
-          const double x = local.x * p.scaleX;
-          const double y = local.y * p.scaleY;
-          local.x = p.x + std::cos(angle) * x - std::sin(angle) * y;
-          local.y = p.y + std::sin(angle) * x + std::cos(angle) * y;
-          local.rotation = angle + local.rotation;
-          local.scaleX = p.scaleX * local.scaleX;
-          local.scaleY = p.scaleY * local.scaleY;
-        }
-        resolvedTransforms[idx] = std::move(local);
-        resolved[idx] = true;
+      for (auto [entity, identity] :
+           raw.view<IdentityComponent>(entt::exclude<PendingDestroyTag>)
+               .each()) {
+        worldTransforms.emplace_hint(worldTransforms.end(), identity.id,
+                                     resolvedMap.at(entity));
       }
-    }
-    std::map<std::string, schema::NativeGame2dTransform> worldTransforms;
-    for (std::size_t i = 0; i < entities_.size(); ++i) {
-      worldTransforms.emplace_hint(
-          worldTransforms.end(),
-          std::get<RuntimeEntity2D>(entities_[i]).authored.id,
-          std::move(resolvedTransforms[i]));
     }
 
     schema::NativeFrame2DCamera camera;
@@ -2594,17 +2966,33 @@ schema::NativeFrame Session::baseFrameTyped() const {
 
     bool selectedCamera = false;
     std::vector<schema::NativeFrameEntity2D> shownEntities;
-    shownEntities.reserve(entities_.size());
-    for (const auto &entity : entities_) {
-      const auto &e2d = std::get<RuntimeEntity2D>(entity);
-      const auto &a = e2d.authored;
+    shownEntities.reserve(registry_.liveCount());
+    for (const entt::entity entity :
+         raw.view<IdentityComponent>(entt::exclude<PendingDestroyTag>)) {
+      const auto &ref = raw.get<ImmutableAuthoredRef>(entity);
+      const auto &a = *ref.as2D();
+      const auto &meta = raw.get<LifecycleMetaComponent>(entity);
+      const auto &tr = raw.get<schema::NativeGame2dTransform>(entity);
+      const auto *gp = raw.try_get<schema::NativeGameGameplay>(entity);
+      const auto *ps = raw.try_get<PhysicsState2D>(entity);
+      const auto *vo = raw.try_get<VisualOverride2D>(entity);
+      const auto *ac = raw.try_get<ActiveClip2D>(entity);
+
+      if (!hasHierarchy) {
+        if (a.parentId.has_value() && !a.parentId->empty()) {
+          throw Error("render", "Invalid 2D parent hierarchy");
+        }
+        worldTransforms.emplace_hint(worldTransforms.end(), a.id,
+                                     localTransform2D(entity));
+      }
+
       schema::NativeFrameEntity2D fe;
       fe.id = a.id;
       fe.name = a.name;
       fe.parentId = a.parentId;
       fe.prefabId = a.prefabId;
       fe.prefabOverrides = a.prefabOverrides;
-      fe.transform = a.transform;
+      fe.transform = tr;
       fe.body2d = a.body2d;
       fe.collider2d = a.collider2d;
       fe.sprite = a.sprite;
@@ -2612,25 +3000,31 @@ schema::NativeFrame Session::baseFrameTyped() const {
       fe.tilemap = a.tilemap;
       fe.camera2d = a.camera2d;
       fe.light2d = a.light2d;
-      fe.gameplay = a.gameplay;
+      if (gp) { fe.gameplay = *gp; }
       fe.props = a.props;
       fe.assetIds = a.assetIds;
       fe.behaviors = a.behaviors;
       fe.omittedFields_ = a.omittedFields_;
-      if (e2d.spawnTick != 0) {
-        fe.spawnTick = static_cast<std::int64_t>(e2d.spawnTick);
+      if (meta.transformWritten) {
+        fe.omittedFields_.reset(
+            schema::NativeGame2dEntity::kOmitted_transform);
       }
-      if (e2d.runtimeAge != 0) {
-        fe.runtimeAge = static_cast<std::int64_t>(e2d.runtimeAge);
+      if (meta.spawnTick != 0) {
+        fe.spawnTick = static_cast<std::int64_t>(meta.spawnTick);
       }
-      fe.velocity = e2d.velocity;
-      fe.touching = e2d.touching;
-      if (e2d.touching.has_value()) { fe.grounded = e2d.touching->down; }
-      fe.animation = e2d.animation;
-      if (e2d.animationTick.has_value()) {
-        fe.animationTick = static_cast<std::int64_t>(*e2d.animationTick);
+      if (meta.runtimeAge != 0) {
+        fe.runtimeAge = static_cast<std::int64_t>(meta.runtimeAge);
       }
-      fe.visualOverride = e2d.visualOverride;
+      if (ps) {
+        fe.velocity = ps->velocity;
+        fe.touching = ps->touching;
+        if (ps->touching.has_value()) { fe.grounded = ps->touching->down; }
+      }
+      if (ac) {
+        fe.animation = ac->clip;
+        fe.animationTick = static_cast<std::int64_t>(ac->animationTick);
+      }
+      if (vo) { fe.visualOverride = vo->value; }
 
       if (fe.animator.has_value() && fe.sprite.has_value()) {
         const std::vector<schema::NativeGame2dEntitySpriteFrame> *framesPtr =
@@ -2638,14 +3032,14 @@ schema::NativeFrame Session::baseFrameTyped() const {
         std::uint64_t ticksPerFrame =
             static_cast<std::uint64_t>(fe.animator->ticksPerFrame);
         bool loop = fe.animator->loop;
-        if (e2d.animation.has_value() && fe.animator->clips.has_value()) {
-          const auto &clip = fe.animator->clips->at(*e2d.animation);
+        if (ac && fe.animator->clips.has_value()) {
+          const auto &clip = fe.animator->clips->at(ac->clip);
           framesPtr = &clip.frames;
           ticksPerFrame = static_cast<std::uint64_t>(clip.ticksPerFrame);
           loop = clip.loop;
         }
         if (!framesPtr->empty() && ticksPerFrame > 0) {
-          const auto baseTick = e2d.animationTick.value_or(e2d.spawnTick);
+          const auto baseTick = ac ? ac->animationTick : meta.spawnTick;
           const auto age = tick_ - std::min(tick_, baseTick);
           const auto index = age / ticksPerFrame;
           const auto frameIdx =
@@ -2655,8 +3049,9 @@ schema::NativeFrame Session::baseFrameTyped() const {
         }
       }
       if (fe.sprite.has_value()) {
-        if (fe.sprite->faceMotion.has_value() && e2d.velocity.has_value()) {
-          const double vx = e2d.velocity->x;
+        if (fe.sprite->faceMotion.has_value() && ps &&
+            ps->velocity.has_value()) {
+          const double vx = ps->velocity->x;
           const bool facesLeft =
               *fe.sprite->faceMotion ==
               schema::NativeGame2dEntitySpriteFaceMotion::Left;
@@ -2665,8 +3060,8 @@ schema::NativeFrame Session::baseFrameTyped() const {
                 ((vx < 0.0) != facesLeft) || fe.sprite->flipX.value_or(false);
           }
         }
-        if (e2d.visualOverride.has_value()) {
-          const auto &ov = *e2d.visualOverride;
+        if (vo) {
+          const auto &ov = vo->value;
           if (ov.frame.has_value()) { fe.sprite->frame = *ov.frame; }
           if (ov.tint.has_value()) { fe.sprite->tint = *ov.tint; }
           if (ov.opacity.has_value()) { fe.sprite->opacity = *ov.opacity; }
@@ -2678,14 +3073,13 @@ schema::NativeFrame Session::baseFrameTyped() const {
         camera.zoom = a.camera2d->zoom;
         camera.width = a.camera2d->width;
         camera.height = a.camera2d->height;
-        camera.x = a.transform.x;
-        camera.y = a.transform.y;
-        const RuntimeEntity2D *cursor = &e2d;
-        while (cursor->authored.parentId.has_value()) {
-          cursor = &std::get<RuntimeEntity2D>(
-              entities_[defIndex.at(*cursor->authored.parentId)]);
-          camera.x += cursor->authored.transform.x;
-          camera.y += cursor->authored.transform.y;
+        camera.x = tr.x;
+        camera.y = tr.y;
+        for (entt::entity p = registry_.parentOf(entity); registry_.isValid(p);
+             p = registry_.parentOf(p)) {
+          const auto &ptr = raw.get<schema::NativeGame2dTransform>(p);
+          camera.x += ptr.x;
+          camera.y += ptr.y;
         }
       }
       shownEntities.push_back(std::move(fe));
@@ -2718,14 +3112,15 @@ schema::NativeFrame Session::baseFrameTyped() const {
   // 3D frame construction
   const auto &doc3d = std::get<schema::NativeGame3dDocument>(typedDocument_);
   double health = 100.0;
-  for (const auto &e : entities_) {
-    const auto &e3d = std::get<RuntimeEntity3D>(e);
-    if (e3d.authored.character.has_value()) {
-      health = e3d.authored.gameplay.has_value()
-                   ? e3d.authored.gameplay->health
-                   : 100.0;
-      break;
-    }
+  for (auto [entity, identity, character] :
+       raw.view<IdentityComponent, schema::NativeGameCharacter>(
+              entt::exclude<PendingDestroyTag>)
+           .each()) {
+    (void)identity;
+    (void)character;
+    const auto *gp = raw.try_get<schema::NativeGameGameplay>(entity);
+    health = gp ? gp->health : 100.0;
+    break;
   }
 
   const schema::NativeGameScene *activeScene = nullptr;
@@ -2747,9 +3142,16 @@ schema::NativeFrame Session::baseFrameTyped() const {
   }
 
   std::vector<RuntimeEntity3D> entities3d;
-  entities3d.reserve(entities_.size());
-  for (const auto &e : entities_) {
-    entities3d.push_back(std::get<RuntimeEntity3D>(e));
+  entities3d.reserve(registry_.liveCount());
+  for (const entt::entity entity :
+       raw.view<IdentityComponent>(entt::exclude<PendingDestroyTag>)) {
+    entities3d.push_back(materializeEntity3D(entity));
+  }
+  if (registry_.poolsDirty()) {
+    std::sort(entities3d.begin(), entities3d.end(),
+              [](const RuntimeEntity3D &a, const RuntimeEntity3D &b) {
+                return a.authored.id < b.authored.id;
+              });
   }
   auto resolved = resolveVisualHierarchy3DTyped(entities3d, fallbackCamera,
                                                 activeCameraId);
@@ -2913,26 +3315,23 @@ Json Session::inspect() const {
 
 Session::InternalCheckpoint Session::captureInternalCheckpoint() const {
   InternalCheckpoint cp;
-  cp.snapshot.tick = tick_;
-  cp.snapshot.generation = generation_;
-  cp.snapshot.rngState = rng_;
-  cp.snapshot.seed = seed_;
-  cp.snapshot.sceneId = sceneId_;
-  cp.snapshot.entities = entities_;
-  cp.snapshot.states = states_;
-  cp.snapshot.timers = timers_;
-  cp.snapshot.started = started_;
-  cp.snapshot.contacts = contacts_;
-  cp.snapshot.queries = queries_;
-  cp.snapshot.previousInput = previousInput_;
-  cp.snapshot.removed = removed_;
-  cp.snapshot.score = score_;
-  cp.snapshot.usedIds = usedIds_;
-  cp.snapshot.physics = physics_->snapshotTyped();
-  cp.snapshot.cameraYawPitch = cameraYawPitch_;
-  cp.snapshot.uiOverrides = uiOverrides_;
+  cp.tick = tick_;
+  cp.generation = generation_;
+  cp.rngState = rng_;
+  cp.seed = seed_;
+  cp.sceneId = sceneId_;
+  cp.registry = registry_.cloneMutable();
+  cp.contacts = contacts_;
+  cp.queries = queries_;
+  cp.previousInput = previousInput_;
+  cp.removed = removed_;
+  cp.score = score_;
+  cp.usedIds = usedIds_;
+  cp.physics = physics_->snapshotTyped();
+  cp.cameraYawPitch = cameraYawPitch_;
+  cp.uiOverrides = uiOverrides_;
   if (particlePresentation_) {
-    cp.snapshot.particlePresentation = particlePresentation_->snapshotTyped();
+    cp.particlePresentation = particlePresentation_->snapshotTyped();
   }
   cp.events = events_;
   cp.music = music_;
@@ -2947,10 +3346,20 @@ SessionSnapshot Session::snapshotTyped() const {
   snap.rngState = rng_;
   snap.seed = seed_;
   snap.sceneId = sceneId_;
-  snap.entities = entities_;
-  snap.states = states_;
-  snap.timers = timers_;
-  snap.started = started_;
+  snap.entities = materializeAllEntities(/*includePendingDestroy=*/false);
+  for (auto [entity, identity, brc] :
+       registry_.raw()
+           .view<IdentityComponent, BehaviorRuntimeComponent>(
+               entt::exclude<PendingDestroyTag>)
+           .each()) {
+    (void)entity;
+    for (const auto &[bid, inst] : brc.behaviors) {
+      const auto key = behaviorKey(identity.id, bid);
+      snap.states.emplace(key, inst.state);
+      snap.timers.emplace(key, inst.timers);
+      snap.started.emplace(key, inst.started);
+    }
+  }
   snap.events.reserve(events_.size());
   for (const auto &ev : events_) {
     snap.events.push_back(schema::OpaqueJson{schema::toJson(ev).dump()});
@@ -2976,24 +3385,29 @@ SessionSnapshot Session::snapshotTyped() const {
 
 Json Session::captureCheckpoint() const {
   Json entities = Json::array();
-  for (const auto &e : entities_) {
+  for (const auto &e :
+       materializeAllEntities(/*includePendingDestroy=*/false)) {
     entities.push_back(serializeRuntimeEntityForSnapshot(e));
   }
   Json states = Json::object();
-  for (const auto &[k, v] : states_) {
-    states[k] = schema::toJson(v);
-  }
   Json timers = Json::object();
-  for (const auto &[k, vec] : timers_) {
-    Json arr = Json::array();
-    for (const auto &t : vec) {
-      arr.push_back(boundary::timerEntryToJson(t));
-    }
-    timers[k] = std::move(arr);
-  }
   Json started = Json::object();
-  for (const auto &[k, v] : started_) {
-    started[k] = v;
+  for (auto [entity, identity, brc] :
+       registry_.raw()
+           .view<IdentityComponent, BehaviorRuntimeComponent>(
+               entt::exclude<PendingDestroyTag>)
+           .each()) {
+    (void)entity;
+    for (const auto &[bid, inst] : brc.behaviors) {
+      const auto key = behaviorKey(identity.id, bid);
+      states[key] = schema::toJson(inst.state);
+      Json arr = Json::array();
+      for (const auto &t : inst.timers) {
+        arr.push_back(boundary::timerEntryToJson(t));
+      }
+      timers[key] = std::move(arr);
+      started[key] = inst.started;
+    }
   }
   Json events = Json::array();
   for (const auto &ev : events_) {
@@ -3068,35 +3482,32 @@ Json Session::snapshot() const {
   return result;
 }
 
-void Session::restoreInternalCheckpoint(const InternalCheckpoint &cp) {
-  const auto &s = cp.snapshot;
-  seed_ = s.seed;
-  usedIds_ = s.usedIds;
-  sceneId_ = s.sceneId;
+void Session::restoreInternalCheckpoint(InternalCheckpoint &cp) {
+  seed_ = cp.seed;
+  usedIds_ = std::move(cp.usedIds);
+  sceneId_ = std::move(cp.sceneId);
   if (authoredOrderSceneId_ != sceneId_) {
     cacheAuthoredOrder(sceneId_, resolvePrefabsTyped(typedDocument_, sceneId_));
   }
-  entities_ = s.entities;
+  registry_ = std::move(*cp.registry);
+  entityViewDirty_ = true;
   createSpatialWorld();
-  physics_->restoreTyped(s.physics);
-  tick_ = s.tick;
-  generation_ = s.generation;
-  rng_ = s.rngState;
-  states_ = s.states;
-  timers_ = s.timers;
-  started_ = s.started;
-  events_ = cp.events;
-  contacts_ = s.contacts;
-  queries_ = s.queries;
-  previousInput_ = s.previousInput;
-  cameraYawPitch_ = s.cameraYawPitch;
-  removed_ = s.removed;
-  score_ = s.score;
-  uiOverrides_ = s.uiOverrides;
-  if (particlePresentation_ && s.particlePresentation.has_value()) {
-    particlePresentation_->restoreTyped(*s.particlePresentation);
+  physics_->restoreTyped(cp.physics);
+  tick_ = cp.tick;
+  generation_ = cp.generation;
+  rng_ = cp.rngState;
+  events_ = std::move(cp.events);
+  contacts_ = std::move(cp.contacts);
+  queries_ = std::move(cp.queries);
+  previousInput_ = std::move(cp.previousInput);
+  cameraYawPitch_ = cp.cameraYawPitch;
+  removed_ = std::move(cp.removed);
+  score_ = cp.score;
+  uiOverrides_ = std::move(cp.uiOverrides);
+  if (particlePresentation_ && cp.particlePresentation.has_value()) {
+    particlePresentation_->restoreTyped(*cp.particlePresentation);
   }
-  music_ = cp.music;
+  music_ = std::move(cp.music);
   presentation_.clear();
   hostRequests_.clear();
   logs_.clear();
@@ -3125,15 +3536,17 @@ void Session::restoreTypedUnchecked(const SessionSnapshot &s) {
   if (authoredOrderSceneId_ != sceneId_) {
     cacheAuthoredOrder(sceneId_, resolvePrefabsTyped(typedDocument_, sceneId_));
   }
-  entities_ = s.entities;
+  registry_ =
+      SceneRegistry(is2D_ ? SceneDimension::Dim2D : SceneDimension::Dim3D);
+  insertEntitiesIntoRegistry(s.entities);
+  restoreBehaviorsFromMaps(registry_, s.states, s.timers, s.started);
+  registry_.syncPoolOrder();
+  entityViewDirty_ = true;
   createSpatialWorld();
   physics_->restoreTyped(s.physics);
   tick_ = s.tick;
   generation_ = s.generation;
   rng_ = s.rngState;
-  states_ = s.states;
-  timers_ = s.timers;
-  started_ = s.started;
   events_.clear();
   events_.reserve(s.events.size());
   for (const auto &raw : s.events) {
@@ -3184,34 +3597,39 @@ void Session::restoreUnchecked(const Json &s) {
   if (!rawEntities.is_array()) {
     throw Error("snapshot_error", "Snapshot entities must be an array");
   }
-  entities_.clear();
-  entities_.reserve(rawEntities.size());
+  std::vector<RuntimeEntity> parsedEntities;
+  parsedEntities.reserve(rawEntities.size());
   for (const auto &item : rawEntities) {
-    entities_.push_back(boundary::runtimeEntityFromJson(item, is2D_));
+    parsedEntities.push_back(boundary::runtimeEntityFromJson(item, is2D_));
   }
-  createSpatialWorld();
-  physics_->restoreTyped(boundary::physicsSnapshotFromJson(s.at("physics")));
-  tick_ = s.at("tick").get<std::uint64_t>();
-  generation_ = s.at("generation").get<std::uint64_t>();
-  rng_ = s.at("rngState").get<std::uint32_t>();
-
-  states_.clear();
+  std::map<std::string, schema::OpaqueJson> parsedStates;
   for (const auto &[k, v] : s.at("states").items()) {
-    states_.emplace(k, schema::fromJson_OpaqueJson(v));
+    parsedStates.emplace(k, schema::fromJson_OpaqueJson(v));
   }
-  timers_.clear();
+  std::map<std::string, std::vector<TimerEntry>> parsedTimers;
   for (const auto &[k, arr] : s.at("timers").items()) {
     std::vector<TimerEntry> list;
     list.reserve(arr.size());
     for (const auto &t : arr) {
       list.push_back(boundary::timerEntryFromJson(t));
     }
-    timers_.emplace(k, std::move(list));
+    parsedTimers.emplace(k, std::move(list));
   }
-  started_.clear();
+  std::map<std::string, bool> parsedStarted;
   for (const auto &[k, v] : s.at("started").items()) {
-    started_.emplace(k, v.get<bool>());
+    parsedStarted.emplace(k, v.get<bool>());
   }
+  registry_ =
+      SceneRegistry(is2D_ ? SceneDimension::Dim2D : SceneDimension::Dim3D);
+  insertEntitiesIntoRegistry(parsedEntities);
+  restoreBehaviorsFromMaps(registry_, parsedStates, parsedTimers, parsedStarted);
+  registry_.syncPoolOrder();
+  entityViewDirty_ = true;
+  createSpatialWorld();
+  physics_->restoreTyped(boundary::physicsSnapshotFromJson(s.at("physics")));
+  tick_ = s.at("tick").get<std::uint64_t>();
+  generation_ = s.at("generation").get<std::uint64_t>();
+  rng_ = s.at("rngState").get<std::uint32_t>();
   events_.clear();
   for (const auto &ev : s.at("events")) {
     events_.push_back(schema::fromJson_NativeGameEvent(ev));
@@ -3310,10 +3728,9 @@ void Session::adopt(Session &other) noexcept {
   typedDocument_.swap(other.typedDocument_);
   std::swap(is2D_, other.is2D_);
   std::swap(firstPersonCamera_, other.firstPersonCamera_);
-  entities_.swap(other.entities_);
-  states_.swap(other.states_);
-  timers_.swap(other.timers_);
-  started_.swap(other.started_);
+  std::swap(registry_, other.registry_);
+  entityView_.swap(other.entityView_);
+  std::swap(entityViewDirty_, other.entityViewDirty_);
   events_.swap(other.events_);
   presentation_.swap(other.presentation_);
   hostRequests_.swap(other.hostRequests_);

@@ -78,6 +78,7 @@ struct ImmutableAuthoredRef {
 struct LifecycleMetaComponent {
   std::uint64_t spawnTick = 0;
   std::uint64_t runtimeAge = 0;
+  bool transformWritten = false;
   bool operator==(const LifecycleMetaComponent &) const = default;
 };
 

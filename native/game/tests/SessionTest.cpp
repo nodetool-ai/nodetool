@@ -772,6 +772,187 @@ int main() {
                   !tickCapSession.irrecoverable(),
               "Cumulative per-tick interrupt budget rejects excess total work and rolls back atomically");
     }
+    {
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      // R16 regression: Scene re-entry (A -> B -> A) preserves Session::usedIds_
+      // without rejecting authored entities while rejecting duplicate runtime spawn IDs.
+      auto heroA = entity("heroA");
+      heroA["behaviors"] = Json::array({{{"id", "ctrl"}, {"scriptId", "ctrlA"}}});
+      auto heroB = entity("heroB");
+      heroB["behaviors"] = Json::array({{{"id", "ctrl"}, {"scriptId", "ctrlB"}}});
+      Json multiSceneDoc = {
+          {"engine", "native-cpp-1"},
+          {"schemaVersion", 4},
+          {"dimension", "3d"},
+          {"id", "reentry-used-ids"},
+          {"title", "Scene re-entry usedIds"},
+          {"initialSceneId", "sceneA"},
+          {"assets", Json::array()},
+          {"scripts",
+           Json::array({
+               {{"id", "ctrlA"},
+                {"source",
+                 "({onUpdate(i){"
+                 "if(i.tick===0)i.command({kind:'spawn',entity:{id:'runtime_once'}});"
+                 "else if(i.tick===1)i.command({kind:'transition',sceneId:'sceneB'});"
+                 "else if(i.tick===3)i.command({kind:'spawn',entity:{id:'runtime_fresh'}});"
+                 "else if(i.tick===4)i.command({kind:'spawn',entity:{id:'runtime_once'}});"
+                 "}})"}},
+               {{"id", "ctrlB"},
+                {"source",
+                 "({onUpdate(i){"
+                 "if(i.tick===2)i.command({kind:'transition',sceneId:'sceneA'});"
+                 "}})"}}})},
+          {"scenes",
+           Json::array({
+               {{"id", "sceneA"}, {"entities", Json::array({heroA})}},
+               {{"id", "sceneB"}, {"entities", Json::array({heroB})}},
+           })}};
+      Session reentry(multiSceneDoc);
+      const auto f1 = reentry.step(); // tick 0 -> 1: spawn runtime_once in sceneA
+      require(f1.at("sceneId") == "sceneA" && f1.at("entities").size() == 2,
+              "Scene A spawns runtime_once on tick 0");
+      const auto f2 = reentry.step(); // tick 1 -> 2: transition A -> B
+      require(f2.at("sceneId") == "sceneB" && f2.at("entities").size() == 1 &&
+                  f2.at("entities")[0].at("id") == "heroB",
+              "Transition A -> B loads scene B authored entities");
+      const auto f3 = reentry.step(); // tick 2 -> 3: transition B -> A (re-entry!)
+      require(f3.at("sceneId") == "sceneA" && f3.at("entities").size() == 1 &&
+                  f3.at("entities")[0].at("id") == "heroA",
+              "Scene re-entry B -> A reloads authored heroA without usedIds conflict");
+      const auto usedAfterReentry = reentry.snapshot().at("usedIds").get<std::set<std::string>>();
+      require(usedAfterReentry.contains("heroA") &&
+                  usedAfterReentry.contains("heroB") &&
+                  usedAfterReentry.contains("runtime_once"),
+              "Session::usedIds_ persists across A -> B -> A scene transitions");
+      const auto f4 = reentry.step(); // tick 3 -> 4: fresh runtime spawn succeeds
+      require(f4.at("entities").size() == 2,
+              "Fresh runtime spawn succeeds after scene re-entry");
+      const auto beforeDup = reentry.snapshot();
+      std::string dupCode;
+      try {
+        reentry.step(); // tick 4 -> 5: duplicate runtime_once must fail with command_error
+      } catch (const Error &err) {
+        dupCode = err.code;
+      }
+      require(dupCode == "command_error",
+              "Reusing runtime spawn ID after A -> B -> A fails with command_error");
+      require(reentry.snapshot() == beforeDup,
+              "Duplicate runtime spawn failure after re-entry rolls back atomically");
+    }
+    {
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      // R16 regression: Multi-round hierarchical cascade destruction (nested despawn
+      // from onDestroy) and 16-round cap rollback leave zero stale BehaviorRuntimeComponent state.
+      auto keeper = entity("keeper");
+      keeper["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "keeper"}}});
+      auto rootA = entity("rootA");
+      rootA["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "cascadeNode"}}});
+      auto childA = entity("childA");
+      childA["parentId"] = "rootA";
+      childA["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "cascadeNode"}}});
+      auto rootB = entity("rootB");
+      rootB["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "cascadeNode"}}});
+      auto childB = entity("childB");
+      childB["parentId"] = "rootB";
+      childB["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "cascadeNode"}}});
+      auto grandB = entity("grandB");
+      grandB["parentId"] = "childB";
+      grandB["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "cascadeNode"}}});
+
+      auto nestedDoc = document(
+          Json::array({keeper, rootA, childA, rootB, childB, grandB}),
+          Json::array({
+              {{"id", "keeper"},
+               {"source",
+                "({onStart(i){i.state.alive=1;after(30,'ping');},"
+                "onUpdate(i){i.state.ticks=(i.state.ticks||0)+1;"
+                "if(i.tick===1)i.command({kind:'despawn',entityId:'rootA'});},"
+                "ping(){}})"}},
+              {{"id", "cascadeNode"},
+               {"source",
+                "({onStart(i){i.state.owner=i.entityId;after(30,'ping');},"
+                "onDestroy(i){"
+                "if(i.entityId==='childA'&&(!i.world.get('rootA')||!i.world.get('childA')))throw Error('round1 missing');"
+                "if(i.entityId==='rootA')i.command({kind:'despawn',entityId:'rootB'});"
+                "if(i.entityId==='grandB'&&(i.world.get('rootA')||!i.world.get('rootB')||!i.world.get('childB')||!i.world.get('grandB')))throw Error('round2 mismatch');"
+                "log(i.entityId);"
+                "i.command({kind:'score',amount:1});"
+                "},ping(){}})"}}}));
+      Session nested(nestedDoc);
+      nested.step(); // tick 0 -> 1: populate BehaviorRuntimeComponent state + timers on all 6 entities
+      const SessionSnapshot preCascadeSnap = nested.snapshotTyped();
+      require(preCascadeSnap.states.size() == 6 &&
+                  preCascadeSnap.timers.size() == 6 &&
+                  preCascadeSnap.started.size() == 6,
+              "All 6 entities hold BehaviorRuntimeComponent state before cascade");
+
+      const auto afterCascadeFrame =
+          std::get<schema::NativeFrame3D>(nested.stepTyped());
+      require(afterCascadeFrame.entities.size() == 1 &&
+                  afterCascadeFrame.entities[0].id == "keeper" &&
+                  afterCascadeFrame.score == 5.0,
+              "Nested multi-round hierarchical cascade destroys both subtrees on same tick");
+      require(afterCascadeFrame.logs.size() == 5 &&
+                  afterCascadeFrame.logs[0].entityId == "childA" &&
+                  afterCascadeFrame.logs[1].entityId == "rootA" &&
+                  afterCascadeFrame.logs[2].entityId == "grandB" &&
+                  afterCascadeFrame.logs[3].entityId == "childB" &&
+                  afterCascadeFrame.logs[4].entityId == "rootB",
+              "Nested cascade runs Phase 1 onDestroy in strict child-before-parent order per round");
+
+      const SessionSnapshot postCascadeSnap = nested.snapshotTyped();
+      require(postCascadeSnap.states.size() == 1 &&
+                  postCascadeSnap.states.contains("keeper/b") &&
+                  postCascadeSnap.timers.size() == 1 &&
+                  postCascadeSnap.timers.contains("keeper/b") &&
+                  postCascadeSnap.started.size() == 1 &&
+                  postCascadeSnap.started.at("keeper/b") == true,
+              "SceneRegistry cascade leaves zero stale BehaviorRuntimeComponent entries and preserves survivors");
+
+      // Typed snapshot restore + replay produces identical NativeFrame3D.
+      nested.restoreTyped(preCascadeSnap);
+      auto replayedCascade =
+          std::get<schema::NativeFrame3D>(nested.stepTyped());
+      replayedCascade.generation = afterCascadeFrame.generation;
+      require(replayedCascade == afterCascadeFrame,
+              "Multi-round SceneRegistry cascade replays identically from typed snapshot");
+
+      // 16-round cap rollback after pre-existing BehaviorRuntimeComponent state.
+      Json chainEnts = Json::array();
+      for (int i = 0; i <= 16; ++i) {
+        auto e = entity("c" + std::to_string(i));
+        e["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "capChain"}}});
+        chainEnts.push_back(std::move(e));
+      }
+      auto capDoc = document(
+          chainEnts,
+          Json::array({
+              {{"id", "capChain"},
+               {"source",
+                "({onStart(i){i.state.step=0;after(40,'ping');},"
+                "onUpdate(i){i.state.step=(i.state.step||0)+1;"
+                "if(i.tick===1&&i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
+                "onDestroy(i){"
+                "const n=Number(i.entityId.slice(1));"
+                "if(n<16)i.command({kind:'despawn',entityId:'c'+(n+1)});"
+                "},ping(){}})"}}}));
+      Session capRollback(capDoc);
+      capRollback.step(); // tick 0 -> 1: populate state & timers on all 17 entities
+      const SessionSnapshot beforeCapTyped = capRollback.snapshotTyped();
+      const Json beforeCapJson = capRollback.snapshot();
+      std::string capErrCode;
+      try {
+        capRollback.step(); // tick 1 -> 2: 17-round cascade overflows cap
+      } catch (const Error &err) {
+        capErrCode = err.code;
+      }
+      require(capErrCode == "resource_limit",
+              "17-round cascade with live BehaviorRuntimeComponent throws resource_limit");
+      require(capRollback.snapshot() == beforeCapJson &&
+                  capRollback.snapshotTyped() == beforeCapTyped,
+              "16-round cap rollback restores exact SceneRegistry and BehaviorRuntimeComponent state");
+    }
     std::cout << "Native session simulation, scripting, Jolt, restoration and "
                  "failure cases passed\n";
     return 0;

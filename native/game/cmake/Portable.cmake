@@ -27,7 +27,7 @@ else()
   set_source_files_properties(${GAME_SOURCE_DIR}/src/physics/World.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
 endif()
 target_include_directories(game_core PUBLIC ${GAME_SOURCE_DIR}/src)
-target_link_libraries(game_core PUBLIC game_document game_scripts game_assets Jolt)
+target_link_libraries(game_core PUBLIC game_document game_scene game_scripts game_assets Jolt)
 
 add_library(game_service ${GAME_SOURCE_DIR}/src/service/Dispatcher.cpp)
 target_link_libraries(game_service PUBLIC game_core)

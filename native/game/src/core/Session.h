@@ -1,9 +1,12 @@
 #pragma once
+// Thread affinity: single simulation thread only.
+
 #include "NativeGameTypes.h"
 #include "core/RuntimeTypes.h"
 #include "document/Document.h"
 #include "physics/SpatialWorld.h"
 #include "presentation/Particles3D.h"
+#include "scene/SceneRegistry.h"
 #include "scripts/ScriptHost.h"
 #include <array>
 #include <map>
@@ -17,6 +20,7 @@
 #include <vector>
 
 namespace nodetool::game {
+// Thread affinity: single simulation thread only.
 class Session {
 public:
   static std::string_view buildIdentity() noexcept;
@@ -46,7 +50,22 @@ private:
     std::string digest;
   };
   struct InternalCheckpoint {
-    SessionSnapshot snapshot;
+    std::uint64_t tick = 0;
+    std::uint64_t generation = 1;
+    std::uint32_t rngState = 1;
+    std::uint32_t seed = 1;
+    std::string sceneId;
+    std::optional<SceneRegistry> registry;
+    std::vector<ContactEvent> contacts;
+    std::vector<SpatialQueryResult> queries;
+    TickInput previousInput;
+    std::vector<RuntimeEntity> removed;
+    double score = 0.0;
+    std::set<std::string> usedIds;
+    PhysicsSnapshot physics;
+    std::optional<std::pair<double, double>> cameraYawPitch;
+    std::map<std::string, std::map<std::string, schema::OpaqueJson>> uiOverrides;
+    std::optional<ParticleSnapshot3D> particlePresentation;
     std::vector<schema::NativeGameEvent> events;
     std::vector<schema::NativePresentationEvent> music;
   };
@@ -58,10 +77,12 @@ private:
   std::optional<std::pair<double, double>> cameraYawPitch_;
   ScriptCameraAim scriptCamera_;
 
-  std::vector<RuntimeEntity> entities_;
-  std::map<std::string, schema::OpaqueJson> states_;
-  std::map<std::string, std::vector<TimerEntry>> timers_;
-  std::map<std::string, bool> started_;
+  SceneRegistry registry_;
+  // Lazily synchronized flat read-only view for SpatialWorld / ScriptWorld /
+  // Document spawn validation boundaries (derived strictly from registry_).
+  mutable std::vector<RuntimeEntity> entityView_;
+  mutable bool entityViewDirty_ = true;
+
   std::vector<schema::NativePresentationEvent> music_;
   std::vector<schema::NativeSaveRequest> hostRequests_;
   std::map<std::string, std::map<std::string, schema::OpaqueJson>> uiOverrides_;
@@ -78,6 +99,7 @@ private:
   std::uint64_t tick_ = 0, generation_ = 1;
   std::uint32_t rng_ = 1;
   std::uint32_t seed_ = 1;
+  // Session-scoped spawned/authored ID history (never stored on SceneRegistry).
   std::set<std::string> usedIds_;
   double score_ = 0;
   bool faulted_ = false;
@@ -96,17 +118,25 @@ private:
   void requireRecoverable() const;
   void createSpatialWorld();
   void openScene(const std::string &id);
+  void insertEntitiesIntoRegistry(std::span<const RuntimeEntity> entities);
+  RuntimeEntity3D materializeEntity3D(entt::entity entity) const;
+  RuntimeEntity2D materializeEntity2D(entt::entity entity) const;
+  RuntimeEntity materializeEntity(entt::entity entity) const;
+  std::vector<RuntimeEntity>
+  materializeAllEntities(bool includePendingDestroy = false) const;
+  std::span<const RuntimeEntity> ensureEntityView() const;
   void cacheAuthoredOrder(const std::string &sceneId,
                           std::span<const RuntimeEntity> entities);
   void restoreUnchecked(const Json &saved);
   void restoreTypedUnchecked(const SessionSnapshot &saved);
-  void restoreInternalCheckpoint(const InternalCheckpoint &checkpoint);
+  void restoreInternalCheckpoint(InternalCheckpoint &checkpoint);
   InternalCheckpoint captureInternalCheckpoint() const;
   Json captureCheckpoint() const;
   schema::NativeFrame baseFrameTyped() const;
   schema::NativeGameFixedCamera resolveFixedCamera3D() const;
   ScriptCameraAim resolveCameraAimTyped() const;
-  ScriptResult invokeTyped(const std::string &entityId,
+  ScriptResult invokeTyped(entt::entity entity,
+                           const std::string &entityId,
                            const schema::NativeGameBehavior &behavior,
                            const TickInput &input,
                            const ScriptWorld &world,

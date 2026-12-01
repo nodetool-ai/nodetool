@@ -48,6 +48,8 @@ public:
   void markPendingDestroy(entt::entity root);
   bool hasPendingDestroys() const noexcept;
   std::vector<entt::entity> collectCascadeDestroyOrder() const;
+  std::vector<entt::entity>
+  collectSubtreeDestroyOrder(std::span<const entt::entity> roots) const;
   void flushDestroyedPhase2(std::span<const entt::entity> ordered);
 
   // Drives up to kMaxDestroyFlushRounds of Phase 1 -> Phase 2 destruction.

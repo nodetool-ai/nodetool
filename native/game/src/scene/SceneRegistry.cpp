@@ -226,6 +226,44 @@ std::vector<entt::entity> SceneRegistry::collectCascadeDestroyOrder() const {
   return ordered;
 }
 
+std::vector<entt::entity> SceneRegistry::collectSubtreeDestroyOrder(
+    std::span<const entt::entity> roots) const {
+  if (roots.empty()) {
+    return {};
+  }
+  std::unordered_set<entt::entity> visited;
+  std::vector<entt::entity> ordered;
+  std::vector<entt::entity> stack;
+  stack.reserve(roots.size());
+  for (const entt::entity root : roots) {
+    if (isAlive(root) && visited.insert(root).second) {
+      stack.push_back(root);
+    }
+  }
+  while (!stack.empty()) {
+    const entt::entity current = stack.back();
+    stack.pop_back();
+    ordered.push_back(current);
+    if (const auto *h = registry_.try_get<HierarchyComponent>(current)) {
+      for (const entt::entity child : h->children) {
+        if (isAlive(child) && visited.insert(child).second) {
+          stack.push_back(child);
+        }
+      }
+    }
+  }
+  std::sort(ordered.begin(), ordered.end(),
+            [this](entt::entity lhs, entt::entity rhs) {
+              const std::uint32_t lhsDepth = depthOf(lhs);
+              const std::uint32_t rhsDepth = depthOf(rhs);
+              if (lhsDepth != rhsDepth) {
+                return lhsDepth > rhsDepth;
+              }
+              return idOf(lhs) > idOf(rhs);
+            });
+  return ordered;
+}
+
 void SceneRegistry::flushDestroyedPhase2(
     std::span<const entt::entity> ordered) {
   bool destroyedAny = false;
