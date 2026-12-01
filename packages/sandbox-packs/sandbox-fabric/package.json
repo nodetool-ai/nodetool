@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/sandbox-fabric",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "description": "Build, parse, and rasterize SVG with Fabric.js (renderSVG, loadSVG, render)",
   "license": "MIT",
   "nodetool": {
