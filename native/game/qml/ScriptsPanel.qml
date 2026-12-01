@@ -31,6 +31,15 @@ Item {
             ? root.editor.scriptListModel.sourceForScript(root.selectedScriptId)
             : ""
     }
+    readonly property string currentLanguage: {
+        root.editor.scriptListModel.count
+        root.editor.revision
+        if (root.selectedScriptId.length === 0) {
+            return "luau"
+        }
+        const lang = root.editor.scriptListModel.languageForScript(root.selectedScriptId)
+        return lang.length > 0 ? lang : "luau"
+    }
     readonly property int selectedStateVersion: {
         root.editor.scriptListModel.count
         root.editor.revision
@@ -435,6 +444,13 @@ Item {
                         tight: true
                     }
 
+                    Ui.Chip {
+                        objectName: "scriptLanguageBadge"
+                        variant: Ui.Chip.Tone
+                        tone: root.currentLanguage === "luau" ? Ui.Text.Info : Ui.Text.Secondary
+                        text: root.currentLanguage === "luau" ? qsTr("Luau") : qsTr("JS")
+                    }
+
                     Ui.Text {
                         Layout.fillWidth: true
                         text: root.selectedUsedByCount > 0
@@ -455,7 +471,7 @@ Item {
                     Layout.leftMargin: Ui.Metrics.sm
                     Layout.rightMargin: Ui.Metrics.sm
                     Layout.bottomMargin: Ui.Metrics.xs
-                    language: "javascript"
+                    language: root.currentLanguage === "luau" ? "luau" : "javascript"
                     value: root.selectedSource
                     readOnly: root.selectedScriptId.length === 0
                     accessibleName: qsTr("Behavior script editor")
@@ -515,7 +531,7 @@ Item {
                 anchors.centerIn: parent
                 maxTextWidth: Math.max(Ui.Metrics.xxxl * 4, root.width - Ui.Metrics.xl)
                 title: qsTr("No scripts yet")
-                message: qsTr("Create a JavaScript behavior script to attach to entities in this game.")
+                message: qsTr("Create a Luau behavior script to attach to entities in this game.")
                 actionText: qsTr("New script")
                 onActionTriggered: {
                     root.creatingScript = true

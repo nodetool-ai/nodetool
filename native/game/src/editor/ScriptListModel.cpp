@@ -119,6 +119,8 @@ QVariant ScriptListModel::data(const QModelIndex &index, int role) const {
     return row.scriptId;
   case SourceRole:
     return row.source;
+  case LanguageRole:
+    return row.language;
   case StateVersionRole:
     return row.stateVersion;
   case LineCountRole:
@@ -138,6 +140,7 @@ QHash<int, QByteArray> ScriptListModel::roleNames() const {
   return {
       {ScriptIdRole, QByteArrayLiteral("scriptId")},
       {SourceRole, QByteArrayLiteral("source")},
+      {LanguageRole, QByteArrayLiteral("language")},
       {StateVersionRole, QByteArrayLiteral("stateVersion")},
       {LineCountRole, QByteArrayLiteral("lineCount")},
       {ByteSizeRole, QByteArrayLiteral("byteSize")},
@@ -166,6 +169,14 @@ QString ScriptListModel::sourceForScript(const QString &scriptId) const {
   return rows_[static_cast<std::size_t>(row)].source;
 }
 
+QString ScriptListModel::languageForScript(const QString &scriptId) const {
+  const int row = rowForScript(scriptId);
+  if (row < 0) {
+    return {};
+  }
+  return rows_[static_cast<std::size_t>(row)].language;
+}
+
 void ScriptListModel::sync(const schema::NativeGameDocument *doc) {
   if (doc == nullptr) {
     clear();
@@ -183,9 +194,11 @@ void ScriptListModel::sync(const schema::NativeGameDocument &doc) {
     next.reserve(scripts.size());
     for (const auto &[scriptPtr, users] : scripts) {
       const auto &script = *scriptPtr;
+      const auto langView = schema::toJsonString(script.language);
       next.push_back(Row{
           .scriptId = QString::fromStdString(script.id),
           .source = QString::fromStdString(script.source),
+          .language = QString::fromUtf8(langView.data(), static_cast<qsizetype>(langView.size())),
           .stateVersion = static_cast<int>(script.stateVersion),
           .lineCount = countLines(script.source),
           .byteSize = static_cast<int>(script.source.size()),
@@ -212,6 +225,10 @@ void ScriptListModel::applyDiff(std::vector<Row> next) {
     if (cur.source != target.source) {
       cur.source = target.source;
       changed.push_back(SourceRole);
+    }
+    if (cur.language != target.language) {
+      cur.language = target.language;
+      changed.push_back(LanguageRole);
     }
     if (cur.stateVersion != target.stateVersion) {
       cur.stateVersion = target.stateVersion;

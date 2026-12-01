@@ -31,8 +31,8 @@ async function workerOperation(operation: string, document: NativeGameDocument):
 }
 /** The explicit native branch keeps legacy game documents on their existing implementation. */
 export function registerNativeCppGameCommands(game: Command): void {
-  const native = game.command("native").description("Create and verify native-cpp-1 games with the C++ worker");
-  native.command("create <directory>").option("--dimension <dimension>", "Native game dimension (2d or 3d)", "3d").option("--title <name>", "Game title", "Relay Course").option("--json", "Print JSON").action(async (directory: string, options: { title: string; dimension: string; json?: boolean }) => action(options, async () => {
+  const native = game.command("native").description("Create and verify native-cpp-1 games (Luau scripts) with the C++ worker");
+  native.command("create <directory>").description("Create a starter native-cpp-1 game with explicit Luau scripts").option("--dimension <dimension>", "Native game dimension (2d or 3d)", "3d").option("--title <name>", "Game title", "Relay Course").option("--json", "Print JSON").action(async (directory: string, options: { title: string; dimension: string; json?: boolean }) => action(options, async () => {
     const dimension = z.enum(["2d", "3d"]).parse(options.dimension);
     const output = resolve(directory), course = (dimension === "2d" ? createNativeCpp2dCourse : createNativeCppCourse)(randomUUID().replace(/-/g, ""), options.title);
     await workerOperation("validate", course.document);
@@ -42,7 +42,23 @@ export function registerNativeCppGameCommands(game: Command): void {
     return { ...nativeCppIdentity(course.document), document: join(output, "game.json"), assetsDir: output };
   }));
   native.command("editor <request_file>").requiredOption("--socket <path>", "Live editor user-local socket").option("--json", "Print JSON").action(async (path: string, options: { socket: string; json?: boolean }) => action(options, async () => requestNativeEditor(options.socket, nativeEditorRequest.parse(await jsonFile(path)))));
-  native.command("schema").description("Print native document and transaction schemas").option("--dimension <dimension>", "Script and transaction dimension", "3d").action((options: { dimension: string }) => { const dimension = z.enum(["2d", "3d"]).parse(options.dimension); print({ dimension, document: nativeGameDocumentJsonSchema(), transaction: dimension === "2d" ? nativeGame2dTransactionJsonSchema() : nativeGameTransactionJsonSchema(), commands: dimension === "2d" ? nativeGame2dScriptCommandJsonSchema() : nativeGameScriptCommandJsonSchema(), scriptDeclarations: nativeGameScriptDeclarations(dimension) }); });
+  native.command("schema").description("Print native document, transaction, and Luau script schemas (set explicit language: \"luau\" on v4/v5 scripts)").option("--dimension <dimension>", "Script and transaction dimension", "3d").action((options: { dimension: string }) => {
+    const dimension = z.enum(["2d", "3d"]).parse(options.dimension);
+    print({
+      dimension,
+      defaultScriptLanguage: "luau",
+      scriptLanguageNote: "Always set explicit language: \"luau\" on scripts in v4/v5 documents (omitted language defaults to legacy \"js\").",
+      document: nativeGameDocumentJsonSchema(),
+      transaction: dimension === "2d" ? nativeGame2dTransactionJsonSchema() : nativeGameTransactionJsonSchema(),
+      commands: dimension === "2d" ? nativeGame2dScriptCommandJsonSchema() : nativeGameScriptCommandJsonSchema(),
+      scriptDeclarations: nativeGameScriptDeclarations(dimension),
+      scriptExample: {
+        id: "score_tick",
+        language: "luau",
+        source: "return {\n  onFixedUpdate = function(ctx)\n    ctx.state.ticks = (ctx.state.ticks or 0) + 1\n    ctx.command({ kind = \"score\", amount = 1 })\n  end,\n}\n"
+      }
+    });
+  });
   native.command("capabilities").description("Inspect installed worker capabilities").option("--json", "Print JSON").action(async (options: { json?: boolean }) => action(options, async () => {
     const worker = new NativeGameWorker({ executable: nativeCppExecutable("worker") });
     try { return await worker.request("hello"); } finally { worker.close(); }

@@ -250,6 +250,83 @@ private slots:
         QVERIFY(!formatColorAt(doc, 1, 0).isValid());
     }
 
+    void syntaxHighlightingAndToggleCommentsLuau() {
+        QCOMPARE(CodeDocumentHelper::languageFamily(QStringLiteral("luau")), QStringLiteral("luau"));
+        QCOMPARE(CodeDocumentHelper::languageFamily(QStringLiteral("lua")), QStringLiteral("luau"));
+
+        QTextDocument doc;
+        doc.setPlainText(QStringLiteral(
+            "local count = 1_000 -- total\n"
+            "--[[ multi-line\n"
+            "     block comment ]]\n"
+            "local hex = 0xFF_00 + 0b1010_0101\n"
+            "local raw = [[hello\n"
+            "world]]\n"
+            "local msg = `tick {ctx.tick}` .. 'ok' .. \"go\"\n"
+            "export type State = typeof(nil)\n"
+            "if true and not false then\n"
+            "  command({ kind = \"score\", amount = math.sin(step(1)) })\n"
+            "  return nil\n"
+            "end"));
+
+        CodeDocumentHelper helper;
+        helper.setDark(true);
+        helper.setLanguage(QStringLiteral("luau"));
+        helper.setTextDocument(&doc);
+        QCoreApplication::processEvents();
+
+        const auto darkPal = CodeDocumentHelper::syntaxPalette(true);
+        QCOMPARE(formatColorAt(doc, 0, 0), darkPal.keyword);   // local
+        QCOMPARE(formatColorAt(doc, 0, 14), darkPal.number);   // 1_000
+        QCOMPARE(formatColorAt(doc, 0, 20), darkPal.comment);  // -- total
+        QCOMPARE(formatColorAt(doc, 1, 0), darkPal.comment);   // --[[ multi-line
+        QCOMPARE(formatColorAt(doc, 2, 5), darkPal.comment);   // block comment ]]
+        QCOMPARE(formatColorAt(doc, 3, 12), darkPal.number);   // 0xFF_00
+        QCOMPARE(formatColorAt(doc, 3, 22), darkPal.number);   // 0b1010_0101
+        QCOMPARE(formatColorAt(doc, 4, 12), darkPal.string);   // [[hello
+        QCOMPARE(formatColorAt(doc, 5, 0), darkPal.string);    // world]]
+        QCOMPARE(formatColorAt(doc, 6, 12), darkPal.string);   // `tick {ctx.tick}`
+        QCOMPARE(formatColorAt(doc, 6, 33), darkPal.string);   // 'ok'
+        QCOMPARE(formatColorAt(doc, 6, 41), darkPal.string);   // "go"
+        QCOMPARE(formatColorAt(doc, 7, 0), darkPal.keyword);   // export
+        QCOMPARE(formatColorAt(doc, 7, 7), darkPal.keyword);   // type
+        QCOMPARE(formatColorAt(doc, 7, 20), darkPal.keyword);  // typeof
+        QCOMPARE(formatColorAt(doc, 7, 27), darkPal.keyword);  // nil
+        QCOMPARE(formatColorAt(doc, 8, 0), darkPal.keyword);   // if
+        QCOMPARE(formatColorAt(doc, 8, 3), darkPal.keyword);   // true
+        QCOMPARE(formatColorAt(doc, 8, 8), darkPal.keyword);   // and
+        QCOMPARE(formatColorAt(doc, 8, 12), darkPal.keyword);  // not
+        QCOMPARE(formatColorAt(doc, 8, 16), darkPal.keyword);  // false
+        QCOMPARE(formatColorAt(doc, 8, 22), darkPal.keyword);  // then
+        QCOMPARE(formatColorAt(doc, 9, 2), darkPal.builtin);   // command
+        QCOMPARE(formatColorAt(doc, 9, 37), darkPal.builtin);  // math
+        QCOMPARE(formatColorAt(doc, 9, 42), darkPal.function); // sin(
+        QCOMPARE(formatColorAt(doc, 9, 46), darkPal.function); // step(
+        QCOMPARE(formatColorAt(doc, 10, 2), darkPal.keyword);  // return
+        QCOMPARE(formatColorAt(doc, 11, 0), darkPal.keyword);  // end
+
+        // "lua" alias produces identical highlighting.
+        helper.setLanguage(QStringLiteral("lua"));
+        QCOMPARE(formatColorAt(doc, 0, 0), darkPal.keyword);
+        QCOMPARE(formatColorAt(doc, 1, 0), darkPal.comment);
+        QCOMPARE(formatColorAt(doc, 9, 2), darkPal.builtin);
+
+        // toggleComments uses "-- " for both "luau" and "lua".
+        helper.setLanguage(QStringLiteral("luau"));
+        doc.setPlainText(QStringLiteral("  local a = 1\n\n  return a"));
+        QVERIFY(helper.toggleComments(0, doc.toPlainText().size()));
+        QCOMPARE(doc.toPlainText(), QStringLiteral("  -- local a = 1\n\n  -- return a"));
+        QVERIFY(helper.toggleComments(0, doc.toPlainText().size()));
+        QCOMPARE(doc.toPlainText(), QStringLiteral("  local a = 1\n\n  return a"));
+
+        helper.setLanguage(QStringLiteral("lua"));
+        doc.setPlainText(QStringLiteral("  --bare"));
+        QVERIFY(helper.toggleComments(2, 2));
+        QCOMPARE(doc.toPlainText(), QStringLiteral("  bare"));
+        QVERIFY(helper.toggleComments(2, 2));
+        QCOMPARE(doc.toPlainText(), QStringLiteral("  -- bare"));
+    }
+
     void indentOutdentToggleCommentsAndAutoIndent() {
         QTextDocument doc;
         CodeDocumentHelper helper;

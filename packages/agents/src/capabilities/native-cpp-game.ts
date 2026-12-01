@@ -40,7 +40,7 @@ function digest(document: NativeGameDocument) {
     document_digest: createHash("sha256").update(JSON.stringify(document)).digest("hex"),
     manifest_digest: createHash("sha256").update(JSON.stringify(document.assets)).digest("hex"),
     script_count: document.scripts.length,
-    source_digests: document.scripts.slice(0, 100).map((script) => ({ script_id: script.id, digest: createHash("sha256").update(script.source).digest("hex") })) };
+    source_digests: document.scripts.slice(0, 100).map((script) => ({ script_id: script.id, language: script.language, digest: createHash("sha256").update(script.source).digest("hex") })) };
 }
 async function stage<T>(workspace: RunWorkspace, game: Game, document: NativeGameDocument, action: (directory: string) => Promise<T>): Promise<T> {
   const directory = await mkdtemp(join(await workspace.scratchDir(), ".native-game-tool-"));
@@ -73,8 +73,23 @@ async function apply(run: CapabilityRun, id: string, expected: number, operation
   const saved = await NativeGameStore.save(state.user, state.game.id, expected, candidate, state.workspace);
   return saved ? { status: "ok", ...digest(saved.document) } : { status: "conflict", current_revision: (await NativeGameStore.read(state.user, state.game.id, state.workspace))?.document.revision };
 }
+const LUAU_SCRIPT_EXAMPLE = "return {\n  onFixedUpdate = function(ctx)\n    ctx.state.ticks = (ctx.state.ticks or 0) + 1\n    ctx.command({ kind = \"score\", amount = 1 })\n  end,\n}\n";
 const handlers: readonly CapabilityExport["impl"][] = [
-  async (run, raw) => { const { dimension } = nativeCppGameSchemas.schema.parse(raw); return withWorker(run, async (client) => ({ dimension, document_schema: nativeGameDocumentJsonSchema(), transaction_schema: dimension === "2d" ? nativeGame2dTransactionJsonSchema() : nativeGameTransactionJsonSchema(), command_schema: dimension === "2d" ? nativeGame2dScriptCommandJsonSchema() : nativeGameScriptCommandJsonSchema(), script_declarations: nativeGameScriptDeclarations(dimension), script_example: "input => ({state:{ticks:(input.state.ticks||0)+1},commands:[{kind:\"score\",amount:1}]})", capabilities: await client.request("hello", {}, { signal: signal(run) }) })); },
+  async (run, raw) => {
+    const { dimension } = nativeCppGameSchemas.schema.parse(raw);
+    return withWorker(run, async (client) => ({
+      dimension,
+      default_script_language: "luau",
+      script_language_note: "Always set explicit language: \"luau\" on scripts in v4/v5 documents (omitted language defaults to legacy \"js\").",
+      document_schema: nativeGameDocumentJsonSchema(),
+      transaction_schema: dimension === "2d" ? nativeGame2dTransactionJsonSchema() : nativeGameTransactionJsonSchema(),
+      command_schema: dimension === "2d" ? nativeGame2dScriptCommandJsonSchema() : nativeGameScriptCommandJsonSchema(),
+      script_declarations: nativeGameScriptDeclarations(dimension),
+      script_example: LUAU_SCRIPT_EXAMPLE,
+      script_entry_example: { id: "score_tick", language: "luau", source: LUAU_SCRIPT_EXAMPLE },
+      capabilities: await client.request("hello", {}, { signal: signal(run) })
+    }));
+  },
   async (run, raw) => {
     const args = nativeCppGameSchemas.create.parse(raw);
     const user = run.context.userId;

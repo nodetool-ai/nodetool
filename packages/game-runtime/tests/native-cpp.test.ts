@@ -61,6 +61,7 @@ describe("native C++ creation and verification", () => {
     const worker = new NativeGameWorker({ executable });
     try {
       const course = createNativeCppCourse("a".repeat(32));
+      expect(course.document.scripts.every((script) => script.language === "luau")).toBe(true);
       await writeFile(join(directory, "collect.wav"), course.audio);
       const trace: Array<Readonly<Record<string, unknown>>> = [];
       const request = async (operation: string, input: Readonly<Record<string, unknown>> = {}): Promise<unknown> => {
@@ -91,6 +92,7 @@ describe("native C++ creation and verification", () => {
     const worker = new NativeGameWorker({ executable });
     try {
       const course = createNativeCpp2dCourse("c".repeat(32));
+      expect(course.document.scripts.every((script) => script.language === "luau")).toBe(true);
       for (const [path, bytes] of Object.entries(course.files)) { await writeFile(join(directory, path), bytes); }
       expect(course.document.dimension).toBe("2d");
       await worker.request("open", { sessionId: "author2d", document: course.document });

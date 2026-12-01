@@ -15,6 +15,13 @@ constexpr QLatin1StringView kIndentUnit("  ");
 constexpr int kStateNormal = 0;
 constexpr int kStateBlockComment = 1;
 constexpr int kStateTemplateString = 2;
+constexpr int kStateLuaBlockCommentBase = 10;
+constexpr int kStateLuaLongStringBase = 100;
+constexpr int kMaxLuaLongEquals = 80;
+
+QString luaLongCloser(int eqCount) {
+    return QLatin1Char(']') + QString(eqCount, QLatin1Char('=')) + QLatin1Char(']');
+}
 
 const QHash<QString, QSet<QString>> &keywordSets() {
     static const QHash<QString, QSet<QString>> sets{
@@ -76,6 +83,16 @@ const QHash<QString, QSet<QString>> &keywordSets() {
           QStringLiteral("union"),      QStringLiteral("unsigned"),   QStringLiteral("using"),
           QStringLiteral("virtual"),    QStringLiteral("void"),       QStringLiteral("volatile"),
           QStringLiteral("while")}},
+        {QStringLiteral("luau"),
+         {QStringLiteral("and"),      QStringLiteral("break"),    QStringLiteral("continue"),
+          QStringLiteral("do"),       QStringLiteral("else"),     QStringLiteral("elseif"),
+          QStringLiteral("end"),      QStringLiteral("export"),   QStringLiteral("false"),
+          QStringLiteral("for"),      QStringLiteral("function"), QStringLiteral("if"),
+          QStringLiteral("in"),       QStringLiteral("local"),    QStringLiteral("nil"),
+          QStringLiteral("not"),      QStringLiteral("or"),       QStringLiteral("repeat"),
+          QStringLiteral("return"),   QStringLiteral("then"),     QStringLiteral("true"),
+          QStringLiteral("type"),     QStringLiteral("typeof"),   QStringLiteral("until"),
+          QStringLiteral("while")}},
     };
     return sets;
 }
@@ -102,6 +119,14 @@ const QHash<QString, QSet<QString>> &builtinSets() {
           QStringLiteral("range"),      QStringLiteral("set"),        QStringLiteral("str"),
           QStringLiteral("sum"),        QStringLiteral("super"),      QStringLiteral("tuple"),
           QStringLiteral("zip")}},
+        {QStringLiteral("luau"),
+         {QStringLiteral("after"),      QStringLiteral("assert"),     QStringLiteral("bit32"),
+          QStringLiteral("cancelTimer"),QStringLiteral("command"),    QStringLiteral("ctx"),
+          QStringLiteral("error"),      QStringLiteral("every"),      QStringLiteral("ipairs"),
+          QStringLiteral("log"),        QStringLiteral("math"),       QStringLiteral("next"),
+          QStringLiteral("pairs"),      QStringLiteral("pcall"),      QStringLiteral("string"),
+          QStringLiteral("table"),      QStringLiteral("tonumber"),   QStringLiteral("tostring"),
+          QStringLiteral("utf8"),       QStringLiteral("vector"),     QStringLiteral("xpcall")}},
     };
     return sets;
 }
@@ -226,8 +251,14 @@ protected:
         const bool isJson = m_family == QLatin1StringView("json");
         const bool isPython = m_family == QLatin1StringView("python");
         const bool isCpp = m_family == QLatin1StringView("cpp");
+        const bool isLuau = m_family == QLatin1StringView("luau");
         const bool hashComments = isPython;
         const bool slashComments = isJs || isCpp || isJson;
+
+        if (isLuau) {
+            highlightLuauBlock(text, colours, paint);
+            return;
+        }
 
         qsizetype at = 0;
         const int prevState = previousBlockState();
@@ -338,6 +369,122 @@ protected:
     }
 
 private:
+    template <typename PaintFn>
+    void highlightLuauBlock(const QString &text, const CodeDocumentHelper::Palette &colours,
+                            PaintFn &&paint) {
+        qsizetype at = 0;
+        const int prevState = previousBlockState();
+
+        if (prevState >= kStateLuaBlockCommentBase && prevState < kStateLuaLongStringBase) {
+            const int eqCount = prevState - kStateLuaBlockCommentBase;
+            const QString closer = luaLongCloser(eqCount);
+            const qsizetype end = text.indexOf(closer);
+            if (end < 0) {
+                paint(0, text.size(), colours.comment);
+                setCurrentBlockState(prevState);
+                return;
+            }
+            paint(0, end + closer.size(), colours.comment);
+            at = end + closer.size();
+        } else if (prevState >= kStateLuaLongStringBase) {
+            const int eqCount = prevState - kStateLuaLongStringBase;
+            const QString closer = luaLongCloser(eqCount);
+            const qsizetype end = text.indexOf(closer);
+            if (end < 0) {
+                paint(0, text.size(), colours.string);
+                setCurrentBlockState(prevState);
+                return;
+            }
+            paint(0, end + closer.size(), colours.string);
+            at = end + closer.size();
+        } else if (prevState == kStateTemplateString) {
+            const qsizetype end = findUnescapedBacktick(text, 0);
+            if (end < 0) {
+                paint(0, text.size(), colours.string);
+                setCurrentBlockState(kStateTemplateString);
+                return;
+            }
+            paint(0, end + 1, colours.string);
+            at = end + 1;
+        }
+
+        setCurrentBlockState(kStateNormal);
+
+        static const QRegularExpression luaToken(QStringLiteral(
+            R"((--\[=*\[|--[^\n]*)|(\[=*\[|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|`)|((?:(?<!\w)-)?\b(?:0[xX][\da-fA-F][\da-fA-F_]*|0[bB][01][01_]*|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)\b)|([A-Za-z_]\w*)(\s*\()?)"));
+        if (!luaToken.isValid()) {
+            qWarning("CodeSyntaxHighlighter invalid Luau regex: %s", qPrintable(luaToken.errorString()));
+        }
+
+        const auto &words = keywordSets().value(m_family);
+        const auto &builtins = builtinSets().value(m_family);
+
+        auto matches = luaToken.globalMatch(text, at);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+
+            if (match.capturedStart(1) >= 0) {
+                const QString comment = match.captured(1);
+                if (comment.size() >= 4 && comment.startsWith(QLatin1StringView("--[")) &&
+                    comment.endsWith(QLatin1Char('['))) {
+                    const int eqCount = static_cast<int>(comment.size()) - 4;
+                    const QString closer = luaLongCloser(eqCount);
+                    const qsizetype end = text.indexOf(closer, match.capturedEnd(1));
+                    if (end < 0) {
+                        paint(match.capturedStart(1), text.size() - match.capturedStart(1), colours.comment);
+                        setCurrentBlockState(kStateLuaBlockCommentBase + std::min(eqCount, kMaxLuaLongEquals));
+                        return;
+                    }
+                    paint(match.capturedStart(1), end + closer.size() - match.capturedStart(1), colours.comment);
+                    matches = luaToken.globalMatch(text, end + closer.size());
+                    continue;
+                }
+                paint(match.capturedStart(1), text.size() - match.capturedStart(1), colours.comment);
+                return;
+            }
+
+            if (match.capturedStart(2) >= 0) {
+                const QString str = match.captured(2);
+                if (str.startsWith(QLatin1Char('['))) {
+                    const int eqCount = static_cast<int>(str.size()) - 2;
+                    const QString closer = luaLongCloser(eqCount);
+                    const qsizetype end = text.indexOf(closer, match.capturedEnd(2));
+                    if (end < 0) {
+                        paint(match.capturedStart(2), text.size() - match.capturedStart(2), colours.string);
+                        setCurrentBlockState(kStateLuaLongStringBase + std::min(eqCount, kMaxLuaLongEquals));
+                        return;
+                    }
+                    paint(match.capturedStart(2), end + closer.size() - match.capturedStart(2), colours.string);
+                    matches = luaToken.globalMatch(text, end + closer.size());
+                    continue;
+                }
+                if (str == QLatin1StringView("`")) {
+                    const qsizetype end = findUnescapedBacktick(text, match.capturedEnd(2));
+                    if (end < 0) {
+                        paint(match.capturedStart(2), text.size() - match.capturedStart(2), colours.string);
+                        setCurrentBlockState(kStateTemplateString);
+                        return;
+                    }
+                    paint(match.capturedStart(2), end + 1 - match.capturedStart(2), colours.string);
+                    matches = luaToken.globalMatch(text, end + 1);
+                    continue;
+                }
+                paint(match.capturedStart(2), match.capturedLength(2), colours.string);
+            } else if (match.capturedStart(3) >= 0) {
+                paint(match.capturedStart(3), match.capturedLength(3), colours.number);
+            } else if (match.capturedStart(4) >= 0) {
+                const QString word = match.captured(4);
+                if (words.contains(word)) {
+                    paint(match.capturedStart(4), word.size(), colours.keyword);
+                } else if (builtins.contains(word)) {
+                    paint(match.capturedStart(4), word.size(), colours.builtin);
+                } else if (match.capturedStart(5) >= 0) {
+                    paint(match.capturedStart(4), word.size(), colours.function);
+                }
+            }
+        }
+    }
+
     QString m_family = QStringLiteral("javascript");
     bool m_dark = true;
 };
@@ -379,6 +526,8 @@ QString CodeDocumentHelper::languageFamily(const QString &language) {
         {QStringLiteral("cpp"), QStringLiteral("cpp")},
         {QStringLiteral("c++"), QStringLiteral("cpp")},
         {QStringLiteral("hpp"), QStringLiteral("cpp")},
+        {QStringLiteral("lua"), QStringLiteral("luau")},
+        {QStringLiteral("luau"), QStringLiteral("luau")},
         {QStringLiteral("plain"), QString()},
         {QStringLiteral("text"), QString()},
     };
@@ -630,9 +779,13 @@ bool CodeDocumentHelper::toggleComments(int selStart, int selEnd) {
         return false;
     }
 
-    const bool isPython = languageFamily(m_language) == QLatin1StringView("python");
-    const QString prefix = isPython ? QStringLiteral("# ") : QStringLiteral("// ");
-    const QString bare = isPython ? QStringLiteral("#") : QStringLiteral("//");
+    const QString family = languageFamily(m_language);
+    const QString prefix = family == QLatin1StringView("python") ? QStringLiteral("# ")
+                         : family == QLatin1StringView("luau")   ? QStringLiteral("-- ")
+                                                                 : QStringLiteral("// ");
+    const QString bare = family == QLatin1StringView("python") ? QStringLiteral("#")
+                       : family == QLatin1StringView("luau")   ? QStringLiteral("--")
+                                                               : QStringLiteral("//");
 
     const int startLine = startBlock.blockNumber();
     const int endLine = endBlock.blockNumber();

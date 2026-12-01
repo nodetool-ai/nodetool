@@ -348,9 +348,10 @@ public:
   Q_INVOKABLE QVector3D quaternionToEulerDegrees(double x, double y, double z, double w) const;
   Q_INVOKABLE QQuaternion eulerDegreesToQuaternion(double pitch, double yaw, double roll) const;
   Q_INVOKABLE bool setEntityRotationEuler(double pitch, double yaw, double roll);
-  Q_INVOKABLE bool editScript(const QString &id, const QString &source);
+  Q_INVOKABLE bool editScript(const QString &id, const QString &source,
+                              const QString &language = {});
   Q_INVOKABLE bool createScript(const QString &scriptId, const QString &initialSource = {},
-                                const QString &language = QStringLiteral("js"));
+                                const QString &language = QStringLiteral("luau"));
   Q_INVOKABLE bool deleteScript(const QString &scriptId);
   Q_INVOKABLE bool addBehaviorScript(const QString &entityId, const QString &scriptId);
   Q_INVOKABLE bool removeBehaviorScript(const QString &entityId, const QString &scriptId);

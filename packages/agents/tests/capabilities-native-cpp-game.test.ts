@@ -47,7 +47,13 @@ it("installs immutable workspace bytes and exposes field-selected paginated insp
 });
 it("publishes explicit engine tool metadata and capabilities without opening raw sessions", async () => {
   expect(nativeCppGameSpecs.every((spec) => spec.name.startsWith("native_cpp_game_"))).toBe(true);
-  expect(await agent().invoke("native_cpp_game_schema", {})).toMatchObject({ document_schema: { oneOf: expect.any(Array) }, capabilities: { engine: "native-cpp-1" } });
+  expect(await agent().invoke("native_cpp_game_schema", {})).toMatchObject({
+    default_script_language: "luau",
+    script_entry_example: { language: "luau" },
+    script_example: expect.stringContaining("onFixedUpdate"),
+    document_schema: { oneOf: expect.any(Array) },
+    capabilities: { engine: "native-cpp-1" }
+  });
 });
 it.runIf(process.env.NODETOOL_NATIVE_GAME_PLAYER)("captures through the native player and preserves a durable image artifact", async () => {
   const run = agent(), created = createdReply.parse(await run.invoke("native_cpp_game_create", { project_id: PROJECT, workspace_id: workspaceId, document: source }));

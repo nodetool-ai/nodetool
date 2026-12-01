@@ -15,6 +15,7 @@ public:
   enum Roles {
     ScriptIdRole = Qt::UserRole + 1,
     SourceRole,
+    LanguageRole,
     StateVersionRole,
     LineCountRole,
     ByteSizeRole,
@@ -32,6 +33,7 @@ public:
   Q_INVOKABLE int count() const noexcept { return static_cast<int>(rows_.size()); }
   Q_INVOKABLE int rowForScript(const QString &scriptId) const;
   Q_INVOKABLE QString sourceForScript(const QString &scriptId) const;
+  Q_INVOKABLE QString languageForScript(const QString &scriptId) const;
 
   void sync(const schema::NativeGameDocument &doc);
   void sync(const schema::NativeGameDocument *doc);
@@ -44,6 +46,7 @@ private:
   struct Row {
     QString scriptId;
     QString source;
+    QString language = QStringLiteral("js");
     int stateVersion = 1;
     int lineCount = 0;
     int byteSize = 0;

@@ -1520,10 +1520,65 @@ private slots:
     // 1. ScriptListModel sync, createScript, editScript, deleteScript, undo/redo
     QCOMPARE(editor.scriptListModel()->rowCount(), 1);
     QCOMPARE(editor.scriptListModel()->rowForScript("valid"), 0);
-    QVERIFY(editor.createScript("ai_move", "input => ({ commands: [] })"));
+    QCOMPARE(editor.scriptListModel()->languageForScript("valid"), QString("js"));
+    QCOMPARE(editor.scriptListModel()
+                 ->data(editor.scriptListModel()->index(0, 0), ScriptListModel::LanguageRole)
+                 .toString(),
+             QString("js"));
+
+    // M4: createScript defaults to explicit "luau" with a valid Luau starter template,
+    // and editScript -> undo -> redo -> save -> reopen preserves language="luau".
+    QVERIFY(editor.createScript("hero_ctrl"));
+    QCOMPARE(editor.scriptListModel()->rowCount(), 2);
+    QCOMPARE(editor.scriptListModel()->languageForScript("hero_ctrl"), QString("luau"));
+    QCOMPARE(editor.scriptListModel()
+                 ->data(editor.scriptListModel()->index(1, 0), ScriptListModel::LanguageRole)
+                 .toString(),
+             QString("luau"));
+    QVERIFY(editor.scriptListModel()->sourceForScript("hero_ctrl").contains("onFixedUpdate"));
+    QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("luau"));
+    const QString luauScoreSource =
+        QStringLiteral("return {\n  onFixedUpdate = function(ctx)\n    ctx.command({ kind = "
+                       "'score', amount = 2 })\n  end,\n}\n");
+    QVERIFY(editor.editScript("hero_ctrl", luauScoreSource));
+    QCOMPARE(editor.scriptListModel()->languageForScript("hero_ctrl"), QString("luau"));
+    QCOMPARE(editor.scriptListModel()->sourceForScript("hero_ctrl"), luauScoreSource);
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.scriptListModel()->languageForScript("hero_ctrl"), QString("luau"));
+    QVERIFY(editor.scriptListModel()->sourceForScript("hero_ctrl").contains("onFixedUpdate"));
+    QVERIFY(editor.redo());
+    QCOMPARE(editor.scriptListModel()->languageForScript("hero_ctrl"), QString("luau"));
+    QCOMPARE(editor.scriptListModel()->sourceForScript("hero_ctrl"), luauScoreSource);
+    // Atomic language + source switch via editScript, undone back to Luau.
+    QVERIFY(editor.editScript("hero_ctrl", "input => ({ commands: [] })", "js"));
+    QCOMPARE(editor.scriptListModel()->languageForScript("hero_ctrl"), QString("js"));
+    QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("js"));
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.scriptListModel()->languageForScript("hero_ctrl"), QString("luau"));
+    QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("luau"));
+    // Save and reopen preserves explicit language="luau" and executes cleanly.
+    QVERIFY(editor.addBehaviorScript("cube", "hero_ctrl"));
+    QVERIFY(editor.save());
+    {
+      EditorController reopened;
+      QVERIFY(reopened.open(docPath));
+      QCOMPARE(reopened.scriptListModel()->languageForScript("hero_ctrl"), QString("luau"));
+      QCOMPARE(reopened.document().at("scripts")[1].at("language"), Json("luau"));
+      QVERIFY(reopened.start());
+      QVERIFY(reopened.step());
+      QVERIFY(reopened.currentScore() >= 2.0);
+      reopened.stop();
+    }
+    QVERIFY(editor.undo()); // remove hero_ctrl attachment
+    QVERIFY(editor.deleteScript("hero_ctrl"));
+    QCOMPARE(editor.scriptListModel()->rowCount(), 1);
+
+    // Explicit JS creation and invalid/valid Luau checks
+    QVERIFY(editor.createScript("ai_move", "input => ({ commands: [] })", "js"));
     QCOMPARE(editor.scriptListModel()->rowCount(), 2);
     QCOMPARE(editor.scriptListModel()->sourceForScript("ai_move"),
              QString("input => ({ commands: [] })"));
+    QCOMPARE(editor.scriptListModel()->languageForScript("ai_move"), QString("js"));
     QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("js"));
     // M3a: invalid Luau syntax rejected cleanly without mutating revision or model,
     // while valid Luau script creation succeeds and persists language="luau".
@@ -1534,6 +1589,7 @@ private slots:
     QCOMPARE(editor.scriptListModel()->rowCount(), 2);
     QVERIFY(editor.createScript("hero_luau", "return {}", "luau"));
     QCOMPARE(editor.scriptListModel()->rowCount(), 3);
+    QCOMPARE(editor.scriptListModel()->languageForScript("hero_luau"), QString("luau"));
     QCOMPARE(editor.document().at("scripts")[2].at("language"), Json("luau"));
     QVERIFY(editor.deleteScript("hero_luau"));
     QCOMPARE(editor.scriptListModel()->rowCount(), 2);

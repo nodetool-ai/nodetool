@@ -35,6 +35,7 @@ describe("native C++ game CLI", () => {
       await invoke(["create", root, "--title", "CLI course", "--json"]);
       const path = join(root, "game.json"), document = nativeGameDocument.parse(JSON.parse(await readFile(path, "utf8")));
       expect(document.title).toBe("CLI course");
+      expect(document.scripts.every((script) => script.language === "luau")).toBe(true);
       const assertions = join(root, "assertions.json"); await writeFile(assertions, JSON.stringify([{ tick: 2, path: ["score"], equals: 1 }]));
       const report = JSON.parse(await invoke(["simulate", path, "--ticks", "2", "--assertions", assertions, "--verify-replay", "--json"]));
       expect(report.valid).toBe(true); expect(report.replayVerified).toBe(true);
@@ -48,6 +49,7 @@ describe("native C++ game CLI", () => {
       await invoke(["create", root, "--dimension", "2d", "--json"]);
       const path = join(root, "game.json"), document = nativeGameDocument.parse(JSON.parse(await readFile(path, "utf8")));
       expect(document.dimension).toBe("2d"); expect(document.schemaVersion).toBe(5);
+      expect(document.scripts.every((script) => script.language === "luau")).toBe(true);
       expect((await readFile(join(root, "course.png"))).subarray(0, 8)).toEqual(Buffer.from([137,80,78,71,13,10,26,10]));
       const transaction = join(root, "edit.json"), output = join(root, "edited.json");
       await writeFile(transaction, JSON.stringify({ requestId: "2d-edit", expectedRevision: 0, operations: [{ kind: "addEntity", sceneId: "course", entity: { id: "new2d" } }] }));
@@ -56,6 +58,8 @@ describe("native C++ game CLI", () => {
       expect(accepted.scenes[0]?.entities.find(entity => entity.id === "new2d")?.transform).toEqual({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
       const schema = JSON.parse(await invoke(["schema", "--dimension", "2d"]));
       expect(schema.dimension).toBe("2d"); expect(schema.scriptDeclarations).toContain('"x": number');
+      expect(schema.defaultScriptLanguage).toBe("luau");
+      expect(schema.scriptExample.language).toBe("luau");
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 

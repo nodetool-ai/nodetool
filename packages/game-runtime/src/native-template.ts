@@ -12,10 +12,10 @@ export function createNativeCppCourse(id: string, title = "Relay Course"): { rea
     hud: [{ id: "score", kind: "text", bounds: [.02, .02, .4, .1], text: "Score {score}" }, { id: "restart", kind: "button", bounds: [.8, .02, .18, .1], text: "Restart", action: "restart" }],
     inputActions: [{ id: "finish", bindings: ["KeyF"] }, { id: "restart", bindings: ["KeyR"] }],
     scripts: [
-      { id: "platform-motion", source: "i=>({commands:[{kind:'setPosition',position:[-2,0.25,Math.sin(i.tick/60)*2]}]})" },
-      { id: "gate-control", source: "i=>({commands:i.tick>=2?[{kind:'setPosition',position:[3,3,0]}]:[]})" },
-      { id: "collect-audio", source: "({onDestroy(){command({kind:'audio',assetId:'collect-tone'});}})" },
-      { id: "course-control", source: "i=>({state:{finished:i.state.finished||Boolean(i.input.actions&&i.input.actions.finish)},commands:i.input.actions&&i.input.actions.restart?[{kind:'score',amount:i.state.finished?-11:-1},{kind:'transition',sceneId:'course'}]:i.input.actions&&i.input.actions.finish&&!i.state.finished?[{kind:'score',amount:10},{kind:'emit',name:'finish'}]:[]})" }
+      { id: "platform-motion", language: "luau", source: "return {\n  onFixedUpdate = function(ctx)\n    ctx.command({ kind = \"setPosition\", position = { -2, 0.25, math.sin(ctx.tick / 60) * 2 } })\n  end,\n}\n" },
+      { id: "gate-control", language: "luau", source: "return {\n  onFixedUpdate = function(ctx)\n    if ctx.tick >= 2 then\n      ctx.command({ kind = \"setPosition\", position = { 3, 3, 0 } })\n    end\n  end,\n}\n" },
+      { id: "collect-audio", language: "luau", source: "return {\n  onDestroy = function(ctx)\n    ctx.command({ kind = \"audio\", assetId = \"collect-tone\" })\n  end,\n}\n" },
+      { id: "course-control", language: "luau", source: "return {\n  onFixedUpdate = function(ctx)\n    local actions = ctx.input.actions\n    local wasFinished = ctx.state.finished == true\n    local finishPressed = actions ~= nil and actions.finish == true\n    local restartPressed = actions ~= nil and actions.restart == true\n    ctx.state.finished = wasFinished or finishPressed\n    if restartPressed then\n      ctx.command({ kind = \"score\", amount = wasFinished and -11 or -1 })\n      ctx.command({ kind = \"transition\", sceneId = \"course\" })\n    elseif finishPressed and not wasFinished then\n      ctx.command({ kind = \"score\", amount = 10 })\n      ctx.command({ kind = \"emit\", name = \"finish\" })\n    end\n  end,\n}\n" }
     ], scenes: [{ id: "course", entities: [
       { id: "floor", transform: { position: [0, -.5, 0] }, collider: { shape: "box", halfExtents: [6, .5, 6] }, visual: { kind: "primitive", shape: "box", size: [12, 1, 12], color: [.2, .3, .35, 1] } },
       { id: "player", transform: { position: [0, 1, 0] }, collider: { shape: "capsule", radius: .35, halfHeight: .4 }, character: {}, visual: { kind: "primitive", shape: "capsule", size: [.7, 1.5, .7], color: [.1, .6, 1, 1] }, behaviors: [{ id: "course", scriptId: "course-control" }] },
@@ -44,7 +44,7 @@ function courseAtlas(): Uint8Array {
   } }
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), chunk("IHDR", header), chunk("IDAT", deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))]);
 }
-/** Native 2D authoring course uses the shared QuickJS lifecycle and TS component vocabulary. */
+/** Native 2D authoring course uses the shared Luau lifecycle and TS component vocabulary. */
 export function createNativeCpp2dCourse(id: string, title = "Relay Course"): { readonly document: NativeGame2dDocument; readonly audio: Uint8Array; readonly files: Readonly<Record<string, Uint8Array>> } {
   const base = createNativeCppCourse(id, title), image = courseAtlas();
   const first = { x: 0, y: 0, width: 16, height: 16 }, second = { x: 16, y: 0, width: 16, height: 16 };
@@ -55,8 +55,8 @@ export function createNativeCpp2dCourse(id: string, title = "Relay Course"): { r
     lighting: { ambient: { color: "#ffffff", intensity: 0.65 }, points: [{ x: 3, y: 2, color: "#ffdd88", intensity: 1, radius: 5, falloff: 1 }] },
     backgrounds: [{ id: "sky", assetId: "course-atlas", width: 16, height: 9, frame: first, layer: -100, parallax: { x: 0.2, y: 0.2 }, mode: "repeat" }],
     scripts: [
-      { id: "platform-motion", source: "i=>({commands:[{kind:'setVelocity',velocity:{x:Math.cos(i.tick/60),y:0}}]})" },
-      { id: "gate-control", source: "i=>({commands:i.tick>=2?[{kind:'setPosition',position:{x:4,y:5}}]:[]})" },
+      { id: "platform-motion", language: "luau", source: "return {\n  onFixedUpdate = function(ctx)\n    ctx.command({ kind = \"setVelocity\", velocity = { x = math.cos(ctx.tick / 60), y = 0 } })\n  end,\n}\n" },
+      { id: "gate-control", language: "luau", source: "return {\n  onFixedUpdate = function(ctx)\n    if ctx.tick >= 2 then\n      ctx.command({ kind = \"setPosition\", position = { x = 4, y = 5 } })\n    end\n  end,\n}\n" },
       base.document.scripts.find(script => script.id === "collect-audio"),
       base.document.scripts.find(script => script.id === "course-control")
     ], scenes: [{ id: "course", entities: [

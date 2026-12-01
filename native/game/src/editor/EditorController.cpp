@@ -1249,7 +1249,10 @@ QVariantList EditorController::scripts() const {
   }
   for (const auto &script : scriptsOf(document_->typed())) {
     QVariantMap row;
+    const auto langView = schema::toJsonString(script.language);
     row.insert(QStringLiteral("id"), QString::fromStdString(script.id));
+    row.insert(QStringLiteral("language"),
+               QString::fromUtf8(langView.data(), static_cast<qsizetype>(langView.size())));
     row.insert(QStringLiteral("source"), QString::fromStdString(script.source));
     row.insert(QStringLiteral("stateVersion"), static_cast<qint64>(script.stateVersion));
     rows.push_back(std::move(row));
@@ -3601,13 +3604,22 @@ bool EditorController::editEntityField(const QString &path, const QVariant &valu
   }
 }
 
-bool EditorController::editScript(const QString &id, const QString &sourceText) {
+bool EditorController::editScript(const QString &id, const QString &sourceText,
+                                  const QString &language) {
   try {
     const auto &doc = typedDocument();
     const std::string targetId = id.toStdString();
+    std::optional<schema::NativeGameScriptLanguage> requestedLang;
+    if (!language.trimmed().isEmpty()) {
+      const std::string langRaw = language.trimmed().toStdString();
+      requestedLang = schema::fromJsonString_NativeGameScriptLanguage(langRaw);
+      if (!requestedLang.has_value()) {
+        throw Error("validation_error", "Unsupported script language: " + langRaw);
+      }
+    }
     schema::NativeGameScript script;
     script.id = targetId;
-    script.language = schema::NativeGameScriptLanguage::Js;
+    script.language = requestedLang.value_or(schema::NativeGameScriptLanguage::Js);
     script.source = sourceText.toStdString();
     script.stateVersion = 1;
     script.omittedFields_.reset();
@@ -3616,6 +3628,10 @@ bool EditorController::editScript(const QString &id, const QString &sourceText) 
         script = existing;
         script.source = sourceText.toStdString();
         script.omittedFields_.reset(schema::NativeGameScript::kOmitted_source);
+        if (requestedLang.has_value()) {
+          script.language = *requestedLang;
+          script.omittedFields_.reset(schema::NativeGameScript::kOmitted_language);
+        }
         break;
       }
     }
@@ -5266,7 +5282,7 @@ bool EditorController::createScript(const QString &scriptId, const QString &init
       }
     }
     const std::string langRaw =
-        language.trimmed().isEmpty() ? std::string("js") : language.trimmed().toStdString();
+        language.trimmed().isEmpty() ? std::string("luau") : language.trimmed().toStdString();
     const auto parsedLang = schema::fromJsonString_NativeGameScriptLanguage(langRaw);
     if (!parsedLang.has_value()) {
       throw Error("validation_error", "Unsupported script language: " + langRaw);
@@ -5274,11 +5290,12 @@ bool EditorController::createScript(const QString &scriptId, const QString &init
     schema::NativeGameScript script;
     script.id = targetId;
     script.language = *parsedLang;
-    script.source = initialSource.trimmed().isEmpty()
-                        ? (*parsedLang == schema::NativeGameScriptLanguage::Luau
-                               ? std::string("return {}\n")
-                               : std::string("input => ({})\n"))
-                        : initialSource.toStdString();
+    script.source =
+        initialSource.trimmed().isEmpty()
+            ? (*parsedLang == schema::NativeGameScriptLanguage::Luau
+                   ? std::string("return {\n  onFixedUpdate = function(ctx)\n  end,\n}\n")
+                   : std::string("input => ({ commands: [] })"))
+            : initialSource.toStdString();
     script.stateVersion = 1;
     script.omittedFields_.reset();
 
