@@ -109,7 +109,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Extension | `/api/extension/download`         | `GET`             | Session auth                     | no                          | The built Chrome extension as a zip; `404` when the server has no build |
 | Workflow WS | `/ws`                           | WebSocket         | Session auth. Bearer header or `api_key` query | yes                         | Workflow execution, chat, job control, live editor tools, and live updates (MessagePack or JSON) |
 | Download WS | `/ws/download`                  | WebSocket         | Session auth. Off in production                | yes                         | Model/file downloads |
-| Storage   | `/api/storage/*`                  | `HEAD/GET`        | Session auth                     | streaming for `GET`         | Asset bytes at `<userId>/<assetId>.<ext>`, scoped to the caller. Read-only: writes and deletes go through the asset API (tRPC `assets.delete` removes an asset's stored objects). `storage.signUrl` is the only tRPC storage procedure |
+| Storage   | `/api/storage/*`                  | `HEAD/GET`        | Session auth                     | streaming for `GET`         | Asset bytes at `<userId>/<assetId>.<ext>`, scoped to the caller. Read-only: writes and deletes go through the asset API (tRPC `assets.delete` removes an asset's stored objects). On a local server with file storage, tRPC `storage.localPaths` returns the file behind a storage URL or asset id, so a native client on the same machine reads it in place |
 | Account   | `/api/account/export`             | `GET`             | An authenticated identity, even in Local mode | no                  | Everything this server holds about the caller, as one JSON download |
 | Account   | `/api/account`                    | `DELETE`          | An authenticated identity, even in Local mode | no                  | Erase the caller's data. The body must be `{"confirm": "DELETE MY ACCOUNT"}` |
 | Files     | `/api/files/local`                | `GET`, `HEAD`     | Session auth                                   | streaming                   | One local file by absolute path, with `Range` support, for `file://` previews. `403` when `NODETOOL_ENV=production` |
@@ -228,7 +228,7 @@ Procedures by router. Nested routers appear as a dotted path.
 | `settings` | `secrets.list`, `secrets.get`, `history.get`, `list` | `secrets.upsert`, `secrets.delete`, `secrets.validate`, `history.update`, `history.cleanup`, `history.compact`, `update` |
 | `sketch` | `list`, `get`, `versions.list`, `documentVersions.list`, `documentVersions.get` | `create`, `update`, `delete`, `versions.append`, `versions.setFavorite`, `versions.delete`, `documentVersions.create`, `documentVersions.restore`, `documentVersions.delete`, `layers.create`, `layers.duplicate` |
 | `skills` | `list`, `get` | `create`, `update`, `delete` |
-| `storage` | `signUrl` | — |
+| `storage` | `signUrl`, `localPaths`, `allowance`, `files`, `erasePreview`, `projectFileLists` | `erase`, `unerase` |
 | `storyboards` | `list`, `get`, `examples` | `create`, `update`, `delete`, `installExample`, `stylePresets` |
 | `threads` | `list`, `get` | `create`, `update`, `delete`, `summarize` |
 | `timeline` | `examples`, `list`, `get`, `versions.list`, `versions.get`, `code.get` | `installExample`, `create`, `update`, `delete`, `versions.create`, `versions.restore`, `versions.delete`, `code.set`, `code.rebake`, `code.detach`, `clips.create` |
