@@ -5360,3 +5360,13 @@ test_host = "tst_dock_ui"
 test_scope = "interaction"
 qml_callers = []
 replacement = "Retained dock item host tracking DockSlotRegistry body geometry"
+
+[[file]]
+path = "native/code-editor/qml/CodeEditor.qml"
+category = "chrome"
+controls = ["Rectangle", "Flickable", "Ui.Text", "Ui.TextArea", "Ui.ScrollBar", "CodeDocumentHelper"]
+signals = ["editStarted", "valuePreviewed", "valueCommitted", "editCanceled"]
+test_host = "tst_code_editor"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.TextArea, Ui.ScrollBar"
