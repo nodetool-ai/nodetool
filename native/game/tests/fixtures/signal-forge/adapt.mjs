@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { nativeGame3dDocument } from "@nodetool-ai/protocol/native-game";
-import { executeSignalScript, signalAudio, signalController } from "./bindings.mjs";
+import { createSignalForgeLuauController } from "./bindings.mjs";
 
 export const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 const xyz = v => [v.x, v.y, v.z];
@@ -45,9 +45,6 @@ export function createSignalForgeDocument(source, prepared) {
     for (const [i, behavior] of original.behaviors.entries()) {
       if (behavior.kind === "script") {
         const scriptId = `forge-${original.id}-${i}`;
-        const config = { ...configuration, player: original.id === "courier" };
-        scripts.push({ id: scriptId, source: `(native)=>{const original=(input,world)=>(${behavior.source})(input);return (${executeSignalScript.toString()})(native,original,${JSON.stringify(config)});}` });
-        entity.behaviors.push({ id: `role-${i}`, scriptId, maxCommands: 16, maxTickMs: 20 });
         originalScripts.push({ entityId: original.id, sourceDigest: sha256(behavior.source), sourceBytes: Buffer.byteLength(behavior.source), scriptId });
       } else if (behavior.kind === "collectible") { entity.gameplay = { collectible: true, scoreValue: behavior.score }; }
       else if (behavior.kind !== "winWhenCollected") { throw new Error(`Unmapped Signal Forge behavior ${behavior.kind}`); }
@@ -74,18 +71,12 @@ export function createSignalForgeDocument(source, prepared) {
   delete entities.find(e => e.id === beaconModel.id).parentId;
   entities.push({ id: "native-camera-pivot", parentId: "courier", props: { generatedHelper: "camera-orbit-pivot" } });
   const audio = { music: scene.music, sources: scene.entities.filter(e => e.audioSource).map(e => ({ ...e.audioSource, position: xyz(e.transform3d.position) })) };
-  scripts.push({ id: "forge-audio", source: `i=>(${signalAudio.toString()})(i,${JSON.stringify(audio)})` });
-  entities.find(e => e.id === "courier").behaviors.push({ id: "audio", scriptId: "forge-audio", maxCommands: 16, maxTickMs: 20 });
   const environment = structuredClone(scene.environment);
   delete environment.fog;
-  const functions = Object.fromEntries(scene.entities.flatMap(e => e.behaviors.filter(b => b.kind === "script").map(b => [e.id, b.source])));
   const groups = [["beacon", "charge-orb", "coolant-bridge", "coolant-console"], ["courier", "audio", "courier-leg-left", "courier-leg-right", "final-beacon"], ["flywheel-0", "flywheel-1", "reactor-console", "reactor-gate", "relay-gate", "repulsor-field", "shuttle"]];
-  for (const entity of entities) { entity.behaviors = []; }
-  scripts.length = 0;
   for (const [index, roles] of groups.entries()) {
     const id = `forge-controller-${index}`;
-    const originals = roles.filter(role => role !== "audio").map(role => `${JSON.stringify(role)}:(input,world)=>(${functions[role]})(input)`).join(",");
-    scripts.push({ id, source: `native=>(${signalController.toString()})(native,{${originals}},${JSON.stringify(roles)},${JSON.stringify({ ...configuration, audio })},(${executeSignalScript.toString()}),(${signalAudio.toString()}))` });
+    scripts.push({ id, language: "luau", source: createSignalForgeLuauController(roles, { ...configuration, audio }) });
     entities.find(e => e.id === roles[0]).behaviors.push({ id: "controller", scriptId: id, maxCommands: 16, maxTickMs: 20 });
     for (const entry of originalScripts) { if (roles.includes(entry.entityId)) { entry.scriptId = id; } }
   }

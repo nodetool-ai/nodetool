@@ -25,23 +25,24 @@ void checkAuthoredOrder(bool twoDimensional) {
   const std::size_t offset = twoDimensional ? 128 : 0;
   const Json controller{{"id", "a"},
                         {"behaviors", Json::array({{{"id", "b"}, {"scriptId", "commands"}}})}};
-  Json doc{
-      {"engine", "native-cpp-1"},
-      {"schemaVersion", twoDimensional ? 5 : 4},
-      {"dimension", twoDimensional ? "2d" : "3d"},
-      {"id", "order"},
-      {"title", "Order"},
-      {"initialSceneId", "a"},
-      {"prefabs",
-       Json::array(
-           {{{"id", "pair"}, {"entities", Json::array({{{"id", "leafB"}}, {{"id", "leafA"}}})}}})},
-      {"scripts",
-       Json::array({{{"id", "commands"}, {"source", "i=>({commands:i.input.commands||[]})"}}})},
-      {"scenes",
-       Json::array(
-           {{{"id", "a"},
-             {"entities", Json::array({Json{{"id", "z"}, {"prefabId", "pair"}}, controller})}},
-            {{"id", "b"}, {"entities", Json::array({{{"id", "b2"}}, {{"id", "b1"}}})}}})}};
+  Json doc{{"engine", "native-cpp-1"},
+           {"schemaVersion", twoDimensional ? 5 : 4},
+           {"dimension", twoDimensional ? "2d" : "3d"},
+           {"id", "order"},
+           {"title", "Order"},
+           {"initialSceneId", "a"},
+           {"prefabs",
+            Json::array({{{"id", "pair"},
+                          {"entities", Json::array({{{"id", "leafB"}}, {{"id", "leafA"}}})}}})},
+           {"scripts", Json::array({{{"id", "commands"},
+                                     {"language", "luau"},
+                                     {"source", "return function(ctx) return { commands = "
+                                                "ctx.input.commands or ctx.array() } end"}}})},
+           {"scenes",
+            Json::array(
+                {{{"id", "a"},
+                  {"entities", Json::array({Json{{"id", "z"}, {"prefabId", "pair"}}, controller})}},
+                 {{"id", "b"}, {"entities", Json::array({{{"id", "b2"}}, {{"id", "b1"}}})}}})}};
   Session session(doc);
   const auto original = session.snapshot();
   const auto initial = session.frame();
@@ -136,8 +137,12 @@ int main() {
            {{"id", "actor"}, {"behaviors", Json::array({{{"id", "b"}, {"scriptId", "late"}}})}}});
       doc["scripts"] = Json::array(
           {{{"id", "early"},
-            {"source", "({onFixedUpdate(i){i.state.counter=(i.state.counter||0)+1;i.random();}})"}},
-           {{"id", "late"}, {"source", "({onFixedUpdate(i){i.state.late=true;}})"}}});
+            {"language", "luau"},
+            {"source", "return { onFixedUpdate = function(ctx) ctx.state.counter = "
+                       "(ctx.state.counter or 0) + 1; ctx.random() end }"}},
+           {{"id", "late"},
+            {"language", "luau"},
+            {"source", "return { onFixedUpdate = function(ctx) ctx.state.late = true end }"}}});
       Session cancelled(doc);
       const auto checkpoint = cancelled.snapshot();
       bool interrupted = false;
@@ -202,10 +207,12 @@ int main() {
     }
     require(rejected, "Foreign snapshot rejection");
     auto invalid = document();
-    invalid["scripts"] =
-        Json::array({{{"id", "script"},
-                      {"source", "i=>({commands:[{kind:'score',amount:4},{kind:'applyImpulse',"
-                                 "entityId:'moving',impulse:[1,0,0]}]})"}}});
+    invalid["scripts"] = Json::array(
+        {{{"id", "script"},
+          {"language", "luau"},
+          {"source",
+           "return function() return { commands = { { kind = 'score', amount = 4 }, { kind = "
+           "'applyImpulse', entityId = 'moving', impulse = { 1, 0, 0 } } } } end"}}});
     invalid["scenes"][0]["entities"][0]["behaviors"] =
         Json::array({{{"id", "behavior"}, {"scriptId", "script"}}});
     Session commands(invalid);
@@ -236,10 +243,11 @@ int main() {
          {{"walk",
            {{"frames", Json::array({first, second})}, {"ticksPerFrame", 1}, {"loop", false}}}}}};
     actor["behaviors"] = Json::array({{{"id", "behavior"}, {"scriptId", "anim"}}});
-    animated["scripts"] =
-        Json::array({{{"id", "anim"},
-                      {"source", "({onStart(i){i.command({kind:'playAnimation',clip:'walk'});i."
-                                 "command({kind:'health',amount:-25});}})"}}});
+    animated["scripts"] = Json::array(
+        {{{"id", "anim"},
+          {"language", "luau"},
+          {"source", "return { onStart = function(ctx) ctx.command({ kind = 'playAnimation', clip "
+                     "= 'walk' }); ctx.command({ kind = 'health', amount = -25 }) end }"}}});
     animated["scenes"][0]["gravity"] = {{"x", 0}, {"y", -60}};
     Session animation(animated);
     auto shown = animation.step();
@@ -269,8 +277,10 @@ int main() {
                                 {"backgrounds", Json::array()}});
     scenes["scenes"][0]["entities"][0]["behaviors"] =
         Json::array({{{"id", "travel"}, {"scriptId", "travel"}}});
-    scenes["scripts"] = Json::array(
-        {{{"id", "travel"}, {"source", "i=>({commands:[{kind:'transition',sceneId:'next'}]})"}}});
+    scenes["scripts"] = Json::array({{{"id", "travel"},
+                                      {"language", "luau"},
+                                      {"source", "return function() return { commands = { { kind = "
+                                                 "'transition', sceneId = 'next' } } } end"}}});
     Session transition(scenes);
     const auto changedScene = transition.step();
     require(changedScene.at("sceneId") == "next" && changedScene.at("lighting") == ambient &&
@@ -325,8 +335,10 @@ int main() {
       }
       spawning["scripts"] = Json::array(
           {{{"id", "spawn"},
-            {"source", "({onStart(i){i.command({kind:'health',entityId:'parent',amount:-200});i."
-                       "command({kind:'spawn',entity:{id:'child',parentId:'parent'}});}})"}}});
+            {"language", "luau"},
+            {"source", "return { onStart = function(ctx) ctx.command({ kind = 'health', entityId = "
+                       "'parent', amount = -200 }); ctx.command({ kind = 'spawn', entity = { id = "
+                       "'child', parentId = 'parent' } }) end }"}}});
       spawning["scenes"][0]["entities"] =
           Json::array({{{"id", "parent"}},
                        {{"id", "spawner"},
@@ -376,9 +388,11 @@ int main() {
       replayed["generation"] = continued.at("generation");
       require(replayed == continued, "Spawned hierarchy replays the same local and world poses");
       auto failedSpawn = spawning;
+      failedSpawn["scripts"][0]["language"] = "luau";
       failedSpawn["scripts"][0]["source"] =
-          "({onStart(i){i.command({kind:'health',entityId:'parent',amount:-200});i.command({kind:'"
-          "spawn',entity:{id:'child',parentId:'missing'}});}})";
+          "return { onStart = function(ctx) ctx.command({ kind = 'health', entityId = 'parent', "
+          "amount = -200 }); ctx.command({ kind = 'spawn', entity = { id = 'child', parentId = "
+          "'missing' } }) end }";
       Session failed(failedSpawn);
       const auto beforeFailure = failed.snapshot();
       rejected = false;
@@ -395,15 +409,24 @@ int main() {
       auto cascadeDoc = document();
       cascadeDoc["scripts"] = Json::array(
           {{{"id", "controller"},
-            {"source", "({onStart(i){i.command({kind:'despawn',entityId:'parent'});}})"}},
+            {"language", "luau"},
+            {"source", "return { onStart = function(ctx) ctx.command({ kind = 'despawn', entityId "
+                       "= 'parent' }) end }"}},
            {{"id", "node"},
-            {"source", "({onStart(i){i.state.id=i.entityId;after(20,'noop');},"
-                       "onDestroy(i){"
-                       "if(!i.world.get('parent')||!i.world.get('child')||!i.world.get('grandchild'"
-                       "))throw Error('2D hierarchy missing in Phase 1');"
-                       "log(i.entityId);"
-                       "i.command({kind:'score',amount:1});"
-                       "},noop(){}})"}}});
+            {"language", "luau"},
+            {"source",
+             "return {\n"
+             "  onStart = function(ctx) ctx.state.id = ctx.entityId; after(20, 'noop') end,\n"
+             "  onDestroy = function(ctx)\n"
+             "    if not ctx.world.get('parent') or not ctx.world.get('child') or not "
+             "ctx.world.get('grandchild') then\n"
+             "      error('2D hierarchy missing in Phase 1')\n"
+             "    end\n"
+             "    log(ctx.entityId)\n"
+             "    ctx.command({ kind = 'score', amount = 1 })\n"
+             "  end,\n"
+             "  noop = function() end,\n"
+             "}"}}});
       cascadeDoc["scenes"][0]["entities"] =
           Json::array({{{"id", "controller"},
                         {"transform", {{"x", 0}, {"y", 0}}},
@@ -450,9 +473,11 @@ int main() {
       auto raw2d = document();
       raw2d["scenes"][0]["entities"][0]["behaviors"] =
           Json::array({{{"id", "b"}, {"scriptId", "inc"}}});
-      raw2d["scripts"] = Json::array(
-          {{{"id", "inc"},
-            {"source", "i=>({state:{n:(i.state.n||0)+1},commands:[{kind:'score',amount:2}]})"}}});
+      raw2d["scripts"] =
+          Json::array({{{"id", "inc"},
+                        {"language", "luau"},
+                        {"source", "return function(ctx) return { state = { n = (ctx.state.n or 0) "
+                                   "+ 1 }, commands = { { kind = 'score', amount = 2 } } } end"}}});
       const schema::NativeGameDocument typedDoc =
           schema::fromJson_NativeGameDocument(validateDocument(raw2d));
 
@@ -505,8 +530,11 @@ int main() {
       auto alt2d = document();
       alt2d["scenes"][0]["entities"][0]["behaviors"] =
           Json::array({{{"id", "b"}, {"scriptId", "inc"}}});
-      alt2d["scripts"] =
-          Json::array({{{"id", "inc"}, {"source", "i=>({commands:[{kind:'score',amount:11}]})"}}});
+      alt2d["scripts"] = Json::array(
+          {{{"id", "inc"},
+            {"language", "luau"},
+            {"source",
+             "return function() return { commands = { { kind = 'score', amount = 11 } } } end"}}});
       const schema::NativeGameDocument altTyped =
           schema::fromJson_NativeGameDocument(validateDocument(alt2d));
       typed2d.reloadTyped(altTyped);

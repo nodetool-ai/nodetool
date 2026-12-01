@@ -133,7 +133,7 @@ export function createBlacksiteDocument(source, assets, facilitySlots) {
   }
   for (const script of scriptSources) {
     const isPlayer = script.entityId === "player";
-    scripts.push({ id: script.id, source: wrapLegacyScript(script.source, { prefabs: isPlayer ? prefabBindings : {}, children, idMapping, audioSources: isPlayer ? audioSources : [], requireRayNormals: isPlayer }), stateVersion: 1 });
+    scripts.push({ id: script.id, language: "luau", source: wrapLegacyScript(script.entityId, { prefabs: isPlayer ? prefabBindings : {}, children, idMapping, audioSources: isPlayer ? audioSources : [], requireRayNormals: isPlayer }), stateVersion: 1 });
   }
   return {
     schemaVersion: 4,

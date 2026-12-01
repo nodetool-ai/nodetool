@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as directory:
     image=capture([sprite(width=4,height=4)],{'assets':trimAssets})
     assert at(image,240,160)==(255,255,255) and at(image,400,320)==(18,22,30),'trim canvas geometry'
     visual=sprite(width=4,height=1);visual['behaviors']=[{'id':'visual','scriptId':'visual'}]
-    script={'id':'visual','source':"i=>({commands:i.tick===0?[{kind:'setVisual',visual:{rotation:1.5707963267948966,scaleX:0.5,scaleY:1}}]:[]})"}
+    script={'id':'visual','language':'luau','source':"return function(ctx) return { commands = ctx.tick == 0 and { { kind = 'setVisual', visual = { rotation = 1.5707963267948966, scaleX = 0.5, scaleY = 1 } } } or ctx.array() } end"}
     image=capture([visual],{'scripts':[script]},tick=1)
     assert at(image,320,180)==(255,255,255) and at(image,420,240)==(18,22,30),'visual rotation and scale override'
     live=copy.deepcopy(base);live['scenes'][0]['entities']=[sprite()];livePath=root/'live.json';livePath.write_text(json.dumps(live))

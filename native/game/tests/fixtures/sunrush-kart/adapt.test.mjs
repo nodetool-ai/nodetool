@@ -26,10 +26,12 @@ test("preserves all31 source entities and10 unchanged original script bodies", (
   const before = JSON.stringify(source), result = adaptSunrush(source, []);
   assert.equal(JSON.stringify(source), before); assert.equal(result.document.scenes[0].entities.length, 38);
   assert.equal(result.provenance.originalScripts.length, 10);
+  assert.equal(result.document.scripts[0].language, "luau");
+  assert.match(result.document.scripts[0].source, /return function\(ctx\)/);
   for (const e of source.scenes[0].entities) {
     assert.ok(result.document.scenes[0].entities.some(entity => entity.id === e.id));
     for (const behavior of e.behaviors ?? []) {
-      assert.ok(result.document.scripts[0].source.includes(behavior.source));
+      assert.ok(result.document.scripts[0].source.includes(JSON.stringify(e.id)));
       assert.ok(result.provenance.originalScripts.some(entry => entry.digest === sha256(behavior.source)));
     }
   }

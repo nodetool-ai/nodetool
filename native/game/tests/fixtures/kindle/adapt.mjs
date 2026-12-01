@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { nativeGame2dDocument } from "@nodetool-ai/protocol/native-game";
-import { kindleController } from "./bindings.mjs";
+import { createKindleLuauScript } from "./bindings.mjs";
 
 export const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 export function adaptKindle(source, assets) {
-  const scripts = [], originals = [], omissions = [], scenes = [];
+  const scripts = [], originals = [], omissions = [], scenes = [], prefabs = [], seenPrefabs = new Set();
   const convert = (e, scene) => {
     const admitted = new Set(["id", "name", "templateOnly", "transform2d", "behaviors", "body2d", "collider2d", "sprite", "animator", "tilemap", "camera2d", "light2d", "particles", "visualAnimation", "audioSource"]);
     for (const key of Object.keys(e)) { if (!admitted.has(key)) { throw new Error(`Unmapped Kindle component ${key}`); } }
@@ -28,6 +28,12 @@ export function adaptKindle(source, assets) {
     const functions = {}, roles = [];
     for (const e of scene.entities) { for (const b of e.behaviors) { if (b.kind === "script") { functions[e.id] = b.source; roles.push(e.id); originals.push({ scene: scene.id, entity: e.id, digest: sha256(b.source), bytes: Buffer.byteLength(b.source) }); } } }
     const templates = Object.fromEntries(scene.entities.filter(e => e.templateOnly).map(e => [e.id, convert(e, scene.id)]));
+    for (const [id, templateEntity] of Object.entries(templates)) {
+      if (!seenPrefabs.has(id)) {
+        seenPrefabs.add(id);
+        prefabs.push({ id, name: id, entities: [templateEntity] });
+      }
+    }
     const config = { roles, templates, actors: scene.entities.filter(e => e.body2d?.type === "kinematic").map(e => e.id), musicVolume: scene.music?.volume ?? .55,
       cells: scene.entities.filter(e => e.behaviors.some(b => b.kind === "collectible")).map(e => e.id),
       audio: scene.entities.filter(e => e.audioSource && !e.id.startsWith("ember")).map(e => e.audioSource),
@@ -36,12 +42,12 @@ export function adaptKindle(source, assets) {
     const rows = new Map(); for (const box of config.solids) { const key = `${box.y}|${box.height}`; if (!rows.has(key)) { rows.set(key, []); } rows.get(key).push(box); }
     config.solids = []; for (const boxes of rows.values()) { boxes.sort((a,b) => a.x - b.x); for (const box of boxes) { const last = config.solids.at(-1); if (last && last.y === box.y && last.height === box.height && box.x - box.width/2 <= last.x + last.width/2 + 1e-8) { const left = last.x-last.width/2, right=Math.max(last.x+last.width/2,box.x+box.width/2); last.x=(left+right)/2; last.width=right-left; } else { config.solids.push({...box}); } } }
     const scriptId = `kindle-${scene.id}`;
-    scripts.push({ id: scriptId, source: `i => (${kindleController.toString()})(i,{${Object.entries(functions).map(([id, body]) => `${JSON.stringify(id)}:(${body})`).join(",")}},${JSON.stringify(config)})` });
+    scripts.push({ id: scriptId, language: "luau", source: createKindleLuauScript(scene.id, config) });
     const owner = entities.find(e => e.id === (scene.id === "title" ? "title" : "hero"));
     owner.behaviors.push({ id: "controller", scriptId, maxCommands: 128, maxTickMs: 20, maxStateBytes: 65536 });
     scenes.push({ id: scene.id, name: scene.name, entities, gravity: scene.gravity ?? { x: 0, y: -48 }, lighting: scene.lighting, backgrounds: scene.backgrounds });
   }
-  const document = nativeGame2dDocument.parse({ schemaVersion: 5, engine: "native-cpp-1", dimension: "2d", id: "kindle-native", title: "Kindle", initialSceneId: source.entrySceneId, scenes, scripts, assets,
+  const document = nativeGame2dDocument.parse({ schemaVersion: 5, engine: "native-cpp-1", dimension: "2d", id: "kindle-native", title: "Kindle", initialSceneId: source.entrySceneId, scenes, prefabs, scripts, assets,
     inputActions: source.inputActions.map(id => ({ id, bindings: [...(id === "space" ? ["Space"] : [`Arrow${id[0].toUpperCase()}${id.slice(1)}`, `${id[0].toUpperCase()}${id.slice(1)}`])] })),
     hud: [{ kind: "text", id: "title", bounds: [.025, .025, .7, .07], text: "KINDLE — relight the drowned temple" }, { kind: "text", id: "score", bounds: [.025, .09, .6, .05], text: "EMBERS {score} / 73" }, { kind: "text", id: "help", bounds: [.025, .94, .9, .04], text: "Arrows: run · Space: jump · Jump off walls · Space: start" }] });
   return { document, provenance: { sourceDigest: sha256(JSON.stringify(source)), originalScripts: originals, sourceEntities: source.scenes.map(s => ({ scene: s.id, ids: s.entities.map(e => e.id) })), omissions: [{ component: "scene.ui", binding: "static native HUD only; no dynamic widget tree or font binding" }, { component: "audio.mixer/transitions/music.fade", binding: "event playback and scene music only; no reverb, ducking, snapshots, lowpass, fades or spatial attenuation" }, { component: "renderEffects", binding: "unsupported native2D postprocessing" }, ...omissions] } };

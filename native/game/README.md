@@ -158,27 +158,44 @@ results without storage IO. Pass `--replay-saves` when replaying input through t
 Qt player. Authenticated simulation checkpoints remain restricted to their
 originating live session.
 
-QuickJS behaviors use explicit JSON state. Commands, timers, and seeded randomness
-commit with the tick. A failed behavior does not publish its staged commands.
-Each distinct source keeps one `JSContext` for the session, and the source expression is
-evaluated again on every call. The global object and all builtins are frozen, so
-global writes and prototype changes do not persist between calls. In sloppy mode,
-an assignment to an undeclared name is ignored. Instances can still override inherited
-members such as `name`, `message`, and `toString`.
+Native behaviors use **Luau (`0.748`)** (`language: "luau"` explicit on every
+`scripts[]` entry) with `Luau.Compiler` and `Luau.VM` across desktop and
+Emscripten WebAssembly, plus allowlisted desktop `Luau.CodeGen` on macOS, Linux,
+and Windows x86_64/ARM64 (`GAME_LUAU_CODEGEN`). Legacy v4/v5 documents with
+omitted or `"js"` language continue running on `QuickJsBackend` during
+coexistence until M6 retirement. Luau builds enforce C++ exception unwinding
+(`LUA_USE_LONGJMP=0`) so VM unwinds never cross live C++ RAII frames. Commands,
+timers, and seeded randomness commit with the tick, and a failed behavior does
+not publish staged commands.
+
+Luau state, props, events, and checkpoints use copy-on-write `ScriptValue` trees
+with zero per-tick JSON parsing on the hot path. The base `lua_State` is locked
+with `luaL_sandbox` after stripping unsafe globals, and each invocation runs on
+a fresh child thread (`lua_newthread` + `luaL_sandboxthread`) with a locked
+`_ENV` metatable that raises `SCRIPT_ERROR` on undeclared global writes. Memory
+is bounded to 16 MiB guest headroom via custom `lua_Alloc`, bytecode compilation
+uses an LRU cache capped at 256 entries / 16 MiB keyed by trusted internal
+compiler/ABI identity, and `lua_callbacks->interrupt` enforces deterministic
+fuel within `ScriptHost::TickBudgetScope` alongside an outer 5,000 ms watchdog.
 The host preserves structured source diagnostics in `NativeGameWorkerError.details`
 alongside the error code and document path.
 
-A source expression evaluates to a function accepting `input`, or an object of
-lifecycle hooks. Mutate `input.state` or return `{ state, commands }`. Commands may
-also be emitted with `command(value)`. `input.world.get(id)` supplies an immutable
-entity view and `input.world.query(query)` requests a next-tick result. Both
-`input.random()` and `Math.random()` use the session's seeded random stream.
+A Luau script returns a module table of lifecycle hooks (`onStart`,
+`onSceneEnter`, `onTriggerEnter`, `onTriggerExit`, `onContact`, `onEvent`,
+`onFixedUpdate` or `onUpdate`, `onLateUpdate`, `onDestroy`) or a single function
+accepting `ctx`. Mutate `ctx.state` in place or return `{ state = ..., commands = ... }`.
+Emit commands with `ctx.command(value)` and bounded diagnostics with `ctx.log(...)`.
+`ctx.world.get(id)` returns a deeply frozen entity table (or `nil`) and
+`ctx.world.query(query)` queues a next-tick result in `ctx.queryResults`. Both
+`ctx.random()` and `math.random()` use the session's deterministic LCG stream.
+`ctx.null`, `ctx.array(t?)`, `ctx.object(t?)`, and `ctx.sortedKeys(t)` preserve
+lossless JSON `null`, empty `[]`/`{}` identity, and deterministic key order.
 
-Named timers use `after(ticks, name)`, `every(ticks, name)`, and
-`cancelTimer(name)`. The name identifies a method on the lifecycle object. Timer
-state is part of snapshots. `log(...)` writes bounded script diagnostics. Hooks
-are synchronous and run at the fixed simulation tick. Render frequency does not
-invoke gameplay hooks. Async results and unsupported host access fail explicitly.
+Named timers use host globals `after(ticks, name)`, `every(ticks, name)`, and
+`cancelTimer(name)`. The name identifies a method on the returned module table.
+Timer state is part of snapshots. Hooks are synchronous and run at the fixed
+60 Hz simulation tick. Render frequency does not invoke gameplay hooks. Yielding
+and unsupported host access fail explicitly.
 
 
 ## Player and offscreen capture
@@ -207,9 +224,10 @@ Mesa Vulkan, and Xvfb and runs the player check for changes to native game code.
 ## Agent creation and command line
 
 Use `nodetool game native` for `native-cpp-1` documents. Run `schema` to read
-schemas and generated QuickJS declarations, then `create <directory>` for a
+schemas, generated script declarations, and Luau examples, then `create <directory>` for a
 bundled obstacle course with a collectible, moving platform, gate, finish action,
-HUD, and owned audio. The source scripts are ordinary document fields and can be
+HUD, and owned audio. The source scripts are ordinary document fields (with
+explicit `language: "luau"`) and can be
 replaced through typed transactions. Invalid source edits leave the revision
 unchanged.
 
@@ -250,12 +268,14 @@ capabilities. Startup failures appear in the status element with serving and
 browser guidance.
 
 Export refuses an existing destination. It checks runtime identity and prepared
-asset hashes, validates document semantics and QuickJS source through the installed
+asset hashes, validates document semantics and Luau (or legacy JS) script source through the installed
 WebAssembly dispatcher, stages into a sibling directory, verifies written bytes, and
 publishes by rename. Cancellation or failure removes staging. Keep all files
 listed in `bundle.json` together when uploading to static hosting.
 Browser exports allow at most 4096 prepared assets, 64 MiB per asset, and
-256 MiB of asset bytes in total.
+256 MiB of asset bytes in total. Run `native/game/tests/luau-wasm-parity.mjs` to
+verify 3-way exact parity across the native Luau interpreter, desktop
+`Luau.CodeGen`, and shipping WebAssembly interpreter.
 
 Run `node scripts/check-native-game-browser.mjs` after building the browser
 profile. It rejects invalid artifacts, requires nonempty fixture discovery,

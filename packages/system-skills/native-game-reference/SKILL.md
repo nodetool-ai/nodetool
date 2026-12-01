@@ -15,7 +15,10 @@ for admitted document, transaction, and command declarations. Schema numbers alo
 do not select the engine. The legacy web reference below has a different envelope.
 
 Both dimensions share scenes, prefabs, scripts, prepared assets, input actions,
-HUD, audio, document operations, and QuickJS lifecycle. Native 3D transforms use
+HUD, audio, document operations, and the **Luau (`0.748`)** script lifecycle.
+Always set explicit `language: "luau"` on every `scripts[]` entry (omitted
+`language` defaults to legacy `"js"` on v4/v5 documents during QuickJS
+coexistence until QuickJS retirement). Native 3D transforms use
 position in meters, Y-up, quaternion rotation, and unit scale for physics.
 Collision layers are 0–15 with 16-bit masks. Both masks must admit the other layer.
 Mesh colliders require static bodies.
@@ -33,9 +36,9 @@ Yaw and pitch are radians, while `fov` is degrees. Session input
 `look:{x,y}` contains raw mouse pixels for that tick. The core subtracts
 `look.x * sensitivity` from yaw and `look.y * sensitivity` from pitch, clamps
 pitch, and preserves the angles in same-session snapshots. Scripts read resolved
-`i.camera.position`, `target`, `forward`, `yaw`, `pitch`, `fov`, `near`, and `far`
+`ctx.camera.position`, `target`, `forward`, `yaw`, `pitch`, `fov`, `near`, and `far`
 after that tick's look input. Use this aim state for queries instead of applying
-look a second time. Raw look is also available as `i.input.look`.
+look a second time. Raw look is also available as `ctx.input.look`.
 
 Committed frames expose the resolved camera for both desktop and browser
 rendering. Qt captures use that same camera. Fixed cameras keep their previous
@@ -144,22 +147,147 @@ without changing collider transforms. Image assets support `sampling`, normalize
 ticks. Audio `position:{x,y}` is explicit world-space placement. Native 2D rejects
 3D vectors, quaternions, impulses, and capsule characters before execution.
 
-A behavior refers to a script by `scriptId` and owns an explicit JSON state.
-Hooks include start, scene enter, trigger/contact, event, fixed update, update,
-and destruction. Each call runs in a fresh QuickJS realm. Persist data in returned
-`state`, not globals or closures. Timers use tick numbers and named handlers.
-There is no filesystem, networking, Qt object access, or asynchronous gameplay.
+### Native Luau scripting (`language: "luau"`)
 
-A minimal behavior source is:
+A behavior references a script by `scriptId` and owns explicit JSON-compatible
+state stored as copy-on-write `ScriptValue` trees on the hot path. Set
+`language: "luau"` explicitly on every `scripts[]` entry in v4/v5 documents
+(omitted `language` defaults to legacy `"js"` during QuickJS coexistence).
 
-```javascript
-input => ({
-  state: { ticks: (input.state.ticks || 0) + 1 },
-  commands: [{ kind: "score", amount: 1 }]
-})
+Each behavior invocation runs inside a fresh isolated Luau child thread
+(`lua_newthread` + `luaL_sandboxthread`) with a locked `_ENV` metatable. Persist
+data in `ctx.state` or a returned `{ state = ... }` table, never in globals or
+module closures. Writing to an undeclared global raises `SCRIPT_ERROR`. Unsafe
+or non-deterministic globals (`io`, `os`, `package`, `require`, `dofile`,
+`loadfile`, `loadstring`, `debug`, `collectgarbage`, `gcinfo`, `getfenv`,
+`setfenv`, `coroutine`, `newproxy`, `print`, `_G`, `buffer`, and
+`math.randomseed`) are removed. Hooks are synchronous at 60 Hz with no
+filesystem, networking, or Qt access.
+
+A minimal 3D Luau module with lifecycle hooks, a named timer, deterministic
+randomness, frozen world lookup, and JSON round-trip helpers:
+
+```lua
+return {
+  onStart = function(ctx)
+    ctx.state.ticks = 0
+    ctx.state.cleared = ctx.null
+    ctx.state.history = ctx.array()
+    ctx.state.flags = ctx.object()
+    every(30, "pulse")
+  end,
+
+  pulse = function(ctx)
+    local roll = math.random()
+    ctx.log("pulse", ctx.tick, roll)
+    ctx.command({ kind = "score", amount = 1 })
+  end,
+
+  onFixedUpdate = function(ctx)
+    ctx.state.ticks = (ctx.state.ticks or 0) + 1
+    local selfEntity = ctx.world.get(ctx.entityId)
+    if selfEntity ~= nil then
+      local keys = ctx.sortedKeys(ctx.state)
+      if #keys > 0 then
+        ctx.state.lastKey = keys[1]
+      end
+    end
+  end,
+}
 ```
 
-The generated declarations returned by the native schema tools describe commands
+A native 2D Luau module reading `ctx.input.actions`, checking `grounded` from
+`ctx.world.get(ctx.entityId)` before jumping, and loading/saving durable progress:
+
+```lua
+return {
+  onStart = function(ctx)
+    ctx.state.best = 0
+    ctx.command({ kind = "load", scope = "progress", slot = "run" })
+  end,
+
+  onFixedUpdate = function(ctx)
+    local loaded = ctx.input.loaded
+    if loaded ~= nil then
+      for _, entry in ipairs(loaded) do
+        if entry.slot == "run" and entry.data ~= nil and entry.data ~= ctx.null then
+          ctx.state.best = entry.data.best or ctx.state.best
+        end
+      end
+    end
+
+    local actions = ctx.input.actions
+    local moveX = ((actions ~= nil and actions.right == true) and 1 or 0)
+      - ((actions ~= nil and actions.left == true) and 1 or 0)
+    local selfEntity = ctx.world.get(ctx.entityId)
+    local grounded = selfEntity ~= nil and selfEntity.grounded == true
+    if grounded and actions ~= nil and actions.jump == true then
+      ctx.command({ kind = "setVelocity", velocity = { x = moveX * 4, y = 7.5 } })
+    elseif moveX ~= 0 then
+      ctx.command({ kind = "move", direction = { x = moveX, y = 0 } })
+    end
+  end,
+}
+```
+
+#### Luau context and host APIs
+
+- **Identity and frame state:** `ctx.dimension` (`"3d"` or `"2d"`),
+  `ctx.entityId`, `ctx.behaviorId`, `ctx.scriptId`, `ctx.tick`, `ctx.rngState`,
+  `ctx.camera` (3D resolved camera fields, empty table in 2D), `ctx.limits`
+  (`maxCommands`, `maxTickMs`, `maxStateBytes`, `maxTimers`).
+- **Mutable data and events:** `ctx.state` (persists across ticks when mutated
+  in place unless the hook returns a table containing an explicit `state` key),
+  `ctx.props` (detached mutable copy), `ctx.events` (1-based array),
+  `ctx.queryResults` (1-based array of previous tick query hits), and
+  `ctx.input` (`move`, `jump`, `look`, `actions`, `loaded`). Inside contact
+  hooks, `ctx.contact` holds `{kind, a, b, sensor, phase?, normalX?, normalY?, normal?}`.
+  Inside `onEvent`, `ctx.event` holds the triggering event value.
+- **World and commands:** `ctx.world.get(id)` returns a deeply frozen table tree
+  (all nested tables read-only, 1 MiB budget) or `nil` when missing.
+  `ctx.world.query(q)` queues a spatial query whose result arrives next tick in
+  `ctx.queryResults`. `ctx.command(cmd)` validates and stages one command.
+  `ctx.log(...)` records bounded JSON diagnostics.
+- **Determinism and JSON fidelity:** `ctx.random()` and `math.random()` (with 0,
+  1, or 2 arguments) both advance the session's deterministic LCG stream.
+  `ctx.null` is a read-only sentinel that serializes to JSON `null` (whereas
+  assigning Lua `nil` deletes a table key). `ctx.array(t?)` and `ctx.object(t?)`
+  tag empty tables so JSON `[]` and `{}` round-trip losslessly.
+  `ctx.sortedKeys(t)` returns a deterministic 1-based array of finite numeric
+  keys sorted ascending followed by string keys sorted lexicographically, because
+  Luau `pairs` dictionary iteration is unordered.
+- **Timers (host globals):** `after(ticks, name)`, `every(ticks, name)`, and
+  `cancelTimer(name)` schedule or remove named methods on the returned module
+  table. Timer state is saved in same-session snapshots.
+- **Return values:** Returning nothing or omitting `state` preserves mutated
+  `ctx.state`. Returning `{ state = ctx.null }` replaces state with JSON `null`.
+  Returning `{ commands = { ... } }` appends commands in 1-based array order.
+
+#### Lifecycle order and Luau pitfalls
+
+Hooks run in deterministic order per tick: `onStart`, `onSceneEnter`, ordered
+contacts (`onTriggerEnter`, `onTriggerExit`, `onContact`), `onEvent`, due named
+timers (repeating timers reschedule before invoking their handler), then
+`onFixedUpdate` or `onUpdate`. Post-physics `onLateUpdate` and cascade
+`onDestroy` run in separate invocations and are skipped by single-function
+scripts.
+
+Watch for these Luau language differences:
+
+1. Arrays are 1-based (`#t`, `t[1]`, `ipairs`). Mixed array/map tables and
+   sparse holes fail state serialization.
+2. Declare all local variables with `local`. Undeclared global assignments error
+   in the locked `_ENV` sandbox.
+3. Inequality is `~=`, not `!=`.
+4. `ctx.input.actions` and `ctx.input.loaded` are `nil` on ticks that omit them,
+   so check for `nil` before indexing.
+5. Assigning `nil` deletes a key from a table. Use `ctx.null` to store JSON
+   `null` or to replace root state with `null`.
+6. Native 3D `setVisual` expects a 4-element quaternion `{x, y, z, w}`, while 3D
+   position/velocity/direction commands take 3-element arrays `{x, y, z}` and
+   native 2D commands take `{x = ..., y = ...}` records.
+
+The generated declarations returned by `native_cpp_game_schema` describe commands
 and world queries. Commands are validated before commit. Movement affects the
 current physics step. Query and contact results reach scripts on the next tick.
 Scripts run in stable entity/behavior order at 60 Hz. A failed script batch rolls

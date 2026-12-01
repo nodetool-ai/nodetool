@@ -36,17 +36,19 @@ conform to these architecture and design specifications:
    or explicit queues. Never declare namespace-scope `thread_local` variables
    (use function-local `static thread_local` accessors for MSVC leak-check
    safety).
-6. **C++ safety across QuickJS calls.** Never mutate `entities_` or a
-   `SceneRegistry` pool while a `ScriptWorld` view or EnTT iterator is live,
-   and never hold entity or component references across
+6. **C++ safety across script calls (Luau and legacy QuickJS).** Never mutate
+   `entities_` or a `SceneRegistry` pool while a `ScriptWorld` view or EnTT
+   iterator is live, and never hold entity or component references across
    `ScriptHost::invokeTyped` or structural edits (swap-and-pop and sorting
-   invalidate references).
+   invalidate references). Keep `LUA_USE_LONGJMP=0` so Luau VM errors unwind via
+   C++ exceptions and never `longjmp` across live C++ RAII frames.
 7. **Deterministic, bounded execution.** Keep all requests, assets, commands,
-   timers, logs, script interrupt budgets, and flush rounds (max 16) bounded.
+   timers, logs, Luau `lua_Alloc` (16 MiB guest cap), `lua_callbacks->interrupt`
+   budgets, and flush rounds (max 16) bounded.
    Never use wall-clock sleeps as test synchronization, and never use
    wall-clock deadlines for replay-visible rollbacks (keep `steady_clock` only
-   as an outer fatal watchdog). Report unsupported operations explicitly and
-   never swallow errors silently.
+   as an outer fatal watchdog, with zero pthreads in Emscripten WASM). Report
+   unsupported operations explicitly and never swallow errors silently.
 8. **Worker stdio framing.** `game-worker` stdout contains only length-prefixed
    MsgPack frames. Diagnostics go to stderr.
 9. **GPU cache retention and NaN safety.** Do not evict hidden dynamic mesh

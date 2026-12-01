@@ -1,6 +1,6 @@
 ---
 name: native-game
-description: "Build or revise a playable web game or native C++/QuickJS/Jolt game in NodeTool: create and edit the document, generate and install art and audio, playtest and autoplay a route, capture frames, publish, and prepare a standalone web build. Also the entry point for making a game look or feel better. For a glTF model use nodetool-3d-scene. For nodetool.games calls inside a code action use api-games."
+description: "Build or revise a playable web game or native C++/Luau/Jolt game in NodeTool: create and edit the document, generate and install art and audio, playtest and autoplay a route, capture frames, publish, and prepare a standalone web build. Also the entry point for making a game look or feel better. For a glTF model use nodetool-3d-scene. For nodetool.games calls inside a code action use api-games."
 featured: true
 ---
 
@@ -9,10 +9,11 @@ featured: true
 ## Native C++ engine
 
 For `engine: "native-cpp-1"`, use the
-`native_cpp_game_*` tools. Native 3D uses schema version 4 and Jolt physics. Native 2D uses schema version 5 and the ported TypeScript swept AABB solver. Both use QuickJS scripts,
+`native_cpp_game_*` tools. Native 3D uses schema version 4 and Jolt physics. Native 2D uses schema version 5 and the ported TypeScript swept AABB solver. Both use **Luau (`0.748`)** scripts,
 and support the native Qt player or a static WebAssembly browser player.
+Always set explicit `language: "luau"` on every `scripts[]` entry (omitted `language` defaults to legacy `"js"` on v4/v5 documents during QuickJS coexistence until QuickJS is retired).
 Existing `create_native_game` and related tools keep
-the web engine contract described below. Choose the engine explicitly before
+the legacy web JS/TS engine contract described below. Choose the engine explicitly before
 creating a game.
 
 1. Call `native_cpp_game_schema {dimension: "2d" | "3d"}` for admitted document and script command
@@ -67,6 +68,49 @@ An audio command's optional `position:{x,y}` is an explicit world-space source.
 The CLI creates a prepared 2D course with `nodetool game native create <directory>
 --dimension 2d`. It includes an owned atlas and WAV, tile collisions, a moving
 platform, a one-way platform, collectible, gate, HUD, lighting, and backgrounds.
+
+### Luau scripts (`native-cpp-1`)
+
+Every native script entry in `document.scripts[]` and every `setScript`
+operation should declare `language: "luau"` explicitly. A Luau script returns a
+table of lifecycle hooks:
+
+```lua
+return {
+  onStart = function(ctx)
+    ctx.state.score = 0
+  end,
+
+  onFixedUpdate = function(ctx)
+    local actions = ctx.input.actions
+    local moveRight = (actions ~= nil and actions.right == true) and 1 or 0
+    local moveLeft = (actions ~= nil and actions.left == true) and 1 or 0
+    local dirX = moveRight - moveLeft
+    if dirX ~= 0 then
+      ctx.command({ kind = "setVelocity", velocity = { dirX * 5, 0, 0 } })
+    end
+  end,
+}
+```
+
+Host APIs available in Luau hooks:
+
+- `ctx.tick`, `ctx.state`, `ctx.input`, `ctx.props`, `ctx.events`, `ctx.queryResults`, and `ctx.camera` (3D).
+- `ctx.world.get(id)` returns a deeply frozen entity table or `nil`. `ctx.world.query(q)` queues a spatial query whose result arrives next tick in `ctx.queryResults`.
+- `ctx.command(cmd)` and `ctx.log(...)` emit validated commands and diagnostics.
+- `ctx.random()` and `math.random()` advance the session's deterministic LCG stream.
+- `after(ticks, name)`, `every(ticks, name)`, and `cancelTimer(name)` are host globals for named tick timers.
+- `ctx.null`, `ctx.array(t?)`, `ctx.object(t?)`, and `ctx.sortedKeys(t)` preserve JSON `null`, empty `[]` vs `{}` round trips, and deterministic dictionary key order.
+
+Avoid these Luau pitfalls:
+
+- Arrays are 1-based (`#list`, `list[1]`, `ipairs`).
+- Declare every variable with `local`. Undeclared global writes raise `SCRIPT_ERROR` in the locked `_ENV` sandbox.
+- Use `~=` for inequality rather than `!=`.
+- Check `ctx.input.actions ~= nil` before indexing because `actions` is `nil` on idle frames.
+- Assign `ctx.null` to store JSON `null` (`nil` deletes table keys).
+
+Load `native-game-reference` § Native Luau scripting for full hook order, timer, save/load, and 2D/3D command examples.
 
 For a game already open in the native editor, `native_cpp_game_editor
 {game_id, request}` applies `inspect`, revisioned `transaction`, `undo`, `redo`,

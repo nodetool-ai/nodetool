@@ -16,7 +16,10 @@ test("retains all source entities, selected model owners, exact scripts and immu
   for (const entry of result.provenance.originalScripts) {
     const original = source.scenes[0].entities.find(e => e.id === entry.entityId).behaviors.find(b => b.kind === "script");
     assert.equal(entry.sourceDigest, sha256(original.source));
-    assert.ok(result.document.scripts.find(s => s.id === entry.scriptId).source.includes(original.source));
+    const script = result.document.scripts.find(s => s.id === entry.scriptId);
+    assert.equal(script.language, "luau");
+    assert.ok(script.source.includes(JSON.stringify(entry.entityId)));
+    assert.match(script.source, /return function\(ctx\)/);
   }
   assert.equal(result.document.scenes[0].entities.filter(e => e.visual).length, 17);
   assert.equal(result.document.scenes[0].entities.reduce((sum, e) => sum + e.behaviors.length, 0), 3);

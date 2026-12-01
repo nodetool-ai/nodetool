@@ -1,6 +1,6 @@
+#include "NativeGameTypes.h"
 #include "NativeGameJsonCodec.h"
 #include "NativeGameReflection.h"
-#include "NativeGameTypes.h"
 #include "document/Document.h"
 #include <cmath>
 #include <iostream>
@@ -25,7 +25,9 @@ Json make3dDoc() {
       {"id", "typed-3d"},
       {"title", "Typed 3D Roundtrip"},
       {"initialSceneId", "main"},
-      {"scripts", Json::array({{{"id", "ai"}, {"source", "i=>({})"}}})},
+      {"scripts",
+       Json::array(
+           {{{"id", "ai"}, {"language", "luau"}, {"source", "return function() return {} end"}}})},
       {"scenes",
        Json::array({{
            {"id", "main"},
@@ -59,7 +61,8 @@ Json make2dDoc() {
             Json::array({{
                 {"id", "player"},
                 {"name", "Player"},
-                {"transform", {{"x", 4.0}, {"y", 8.0}, {"rotation", 0.5}, {"scaleX", 1.0}, {"scaleY", 1.0}}},
+                {"transform",
+                 {{"x", 4.0}, {"y", 8.0}, {"rotation", 0.5}, {"scaleX", 1.0}, {"scaleY", 1.0}}},
                 {"gameplay", {{"health", 50.0}, {"collectible", true}, {"scoreValue", 25.0}}},
             }})},
        }})}});
@@ -108,7 +111,8 @@ int main() {
             "2D document round-trip JSON mismatch");
 
     // 3. Script command discriminated union round-trip
-    const Json cmdJson = {{"kind", "setVelocity"}, {"entityId", "hero"}, {"velocity", {1.0, 2.0, 3.0}}};
+    const Json cmdJson = {
+        {"kind", "setVelocity"}, {"entityId", "hero"}, {"velocity", {1.0, 2.0, 3.0}}};
     const auto cmd = fromJson_NativeGameScriptCommand(cmdJson);
     require(!std::holds_alternative<OpaqueJson>(cmd), "Expected typed script command variant");
     require(toJson_NativeGameScriptCommand(cmd) == cmdJson, "Script command round-trip mismatch");

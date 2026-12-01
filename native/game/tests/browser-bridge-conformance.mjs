@@ -54,7 +54,7 @@ export async function runBridgeConformance(module) {
     ok(a, request('close', dimension));
     ok(b, request('close', dimension));
   }
-  const cameraDocument = { engine: 'native-cpp-1', schemaVersion: 4, dimension: '3d', id: 'first-person', title: 'First person', initialSceneId: 'scene', camera: { kind: 'firstPerson', targetId: 'player' }, scenes: [{ id: 'scene', entities: [{ id: 'player', body: { type: 'kinematic', velocity: [1, 0, 0] }, collider: { shape: 'sphere', radius: .1 }, behaviors: [{ id: 'aim', scriptId: 'aim' }] }, { id: 'rifle', visual: { kind: 'model', assetId: 'rifle', cameraRelative: true }, transform: { position: [.3, -.2, -1] } }] }], scripts: [{ id: 'aim', source: 'i=>({state:{camera:i.camera}})' }], assets: [{ id: 'rifle', kind: 'model', path: 'rifle.glb', digest: '0'.repeat(64), size: 0 }] };
+  const cameraDocument = { engine: 'native-cpp-1', schemaVersion: 4, dimension: '3d', id: 'first-person', title: 'First person', initialSceneId: 'scene', camera: { kind: 'firstPerson', targetId: 'player' }, scenes: [{ id: 'scene', entities: [{ id: 'player', body: { type: 'kinematic', velocity: [1, 0, 0] }, collider: { shape: 'sphere', radius: .1 }, behaviors: [{ id: 'aim', scriptId: 'aim' }] }, { id: 'rifle', visual: { kind: 'model', assetId: 'rifle', cameraRelative: true }, transform: { position: [.3, -.2, -1] } }] }], scripts: [{ id: 'aim', language: 'luau', source: 'return function(ctx) return { state = { camera = ctx.camera } } end' }], assets: [{ id: 'rifle', kind: 'model', path: 'rifle.glb', digest: '0'.repeat(64), size: 0 }] };
   ok(a, request('open', 'first-person', { document: cameraDocument }));
   ok(a, request('start', 'first-person'));
   const cameraSnapshot = ok(a, request('snapshot', 'first-person'));
@@ -68,11 +68,11 @@ export async function runBridgeConformance(module) {
   check(JSON.stringify(cameraReplay.camera) === JSON.stringify(cameraFrame.camera), 'first-person snapshot replay');
   ok(a, request('close', 'first-person'));
   for (const [name, source] of [
-    ['watchdog', '()=>{while(true){}}'],
-    ['memory', '()=>{const values=[];while(true){values.push(new Array(100000).fill(1));}}'],
-    ['error', '()=>{throw new Error("fixture");}'],
+    ['watchdog', 'return function() while true do end end'],
+    ['memory', 'return function() local t = {}; while true do t[#t + 1] = string.rep("x", 65536) end end'],
+    ['error', 'return function() error("fixture") end'],
   ]) {
-    const document = { engine: 'native-cpp-1', schemaVersion: 4, dimension: '3d', id: name, title: name, initialSceneId: 'scene', scenes: [{ id: 'scene', entities: [{ id: 'box', behaviors: [{ id: 'scripted', scriptId: 'script' }] }] }], scripts: [{ id: 'script', source }] };
+    const document = { engine: 'native-cpp-1', schemaVersion: 4, dimension: '3d', id: name, title: name, initialSceneId: 'scene', scenes: [{ id: 'scene', entities: [{ id: 'box', behaviors: [{ id: 'scripted', scriptId: 'script' }] }] }], scripts: [{ id: 'script', language: 'luau', source }] };
     ok(a, request('open', name, { document }));
     ok(a, request('start', name));
     const started = performance.now();

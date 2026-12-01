@@ -53,7 +53,7 @@ const request = (operation, sessionId, fields = {}) => ({ protocolVersion: 1, re
 const course = JSON.parse(await readFile(new URL('../benchmarks/course.json', import.meta.url), 'utf8'));
 course.camera = { kind: 'firstPerson', targetId: 'player' };
 course.scenes[0].environment = { postProcessing: { toneMapping: 'agx', antialias: 'smaa' } };
-course.scripts = [{ id: 'script', source: "i=>({state:{loaded:i.input.loaded||i.state.loaded||[],count:(i.state.count||0)+1},commands:[{kind:'query',queryId:'ray',origin:[0,3,0],direction:[0,-1,0],maxDistance:10},...(i.tick===0?[{kind:'save',scope:'progress',slot:'slot',data:{level:2}},{kind:'load',scope:'settings',slot:'slot'}]:[])]})" }];
+course.scripts = [{ id: 'script', language: 'luau', source: "return function(ctx)\n  local cmds = { { kind = 'query', queryId = 'ray', origin = { 0, 3, 0 }, direction = { 0, -1, 0 }, maxDistance = 10 } }\n  if ctx.tick == 0 then\n    table.insert(cmds, { kind = 'save', scope = 'progress', slot = 'slot', data = { level = 2 } })\n    table.insert(cmds, { kind = 'load', scope = 'settings', slot = 'slot' })\n  end\n  return { state = { loaded = ctx.input.loaded or ctx.state.loaded or ctx.array(), count = (ctx.state.count or 0) + 1 }, commands = cmds }\nend" }];
 course.scenes[0].entities.push({ id: 'scripted', behaviors: [{ id: 'update', scriptId: 'script' }] });
 const blacksite = JSON.parse(await readFile(new URL('../../../packages/game-runtime/samples/blacksite/game.json', import.meta.url), 'utf8'));
 const muzzle = blacksite.scenes[0].entities.find(entity => entity.id === 'muzzle');
@@ -65,7 +65,7 @@ const platform = { engine: 'native-cpp-1', schemaVersion: 5, dimension: '2d', id
   { id: 'platform', transform: { x: 0, y: -0.5 }, body2d: { type: 'kinematic', velocity: { x: 0.5, y: 0 } }, collider2d: { width: 8, height: 1 } },
   { id: 'rider', transform: { x: 0, y: 0.5 }, body2d: { type: 'kinematic', gravityScale: 1 }, collider2d: { width: 0.5, height: 0.5 }, behaviors: [{ id: 'update', scriptId: 'script' }] },
   { id: 'sensor', collider2d: { width: 20, height: 20, sensor: true } },
-] }], scripts: [{ id: 'script', source: "i=>({state:{loaded:i.input.loaded||i.state.loaded||[],count:(i.state.count||0)+1},commands:i.tick===0?[{kind:'save',scope:'progress',slot:'slot',data:{level:2}},{kind:'load',scope:'settings',slot:'slot'}]:[]})" }] };
+] }], scripts: [{ id: 'script', language: 'luau', source: "return function(ctx)\n  local cmds = ctx.tick == 0 and { { kind = 'save', scope = 'progress', slot = 'slot', data = { level = 2 } }, { kind = 'load', scope = 'settings', slot = 'slot' } } or ctx.array()\n  return { state = { loaded = ctx.input.loaded or ctx.state.loaded or ctx.array(), count = (ctx.state.count or 0) + 1 }, commands = cmds }\nend" }] };
 const context = module._ng_create();
 const timings = [];
 const coverage = {};

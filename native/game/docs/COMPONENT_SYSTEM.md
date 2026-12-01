@@ -58,9 +58,12 @@ To avoid duplicating authoring state or validation logic:
 Per benchmark data, the per-call JSON script bridge (~250 µs/script) dominates
 current frame time. Implementation proceeds in value-first order:
 
-1. **Direct `JSValue` bridge and deterministic script budgets (`#8092`):**
-   Eliminate per-call JSON string round-trips in `ScriptHost` and move rollback
-   timeouts to deterministic interrupt counts.
+1. **Luau (`0.748`) backend, copy-on-write `ScriptValue` state, and deterministic
+   script budgets (Implemented):** `ScriptHost` dispatches `language: "luau"` to
+   `LuauBackend` (with allowlisted desktop `Luau.CodeGen`, zero hot-path JSON
+   parsing via `ScriptValue`, and `lua_callbacks->interrupt` fuel) while keeping
+   `QuickJsBackend`'s direct `JSValue` bridge (`#8092`) for legacy v4/v5 `"js"`
+   documents until M6 retirement.
 2. **Typed `Document` and unified validator:** Replace JSON-authoritative
    `Document` internals, cache undo entry byte sizes (moving to operation-level
    inverses), and unify `validateDocument` / `validateSpawnEntity` / editor
@@ -281,7 +284,7 @@ document index rather than being deep-copied per checkpoint.
 | `IdentityComponent` | 2D / 3D | Spawn only | `std::string id`, `std::string name` |
 | `HierarchyComponent` | 2D / 3D | Spawn / Flush | `entt::entity parent`, `std::vector<entt::entity> children`, `std::uint32_t depth` |
 | `AuthoredOrderComponent` | 2D / 3D | Scene open | `std::size_t order` (DFS tie-break) |
-| `BehaviorRuntimeComponent` | 2D / 3D | Tick scripts | Per-entity `state`, `timers`, `started` keyed by `behaviorId` (replaces `Session::states_`, `timers_`, `started_`) |
+| `BehaviorRuntimeComponent` | 2D / 3D | Tick scripts | Per-entity copy-on-write `ScriptValue` (`ScriptValuePtr`) state, `timers`, and `started` flags keyed by `behaviorId` (O(1) checkpoint sharing, zero hot-path JSON) |
 | `LifecycleMetaComponent` | 2D / 3D | Tick step | `std::uint64_t spawnTick`, `std::uint64_t runtimeAge` |
 | `PendingDestroyTag` | 2D / 3D | `despawn` | Empty tag excluding doomed entities from physics, contacts, queries, and frames |
 | `WorldTransform3D` / `2D` | 3D / 2D | Hierarchy pass | Resolved world-space transform |
@@ -433,12 +436,14 @@ Key ownership invariants:
      `registry.destroy(entity)`.
    - Repeat up to **16 rounds per tick**. Exceeding 16 rounds throws
      `resource_limit` and rolls back the tick atomically.
-3. **Non-negotiable C++ rules across QuickJS calls:**
-   - Never invoke QuickJS while iterating a raw `entt::view`. Materialize a
-     `std::vector<entt::entity>` snapshot first.
+3. **Non-negotiable C++ rules across script calls (Luau and legacy QuickJS):**
+   - Never invoke `ScriptHost::invokeTyped` while iterating a raw `entt::view`.
+     Materialize a `std::vector<entt::entity>` snapshot first.
    - Never hold component pointers or references across `ScriptHost::invokeTyped`
      or structural edits (EnTT swap-and-pop removal and pool sorting invalidate
      references). Re-fetch via `registry.try_get<T>(entity)`.
+   - Never allow a Lua `longjmp` across live C++ RAII frames
+     (`LUA_USE_LONGJMP=0` is enforced on `Luau.VM`).
    - Exclude `PendingDestroyTag` in all physics, contact, spatial query, and
      frame-extraction views.
    - Never order or hash simulation results by raw `entt::entity` handle value.
@@ -481,8 +486,9 @@ every churn tick:
 - **Compatibility contracts:**
   - Disk documents stay `engine: "native-cpp-1"` (`schemaVersion: 4` for 3D,
     `schemaVersion: 5` for 2D).
-  - `input.world.get(id)` continues returning the full immutable entity view
-    (including non-`ScriptReadable` fields like `light3d`) for existing scripts.
+  - `ctx.world.get(id)` (and legacy JS `input.world.get(id)`) continues
+    returning the full deeply frozen entity view (including non-`ScriptReadable`
+    fields like `light3d`).
   - `NativeFrame` remains compatible with existing `Scene3D`, `Scene2D`,
     browser WASM, and `game-worker` clients. Future protocol work will add a
     render-only frame entity shape so ticks stop copying behaviors, props,
@@ -520,13 +526,15 @@ and `NativeGameReflection.h`:
      `StructMeta` / `VariantMeta` and updates the typed field directly (using
      named `omittedFields_` bit constants rather than positional indices).
 
-### Direct QuickJS Bridge (`#8092`)
+### Direct Script Bridge (Luau and Legacy QuickJS)
 
-`Session` supplies a flat read-only script view to `ScriptHost` so
-`game_scripts` never depends on `game_scene`. Existing `input.world.get(id)`
-stays unchanged, while future granular `world.getComponent(id, key)` and typed
-component write commands check `ComponentFlags::ScriptReadable` /
-`ScriptWritable`.
+`Session` supplies a flat read-only `ScriptWorld` view and copy-on-write
+`ScriptValue` state/props/events to `ScriptHost` (`LuauBackend` for
+`language: "luau"` and legacy `QuickJsBackend` during coexistence) so
+`game_scripts` never depends on `game_scene`. `ctx.world.get(id)` returns a
+deeply frozen table tree (`lua_setreadonly`) without touching JSON, while future
+granular `world.getComponent(id, key)` and typed component write commands check
+`ComponentFlags::ScriptReadable` / `ScriptWritable`.
 
 ### Compile-Time and Runtime Coverage Guards (`#8082` / `#8095`)
 

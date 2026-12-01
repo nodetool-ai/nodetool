@@ -14,9 +14,10 @@ Related docs:
 ## 1. The Verification Pyramid
 
 All tests must be deterministic by design: fixed seeds, fixed 60 Hz simulation
-steps, offline audio mixing, deterministic script op-count budgets (target
-`#8092`, replacing current wall-clock rollback deadlines), and **no wall-clock
-sleeps as synchronization**.
+steps, offline audio mixing, deterministic script interrupt budgets
+(`lua_callbacks->interrupt` in Luau `0.748` and `JS_ResetInterruptCounter` in
+legacy QuickJS, with `steady_clock` reserved for the outer fatal watchdog), and
+**no wall-clock sleeps as synchronization**.
 
 ```mermaid
 flowchart TB
@@ -38,16 +39,17 @@ methods, or docs are added.
 
 | Guard | Status | What It Enforces | Command |
 |---|---|---|---|
-| **Boundary-only JSON** | Active | Zero `<nlohmann/json.hpp>`, `nlohmann::json`, or codec headers in any non-allowlisted `src/` or `generated/` file (`World.cpp`, `World2D.cpp`, and `Particles3D.cpp` are JSON-free with binary/typed snapshots, leaving only `Session.{h,cpp}` snapshot envelope wrappers). | `node native/game/scripts/check-no-internal-json.mjs` (CTest `native-game-no-internal-json`) |
-| **CMake layer boundaries** | Active | Enforces DAG acyclicity, lower-layer JSON/Qt/QuickJS isolation, headless Qt isolation, and `World.cpp` `-fno-rtti` across `CMakeLists.txt` and `cmake/*.cmake`. | `node native/game/scripts/check-layer-boundaries.mjs` (CTest `native-game-layer-boundaries`) |
+| **Boundary-only JSON** | Active | Zero `<nlohmann/json.hpp>`, `nlohmann::json`, or codec headers in any non-allowlisted `src/` or `generated/` file (`World.cpp`, `World2D.cpp`, `Particles3D.cpp`, and `LuauBackend.cpp` are JSON-free, leaving only `Session.{h,cpp}` snapshot envelope wrappers and legacy `QuickJsBackend.cpp` until M6 retirement). | `node native/game/scripts/check-no-internal-json.mjs` (CTest `native-game-no-internal-json`) |
+| **CMake layer boundaries** | Active | Enforces DAG acyclicity, lower-layer JSON/Qt/Luau/QuickJS isolation, `game_scripts` direct-dependency allowlist (`game_document`, `game_luau`, `game_quickjs`), headless Qt isolation, and `World.cpp` `-fno-rtti` across `CMakeLists.txt` and `cmake/*.cmake`. | `node native/game/scripts/check-layer-boundaries.mjs` (CTest `native-game-layer-boundaries`) |
 | **C++ codegen drift** | Active | Checked-in `NativeGameTypes.{h,cpp}`, `NativeGameJsonCodec.h`, `NativeGameReflection.h`, `NativeGameComponents.h`, and `skipped-refinements.json` match Zod schemas. | `npm --workspace @nodetool-ai/protocol run check:native-game-cpp` |
 | **JSON schema drift** | Active | Checked-in `generated/*.schema.json` and `script-contract*.d.ts` match Zod schemas. | `npm --workspace @nodetool-ai/protocol run check:native-game-schema` |
 | **Agent docs reachability** | Active | Every `AGENTS.md` has a sibling `CLAUDE.md`, valid relative links, and valid system-skill symlinks. | `npm run check:agents-docs` |
-| **Dependency notices** | Active | Pinned QuickJS, Jolt, EnTT, and nlohmann/json licenses are staged in the build output. | CTest `native-game-dependency-notices`, `native-game-json-notice` |
+| **Dependency notices** | Active | Pinned Luau (`Luau-LICENSE`, `Lua-LICENSE`), QuickJS (until M6), Jolt, EnTT, and nlohmann/json licenses are staged in the build output. | CTest `native-game-dependency-notices`, `native-game-json-notice` |
+| **3-way Luau WASM parity** | Active | Verifies bit-for-bit numeric and discrete trace parity across native Luau interpreter, desktop `Luau.CodeGen`, and shipping Emscripten WASM interpreter. | `node native/game/tests/luau-wasm-parity.mjs --worker native/game/build/game-worker --wasm <native-game.mjs>` |
 | **Compile-time & runtime feature, component, & script API guard** | Active (`#8082` / `#8095`) | Generated `AuthoredComponentList` typelists fail compilation if any component lacks a handler. Unified `FeatureCoverageTest` (3D + 2D) verifies every component's `StructMeta`/`VariantMeta`, `Document` round-trip, and every `NativeGameScriptCommand` / `NativeGame2dScriptCommand` variant. | CTest `native-game-feature-coverage` |
 | **RPC coverage guard** | Active (`#8082` / `#8095`) | Verifies every operation advertised by `Dispatcher` (`RpcCoverageTest`) and `EditorController::dispatch` (`EditorTest::editorRpcCoverageGuard`) has a handler and a test case. | CTest `native-game-rpc-coverage`, `game-editor-tests` |
 | **Skill & docs command verifier** | Active (`#8095`) | Scans `packages/system-skills/native-game*/SKILL.md` and `native/game/docs/*.md` and verifies links, heading anchors, repo paths, and `nodetool game` CLI subcommands. | `node scripts/check-native-game-skills.mjs` (CTest `native-game-skills`) |
-| **Deterministic fuzz & property suite** | Active (`#8083`) | Exercises `Schema.cpp`, Worker/Dispatcher MsgPack framing, `ScriptHost` sandbox invariants, and `World2D` determinism under fixed seeds and ASan/UBSan. | CTest `native-game-fuzz-property` |
+| **Deterministic fuzz & property suite** | Active (`#8083`) | Exercises `Schema.cpp`, Worker/Dispatcher MsgPack framing, `ScriptHost` sandbox invariants (Luau and legacy JS), and `World2D` determinism under fixed seeds and ASan/UBSan. | CTest `native-game-fuzz-property` |
 | **0-error GPU validation gate** | Active (`#8080`) | Runs all GPU render test suites under Khronos Vulkan validation (Linux CI) or Metal validation (macOS CI) with `QSKIP` rejected as failure. | `node scripts/check-native-game-gpu-validation.mjs native/game/build` |
 | **Golden PNG & SSIM regression suite** | Active (`#8081`) | Compares rendered 3D PBR/shadow, GPU-skinned, decal/HUD, and 2D batched/lit frames against committed golden PNGs using 8×8 RGB SSIM. | CTest `native-game-golden-images` |
 | **Static analysis (`clang-tidy`, `clazy`)** | Active (`CMAKE_EXPORT_COMPILE_COMMANDS=ON` enabled in agent builds) | Runs `clang-tidy` (and `clazy-standalone` when present) across native C++ targets using `compile_commands.json`. | `npm run lint:native -- --build native/game/build` |
@@ -59,7 +61,7 @@ Never record temporary point-in-time timings in docs. Measure against live
 binaries using the repository benchmark commands:
 
 - **Simulation & transaction benchmarks (`course`, `hierarchy`, `queries`,
-  `churn`):**
+  `churn`, `script_compute`):**
   ```bash
   node native/game/scripts/benchmark-suite.mjs native/game/build --enforce
   ```
@@ -74,7 +76,7 @@ binaries using the repository benchmark commands:
   active-entity scaling checks planned).
 - **Target reference budgets (scaling goals):**
   - 1,000 dynamic Jolt bodies: **< 1.5 ms** physics step
-  - 1,000 scripted entities: **< 2.0 ms** script phase (after direct `JSValue` bridge)
+  - 1,000 scripted entities: **< 2.0 ms** script phase (Luau `0.748` with copy-on-write `ScriptValue` storage and desktop `Luau.CodeGen`)
   - 1,000 animated 24-joint characters: **< 0.5 ms** pose evaluation (after `AnimationSystem` + GPU skinning)
   - 10,000-entity play-mode mutable-state clone: **< 10 ms** (with per-tick rollback staying well below frame budget via immutable authored data sharing or edit journals)
   - Procedural sky first bake: **< 1.0 ms**, incremental sun update: **< 0.2 ms**

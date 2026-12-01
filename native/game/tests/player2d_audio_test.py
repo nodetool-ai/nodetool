@@ -29,11 +29,18 @@ with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as directory:
         "initialSceneId": "scene",
         "assets": [{"id": "tone", "kind": "audio", "path": "tone.wav",
                     "digest": hashlib.sha256(encoded).hexdigest(), "size": len(encoded)}],
-        "scripts": [{"id": "audio", "source": """i=>({commands:
-          i.tick===0?[{kind:'audio',assetId:'tone',loop:true,music:true,position:{x:1,y:1}}]:
-          i.tick===1?[{kind:'setPosition',entityId:'camera',position:{x:-2,y:-4}}]:
-          i.tick===2?[{kind:'setPosition',entityId:'camera',position:{x:-3,y:-2}}]:
-          i.tick===3?[{kind:'setPosition',entityId:'camera',position:{x:-3,y:-4}}]:[]})"""}],
+        "scripts": [{"id": "audio", "language": "luau", "source": """return function(ctx)
+  if ctx.tick == 0 then
+    return { commands = { { kind = 'audio', assetId = 'tone', loop = true, music = true, position = { x = 1, y = 1 } } } }
+  elseif ctx.tick == 1 then
+    return { commands = { { kind = 'setPosition', entityId = 'camera', position = { x = -2, y = -4 } } } }
+  elseif ctx.tick == 2 then
+    return { commands = { { kind = 'setPosition', entityId = 'camera', position = { x = -3, y = -2 } } } }
+  elseif ctx.tick == 3 then
+    return { commands = { { kind = 'setPosition', entityId = 'camera', position = { x = -3, y = -4 } } } }
+  end
+  return { commands = ctx.array() }
+end"""}],
         "scenes": [{"id": "scene", "entities": [
             {"id": "camera-parent", "transform": {"x": 4, "y": 5}},
             {"id": "speaker", "parentId": "camera-parent", "behaviors": [{"id": "play", "scriptId": "audio"}]},

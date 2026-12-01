@@ -23,9 +23,13 @@ test("BLACKSITE adapter retains the original authored visual payloads and camera
     if (original.primitive) {
       assert.deepEqual(entity.visual.material, original.primitive.material, original.id);
     }
-    for (const behavior of original.behaviors ?? []) {
+    for (const [index, behavior] of (original.behaviors ?? []).entries()) {
       if (behavior.kind === "script") {
-        assert.ok(adapted.scripts.some((script) => script.source.includes(`(${behavior.source})`)), `Original script missing for ${original.id}`);
+        const expectedId = `script-${originalScene.id}-${original.id}-${index}`;
+        const script = adapted.scripts.find((entry) => entry.id === expectedId);
+        assert.ok(script, `Luau script missing for ${original.id}`);
+        assert.equal(script.language, "luau");
+        assert.match(script.source, /return function\(ctx\)/);
       }
     }
   }

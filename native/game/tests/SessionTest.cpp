@@ -29,7 +29,8 @@ Json scripted(std::string source, Json extra = Json::object()) {
   for (auto it = extra.begin(); it != extra.end(); ++it) {
     e[it.key()] = it.value();
   }
-  return document(Json::array({e}), Json::array({{{"id", "script"}, {"source", source}}}));
+  return document(Json::array({e}),
+                  Json::array({{{"id", "script"}, {"language", "luau"}, {"source", source}}}));
 }
 Json dynamic(std::string id, Json position) {
   auto e = entity(id, position);
@@ -56,10 +57,11 @@ int main() {
   int caseIndex = 0;
   try {
     for (const bool transition : {false, true}) {
-      auto doc = scripted(std::string("i=>({state:{calls:(i.state.calls||0)+1,random:i.random()},"
-                                      "commands:[{kind:'score',amount:1},") +
-                          (transition ? "{kind:'transition',sceneId:'next'}" : "{kind:'despawn'}") +
-                          "]})");
+      auto doc = scripted(
+          std::string("return function(ctx) return { state = { calls = (ctx.state.calls or 0) + 1, "
+                      "random = ctx.random() }, commands = { { kind = 'score', amount = 1 }, ") +
+          (transition ? "{ kind = 'transition', sceneId = 'next' }" : "{ kind = 'despawn' }") +
+          " } } end");
       doc["scenes"].push_back({{"id", "next"}, {"entities", Json::array()}});
       Session function(doc);
       const auto checkpoint = function.snapshot();
@@ -79,10 +81,12 @@ int main() {
     }
     for (const bool despawn : {false, true}) {
       auto doc = scripted(
-          std::string("({onStart(i){i.state.payload='retained';") +
-          (despawn ? "i.command({kind:'despawn'});" : "") +
-          "i.command({kind:'transition',sceneId:'next'});},onDestroy(i){if(i.state.payload!=='"
-          "retained')throw Error('lost state');i.command({kind:'score',amount:7});}})");
+          std::string("return { onStart = function(ctx) ctx.state.payload = 'retained'; ") +
+          (despawn ? "ctx.command({ kind = 'despawn' }); " : "") +
+          "ctx.command({ kind = 'transition', sceneId = 'next' }) end, "
+          "onDestroy = function(ctx) if ctx.state.payload ~= 'retained' then error('lost state') "
+          "end; "
+          "ctx.command({ kind = 'score', amount = 7 }) end }");
       doc["scenes"].push_back({{"id", "next"}, {"entities", Json::array()}});
       Session transition(doc);
       const auto checkpoint = transition.snapshot();
@@ -93,9 +97,10 @@ int main() {
       require(transition.step().at("score") == 7, "Outgoing destruction replays from checkpoint");
     }
     {
-      auto doc = scripted(
-          "({onStart(i){i.state.payload='staged';i.command({kind:'transition',sceneId:'next'});},"
-          "onDestroy(i){i.command({kind:'health',entityId:'missing',amount:1});}})");
+      auto doc = scripted("return { onStart = function(ctx) ctx.state.payload = 'staged'; "
+                          "ctx.command({ kind = 'transition', sceneId = 'next' }) end, "
+                          "onDestroy = function(ctx) ctx.command({ kind = 'health', entityId = "
+                          "'missing', amount = 1 }) end }");
       doc["scenes"].push_back({{"id", "next"}, {"entities", Json::array()}});
       Session transition(doc);
       const auto checkpoint = transition.snapshot();
@@ -110,12 +115,18 @@ int main() {
           Json::array({controller}),
           Json::array(
               {{{"id", "controller"},
-                {"source", "({onFixedUpdate(i){if(i.tick<40)i.command({kind:'spawn',entity:{id:'"
-                           "ephemeral'+i.tick,behaviors:[{id:'b',scriptId:'ephemeral'}]}});}})"}},
-               {{"id", "ephemeral"},
+                {"language", "luau"},
                 {"source",
-                 "({onStart(i){i.state.payload='x'.repeat(4096);after(100,'later');i.command({kind:"
-                 "'despawn'});},onDestroy(i){i.command({kind:'score',amount:1});},later(){}})"}}}));
+                 "return { onFixedUpdate = function(ctx) if ctx.tick < 40 then "
+                 "ctx.command({ kind = 'spawn', entity = { id = 'ephemeral' .. tostring(ctx.tick), "
+                 "behaviors = { { id = 'b', scriptId = 'ephemeral' } } } }) end end }"}},
+               {{"id", "ephemeral"},
+                {"language", "luau"},
+                {"source",
+                 "return { onStart = function(ctx) ctx.state.payload = string.rep('x', 4096); "
+                 "after(100, 'later'); ctx.command({ kind = 'despawn' }) end, "
+                 "onDestroy = function(ctx) ctx.command({ kind = 'score', amount = 1 }) end, "
+                 "later = function() end }"}}}));
       Session lifecycle(doc);
       lifecycle.step();
       auto baseline = lifecycle.snapshot();
@@ -152,10 +163,14 @@ int main() {
           Json::array({entity("actor", {0, 1, 0}), camera, muzzle, emitter}),
           Json::array(
               {{{"id", "pose"},
+                {"language", "luau"},
                 {"source",
-                 "i=>({commands:i.tick===0?[{kind:'setVisual',rotation:[0,0,0.7071067811865475,0."
-                 "7071067811865475]},{kind:'ui',id:'label',text:'committed'},{kind:'emitParticles',"
-                 "entityId:'emitter',emitter:'spark',count:2}]:[]})"}}}));
+                 "return function(ctx) return { commands = ctx.tick == 0 and { "
+                 "{ kind = 'setVisual', rotation = { 0, 0, 0.7071067811865475, 0.7071067811865475 "
+                 "} }, "
+                 "{ kind = 'ui', id = 'label', text = 'committed' }, "
+                 "{ kind = 'emitParticles', entityId = 'emitter', emitter = 'spark', count = 2 } "
+                 "} or ctx.array() } end"}}}));
       doc["scenes"][0]["activeCameraId"] = "camera";
       doc["scenes"][0]["environment"] = {
           {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
@@ -204,9 +219,12 @@ int main() {
               "Visual override never mutates authored pose");
     }
     for (const auto *dimension : {"3d", "2d"}) {
-      auto source = std::string("i=>({commands:i.tick===0?[{kind:'save',scope:'progress',slot:'"
-                                "slot',data:{version:1,level:2}},{kind:'load',scope:'settings',"
-                                "slot:'slot'}]:[],state:{loaded:i.input.loaded||[]}})");
+      auto source = std::string(
+          "return function(ctx) return { commands = ctx.tick == 0 and { "
+          "{ kind = 'save', scope = 'progress', slot = 'slot', data = { version = 1, level = 2 } "
+          "}, "
+          "{ kind = 'load', scope = 'settings', slot = 'slot' } "
+          "} or ctx.array(), state = { loaded = ctx.input.loaded or ctx.array() } } end");
       auto doc = scripted(source);
       if (std::string(dimension) == "2d") {
         doc["dimension"] = "2d";
@@ -245,18 +263,23 @@ int main() {
       require(saves.frame().at("hostRequests").empty(), "Restore drops host outputs");
       require(saves.snapshot().at("document").at("scripts")[0].at("source") == source,
               "Source preserved across save and restore");
-      for (const auto *commands : {"[{kind:'save',slot:'slot',data:{ok:true}},{kind:'move',"
-                                   "entityId:'missing',direction:DIRECTION}]",
-                                   "[{kind:'save',slot:'slot',data:{},snapshot:true}]",
-                                   "Array.from({length:5},()=>({kind:'load',slot:'slot'}))",
-                                   "[{kind:'save',slot:'slot',data:{huge:'x'.repeat(16384)}}]",
-                                   "[{kind:'save',slot:'slot',data:{constructor:1}}]"}) {
+      for (const auto *commands : {
+               "{ { kind = 'save', slot = 'slot', data = { ok = true } }, { kind = 'move', "
+               "entityId = 'missing', direction = DIRECTION } }",
+               "{ { kind = 'save', slot = 'slot', data = ctx.object(), snapshot = true } }",
+               "{ { kind = 'load', slot = 'slot' }, { kind = 'load', slot = 'slot' }, "
+               "{ kind = 'load', slot = 'slot' }, { kind = 'load', slot = 'slot' }, "
+               "{ kind = 'load', slot = 'slot' } }",
+               "{ { kind = 'save', slot = 'slot', data = { huge = string.rep('x', 16384) } } }",
+               "{ { kind = 'save', slot = 'slot', data = { constructor = 1 } } }",
+           }) {
         auto code = std::string(commands);
         if (const auto pos = code.find("DIRECTION"); pos != std::string::npos) {
-          code.replace(pos, 9, std::string(dimension) == "2d" ? "{x:1,y:0}" : "[1,0,0]");
+          code.replace(pos, 9, std::string(dimension) == "2d" ? "{ x = 1, y = 0 }" : "{ 1, 0, 0 }");
         }
         auto invalid = doc;
-        invalid["scripts"][0]["source"] = "i=>({commands:" + code + "})";
+        invalid["scripts"][0]["source"] =
+            "return function(ctx) return { commands = " + code + " } end";
         Session rejected(invalid);
         expectError([&] { rejected.step(); });
         require(rejected.inspect().at("tick") == 0 && rejected.frame().at("hostRequests").empty(),
@@ -268,8 +291,8 @@ int main() {
 
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      Session s(scripted("i=>({state:{n:(i.state.n||0)+1},commands:[{kind:'"
-                         "score',amount:2}]})"));
+      Session s(scripted("return function(ctx) return { state = { n = (ctx.state.n or 0) + 1 }, "
+                         "commands = { { kind = 'score', amount = 2 } } } end"));
       auto a = s.step();
       require(a["tick"] == 1 && a["score"] == 2, "script tick");
       auto snap = s.snapshot();
@@ -283,7 +306,8 @@ int main() {
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      auto doc = scripted("i=>({commands:[{kind:'score',amount:1},{kind:'score',amount:1}]})");
+      auto doc = scripted("return function() return { commands = { { kind = 'score', amount = 1 }, "
+                          "{ kind = 'score', amount = 1 } } } end");
       doc["scenes"][0]["entities"][0]["behaviors"][0]["maxCommands"] = 1;
       Session s(doc);
       expectError([&] { s.step(); });
@@ -332,9 +356,10 @@ int main() {
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      Session s(scripted("i=>({commands:i.tick===0?[{kind:'query',queryId:'ray',origin:[0,4,0]"
-                         ",direction:[0,-1,0],maxDistance:10}]:[],state:{seen:i.queryResults."
-                         "length}})"));
+      Session s(scripted(
+          "return function(ctx) return { commands = ctx.tick == 0 and { { kind = 'query', "
+          "queryId = 'ray', origin = { 0, 4, 0 }, direction = { 0, -1, 0 }, maxDistance = 10 } } "
+          "or ctx.array(), state = { seen = #ctx.queryResults } } end"));
       auto a = s.step();
       require(a["queryResults"][0]["queryId"] == "ray", "query result");
       s.step();
@@ -350,12 +375,16 @@ int main() {
                                        std::cos(std::acos(-1.) / 8)};
       wall["body"] = {{"type", "static"}};
       wall["collider"] = {{"shape", "box"}, {"halfExtents", {.2, 2, 4}}};
-      auto script =
-          Json{{"id", "rays"},
-               {"source", "i=>({commands:i.tick===0?[{kind:'query',queryId:'floor',origin:[0,4,0],"
-                          "direction:[0,-1,0],maxDistance:10},{kind:'query',queryId:'wall',origin:["
-                          "0,2,0],direction:[1,0,0],maxDistance:10},{kind:'query',queryId:'miss',"
-                          "origin:[0,4,0],direction:[0,0,1],maxDistance:10}]:[]})"}};
+      auto script = Json{{"id", "rays"},
+                         {"language", "luau"},
+                         {"source", "return function(ctx) return { commands = ctx.tick == 0 and { "
+                                    "{ kind = 'query', queryId = 'floor', origin = { 0, 4, 0 }, "
+                                    "direction = { 0, -1, 0 }, maxDistance = 10 }, "
+                                    "{ kind = 'query', queryId = 'wall', origin = { 0, 2, 0 }, "
+                                    "direction = { 1, 0, 0 }, maxDistance = 10 }, "
+                                    "{ kind = 'query', queryId = 'miss', origin = { 0, 4, 0 }, "
+                                    "direction = { 0, 0, 1 }, maxDistance = 10 } "
+                                    "} or ctx.array() } end"}};
       Session rays(document(Json::array({actor, wall, ground()}), Json::array({script})));
       const auto saved = rays.snapshot();
       const auto result = rays.step().at("queryResults");
@@ -379,8 +408,9 @@ int main() {
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      Session s(scripted("({onStart(i){i.state.started=(i.state.started||0)+1;"
-                         "after(2,'timer')},timer(i){i.state.fired=true}})"));
+      Session s(scripted(
+          "return { onStart = function(ctx) ctx.state.started = (ctx.state.started or 0) + 1; "
+          "after(2, 'timer') end, timer = function(ctx) ctx.state.fired = true end }"));
       s.step();
       auto snap = s.snapshot();
       s.step();
@@ -407,20 +437,24 @@ int main() {
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      Session s(scripted("i=>({commands:[{kind:'score',amount:1}]})"));
+      Session s(scripted(
+          "return function() return { commands = { { kind = 'score', amount = 1 } } } end"));
       s.step();
       auto before = s.frame();
-      auto doc = scripted("({broken syntax");
+      auto doc = scripted("return { broken syntax");
       expectError([&] { s.reload(doc); });
       require(s.frame() == before, "invalid source reload atomic");
-      s.reload(scripted("i=>({commands:[{kind:'score',amount:5}]})"));
+      s.reload(scripted(
+          "return function() return { commands = { { kind = 'score', amount = 5 } } } end"));
       require(s.frame()["tick"] == 0, "reload restarts");
       require(s.step()["score"] == 5, "reload installs source");
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      auto doc = scripted("i=>({commands:i.tick===2?[{kind:'spawn',entity:{id:'"
-                          "spawned',transform:{position:[10,10,10]}}}]:[]})");
+      auto doc =
+          scripted("return function(ctx) return { commands = ctx.tick == 2 and { { kind = 'spawn', "
+                   "entity = { id = 'spawned', transform = { position = { 10, 10, 10 } } } } } or "
+                   "ctx.array() } end");
       doc["scenes"][0]["entities"].push_back(dynamic("ball", {0, 5, 0}));
       Session s(doc);
       auto a = s.step();
@@ -443,7 +477,8 @@ int main() {
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      Session s(scripted("i=>({commands:[{kind:'score',amount:1}]})"));
+      Session s(scripted(
+          "return function() return { commands = { { kind = 'score', amount = 1 } } } end"));
       auto before = s.frame();
       setCancellationCheck([] { throw Error("cancelled", "cancel"); });
       expectError([&] { s.step(); });
@@ -546,7 +581,7 @@ int main() {
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      auto doc = scripted("i=>({state:{random:Math.random()}})");
+      auto doc = scripted("return function() return { state = { random = math.random() } } end");
       Session s(doc, 77);
       s.step();
       auto first = s.snapshot()["states"];
@@ -556,10 +591,15 @@ int main() {
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      auto doc = scripted("i=>({commands:i.tick===0?[{kind:'spawn',entity:{id:'child',"
-                          "behaviors:[{id:'boot',scriptId:'childScript'}]}}]:[]})");
+      auto doc =
+          scripted("return function(ctx) return { commands = ctx.tick == 0 and { { kind = 'spawn', "
+                   "entity = { id = 'child', behaviors = { { id = 'boot', scriptId = 'childScript' "
+                   "} } } } } "
+                   "or ctx.array() } end");
       doc["scripts"].push_back(
-          {{"id", "childScript"}, {"source", "({onStart(i){i.state.booted=true}})"}});
+          {{"id", "childScript"},
+           {"language", "luau"},
+           {"source", "return { onStart = function(ctx) ctx.state.booted = true end }"}});
       Session s(doc);
       s.step();
       s.step();
@@ -568,9 +608,15 @@ int main() {
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      auto doc = scripted("i=>({commands:i.tick===0?[{kind:'spawn',entity:{id:'child'}"
-                          "}]:i.tick===1?[{kind:'despawn',entityId:'child'}]:i.tick==="
-                          "2?[{kind:'spawn',entity:{id:'child'}}]:[]})");
+      auto doc = scripted("return function(ctx)\n"
+                          "  if ctx.tick == 0 then return { commands = { { kind = 'spawn', entity "
+                          "= { id = 'child' } } } }\n"
+                          "  elseif ctx.tick == 1 then return { commands = { { kind = 'despawn', "
+                          "entityId = 'child' } } }\n"
+                          "  elseif ctx.tick == 2 then return { commands = { { kind = 'spawn', "
+                          "entity = { id = 'child' } } } }\n"
+                          "  else return { commands = ctx.array() } end\n"
+                          "end");
       Session s(doc);
       s.step();
       s.step();
@@ -596,15 +642,24 @@ int main() {
           Json::array({controller, parent, child, grandchild, bystander}),
           Json::array(
               {{{"id", "controller"},
-                {"source", "({onStart(i){i.command({kind:'despawn',entityId:'parent'});}})"}},
+                {"language", "luau"},
+                {"source", "return { onStart = function(ctx) ctx.command({ kind = 'despawn', "
+                           "entityId = 'parent' }) end }"}},
                {{"id", "node"},
-                {"source", "({onStart(i){i.state.tag=i.entityId;after(50,'noop');},"
-                           "onDestroy(i){"
-                           "if(!i.world.get('parent')||!i.world.get('child')||!i.world.get('"
-                           "grandchild'))throw Error('hierarchy missing in Phase 1');"
-                           "log(i.entityId);"
-                           "i.command({kind:'score',amount:1});"
-                           "},noop(){}})"}}}));
+                {"language", "luau"},
+                {"source",
+                 "return {\n"
+                 "  onStart = function(ctx) ctx.state.tag = ctx.entityId; after(50, 'noop') end,\n"
+                 "  onDestroy = function(ctx)\n"
+                 "    if not ctx.world.get('parent') or not ctx.world.get('child') or not "
+                 "ctx.world.get('grandchild') then\n"
+                 "      error('hierarchy missing in Phase 1')\n"
+                 "    end\n"
+                 "    log(ctx.entityId)\n"
+                 "    ctx.command({ kind = 'score', amount = 1 })\n"
+                 "  end,\n"
+                 "  noop = function() end,\n"
+                 "}"}}}));
       Session cascade(doc);
       const auto before = cascade.snapshot();
       const auto frame = cascade.step();
@@ -643,15 +698,19 @@ int main() {
       }
       auto doc = document(
           ents,
-          Json::array(
-              {{{"id", "chain"},
-                {"source",
-                 "({onStart(i){if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
-                 "onDestroy(i){"
-                 "if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c1'});"
-                 "if(i.entityId==='c1')i.command({kind:'despawn',entityId:'c2'});"
-                 "i.command({kind:'score',amount:2});"
-                 "}})"}}}));
+          Json::array({{{"id", "chain"},
+                        {"language", "luau"},
+                        {"source", "return {\n"
+                                   "  onStart = function(ctx) if ctx.entityId == 'c0' then "
+                                   "ctx.command({ kind = 'despawn', entityId = 'c0' }) end end,\n"
+                                   "  onDestroy = function(ctx)\n"
+                                   "    if ctx.entityId == 'c0' then ctx.command({ kind = "
+                                   "'despawn', entityId = 'c1' }) end\n"
+                                   "    if ctx.entityId == 'c1' then ctx.command({ kind = "
+                                   "'despawn', entityId = 'c2' }) end\n"
+                                   "    ctx.command({ kind = 'score', amount = 2 })\n"
+                                   "  end,\n"
+                                   "}"}}}));
       Session multiRound(doc);
       const auto frame = multiRound.step();
       require(frame.at("entities").empty() && frame.at("score") == 6,
@@ -668,15 +727,18 @@ int main() {
       }
       auto doc = document(
           ents,
-          Json::array(
-              {{{"id", "chain"},
-                {"source",
-                 "({onStart(i){if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
-                 "onDestroy(i){"
-                 "const n=Number(i.entityId.slice(1));"
-                 "if(n<16)i.command({kind:'despawn',entityId:'c'+(n+1)});"
-                 "i.command({kind:'score',amount:1});"
-                 "}})"}}}));
+          Json::array({{{"id", "chain"},
+                        {"language", "luau"},
+                        {"source", "return {\n"
+                                   "  onStart = function(ctx) if ctx.entityId == 'c0' then "
+                                   "ctx.command({ kind = 'despawn', entityId = 'c0' }) end end,\n"
+                                   "  onDestroy = function(ctx)\n"
+                                   "    local n = tonumber(string.sub(ctx.entityId, 2))\n"
+                                   "    if n < 16 then ctx.command({ kind = 'despawn', entityId = "
+                                   "'c' .. tostring(n + 1) }) end\n"
+                                   "    ctx.command({ kind = 'score', amount = 1 })\n"
+                                   "  end,\n"
+                                   "}"}}}));
       Session overflow(doc);
       const auto before = overflow.snapshot();
       std::string code;
@@ -699,13 +761,17 @@ int main() {
       auto child = entity("child");
       child["parentId"] = "parent";
       child["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "boom"}}});
-      auto doc =
-          document(Json::array({controller, parent, child}),
-                   Json::array({{{"id", "controller"},
-                                 {"source", "({onStart(i){i.command({kind:'score',amount:10});i."
-                                            "command({kind:'despawn',entityId:'parent'});}})"}},
-                                {{"id", "boom"},
-                                 {"source", "({onDestroy(i){throw Error('destroy failed');}})"}}}));
+      auto doc = document(
+          Json::array({controller, parent, child}),
+          Json::array(
+              {{{"id", "controller"},
+                {"language", "luau"},
+                {"source",
+                 "return { onStart = function(ctx) ctx.command({ kind = 'score', amount = 10 }); "
+                 "ctx.command({ kind = 'despawn', entityId = 'parent' }) end }"}},
+               {{"id", "boom"},
+                {"language", "luau"},
+                {"source", "return { onDestroy = function() error('destroy failed') end }"}}}));
       Session failing(doc);
       const auto before = failing.snapshot();
       expectError([&] { failing.step(); });
@@ -716,8 +782,9 @@ int main() {
       std::cerr << "Session case " << ++caseIndex << "\n";
       // Typed 3D Session API: Session(NativeGameDocument), stepTyped, frameTyped,
       // snapshotTyped, restoreTyped, reloadTyped, and input validation.
-      auto rawDoc = scripted("i=>({state:{calls:(i.state.calls||0)+1,r:i.random()},commands:[{kind:"
-                             "'score',amount:3}]})");
+      auto rawDoc =
+          scripted("return function(ctx) return { state = { calls = (ctx.state.calls or 0) + 1, "
+                   "r = ctx.random() }, commands = { { kind = 'score', amount = 3 } } } end");
       auto hero = entity("hero", {0, 1, 0});
       hero["character"] = Json::object();
       hero["collider"] = {{"shape", "capsule"}};
@@ -795,7 +862,8 @@ int main() {
               "restoreTyped + stepTyped replays identical NativeFrame3D");
 
       // reloadTyped replaces document atomically and preserves authored seed.
-      auto reloadedRaw = scripted("i=>({commands:[{kind:'score',amount:9}]})");
+      auto reloadedRaw = scripted(
+          "return function() return { commands = { { kind = 'score', amount = 9 } } } end");
       const schema::NativeGameDocument reloadedTyped =
           schema::fromJson_NativeGameDocument(validateDocument(reloadedRaw));
       const auto genBeforeReload = typedSession.generation();
@@ -816,9 +884,9 @@ int main() {
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
       // Deterministic fractional maxTickMs per-behavior op-count budget and atomic rollback.
-      auto tightDoc =
-          scripted("() => { let s = 0; for (let k = 0; k < 200000; ++k) { s = (s + k) | 0; } "
-                   "return {state: {s}, commands: [{kind: 'score', amount: 1}]}; }");
+      auto tightDoc = scripted(
+          "return function() local s = 0; for k = 1, 200000 do s = (s + k) % 1000000 end; "
+          "return { state = { s = s }, commands = { { kind = 'score', amount = 1 } } } end");
       tightDoc["scenes"][0]["entities"][0]["behaviors"][0]["maxTickMs"] = 0.25;
       Session tightSession(tightDoc);
       std::string errCode;
@@ -841,16 +909,18 @@ int main() {
             Json::array({{{"id", "work"}, {"scriptId", "heavy"}, {"maxTickMs", 20.0}}});
         entities.push_back(std::move(e));
       }
-      // ~1,500,000 loop iterations = ~300 interrupts per entity (< 400 per-behavior cap),
-      // so 16 entities (~4,800 interrupts) exceed the 4,000-interrupt per-tick cap
+      // 600,000 loop iterations = ~293 Luau interrupt units per entity (< 400 per-behavior cap),
+      // so 16 entities (~4,688 interrupts) exceed the 4,000-interrupt per-tick cap
       // deterministically.
       auto tickCapDoc = document(
           std::move(entities),
           Json::array(
               {{{"id", "heavy"},
+                {"language", "luau"},
                 {"source",
-                 "() => { let s = 0; for (let k = 0; k < 1500000; ++k) { s = (s + k) | 0; } "
-                 "return {state: {s}, commands: [{kind: 'score', amount: 1}]}; }"}}}));
+                 "return function() local s = 0; for k = 1, 600000 do s = (s + k) % 1000000 end; "
+                 "return { state = { s = s }, commands = { { kind = 'score', amount = 1 } } } "
+                 "end"}}}));
       Session tickCapSession(tickCapDoc);
       std::string capCode;
       std::string capMsg;
@@ -884,19 +954,24 @@ int main() {
           {"initialSceneId", "sceneA"},
           {"assets", Json::array()},
           {"scripts",
-           Json::array(
-               {{{"id", "ctrlA"},
-                 {"source",
-                  "({onUpdate(i){"
-                  "if(i.tick===0)i.command({kind:'spawn',entity:{id:'runtime_once'}});"
-                  "else if(i.tick===1)i.command({kind:'transition',sceneId:'sceneB'});"
-                  "else if(i.tick===3)i.command({kind:'spawn',entity:{id:'runtime_fresh'}});"
-                  "else if(i.tick===4)i.command({kind:'spawn',entity:{id:'runtime_once'}});"
-                  "}})"}},
-                {{"id", "ctrlB"},
-                 {"source", "({onUpdate(i){"
-                            "if(i.tick===2)i.command({kind:'transition',sceneId:'sceneA'});"
-                            "}})"}}})},
+           Json::array({{{"id", "ctrlA"},
+                         {"language", "luau"},
+                         {"source", "return { onUpdate = function(ctx)\n"
+                                    "  if ctx.tick == 0 then ctx.command({ kind = 'spawn', entity "
+                                    "= { id = 'runtime_once' } })\n"
+                                    "  elseif ctx.tick == 1 then ctx.command({ kind = "
+                                    "'transition', sceneId = 'sceneB' })\n"
+                                    "  elseif ctx.tick == 3 then ctx.command({ kind = 'spawn', "
+                                    "entity = { id = 'runtime_fresh' } })\n"
+                                    "  elseif ctx.tick == 4 then ctx.command({ kind = 'spawn', "
+                                    "entity = { id = 'runtime_once' } })\n"
+                                    "  end\n"
+                                    "end }"}},
+                        {{"id", "ctrlB"},
+                         {"language", "luau"},
+                         {"source",
+                          "return { onUpdate = function(ctx) if ctx.tick == 2 then "
+                          "ctx.command({ kind = 'transition', sceneId = 'sceneA' }) end end }"}}})},
           {"scenes", Json::array({
                          {{"id", "sceneA"}, {"entities", Json::array({heroA})}},
                          {{"id", "sceneB"}, {"entities", Json::array({heroB})}},
@@ -955,22 +1030,33 @@ int main() {
           Json::array({keeper, rootA, childA, rootB, childB, grandB}),
           Json::array(
               {{{"id", "keeper"},
-                {"source", "({onStart(i){i.state.alive=1;after(30,'ping');},"
-                           "onUpdate(i){i.state.ticks=(i.state.ticks||0)+1;"
-                           "if(i.tick===1)i.command({kind:'despawn',entityId:'rootA'});},"
-                           "ping(){}})"}},
-               {{"id", "cascadeNode"},
+                {"language", "luau"},
                 {"source",
-                 "({onStart(i){i.state.owner=i.entityId;after(30,'ping');},"
-                 "onDestroy(i){"
-                 "if(i.entityId==='childA'&&(!i.world.get('rootA')||!i.world.get('childA')))throw "
-                 "Error('round1 missing');"
-                 "if(i.entityId==='rootA')i.command({kind:'despawn',entityId:'rootB'});"
-                 "if(i.entityId==='grandB'&&(i.world.get('rootA')||!i.world.get('rootB')||!i.world."
-                 "get('childB')||!i.world.get('grandB')))throw Error('round2 mismatch');"
-                 "log(i.entityId);"
-                 "i.command({kind:'score',amount:1});"
-                 "},ping(){}})"}}}));
+                 "return {\n"
+                 "  onStart = function(ctx) ctx.state.alive = 1; after(30, 'ping') end,\n"
+                 "  onUpdate = function(ctx) ctx.state.ticks = (ctx.state.ticks or 0) + 1; "
+                 "if ctx.tick == 1 then ctx.command({ kind = 'despawn', entityId = 'rootA' }) end "
+                 "end,\n"
+                 "  ping = function() end,\n"
+                 "}"}},
+               {{"id", "cascadeNode"},
+                {"language", "luau"},
+                {"source", "return {\n"
+                           "  onStart = function(ctx) ctx.state.owner = ctx.entityId; after(30, "
+                           "'ping') end,\n"
+                           "  onDestroy = function(ctx)\n"
+                           "    if ctx.entityId == 'childA' and (not ctx.world.get('rootA') or not "
+                           "ctx.world.get('childA')) then error('round1 missing') end\n"
+                           "    if ctx.entityId == 'rootA' then ctx.command({ kind = 'despawn', "
+                           "entityId = 'rootB' }) end\n"
+                           "    if ctx.entityId == 'grandB' and (ctx.world.get('rootA') or not "
+                           "ctx.world.get('rootB') or not ctx.world.get('childB') or not "
+                           "ctx.world.get('grandB')) then error('round2 mismatch') end\n"
+                           "    log(ctx.entityId)\n"
+                           "    ctx.command({ kind = 'score', amount = 1 })\n"
+                           "  end,\n"
+                           "  ping = function() end,\n"
+                           "}"}}}));
       Session nested(nestedDoc);
       nested.step(); // tick 0 -> 1: populate BehaviorRuntimeComponent state + timers on all 6
                      // entities
@@ -1017,14 +1103,19 @@ int main() {
           chainEnts,
           Json::array(
               {{{"id", "capChain"},
-                {"source",
-                 "({onStart(i){i.state.step=0;after(40,'ping');},"
-                 "onUpdate(i){i.state.step=(i.state.step||0)+1;"
-                 "if(i.tick===1&&i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
-                 "onDestroy(i){"
-                 "const n=Number(i.entityId.slice(1));"
-                 "if(n<16)i.command({kind:'despawn',entityId:'c'+(n+1)});"
-                 "},ping(){}})"}}}));
+                {"language", "luau"},
+                {"source", "return {\n"
+                           "  onStart = function(ctx) ctx.state.step = 0; after(40, 'ping') end,\n"
+                           "  onUpdate = function(ctx) ctx.state.step = (ctx.state.step or 0) + 1; "
+                           "if ctx.tick == 1 and ctx.entityId == 'c0' then ctx.command({ kind = "
+                           "'despawn', entityId = 'c0' }) end end,\n"
+                           "  onDestroy = function(ctx)\n"
+                           "    local n = tonumber(string.sub(ctx.entityId, 2))\n"
+                           "    if n < 16 then ctx.command({ kind = 'despawn', entityId = 'c' .. "
+                           "tostring(n + 1) }) end\n"
+                           "  end,\n"
+                           "  ping = function() end,\n"
+                           "}"}}}));
       Session capRollback(capDoc);
       capRollback.step(); // tick 0 -> 1: populate state & timers on all 17 entities
       const SessionSnapshot beforeCapTyped = capRollback.snapshotTyped();
@@ -1054,26 +1145,27 @@ int main() {
       follower["collider"] = {{"shape", "sphere"}, {"radius", 0.25}, {"sensor", true}};
       follower["behaviors"] = Json::array({{{"id", "track"}, {"scriptId", "tracker"}}});
       auto rig = entity("rig", {0, 0, 0});
-      auto doc = document(
-          Json::array({ball, follower, rig}),
-          Json::array(
-              {{{"id", "tracker"},
-                {"source",
-                 "({"
-                 "  onUpdate(i) {"
-                 "    const b = i.world.get('ball');"
-                 "    i.state.preY = b.transform.position[1];"
-                 "  },"
-                 "  onLateUpdate(i) {"
-                 "    const b = i.world.get('ball');"
-                 "    const pos = b.transform.position;"
-                 "    i.state.postY = pos[1];"
-                 "    i.command({kind: 'setPosition', position: [pos[0], pos[1] + 1.0, pos[2]]});"
-                 "    i.command({kind: 'setVisual', entityId: 'rig', rotation: [0, 0, "
-                 "0.7071067811865475, 0.7071067811865475]});"
-                 "    i.command({kind: 'score', amount: 2});"
-                 "  }"
-                 "})"}}}));
+      auto doc =
+          document(Json::array({ball, follower, rig}),
+                   Json::array({{{"id", "tracker"},
+                                 {"language", "luau"},
+                                 {"source",
+                                  "return {\n"
+                                  "  onUpdate = function(ctx)\n"
+                                  "    local b = ctx.world.get('ball')\n"
+                                  "    ctx.state.preY = b.transform.position[2]\n"
+                                  "  end,\n"
+                                  "  onLateUpdate = function(ctx)\n"
+                                  "    local b = ctx.world.get('ball')\n"
+                                  "    local pos = b.transform.position\n"
+                                  "    ctx.state.postY = pos[2]\n"
+                                  "    ctx.command({ kind = 'setPosition', position = { pos[1], "
+                                  "pos[2] + 1.0, pos[3] } })\n"
+                                  "    ctx.command({ kind = 'setVisual', entityId = 'rig', "
+                                  "rotation = { 0, 0, 0.7071067811865475, 0.7071067811865475 } })\n"
+                                  "    ctx.command({ kind = 'score', amount = 2 })\n"
+                                  "  end,\n"
+                                  "}"}}}));
       Session lateSession(doc);
       const auto initialSnap = lateSession.snapshot();
       const auto frame1 = lateSession.step();
@@ -1113,34 +1205,42 @@ int main() {
 
       // Atomic rollback when onLateUpdate throws after physics step
       auto failDoc = doc;
+      failDoc["scripts"][0]["language"] = "luau";
       failDoc["scripts"][0]["source"] =
-          "({onUpdate(i){i.state.ran=true;},onLateUpdate(i){throw Error('late boom');}})";
+          "return { onUpdate = function(ctx) ctx.state.ran = true end, "
+          "onLateUpdate = function() error('late boom') end }";
       Session lateFail(failDoc);
       const auto beforeFail = lateFail.snapshot();
       expectError([&] { lateFail.step(); });
       require(lateFail.snapshot() == beforeFail,
               "Exception in onLateUpdate rolls back physics and script state atomically");
 
-      // M1: Computed property keys for onLateUpdate and onDestroy discovered via ValidatedProgram
+      // Legacy-JS & mixed-language coexistence: computed JS keys + mixed JS/Luau tick
       auto compActor = entity("actor", {0, 0, 0});
       compActor["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "comp"}}});
-      auto computedDoc =
-          document(Json::array({compActor}),
-                   Json::array({{{"id", "comp"},
-                                 {"source", "(() => {"
-                                            "  const lk = 'onLate' + 'Update';"
-                                            "  const dk = 'on' + 'Destroy';"
-                                            "  return {"
-                                            "    [lk](i) { i.command({kind: 'score', amount: 5}); "
-                                            "i.command({kind: 'despawn'}); },"
-                                            "    [dk](i) { i.command({kind: 'score', amount: 7}); }"
-                                            "  };"
-                                            "})()"}}}));
+      auto mixedLuauActor = entity("luau_peer", {1, 0, 0});
+      mixedLuauActor["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "peer_luau"}}});
+      auto computedDoc = document(
+          Json::array({compActor, mixedLuauActor}),
+          Json::array({{{"id", "comp"},
+                        {"source", "(() => {"
+                                   "  const lk = 'onLate' + 'Update';"
+                                   "  const dk = 'on' + 'Destroy';"
+                                   "  return {"
+                                   "    [lk](i) { i.command({kind: 'score', amount: 5}); "
+                                   "i.command({kind: 'despawn'}); },"
+                                   "    [dk](i) { i.command({kind: 'score', amount: 7}); }"
+                                   "  };"
+                                   "})()"}},
+                       {{"id", "peer_luau"},
+                        {"language", "luau"},
+                        {"source", "return { onFixedUpdate = function(ctx) "
+                                   "ctx.command({ kind = 'score', amount = 3 }) end }"}}}));
       Session computedSession(computedDoc);
       const auto computedFrame = computedSession.step();
-      require(
-          computedFrame.at("score") == 12,
-          "M1: Computed onLateUpdate (+5) and onDestroy (+7) both execute via ValidatedProgram");
+      require(computedFrame.at("score") == 15,
+              "Mixed-language coexistence: legacy JS computed onLateUpdate (+5) and onDestroy (+7) "
+              "plus Luau peer (+3) execute together in one Session");
 
       // M1/M3a: JS syntax tagged as Luau is routed to Luau and rejected cleanly (never silently run
       // as JS)
@@ -1289,8 +1389,10 @@ int main() {
       // when pre-physics mutations exist, and marks irrecoverable (refusing snapshot/frame)
       // when an uncheckpointed physics step is interrupted mid-flight.
       {
-        auto doc = scripted("i=>({commands:[{kind:'score',amount:5},{kind:'health',amount:-10},"
-                            "{kind:'ui',id:'hud',text:'mutated'}]})");
+        auto doc = scripted("return function() return { commands = { "
+                            "{ kind = 'score', amount = 5 }, "
+                            "{ kind = 'health', amount = -10 }, "
+                            "{ kind = 'ui', id = 'hud', text = 'mutated' } } } end");
         doc["scenes"][0]["entities"].push_back(dynamic("ball", {0, 5, 0}));
         doc["scenes"][0]["entities"].push_back(ground());
         doc["presentation"] = {{"aspectRatio", 16. / 9.}, {"hudWidth", 1280}, {"hudHeight", 720}};
@@ -1394,13 +1496,16 @@ int main() {
       auto doc = document(
           Json::array(
               {ctrl, zEnt, aEnt, hero, makeCol("c1", 0.1), makeCol("c2", 0.2), makeCol("c3", 0.3)}),
-          Json::array({{{"id", "ctrl"},
-                        {"source", "({onUpdate(i){"
-                                   "if(i.tick===0){"
-                                   "  i.command({kind:'health',entityId:'z_target',amount:-15});"
-                                   "  i.command({kind:'health',entityId:'a_target',amount:-5});"
-                                   "}"
-                                   "}})"}}}));
+          Json::array(
+              {{{"id", "ctrl"},
+                {"language", "luau"},
+                {"source",
+                 "return { onUpdate = function(ctx)\n"
+                 "  if ctx.tick == 0 then\n"
+                 "    ctx.command({ kind = 'health', entityId = 'z_target', amount = -15 })\n"
+                 "    ctx.command({ kind = 'health', entityId = 'a_target', amount = -5 })\n"
+                 "  end\n"
+                 "end }"}}}));
       Session live(doc);
       const auto initialSnap = live.snapshot();
       const auto f1 = live.step(); // tick 0 -> 1: emplaces gameplay on z_target then a_target, then
@@ -1452,32 +1557,38 @@ int main() {
                 label);
       };
       // Lightweight rollback (failure during main script phase before commit).
-      runR15Check("({onUpdate(i){"
-                  "if(i.tick===0){"
-                  "  log('committed-tick-0');"
-                  "  i.command({kind:'audio',assetId:'sfx1',volume:0.5});"
-                  "  i.command({kind:'save',scope:'progress',slot:'slot1',data:{v:1}});"
-                  "} else {"
-                  "  log('transient-tick-1');"
-                  "  throw Error('fail tick 1');"
-                  "}"
-                  "}})",
+      runR15Check("return { onUpdate = function(ctx)\n"
+                  "  if ctx.tick == 0 then\n"
+                  "    log('committed-tick-0')\n"
+                  "    ctx.command({ kind = 'audio', assetId = 'sfx1', volume = 0.5 })\n"
+                  "    ctx.command({ kind = 'save', scope = 'progress', slot = 'slot1', data = { v "
+                  "= 1 } })\n"
+                  "  else\n"
+                  "    log('transient-tick-1')\n"
+                  "    error('fail tick 1')\n"
+                  "  end\n"
+                  "end }",
                   "R15: Lightweight rollback preserves previous tick logs, presentationEvents, and "
                   "hostRequests");
       // Full-checkpoint rollback (failure during post-physics onLateUpdate).
-      runR15Check("({onUpdate(i){"
-                  "if(i.tick===0){"
-                  "  log('committed-tick-0');"
-                  "  i.command({kind:'audio',assetId:'sfx1',volume:0.5});"
-                  "  i.command({kind:'save',scope:'progress',slot:'slot1',data:{v:1}});"
-                  "} else {"
-                  "  log('transient-tick-1');"
-                  "  i.command({kind:'audio',assetId:'sfx2',volume:0.5});"
-                  "  i.command({kind:'save',scope:'progress',slot:'slot2',data:{v:2}});"
-                  "}"
-                  "},onLateUpdate(i){"
-                  "if(i.tick===1){ throw Error('fail lateUpdate tick 1'); }"
-                  "}})",
+      runR15Check("return {\n"
+                  "  onUpdate = function(ctx)\n"
+                  "    if ctx.tick == 0 then\n"
+                  "      log('committed-tick-0')\n"
+                  "      ctx.command({ kind = 'audio', assetId = 'sfx1', volume = 0.5 })\n"
+                  "      ctx.command({ kind = 'save', scope = 'progress', slot = 'slot1', data = { "
+                  "v = 1 } })\n"
+                  "    else\n"
+                  "      log('transient-tick-1')\n"
+                  "      ctx.command({ kind = 'audio', assetId = 'sfx2', volume = 0.5 })\n"
+                  "      ctx.command({ kind = 'save', scope = 'progress', slot = 'slot2', data = { "
+                  "v = 2 } })\n"
+                  "    end\n"
+                  "  end,\n"
+                  "  onLateUpdate = function(ctx)\n"
+                  "    if ctx.tick == 1 then error('fail lateUpdate tick 1') end\n"
+                  "  end,\n"
+                  "}",
                   "R15: Full-checkpoint rollback preserves previous tick logs, presentationEvents, "
                   "and hostRequests");
     }

@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory() as directory:
         audio.writeframes(struct.pack('<4800h',*(int(12000*math.sin(i*2*math.pi*440/48000)) for i in range(4800))))
     tone=output.getvalue();(root/'tone.wav').write_bytes(tone)
     fixture['assets']=[{'id':'tone','kind':'audio','digest':hashlib.sha256(tone).hexdigest(),'path':'tone.wav','size':len(tone),'dependencies':[]}]
-    fixture['scripts']=[{'id':'play','source':"i=>({commands:i.tick===0?[{kind:'audio',assetId:'tone',volume:1,loop:false,bus:'sfx',music:false}]:[]})"}]
+    fixture['scripts']=[{'id':'play','language':'luau','source':"return function(ctx) return { commands = ctx.tick == 0 and { { kind = 'audio', assetId = 'tone', volume = 1, loop = false, bus = 'sfx', music = false } } or ctx.array() } end"}]
     fixture['scenes'][0]['entities']=[{'id':'sound','name':'Sound','behaviors':[{'id':'update','scriptId':'play'}]}]
     doc=root/'game.json';doc.write_text(json.dumps(fixture));wav=root/'mix.wav';image=root/'audio.png'
     command=[str(binary),str(doc),'--capture',str(image),'--tick','5','--assets-dir',str(root),'--audio-capture',str(wav)]

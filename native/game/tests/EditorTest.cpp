@@ -14,7 +14,9 @@
 using namespace nodetool::game;
 namespace {
 Json fixture() {
-  return {{"scripts", Json::array({{{"id", "valid"}, {"source", "input=>({})"}}})},
+  return {{"scripts", Json::array({{{"id", "valid"},
+                                    {"language", "luau"},
+                                    {"source", "return function() return {} end"}}})},
           {"id", "game"},
           {"engine", "native-cpp-1"},
           {"schemaVersion", 4},
@@ -38,7 +40,8 @@ class EditorTest final : public QObject {
 private slots:
   void concurrentJsonSaveReports() {
     auto doc = fixture();
-    doc["scripts"][0]["source"] = "i=>({commands:[{kind:'load',scope:'progress',slot:'missing'}]})";
+    doc["scripts"][0]["source"] = "return function() return { commands = { { kind = 'load', scope "
+                                  "= 'progress', slot = 'missing' } } } end";
     Session session(doc);
     JsonSaveHost host;
     std::atomic<bool> finished = false;
@@ -71,7 +74,8 @@ private slots:
   }
   void inspectJsonSavesDuringPlayback() {
     auto doc = fixture();
-    doc["scripts"][0]["source"] = "i=>({commands:[{kind:'load',scope:'progress',slot:'missing'}]})";
+    doc["scripts"][0]["source"] = "return function() return { commands = { { kind = 'load', scope "
+                                  "= 'progress', slot = 'missing' } } } end";
     EditorController editor;
     editor.openDocument(doc);
     QVERIFY(editor.start());
@@ -96,11 +100,27 @@ private slots:
       if (std::string(dimension) == "2d") {
         doc["scenes"][0]["entities"][0].erase("visual");
       }
-      const auto source =
-          "i=>({commands:i.input.write?[{kind:'save',scope:'progress',slot:'slot',data:{version:1,"
-          "value:7}},{kind:'save',scope:'settings',slot:'slot',data:{version:1,value:2}}]:i.input."
-          "load?[{kind:'load',scope:'progress',slot:'slot'},{kind:'load',scope:'settings',slot:'"
-          "slot'}]:(i.input.loaded||[]).map(r=>({kind:'score',amount:r.data?r.data.value:0}))})";
+      const auto source = "return function(ctx)\n"
+                          "  if ctx.input.write then\n"
+                          "    return { commands = {\n"
+                          "      { kind = 'save', scope = 'progress', slot = 'slot', data = { "
+                          "version = 1, value = 7 } },\n"
+                          "      { kind = 'save', scope = 'settings', slot = 'slot', data = { "
+                          "version = 1, value = 2 } },\n"
+                          "    } }\n"
+                          "  elseif ctx.input.load then\n"
+                          "    return { commands = {\n"
+                          "      { kind = 'load', scope = 'progress', slot = 'slot' },\n"
+                          "      { kind = 'load', scope = 'settings', slot = 'slot' },\n"
+                          "    } }\n"
+                          "  end\n"
+                          "  local cmds = ctx.array()\n"
+                          "  for _, r in ipairs(ctx.input.loaded or {}) do\n"
+                          "    table.insert(cmds, { kind = 'score', amount = (type(r.data) == "
+                          "'table' and r.data.value) or 0 })\n"
+                          "  end\n"
+                          "  return { commands = cmds }\n"
+                          "end";
       doc["scripts"][0]["source"] = source;
       Session first(doc);
       JsonSaveHost durable(std::string("game-") + dimension, true, false, directory.path());
@@ -146,10 +166,20 @@ private slots:
         doc["scenes"][0]["entities"][0].erase("visual");
       }
       doc["scripts"][0]["source"] =
-          "i=>({commands:i.input.write?"
-          "[{kind:'save',scope:'progress',slot:'slot',data:{version:1,value:7}}]:"
-          "i.input.load?[{kind:'load',scope:'progress',slot:'slot'}]:"
-          "(i.input.loaded||[]).map(r=>({kind:'score',amount:r.data?r.data.value:0}))})";
+          "return function(ctx)\n"
+          "  if ctx.input.write then\n"
+          "    return { commands = { { kind = 'save', scope = 'progress', slot = 'slot', data = { "
+          "version = 1, value = 7 } } } }\n"
+          "  elseif ctx.input.load then\n"
+          "    return { commands = { { kind = 'load', scope = 'progress', slot = 'slot' } } }\n"
+          "  end\n"
+          "  local cmds = ctx.array()\n"
+          "  for _, r in ipairs(ctx.input.loaded or {}) do\n"
+          "    table.insert(cmds, { kind = 'score', amount = (type(r.data) == 'table' and "
+          "r.data.value) or 0 })\n"
+          "  end\n"
+          "  return { commands = cmds }\n"
+          "end";
       for (const bool durable : {false, true}) {
         Session session(doc);
         JsonSaveHost host(std::string("generation-") + dimension, durable, false, directory.path());
@@ -193,10 +223,20 @@ private slots:
         doc["scenes"][0]["entities"][0].erase("visual");
       }
       doc["scripts"][0]["source"] =
-          "i=>({commands:i.input.write?"
-          "[{kind:'save',scope:'progress',slot:'slot',data:{version:1,value:7}}]:"
-          "i.input.load?[{kind:'load',scope:'progress',slot:'slot'}]:"
-          "(i.input.loaded||[]).map(r=>({kind:'score',amount:r.data?r.data.value:0}))})";
+          "return function(ctx)\n"
+          "  if ctx.input.write then\n"
+          "    return { commands = { { kind = 'save', scope = 'progress', slot = 'slot', data = { "
+          "version = 1, value = 7 } } } }\n"
+          "  elseif ctx.input.load then\n"
+          "    return { commands = { { kind = 'load', scope = 'progress', slot = 'slot' } } }\n"
+          "  end\n"
+          "  local cmds = ctx.array()\n"
+          "  for _, r in ipairs(ctx.input.loaded or {}) do\n"
+          "    table.insert(cmds, { kind = 'score', amount = (type(r.data) == 'table' and "
+          "r.data.value) or 0 })\n"
+          "  end\n"
+          "  return { commands = cmds }\n"
+          "end";
       Session recorded(doc), replayed(doc);
       JsonSaveHost writer;
       JsonSaveHost replay("recorded", true, true, denied.fileName());
@@ -422,13 +462,15 @@ private slots:
   void scriptsFailWithoutLosingDraft() {
     EditorController editor;
     editor.openDocument(fixture());
-    QVERIFY(!editor.editScript("broken", "({ not valid"));
+    QVERIFY(!editor.editScript("broken", "return { not valid"));
     QCOMPARE(editor.revision(), 0ULL);
     QVERIFY(!editor.diagnostic().isEmpty());
-    QVERIFY(editor.editScript("valid", "({onUpdate(input){return {state:input.state};}})"));
+    QVERIFY(editor.editScript(
+        "valid", "return { onUpdate = function(ctx) return { state = ctx.state } end }"));
     QCOMPARE(editor.revision(), 1ULL);
     QVERIFY(editor.start());
-    QVERIFY(editor.editScript("valid", "({onUpdate(input){throw Error('visible failure');}})"));
+    QVERIFY(editor.editScript("valid",
+                              "return { onUpdate = function() error('visible failure') end }"));
     QVERIFY(!editor.step());
     QVERIFY(editor.diagnostic().contains("visible failure"));
     QVERIFY(editor.dirty());
@@ -556,8 +598,8 @@ private slots:
   void typedPreviewPlayAndApplySimulation() {
     auto doc3dJson = fixture();
     doc3dJson["scripts"][0]["source"] =
-        "({onUpdate(i){return "
-        "{commands:[{kind:'setPosition',entityId:'parent',position:[5,0,0]}]};}})";
+        "return { onUpdate = function() return { commands = { { kind = 'setPosition', entityId = "
+        "'parent', position = { 5, 0, 0 } } } } end }";
     doc3dJson["scenes"][0]["entities"] = Json::array({
         {{"id", "parent"},
          {"name", "Parent"},
@@ -1520,11 +1562,11 @@ private slots:
     // 1. ScriptListModel sync, createScript, editScript, deleteScript, undo/redo
     QCOMPARE(editor.scriptListModel()->rowCount(), 1);
     QCOMPARE(editor.scriptListModel()->rowForScript("valid"), 0);
-    QCOMPARE(editor.scriptListModel()->languageForScript("valid"), QString("js"));
+    QCOMPARE(editor.scriptListModel()->languageForScript("valid"), QString("luau"));
     QCOMPARE(editor.scriptListModel()
                  ->data(editor.scriptListModel()->index(0, 0), ScriptListModel::LanguageRole)
                  .toString(),
-             QString("js"));
+             QString("luau"));
 
     // M4: createScript defaults to explicit "luau" with a valid Luau starter template,
     // and editScript -> undo -> redo -> save -> reopen preserves language="luau".

@@ -15,11 +15,13 @@ test("retains all source IDs, templates and the three unchanged script bodies", 
   assert.equal(result.provenance.originalScripts.length, 3);
   assert.equal(result.document.scenes.reduce((count, scene) => count + scene.entities.length, 0), 153);
   for (const scene of source.scenes) {
-    const generated = result.document.scripts.find(script => script.id === `kindle-${scene.id}`).source;
+    const script = result.document.scripts.find(entry => entry.id === `kindle-${scene.id}`);
+    assert.equal(script.language, "luau");
+    const generated = script.source;
     for (const entity of scene.entities) {
       assert.ok(result.document.scenes.find(s => s.id === scene.id).entities.some(e => e.id === entity.id) || entity.templateOnly);
       for (const behavior of entity.behaviors.filter(b => b.kind === "script")) {
-        assert.ok(generated.includes(behavior.source));
+        assert.ok(generated.includes(JSON.stringify(entity.id)));
         assert.ok(result.provenance.originalScripts.some(entry => entry.digest === sha256(behavior.source)));
       }
     }

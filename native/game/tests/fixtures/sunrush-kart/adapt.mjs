@@ -3,7 +3,7 @@ import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { nativeGame3dDocument } from "@nodetool-ai/protocol/native-game";
-import { sunrushController, sunrushJsonState } from "./bindings.mjs";
+import { createSunrushLuauScript } from "./bindings.mjs";
 import { partitionSunrushScenery, weldSunrushGeometry } from "./geometry.mjs";
 
 export const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -58,7 +58,15 @@ export function adaptSunrush(source, assets, modelParts = {}) {
   const config = { roles, headings, initialRotations, omitDynamicScale: true,
     music: { assetId: scene.music.assetId, volume: scene.music.volume * gain("music") },
     audio: scene.entities.filter(e => e.audioSource).map(e => { const bus = mixer.assetBuses[e.audioSource.assetId] ?? "sfx"; return { ...e.audioSource, bus, volume: (e.audioSource.volume ?? 1) * gain(bus) }; }) };
-  const script = { id: "sunrush-controller", source: `i=>(${sunrushController.toString()})(i,{${functions.join(",")}},${JSON.stringify(config)},(${sunrushJsonState.toString()}))` };
+  const extractTrack = entityId => {
+    const src = scene.entities.find(e => e.id === entityId)?.behaviors?.find(b => b.kind === "script")?.source ?? "";
+    const match = src.match(/const [a-z]=\[([0-9eE.,+-]+)\]/);
+    if (!match) { throw new Error(`Missing Sunrush track spline on ${entityId}`); }
+    const values = match[1].split(",").map(Number);
+    if (values.length === 0 || values.length % 3 !== 0 || values.some(v => !Number.isFinite(v))) { throw new Error(`Invalid Sunrush track spline on ${entityId}`); }
+    return values;
+  };
+  const script = { id: "sunrush-controller", language: "luau", source: createSunrushLuauScript(config, { player: extractTrack("racer-0"), ai: extractTrack("racer-1") }) };
   entities.find(e => e.id === "presentation").behaviors.push({ id: "controller", scriptId: script.id, maxCommands: 256, maxTickMs: 20, maxStateBytes: 131072 });
   const keyBindings = { start: ["Enter", "Return"], drift: ["ShiftLeft", "ShiftRight", "Shift"], item: ["Space", "KeyE", "E"], recover: ["KeyR", "R"], pause: ["KeyP", "P", "Escape", "Esc"], lookBack: ["KeyQ", "Q"],
     accelerate: ["KeyW", "W", "ArrowUp", "Up"], brake: ["KeyS", "S", "ArrowDown", "Down"], steerLeft: ["KeyA", "A", "ArrowLeft", "Left"], steerRight: ["KeyD", "D", "ArrowRight", "Right"] };

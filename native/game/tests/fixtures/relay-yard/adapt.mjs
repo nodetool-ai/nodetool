@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { CapsuleGeometry, Color } from "three";
 import { nativeGame3dDocument } from "@nodetool-ai/protocol/native-game";
-import { executeRelayScript, relayTrigger, relayCamera, relayController } from "./bindings.mjs";
+import { createRelayLuauScript } from "./bindings.mjs";
 
 export const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 const xyz = value => [value.x, value.y, value.z];
@@ -93,7 +93,7 @@ export function adaptRelayYard(source) {
     entities.push(entity); if (physical !== entity) { entities.push(physical); }
   }
   config.roles = roles; config.triggers = triggers;
-  scripts.push({ id: "relay-controller", source: `i => (${relayController.toString()})(i, {${functions.join(",")}}, (${executeRelayScript.toString()}), (${relayCamera.toString()}), (${relayTrigger.toString()}), ${JSON.stringify(config)})` });
+  scripts.push({ id: "relay-controller", language: "luau", source: createRelayLuauScript(config) });
   entities.find(entity => entity.id === idMap.player).behaviors.push({ id: "controller", scriptId: "relay-controller", maxCommands: 16, maxTickMs: 20 });
   const environment = { ...scene.environment, sky: { kind: "color" }, postProcessing: { enabled: true, toneMapping: "agx", antialias: "smaa", exposure: 1 } };
   const document = nativeGame3dDocument.parse({ schemaVersion: 4, engine: "native-cpp-1", dimension: "3d", id: "relay-yard-native", title: "Relay Yard", initialSceneId: scene.id,
