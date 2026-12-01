@@ -1,6 +1,6 @@
 find_package(Qt6 6.12 REQUIRED COMPONENTS QuickControls2 QuickShapes Network Svg)
 
-option(GAME_EDITOR_CHAT "Enable NodeTool.Chat assistant panel in game editor" OFF)
+option(GAME_EDITOR_CHAT "Enable NodeTool.Chat assistant panel in game editor" ON)
 option(GAME_EDITOR_MEDIA_PLAYER "Enable Qt Multimedia preview in game editor" ON)
 
 if(NOT TARGET nodetool_ui_primitives)

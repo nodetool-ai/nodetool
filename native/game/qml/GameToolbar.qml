@@ -272,9 +272,9 @@ Rectangle {
 
             Ui.ToolbarIconButton {
                 objectName: "toggleAssistantButton"
-                visible: root.editor.hasChat
+                visible: true
                 iconName: "autoAwesome"
-                accessibleName: qsTr("Toggle assistant panel")
+                accessibleName: qsTr("Toggle AI assistant panel")
                 active: root.assistantVisible
                 onClicked: root.toggleAssistantRequested()
             }

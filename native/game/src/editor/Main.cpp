@@ -1,5 +1,17 @@
 #include "EditorBootstrap.h"
 #include "EditorController.h"
+#if GAME_EDITOR_HAS_CHAT
+#include "runtime/ChatSession.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSettings>
+#include <QUrl>
+#include <QVariantList>
+#include <QVariantMap>
+#include <exception>
+#include <memory>
+#endif
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileInfo>
@@ -16,6 +28,197 @@
 #endif
 #include <iostream>
 using namespace nodetool::game;
+#if GAME_EDITOR_HAS_CHAT
+namespace {
+QVariantMap makeHostTool(const QString &name, const QString &description,
+                         const QVariantMap &properties, const QStringList &required) {
+  return {
+      {QStringLiteral("name"), name},
+      {QStringLiteral("description"), description},
+      {QStringLiteral("parameters"), QVariantMap{{QStringLiteral("type"), QStringLiteral("object")},
+                                                 {QStringLiteral("properties"), properties},
+                                                 {QStringLiteral("required"), required},
+                                                 {QStringLiteral("additionalProperties"), false}}}};
+}
+
+QVariantList buildGameHostTools() {
+  const QVariantMap stringProp{{QStringLiteral("type"), QStringLiteral("string")}};
+  const QVariantMap objectProp{{QStringLiteral("type"), QStringLiteral("object")}};
+  return {
+      makeHostTool(
+          QStringLiteral("game_get_state"),
+          QStringLiteral("Read the open native game summary, active scene, selection, playback "
+                         "state, scripts, and entities."),
+          {}, {}),
+      makeHostTool(QStringLiteral("game_select_scene"),
+                   QStringLiteral("Switch the active scene in the native game editor."),
+                   {{QStringLiteral("scene_id"), stringProp}}, {QStringLiteral("scene_id")}),
+      makeHostTool(QStringLiteral("game_select_entity"),
+                   QStringLiteral("Select an entity in the native game editor by id."),
+                   {{QStringLiteral("entity_id"), stringProp}}, {QStringLiteral("entity_id")}),
+      makeHostTool(
+          QStringLiteral("game_edit_script"),
+          QStringLiteral("Create or update a Luau script in the open game document."),
+          {{QStringLiteral("script_id"), stringProp}, {QStringLiteral("source"), stringProp}},
+          {QStringLiteral("script_id"), QStringLiteral("source")}),
+      makeHostTool(QStringLiteral("game_dispatch_rpc"),
+                   QStringLiteral("Forward a native-cpp-1 editor RPC JSON request to the open "
+                                  "game editor."),
+                   {{QStringLiteral("request"), objectProp}}, {QStringLiteral("request")}),
+  };
+}
+
+QVariantMap buildGameHostContext(const EditorController &controller) {
+  const QString dimension = controller.is2D() ? QStringLiteral("2d") : QStringLiteral("3d");
+  const QString gameId =
+      !controller.cloudGameId().isEmpty() ? controller.cloudGameId() : controller.documentId();
+  const QVariantMap gameState{
+      {QStringLiteral("surface"), QStringLiteral("game-editor")},
+      {QStringLiteral("title"), controller.documentTitle()},
+      {QStringLiteral("dimension"), dimension},
+      {QStringLiteral("path"), controller.path()},
+      {QStringLiteral("activeSceneId"), controller.activeSceneId()},
+      {QStringLiteral("entityCount"), controller.entityCount()},
+      {QStringLiteral("selectedIds"), controller.selectedIds()},
+      {QStringLiteral("playing"), controller.playing()},
+      {QStringLiteral("scriptLanguage"), QStringLiteral("luau")},
+  };
+  QVariantMap context = gameState;
+  if (!gameId.isEmpty()) {
+    context.insert(QStringLiteral("workflow_id"), gameId);
+  }
+  context.insert(QStringLiteral("ui_context"),
+                 QVariantMap{{QStringLiteral("source"), QStringLiteral("game_editor")},
+                             {QStringLiteral("surface"), QStringLiteral("game-editor")},
+                             {QStringLiteral("focused"),
+                              QVariantMap{{QStringLiteral("type"), QStringLiteral("game")},
+                                          {QStringLiteral("id"), gameId}}},
+                             {QStringLiteral("game"), gameState}});
+  return context;
+}
+
+QVariantMap executeGameHostTool(EditorController &controller, const QString &name,
+                                const QVariantMap &args, QString &error) {
+  if (name == QStringLiteral("game_get_state")) {
+    return {{QStringLiteral("ok"), true},
+            {QStringLiteral("title"), controller.documentTitle()},
+            {QStringLiteral("dimension"),
+             controller.is2D() ? QStringLiteral("2d") : QStringLiteral("3d")},
+            {QStringLiteral("activeSceneId"), controller.activeSceneId()},
+            {QStringLiteral("selectedIds"), controller.selectedIds()},
+            {QStringLiteral("entityCount"), controller.entityCount()},
+            {QStringLiteral("revision"), controller.revision()},
+            {QStringLiteral("playing"), controller.playing()},
+            {QStringLiteral("scripts"), controller.scripts()},
+            {QStringLiteral("entities"), controller.entities()}};
+  }
+  if (name == QStringLiteral("game_select_scene")) {
+    const QString sceneId = args.value(QStringLiteral("scene_id")).toString().trimmed();
+    if (sceneId.isEmpty()) {
+      error = QStringLiteral("scene_id must be a non-empty string.");
+      return {};
+    }
+    controller.selectScene(sceneId);
+    if (controller.activeSceneId() != sceneId) {
+      error = QStringLiteral("Scene not found: %1").arg(sceneId);
+      return {};
+    }
+    return {{QStringLiteral("ok"), true},
+            {QStringLiteral("activeSceneId"), controller.activeSceneId()}};
+  }
+  if (name == QStringLiteral("game_select_entity")) {
+    const QVariant rawId = args.value(QStringLiteral("entity_id"));
+    if (rawId.metaType().id() != QMetaType::QString) {
+      error = QStringLiteral("entity_id must be a string.");
+      return {};
+    }
+    const QString entityId = rawId.toString().trimmed();
+    if (entityId.isEmpty()) {
+      controller.clearSelection();
+      return {{QStringLiteral("ok"), true},
+              {QStringLiteral("selectedIds"), controller.selectedIds()}};
+    }
+    QString entitySceneId;
+    for (const QVariant &entry : controller.entities()) {
+      const QVariantMap row = entry.toMap();
+      if (row.value(QStringLiteral("id")).toString() == entityId) {
+        entitySceneId = row.value(QStringLiteral("sceneId")).toString();
+        break;
+      }
+    }
+    if (entitySceneId.isEmpty()) {
+      error = QStringLiteral("Entity not found: %1").arg(entityId);
+      return {};
+    }
+    if (entitySceneId != controller.activeSceneId()) {
+      controller.jumpToEntity(entitySceneId, entityId);
+    } else {
+      controller.select(entityId);
+    }
+    return {{QStringLiteral("ok"), true},
+            {QStringLiteral("activeSceneId"), controller.activeSceneId()},
+            {QStringLiteral("selectedIds"), controller.selectedIds()}};
+  }
+  if (name == QStringLiteral("game_edit_script")) {
+    const QString scriptId = args.value(QStringLiteral("script_id")).toString().trimmed();
+    const QVariant rawSource = args.value(QStringLiteral("source"));
+    if (scriptId.isEmpty() || rawSource.metaType().id() != QMetaType::QString) {
+      error = QStringLiteral("script_id and source must be strings.");
+      return {};
+    }
+    if (!controller.editScript(scriptId, rawSource.toString(), QStringLiteral("luau"))) {
+      error = controller.diagnostic().isEmpty()
+                  ? QStringLiteral("Failed to update script: %1").arg(scriptId)
+                  : controller.diagnostic();
+      return {};
+    }
+    return {{QStringLiteral("ok"), true},
+            {QStringLiteral("script_id"), scriptId},
+            {QStringLiteral("revision"), controller.revision()}};
+  }
+  if (name == QStringLiteral("game_dispatch_rpc")) {
+    const QVariant requestValue = args.value(QStringLiteral("request"));
+    QByteArray requestBytes;
+    if (requestValue.metaType().id() == QMetaType::QVariantMap) {
+      requestBytes = QJsonDocument(QJsonObject::fromVariantMap(requestValue.toMap()))
+                         .toJson(QJsonDocument::Compact);
+    } else if (requestValue.metaType().id() == QMetaType::QString) {
+      requestBytes = requestValue.toString().toUtf8();
+    } else {
+      error = QStringLiteral("request must be a JSON object.");
+      return {};
+    }
+    try {
+      const Json requestJson =
+          Json::parse(requestBytes.constData(), requestBytes.constData() + requestBytes.size());
+      const Json responseJson = controller.dispatch(requestJson);
+      const std::string dumped = responseJson.dump();
+      QJsonParseError parseError;
+      const QJsonDocument parsed =
+          QJsonDocument::fromJson(QByteArray::fromStdString(dumped), &parseError);
+      if (parseError.error != QJsonParseError::NoError) {
+        error = QStringLiteral("Failed to decode RPC response: %1").arg(parseError.errorString());
+        return {};
+      }
+      QVariant decoded;
+      if (parsed.isObject()) {
+        decoded = parsed.object().toVariantMap();
+      } else if (parsed.isArray()) {
+        decoded = parsed.array().toVariantList();
+      } else {
+        decoded = QString::fromStdString(dumped);
+      }
+      return {{QStringLiteral("ok"), true}, {QStringLiteral("result"), decoded}};
+    } catch (const std::exception &ex) {
+      error = QString::fromUtf8(ex.what());
+      return {};
+    }
+  }
+  error = QStringLiteral("Unknown game host tool: %1").arg(name);
+  return {};
+}
+} // namespace
+#endif
 int main(int argc, char **argv) {
   QGuiApplication app(argc, argv);
   QCommandLineParser parser;
@@ -95,6 +298,43 @@ int main(int argc, char **argv) {
     std::cerr << "Cannot bind editor agent socket\n";
     return 1;
   }
+
+#if GAME_EDITOR_HAS_CHAT
+  nt::chat::ChatSession chatSession;
+  const bool interactiveSession = !parser.isSet("screenshot") && !parser.isSet("quit-after");
+  if (interactiveSession) {
+    chatSession.usePreferences(std::make_unique<QSettings>("NodeTool", "GameEditorChat"));
+  }
+  controller.setAssistantSession(&chatSession);
+  const auto syncHostContext = [&chatSession, &controller] {
+    chatSession.setProperty("hostContext", buildGameHostContext(controller));
+  };
+  syncHostContext();
+  QObject::connect(&controller, &EditorController::documentChanged, &chatSession, syncHostContext);
+  QObject::connect(&controller, &EditorController::activeSceneChanged, &chatSession,
+                   syncHostContext);
+  QObject::connect(&controller, &EditorController::selectionChanged, &chatSession, syncHostContext);
+  QObject::connect(&controller, &EditorController::playbackChanged, &chatSession, syncHostContext);
+  QObject::connect(&controller, &EditorController::saveStateChanged, &chatSession, syncHostContext);
+  chatSession.setHostTools(buildGameHostTools());
+  QObject::connect(
+      &chatSession, &nt::chat::ChatSession::hostToolRequested, &controller,
+      [&chatSession, &controller](const QString &id, const QString &name, const QVariantMap &args) {
+        QString error;
+        const QVariantMap result = executeGameHostTool(controller, name, args, error);
+        chatSession.completeHostTool(id, result, error);
+      });
+  if (interactiveSession) {
+    QString serverUrl = parser.isSet("server") ? parser.value("server").trimmed() : QString();
+    if (serverUrl.isEmpty()) {
+      serverUrl = qEnvironmentVariable("NODETOOL_SERVER_URL").trimmed();
+    }
+    if (serverUrl.isEmpty()) {
+      serverUrl = QStringLiteral("http://127.0.0.1:7777");
+    }
+    chatSession.connectToServer(QUrl(serverUrl), qEnvironmentVariable("NODETOOL_TOKEN"));
+  }
+#endif
 
   if (parser.isSet("screenshot")) {
     const QString screenshotPath = parser.value("screenshot").trimmed();

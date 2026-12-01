@@ -87,6 +87,7 @@ function main() {
       `-DCMAKE_BUILD_TYPE=${configuration}`,
       "-DGAME_BUILD_PLAYER=ON",
       "-DGAME_BUILD_EDITOR=ON",
+      "-DGAME_EDITOR_CHAT=ON",
       ...(prefix ? [`-DCMAKE_PREFIX_PATH=${prefix}`] : [])
     ]);
   }

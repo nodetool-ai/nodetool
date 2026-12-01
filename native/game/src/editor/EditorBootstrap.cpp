@@ -26,6 +26,13 @@
 #endif
 
 Q_IMPORT_QML_PLUGIN(NodeTool_GameEditorPlugin)
+#if GAME_EDITOR_HAS_MEDIA_PLAYER
+Q_IMPORT_QML_PLUGIN(NodeTool_MediaPlayerPlugin)
+#endif
+#if GAME_EDITOR_HAS_CHAT
+Q_IMPORT_QML_PLUGIN(NodeTool_ChatPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
+#endif
 
 namespace nodetool::game {
 

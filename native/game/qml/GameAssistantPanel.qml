@@ -24,6 +24,11 @@ Item {
         active: root.chatActive
         visible: active
         source: active ? Qt.resolvedUrl("AssistantChatEmbed.qml") : ""
+        onLoaded: {
+            if (item) {
+                item.session = root.editor.assistantSession
+            }
+        }
     }
 
     Binding {
