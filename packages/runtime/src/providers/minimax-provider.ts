@@ -429,6 +429,11 @@ export class MinimaxProvider extends OpenAICompatProvider {
 
   override async getAvailableLanguageModels(): Promise<LanguageModel[]> {
     return [
+      {
+        id: "MiniMax-M3.1-Flash",
+        name: "MiniMax M3.1 Flash",
+        provider: "minimax"
+      },
       { id: "MiniMax-M3", name: "MiniMax M3", provider: "minimax" },
       { id: "MiniMax-M2.7", name: "MiniMax M2.7", provider: "minimax" },
       {
