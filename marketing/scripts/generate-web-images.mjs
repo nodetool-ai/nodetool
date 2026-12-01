@@ -24,7 +24,6 @@ const sku = "recipes/runs/2026-09-10-marketing-recipes-01/ecommerce-sku-visual-f
 // Width is the output width in pixels. Each copy is about twice the largest
 // CSS width the page shows it at.
 export const webImages = [
-  { source: "preview.png", output: "preview.webp", width: 1200 },
   ...[1, 2, 3, 4, 5].map((n) => ({
     source: `poster-singularity-${n}.png`,
     output: `poster-singularity-${n}-800.webp`,
