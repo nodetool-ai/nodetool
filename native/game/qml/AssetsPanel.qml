@@ -510,11 +510,18 @@ Item {
                             id: audioPreviewLoader
                             objectName: "assetAudioPreviewLoader"
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             active: root.editor.hasMediaPlayer
                                 && root.selectedKind === "audio"
                                 && root.selectedFileUrl.toString().length > 0
                             visible: active
                             source: active ? Qt.resolvedUrl("AudioPreviewEmbed.qml") : ""
+                            onLoaded: {
+                                if (item) {
+                                    item.source = root.selectedFileUrl
+                                    item.label = root.selectedName
+                                }
+                            }
                         }
 
                         Binding {
