@@ -98,7 +98,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build pkg-config libvulkan-dev \
-            mesa-vulkan-drivers vulkan-tools libgl1-mesa-dev libxkbcommon-dev libfontconfig1-dev libegl1 \
+            mesa-vulkan-drivers vulkan-tools vulkan-validationlayers libgl1-mesa-dev libxkbcommon-dev libfontconfig1-dev libegl1 \
             xvfb xauth libx11-xcb1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 \
             libxcb-xinerama0 libxcb-xkb1
@@ -120,6 +120,14 @@ jobs:
           QSG_RHI_BACKEND: vulkan
           QSG_INFO: "1"
         run: xvfb-run -a -s "-screen 0 1920x1080x24" node scripts/check-native-game-player.mjs
+      - name: Verify 0-error Vulkan and QRhi validation gate
+        env:
+          QT_QPA_PLATFORM: xcb
+          QSG_RHI_BACKEND: vulkan
+          QT_RHI_DEBUG_LAYER: "1"
+          QSG_RHI_DEBUG_LAYER: "1"
+          VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" node scripts/check-native-game-gpu-validation.mjs native/game/build-player
 
       - name: Verify native authoring tools
         run: node scripts/check-native-game-service.mjs
