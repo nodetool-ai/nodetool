@@ -23,5 +23,6 @@ if(BUILD_TESTING)
     COMMAND ${GAME_NODE_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/check-clang-format.mjs)
   set_tests_properties(native-game-clang-format PROPERTIES
-    LABELS "lint;format")
+    LABELS "lint;format"
+    SKIP_RETURN_CODE 77)
 endif()

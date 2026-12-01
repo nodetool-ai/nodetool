@@ -315,7 +315,7 @@ function emitFromJsonValueExpr(expr: string, t: TypeIR): string {
     case "boolean":
       return `${expr}.get<bool>()`;
     case "enum":
-      return `fromJsonString_${t.name}(${expr}.get_ref<const std::string&>()).value_or(${t.name}{})`;
+      return `detail::requireEnum<${t.name}>(${expr}, fromJsonString_${t.name}, ${cppStringLiteral(t.name)})`;
     case "struct":
       return `fromJson_${t.name}(${expr})`;
     case "indirect":
@@ -1189,7 +1189,9 @@ export function emitPortableCpp(
   cpp.push(...banner);
   cpp.push(`#include "${codecHeaderFileName}"`, "");
   cpp.push("#include <cctype>");
-  cpp.push("#include <cmath>", "");
+  cpp.push("#include <cmath>");
+  cpp.push("#include <limits>");
+  cpp.push("#include <stdexcept>", "");
   cpp.push(`namespace ${opts.namespaceName} {`, "");
   cpp.push(
     "OpaqueJson fromJson_OpaqueJson(const nlohmann::json& val) {",
@@ -1210,9 +1212,36 @@ export function emitPortableCpp(
     "    return std::string(sv.substr(start, end - start));",
     "}",
     "[[maybe_unused]] inline int64_t toInt64(const nlohmann::json& v) {",
-    "    if (v.is_number_integer()) return v.get<int64_t>();",
-    "    if (v.is_number_unsigned()) return static_cast<int64_t>(v.get<uint64_t>());",
-    "    return static_cast<int64_t>(v.get<double>());",
+    "    if (v.is_number_unsigned()) {",
+    "        const auto u = v.get<uint64_t>();",
+    "        if (u > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {",
+    '            throw std::invalid_argument("JSON unsigned integer out of int64_t range");',
+    "        }",
+    "        return static_cast<int64_t>(u);",
+    "    }",
+    "    if (v.is_number_integer()) {",
+    "        return v.get<int64_t>();",
+    "    }",
+    "    if (v.is_number_float()) {",
+    "        const double d = v.get<double>();",
+    "        if (!std::isfinite(d) || std::trunc(d) != d ||",
+    "            d < -9007199254740992.0 || d > 9007199254740992.0) {",
+    '            throw std::invalid_argument("JSON float is not a safe exact int64_t");',
+    "        }",
+    "        return static_cast<int64_t>(d);",
+    "    }",
+    '    throw std::invalid_argument("JSON value is not a valid int64_t");',
+    "}",
+    "template <typename EnumT, typename ParseFn>",
+    "[[maybe_unused]] inline EnumT requireEnum(const nlohmann::json& v, ParseFn parseFn, const char* typeName) {",
+    "    if (!v.is_string()) {",
+    '        throw std::invalid_argument(std::string("Expected string for enum ") + typeName);',
+    "    }",
+    "    const auto& s = v.get_ref<const std::string&>();",
+    "    if (const auto parsed = parseFn(s)) {",
+    "        return *parsed;",
+    "    }",
+    '    throw std::invalid_argument(std::string("Invalid enum value for ") + typeName + ": " + s);',
     "}",
     "}  // namespace detail",
     ""

@@ -191,6 +191,53 @@ describe("shared Zod v4 C++ IR walker (zod-cpp-ir)", () => {
     });
     expect(walkZodSchema([{ name: "Ok", schema: ok }]).findings).toEqual([]);
   });
+
+  it("emits checked toInt64 conversion and strict container enum decoding without silent fallback", () => {
+    const roleEnum = z.enum(["hero", "enemy", "npc"]);
+    const sample = z.strictObject({
+      count: z.number().int(),
+      roles: z.array(roleEnum),
+      roleByTag: z.record(z.string(), roleEnum),
+      pair: z.tuple([roleEnum, z.number().int()])
+    });
+
+    const walk = walkZodSchema([{ name: "ContainerSample", schema: sample }], {
+      typedRecords: true
+    });
+    expect(walk.findings).toEqual([]);
+
+    const files = emitPortableCpp(walk, {
+      headerFileName: "ContainerSample.h",
+      reflectionFileName: "ContainerSampleReflection.h",
+      namespaceName: "test::containers",
+      sourceLabel: "test",
+      regenerateCommand: "test"
+    });
+
+    // R7: safe checked toInt64 (unsigned range check before integer, finite/trunc/±2^53 float bounds)
+    expect(files.source).toContain("#include <limits>");
+    expect(files.source).toContain("#include <stdexcept>");
+    const unsignedIdx = files.source.indexOf("if (v.is_number_unsigned())");
+    const integerIdx = files.source.indexOf("if (v.is_number_integer())");
+    expect(unsignedIdx).toBeGreaterThan(-1);
+    expect(integerIdx).toBeGreaterThan(unsignedIdx);
+    expect(files.source).toContain(
+      "if (u > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))"
+    );
+    expect(files.source).toContain(
+      "if (!std::isfinite(d) || std::trunc(d) != d ||"
+    );
+    expect(files.source).toContain(
+      "d < -9007199254740992.0 || d > 9007199254740992.0"
+    );
+    expect(files.source).toContain('throw std::invalid_argument("JSON unsigned integer out of int64_t range")');
+    expect(files.source).toContain('throw std::invalid_argument("JSON float is not a safe exact int64_t")');
+
+    // R10: container enums (array, map, tuple) throw via detail::requireEnum instead of .value_or(...)
+    expect(files.source).toContain("inline EnumT requireEnum(");
+    expect(files.source).toContain("detail::requireEnum<");
+    expect(files.source).not.toContain(".value_or(");
+  });
 });
 
 describe("native/game C++ codegen parity", () => {

@@ -13,7 +13,7 @@
  *                    native/game/tests (excluding generated/ and build* directories).
  *   --fix            Apply `clang-format --style=file -i` to the selected files.
  *   --require-tool   Fail with exit code 1 if clang-format is unavailable on this host
- *                    (otherwise print a clear notice and exit 0).
+ *                    (otherwise print a clear notice and exit 77 for CTest skip).
  */
 
 import { spawnSync } from "node:child_process";
@@ -211,7 +211,7 @@ function main() {
       process.exit(1);
     }
     process.stdout.write(`clang-format check skipped: ${message}\n`);
-    process.exit(0);
+    process.exit(77);
   }
 
   // Verify clang-format parses native/game/.clang-format without errors.

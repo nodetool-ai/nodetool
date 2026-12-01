@@ -9,6 +9,7 @@
 #include <QVulkanInstance>
 #endif
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -163,6 +164,195 @@ schema::NativeGameEnvironment3D decodeSkyEnvJson(const Json &environment) {
     }
   }
   return typed;
+}
+
+struct SkyTestRhi {
+#if QT_CONFIG(vulkan)
+  std::unique_ptr<QVulkanInstance> vulkanInstance;
+#endif
+  std::unique_ptr<QOffscreenSurface> surface;
+  std::unique_ptr<QRhi> rhi;
+  std::string backendName;
+};
+
+SkyTestRhi createSkyTestRhi(const std::string &backendOverride,
+                            const QSurfaceFormat &glFormat) {
+  SkyTestRhi out;
+  std::string requested = backendOverride;
+  if (requested.empty()) {
+    requested = qgetenv("QSG_RHI_BACKEND").trimmed().toLower().toStdString();
+  } else {
+    std::transform(requested.begin(), requested.end(), requested.begin(),
+                   [](unsigned char c) { return char(std::tolower(c)); });
+  }
+  const bool debugLayer =
+      qEnvironmentVariableIntValue("QT_RHI_DEBUG_LAYER") != 0 ||
+      qEnvironmentVariableIntValue("QSG_RHI_DEBUG_LAYER") != 0;
+
+  const auto tryMetal = [&]() -> bool {
+#ifdef Q_OS_MACOS
+    QRhiMetalInitParams params;
+    out.rhi.reset(QRhi::create(QRhi::Metal, &params));
+    if (out.rhi) {
+      out.backendName = "Metal";
+      return true;
+    }
+#endif
+    return false;
+  };
+
+  const auto tryVulkan = [&]() -> bool {
+#if QT_CONFIG(vulkan)
+    auto instance = std::make_unique<QVulkanInstance>();
+    instance->setExtensions(
+        QRhiVulkanInitParams::preferredInstanceExtensions());
+    if (debugLayer) {
+      instance->setLayers({QByteArrayLiteral("VK_LAYER_KHRONOS_validation")});
+    }
+    require(instance->create(), "Vulkan instance creation");
+    QRhiVulkanInitParams params;
+    params.inst = instance.get();
+    out.rhi.reset(QRhi::create(QRhi::Vulkan, &params));
+    if (out.rhi) {
+      out.vulkanInstance = std::move(instance);
+      out.backendName = "Vulkan";
+      return true;
+    }
+#endif
+    (void)debugLayer;
+    return false;
+  };
+
+  const auto tryOpenGl = [&]() -> bool {
+#if QT_CONFIG(opengl)
+    QRhiGles2InitParams params;
+    params.format = glFormat;
+    out.surface.reset(QRhiGles2InitParams::newFallbackSurface(glFormat));
+    params.fallbackSurface = out.surface.get();
+    out.rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
+    if (out.rhi) {
+      out.backendName = "OpenGLES2";
+      return true;
+    }
+    out.surface.reset();
+#else
+    (void)glFormat;
+#endif
+    return false;
+  };
+
+  if (requested == "gl" || requested == "opengl" || requested == "gles2") {
+    require(tryOpenGl(), "OpenGL sky probe is unavailable");
+  } else if (requested == "metal") {
+    require(tryMetal(), "Metal sky probe is unavailable");
+  } else if (requested == "vulkan") {
+    require(tryVulkan(), "Vulkan sky probe is unavailable");
+  } else {
+#ifdef Q_OS_MACOS
+    require(tryMetal() || tryOpenGl(), "Actual GPU RHI creation");
+#else
+    require(tryVulkan() || tryOpenGl(), "Actual GPU RHI creation");
+#endif
+  }
+  require(bool(out.rhi), "Actual GPU RHI creation");
+  std::cout << "[rhi] backend=" << out.backendName << '\n' << std::flush;
+  return out;
+}
+
+void runSkyGpuVerification(QRhi *rhi, const Json &sky,
+                           const std::string &outputPrefix,
+                           const char *outputDir, const char *configPath) {
+  Json environment = {{"background", "#0b1018"}, {"sky", sky}};
+  QVector3D sun(0, .5F, -1);
+  if (configPath != nullptr) {
+    std::ifstream config(configPath);
+    Json input;
+    config >> input;
+    environment = input.at("environment");
+    const auto &s = input.at("sun");
+    sun = {s.at(0).get<float>(), s.at(1).get<float>(), s.at(2).get<float>()};
+  }
+  const auto typedEnvironment = decodeSkyEnvJson(environment);
+  Sky3D renderer;
+  QRhiCommandBuffer *commands = nullptr;
+  require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
+          "GPU frame starts");
+  renderer.prepareTyped(rhi, commands, typedEnvironment, sun);
+  QRhiReadbackResult readback;
+  bool completed = false;
+  readback.completed = [&] { completed = true; };
+  auto *read = rhi->nextResourceUpdateBatch();
+  read->readBackTexture(QRhiReadbackDescription(renderer.environmentTexture()),
+                        &readback);
+  commands->resourceUpdate(read);
+  require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess && completed,
+          "Atlas GPU readback completes");
+  require(readback.data.size() == 768 * 1024 * 8,
+          "Half-float PMREM atlas size");
+  const auto *half =
+      reinterpret_cast<const qfloat16 *>(readback.data.constData());
+  for (qsizetype i = 0; i < readback.data.size() / 2; ++i) {
+    require(std::isfinite(float(half[i])),
+            "Every PMREM atlas channel must be finite");
+  }
+  const auto first = skyReportToJsonFull(renderer);
+  const auto atlasId = renderer.environmentTexture()->globalResourceId(),
+             cubeId = renderer.cubeTexture()->globalResourceId();
+  require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
+          "Cache frame starts");
+  for (int i = 0; i < 120; ++i) {
+    renderer.prepareTyped(rhi, commands, typedEnvironment, sun);
+  }
+  require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
+          "Cache frame completes");
+  require(skyReportToJsonFull(renderer) == first &&
+              atlasId == renderer.environmentTexture()->globalResourceId() &&
+              cubeId == renderer.cubeTexture()->globalResourceId(),
+          "Steady sky frames retain builds and resources");
+  auto changed = environment;
+  changed["sky"]["intensity"] = .7;
+  require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
+          "Intensity frame starts");
+  renderer.prepareTyped(rhi, commands, decodeSkyEnvJson(changed), sun);
+  require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
+          "Intensity frame completes");
+  require(renderer.builds() == first.at("builds").get<std::size_t>(),
+          "Intensity changes do not rebuild PMREM");
+  if (outputDir != nullptr) {
+    Json probes = Json::array();
+    const std::vector<QVector3D> directions = {
+        {1, 0, 0},        {-1, 0, 0},       {0, 1, 0},
+        {0, -1, 0},       {0, 0, 1},        {0, 0, -1},
+        {.2F, .8F, -.6F}, {-.8F, .2F, .6F}, {.8F, -.2F, -.6F}};
+    for (const auto direction : directions) {
+      for (float roughness : {0.F, .1F, .21F, .305F, .4F, .8F, 1.F}) {
+        const float mip = std::clamp(roughnessMip(roughness), -2.F, 8.F),
+                    low = std::floor(mip), fraction = mip - low;
+        const auto value =
+            sample(readback.data, direction, low) * (1 - fraction) +
+            sample(readback.data, direction, std::min(8.F, low + 1)) * fraction;
+        probes.push_back(
+            {{"direction", {direction.x(), direction.y(), direction.z()}},
+             {"roughness", roughness},
+             {"rgb", {value.x(), value.y(), value.z()}}});
+      }
+    }
+    std::filesystem::path output(outputDir);
+    std::filesystem::create_directories(output);
+    std::ofstream raw(output / (outputPrefix + "-atlas.rgba16f"),
+                      std::ios::binary);
+    raw.write(readback.data.constData(), readback.data.size());
+    std::ofstream report(output / (outputPrefix + "-sky.json"));
+    report << Json{{"report", first}, {"probes", probes}}.dump(2) << '\n';
+  }
+  renderer.reset();
+  require(renderer.textureBytes() == 0, "Sky reset releases its textures");
+  require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
+          "Restore frame starts");
+  renderer.prepareTyped(rhi, commands, typedEnvironment, sun);
+  require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
+          "Restore frame completes");
+  require(renderer.builds() == 1, "Sky rebuilds after reset");
 }
 } // namespace
 int main(int argc, char **argv) {
@@ -425,6 +615,14 @@ int main(int argc, char **argv) {
         }
         require(decodedUnsupportedRejected,
                 "Decoded unsupported sky kind rejected");
+
+        if (!qgetenv("QSG_RHI_BACKEND").trimmed().isEmpty() ||
+            qEnvironmentVariableIntValue("QT_RHI_DEBUG_LAYER") != 0 ||
+            qEnvironmentVariableIntValue("QSG_RHI_DEBUG_LAYER") != 0) {
+          auto gpuRhi = createSkyTestRhi("", format);
+          runSkyGpuVerification(gpuRhi.rhi.get(), sky, gpuRhi.backendName,
+                                nullptr, nullptr);
+        }
 #endif
       }
     }
@@ -440,128 +638,9 @@ int main(int argc, char **argv) {
                 "Sky shader test resource registration");
       }
       const std::string backend = argv[2];
-#if QT_CONFIG(vulkan)
-      QVulkanInstance instance;
-#endif
-      std::unique_ptr<QOffscreenSurface> surface;
-      std::unique_ptr<QRhi> rhi;
-      if (backend == "gl") {
-#if QT_CONFIG(opengl)
-        QRhiGles2InitParams params;
-        params.format = format;
-        surface.reset(QRhiGles2InitParams::newFallbackSurface(format));
-        params.fallbackSurface = surface.get();
-        rhi.reset(QRhi::create(QRhi::OpenGLES2, &params));
-#else
-        throw std::runtime_error("OpenGL sky probe is unavailable");
-#endif
-      } else {
-#if QT_CONFIG(vulkan)
-        instance.setExtensions(
-            QRhiVulkanInitParams::preferredInstanceExtensions());
-        require(instance.create(), "Vulkan instance creation");
-        QRhiVulkanInitParams params;
-        params.inst = &instance;
-        rhi.reset(QRhi::create(QRhi::Vulkan, &params));
-#else
-        throw std::runtime_error("Vulkan sky probe is unavailable");
-#endif
-      }
-      require(bool(rhi), "Actual GPU RHI creation");
-      Json environment = {{"background", "#0b1018"}, {"sky", sky}};
-      QVector3D sun(0, .5F, -1);
-      if (argc >= 5) {
-        std::ifstream config(argv[4]);
-        Json input;
-        config >> input;
-        environment = input.at("environment");
-        const auto &s = input.at("sun");
-        sun = {s.at(0).get<float>(), s.at(1).get<float>(),
-               s.at(2).get<float>()};
-      }
-      const auto typedEnvironment = decodeSkyEnvJson(environment);
-      Sky3D renderer;
-      QRhiCommandBuffer *commands = nullptr;
-      require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
-              "GPU frame starts");
-      renderer.prepareTyped(rhi.get(), commands, typedEnvironment, sun);
-      QRhiReadbackResult readback;
-      bool completed = false;
-      readback.completed = [&] { completed = true; };
-      auto *read = rhi->nextResourceUpdateBatch();
-      read->readBackTexture(
-          QRhiReadbackDescription(renderer.environmentTexture()), &readback);
-      commands->resourceUpdate(read);
-      require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess && completed,
-              "Atlas GPU readback completes");
-      require(readback.data.size() == 768 * 1024 * 8,
-              "Half-float PMREM atlas size");
-      const auto *half =
-          reinterpret_cast<const qfloat16 *>(readback.data.constData());
-      for (qsizetype i = 0; i < readback.data.size() / 2; ++i) {
-        require(std::isfinite(float(half[i])),
-                "Every PMREM atlas channel must be finite");
-      }
-      const auto first = skyReportToJsonFull(renderer);
-      const auto atlasId = renderer.environmentTexture()->globalResourceId(),
-                 cubeId = renderer.cubeTexture()->globalResourceId();
-      require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
-              "Cache frame starts");
-      for (int i = 0; i < 120; ++i) {
-        renderer.prepareTyped(rhi.get(), commands, typedEnvironment, sun);
-      }
-      require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
-              "Cache frame completes");
-      require(skyReportToJsonFull(renderer) == first &&
-                  atlasId ==
-                      renderer.environmentTexture()->globalResourceId() &&
-                  cubeId == renderer.cubeTexture()->globalResourceId(),
-              "Steady sky frames retain builds and resources");
-      auto changed = environment;
-      changed["sky"]["intensity"] = .7;
-      require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
-              "Intensity frame starts");
-      renderer.prepareTyped(rhi.get(), commands, decodeSkyEnvJson(changed),
-                            sun);
-      require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
-              "Intensity frame completes");
-      require(renderer.builds() == first.at("builds").get<std::size_t>(),
-              "Intensity changes do not rebuild PMREM");
-      Json probes = Json::array();
-      const std::vector<QVector3D> directions = {
-          {1, 0, 0},        {-1, 0, 0},       {0, 1, 0},
-          {0, -1, 0},       {0, 0, 1},        {0, 0, -1},
-          {.2F, .8F, -.6F}, {-.8F, .2F, .6F}, {.8F, -.2F, -.6F}};
-      for (const auto direction : directions) {
-        for (float roughness : {0.F, .1F, .21F, .305F, .4F, .8F, 1.F}) {
-          const float mip = std::clamp(roughnessMip(roughness), -2.F, 8.F),
-                      low = std::floor(mip), fraction = mip - low;
-          const auto value =
-              sample(readback.data, direction, low) * (1 - fraction) +
-              sample(readback.data, direction, std::min(8.F, low + 1)) *
-                  fraction;
-          probes.push_back(
-              {{"direction", {direction.x(), direction.y(), direction.z()}},
-               {"roughness", roughness},
-               {"rgb", {value.x(), value.y(), value.z()}}});
-        }
-      }
-      std::filesystem::path output(argv[3]);
-      std::filesystem::create_directories(output);
-      std::ofstream raw(output / (backend + "-atlas.rgba16f"),
-                        std::ios::binary);
-      raw.write(readback.data.constData(), readback.data.size());
-      std::ofstream report(output / (backend + "-sky.json"));
-      report << Json{{"report", first}, {"probes", probes}}.dump(2) << '\n';
-      renderer.reset();
-      require(renderer.textureBytes() == 0,
-              "Sky reset releases its textures");
-      require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
-              "Restore frame starts");
-      renderer.prepareTyped(rhi.get(), commands, typedEnvironment, sun);
-      require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
-              "Restore frame completes");
-      require(renderer.builds() == 1, "Sky rebuilds after reset");
+      auto gpuRhi = createSkyTestRhi(backend, format);
+      runSkyGpuVerification(gpuRhi.rhi.get(), sky, backend, argv[3],
+                            argc >= 5 ? argv[4] : nullptr);
     }
     std::cout << "Procedural sky rays, PMREM, cache and reset passed\n";
   } catch (const std::exception &error) {

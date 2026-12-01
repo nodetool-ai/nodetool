@@ -17,20 +17,24 @@ const VALIDATION_ERROR_PATTERNS = [
   /\bVUID-[A-Za-z0-9_-]+/,
   /UNASSIGNED-CoreValidation/i,
   /MTLDebug.*failed assertion/i,
+  /MTL.*failed assertion/i,
   /Metal API Validation.*failed/i,
   /-[A-Za-z0-9_]+ validateWithDevice:.*failed/i,
   /QRhiVulkan:.*validation error/i,
   /QRhiMetal:.*validation error/i
 ];
 
+const SKIP_PATTERN = /\bSKIP\s+:/;
+const RHI_BACKEND_PATTERN = /\[rhi\]\s+backend=([A-Za-z0-9_+-]+)/i;
+
 const SUITES = [
-  { bin: "game-render-tests", offscreen: true },
-  { bin: "game-postfx-tests", offscreen: false },
-  { bin: "game-sky3d-tests", offscreen: true },
-  { bin: "game-effects3d-tests", offscreen: false },
-  { bin: "game-decals3d-tests", offscreen: false },
-  { bin: "game-hud3d-tests", offscreen: true },
-  { bin: "game-material-render-tests", offscreen: false }
+  { bin: "game-render-tests", offscreen: true, requireRhiBackendLine: false },
+  { bin: "game-postfx-tests", offscreen: false, requireRhiBackendLine: true },
+  { bin: "game-sky3d-tests", offscreen: true, requireRhiBackendLine: true },
+  { bin: "game-effects3d-tests", offscreen: false, requireRhiBackendLine: false },
+  { bin: "game-decals3d-tests", offscreen: false, requireRhiBackendLine: false },
+  { bin: "game-hud3d-tests", offscreen: true, requireRhiBackendLine: false },
+  { bin: "game-material-render-tests", offscreen: false, requireRhiBackendLine: false }
 ];
 
 const isMac = process.platform === "darwin";
@@ -67,23 +71,70 @@ for (const suite of SUITES) {
     maxBuffer: 16 * 1024 * 1024
   });
   const combined = `${res.stdout ?? ""}\n${res.stderr ?? ""}`;
+  const lines = combined.split(/\r?\n/);
   const matched = [];
-  for (const line of combined.split(/\r?\n/)) {
+  const skipped = [];
+  const reportedBackends = [];
+  for (const line of lines) {
     if (VALIDATION_ERROR_PATTERNS.some((re) => re.test(line))) {
       matched.push(line.trim());
     }
+    if (SKIP_PATTERN.test(line)) {
+      skipped.push(line.trim());
+    }
+    const backendMatch = line.match(RHI_BACKEND_PATTERN);
+    if (backendMatch) {
+      reportedBackends.push(backendMatch[1].trim().toLowerCase());
+    }
   }
-  if (res.status !== 0) {
-    failures.push(
-      `${suite.bin}: exited with code ${res.status}\n${combined.slice(-2000)}`
-    );
-  } else if (matched.length > 0) {
-    failures.push(
+
+  const requestedBackend = (env.QSG_RHI_BACKEND || "").trim().toLowerCase();
+  const expectedBackend = isMac
+    ? (requestedBackend || "metal")
+    : (requestedBackend === "vulkan" ? "vulkan" : "");
+
+  const suiteFailures = [];
+  if (res.error || res.signal || res.status !== 0) {
+    const detail = res.error
+      ? res.error.message
+      : res.signal
+        ? `terminated by signal ${res.signal}`
+        : `exited with code ${res.status}`;
+    suiteFailures.push(`${suite.bin}: ${detail}\n${combined.slice(-2000)}`);
+  }
+  if (matched.length > 0) {
+    suiteFailures.push(
       `${suite.bin}: detected ${matched.length} graphics validation error(s):\n` +
         matched.slice(0, 10).map((m) => `  - ${m}`).join("\n")
     );
+  }
+  if (skipped.length > 0) {
+    suiteFailures.push(
+      `${suite.bin}: detected ${skipped.length} skipped test(s) (QSKIP cannot pass GPU validation):\n` +
+        skipped.slice(0, 10).map((s) => `  - ${s}`).join("\n")
+    );
+  }
+  if (expectedBackend) {
+    if (suite.requireRhiBackendLine && reportedBackends.length === 0) {
+      suiteFailures.push(
+        `${suite.bin}: expected [rhi] backend=${expectedBackend} in test output, but no [rhi] backend line was emitted`
+      );
+    } else if (reportedBackends.length > 0) {
+      const unexpected = reportedBackends.filter((b) => b !== expectedBackend);
+      if (unexpected.length > 0 || !reportedBackends.includes(expectedBackend)) {
+        suiteFailures.push(
+          `${suite.bin}: expected RHI backend=${expectedBackend}, observed [${[...new Set(reportedBackends)].join(", ")}]`
+        );
+      }
+    }
+  }
+
+  if (suiteFailures.length > 0) {
+    failures.push(...suiteFailures);
   } else {
-    process.stdout.write(`GPU validation OK: ${suite.bin}\n`);
+    const backendSuffix =
+      reportedBackends.length > 0 ? ` (${[...new Set(reportedBackends)].join(", ")})` : "";
+    process.stdout.write(`GPU validation OK: ${suite.bin}${backendSuffix}\n`);
   }
 }
 

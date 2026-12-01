@@ -9,12 +9,16 @@
 #include <QImage>
 #include <QOffscreenSurface>
 #include <QSurfaceFormat>
+#if QT_CONFIG(vulkan)
+#include <QVulkanInstance>
+#endif
 #include <QtTest>
 #include <qfloat16.h>
 #include <rhi/qrhi.h>
 #include <rhi/qrhi_platform.h>
 #include <array>
 #include <bit>
+#include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,23 +26,97 @@ static void initializeShaders() { Q_INIT_RESOURCE(game_pbr_shaders); }
 using namespace nodetool::game;
 namespace {
 struct TestRhi {
+#if QT_CONFIG(vulkan)
+  std::unique_ptr<QVulkanInstance> vulkanInstance;
+#endif
   std::unique_ptr<QOffscreenSurface> surface;
   std::unique_ptr<QRhi> rhi;
+  std::string backendName;
 };
 TestRhi createTestRhi() {
   TestRhi out;
-  QRhiGles2InitParams init;
+  const QByteArray requested = qgetenv("QSG_RHI_BACKEND").trimmed().toLower();
+  const bool debugLayer =
+      qEnvironmentVariableIntValue("QT_RHI_DEBUG_LAYER") != 0 ||
+      qEnvironmentVariableIntValue("QSG_RHI_DEBUG_LAYER") != 0;
+
+  const auto tryMetal = [&]() -> bool {
 #ifdef Q_OS_MACOS
-  QSurfaceFormat format;
-  format.setVersion(3, 3);
-  format.setProfile(QSurfaceFormat::CoreProfile);
-  init.format = format;
-  out.surface.reset(QRhiGles2InitParams::newFallbackSurface(format));
-#else
-  out.surface.reset(QRhiGles2InitParams::newFallbackSurface());
+    QRhiMetalInitParams params;
+    out.rhi.reset(QRhi::create(QRhi::Metal, &params));
+    if (out.rhi) {
+      out.backendName = "Metal";
+      return true;
+    }
 #endif
-  init.fallbackSurface = out.surface.get();
-  out.rhi.reset(QRhi::create(QRhi::OpenGLES2, &init));
+    return false;
+  };
+
+  const auto tryVulkan = [&]() -> bool {
+#if QT_CONFIG(vulkan)
+    auto instance = std::make_unique<QVulkanInstance>();
+    instance->setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
+    if (debugLayer) {
+      instance->setLayers({QByteArrayLiteral("VK_LAYER_KHRONOS_validation")});
+    }
+    if (!instance->create()) {
+      return false;
+    }
+    QRhiVulkanInitParams params;
+    params.inst = instance.get();
+    out.rhi.reset(QRhi::create(QRhi::Vulkan, &params));
+    if (out.rhi) {
+      out.vulkanInstance = std::move(instance);
+      out.backendName = "Vulkan";
+      return true;
+    }
+#endif
+    (void)debugLayer;
+    return false;
+  };
+
+  const auto tryOpenGl = [&]() -> bool {
+    QRhiGles2InitParams init;
+#ifdef Q_OS_MACOS
+    if (QGuiApplication::platformName() == QLatin1String("offscreen")) {
+      return false;
+    }
+    QSurfaceFormat format;
+    format.setVersion(3, 3);
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    init.format = format;
+    out.surface.reset(QRhiGles2InitParams::newFallbackSurface(format));
+#else
+    out.surface.reset(QRhiGles2InitParams::newFallbackSurface());
+#endif
+    init.fallbackSurface = out.surface.get();
+    out.rhi.reset(QRhi::create(QRhi::OpenGLES2, &init));
+    if (out.rhi) {
+      out.backendName = "OpenGLES2";
+      return true;
+    }
+    out.surface.reset();
+    return false;
+  };
+
+  bool ok = false;
+  if (requested == "vulkan") {
+    ok = tryVulkan();
+  } else if (requested == "metal") {
+    ok = tryMetal();
+  } else if (requested == "opengl" || requested == "gl" || requested == "gles2") {
+    ok = tryOpenGl();
+  } else {
+#ifdef Q_OS_MACOS
+    ok = tryMetal() || tryOpenGl();
+#else
+    ok = tryOpenGl() || tryVulkan();
+#endif
+  }
+
+  if (ok && out.rhi) {
+    std::cout << "[rhi] backend=" << out.backendName << '\n' << std::flush;
+  }
   return out;
 }
 template <typename Fn>
@@ -69,7 +147,7 @@ private slots:
     initializeShaders();
     auto testRhi = createTestRhi();
     auto &rhi = testRhi.rhi;
-    QVERIFY2(rhi != nullptr, "PostFX pixel tests require a real OpenGL QRhi");
+    QVERIFY2(rhi != nullptr, "PostFX pixel tests require a real GPU QRhi");
     PostFX3D post;
     constexpr int width = 128, height = 96;
     std::vector<qfloat16> logical(width * height * 4);
@@ -128,7 +206,7 @@ private slots:
     initializeShaders();
     auto testRhi = createTestRhi();
     auto &rhi = testRhi.rhi;
-    QVERIFY2(rhi != nullptr, "PostFX typed tests require a real OpenGL QRhi");
+    QVERIFY2(rhi != nullptr, "PostFX typed tests require a real GPU QRhi");
 
     PostFX3D post;
     const PostFXReport3D initialReport = post.reportTyped();
@@ -314,7 +392,7 @@ private slots:
     initializeShaders();
     auto testRhi = createTestRhi();
     auto &rhi = testRhi.rhi;
-    QVERIFY2(rhi != nullptr, "PostFX NaN/Inf tests require a real OpenGL QRhi");
+    QVERIFY2(rhi != nullptr, "PostFX NaN/Inf tests require a real GPU QRhi");
 
     PostFX3D post;
     constexpr int width = 128, height = 96;
@@ -491,7 +569,7 @@ private slots:
     initializeShaders();
     auto testRhi = createTestRhi();
     auto &rhi = testRhi.rhi;
-    QVERIFY2(rhi != nullptr, "PostFX bloom stability tests require a real OpenGL QRhi");
+    QVERIFY2(rhi != nullptr, "PostFX bloom stability tests require a real GPU QRhi");
 
     PostFX3D post;
     constexpr int width = 128, height = 96;
@@ -658,7 +736,7 @@ private slots:
   void scene2dBatchesSameAtlasSprites() {
     auto testRhi = createTestRhi();
     auto &rhi = testRhi.rhi;
-    QVERIFY2(rhi != nullptr, "Scene2D batching tests require a real OpenGL QRhi");
+    QVERIFY2(rhi != nullptr, "Scene2D batching tests require a real GPU QRhi");
 
     constexpr int width = 128, height = 96;
     std::unique_ptr<QRhiTexture> colorTex(rhi->newTexture(

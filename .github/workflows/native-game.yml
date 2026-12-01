@@ -165,3 +165,47 @@ jobs:
           NODETOOL_NATIVE_GAME_PLAYER: ${{ github.workspace }}/native/game/build-player/game-player
           NODETOOL_NATIVE_GAME_RUNTIME_DIR: ${{ runner.temp }}/native-game-runtime
         run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test --workspace=packages/agents -- capabilities-native-cpp-game.test.ts
+
+  macos-metal-validation:
+    name: macOS Metal GPU validation gate
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: ".nvmrc"
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install build tools and Qt
+        run: |
+          brew install ninja
+          python -m pip install aqtinstall==3.3.0
+          python -m aqt install-qt mac desktop "$QT_VERSION" clang_64 -m qtshadertools -O "$RUNNER_TEMP/qt"
+          echo "NODETOOL_GAME_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/macos" >> "$GITHUB_ENV"
+      - name: Build native GPU test suites
+        run: |
+          cmake -S native/game -B native/game/build-player -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DGAME_BUILD_PLAYER=ON \
+            -DGAME_BUILD_EDITOR=OFF \
+            -DCMAKE_PREFIX_PATH="$NODETOOL_GAME_QT_PREFIX"
+          cmake --build native/game/build-player --parallel 4 --target \
+            game-render-tests \
+            game-postfx-tests \
+            game-sky3d-tests \
+            game-effects3d-tests \
+            game-decals3d-tests \
+            game-hud3d-tests \
+            game-material-render-tests
+      - name: Verify 0-error Metal and QRhi validation gate
+        env:
+          MTL_DEBUG_LAYER: "1"
+          MTL_DEBUG_LAYER_WARNING_MODE: nslog
+          QT_RHI_DEBUG_LAYER: "1"
+          QSG_RHI_DEBUG_LAYER: "1"
+        run: node scripts/check-native-game-gpu-validation.mjs native/game/build-player

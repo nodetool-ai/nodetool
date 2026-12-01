@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
  * Enforces unidirectional CMake library layer boundaries in native/game:
- * parses native/game/cmake/{Portable,Audio,Animation,Dependencies,Scripts,Assets,Player,Editor}.cmake
+ * parses native/game/CMakeLists.txt and every native/game/cmake/*.cmake module
  * and verifies target link edges, transitive dependency isolation, DAG acyclicity,
  * source ownership, and World.cpp RTTI-disabled compile options.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const gameDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const cmakeDir = join(gameDir, "cmake");
 
-const CMAKE_FILES = [
+const REQUIRED_CMAKE_MODULES = [
   "Portable.cmake",
   "Audio.cmake",
   "Animation.cmake",
@@ -124,7 +124,10 @@ function parseCmakeCommands(text, fileName) {
       if (ch === ")") {
         depth -= 1;
         i += 1;
-        break;
+        if (depth === 0) {
+          break;
+        }
+        continue;
       }
       if (ch === "(") {
         depth += 1;
@@ -190,12 +193,33 @@ function ensureSet(map, key) {
   return set;
 }
 
-for (const fileName of CMAKE_FILES) {
-  const fullPath = join(cmakeDir, fileName);
-  if (!existsSync(fullPath)) {
-    violations.push(`Missing expected CMake module: native/game/cmake/${fileName}`);
-    continue;
+const cmakeFilesToScan = [];
+const rootCmakePath = join(gameDir, "CMakeLists.txt");
+if (existsSync(rootCmakePath)) {
+  cmakeFilesToScan.push(rootCmakePath);
+} else {
+  violations.push("Missing expected root CMake file: native/game/CMakeLists.txt");
+}
+
+if (existsSync(cmakeDir)) {
+  const discoveredModules = readdirSync(cmakeDir)
+    .filter((entry) => entry.endsWith(".cmake"))
+    .sort();
+  const discoveredSet = new Set(discoveredModules);
+  for (const requiredModule of REQUIRED_CMAKE_MODULES) {
+    if (!discoveredSet.has(requiredModule)) {
+      violations.push(`Missing expected CMake module: native/game/cmake/${requiredModule}`);
+    }
   }
+  for (const fileName of discoveredModules) {
+    cmakeFilesToScan.push(join(cmakeDir, fileName));
+  }
+} else {
+  violations.push("Missing expected CMake directory: native/game/cmake");
+}
+
+for (const fullPath of cmakeFilesToScan) {
+  const fileName = relative(gameDir, fullPath).replace(/\\/g, "/");
   const text = readFileSync(fullPath, "utf8");
   const commands = parseCmakeCommands(text, fileName);
 
@@ -326,7 +350,7 @@ function computeReachable(root) {
 }
 
 const isJsonDep = (dep) => dep === "nlohmann_json" || dep.startsWith("nlohmann_json::");
-const isQtDep = (dep) => dep.startsWith("Qt6::");
+const isQtDep = (dep) => dep.startsWith("Qt6::") || dep.startsWith("Qt::");
 
 function checkForbidden(target, matchers, reason) {
   const reachable = computeReachable(target);
@@ -418,5 +442,5 @@ if (violations.length > 0) {
 }
 
 process.stdout.write(
-  `CMake layer-boundary check OK: ${declaredLibraries.size} library targets verified across ${CMAKE_FILES.length} CMake modules (DAG acyclic, lower layers JSON/Qt/QuickJS-free, World.cpp RTTI-disabled).\n`
+  `CMake layer-boundary check OK: ${declaredLibraries.size} library targets verified across ${cmakeFilesToScan.length} CMake files (DAG acyclic, lower layers JSON/Qt/QuickJS-free, World.cpp RTTI-disabled).\n`
 );
