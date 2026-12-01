@@ -1,13 +1,39 @@
 #include "AccountJobs.h"
 #include <QDateTime>
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QJsonDocument> // json-boundary: tRPC HTTP wire codec
+#include <QJsonObject> // json-boundary: tRPC HTTP wire boundary
 #include <QNetworkReply>
 #include <QUrlQuery>
 #include <utility>
 #include "nodetool/account/qt/ServerToken.h"
 
 namespace nodetool::node_editor {
+QJsonObject AccountJobRow::toJson() const { // json-boundary: legacy JSON facade
+    auto obj = QJsonObject::fromVariantMap(fields); // json-boundary: legacy JSON facade
+    obj.insert(QStringLiteral("id"), id);
+    if (!workflowId.isEmpty()) { obj.insert(QStringLiteral("workflow_id"), workflowId); }
+    if (!name.isEmpty()) { obj.insert(QStringLiteral("name"), name); }
+    obj.insert(QStringLiteral("status"), status);
+    return obj;
+}
+QVariantMap AccountJobAsset::toVariantMap() const {
+    return {{QStringLiteral("id"), id}, {QStringLiteral("name"), name}, {QStringLiteral("content_type"), contentType},
+            {QStringLiteral("get_url"), getUrl}, {QStringLiteral("thumb_url"), thumbUrl}};
+}
+QJsonObject AccountJobAsset::toJson() const { // json-boundary: legacy JSON facade
+    return QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("name"), name}, {QStringLiteral("content_type"), contentType}, // json-boundary: legacy JSON facade
+                       {QStringLiteral("get_url"), getUrl}, {QStringLiteral("thumb_url"), thumbUrl}};
+}
+QJsonArray AccountJobs::rows() const { // json-boundary: legacy JSON facade
+    QJsonArray result; // json-boundary: legacy JSON facade
+    for (const auto &row : m_rows) { result.append(row.toJson()); }
+    return result;
+}
+QJsonArray AccountJobs::outputs(const QString &id) const { // json-boundary: legacy JSON facade
+    QJsonArray result; // json-boundary: legacy JSON facade
+    for (const auto &asset : m_outputs.value(id)) { result.append(asset.toJson()); }
+    return result;
+}
 QSharedPointer<AccountJobs> AccountJobs::acquire(const QUrl &base, const QString &token, const QString &user) {
     // native-rules #14: function-static mutable cache of AccountJobs, shared across tabs
     static QHash<QString, QWeakPointer<AccountJobs>> caches;
@@ -29,10 +55,10 @@ QSharedPointer<AccountJobs> AccountJobs::acquire(const QUrl &base, const QString
 AccountJobs::AccountJobs(QUrl base, QString token)
     : m_network(this), m_base(std::move(base)), m_token(std::move(token)) {}
 
-void AccountJobs::request(const QString &procedure, const QJsonObject &input, bool mutation,
-                          std::function<void(QJsonObject, QString)> callback) {
+void AccountJobs::request(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC HTTP wire boundary
+                          std::function<void(QJsonObject, QString)> callback) { // json-boundary: tRPC HTTP wire boundary
     auto url = m_base.resolved(QUrl("/trpc/" + procedure));
-    const auto bytes = QJsonDocument(input).toJson(QJsonDocument::Compact);
+    const auto bytes = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: tRPC HTTP wire codec
     if (!mutation) {
         QUrlQuery query;
         query.addQueryItem("input", QString::fromUtf8(bytes));
@@ -46,7 +72,7 @@ void AccountJobs::request(const QString &procedure, const QJsonObject &input, bo
     auto reply = mutation ? m_network.post(request, bytes) : m_network.get(request);
     connect(reply, &QNetworkReply::finished, this, [reply, callback = std::move(callback)] {
         const auto bytes = reply->readAll();
-        const auto envelope = QJsonDocument::fromJson(bytes).object();
+        const auto envelope = QJsonDocument::fromJson(bytes).object(); // json-boundary: tRPC HTTP wire codec
         auto data = envelope["result"].toObject()["data"].toObject();
         if (data["json"].isObject()) {
             data = data["json"].toObject();
@@ -68,27 +94,30 @@ void AccountJobs::refresh(bool staleOnly) {
         return;
     }
     m_loading = true;
-    request("jobs.list", {{"limit", 20}}, false, [this](QJsonObject data, QString error) {
+    request("jobs.list", {{"limit", 20}}, false, [this](QJsonObject data, QString error) { // json-boundary: tRPC HTTP wire boundary
         m_loading = false;
         if (!error.isEmpty() && error != m_error) {
             m_error = error;
             emit changed();
         }
         if (error.isEmpty()) {
-            m_rows = data["jobs"].toArray();
+            m_rows.clear();
             // A refresh replaces the rows, so names fetched before fill in again
             // and only workflows not asked about yet are fetched.
             QSet<QString> workflows;
-            for (qsizetype i = 0; i < m_rows.size(); ++i) {
-                auto row = m_rows[i].toObject();
-                if (!row["name"].toString().isEmpty()) { continue; }
-                const auto id = row["workflow_id"].toString();
-                if (m_workflowNames.contains(id)) {
-                    row["name"] = m_workflowNames.value(id);
-                    m_rows[i] = row;
-                } else if (!id.isEmpty() && !m_namesRequested.contains(id)) {
-                    workflows.insert(id);
+            for (const auto &entry : data["jobs"].toArray()) {
+                const auto obj = entry.toObject();
+                AccountJobRow row{obj["id"].toString(), obj["workflow_id"].toString(), obj["name"].toString(),
+                                  obj["status"].toString(), obj.toVariantMap()};
+                if (row.name.isEmpty()) {
+                    if (m_workflowNames.contains(row.workflowId)) {
+                        row.name = m_workflowNames.value(row.workflowId);
+                        row.fields.insert(QStringLiteral("name"), row.name);
+                    } else if (!row.workflowId.isEmpty() && !m_namesRequested.contains(row.workflowId)) {
+                        workflows.insert(row.workflowId);
+                    }
                 }
+                m_rows.append(std::move(row));
             }
             m_error.clear();
             m_updated = QDateTime::currentMSecsSinceEpoch();
@@ -96,7 +125,7 @@ void AccountJobs::refresh(bool staleOnly) {
             loadOutputs();
             for (const auto &id : workflows) {
                 m_namesRequested.insert(id);
-                request("workflows.get", {{"id", id}}, false, [this, id](QJsonObject workflow, QString error) {
+                request("workflows.get", {{"id", id}}, false, [this, id](QJsonObject workflow, QString error) { // json-boundary: tRPC HTTP wire boundary
                     if (!error.isEmpty()) {
                         // A later refresh asks again.
                         m_namesRequested.remove(id);
@@ -104,11 +133,10 @@ void AccountJobs::refresh(bool staleOnly) {
                     }
                     const auto name = workflow["name"].toString("Untitled");
                     m_workflowNames.insert(id, name);
-                    for (qsizetype i = 0; i < m_rows.size(); ++i) {
-                        auto row = m_rows[i].toObject();
-                        if (row["workflow_id"] == id && row["name"].toString().isEmpty()) {
-                            row["name"] = name;
-                            m_rows[i] = row;
+                    for (auto &row : m_rows) {
+                        if (row.workflowId == id && row.name.isEmpty()) {
+                            row.name = name;
+                            row.fields.insert(QStringLiteral("name"), name);
                         }
                     }
                     emit changed();
@@ -121,28 +149,26 @@ void AccountJobs::refresh(bool staleOnly) {
     });
 }
 void AccountJobs::loadOutputs() {
-    for (const auto &entry : std::as_const(m_rows)) {
-        const auto row = entry.toObject();
-        const auto id = row["id"].toString();
-        if (id.isEmpty() || row["status"].toString() != "completed" || m_outputsRequested.contains(id)) {
+    for (const auto &row : std::as_const(m_rows)) {
+        if (row.id.isEmpty() || row.status != "completed" || m_outputsRequested.contains(row.id)) {
             continue;
         }
+        const auto id = row.id;
         m_outputsRequested.insert(id);
-        request("assets.list", {{"job_id", id}}, false, [this, id](QJsonObject data, QString error) {
+        request("assets.list", {{"job_id", id}}, false, [this, id](QJsonObject data, QString error) { // json-boundary: tRPC HTTP wire boundary
             if (!error.isEmpty()) {
                 // A later refresh asks again.
                 m_outputsRequested.remove(id);
                 return;
             }
-            QJsonArray outputs;
+            QVector<AccountJobAsset> outputs;
             for (const auto &value : data["assets"].toArray()) {
                 const auto asset = value.toObject();
                 if (asset["content_type"].toString() == "folder") {
                     continue;
                 }
-                outputs.append(QJsonObject{{"id", asset["id"]}, {"name", asset["name"]},
-                                           {"content_type", asset["content_type"]}, {"get_url", asset["get_url"]},
-                                           {"thumb_url", asset["thumb_url"]}});
+                outputs.append({asset["id"].toString(), asset["name"].toString(), asset["content_type"].toString(),
+                                asset["get_url"].toString(), asset["thumb_url"].toString()});
             }
             m_outputs.insert(id, outputs);
             if (!outputs.isEmpty()) {
@@ -157,17 +183,17 @@ void AccountJobs::cancel(const QString &id) {
     }
     m_stopping.insert(id);
     emit changed();
-    request("jobs.cancel", {{"id", id}}, true, [this, id](QJsonObject data, QString error) {
+    request("jobs.cancel", {{"id", id}}, true, [this, id](QJsonObject data, QString error) { // json-boundary: tRPC HTTP wire boundary
         m_stopping.remove(id);
         if (!error.isEmpty()) {
             emit errorOccurred("Could not cancel job: " + error);
         } else {
-            emit cancelled(id, data["status"].toString());
-            for (qsizetype i = 0; i < m_rows.size(); ++i) {
-                auto row = m_rows[i].toObject();
-                if (row["id"] == id) {
-                    row["status"] = data["status"];
-                    m_rows[i] = row;
+            const auto status = data["status"].toString();
+            emit cancelled(id, status);
+            for (auto &row : m_rows) {
+                if (row.id == id) {
+                    row.status = status;
+                    row.fields.insert(QStringLiteral("status"), status);
                 }
             }
         }

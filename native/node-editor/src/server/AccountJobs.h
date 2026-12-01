@@ -1,13 +1,33 @@
 #pragma once
 #include <QObject>
-#include <QJsonArray>
+#include <QJsonArray> // json-boundary: legacy JSON facade for queue projection and tests
+#include <QJsonObject> // json-boundary: tRPC HTTP wire boundary
 #include <QNetworkAccessManager>
 #include <QSharedPointer>
 #include <QHash>
 #include <QSet>
+#include <QVariantMap>
+#include <QVector>
 #include <functional>
 
 namespace nodetool::node_editor {
+struct AccountJobRow {
+    QString id;
+    QString workflowId;
+    QString name;
+    QString status;
+    QVariantMap fields;
+    QJsonObject toJson() const; // json-boundary: legacy JSON facade
+};
+struct AccountJobAsset {
+    QString id;
+    QString name;
+    QString contentType;
+    QString getUrl;
+    QString thumbUrl;
+    QVariantMap toVariantMap() const;
+    QJsonObject toJson() const; // json-boundary: legacy JSON facade
+};
 // One authenticated query cache shared by every tab using these credentials:
 // the account's recent jobs and the outputs of each completed one.
 //
@@ -17,14 +37,16 @@ class AccountJobs final : public QObject {
 public:
     static QSharedPointer<AccountJobs> acquire(const QUrl &base, const QString &token, const QString &user);
     AccountJobs(QUrl base, QString token);
-    QJsonArray rows() const { return m_rows; }
+    const QVector<AccountJobRow> &typedRows() const { return m_rows; }
+    QVector<AccountJobAsset> typedOutputs(const QString &id) const { return m_outputs.value(id); }
+    QJsonArray rows() const; // json-boundary: legacy JSON facade
     void refresh(bool staleOnly = false);
     void cancel(const QString &id);
     bool stopping(const QString &id) const { return m_stopping.contains(id); }
     // The assets a completed job saved ({id, name, content_type, get_url,
     // thumb_url}), as the web JobItem's useJobAssets lists them. Empty until
     // loaded.
-    QJsonArray outputs(const QString &id) const { return m_outputs.value(id); }
+    QJsonArray outputs(const QString &id) const; // json-boundary: legacy JSON facade
     // Why the last jobs.list failed, or empty after a successful one.
     QString error() const { return m_error; }
 signals:
@@ -32,15 +54,15 @@ signals:
     void cancelled(QString id, QString status);
     void errorOccurred(QString message);
 private:
-    void request(const QString &procedure, const QJsonObject &input, bool mutation,
-                 std::function<void(QJsonObject, QString)> callback);
+    void request(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC HTTP wire boundary
+                 std::function<void(QJsonObject, QString)> callback); // json-boundary: tRPC HTTP wire boundary
     QNetworkAccessManager m_network;
     QUrl m_base;
     QString m_token;
     void loadOutputs();
-    QJsonArray m_rows;
+    QVector<AccountJobRow> m_rows;
     // A completed job's outputs do not change, so each job is listed once.
-    QHash<QString, QJsonArray> m_outputs;
+    QHash<QString, QVector<AccountJobAsset>> m_outputs;
     // Names of workflows whose jobs came without one, kept across refreshes.
     QHash<QString, QString> m_workflowNames;
     QSet<QString> m_namesRequested;

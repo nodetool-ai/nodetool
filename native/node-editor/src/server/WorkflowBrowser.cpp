@@ -1,6 +1,7 @@
 #include "WorkflowBrowser.h"
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QJsonArray> // json-boundary: REST/tRPC HTTP wire boundary
+#include <QJsonDocument> // json-boundary: REST/tRPC HTTP wire codec
+#include <QJsonObject> // json-boundary: REST/tRPC HTTP wire boundary
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include <QRegularExpression>
@@ -28,8 +29,8 @@ void WorkflowBrowser::configure(const QUrl &origin, const QString &token, const 
   m_user.clear();
   m_project.clear();
   m_search.clear();
-  m_rows = {};
-  m_projects = {};
+  m_rows.clear();
+  m_projects.clear();
   m_triggers.clear();
   m_selected.clear();
   m_next.clear();
@@ -56,14 +57,11 @@ QVariantList WorkflowBrowser::rows() const {
   // WorkflowListView.tsx orders by name or by newest update with day groups.
   struct Row { QVariantMap map; QDateTime updated; };
   QList<Row> kept;
-  for (const auto &value : m_rows) {
-    const auto row = value.toObject();
-    const auto id = row.value("id").toString();
-    if (!row.value("name").toString().contains(m_search, Qt::CaseInsensitive)) { continue; }
-    if (m_favoritesOnly && !m_favorites.contains(id)) { continue; }
-    const auto tags = row.value("tags").toVariant().toStringList();
-    if (!std::all_of(m_selectedTags.begin(), m_selectedTags.end(), [&](const QString &tag) { return tags.contains(tag); })) { continue; }
-    kept.append({row.toVariantMap(), QDateTime::fromString(row.value("updated_at").toString(), Qt::ISODateWithMs)});
+  for (const auto &row : m_rows) {
+    if (!row.name.contains(m_search, Qt::CaseInsensitive)) { continue; }
+    if (m_favoritesOnly && !m_favorites.contains(row.id)) { continue; }
+    if (!std::all_of(m_selectedTags.begin(), m_selectedTags.end(), [&](const QString &tag) { return row.tags.contains(tag); })) { continue; }
+    kept.append({row.fields, row.updated});
   }
   if (m_sortBy == "name") {
     std::stable_sort(kept.begin(), kept.end(), [](const Row &a, const Row &b) {
@@ -92,9 +90,7 @@ QVariantList WorkflowBrowser::rows() const {
 QStringList WorkflowBrowser::availableTags() const {
   QSet<QString> tags;
   for (const auto &row : m_rows) {
-    for (const auto &tag : row.toObject().value("tags").toArray()) {
-      if (tag.isString()) { tags.insert(tag.toString()); }
-    }
+    for (const auto &tag : row.tags) { tags.insert(tag); }
   }
   QStringList sorted(tags.begin(), tags.end());
   sorted.sort();
@@ -229,7 +225,7 @@ void WorkflowBrowser::setProjectId(const QString &id) {
   if (m_project == id) { return; }
   cancel();
   m_project = id;
-  m_rows = {};
+  m_rows.clear();
   m_next.clear();
   refresh();
 }
@@ -241,7 +237,7 @@ void WorkflowBrowser::fail(const QString &message) {
   emit changed();
 }
 void WorkflowBrowser::request(const QByteArray &method, const QString &path,
-                              const QJsonObject &body, Result done, bool quiet) {
+                              const QJsonObject &body, Result done, bool quiet) { // json-boundary: REST/tRPC HTTP wire boundary
   if (m_origin.isEmpty()) {
     if (!quiet) { fail(tr("Connect to a server first")); }
     return;
@@ -253,7 +249,7 @@ void WorkflowBrowser::request(const QByteArray &method, const QString &path,
   request.setRawHeader("x-user-id", m_user.toUtf8());
   request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
   auto reply = m_network.sendCustomRequest(request, method,
-      method == "GET" || method == "DELETE" ? QByteArray{} : QJsonDocument(body).toJson(QJsonDocument::Compact));
+      method == "GET" || method == "DELETE" ? QByteArray{} : QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: REST/tRPC HTTP wire codec
   const auto epoch = m_epoch;
   connect(reply, &QNetworkReply::readyRead, this, [reply] {
     if (reply->bytesAvailable() > 32 * 1024 * 1024) { reply->abort(); }
@@ -266,10 +262,10 @@ void WorkflowBrowser::request(const QByteArray &method, const QString &path,
       if (!quiet) { fail(tr("Server request failed (HTTP %1)").arg(status)); }
       return;
     }
-    if (status == 204) { done(QJsonObject{}); return; }
-    QJsonParseError error;
-    const auto document = QJsonDocument::fromJson(reply->readAll(), &error);
-    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+    if (status == 204) { done(QJsonObject{}); return; } // json-boundary: REST/tRPC HTTP wire boundary
+    QJsonParseError error; // json-boundary: REST/tRPC HTTP wire codec
+    const auto document = QJsonDocument::fromJson(reply->readAll(), &error); // json-boundary: REST/tRPC HTTP wire codec
+    if (error.error != QJsonParseError::NoError || !document.isObject()) { // json-boundary: REST/tRPC HTTP wire codec
       if (!quiet) { fail(tr("Server returned an invalid JSON response")); }
       return;
     }
@@ -281,7 +277,7 @@ void WorkflowBrowser::refresh() {
   cancel();
   page(false);
 }
-void WorkflowBrowser::documentFileChanged(const QJsonObject &resource) {
+void WorkflowBrowser::documentFileChanged(const QJsonObject &resource) { // json-boundary: WebSocket documentfile push payload
   if (m_origin.isEmpty() || resource.value("type").toString() == QLatin1String("timeline")) { return; }
   if (m_rows.isEmpty() && !m_loading) { return; }
   refresh();
@@ -291,39 +287,50 @@ void WorkflowBrowser::loadTriggers() {
   // trigger, in the error colour when one failed or the dispatcher disarmed it.
   // The badge is optional, so a failure leaves the list alone. A refresh
   // cancels a pending call, so the owner calls this after it.
-  request("GET", "/trpc/jobs.triggersRunning", {}, [this](QJsonValue response) {
+  request("GET", "/trpc/jobs.triggersRunning", {}, [this](QJsonValue response) { // json-boundary: tRPC HTTP wire boundary
+    struct TriggerInfo {
+      QString disabledReason;
+      QString lastError;
+      bool hasDisabledReason = false;
+      bool enabled = false;
+    };
     const auto triggers = response.toObject()["result"].toObject()["data"].toObject()["triggers"].toArray();
-    QHash<QString, QList<QJsonObject>> byWorkflow;
+    QHash<QString, QList<TriggerInfo>> byWorkflow;
     for (const auto &trigger : triggers) {
       const auto object = trigger.toObject();
-      if (object["workflow_id"].isString()) { byWorkflow[object["workflow_id"].toString()].append(object); }
+      if (object["workflow_id"].isString()) {
+        byWorkflow[object["workflow_id"].toString()].append({
+            object["disabled_reason"].toString(), object["last_error"].toString(),
+            object["disabled_reason"].isString(), object["enabled"].toBool()});
+      }
     }
     QVariantMap badges;
     for (auto it = byWorkflow.cbegin(); it != byWorkflow.cend(); ++it) {
-      QJsonObject stopped, failed;
+      std::optional<QString> stoppedReason;
+      std::optional<QString> failedError;
       int armed = 0;
       for (const auto &trigger : it.value()) {
-        if (stopped.isEmpty() && trigger["disabled_reason"].isString()) { stopped = trigger; }
-        if (trigger["enabled"].toBool()) {
+        if (!stoppedReason && trigger.hasDisabledReason) { stoppedReason = trigger.disabledReason; }
+        if (trigger.enabled) {
           ++armed;
-          if (failed.isEmpty() && trigger["last_error"].isString() && !trigger["last_error"].toString().isEmpty()) { failed = trigger; }
+          if (!failedError && !trigger.lastError.isEmpty()) { failedError = trigger.lastError; }
         }
       }
       QString label;
-      if (!stopped.isEmpty()) {
-        const auto reason = stopped["disabled_reason"].toString();
+      if (stoppedReason) {
+        const auto &reason = *stoppedReason;
         label = reason == "failures" ? tr("Trigger disabled after %1 consecutive failures.").arg(5)
               : reason == "expired" ? tr("Trigger disabled because its expiry has passed.")
               : reason == "max_runs" ? tr("Trigger disabled because it reached its run limit.")
               : tr("Trigger disabled.");
-      } else if (!failed.isEmpty()) {
-        label = tr("Trigger armed, but the last run failed: %1").arg(failed["last_error"].toString());
+      } else if (failedError) {
+        label = tr("Trigger armed, but the last run failed: %1").arg(*failedError);
       } else if (armed == 1) {
         label = tr("Trigger armed");
       } else {
         label = tr("%1 triggers armed").arg(armed);
       }
-      badges.insert(it.key(), QVariantMap{{"label", label}, {"failing", !stopped.isEmpty() || !failed.isEmpty()}});
+      badges.insert(it.key(), QVariantMap{{"label", label}, {"failing", stoppedReason.has_value() || failedError.has_value()}});
     }
     m_triggers = badges;
     emit changed();
@@ -339,20 +346,30 @@ void WorkflowBrowser::page(bool append) {
   query.addQueryItem("limit", "100");
   if (!m_project.isEmpty()) { query.addQueryItem("project_id", m_project); }
   if (append) { query.addQueryItem("cursor", m_next); }
-  request("GET", "/api/workflows?" + query.toString(QUrl::FullyEncoded), {}, [this, append](QJsonValue response) {
+  request("GET", "/api/workflows?" + query.toString(QUrl::FullyEncoded), {}, [this, append](QJsonValue response) { // json-boundary: REST HTTP wire boundary
     const auto object = response.toObject();
     if (!object["workflows"].isArray() || (!object["next"].isNull() && !object["next"].isString())) {
       fail(tr("Server returned an invalid workflow page")); return;
     }
-    auto rows = append ? m_rows : QJsonArray{};
+    auto rows = append ? m_rows : QVector<WorkflowListRow>{};
     QSet<QString> ids;
-    for (const auto &row : rows) { ids.insert(row.toObject()["id"].toString()); }
+    for (const auto &row : rows) { ids.insert(row.id); }
     for (const auto &row : object["workflows"].toArray()) {
       const auto item = row.toObject();
       if (!item["id"].isString() || item["id"].toString().isEmpty() || !item["name"].isString()) {
         fail(tr("Server returned an invalid workflow row")); return;
       }
-      if (!ids.contains(item["id"].toString())) { rows.append(item); ids.insert(item["id"].toString()); }
+      const auto id = item["id"].toString();
+      if (!ids.contains(id)) {
+        QStringList tags;
+        for (const auto &tag : item.value("tags").toArray()) {
+          if (tag.isString()) { tags.append(tag.toString()); }
+        }
+        rows.append({id, item["name"].toString(), std::move(tags),
+                     QDateTime::fromString(item.value("updated_at").toString(), Qt::ISODateWithMs),
+                     item.toVariantMap()});
+        ids.insert(id);
+      }
     }
     const auto next = object["next"].toString();
     if (!next.isEmpty() && m_pageCursors.contains(next)) {
@@ -361,7 +378,7 @@ void WorkflowBrowser::page(bool append) {
       return;
     }
     if (!next.isEmpty()) { m_pageCursors.insert(next); }
-    m_rows = rows; m_next = next; m_loading = false; emit changed();
+    m_rows = std::move(rows); m_next = next; m_loading = false; emit changed();
   });
 }
 void WorkflowBrowser::loadProjects() {
@@ -369,15 +386,18 @@ void WorkflowBrowser::loadProjects() {
   m_projectsLoading = true;
   m_error.clear();
   emit changed();
-  request("GET", "/trpc/projects.list?input=%7B%7D", {}, [this](QJsonValue response) {
-    const QJsonValue data = response.toObject()["result"].toObject()["data"];
+  request("GET", "/trpc/projects.list?input=%7B%7D", {}, [this](QJsonValue response) { // json-boundary: tRPC HTTP wire boundary
+    const QJsonValue data = response.toObject()["result"].toObject()["data"]; // json-boundary: tRPC HTTP wire envelope
     if (!data.isArray()) { fail(tr("Server returned an invalid project list")); return; }
+    QVariantList projects;
     for (const auto &row : data.toArray()) {
-      if (!row.toObject()["id"].isString() || !row.toObject()["name"].isString()) {
+      const auto obj = row.toObject();
+      if (!obj["id"].isString() || !obj["name"].isString()) {
         fail(tr("Server returned an invalid project row")); return;
       }
+      projects.append(obj.toVariantMap());
     }
-    m_projects = data.toArray(); m_projectsLoading = false; emit changed();
+    m_projects = std::move(projects); m_projectsLoading = false; emit changed();
   });
 }
 bool WorkflowBrowser::mutationReady(const QString &name) {
@@ -387,10 +407,10 @@ bool WorkflowBrowser::mutationReady(const QString &name) {
 }
 void WorkflowBrowser::createWorkflow(const QString &name) {
   if (!mutationReady(name)) { return; }
-  QJsonObject body{{"name", name.trimmed()}, {"access", "private"},
-                   {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
+  QJsonObject body{{"name", name.trimmed()}, {"access", "private"}, // json-boundary: REST POST /api/workflows payload
+                   {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}}; // json-boundary: REST POST /api/workflows payload
   if (!m_project.isEmpty()) { body.insert("project_id", m_project); }
-  request("POST", "/api/workflows", body, [this](QJsonValue response) {
+  request("POST", "/api/workflows", body, [this](QJsonValue response) { // json-boundary: REST HTTP wire boundary
     const auto id = response.toObject()["id"].toString();
     if (id.isEmpty()) { fail(tr("Server returned an invalid workflow")); return; }
     m_busy = false; emit created(id); refresh();
@@ -400,14 +420,14 @@ void WorkflowBrowser::renameWorkflow(const QString &id, const QString &name) {
   if (!id.isEmpty() && !name.trimmed().isEmpty() && editOpenWorkflow(id, {{"name", name.trimmed()}})) { return; }
   if (id.isEmpty() || !mutationReady(name)) { return; }
   const auto path = "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id));
-  request("GET", path, {}, [this, path, id, name](QJsonValue response) {
+  request("GET", path, {}, [this, path, id, name](QJsonValue response) { // json-boundary: REST HTTP wire boundary
     auto body = response.toObject();
     if (body["id"].toString() != id || !body["graph"].isObject() || !body["updated_at"].isString()) {
       fail(tr("Server returned an invalid workflow")); return;
     }
     body.insert("name", name.trimmed());
     body.insert("expected_updated_at", body["updated_at"]);
-    request("PUT", path, body, [this, id](QJsonValue) {
+    request("PUT", path, body, [this, id](QJsonValue) { // json-boundary: REST HTTP wire boundary
       m_busy = false; emit renamed(id); refresh();
     });
   });
@@ -423,7 +443,7 @@ bool WorkflowBrowser::editOpenWorkflow(const QString &id, const QVariantMap &pat
 }
 void WorkflowBrowser::deleteWorkflow(const QString &id) {
   if (id.isEmpty() || !mutationReady()) { return; }
-  request("DELETE", "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id)), {}, [this, id](QJsonValue) {
+  request("DELETE", "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id)), {}, [this, id](QJsonValue) { // json-boundary: REST HTTP wire boundary
     m_busy = false; m_selected.removeAll(id); emit deleted(id); refresh();
   });
 }
@@ -463,18 +483,18 @@ void WorkflowBrowser::duplicateWorkflow(const QString &id) {
   // WorkflowManagerStore copy(): the stored workflow's fields under the next
   // free "Name (n)", private, in the list's project.
   QStringList names;
-  for (const auto &row : m_rows) { names.append(row.toObject()["name"].toString()); }
-  request("GET", "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id)), {}, [this, id, names](QJsonValue response) {
+  for (const auto &row : m_rows) { names.append(row.name); }
+  request("GET", "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id)), {}, [this, id, names](QJsonValue response) { // json-boundary: REST HTTP wire boundary
     const auto source = response.toObject();
     if (source["id"].toString() != id || !source["graph"].isObject()) { fail(tr("Server returned an invalid workflow")); return; }
-    QJsonObject body{{"name", nextCopyName(source["name"].toString(), names)}, {"access", "private"}};
+    QJsonObject body{{"name", nextCopyName(source["name"].toString(), names)}, {"access", "private"}}; // json-boundary: REST POST /api/workflows payload
     for (const auto *key : {"description", "thumbnail", "thumbnail_url", "tags", "graph", "settings", "run_mode",
                             "tool_name", "workspace_id", "html_app", "app_doc"}) {
       if (source.contains(key) && !source[key].isNull()) { body.insert(key, source[key]); }
     }
     if (!m_project.isEmpty()) { body.insert("project_id", m_project); }
     else if (source["project_id"].isString()) { body.insert("project_id", source["project_id"]); }
-    request("POST", "/api/workflows", body, [this](QJsonValue copy) {
+    request("POST", "/api/workflows", body, [this](QJsonValue copy) { // json-boundary: REST HTTP wire boundary
       const auto newId = copy.toObject()["id"].toString();
       if (newId.isEmpty()) { fail(tr("Server returned an invalid workflow")); return; }
       m_busy = false; emit created(newId); refresh();
@@ -483,23 +503,25 @@ void WorkflowBrowser::duplicateWorkflow(const QString &id) {
 }
 void WorkflowBrowser::updateWorkflow(const QString &id, const QVariantMap &patch) {
   static const QStringList fields{"name", "description", "tags", "run_mode", "tool_name", "workspace_id"};
-  QJsonObject changes;
+  QVariantMap cleanPatch;
   for (auto it = patch.cbegin(); it != patch.cend(); ++it) {
-    if (fields.contains(it.key())) { changes.insert(it.key(), QJsonValue::fromVariant(it.value())); }
+    if (fields.contains(it.key())) { cleanPatch.insert(it.key(), it.value()); }
   }
-  if (changes.contains("name") && changes["name"].toString().trimmed().isEmpty()) { fail(tr("Enter a workflow name")); return; }
-  if (changes.contains("name")) { changes["name"] = changes["name"].toString().trimmed(); }
-  if (!id.isEmpty() && !changes.isEmpty() && editOpenWorkflow(id, changes.toVariantMap())) { return; }
-  if (id.isEmpty() || changes.isEmpty() || !mutationReady()) { return; }
+  if (cleanPatch.contains("name") && cleanPatch["name"].toString().trimmed().isEmpty()) { fail(tr("Enter a workflow name")); return; }
+  if (cleanPatch.contains("name")) { cleanPatch["name"] = cleanPatch["name"].toString().trimmed(); }
+  if (!id.isEmpty() && !cleanPatch.isEmpty() && editOpenWorkflow(id, cleanPatch)) { return; }
+  if (id.isEmpty() || cleanPatch.isEmpty() || !mutationReady()) { return; }
   const auto path = "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id));
-  request("GET", path, {}, [this, path, id, changes](QJsonValue response) {
+  request("GET", path, {}, [this, path, id, cleanPatch](QJsonValue response) { // json-boundary: REST HTTP wire boundary
     auto body = response.toObject();
     if (body["id"].toString() != id || !body["graph"].isObject() || !body["updated_at"].isString()) {
       fail(tr("Server returned an invalid workflow")); return;
     }
-    for (auto it = changes.constBegin(); it != changes.constEnd(); ++it) { body.insert(it.key(), it.value()); }
+    for (auto it = cleanPatch.cbegin(); it != cleanPatch.cend(); ++it) {
+      body.insert(it.key(), QJsonValue::fromVariant(it.value())); // json-boundary: REST PUT /api/workflows payload
+    }
     body.insert("expected_updated_at", body["updated_at"]);
-    request("PUT", path, body, [this, id](QJsonValue) {
+    request("PUT", path, body, [this, id](QJsonValue) { // json-boundary: REST HTTP wire boundary
       m_busy = false; emit renamed(id); refresh();
     });
   });
