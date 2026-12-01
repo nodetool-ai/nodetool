@@ -159,6 +159,9 @@ IScriptBackend &ScriptHost::resolveBackend(ScriptLanguage language, const std::s
   case ScriptLanguage::Luau:
     if (!luauBackend_) {
       luauBackend_ = makeLuauBackend();
+      if (luauCodeGenOverride_.has_value()) {
+        luauBackend_->setCodeGenEnabled(*luauCodeGenOverride_);
+      }
     }
     return *luauBackend_;
   }
@@ -248,6 +251,42 @@ void ScriptHost::resetLuauHotPathStats() noexcept {
   if (luauBackend_) {
     luauBackend_->resetHotPathStats();
   }
+}
+
+void ScriptHost::setLuauCodeGenEnabled(bool enabled) {
+  luauCodeGenOverride_ = enabled;
+  if (luauBackend_) {
+    luauBackend_->setCodeGenEnabled(enabled);
+  }
+}
+
+bool ScriptHost::luauCodeGenEnabled() const noexcept {
+  if (luauBackend_) {
+    return luauBackend_->codeGenEnabled();
+  }
+  if (luauCodeGenOverride_.has_value()) {
+    return *luauCodeGenOverride_ && luauCodeGenSupported();
+  }
+  return defaultLuauCodeGenEnabled();
+}
+
+std::string_view ScriptHost::luauExecutionMode() const noexcept {
+  if (luauBackend_) {
+    return luauBackend_->executionMode();
+  }
+  return luauCodeGenEnabled() ? "codegen" : "interp";
+}
+
+std::uint64_t ScriptHost::luauCodeGenCompiledFunctions() const noexcept {
+  return luauBackend_ ? luauBackend_->codeGenCompiledFunctions() : 0;
+}
+
+std::uint64_t ScriptHost::luauCodeGenCodeBytes() const noexcept {
+  return luauBackend_ ? luauBackend_->codeGenCodeBytes() : 0;
+}
+
+std::uint64_t ScriptHost::luauCodeGenExecutedCalls() const noexcept {
+  return luauBackend_ ? luauBackend_->codeGenExecutedCalls() : 0;
 }
 
 } // namespace nodetool::game

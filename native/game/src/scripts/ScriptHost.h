@@ -5,8 +5,10 @@
 #include "scripts/ScriptLimits.h"
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace nodetool::game {
@@ -77,6 +79,13 @@ public:
   std::uint64_t luauHotPathJsonStringifies() const noexcept;
   void resetLuauHotPathStats() noexcept;
 
+  void setLuauCodeGenEnabled(bool enabled);
+  bool luauCodeGenEnabled() const noexcept;
+  std::string_view luauExecutionMode() const noexcept;
+  std::uint64_t luauCodeGenCompiledFunctions() const noexcept;
+  std::uint64_t luauCodeGenCodeBytes() const noexcept;
+  std::uint64_t luauCodeGenExecutedCalls() const noexcept;
+
 private:
   friend class TickBudgetScope;
 
@@ -84,6 +93,7 @@ private:
 
   std::unique_ptr<IScriptBackend> jsBackend_;
   std::unique_ptr<IScriptBackend> luauBackend_;
+  std::optional<bool> luauCodeGenOverride_;
   bool tickBudgetActive_ = false;
   std::uint64_t tickInterruptsUsed_ = 0;
   std::uint64_t tickInterruptLimit_ = 0;

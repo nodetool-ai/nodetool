@@ -3,6 +3,7 @@
 #include "scripts/ScriptLimits.h"
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace nodetool::game {
 
@@ -30,6 +31,13 @@ public:
 
   virtual ScriptHotPathStats hotPathStats() const noexcept { return {}; }
   virtual void resetHotPathStats() noexcept {}
+
+  virtual void setCodeGenEnabled(bool) noexcept {}
+  virtual bool codeGenEnabled() const noexcept { return false; }
+  virtual std::string_view executionMode() const noexcept { return "interp"; }
+  virtual std::uint64_t codeGenCompiledFunctions() const noexcept { return 0; }
+  virtual std::uint64_t codeGenCodeBytes() const noexcept { return 0; }
+  virtual std::uint64_t codeGenExecutedCalls() const noexcept { return 0; }
 
   virtual void clear() noexcept = 0;
 };

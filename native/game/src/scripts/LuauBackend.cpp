@@ -2,6 +2,9 @@
 #include "ScriptHost.h"
 #include "ScriptLimits.h"
 #include <Luau/Compiler.h>
+#if defined(GAME_LUAU_HAS_CODEGEN) && GAME_LUAU_HAS_CODEGEN == 1
+#include <Luau/CodeGen.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -43,7 +46,8 @@ constexpr double kMaxSafeInteger = kScriptMaxSafeInteger;
 // 10,000-bytecode-op interrupt cadence while remaining 100% deterministic across native & WASM.
 constexpr std::uint64_t kLuauSafepointsPerInterrupt = 2048;
 
-constexpr std::string_view kLuauCompileOptions = "opt2-dbg1-interp";
+constexpr std::string_view kLuauCompileOptionsInterp = "opt2-dbg1-interp";
+constexpr std::string_view kLuauCompileOptionsCodeGen = "opt2-dbg1-codegen";
 constexpr std::string_view kLuauGuestAbi = "luau-abi-1";
 
 // Unique lightuserdata sentinel representing JSON null in Luau guest code.
@@ -56,9 +60,10 @@ constexpr int kTableKindUntagged = 0;
 constexpr int kTableKindArray = 1;
 constexpr int kTableKindObject = 2;
 
-ScriptCacheKey makeLuauCacheKey(std::string_view source) {
-  return ScriptCacheKey::make(source, ScriptLanguage::Luau, GAME_LUAU_VERSION, kLuauCompileOptions,
-                              kLuauGuestAbi);
+ScriptCacheKey makeLuauCacheKey(std::string_view source, bool codeGenActive) {
+  return ScriptCacheKey::make(
+      source, ScriptLanguage::Luau, GAME_LUAU_VERSION,
+      codeGenActive ? kLuauCompileOptionsCodeGen : kLuauCompileOptionsInterp, kLuauGuestAbi);
 }
 
 // Distinguishes a guest exception (does not destroy base VM) from fatal/memory/limit faults.
@@ -1303,6 +1308,7 @@ struct Budget {
   bool tickExceeded = false;
   bool watchdogExceeded = false;
   bool cancelled = false;
+  bool nativeExecutedInCall = false;
 };
 
 void luauInterruptCallback(lua_State *L, int gc) {
@@ -1314,6 +1320,11 @@ void luauInterruptCallback(lua_State *L, int gc) {
   if (!budget || !budget->active) {
     return;
   }
+#if defined(GAME_LUAU_HAS_CODEGEN) && GAME_LUAU_HAS_CODEGEN == 1
+  if (!budget->nativeExecutedInCall && lua_incustomexecution(L, 0) != 0) {
+    budget->nativeExecutedInCall = true;
+  }
+#endif
   if (budget->cancelled) {
     luaL_error(L, "CANCELLED: Script cancelled");
   }
@@ -5460,6 +5471,97 @@ private:
   std::size_t totalBytes_ = 0;
 };
 
+struct LuauCodeGenStats {
+  std::uint64_t compiledFunctions = 0;
+  std::uint64_t compiledCodeBytes = 0;
+  std::uint64_t executedCalls = 0;
+};
+
+struct TemplateCacheKey {
+  ScriptCacheKey cacheKey;
+  std::string scriptId;
+  std::size_t hashValue = 0;
+
+  static TemplateCacheKey make(ScriptCacheKey key, std::string_view id) {
+    TemplateCacheKey out;
+    out.cacheKey = std::move(key);
+    out.scriptId.assign(id);
+    std::uint64_t h = static_cast<std::uint64_t>(out.cacheKey.hashValue);
+    h ^= 0x9e3779b97f4a7c15ULL;
+    for (const char ch : out.scriptId) {
+      h ^= static_cast<std::uint64_t>(static_cast<unsigned char>(ch));
+      h *= 1099511628211ULL;
+    }
+    out.hashValue = static_cast<std::size_t>(h);
+    return out;
+  }
+
+  bool operator==(const TemplateCacheKey &other) const noexcept {
+    return hashValue == other.hashValue && scriptId == other.scriptId && cacheKey == other.cacheKey;
+  }
+};
+
+struct TemplateCacheKeyHash {
+  std::size_t operator()(const TemplateCacheKey &key) const noexcept { return key.hashValue; }
+};
+
+struct TemplateEntry {
+  int closureRef = LUA_NOREF;
+  bool codeGenBound = false;
+};
+
+class TemplateCache {
+public:
+  const TemplateEntry *find(const TemplateCacheKey &key) {
+    const auto it = index_.find(key);
+    if (it == index_.end()) {
+      return nullptr;
+    }
+    lru_.splice(lru_.begin(), lru_, it->second);
+    return &it->second->second;
+  }
+
+  const TemplateEntry &insert(lua_State *L, const TemplateCacheKey &key, TemplateEntry entry) {
+    const auto existing = index_.find(key);
+    if (existing != index_.end()) {
+      if (existing->second->second.closureRef != LUA_NOREF) {
+        lua_unref(L, existing->second->second.closureRef);
+      }
+      existing->second->second = entry;
+      lru_.splice(lru_.begin(), lru_, existing->second);
+      return existing->second->second;
+    }
+    while (!lru_.empty() && index_.size() >= kMaxBytecodeEntries) {
+      const auto &back = lru_.back();
+      if (back.second.closureRef != LUA_NOREF) {
+        lua_unref(L, back.second.closureRef);
+      }
+      index_.erase(back.first);
+      lru_.pop_back();
+    }
+    lru_.emplace_front(key, entry);
+    index_.emplace(lru_.front().first, lru_.begin());
+    return lru_.front().second;
+  }
+
+  void clear(lua_State *L) noexcept {
+    if (L) {
+      for (const auto &entry : lru_) {
+        if (entry.second.closureRef != LUA_NOREF) {
+          lua_unref(L, entry.second.closureRef);
+        }
+      }
+    }
+    index_.clear();
+    lru_.clear();
+  }
+
+private:
+  using EntryList = std::list<std::pair<TemplateCacheKey, TemplateEntry>>;
+  EntryList lru_;
+  std::unordered_map<TemplateCacheKey, EntryList::iterator, TemplateCacheKeyHash> index_;
+};
+
 // --- Hardened Base Luau VM ---
 
 struct LuauEngine {
@@ -5467,14 +5569,26 @@ struct LuauEngine {
   Budget budget;
   lua_State *baseL = nullptr;
   std::size_t baselineBytes = 0;
+  bool codeGenActive = false;
+  std::uint64_t codeGenCodeBytes = 0;
   BytecodeCache bytecodeCache;
+  TemplateCache templateCache;
 
-  LuauEngine() {
+  explicit LuauEngine(bool enableCodeGen) {
     memBudget.limit = std::numeric_limits<std::size_t>::max();
     baseL = lua_newstate(&boundedLuauAlloc, &memBudget);
     if (!baseL) {
       throw Error("SCRIPT_LIMIT", "Cannot allocate Luau script runtime");
     }
+
+#if defined(GAME_LUAU_HAS_CODEGEN) && GAME_LUAU_HAS_CODEGEN == 1
+    if (enableCodeGen && Luau::CodeGen::isSupported()) {
+      Luau::CodeGen::create(baseL, kLuauCodeGenBlockSize, kMaxLuauCodeGenBytes, nullptr, nullptr);
+      codeGenActive = Luau::CodeGen::isNativeExecutionEnabled(baseL);
+    }
+#else
+    (void)enableCodeGen;
+#endif
 
     luaL_openlibs(baseL);
 
@@ -5543,6 +5657,7 @@ struct LuauEngine {
     if (baseL) {
       budget.active = false;
       memBudget.limit = std::numeric_limits<std::size_t>::max();
+      templateCache.clear(baseL);
       lua_close(baseL);
       baseL = nullptr;
     }
@@ -5594,7 +5709,7 @@ ScriptResult executeLuau(LuauEngine &engine, const ScriptCacheKey &cacheKey, con
                          bool validateOnly, const ScriptWorld *world, double effectiveMaxTickMs,
                          std::uint64_t tickRemainingInterrupts, std::uint64_t &outInterrupts,
                          bool &outWatchdogTriggered, ValidatedProgram *outProgram,
-                         ScriptHotPathStats *hotPathStats) {
+                         ScriptHotPathStats *hotPathStats, LuauCodeGenStats *codeGenStats) {
   outInterrupts = 0;
   outWatchdogTriggered = false;
 
@@ -5741,43 +5856,96 @@ ScriptResult executeLuau(LuauEngine &engine, const ScriptCacheKey &cacheKey, con
     }
   };
 
+  // Look up (or compile, load, and CodeGen-compile) the template module closure on baseL.
+  const std::string chunkName = "=" + scriptId + ".luau";
+  const TemplateCacheKey tplKey = TemplateCacheKey::make(cacheKey, scriptId);
+  const TemplateEntry *cachedTemplate = engine.templateCache.find(tplKey);
+  bool uncachedClosureOnBase = false;
+  if (!cachedTemplate) {
+    const std::string *cachedBytecode = engine.bytecodeCache.find(cacheKey);
+    std::string freshlyCompiled;
+    const std::string *bytecodePtr = cachedBytecode;
+    if (!bytecodePtr) {
+      freshlyCompiled = compileLuauSource(source);
+      bytecodePtr = &freshlyCompiled;
+    }
+
+    if (!lua_checkstack(baseL, 4)) {
+      throw Error("SCRIPT_LIMIT", "Luau stack exhausted during script load", scriptId);
+    }
+    const int loadRc =
+        luau_load(baseL, chunkName.c_str(), bytecodePtr->data(), bytecodePtr->size(), 0);
+    if (loadRc != LUA_OK) {
+      std::string msg;
+      if (lua_gettop(baseL) > savedBaseTop) {
+        std::size_t len = 0;
+        const char *ptr = lua_tolstring(baseL, -1, &len);
+        if (ptr) {
+          msg.assign(ptr, std::min<std::size_t>(len, 4096));
+        }
+        lua_pop(baseL, 1);
+      }
+      if (engine.memBudget.oomHit) {
+        reportFailure(LUA_ERRMEM, "Script memory limit exceeded");
+      }
+      throw GuestError{withDetails(Error("SCRIPT_ERROR", "Luau compile error: " + msg, scriptId),
+                                   buildDiagnosticJson("source", scriptId, effectiveMaxTickMs, call,
+                                                       "Luau compile error: " + msg))};
+    }
+
+    // Insert bytecode into trusted cache ONLY after luau_load succeeded cleanly.
+    if (!cachedBytecode) {
+      engine.bytecodeCache.insert(cacheKey, std::move(freshlyCompiled));
+    }
+
+    bool codeGenBound = false;
+#if defined(GAME_LUAU_HAS_CODEGEN) && GAME_LUAU_HAS_CODEGEN == 1
+    if (engine.codeGenActive && engine.codeGenCodeBytes < kMaxLuauCodeGenBytes) {
+      Luau::CodeGen::CompilationOptions cgOptions;
+      cgOptions.flags = Luau::CodeGen::CodeGen_ColdFunctions;
+      Luau::CodeGen::CompilationStats cgStats{};
+      const Luau::CodeGen::CompilationResult cgResult =
+          Luau::CodeGen::compile(baseL, -1, cgOptions, &cgStats);
+      if (cgResult.result == Luau::CodeGen::CodeGenCompilationResult::Success &&
+          cgStats.functionsBound > 0) {
+        codeGenBound = true;
+        const std::uint64_t addedBytes = static_cast<std::uint64_t>(cgStats.nativeCodeSizeBytes) +
+                                         static_cast<std::uint64_t>(cgStats.nativeDataSizeBytes);
+        engine.codeGenCodeBytes += addedBytes;
+        if (codeGenStats) {
+          codeGenStats->compiledFunctions += static_cast<std::uint64_t>(cgStats.functionsCompiled);
+          codeGenStats->compiledCodeBytes = engine.codeGenCodeBytes;
+        }
+      }
+    }
+#endif
+
+    // Cache template closure in registry when ample guest memory headroom exists; otherwise move
+    // directly into callL to avoid risking an unprotected registry growth OOM.
+    if (engine.memBudget.used < engine.baselineBytes + (kGuestMemoryBytes / 2)) {
+      const int ref = lua_ref(baseL, -1);
+      lua_pop(baseL, 1);
+      cachedTemplate =
+          &engine.templateCache.insert(baseL, tplKey, TemplateEntry{ref, codeGenBound});
+    } else {
+      uncachedClosureOnBase = true;
+    }
+  }
+
   callL = createIsolatedCallThread(baseL);
   lua_setthreaddata(callL, &callCtx);
 
-  // Compile (or look up trusted cache) and load bytecode into callL.
-  const std::string chunkName = "=" + scriptId + ".luau";
-  const std::string *cachedBytecode = engine.bytecodeCache.find(cacheKey);
-  std::string freshlyCompiled;
-  const std::string *bytecodePtr = cachedBytecode;
-  if (!bytecodePtr) {
-    freshlyCompiled = compileLuauSource(source);
-    bytecodePtr = &freshlyCompiled;
+  if (uncachedClosureOnBase) {
+    // baseL stack: [..., closure, callL]. Move closure to callL and remove original slot.
+    lua_pushvalue(baseL, -2);
+    lua_xmove(baseL, callL, 1);
+    lua_remove(baseL, -2);
+  } else {
+    lua_getref(callL, cachedTemplate->closureRef);
   }
-
-  const int loadRc =
-      luau_load(callL, chunkName.c_str(), bytecodePtr->data(), bytecodePtr->size(), 0);
-  if (loadRc != LUA_OK) {
-    std::string msg;
-    if (lua_gettop(callL) > 0) {
-      std::size_t len = 0;
-      const char *ptr = lua_tolstring(callL, -1, &len);
-      if (ptr) {
-        msg.assign(ptr, std::min<std::size_t>(len, 4096));
-      }
-      lua_pop(callL, 1);
-    }
-    if (engine.memBudget.oomHit) {
-      reportFailure(LUA_ERRMEM, "Script memory limit exceeded");
-    }
-    throw GuestError{withDetails(Error("SCRIPT_ERROR", "Luau compile error: " + msg, scriptId),
-                                 buildDiagnosticJson("source", scriptId, effectiveMaxTickMs, call,
-                                                     "Luau compile error: " + msg))};
-  }
-
-  // Insert into trusted cache ONLY after luau_load succeeded cleanly.
-  if (!cachedBytecode) {
-    engine.bytecodeCache.insert(cacheKey, std::move(freshlyCompiled));
-  }
+  // Clone template closure with callL's isolated read-only _ENV while sharing its compiled Proto*.
+  lua_clonefunction(callL, -1);
+  lua_remove(callL, -2);
 
   // Execute the module chunk fresh to obtain the behavior function or lifecycle table.
   budget.active = true;
@@ -6060,11 +6228,16 @@ ScriptResult executeLuau(LuauEngine &engine, const ScriptCacheKey &cacheKey, con
   result.logs = std::move(callCtx.logs);
 
   outInterrupts = budget.interrupts;
+  if (!validateOnly && codeGenStats && budget.nativeExecutedInCall) {
+    ++codeGenStats->executedCalls;
+  }
   return result;
 }
 
 class LuauBackend final : public IScriptBackend {
 public:
+  LuauBackend() : codeGenEnabled_(defaultLuauCodeGenEnabled()) {}
+
   ValidatedProgram validateSource(const std::string &source, const std::string &scriptId,
                                   bool &outWatchdogTriggered) override {
     outWatchdogTriggered = false;
@@ -6073,28 +6246,30 @@ public:
     call.scriptId = scriptId;
     call.language = "luau";
     call.limits.maxTickMs = 100;
-    const ScriptCacheKey cacheKey = makeLuauCacheKey(source);
     std::uint64_t callInterrupts = 0;
     bool watchdogHit = false;
     ValidatedProgram program;
     if (!engine_) {
-      engine_ = std::make_unique<LuauEngine>();
+      engine_ = std::make_unique<LuauEngine>(codeGenEnabled_);
     }
+    const ScriptCacheKey cacheKey = makeLuauCacheKey(source, engine_->codeGenActive);
     try {
       (void)executeLuau(*engine_, cacheKey, call, true, nullptr, 100.0,
                         std::numeric_limits<std::uint64_t>::max(), callInterrupts, watchdogHit,
-                        &program, nullptr);
+                        &program, nullptr, &codeGenStats_);
       return program;
     } catch (const GuestError &) {
       throw;
     } catch (const Error &) {
       outWatchdogTriggered = watchdogHit;
       engine_.reset();
+      codeGenStats_.compiledCodeBytes = 0;
       throw;
     } catch (...) {
       outWatchdogTriggered = watchdogHit;
       const bool oom = engine_ && engine_->memBudget.oomHit;
       engine_.reset();
+      codeGenStats_.compiledCodeBytes = 0;
       if (oom) {
         throw Error("SCRIPT_LIMIT", "Script memory limit exceeded", scriptId);
       }
@@ -6107,26 +6282,28 @@ public:
                            std::uint64_t &outInterrupts, bool &outWatchdogTriggered) override {
     outInterrupts = 0;
     outWatchdogTriggered = false;
-    const ScriptCacheKey cacheKey = makeLuauCacheKey(call.source);
     const std::string scriptId =
         !call.scriptId.empty()
             ? call.scriptId
             : (!call.behaviorId.empty() ? call.behaviorId : std::string("script"));
     if (!engine_) {
-      engine_ = std::make_unique<LuauEngine>();
+      engine_ = std::make_unique<LuauEngine>(codeGenEnabled_);
     }
+    const ScriptCacheKey cacheKey = makeLuauCacheKey(call.source, engine_->codeGenActive);
     try {
       return executeLuau(*engine_, cacheKey, call, false, &world, effectiveMaxTickMs,
                          tickRemainingInterrupts, outInterrupts, outWatchdogTriggered, nullptr,
-                         &hotPathStats_);
+                         &hotPathStats_, &codeGenStats_);
     } catch (const GuestError &) {
       throw;
     } catch (const Error &) {
       engine_.reset();
+      codeGenStats_.compiledCodeBytes = 0;
       throw;
     } catch (...) {
       const bool oom = engine_ && engine_->memBudget.oomHit;
       engine_.reset();
+      codeGenStats_.compiledCodeBytes = 0;
       if (oom) {
         throw Error("SCRIPT_LIMIT", "Script memory limit exceeded", scriptId);
       }
@@ -6137,14 +6314,69 @@ public:
   ScriptHotPathStats hotPathStats() const noexcept override { return hotPathStats_; }
   void resetHotPathStats() noexcept override { hotPathStats_ = {}; }
 
-  void clear() noexcept override { engine_.reset(); }
+  void setCodeGenEnabled(bool enabled) noexcept override {
+    const bool effective = enabled && luauCodeGenSupported();
+    if (effective != codeGenEnabled_) {
+      codeGenEnabled_ = effective;
+      engine_.reset();
+      codeGenStats_.compiledCodeBytes = 0;
+    }
+  }
+
+  bool codeGenEnabled() const noexcept override {
+    return engine_ ? engine_->codeGenActive : codeGenEnabled_;
+  }
+
+  std::string_view executionMode() const noexcept override {
+    return codeGenEnabled() ? "codegen" : "interp";
+  }
+
+  std::uint64_t codeGenCompiledFunctions() const noexcept override {
+    return codeGenStats_.compiledFunctions;
+  }
+
+  std::uint64_t codeGenCodeBytes() const noexcept override {
+    return engine_ ? engine_->codeGenCodeBytes : 0;
+  }
+
+  std::uint64_t codeGenExecutedCalls() const noexcept override {
+    return codeGenStats_.executedCalls;
+  }
+
+  void clear() noexcept override {
+    engine_.reset();
+    codeGenStats_ = {};
+  }
 
 private:
+  bool codeGenEnabled_ = false;
   std::unique_ptr<LuauEngine> engine_;
   ScriptHotPathStats hotPathStats_;
+  LuauCodeGenStats codeGenStats_;
 };
 
 } // namespace
+
+bool luauCodeGenSupported() noexcept {
+#if defined(GAME_LUAU_HAS_CODEGEN) && GAME_LUAU_HAS_CODEGEN == 1
+  return Luau::CodeGen::isSupported();
+#else
+  return false;
+#endif
+}
+
+bool defaultLuauCodeGenEnabled() noexcept {
+  if (!luauCodeGenSupported()) {
+    return false;
+  }
+  if (const char *env = std::getenv("NODETOOL_LUAU_CODEGEN")) {
+    const std::string_view val(env);
+    if (val == "0" || val == "false" || val == "off" || val == "OFF" || val == "FALSE") {
+      return false;
+    }
+  }
+  return true;
+}
 
 std::unique_ptr<IScriptBackend> makeLuauBackend() { return std::make_unique<LuauBackend>(); }
 

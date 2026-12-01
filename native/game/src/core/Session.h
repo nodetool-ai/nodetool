@@ -48,6 +48,14 @@ public:
     return scripts_.luauHotPathJsonStringifies();
   }
   void resetLuauHotPathStats() noexcept { scripts_.resetLuauHotPathStats(); }
+  std::string_view luauExecutionMode() const noexcept { return scripts_.luauExecutionMode(); }
+  std::uint64_t luauCodeGenCompiledFunctions() const noexcept {
+    return scripts_.luauCodeGenCompiledFunctions();
+  }
+  std::uint64_t luauCodeGenCodeBytes() const noexcept { return scripts_.luauCodeGenCodeBytes(); }
+  std::uint64_t luauCodeGenExecutedCalls() const noexcept {
+    return scripts_.luauCodeGenExecutedCalls();
+  }
   void restore(const Json &saved);
   void reload(Json document);
 

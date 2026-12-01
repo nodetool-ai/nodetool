@@ -18,16 +18,13 @@ using namespace nodetool::game;
 namespace {
 using Clock = std::chrono::steady_clock;
 double elapsed(Clock::time_point start) {
-  return std::chrono::duration<double, std::milli>(Clock::now() - start)
-      .count();
+  return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 std::int64_t documentRevision(const schema::NativeGameDocument &document) {
-  if (const auto *doc3d =
-          std::get_if<schema::NativeGame3dDocument>(&document)) {
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document)) {
     return doc3d->revision;
   }
-  if (const auto *doc2d =
-          std::get_if<schema::NativeGame2dDocument>(&document)) {
+  if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&document)) {
     return doc2d->revision;
   }
   throw Error("validation_error", "Unsupported document dimension");
@@ -53,22 +50,17 @@ std::size_t frameEntityCount(const schema::NativeFrame &frame) noexcept {
 }
 Json stats(std::vector<double> values) {
   std::sort(values.begin(), values.end());
-  return {
-      {"samples", values.size()},
-      {"p50Ms", values.at((values.size() - 1) / 2)},
-      {"p95Ms",
-       values.at(static_cast<std::size_t>(std::ceil(values.size() * .95)) - 1)},
-      {"maxMs", values.back()},
-      {"meanMs",
-       std::accumulate(values.begin(), values.end(), 0.) / values.size()}};
+  return {{"samples", values.size()},
+          {"p50Ms", values.at((values.size() - 1) / 2)},
+          {"p95Ms", values.at(static_cast<std::size_t>(std::ceil(values.size() * .95)) - 1)},
+          {"maxMs", values.back()},
+          {"meanMs", std::accumulate(values.begin(), values.end(), 0.) / values.size()}};
 }
 } // namespace
 int main(int argc, char **argv) {
   try {
     if (argc < 2) {
-      throw Error(
-          "argument",
-          "game-bench <document> [--ticks N] [--warmup N] [--max-p95-ms N]");
+      throw Error("argument", "game-bench <document> [--ticks N] [--warmup N] [--max-p95-ms N]");
     }
     std::size_t ticks = 120, warmup = 30;
     double budget = 0;
@@ -87,16 +79,14 @@ int main(int argc, char **argv) {
         throw Error("argument", "Unknown benchmark option");
       }
     }
-    if (ticks < 1 || ticks > 100000 || warmup > 10000 ||
-        !std::isfinite(budget) || budget < 0) {
+    if (ticks < 1 || ticks > 100000 || warmup > 10000 || !std::isfinite(budget) || budget < 0) {
       throw Error("argument", "Benchmark limits exceeded");
     }
     std::ifstream input(argv[1]);
     Json rawDocument;
     input >> rawDocument;
     const auto typedDocument = validateDocumentTyped(rawDocument);
-    const bool is2D =
-        std::holds_alternative<schema::NativeGame2dDocument>(typedDocument);
+    const bool is2D = std::holds_alternative<schema::NativeGame2dDocument>(typedDocument);
     Document authored(typedDocument);
     std::vector<double> transactions;
     transactions.reserve(12);
@@ -131,9 +121,9 @@ int main(int argc, char **argv) {
     for (std::size_t i = 0; i < warmup; ++i) {
       session.stepTyped(emptyInput);
     }
-    std::vector<double> inputSamples, checkpointSamples, scriptsSamples,
-        commandsSamples, physicsSamples, spatialSyncSamples, lateUpdateSamples,
-        gameplaySamples, presentationSamples, totalSamples;
+    std::vector<double> inputSamples, checkpointSamples, scriptsSamples, commandsSamples,
+        physicsSamples, spatialSyncSamples, lateUpdateSamples, gameplaySamples, presentationSamples,
+        totalSamples;
     inputSamples.reserve(ticks);
     checkpointSamples.reserve(ticks);
     scriptsSamples.reserve(ticks);
@@ -218,6 +208,10 @@ int main(int argc, char **argv) {
                    {"reloadRestoreMs", lifecycleMs},
                    {"timings", measured},
                    {"replayVerified", true},
+                   {"luauExecutionMode", std::string(session.luauExecutionMode())},
+                   {"luauCodeGenCompiledFunctions", session.luauCodeGenCompiledFunctions()},
+                   {"luauCodeGenCodeBytes", session.luauCodeGenCodeBytes()},
+                   {"luauCodeGenExecutedCalls", session.luauCodeGenExecutedCalls()},
                    {"gpu", nullptr},
                    {"resolution", nullptr},
                    {"gpuClaim", "headless simulation only"}};
@@ -236,15 +230,11 @@ int main(int argc, char **argv) {
 #endif
     utsname system{};
     uname(&system);
-    report["platform"] = {{"os", system.sysname},
-                          {"architecture", system.machine},
-                          {"release", system.release}};
+    report["platform"] = {
+        {"os", system.sysname}, {"architecture", system.machine}, {"release", system.release}};
 #endif
-    const bool passed =
-        budget == 0 ||
-        measured.at("totalMs").at("p95Ms").get<double>() <= budget;
-    report["budget"] = {
-        {"maxP95Ms", budget}, {"enforced", budget > 0}, {"passed", passed}};
+    const bool passed = budget == 0 || measured.at("totalMs").at("p95Ms").get<double>() <= budget;
+    report["budget"] = {{"maxP95Ms", budget}, {"enforced", budget > 0}, {"passed", passed}};
     std::cout << report.dump() << '\n';
     return passed ? 0 : 2;
   } catch (const std::exception &error) {

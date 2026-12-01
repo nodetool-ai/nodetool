@@ -1842,6 +1842,418 @@ end
                     luauOut.stateValue->toJsonString() == Json::parse(jsOut.state.raw).dump(),
                 "Direct ScriptValue Luau state matches QuickJsBackend canonical JSON verbatim");
       }
+
+#if defined(GAME_LUAU_HAS_CODEGEN) && GAME_LUAU_HAS_CODEGEN == 1
+      // 11. M3c: Desktop Luau.CodeGen Qualification Suite (F3, F5, F8, F13)
+      {
+        auto luauCodeGenQualification = [&]() {
+          // 11.1 Proven compilation & execution vs interpreter baseline
+          const std::string steeringSrc = R"LUA(
+return {
+  onStart = function(ctx)
+    ctx.state.steps = 0
+    ctx.state.acc = 0.0
+    ctx.state.pulseCount = 0
+    ctx.state.rngLog = ctx.array()
+    ctx.state.meta = ctx.object()
+    after(3, "pulse")
+    every(5, "heartbeat")
+    log("boot:" .. ctx.entityId)
+  end,
+  pulse = function(ctx)
+    ctx.state.pulseCount = (ctx.state.pulseCount or 0) + 1
+    command({ kind = "score", amount = 5 })
+  end,
+  heartbeat = function(ctx)
+    ctx.state.beat = (ctx.state.beat or 0) + 1
+    if ctx.state.beat >= 2 then
+      cancelTimer("heartbeat")
+    end
+  end,
+  onFixedUpdate = function(ctx)
+    local target = ctx.world.get(ctx.props.targetId)
+    local tx = 1.0
+    local ty = 2.0
+    if target and target.transform then
+      if target.transform.position then
+        tx = target.transform.position[1]
+        ty = target.transform.position[2]
+      elseif target.transform.x then
+        tx = target.transform.x
+        ty = target.transform.y
+      end
+    end
+    local sum = 0.0
+    for k = 1, 16 do
+      local angle = (ctx.tick + k) * 0.125
+      sum += math.sqrt(tx * tx + ty * ty + k) + math.sin(angle) * 0.5 - math.cos(angle) * 0.25
+    end
+    local r = math.random()
+    local ri = math.random(10)
+    local rr = math.random(5, 15)
+    ctx.state.steps = (ctx.state.steps or 0) + 1
+    ctx.state.acc = (ctx.state.acc or 0.0) + sum + r
+    ctx.state.lastInts = { ri, rr }
+    ctx.state.nullCheck = ctx.null
+    ctx.state.nested = {
+      dir = { tx, ty },
+      keys = ctx.sortedKeys({ b = 1, a = 2, c = 3 }),
+      tagOk = target ~= nil,
+    }
+    if ctx.props.is2d then
+      command({ kind = "setVelocity", velocity = { x = sum * 0.01, y = r } })
+    else
+      command({ kind = "setVelocity", velocity = { sum * 0.01, r, -0.5 } })
+    end
+    command({ kind = "emit", name = "step_done", data = { tick = ctx.tick, ri = ri } })
+  end,
+  onUpdate = function(ctx)
+    ctx.state.updates = (ctx.state.updates or 0) + 1
+  end,
+  onLateUpdate = function(ctx)
+    ctx.state.late = (ctx.state.late or 0) + 1
+    log("late:" .. tostring(ctx.tick))
+  end,
+  onDestroy = function(ctx)
+    ctx.state.destroyed = true
+    command({ kind = "score", amount = 1 })
+  end,
+}
+)LUA";
+
+          RuntimeEntity3D target3d;
+          target3d.authored.id = "target3d";
+          target3d.authored.transform.position = {3.25, -1.5, 4.75};
+          const std::vector<RuntimeEntity> entities3d{RuntimeEntity{target3d}};
+          const ScriptWorld world3d(entities3d);
+
+          RuntimeEntity2D target2d;
+          target2d.authored.id = "target2d";
+          target2d.authored.transform.x = 2.5;
+          target2d.authored.transform.y = -3.75;
+          const std::vector<RuntimeEntity> entities2d{RuntimeEntity{target2d}};
+          const ScriptWorld world2d(entities2d);
+
+          // 11.1 & 11.2: Exact Interpreter == CodeGen parity across 20 ticks (3D + 2D) + lateUpdate
+          // + destroy
+          ScriptHost interpHost;
+          interpHost.setLuauCodeGenEnabled(false);
+          require(!interpHost.luauCodeGenEnabled() && interpHost.luauExecutionMode() == "interp",
+                  "CodeGen disabled host must report interp mode");
+
+          ScriptHost cgHost;
+          cgHost.setLuauCodeGenEnabled(true);
+          require(cgHost.luauCodeGenEnabled() && cgHost.luauExecutionMode() == "codegen",
+                  "CodeGen enabled host must report codegen mode on allowlisted desktop");
+
+          auto runTrace = [&](bool is2d, const ScriptWorld &world) {
+            schema::OpaqueJson interpState{"{}"};
+            schema::OpaqueJson cgState{"{}"};
+            std::uint32_t interpRng = 1337U;
+            std::uint32_t cgRng = 1337U;
+            std::vector<TimerEntry> interpTimers;
+            std::vector<TimerEntry> cgTimers;
+
+            for (std::uint64_t tick = 0; tick < 20; ++tick) {
+              ScriptCall base = makeLuauCall(steeringSrc, is2d ? "2d" : "3d", tick);
+              base.scriptId = is2d ? "steer2d" : "steer3d";
+              base.props["targetId"] = schema::OpaqueJson{is2d ? "\"target2d\"" : "\"target3d\""};
+              base.props["is2d"] = schema::OpaqueJson{is2d ? "true" : "false"};
+              base.lifecycle.start = (tick == 0);
+              base.lifecycle.started = (tick > 0);
+
+              ScriptCall ic = base;
+              ic.state = interpState;
+              ic.rngState = interpRng;
+              ic.timers = interpTimers;
+              const ScriptResult ir = interpHost.invokeTyped(ic, world);
+
+              ScriptCall cc = base;
+              cc.state = cgState;
+              cc.rngState = cgRng;
+              cc.timers = cgTimers;
+              const ScriptResult cr = cgHost.invokeTyped(cc, world);
+
+              require(sameResult(ir, cr),
+                      "Luau CodeGen result must match Interpreter bit-for-bit on every tick");
+
+              interpState = ir.state;
+              cgState = cr.state;
+              interpRng = ir.rngState;
+              cgRng = cr.rngState;
+              interpTimers = ir.timers;
+              cgTimers = cr.timers;
+
+              // Also test onLateUpdate on every 5th tick
+              if (tick % 5 == 4) {
+                ScriptCall lateBase = base;
+                lateBase.lifecycle.start = false;
+                lateBase.lifecycle.started = true;
+                lateBase.lifecycle.lateUpdate = true;
+
+                ScriptCall il = lateBase;
+                il.state = interpState;
+                il.rngState = interpRng;
+                il.timers = interpTimers;
+                const ScriptResult ilr = interpHost.invokeTyped(il, world);
+
+                ScriptCall cl = lateBase;
+                cl.state = cgState;
+                cl.rngState = cgRng;
+                cl.timers = cgTimers;
+                const ScriptResult clr = cgHost.invokeTyped(cl, world);
+
+                require(sameResult(ilr, clr),
+                        "Luau CodeGen onLateUpdate must match Interpreter bit-for-bit");
+                interpState = ilr.state;
+                cgState = clr.state;
+              }
+            }
+
+            // onDestroy parity
+            ScriptCall destroyBase = makeLuauCall(steeringSrc, is2d ? "2d" : "3d", 20);
+            destroyBase.scriptId = is2d ? "steer2d" : "steer3d";
+            destroyBase.lifecycle.started = true;
+            destroyBase.lifecycle.destroy = true;
+
+            ScriptCall idCall = destroyBase;
+            idCall.state = interpState;
+            idCall.rngState = interpRng;
+            idCall.timers = interpTimers;
+            const ScriptResult idRes = interpHost.invokeTyped(idCall, world);
+
+            ScriptCall cdCall = destroyBase;
+            cdCall.state = cgState;
+            cdCall.rngState = cgRng;
+            cdCall.timers = cgTimers;
+            const ScriptResult cdRes = cgHost.invokeTyped(cdCall, world);
+
+            require(sameResult(idRes, cdRes),
+                    "Luau CodeGen onDestroy must match Interpreter bit-for-bit");
+          };
+
+          runTrace(false, world3d);
+          runTrace(true, world2d);
+
+          require(interpHost.luauCodeGenCompiledFunctions() == 0 &&
+                      interpHost.luauCodeGenCodeBytes() == 0 &&
+                      interpHost.luauCodeGenExecutedCalls() == 0,
+                  "Interpreter host must report 0 CodeGen compilations and executions");
+          require(cgHost.luauExecutionMode() == "codegen" &&
+                      cgHost.luauCodeGenCompiledFunctions() > 0 &&
+                      cgHost.luauCodeGenCodeBytes() > 0 && cgHost.luauCodeGenExecutedCalls() >= 50,
+                  "CodeGen host must prove native compilation, code bytes, and native execution");
+
+          // 11.3: Interrupt safepoints & near-threshold fuel under CodeGen
+          {
+            ScriptHost fuelHost;
+            fuelHost.setLuauCodeGenEnabled(true);
+            bool infHit = false;
+            try {
+              (void)fuelHost.invokeTyped(
+                  makeLuauCall("return function() local x = 0 while true do x += 1 end end"),
+                  emptyWorld, 0.25);
+            } catch (const Error &err) {
+              infHit = (err.code == "SCRIPT_LIMIT");
+            }
+            require(infHit, "CodeGen infinite loop must terminate with SCRIPT_LIMIT");
+
+            bool pcallInfHit = false;
+            try {
+              (void)fuelHost.invokeTyped(
+                  makeLuauCall(
+                      "return function() pcall(function() local x = 0 while true do x += 1 end "
+                      "end) end"),
+                  emptyWorld, 0.25);
+            } catch (const Error &err) {
+              pcallInfHit = (err.code == "SCRIPT_LIMIT");
+            }
+            require(pcallInfHit,
+                    "CodeGen infinite loop inside pcall must still terminate with SCRIPT_LIMIT");
+
+            const std::string countedLoop =
+                "return function(ctx) local s = 0 local n = ctx.props.n for k = 1, n do s += k end "
+                "return { state = { s = s } } end";
+            auto callN = [&](int n) {
+              ScriptCall c = makeLuauCall(countedLoop);
+              c.props["n"] = schema::OpaqueJson{std::to_string(n)};
+              return c;
+            };
+            auto passesOneCg = [&](ScriptHost &h, int n) -> bool {
+              try {
+                (void)h.invokeTyped(callN(n), emptyWorld, 0.05);
+                return true;
+              } catch (const Error &err) {
+                require(err.code == "SCRIPT_LIMIT", "CodeGen fuel limit must throw SCRIPT_LIMIT");
+                return false;
+              }
+            };
+            int lo = 100;
+            int hi = 5000;
+            {
+              ScriptHost probe;
+              probe.setLuauCodeGenEnabled(true);
+              require(passesOneCg(probe, lo), "CodeGen small loop passes 1-interrupt budget");
+              require(!passesOneCg(probe, hi), "CodeGen large loop trips 1-interrupt budget");
+              while (lo + 1 < hi) {
+                const int mid = lo + (hi - lo) / 2;
+                ScriptHost stepProbe;
+                stepProbe.setLuauCodeGenEnabled(true);
+                if (passesOneCg(stepProbe, mid)) {
+                  lo = mid;
+                } else {
+                  hi = mid;
+                }
+              }
+            }
+            ScriptHost warmCg;
+            warmCg.setLuauCodeGenEnabled(true);
+            for (int i = 0; i < 5; ++i) {
+              require(passesOneCg(warmCg, lo) && warmCg.lastCallInterrupts() == 0,
+                      "CodeGen near-threshold loop passes consistently on warm host");
+            }
+            require(warmCg.luauCodeGenExecutedCalls() >= 5,
+                    "CodeGen near-threshold loop must actually execute natively");
+            require(!passesOneCg(warmCg, hi) && warmCg.lastCallInterrupts() == 1,
+                    "CodeGen just-over-threshold loop fails deterministically at interrupt 1");
+          }
+
+          // 11.4: Error, OOM, stack overflow, and pcall-wrapped save resource_limit under CodeGen
+          {
+            ScriptHost errHost;
+            errHost.setLuauCodeGenEnabled(true);
+
+            // Runtime guest error + recovery
+            bool runtimeErr = false;
+            try {
+              (void)errHost.invokeTyped(makeLuauCall("return function() error('cg-boom') end"),
+                                        emptyWorld);
+            } catch (const Error &err) {
+              runtimeErr = (err.code == "SCRIPT_ERROR" &&
+                            std::string(err.what()).find("cg-boom") != std::string::npos);
+            }
+            require(runtimeErr, "CodeGen runtime error throws SCRIPT_ERROR");
+
+            // Stack overflow + recovery
+            bool stackErr = false;
+            try {
+              (void)errHost.invokeTyped(
+                  makeLuauCall(
+                      "return function() local function f(n) return f(n + 1) + 1 end return f(0) "
+                      "end"),
+                  emptyWorld);
+            } catch (const Error &err) {
+              stackErr = (err.code == "SCRIPT_ERROR" &&
+                          std::string(err.what()).find("stack overflow") != std::string::npos);
+            }
+            require(stackErr, "CodeGen recursive stack overflow throws SCRIPT_ERROR");
+            const auto afterStack = errHost.invokeTyped(
+                makeLuauCall("return function() return { state = { ok = 1 } } end"), emptyWorld);
+            require(Json::parse(afterStack.state.raw).at("ok") == 1 &&
+                        errHost.luauCodeGenExecutedCalls() > 0,
+                    "CodeGen recovers cleanly and executes natively after stack overflow");
+
+            // 16 MiB OOM + VM reset + CodeGen re-initialization recovery
+            bool oomHit = false;
+            try {
+              (void)errHost.invokeTyped(
+                  makeLuauCall("return function() local t = {} local s = string.rep('x', 8192) "
+                               "for i = 1, 10000 do t[i] = s .. tostring(i) end "
+                               "return { state = { n = #t } } end"),
+                  emptyWorld, 100.0);
+            } catch (const Error &err) {
+              oomHit = (err.code == "SCRIPT_LIMIT");
+            }
+            require(oomHit, "CodeGen 16 MiB OOM trips SCRIPT_LIMIT");
+            const std::uint64_t callsBeforeRecovery = errHost.luauCodeGenExecutedCalls();
+            const auto afterOom = errHost.invokeTyped(
+                makeLuauCall("return function() return { state = { ok = 2 } } end"), emptyWorld);
+            require(Json::parse(afterOom.state.raw).at("ok") == 2 &&
+                        errHost.luauExecutionMode() == "codegen" &&
+                        errHost.luauCodeGenCodeBytes() > 0 &&
+                        errHost.luauCodeGenExecutedCalls() > callsBeforeRecovery,
+                    "CodeGen re-initializes cleanly and executes natively after OOM reset");
+
+            // pcall-wrapped save resource_limit + recovery
+            const std::vector<std::string> saveAttacks = {
+                "return function() pcall(function() command({ kind = 'save', slot = 's1', data = { "
+                "constructor = 1 } }) end) end",
+                "return function() pcall(function() command({ kind = 'save', slot = 's1', data = { "
+                "big = string.rep('a', 17000) } }) end) end",
+                "return function() local o = { v = 1 } for i = 1, 16 do o = { n = o } end "
+                "pcall(function() command({ kind = 'save', slot = 's1', data = o }) end) end",
+            };
+            for (const auto &src : saveAttacks) {
+              bool hitResLimit = false;
+              try {
+                (void)errHost.invokeTyped(makeLuauCall(src), emptyWorld);
+              } catch (const Error &err) {
+                hitResLimit = (err.code == "resource_limit");
+              }
+              require(hitResLimit,
+                      "CodeGen save violation inside pcall must still throw resource_limit");
+            }
+            const auto afterSave = errHost.invokeTyped(
+                makeLuauCall("return function() return { state = { ok = 3 } } end"), emptyWorld);
+            require(Json::parse(afterSave.state.raw).at("ok") == 3,
+                    "CodeGen recovers cleanly after pcall-wrapped save resource_limit");
+          }
+
+          // 11.5: Sequential thread handoff (GUI -> worker std::jthread -> GUI) under CodeGen
+          {
+            ScriptHost handoffHost;
+            handoffHost.setLuauCodeGenEnabled(true);
+            const std::string handoffSrc =
+                "return function(ctx) local s = 0 for i = 1, 10 do s += i end "
+                "return { state = { answer = s, tick = ctx.tick } } end";
+            const std::string recSrc =
+                "return function() local function f(n) return f(n + 1) + 1 end return f(0) end";
+            handoffHost.validateSource(handoffSrc, "cg_handoff", ScriptLanguage::Luau);
+            handoffHost.validateSource(recSrc, "cg_handoff_rec", ScriptLanguage::Luau);
+            require(handoffHost.luauCodeGenCompiledFunctions() > 0,
+                    "CodeGen compiles during validateSource before thread handoff");
+
+            ScriptResult workerRes;
+            bool workerOverflow = false;
+            std::exception_ptr workerFailure;
+            std::jthread worker([&] {
+              try {
+                workerRes = handoffHost.invokeTyped(makeLuauCall(handoffSrc, "3d", 7), emptyWorld);
+                try {
+                  (void)handoffHost.invokeTyped(makeLuauCall(recSrc), emptyWorld);
+                } catch (const Error &err) {
+                  workerOverflow =
+                      (err.code == "SCRIPT_ERROR" &&
+                       std::string(err.what()).find("stack overflow") != std::string::npos);
+                }
+                const ScriptResult workerRecovery =
+                    handoffHost.invokeTyped(makeLuauCall(handoffSrc, "3d", 7), emptyWorld);
+                require(sameResult(workerRecovery, workerRes),
+                        "CodeGen worker recovery after stack overflow must match");
+              } catch (...) {
+                workerFailure = std::current_exception();
+              }
+            });
+            worker.join();
+            if (workerFailure) {
+              std::rethrow_exception(workerFailure);
+            }
+            require(Json::parse(workerRes.state.raw).at("answer") == 55,
+                    "CodeGen worker thread handoff produced expected result");
+            require(workerOverflow,
+                    "CodeGen worker thread handoff preserves stack overflow protection");
+
+            const ScriptResult guiRes =
+                handoffHost.invokeTyped(makeLuauCall(handoffSrc, "3d", 7), emptyWorld);
+            require(sameResult(guiRes, workerRes),
+                    "CodeGen return-to-GUI handoff matches worker result");
+            require(handoffHost.luauCodeGenExecutedCalls() >= 3,
+                    "CodeGen executed natively across both worker and GUI threads");
+          }
+        };
+        luauCodeGenQualification();
+      }
+#endif
     }
     std::cout << "Bounded QuickJS, Luau, lifecycle, timers, query transport, replacement "
                  "admission, typed ScriptHost/JsonSave/PlayerInput passed\n";

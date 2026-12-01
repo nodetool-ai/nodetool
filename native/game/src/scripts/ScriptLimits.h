@@ -25,6 +25,8 @@ inline constexpr std::size_t kMaxSaveDataDepth = 16;
 inline constexpr std::size_t kMaxScriptJsonDepth = 128;
 inline constexpr std::size_t kMaxScriptRealms = 256;
 inline constexpr std::size_t kScriptGuestMemoryBytes = std::size_t{16} * 1024 * 1024;
+inline constexpr std::size_t kLuauCodeGenBlockSize = std::size_t{1} * 1024 * 1024;
+inline constexpr std::size_t kMaxLuauCodeGenBytes = std::size_t{16} * 1024 * 1024;
 inline constexpr double kScriptMaxSafeInteger = 9007199254740991.0;
 
 inline std::uint64_t scriptInterruptBudgetForMs(double maxTickMs) noexcept {
