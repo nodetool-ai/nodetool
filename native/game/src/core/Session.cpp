@@ -176,39 +176,53 @@ struct EventFieldList {
 EventFieldList extractEventFields(const schema::NativeGameEvent &ev) noexcept {
   EventFieldList out;
   if (const auto *c = std::get_if<schema::NativeGameEventOption0>(&ev)) {
-    if (!c->omittedFields_.test(0)) { out.push("a", std::string_view{c->a}); }
-    if (!c->omittedFields_.test(1)) { out.push("b", std::string_view{c->b}); }
+    if (!c->omittedFields_.test(schema::NativeGameEventOption0::kOmitted_a)) {
+      out.push("a", std::string_view{c->a});
+    }
+    if (!c->omittedFields_.test(schema::NativeGameEventOption0::kOmitted_b)) {
+      out.push("b", std::string_view{c->b});
+    }
     if (c->normalX.has_value()) { out.push("normalX", *c->normalX); }
     if (c->normalY.has_value()) { out.push("normalY", *c->normalY); }
-    if (!c->omittedFields_.test(3)) {
+    if (!c->omittedFields_.test(
+            schema::NativeGameEventOption0::kOmitted_phase)) {
       out.push("phase", schema::toJsonString(c->phase));
     }
-    if (!c->omittedFields_.test(2)) { out.push("sensor", c->sensor); }
+    if (!c->omittedFields_.test(
+            schema::NativeGameEventOption0::kOmitted_sensor)) {
+      out.push("sensor", c->sensor);
+    }
   } else if (const auto *e = std::get_if<schema::NativeGameEventOption1>(&ev)) {
     if (e->data.has_value()) { out.push("data", &*e->data); }
     if (e->entityId.has_value()) {
       out.push("entityId", std::string_view{*e->entityId});
     }
-    if (!e->omittedFields_.test(0)) {
+    if (!e->omittedFields_.test(
+            schema::NativeGameEventOption1::kOmitted_kind)) {
       out.push("kind", std::string_view{e->kind});
     }
-    if (!e->omittedFields_.test(1)) {
+    if (!e->omittedFields_.test(
+            schema::NativeGameEventOption1::kOmitted_name)) {
       out.push("name", std::string_view{e->name});
     }
   } else if (const auto *col =
                  std::get_if<schema::NativeGameEventOption2>(&ev)) {
-    if (!col->omittedFields_.test(1)) {
+    if (!col->omittedFields_.test(
+            schema::NativeGameEventOption2::kOmitted_entityId)) {
       out.push("entityId", std::string_view{col->entityId});
     }
-    if (!col->omittedFields_.test(0)) {
+    if (!col->omittedFields_.test(
+            schema::NativeGameEventOption2::kOmitted_kind)) {
       out.push("kind", std::string_view{col->kind});
     }
   } else if (const auto *se =
                  std::get_if<schema::NativeGameEventOption3>(&ev)) {
-    if (!se->omittedFields_.test(0)) {
+    if (!se->omittedFields_.test(
+            schema::NativeGameEventOption3::kOmitted_kind)) {
       out.push("kind", std::string_view{se->kind});
     }
-    if (!se->omittedFields_.test(1)) {
+    if (!se->omittedFields_.test(
+            schema::NativeGameEventOption3::kOmitted_sceneId)) {
       out.push("sceneId", std::string_view{se->sceneId});
     }
   }
@@ -614,9 +628,12 @@ void applyHealthDelta(RuntimeEntity &entity, double delta) {
           gp = schema::NativeGameGameplay{};
           gp->omittedFields_.set();
         }
-        const double cur = gp->omittedFields_.test(0) ? 100.0 : gp->health;
+        const double cur =
+            gp->omittedFields_.test(schema::NativeGameGameplay::kOmitted_health)
+                ? 100.0
+                : gp->health;
         gp->health = std::clamp(cur + delta, 0.0, 1'000'000.0);
-        gp->omittedFields_.reset(0);
+        gp->omittedFields_.reset(schema::NativeGameGameplay::kOmitted_health);
       },
       entity);
 }
@@ -705,8 +722,9 @@ void Session::createSpatialWorld() {
   }
   const auto &doc2d = std::get<schema::NativeGame2dDocument>(typedDocument_);
   schema::NativeGame2dVector gravity =
-      doc2d.omittedFields_.test(13) ? schema::NativeGame2dVector{0.0, -9.81}
-                                    : doc2d.gravity;
+      doc2d.omittedFields_.test(schema::NativeGame2dDocument::kOmitted_gravity)
+          ? schema::NativeGame2dVector{0.0, -9.81}
+          : doc2d.gravity;
   for (const auto &scene : doc2d.scenes) {
     if (scene.id == sceneId_ && scene.gravity.has_value()) {
       gravity = *scene.gravity;
@@ -1628,7 +1646,8 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         if (const auto *t3 =
                 std::get_if<schema::NativeGameTransform>(&s.transform)) {
           e3d->authored.transform = *t3;
-          e3d->authored.omittedFields_.reset(3);
+          e3d->authored.omittedFields_.reset(
+              schema::NativeGameEntity::kOmitted_transform);
         }
         if (s.velocity.has_value()) {
           if (const auto *v3 = std::get_if<Vec3>(&*s.velocity)) {
@@ -1642,7 +1661,8 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         if (const auto *t2 =
                 std::get_if<schema::NativeGame2dTransform>(&s.transform)) {
           e2d->authored.transform = *t2;
-          e2d->authored.omittedFields_.reset(3);
+          e2d->authored.omittedFields_.reset(
+              schema::NativeGame2dEntity::kOmitted_transform);
         }
         if (s.velocity.has_value()) {
           if (const auto *v2 =

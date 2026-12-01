@@ -304,124 +304,6 @@ bool isComponentAttached(const AuthoredEntity &entity,
   return false;
 }
 
-bool isPhysical3DEntity(const schema::NativeGameEntity &entity) noexcept {
-  return entity.body.has_value() || entity.collider.has_value() ||
-         entity.character.has_value();
-}
-
-bool isIdentityTransform3D(const schema::NativeGameTransform &t) noexcept {
-  return t.position[0] == 0.0 && t.position[1] == 0.0 && t.position[2] == 0.0 &&
-         t.scale[0] == 1.0 && t.scale[1] == 1.0 && t.scale[2] == 1.0 &&
-         t.rotation[0] == 0.0 && t.rotation[1] == 0.0 && t.rotation[2] == 0.0 &&
-         std::abs(t.rotation[3]) == 1.0;
-}
-
-bool isCameraRelative3D(const schema::NativeGameEntity &entity) noexcept {
-  if (!entity.visual.has_value()) {
-    return false;
-  }
-  const auto *model = std::get_if<schema::NativeGameVisualModel>(&*entity.visual);
-  return model != nullptr && model->cameraRelative.value_or(false);
-}
-
-bool isPhysicsBlocked3D(const schema::NativeGameScene &scene,
-                        const schema::NativeGameEntity &entity) {
-  if (entity.transform.scale[0] != 1.0 || entity.transform.scale[1] != 1.0 ||
-      entity.transform.scale[2] != 1.0) {
-    return true;
-  }
-  if (isCameraRelative3D(entity)) {
-    return true;
-  }
-  std::unordered_map<std::string_view, const schema::NativeGameEntity *> byId;
-  std::unordered_map<std::string_view, std::vector<const schema::NativeGameEntity *>>
-      children;
-  byId.reserve(scene.entities.size());
-  for (const auto &e : scene.entities) {
-    byId.emplace(e.id, &e);
-    if (e.parentId.has_value()) {
-      children[*e.parentId].push_back(&e);
-    }
-  }
-  std::unordered_set<std::string_view> visited;
-  auto parent = entity.parentId;
-  while (parent.has_value()) {
-    if (!visited.insert(*parent).second) {
-      break;
-    }
-    const auto it = byId.find(*parent);
-    if (it == byId.end()) {
-      break;
-    }
-    const auto &anc = *it->second;
-    if (isPhysical3DEntity(anc) || !isIdentityTransform3D(anc.transform) ||
-        isCameraRelative3D(anc)) {
-      return true;
-    }
-    parent = anc.parentId;
-  }
-  std::vector<const schema::NativeGameEntity *> stack;
-  if (const auto it = children.find(entity.id); it != children.end()) {
-    stack.insert(stack.end(), it->second.begin(), it->second.end());
-  }
-  visited.clear();
-  while (!stack.empty()) {
-    const auto *cur = stack.back();
-    stack.pop_back();
-    if (!visited.insert(cur->id).second) {
-      continue;
-    }
-    if (isPhysical3DEntity(*cur)) {
-      return true;
-    }
-    if (const auto it = children.find(cur->id); it != children.end()) {
-      stack.insert(stack.end(), it->second.begin(), it->second.end());
-    }
-  }
-  return false;
-}
-
-bool isTransformed2D(const schema::NativeGame2dTransform &t) noexcept {
-  return t.rotation != 0.0 || t.scaleX != 1.0 || t.scaleY != 1.0;
-}
-
-bool isSpatialBlocked2D(const schema::NativeGame2dScene &scene,
-                        const schema::NativeGame2dEntity &entity,
-                        bool checkMovingAncestor) {
-  if (isTransformed2D(entity.transform)) {
-    return true;
-  }
-  std::unordered_map<std::string_view, const schema::NativeGame2dEntity *> byId;
-  byId.reserve(scene.entities.size());
-  for (const auto &e : scene.entities) {
-    byId.emplace(e.id, &e);
-  }
-  std::unordered_set<std::string_view> visited;
-  auto parent = entity.parentId;
-  while (parent.has_value()) {
-    if (!visited.insert(*parent).second) {
-      break;
-    }
-    const auto it = byId.find(*parent);
-    if (it == byId.end()) {
-      break;
-    }
-    const auto &anc = *it->second;
-    if (isTransformed2D(anc.transform)) {
-      return true;
-    }
-    if (checkMovingAncestor && anc.body2d.has_value()) {
-      const auto &b = *anc.body2d;
-      if (b.type == schema::NativeGame2dEntityBody2dType::Kinematic ||
-          b.velocity.x != 0.0 || b.velocity.y != 0.0) {
-        return true;
-      }
-    }
-    parent = anc.parentId;
-  }
-  return false;
-}
-
 Json buildDefaultComponentPayload(
     const schema::components::ComponentDescriptor &desc,
     const AuthoredEntity &entity, const QString &variantOption,
@@ -1522,37 +1404,8 @@ QVariantList EditorController::addableComponents() const {
   try {
     const auto &doc = document_->typed();
     const bool docIs2D = is2D();
-    const auto authored = findAuthoredEntity(doc, selected_);
+    const std::string entityId = selected_.toStdString();
     const std::string sceneId = sceneForEntity(doc, selected_);
-
-    bool sceneHasEnvironment = false;
-    bool physicsBlocked3D = false;
-    bool spatialBlocked2D = false;
-    bool transformBlocked2D = false;
-    if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
-      const auto &e3d = std::get<schema::NativeGameEntity>(authored);
-      for (const auto &scene : doc3d->scenes) {
-        if (scene.id == sceneId) {
-          sceneHasEnvironment = scene.environment.has_value();
-          physicsBlocked3D = isPhysicsBlocked3D(scene, e3d);
-          break;
-        }
-      }
-    } else if (const auto *doc2d =
-                   std::get_if<schema::NativeGame2dDocument>(&doc)) {
-      const auto &e2d = std::get<schema::NativeGame2dEntity>(authored);
-      for (const auto &scene : doc2d->scenes) {
-        if (scene.id == sceneId) {
-          spatialBlocked2D = isSpatialBlocked2D(scene, e2d, true);
-          transformBlocked2D = isSpatialBlocked2D(scene, e2d, false);
-          break;
-        }
-      }
-    }
-
-    const auto *e3d = std::get_if<schema::NativeGameEntity>(&authored);
-    const bool hasBody3D = e3d != nullptr && e3d->body.has_value();
-    const bool hasCharacter3D = e3d != nullptr && e3d->character.has_value();
 
     for (const auto &desc : schema::components::allAuthoredComponents()) {
       if (!isDescriptorInDimension(desc, docIs2D)) {
@@ -1563,29 +1416,7 @@ QVariantList EditorController::addableComponents() const {
           desc.id == AuthoredComponentId::PrefabInstance) {
         continue;
       }
-      if (isComponentAttached(authored, desc.id)) {
-        continue;
-      }
-      if (desc.id == AuthoredComponentId::Body3D && hasCharacter3D) {
-        continue;
-      }
-      if (desc.id == AuthoredComponentId::Character3D && hasBody3D) {
-        continue;
-      }
-      if (hasFlag(desc.flags, ComponentFlags::RequiresEnvironment) &&
-          !sceneHasEnvironment) {
-        continue;
-      }
-      if (!docIs2D && hasFlag(desc.flags, ComponentFlags::PhysicsOwned) &&
-          physicsBlocked3D) {
-        continue;
-      }
-      if (docIs2D && hasFlag(desc.flags, ComponentFlags::PhysicsOwned) &&
-          spatialBlocked2D) {
-        continue;
-      }
-      if (docIs2D && desc.id == AuthoredComponentId::Camera2D &&
-          transformBlocked2D) {
+      if (!canAttachComponent(doc, sceneId, entityId, desc.id).allowed) {
         continue;
       }
 
