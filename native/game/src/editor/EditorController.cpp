@@ -2096,12 +2096,14 @@ void EditorController::selectScene(const QString &sceneId) {
     return;
   }
   drag_.reset();
+  camera_.reset();
   activeSceneId_ = sceneId;
   const bool hadSelection = !selectedIds_.isEmpty() || !selected_.isEmpty();
   selected_.clear();
   selectedIds_.clear();
   syncModels();
   publish();
+  syncViewportOverlay();
   emit activeSceneChanged();
   emit documentChanged();
   emit cameraChanged();
@@ -4172,6 +4174,29 @@ void EditorController::navigateCamera(double x, double y, double z) {
         cam.height = doc2d->camera2d->height;
         cam.zoom = doc2d->camera2d->zoom;
       }
+      const std::string activeSid = resolveActiveSceneId(document_->typed());
+      for (const auto &scene : doc2d->scenes) {
+        if (scene.id != activeSid) {
+          continue;
+        }
+        for (const auto &entity : scene.entities) {
+          if (entity.camera2d.has_value()) {
+            cam.x = entity.transform.x;
+            cam.y = entity.transform.y;
+            if (entity.camera2d->width > 0.0) {
+              cam.width = entity.camera2d->width;
+            }
+            if (entity.camera2d->height > 0.0) {
+              cam.height = entity.camera2d->height;
+            }
+            if (entity.camera2d->zoom > 0.0) {
+              cam.zoom = entity.camera2d->zoom;
+            }
+            break;
+          }
+        }
+        break;
+      }
       cam.omittedFields_.reset();
       camera_ = cam;
     }
@@ -4236,6 +4261,29 @@ void EditorController::panViewport(double pixelDx, double pixelDy, double viewpo
         cam.width = doc2d->camera2d->width;
         cam.height = doc2d->camera2d->height;
         cam.zoom = doc2d->camera2d->zoom;
+      }
+      const std::string activeSid = resolveActiveSceneId(document_->typed());
+      for (const auto &scene : doc2d->scenes) {
+        if (scene.id != activeSid) {
+          continue;
+        }
+        for (const auto &entity : scene.entities) {
+          if (entity.camera2d.has_value()) {
+            cam.x = entity.transform.x;
+            cam.y = entity.transform.y;
+            if (entity.camera2d->width > 0.0) {
+              cam.width = entity.camera2d->width;
+            }
+            if (entity.camera2d->height > 0.0) {
+              cam.height = entity.camera2d->height;
+            }
+            if (entity.camera2d->zoom > 0.0) {
+              cam.zoom = entity.camera2d->zoom;
+            }
+            break;
+          }
+        }
+        break;
       }
       cam.omittedFields_.reset();
       camera_ = cam;
@@ -4786,16 +4834,28 @@ void EditorController::launchAssets() {
 schema::NativeFrame
 EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
                                     const AuthoredEntity *overrideEntity) const {
-  if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&typedDoc)) {
-    const auto resolved = resolvePrefabsTyped(typedDoc, doc2d->initialSceneId);
+  const std::string activeSceneId = resolveActiveSceneId(typedDoc);
+  if (std::holds_alternative<schema::NativeGame2dDocument>(typedDoc)) {
+    const auto resolved = resolvePrefabsTyped(typedDoc, activeSceneId);
     const auto *override2d =
         overrideEntity ? std::get_if<schema::NativeGame2dEntity>(overrideEntity) : nullptr;
     std::vector<schema::NativeFrameEntity2D> frameEntities;
     frameEntities.reserve(resolved.size());
+    std::optional<schema::NativeFrame2DCamera> authoredCam2d;
     for (const auto &entry : resolved) {
       const auto &e2d = std::get<RuntimeEntity2D>(entry);
       const auto &a =
           (override2d && e2d.authored.id == override2d->id) ? *override2d : e2d.authored;
+      if (!authoredCam2d.has_value() && a.camera2d.has_value()) {
+        schema::NativeFrame2DCamera cam;
+        cam.x = a.transform.x;
+        cam.y = a.transform.y;
+        cam.width = a.camera2d->width > 0.0 ? a.camera2d->width : 16.0;
+        cam.height = a.camera2d->height > 0.0 ? a.camera2d->height : 9.0;
+        cam.zoom = a.camera2d->zoom > 0.0 ? a.camera2d->zoom : 1.0;
+        cam.omittedFields_.reset();
+        authoredCam2d = cam;
+      }
       schema::NativeFrameEntity2D fe;
       fe.id = a.id;
       fe.name = a.name;
@@ -4821,7 +4881,7 @@ EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
     frame.omittedFields_.set();
     frame.tick = 0;
     frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_tick);
-    frame.sceneId = doc2d->initialSceneId;
+    frame.sceneId = activeSceneId;
     frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_sceneId);
     frame.score = 0.0;
     frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_score);
@@ -4838,12 +4898,15 @@ EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
         frame.camera = *cam2d;
         frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_camera);
       }
+    } else if (authoredCam2d.has_value()) {
+      frame.camera = *authoredCam2d;
+      frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_camera);
     }
     return frame;
   }
 
   const auto &doc3d = std::get<schema::NativeGame3dDocument>(typedDoc);
-  const auto resolvedPrefabs = resolvePrefabsTyped(typedDoc, doc3d.initialSceneId);
+  const auto resolvedPrefabs = resolvePrefabsTyped(typedDoc, activeSceneId);
   const auto *override3d =
       overrideEntity ? std::get_if<schema::NativeGameEntity>(overrideEntity) : nullptr;
   std::vector<RuntimeEntity3D> entities3d;
@@ -4857,7 +4920,7 @@ EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
   }
   const schema::NativeGameScene *activeScene = nullptr;
   for (const auto &scene : doc3d.scenes) {
-    if (scene.id == doc3d.initialSceneId) {
+    if (scene.id == activeSceneId) {
       activeScene = &scene;
       break;
     }
@@ -4934,7 +4997,7 @@ EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
   frame.omittedFields_.set();
   frame.tick = 0;
   frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_tick);
-  frame.sceneId = doc3d.initialSceneId;
+  frame.sceneId = activeSceneId;
   frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_sceneId);
   frame.score = 0.0;
   frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_score);
