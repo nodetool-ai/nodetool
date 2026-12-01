@@ -167,13 +167,20 @@ void InlineTitlePresenter::validateDocument(const node_editor::WorkflowDocument 
     if (!active()) {
         return;
     }
-    const auto node = document.node(model_.resourceId(node_));
-    const auto previous = model_.nodeSnapshot(node_);
-    const auto title = [](const QJsonObject &value) {
-        return QJsonArray{value["type"], value["ui_properties"].toObject()["title"],
-            value["data"].toObject()["headline"], value["data"].toObject()["comment"]};
+    const auto *node = document.typedNode(model_.resourceId(node_));
+    const auto previous = node_editor::schema::GraphNode::fromJson(model_.nodeSnapshot(node_));
+    struct TitleState {
+        QString type, title, headline;
+        QJsonValue comment; // json-boundary: comment markdown or Lexical JSON
+        bool operator==(const TitleState &) const = default;
     };
-    if (node.isEmpty() || document.isReadOnly() || title(node) != title(previous)) {
+    const auto title = [](const node_editor::schema::GraphNode &value) -> TitleState {
+        const auto data = value.data.has_value() ? value.data->toObject() : QJsonObject{}; // json-boundary: dynamic node data map
+        const auto uiTitle = (value.ui_properties.has_value() && value.ui_properties->value.has_value())
+            ? value.ui_properties->value->get().titleOr() : QString{};
+        return {value.type, uiTitle, data.value(QLatin1String("headline")).toString(), data.value(QLatin1String("comment"))};
+    };
+    if (!node || document.isReadOnly() || title(*node) != title(previous)) {
         cancel();
     }
 }

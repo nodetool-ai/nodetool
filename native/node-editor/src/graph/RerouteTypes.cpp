@@ -111,9 +111,9 @@ ForwardDisplayTypes resolveForwardDisplayTypes(
   }
   return result;
 }
-ForwardDisplayTypes resolveForwardDisplayTypes(const QJsonArray &nodes, // json-boundary: decode JSON graph/catalog
-                                               const QJsonArray &edges,
-                                               const QJsonArray &catalog) {
+ForwardDisplayTypes resolveForwardDisplayTypes(const QJsonArray &nodes, // json-boundary: legacy JSON overload
+                                               const QJsonArray &edges, // json-boundary: legacy JSON overload
+                                               const QJsonArray &catalog) { // json-boundary: legacy JSON overload
   QHash<QString, schema::NodeMetadata> definitions;
   for (const auto &value : catalog) {
     auto m = schema::NodeMetadata::fromJson(value.toObject());

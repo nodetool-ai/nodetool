@@ -33,7 +33,7 @@ inline schema::PropertyTypeMetadata normalizedDynamicPortTypeTyped(const schema:
     }
     if (const auto *meta = std::get_if<schema::DynamicSlotMetadata>(&slot)) {
         if (!meta->type.type.isEmpty()) { return meta->type; }
-        if (meta->extras.contains(QLatin1String("type"))) {
+        if (meta->extras.contains(QLatin1String("type")) || meta->type.extras.contains(QLatin1String("type"))) {
             return normalizedDynamicPortTypeFromJson(meta->toJson());
         }
         return {};

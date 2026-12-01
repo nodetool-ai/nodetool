@@ -15,7 +15,7 @@ ForwardDisplayTypes resolveForwardDisplayTypes(
     const node_editor::schema::Rows<node_editor::schema::GraphNode> &nodes,
     const node_editor::schema::Rows<node_editor::schema::GraphEdge> &edges,
     const QHash<QString, node_editor::schema::NodeMetadata> &definitions);
-ForwardDisplayTypes resolveForwardDisplayTypes(const QJsonArray &nodes, // json-boundary: decode JSON graph/catalog
-                                               const QJsonArray &edges,
-                                               const QJsonArray &catalog);
+ForwardDisplayTypes resolveForwardDisplayTypes(const QJsonArray &nodes, // json-boundary: legacy JSON overload
+                                               const QJsonArray &edges, // json-boundary: legacy JSON overload
+                                               const QJsonArray &catalog); // json-boundary: legacy JSON overload
 }

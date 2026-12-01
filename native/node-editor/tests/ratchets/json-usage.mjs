@@ -8,11 +8,11 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const TOTAL_CEILING = 984;
+const TOTAL_CEILING = 771;
 const SUBSYSTEM_CEILINGS = {
   canvas: 0,
   document: 0,
-  graph: 347,
+  graph: 134,
   interfaces: 0,
   layout: 0,
   library: 0,

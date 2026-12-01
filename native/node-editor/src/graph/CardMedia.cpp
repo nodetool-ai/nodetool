@@ -2,7 +2,7 @@
 #include "CardBodyPainter.h"
 #include "canvas/CanvasStyle.h"
 #include <QCoreApplication>
-#include <QJsonObject>
+#include <QJsonObject> // json-boundary: dynamic media ref / run result payload
 #include <QPainter>
 #include <QPainterPath>
 #include <QSet>
@@ -150,8 +150,8 @@ bool cardMediaBare(const QString &nodeType) {
            || nodeType == QLatin1String("nodetool.constant.Audio");
 }
 
-QSize cardMediaDimensions(const QJsonValue &value) {
-    const auto own = [](const QJsonObject &object) {
+QSize cardMediaDimensions(const QJsonValue &value) { // json-boundary: dynamic media ref / run result payload
+    const auto own = [](const QJsonObject &object) { // json-boundary: dynamic media ref / run result payload
         for (const auto &source : {object, object["metadata"].toObject()}) {
             const QSize size(source["width"].toInt(), source["height"].toInt());
             if (size.width() > 0 && size.height() > 0) {
@@ -220,7 +220,7 @@ double layoutCardMedia(NodeRow &row, const CardMediaField &field, double top, do
         item.locator = values[index];
         // Asset metadata sizes the area before the media loads.
         if (!item.natural.isValid()) {
-            item.natural = cardMediaDimensions(QJsonValue::fromVariant(values[index]));
+            item.natural = cardMediaDimensions(QJsonValue::fromVariant(values[index])); // json-boundary: dynamic media ref value
         }
         row.media.append(item);
     }

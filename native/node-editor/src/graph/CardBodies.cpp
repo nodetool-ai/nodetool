@@ -1922,7 +1922,7 @@ CardBody cardBodyFor(const QString &type, const QJsonObject &metadata) {
     if (type == QLatin1String(audioOutType)) {
         return CardBody::AudioOut;
     }
-    if (!synthModule(type).isEmpty()) {
+    if (synthModuleConfig(type) != nullptr) {
         return CardBody::SynthModule;
     }
     if (adjustments.contains(type)) {
@@ -2315,8 +2315,10 @@ bool bespokeHandle(CardBody body, const QJsonObject &metadata, const QString &na
         return name == QStringLiteral("trigger");
     case CardBody::ExtractVideoFrame:
         return name == QStringLiteral("video");
-    case CardBody::SynthModule:
-        return synthModule(metadata["node_type"].toString())["inputs"].toArray().contains(name);
+    case CardBody::SynthModule: {
+        const auto *cfg = synthModuleConfig(metadata["node_type"].toString());
+        return cfg && cfg->inputs.contains(name);
+    }
     case CardBody::AudioOut:
         return name == QStringLiteral("chunk");
     default:

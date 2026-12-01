@@ -8,7 +8,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include "ui/CanvasSurface.h"
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: QMimeData / tRPC / dropped JSON file parsing
 #include <QMimeData>
 #include <QMimeDatabase>
 #include <QNetworkCookieJar>
@@ -41,13 +41,13 @@ QString nodeType(const QString &kind) {
   static const QHash<QString, QString> types{{"image", "nodetool.constant.Image"}, {"audio", "nodetool.constant.Audio"}, {"video", "nodetool.constant.Video"}, {"document", "nodetool.constant.Document"}, {"model_3d", "nodetool.constant.Model3D"}, {"text", "nodetool.constant.String"}, {"dataframe", "nodetool.constant.DataFrame"}, {"folder", "nodetool.input.AssetFolderInput"}};
   return types.value(kind);
 }
-QJsonObject dragPayload(const QMimeData *mime) {
+QJsonObject dragPayload(const QMimeData *mime) { // json-boundary: QMimeData drag payload decode
   QByteArray bytes = mime->data(DragMime);
-  if (bytes.isEmpty() && mime->hasFormat("asset")) { const auto legacy = mime->data("asset"); return legacy.size() <= 64 * 1024 ? QJsonObject{{"type", "asset"}, {"payload", QJsonDocument::fromJson(legacy).object()}} : QJsonObject{}; }
-  if (bytes.isEmpty() && mime->hasFormat("selectedAssetIds")) { const auto legacy = mime->data("selectedAssetIds"); return legacy.size() <= 64 * 1024 ? QJsonObject{{"type", "assets-multiple"}, {"payload", QJsonDocument::fromJson(legacy).array()}} : QJsonObject{}; }
-  return bytes.size() <= 64 * 1024 ? QJsonDocument::fromJson(bytes).object() : QJsonObject{};
+  if (bytes.isEmpty() && mime->hasFormat("asset")) { const auto legacy = mime->data("asset"); return legacy.size() <= 64 * 1024 ? QJsonObject{{"type", "asset"}, {"payload", QJsonDocument::fromJson(legacy).object()}} : QJsonObject{}; } // json-boundary: QMimeData legacy asset payload
+  if (bytes.isEmpty() && mime->hasFormat("selectedAssetIds")) { const auto legacy = mime->data("selectedAssetIds"); return legacy.size() <= 64 * 1024 ? QJsonObject{{"type", "assets-multiple"}, {"payload", QJsonDocument::fromJson(legacy).array()}} : QJsonObject{}; } // json-boundary: QMimeData legacy asset list
+  return bytes.size() <= 64 * 1024 ? QJsonDocument::fromJson(bytes).object() : QJsonObject{}; // json-boundary: QMimeData drag payload decode
 }
-QStringList assetIds(const QJsonObject &drag) {
+QStringList assetIds(const QJsonObject &drag) { // json-boundary: QMimeData drag payload decode
   QStringList ids;
   if (drag["type"] == "asset") ids.append(drag["payload"].toObject()["id"].toString());
   else if (drag["type"] == "assets-multiple") for (const auto &value : drag["payload"].toArray()) { if (!value.isString()) return {}; ids.append(value.toString()); }
@@ -58,7 +58,7 @@ QStringList assetIds(const QJsonObject &drag) {
 // A file from the project Files panel (web lib/dragdrop "project-file"): its
 // project, its path in the folder, and the asset id of the folder it is in.
 struct ProjectFileDrop { QString projectId, path, directoryId; };
-ProjectFileDrop projectFileDrop(const QJsonObject &drag) {
+ProjectFileDrop projectFileDrop(const QJsonObject &drag) { // json-boundary: QMimeData drag payload decode
   if (drag["type"] != "project-file") return {};
   const auto payload = drag["payload"].toObject();
   ProjectFileDrop file{payload["projectId"].toString(), payload["path"].toString(), payload["directoryId"].toString()};
@@ -68,7 +68,7 @@ ProjectFileDrop projectFileDrop(const QJsonObject &drag) {
 // A saved sketch or timeline enters the graph as a constant node that names the
 // document by ID (web hooks/handlers/useDropHandler.ts:195-239).
 struct DocumentDrop { QString nodeType, kind, id, title; };
-DocumentDrop documentDrop(const QJsonObject &drag) {
+DocumentDrop documentDrop(const QJsonObject &drag) { // json-boundary: QMimeData drag payload decode
     const auto kind = drag["type"].toString();
     const auto payload = drag["payload"].toObject();
     const auto id = payload["id"].toString();
@@ -86,13 +86,13 @@ bool isDocumentFile(const QString &path) {
 }
 // The constant node and ref value a document enters the graph as (web
 // hooks/handlers/documentFileConstant.ts). Empty for an unknown type.
-std::pair<QString, QJsonObject> documentFileConstant(const QString &type, const QString &id) {
+std::pair<QString, QJsonObject> documentFileConstant(const QString &type, const QString &id) { // json-boundary: dynamic document ref property value
   static const QHash<QString, QString> nodeTypes{{"workflow", "nodetool.constant.Workflow"}, {"timeline", "nodetool.constant.Timeline"},
     {"storyboard", "nodetool.constant.Storyboard"}, {"script", "nodetool.constant.Script"},
     {"application", "nodetool.constant.Application"}, {"jsscript", "nodetool.constant.JsScript"}};
   if (!nodeTypes.contains(type) || id.isEmpty()) return {};
-  QJsonObject value{{"type", type}, {"id", id}};
-  if (type == "storyboard") value["data"] = QJsonValue::Null;
+  QJsonObject value{{"type", type}, {"id", id}}; // json-boundary: dynamic document ref property value
+  if (type == "storyboard") value["data"] = QJsonValue::Null; // json-boundary: dynamic document ref property value
   return {nodeTypes.value(type), value};
 }
 // A document constant's zone names its kind "document:<kind>".
@@ -105,8 +105,8 @@ bool zoneTakes(const QString &target, const QString &kind) {
   const auto locked = target.section(QLatin1Char(':'), 1);
   return !kind.isEmpty() && (locked.isEmpty() || locked == kind);
 }
-QJsonObject trpcData(const QByteArray &bytes) {
-  auto data = QJsonDocument::fromJson(bytes).object()["result"].toObject()["data"].toObject();
+QJsonObject trpcData(const QByteArray &bytes) { // json-boundary: tRPC HTTP response decode
+  auto data = QJsonDocument::fromJson(bytes).object()["result"].toObject()["data"].toObject(); // json-boundary: tRPC HTTP response decode
   return data["json"].isObject() ? data["json"].toObject() : data;
 }
 bool utf8(const QByteArray &bytes, QString &text) {
@@ -142,7 +142,7 @@ std::optional<QList<QStringList>> csvRows(const QString &text, QChar delimiter, 
   if (quoted) return std::nullopt;
   pushRow(); return rows;
 }
-QJsonValue dataframe(QString text) {
+QJsonValue dataframe(QString text) { // json-boundary: dynamic dataframe property value
   if (text.startsWith(QChar(0xfeff))) text.remove(0, 1);
   QChar delimiter(','); double bestAverage = 1.99; qint64 bestDelta = std::numeric_limits<qint64>::max();
   for (const auto candidate : {QChar(','), QChar('\t'), QChar('|'), QChar(';'), QChar(0x1e), QChar(0x1f)}) {
@@ -153,10 +153,10 @@ QJsonValue dataframe(QString text) {
     if (average >= 1.99 && (delta < bestDelta || (delta == bestDelta && average > bestAverage))) { delimiter = candidate; bestDelta = delta; bestAverage = average; }
   }
   auto rows = csvRows(text, delimiter); if (!rows || rows->isEmpty()) return {};
-  QJsonArray columns, data;
-  for (const auto &name : rows->takeFirst()) columns.append(QJsonObject{{"name", name}, {"data_type", "string"}});
-  for (const auto &values : *rows) { QJsonArray cells; for (const auto &value : values) cells.append(value); data.append(cells); }
-  return QJsonObject{{"type", "dataframe"}, {"columns", columns}, {"data", data}};
+  QJsonArray columns, data; // json-boundary: dynamic dataframe property value
+  for (const auto &name : rows->takeFirst()) columns.append(QJsonObject{{"name", name}, {"data_type", "string"}}); // json-boundary: dynamic dataframe property value
+  for (const auto &values : *rows) { QJsonArray cells; for (const auto &value : values) cells.append(value); data.append(cells); } // json-boundary: dynamic dataframe property value
+  return QJsonObject{{"type", "dataframe"}, {"columns", columns}, {"data", data}}; // json-boundary: dynamic dataframe property value
 }
 }
 CanvasDropController::CanvasDropController(WorkflowGraphModel &model, CanvasSurface &canvas, QObject *parent)
@@ -190,8 +190,17 @@ void CanvasDropController::configure(const QUrl &origin, const QString &token, c
   if ((origin.scheme() == "http" || origin.scheme() == "https") && !origin.host().isEmpty() && origin.userInfo().isEmpty() && !origin.hasQuery() && !origin.hasFragment() && (origin.path().isEmpty() || origin.path() == "/") && (token.isEmpty() || origin.scheme() == "https" || loopback)) { origin_ = origin; token_ = token; user_ = userId; }
   uploader_.configure(origin_, token_, user_);
 }
-void CanvasDropController::setCatalog(const QJsonArray &metadata) {
-  catalog_.clear(); for (const auto &value : metadata) { const auto entry = value.toObject(); catalog_.insert(entry["node_type"].toString(entry["type"].toString()), entry); }
+void CanvasDropController::setTypedCatalog(QHash<QString, node_editor::schema::NodeMetadata> metadata) {
+  catalog_ = std::move(metadata);
+}
+void CanvasDropController::setCatalog(const QJsonArray &metadata) { // json-boundary: legacy JSON facade
+  catalog_.clear();
+  for (const auto &value : metadata) {
+    const auto obj = value.toObject();
+    auto entry = node_editor::schema::NodeMetadata::fromJson(obj);
+    const auto key = entry.node_type.isEmpty() ? obj["type"].toString() : entry.node_type;
+    if (!key.isEmpty()) { catalog_.insert(key, std::move(entry)); }
+  }
 }
 void CanvasDropController::setWorkflowId(const QString &id) { if (workflow_ != id) { cancelAll(); workflow_ = id; } }
 void CanvasDropController::cancelAll() {
@@ -341,11 +350,11 @@ void CanvasDropController::drop(const QMimeData *mime, const QPointF &position, 
       emit errorOccurred(tr("Could not create %1 node: metadata is missing.").arg(document.kind));
       return;
     }
-    auto node = createNode(catalog_.value(document.nodeType), position, QJsonObject{{"value", QJsonObject{{"type", document.kind}, {"id", document.id}}}});
+    auto node = createNode(catalog_.value(document.nodeType).toJson(), position, QJsonObject{{"value", QJsonObject{{"type", document.kind}, {"id", document.id}}}}); // json-boundary: node creation callback
     auto ui = node["ui_properties"].toObject();
     ui["title"] = document.title;
     node["ui_properties"] = ui;
-    if (!node["id"].toString().isEmpty() && applyCommand(QJsonObject{{"op", "addNode"}, {"node", node}})) { emit nodeCreated(node["id"].toString()); }
+    if (!node["id"].toString().isEmpty() && applyCommand(QJsonObject{{"op", "addNode"}, {"node", node}})) { emit nodeCreated(node["id"].toString()); } // json-boundary: document command payload
     return;
   }
   if (zone.size() >= 3 && documentZone(zone[2])) {
@@ -405,8 +414,8 @@ void CanvasDropController::start(const QString &key) {
     const auto bytes = file.readAll(); QString text;
     if (!utf8(bytes, text)) { fail(key, tr("Drop a UTF-8 text file")); return; }
     if (QFileInfo(row.name).suffix().compare("json", Qt::CaseInsensitive) == 0) {
-      QJsonParseError error; const auto parsed = QJsonDocument::fromJson("[" + text.toUtf8() + "]", &error);
-      if (error.error != QJsonParseError::NoError || parsed.array().size() != 1) { fail(key, tr("Invalid JSON file")); return; }
+      QJsonParseError error; const auto parsed = QJsonDocument::fromJson("[" + text.toUtf8() + "]", &error); // json-boundary: dropped JSON file validation
+      if (error.error != QJsonParseError::NoError || parsed.array().size() != 1) { fail(key, tr("Invalid JSON file")); return; } // json-boundary: dropped JSON file validation
       const auto graph = parsed.array()[0].toObject()["graph"].toObject();
       if (graph["nodes"].isArray() && graph["edges"].isArray()) {
         // The web opens a dropped workflow file as its own workflow instead of
@@ -419,7 +428,7 @@ void CanvasDropController::start(const QString &key) {
         return;
       }
     }
-    row.value = row.kind == "dataframe" ? dataframe(text) : QJsonValue(text); row.hasValue = true;
+    row.value = row.kind == "dataframe" ? dataframe(text) : QJsonValue(text); row.hasValue = true; // json-boundary: opaque dropped property value
     if (row.value.isNull() || row.value.isUndefined()) { fail(key, tr("CSV data is empty or malformed")); return; }
     if (row.kind == "dataframe") { finish(key, row.value); return; }
   }
@@ -433,7 +442,7 @@ void CanvasDropController::fetchAsset(const QString &key) {
   auto &row = transfers_[key]; row.state = "loading";
   const auto requested = row.assetId; const auto serial = row.serial; emit changed();
   if (!transfers_.contains(key) || transfers_[key].serial != serial) return;
-  auto url = origin_.resolved(QUrl("/trpc/assets.get")); QUrlQuery query; query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", requested}}).toJson(QJsonDocument::Compact))); url.setQuery(query);
+  auto url = origin_.resolved(QUrl("/trpc/assets.get")); QUrlQuery query; query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", requested}}).toJson(QJsonDocument::Compact))); url.setQuery(query); // json-boundary: tRPC HTTP query input
   QNetworkRequest request(url); request.setTransferTimeout(30000); request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
   nodetool::account::qt::attachServerToken(request, origin_, token_); request.setRawHeader("x-user-id", user_.toUtf8());
   auto *reply = network_.get(request); replies_.insert(key, reply); const auto epoch = epoch_;
@@ -452,7 +461,7 @@ void CanvasDropController::fetchAsset(const QString &key) {
       else if (contentUrl.isRelative() && !contentUrl.toString().startsWith("//")) contentUrl = origin_.resolved(contentUrl);
       downloadText(key, contentUrl); return;
     }
-    finish(key, row.hasValue ? row.value : QJsonValue(QJsonObject{{"type", kind}, {"asset_id", id}, {"uri", kind == "folder" ? QString{} : "asset://" + id}}));
+    finish(key, row.hasValue ? row.value : QJsonValue(QJsonObject{{"type", kind}, {"asset_id", id}, {"uri", kind == "folder" ? QString{} : "asset://" + id}})); // json-boundary: dynamic media ref value
   });
 }
 void CanvasDropController::lookupProjectFile(const QString &key) {
@@ -462,7 +471,7 @@ void CanvasDropController::lookupProjectFile(const QString &key) {
   if (!transfers_.contains(key) || transfers_[key].serial != serial) return;
   // assetOfFile in the web workspaceTreeActions.ts: the folder's assets, matched by workspace_path.
   auto url = origin_.resolved(QUrl("/trpc/assets.list")); QUrlQuery query;
-  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"project_id", row.projectId}, {"parent_id", row.directoryId}}).toJson(QJsonDocument::Compact))); url.setQuery(query);
+  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"project_id", row.projectId}, {"parent_id", row.directoryId}}).toJson(QJsonDocument::Compact))); url.setQuery(query); // json-boundary: tRPC HTTP query input
   QNetworkRequest request(url); request.setTransferTimeout(30000); request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
   request.setRawHeader("Authorization", "Bearer " + token_.toUtf8()); request.setRawHeader("x-user-id", user_.toUtf8());
   auto *reply = network_.get(request); replies_.insert(key, reply); const auto epoch = epoch_;
@@ -488,7 +497,7 @@ void CanvasDropController::lookupDocumentFile(const QString &key) {
   if (!transfers_.contains(key) || transfers_[key].serial != serial) return;
   // projects.documentByFile resolves the file to its owner-scoped document row.
   auto url = origin_.resolved(QUrl("/trpc/projects.documentByFile")); QUrlQuery query;
-  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", row.projectId}, {"path", path}}).toJson(QJsonDocument::Compact))); url.setQuery(query);
+  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", row.projectId}, {"path", path}}).toJson(QJsonDocument::Compact))); url.setQuery(query); // json-boundary: tRPC HTTP query input
   QNetworkRequest request(url); request.setTransferTimeout(30000); request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
   request.setRawHeader("Authorization", "Bearer " + token_.toUtf8()); request.setRawHeader("x-user-id", user_.toUtf8());
   auto *reply = network_.get(request); replies_.insert(key, reply); const auto epoch = epoch_;
@@ -509,15 +518,15 @@ void CanvasDropController::lookupDocumentFile(const QString &key) {
         return;
       }
       auto linked = value; linked["name"] = document["name"].toString();
-      const QJsonObject command{{"op", "setProperty"}, {"id", row.targetNode}, {"name", row.targetProperty}, {"value", linked}};
+      const QJsonObject command{{"op", "setProperty"}, {"id", row.targetNode}, {"name", row.targetProperty}, {"value", linked}}; // json-boundary: document command payload
       if (model_.readOnly() || !applyCommand || !applyCommand(command)) { emit errorOccurred(tr("Could not link %1. Local work is unchanged.").arg(path)); }
       return;
     }
     if (type.isEmpty()) { fail(key, tr("%1 has no document, so it cannot become a node").arg(path)); return; }
     if (model_.readOnly() || !catalog_.contains(type) || !createNode || !applyCommand) { fail(key, tr("Could not create a node for %1: metadata is missing.").arg(path)); return; }
-    auto node = createNode(catalog_.value(type), transfers_[key].position, QJsonObject{{"value", value}});
+    auto node = createNode(catalog_.value(type).toJson(), transfers_[key].position, QJsonObject{{"value", value}}); // json-boundary: node creation callback
     auto ui = node["ui_properties"].toObject(); ui["title"] = document["name"].toString(); node["ui_properties"] = ui;
-    if (node["id"].toString().isEmpty() || !applyCommand(QJsonObject{{"op", "addNode"}, {"node", node}})) { fail(key, tr("Could not add the dropped document. Local work is unchanged.")); return; }
+    if (node["id"].toString().isEmpty() || !applyCommand(QJsonObject{{"op", "addNode"}, {"node", node}})) { fail(key, tr("Could not add the dropped document. Local work is unchanged.")); return; } // json-boundary: document command payload
     transfers_.remove(key); order_.removeAll(key); emit changed(); emit nodeCreated(node["id"].toString());
   });
 }
@@ -532,12 +541,12 @@ void CanvasDropController::downloadText(const QString &key, const QUrl &url) {
     if (epoch != epoch_ || !transfers_.contains(key) || transfers_[key].serial != serial || transfers_[key].state == "cancelled") return; replies_.remove(key);
     QString text; const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (reply->error() != QNetworkReply::NoError || status != 200 || bytes.size() > TextLimit || !utf8(bytes, text)) { fail(key, tr("Could not read the asset as UTF-8 text (HTTP %1)").arg(status)); return; }
-    const auto value = transfers_[key].kind == "dataframe" ? dataframe(text) : QJsonValue(text);
+    const auto value = transfers_[key].kind == "dataframe" ? dataframe(text) : QJsonValue(text); // json-boundary: opaque dropped property value
     if (value.isNull() || value.isUndefined()) { fail(key, tr("CSV asset is empty or malformed")); return; }
     finish(key, value);
   });
 }
-void CanvasDropController::finish(const QString &key, const QJsonValue &value) {
+void CanvasDropController::finish(const QString &key, const QJsonValue &value) { // json-boundary: opaque dropped property value
   if (!transfers_.contains(key) || transfers_[key].state == "cancelled") return;
   const auto row = transfers_[key]; const auto type = nodeType(row.kind);
   if (!row.targetNode.isEmpty() && collectionZone(row.targetKind)) {
@@ -546,7 +555,7 @@ void CanvasDropController::finish(const QString &key, const QJsonValue &value) {
   }
   if (!row.targetNode.isEmpty()) {
       // Keep fields of the stored reference that this drop does not replace.
-      auto reference = QJsonObject{};
+      auto reference = QJsonObject{}; // json-boundary: dynamic media ref property value
       for (const auto id : model_.allNodeIds()) {
           if (model_.resourceId(id) == row.targetNode) {
               reference = model_.nodeSnapshot(id)["data"].toObject()[row.targetProperty].toObject();
@@ -556,7 +565,7 @@ void CanvasDropController::finish(const QString &key, const QJsonValue &value) {
       for (auto it = dropped.begin(); it != dropped.end(); ++it) {
           reference.insert(it.key(), it.value());
       }
-      const QJsonObject command{{"op", "setProperty"}, {"id", row.targetNode}, {"name", row.targetProperty}, {"value", reference}};
+      const QJsonObject command{{"op", "setProperty"}, {"id", row.targetNode}, {"name", row.targetProperty}, {"value", reference}}; // json-boundary: document command payload
       if (model_.readOnly() || !applyCommand || !applyCommand(command)) {
           fail(key, tr("Could not set the dropped file. Local work is unchanged."));
           return;
@@ -567,27 +576,27 @@ void CanvasDropController::finish(const QString &key, const QJsonValue &value) {
       return;
   }
   if (model_.readOnly() || !catalog_.contains(type) || !createNode || !applyCommand) { fail(key, tr("The graph or node metadata changed. Retry this drop when editing is available.")); return; }
-  QJsonObject properties{{"value", value}};
+  QJsonObject properties{{"value", value}}; // json-boundary: dynamic node property overrides
   if (row.kind == "folder") { auto name = row.name.toLower(); name.replace(QRegularExpression("\\s+"), "_"); properties["name"] = name; }
-  const auto node = createNode(catalog_.value(type), row.position, properties);
-  if (node["id"].toString().isEmpty() || node["type"] != type || !applyCommand(QJsonObject{{"op", "addNode"}, {"node", node}})) { fail(key, tr("Could not add the dropped asset. Local work is unchanged.")); return; }
+  const auto node = createNode(catalog_.value(type).toJson(), row.position, properties); // json-boundary: node creation callback
+  if (node["id"].toString().isEmpty() || node["type"] != type || !applyCommand(QJsonObject{{"op", "addNode"}, {"node", node}})) { fail(key, tr("Could not add the dropped asset. Local work is unchanged.")); return; } // json-boundary: document command payload
   transfers_.remove(key); order_.removeAll(key); emit changed(); emit nodeCreated(node["id"].toString());
 }
 void CanvasDropController::finishCollection(const QString &key, const Transfer &row) {
   // assetToItem in collectionItems.ts: the asset reference with the asset's name.
-  const QJsonObject item{{"type", row.kind}, {"asset_id", row.assetId}, {"uri", "asset://" + row.assetId}, {"name", row.name}};
-  QJsonArray items;
+  const QJsonObject item{{"type", row.kind}, {"asset_id", row.assetId}, {"uri", "asset://" + row.assetId}, {"name", row.name}}; // json-boundary: dynamic collection item value
+  QJsonArray items; // json-boundary: dynamic collection items array
   for (const auto id : model_.allNodeIds()) {
     if (model_.resourceId(id) == row.targetNode) { items = model_.nodeSnapshot(id)["data"].toObject()[row.targetProperty].toArray(); }
   }
-  const auto result = appendCollectionItems(items, QJsonArray{item});
+  const auto result = appendCollectionItems(items, QJsonArray{item}); // json-boundary: dynamic collection items array
   if (!result.ok) {
     // An asset already in the collection is left as it is.
     if (result.expected == row.kind) { transfers_.remove(key); order_.removeAll(key); emit changed(); return; }
     fail(key, tr("Collection only accepts \"%1\" items.").arg(result.expected));
     return;
   }
-  const QJsonObject command{{"op", "setProperty"}, {"id", row.targetNode}, {"name", row.targetProperty}, {"value", result.items}};
+  const QJsonObject command{{"op", "setProperty"}, {"id", row.targetNode}, {"name", row.targetProperty}, {"value", result.items}}; // json-boundary: document command payload
   if (model_.readOnly() || !applyCommand || !applyCommand(command)) {
     fail(key, tr("Could not add the dropped file. Local work is unchanged."));
     return;
