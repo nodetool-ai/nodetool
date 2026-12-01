@@ -1946,9 +1946,12 @@ private slots:
          {"visual", {{"kind", "model"}, {"assetId", "hero_model"}}}});
 
     EditorController editor;
-    QCOMPARE(editor.overlaysMask(), 0);
+    const int defaultMask = static_cast<int>(OverlayGrid | OverlaySelection | OverlayGizmo);
+    QCOMPARE(editor.overlaysMask(), defaultMask);
     GameViewport viewport;
     editor.attachViewport(&viewport);
+    QCOMPARE(viewport.editorOverlay().mask, static_cast<std::uint32_t>(defaultMask));
+    editor.setOverlaysMask(0);
     QCOMPARE(viewport.editorOverlay().mask, static_cast<std::uint32_t>(OverlayNone));
 
     editor.openDocument(doc);

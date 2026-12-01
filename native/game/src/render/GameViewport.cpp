@@ -1210,6 +1210,11 @@ int GameViewport::hitTestGizmoAxis(float x, float y) const {
     if (!originScreen.has_value()) {
       return 0;
     }
+    constexpr float kOriginDeadZonePx = 10.0F;
+    if (std::hypot(cursor.x() - originScreen->x(), cursor.y() - originScreen->y()) <
+        kOriginDeadZonePx) {
+      return 0;
+    }
     const std::array<QVector3D, 3> axes = {basis->axisX, basis->axisY, basis->axisZ};
     for (int axis = 0; axis < 3; ++axis) {
       const auto tipScreen =
@@ -1313,6 +1318,11 @@ int GameViewport::hitTestGizmoAxis(float x, float y) const {
     }
 
     const QPointF originScreen = worldToScreen(t.x, t.y);
+    constexpr float kOriginDeadZonePx = 10.0F;
+    if (std::hypot(cursor.x() - originScreen.x(), cursor.y() - originScreen.y()) <
+        kOriginDeadZonePx) {
+      return 0;
+    }
     const QPointF tipX =
         worldToScreen(t.x + std::cos(basisAngle) * armLen, t.y + std::sin(basisAngle) * armLen);
     const QPointF tipY =

@@ -329,6 +329,9 @@ public:
   Q_INVOKABLE void alignSelectionToGround();
   Q_INVOKABLE void setCameraPreset(const QString &preset);
   Q_INVOKABLE void navigateCamera(double x, double y, double z);
+  Q_INVOKABLE void panViewport(double pixelDx, double pixelDy, double viewportWidth,
+                               double viewportHeight);
+  Q_INVOKABLE void zoomViewport(double zoomDelta);
 
   // Entity, component & rotation editing
   Q_INVOKABLE bool editEntity(const QString &json);
@@ -483,7 +486,7 @@ private:
   QString pivotMode_ = QStringLiteral("center");
   bool flyCamera_ = false;
   bool orthographic_ = false;
-  int overlaysMask_ = 0;
+  int overlaysMask_ = static_cast<int>(OverlayGrid | OverlaySelection | OverlayGizmo);
   int hoveredGizmoAxis_ = 0;
   int activeDragAxis_ = 0;
 

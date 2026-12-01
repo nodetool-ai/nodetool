@@ -4216,6 +4216,127 @@ void EditorController::navigateCamera(double x, double y, double z) {
   emit cameraChanged();
 }
 
+void EditorController::panViewport(double pixelDx, double pixelDy, double viewportWidth,
+                                   double viewportHeight) {
+  if (!document_ || !std::isfinite(pixelDx) || !std::isfinite(pixelDy) ||
+      !std::isfinite(viewportWidth) || !std::isfinite(viewportHeight)) {
+    return;
+  }
+  const double safeW = std::max(1.0, viewportWidth);
+  const double safeH = std::max(1.0, viewportHeight);
+  if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    if (!camera_.has_value() || !std::holds_alternative<schema::NativeFrame2DCamera>(*camera_)) {
+      schema::NativeFrame2DCamera cam;
+      cam.width = 16.0;
+      cam.height = 9.0;
+      cam.zoom = 1.0;
+      cam.x = 0.0;
+      cam.y = 0.0;
+      if (doc2d->camera2d.has_value()) {
+        cam.width = doc2d->camera2d->width;
+        cam.height = doc2d->camera2d->height;
+        cam.zoom = doc2d->camera2d->zoom;
+      }
+      cam.omittedFields_.reset();
+      camera_ = cam;
+    }
+    auto &cam = std::get<schema::NativeFrame2DCamera>(*camera_);
+    const double zoom = std::max(0.01, cam.zoom);
+    const double viewW = cam.width / zoom;
+    const double viewH = cam.height / zoom;
+    const double aspect = safeW / safeH;
+    const double worldW = std::max(viewW, viewH * aspect);
+    const double worldH = std::max(viewH, viewW / aspect);
+    cam.x -= pixelDx * (worldW / safeW);
+    cam.y += pixelDy * (worldH / safeH);
+    publish();
+    emit cameraChanged();
+    return;
+  }
+  const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed());
+  if (!doc3d) {
+    return;
+  }
+  if (!camera_.has_value() || !std::holds_alternative<schema::NativeGameFixedCamera>(*camera_)) {
+    schema::NativeGameFixedCamera cam;
+    cam.position = {0.0, 4.0, 8.0};
+    cam.target = {0.0, 0.0, 0.0};
+    cam.fov = 60.0;
+    if (doc3d->camera.has_value()) {
+      if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&*doc3d->camera)) {
+        cam = *fc;
+      } else if (const auto *fp =
+                     std::get_if<schema::NativeGameFirstPersonCamera>(&*doc3d->camera)) {
+        cam.fov = fp->fov;
+        cam.near = fp->near;
+        cam.far = fp->far;
+      }
+    }
+    cam.omittedFields_.reset();
+    camera_ = cam;
+  }
+  auto &cam = std::get<schema::NativeGameFixedCamera>(*camera_);
+  const QVector3D pos(float(cam.position[0]), float(cam.position[1]), float(cam.position[2]));
+  const QVector3D target(float(cam.target[0]), float(cam.target[1]), float(cam.target[2]));
+  QVector3D forward = target - pos;
+  const double dist = std::max(1.0, double(forward.length()));
+  forward = forward.lengthSquared() > 1e-6F ? forward.normalized() : QVector3D(0.0F, 0.0F, -1.0F);
+  const auto upArr = cam.up.value_or(std::array<double, 3>{0.0, 1.0, 0.0});
+  QVector3D up{static_cast<float>(upArr[0]), static_cast<float>(upArr[1]),
+               static_cast<float>(upArr[2])};
+  if (up.lengthSquared() <= 1e-6F) {
+    up = QVector3D(0.0F, 1.0F, 0.0F);
+  }
+  QVector3D right = QVector3D::crossProduct(forward, up);
+  if (right.lengthSquared() <= 1e-6F) {
+    right = QVector3D(1.0F, 0.0F, 0.0F);
+  } else {
+    right.normalize();
+  }
+  const QVector3D trueUp = QVector3D::crossProduct(right, forward).normalized();
+  const double worldPerPixel =
+      (2.0 * dist * std::tan(cam.fov * 0.5 * 3.141592653589793 / 180.0)) / safeH;
+  const QVector3D delta =
+      right * float(-pixelDx * worldPerPixel) + trueUp * float(pixelDy * worldPerPixel);
+  cam.position = {cam.position[0] + delta.x(), cam.position[1] + delta.y(),
+                  cam.position[2] + delta.z()};
+  cam.target = {cam.target[0] + delta.x(), cam.target[1] + delta.y(), cam.target[2] + delta.z()};
+  publish();
+  emit cameraChanged();
+}
+
+void EditorController::zoomViewport(double zoomDelta) {
+  if (!document_ || !std::isfinite(zoomDelta) || zoomDelta == 0.0) {
+    return;
+  }
+  if (std::holds_alternative<schema::NativeGame2dDocument>(document_->typed())) {
+    navigateCamera(0.0, 0.0, zoomDelta);
+    return;
+  }
+  const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed());
+  if (!doc3d) {
+    return;
+  }
+  if (!camera_.has_value() || !std::holds_alternative<schema::NativeGameFixedCamera>(*camera_)) {
+    navigateCamera(0.0, 0.0, 0.0);
+  }
+  if (!camera_.has_value() || !std::holds_alternative<schema::NativeGameFixedCamera>(*camera_)) {
+    return;
+  }
+  auto &cam = std::get<schema::NativeGameFixedCamera>(*camera_);
+  const QVector3D pos(float(cam.position[0]), float(cam.position[1]), float(cam.position[2]));
+  const QVector3D target(float(cam.target[0]), float(cam.target[1]), float(cam.target[2]));
+  QVector3D offset = pos - target;
+  const double dist = std::max(0.1, double(offset.length()));
+  const QVector3D dir = offset.lengthSquared() > 1e-6F ? offset.normalized()
+                                                       : QVector3D(0.0F, 0.4F, 0.9F).normalized();
+  const double nextDist = std::clamp(dist * std::exp(-zoomDelta), 0.5, 500.0);
+  const QVector3D nextPos = target + dir * float(nextDist);
+  cam.position = {double(nextPos.x()), double(nextPos.y()), double(nextPos.z())};
+  publish();
+  emit cameraChanged();
+}
+
 void EditorController::frameSelection() {
   if (!document_) {
     return;

@@ -52,6 +52,7 @@ private slots:
     QVERIFY(file.open(QIODevice::ReadOnly));
     const auto bytes = file.readAll();
     EditorController editor;
+    editor.setOverlaysMask(0);
     const Json doc{
         {"engine", "native-cpp-1"},
         {"schemaVersion", 5},

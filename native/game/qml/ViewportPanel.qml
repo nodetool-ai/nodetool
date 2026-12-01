@@ -94,13 +94,13 @@ Item {
                 anchors.fill: parent
                 enabled: !root.playInputActive
                 hoverEnabled: true
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                 property real startX: 0
                 property real startY: 0
                 property bool editing: false
+                property bool panning: false
                 property bool dragged: false
                 readonly property real dragPixelsPerUnit: 50
-                readonly property real cameraPixelsPerUnit: 100
 
                 onExited: {
                     if (root.editor.hoveredGizmoAxis !== 0) {
@@ -112,6 +112,13 @@ Item {
                     startX = mouse.x
                     startY = mouse.y
                     dragged = false
+                    editing = false
+                    panning = false
+                    const altPan = mouse.button === Qt.LeftButton && Boolean(mouse.modifiers & Qt.AltModifier)
+                    if (mouse.button === Qt.RightButton || mouse.button === Qt.MiddleButton || altPan) {
+                        panning = true
+                        return
+                    }
                     if (mouse.button === Qt.LeftButton && root.editor.hasSelection) {
                         if ((root.editor.overlaysMask & 32) !== 0) {
                             root.editor.activeDragAxis = viewport.hitTestGizmoAxis(mouse.x, mouse.y)
@@ -119,6 +126,8 @@ Item {
                             root.editor.activeDragAxis = 0
                         }
                         editing = root.editor.beginDrag(root.editor.transformTool)
+                    } else if (mouse.button === Qt.LeftButton) {
+                        panning = true
                     }
                 }
 
@@ -146,14 +155,37 @@ Item {
                                     : root.editor.snapMove)
                             : 0
                         root.editor.previewDrag(dx, dy, dz, activeSnap)
-                    } else if (pressedButtons & Qt.RightButton) {
-                        root.editor.navigateCamera(
-                            (startX - mouse.x) / cameraPixelsPerUnit,
-                            root.editor.is2D ? (mouse.y - startY) / cameraPixelsPerUnit : 0,
-                            root.editor.is2D ? 0 : (startY - mouse.y) / cameraPixelsPerUnit)
+                    } else if (panning) {
+                        root.editor.panViewport(
+                            mouse.x - startX,
+                            mouse.y - startY,
+                            viewport.width,
+                            viewport.height)
                         startX = mouse.x
                         startY = mouse.y
                     }
+                }
+
+                onWheel: wheel => {
+                    const zoomMod = Boolean(wheel.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                    const hasPixelDelta = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
+                    if (zoomMod) {
+                        const dy = hasPixelDelta ? wheel.pixelDelta.y * 0.005 : wheel.angleDelta.y / 480.0
+                        if (dy !== 0) {
+                            root.editor.zoomViewport(dy)
+                        }
+                    } else if (hasPixelDelta) {
+                        // macOS trackpad two-finger pan gesture
+                        root.editor.panViewport(
+                            wheel.pixelDelta.x,
+                            wheel.pixelDelta.y,
+                            viewport.width,
+                            viewport.height)
+                    } else if (wheel.angleDelta.y !== 0) {
+                        // Physical mouse scroll wheel zoom
+                        root.editor.zoomViewport(wheel.angleDelta.y / 480.0)
+                    }
+                    wheel.accepted = true
                 }
 
                 onReleased: mouse => {
@@ -172,11 +204,36 @@ Item {
                     } else if (!dragged && mouse.button === Qt.LeftButton && dist < 4) {
                         root.editor.pickViewport(mouse.x, mouse.y, additive)
                     }
+                    panning = false
                     root.editor.activeDragAxis = 0
                     dragged = false
                 }
 
-                onCanceled: root.cancelActiveDrag()
+                onCanceled: {
+                    panning = false
+                    root.cancelActiveDrag()
+                }
+            }
+
+            PinchHandler {
+                id: trackpadPinch
+                target: null
+                enabled: !root.playInputActive
+                property real lastScale: 1.0
+                onActiveChanged: {
+                    if (active) {
+                        lastScale = 1.0
+                    }
+                }
+                onActiveScaleChanged: {
+                    if (active && activeScale > 0 && lastScale > 0) {
+                        const delta = Math.log(activeScale / lastScale)
+                        if (delta !== 0) {
+                            root.editor.zoomViewport(delta)
+                        }
+                        lastScale = activeScale
+                    }
+                }
             }
 
             OrientationGizmo3D {
