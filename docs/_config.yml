@@ -323,6 +323,7 @@ exclude:
   - plans/audio-signal-nodes.md
   - plans/graph-runner-*
   - plans/native-node-editor.md
+  - plans/native-performance/
   - native-node-editor-visual-comparison.md
   - superpowers/
   # Marketing-site audits. They cite repository source under marketing/ and
