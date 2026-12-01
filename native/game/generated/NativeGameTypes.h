@@ -259,6 +259,13 @@ enum class NativeGameParticleEmitterBlend {
 std::string_view toJsonString(NativeGameParticleEmitterBlend value) noexcept;
 std::optional<NativeGameParticleEmitterBlend> fromJsonString_NativeGameParticleEmitterBlend(std::string_view value) noexcept;
 
+enum class NativeGameScriptLanguage {
+    Js,
+    Luau,
+};
+std::string_view toJsonString(NativeGameScriptLanguage value) noexcept;
+std::optional<NativeGameScriptLanguage> fromJsonString_NativeGameScriptLanguage(std::string_view value) noexcept;
+
 enum class NativeGameAssetKind {
     Model,
     Image,
@@ -1091,12 +1098,14 @@ struct NativeGamePrefab {
 
 struct NativeGameScript {
     std::string id{};
+    NativeGameScriptLanguage language = NativeGameScriptLanguage::Js;
     std::string source{};
     int64_t stateVersion = 1;
     static constexpr std::size_t kOmitted_id = 0;
-    static constexpr std::size_t kOmitted_source = 1;
-    static constexpr std::size_t kOmitted_stateVersion = 2;
-    std::bitset<3> omittedFields_{};
+    static constexpr std::size_t kOmitted_language = 1;
+    static constexpr std::size_t kOmitted_source = 2;
+    static constexpr std::size_t kOmitted_stateVersion = 3;
+    std::bitset<4> omittedFields_{};
 
     bool operator==(const NativeGameScript&) const = default;
 };

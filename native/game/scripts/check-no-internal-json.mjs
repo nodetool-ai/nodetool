@@ -33,7 +33,7 @@ const ALLOWED_JSON_FILES = new Set([
   "src/player/JsonSaveHost.h",
   "src/player/Main.cpp",
   "src/bench/Main.cpp",
-  "src/scripts/ScriptHost.cpp",
+  "src/scripts/QuickJsBackend.cpp",
   "src/service/Dispatcher.h",
   "src/service/Dispatcher.cpp",
   "src/host/Worker.cpp",

@@ -832,6 +832,118 @@ int main(int argc, char** argv) {
   typedJsonSaveAndMovementInput();
   directJsValueBridgeAndDeterministicBudgets();
   hardeningRegressionsR3AndR9();
+  {
+    // M1: ValidatedProgram hook discovery (F11)
+    ScriptHost m1Host;
+    const ValidatedProgram fnProg =
+        m1Host.validateSource("i => ({ state: { ok: true } })", "fn_script", ScriptLanguage::Js);
+    require(fnProg.language == ScriptLanguage::Js && fnProg.isCallable && !fnProg.hasOnStart &&
+                !fnProg.hasOnUpdate && !fnProg.hasOnLateUpdate && !fnProg.hasOnDestroy,
+            "M1: Callable function descriptor should set isCallable=true and hook flags=false");
+
+    const ValidatedProgram fullProg = m1Host.validateSource(
+        "({ onStart(i){}, onSceneEnter(i){}, onTriggerEnter(i){}, onTriggerExit(i){}, "
+        "onContact(i){}, onEvent(i){}, onFixedUpdate(i){}, onUpdate(i){}, onLateUpdate(i){}, "
+        "onDestroy(i){} })",
+        "full_hooks", ScriptLanguage::Js);
+    require(!fullProg.isCallable && fullProg.hasOnStart && fullProg.hasOnSceneEnter &&
+                fullProg.hasOnTriggerEnter && fullProg.hasOnTriggerExit && fullProg.hasOnContact &&
+                fullProg.hasOnEvent && fullProg.hasOnFixedUpdate && fullProg.hasOnUpdate &&
+                fullProg.hasOnLateUpdate && fullProg.hasOnDestroy,
+            "M1: Full lifecycle object descriptor should discover all 10 hooks");
+
+    const ValidatedProgram computedProg = m1Host.validateSource(
+        "(() => { const lateKey = 'onLate' + 'Update'; const destroyKey = 'on' + 'Destroy'; "
+        "return { [lateKey](i){}, [destroyKey](i){} }; })()",
+        "computed_hooks", ScriptLanguage::Js);
+    require(!computedProg.isCallable && computedProg.hasOnLateUpdate && computedProg.hasOnDestroy &&
+                !computedProg.hasOnUpdate && !computedProg.hasOnStart,
+            "M1: Computed property keys [lateKey] and [destroyKey] must be discovered");
+
+    const ValidatedProgram falsePosProg =
+        m1Host.validateSource("({ onUpdate(i) { /* onLateUpdate onDestroy */ return { state: { s: "
+                              "'onLateUpdate onDestroy' } }; } })",
+                              "comment_strings", ScriptLanguage::Js);
+    require(
+        !falsePosProg.isCallable && falsePosProg.hasOnUpdate && !falsePosProg.hasOnLateUpdate &&
+            !falsePosProg.hasOnDestroy,
+        "M1: Comments and strings mentioning onLateUpdate/onDestroy must not trigger hook flags");
+
+    // M1: Trusted internal cache key never collides on caller-supplied sourceDigest (F2)
+    ScriptCall callA = makeCall("i => ({ state: { val: 42 } })");
+    callA.sourceDigest = "shared-digest";
+    ScriptCall callB = makeCall("i => ({ state: { val: 99 } })");
+    callB.sourceDigest = "shared-digest";
+    require(Json::parse(invokeEmpty(m1Host, callA).state.raw).at("val") == 42,
+            "M1: First shared-digest call failed");
+    require(Json::parse(invokeEmpty(m1Host, callB).state.raw).at("val") == 99,
+            "M1: Distinct source with identical sourceDigest must never collide in cache");
+
+    callA.sourceDigest.clear();
+    callB.sourceDigest.clear();
+    require(Json::parse(invokeEmpty(m1Host, callA).state.raw).at("val") == 42,
+            "M1: Empty digest call A failed");
+    require(Json::parse(invokeEmpty(m1Host, callB).state.raw).at("val") == 99,
+            "M1: Distinct sources with empty sourceDigest must never collide");
+
+    // Sequential good -> bad -> good validation (all empty sourceDigest)
+    const auto good1 = m1Host.validateSource("({ onUpdate(i) {} })", "seq", ScriptLanguage::Js);
+    require(good1.hasOnUpdate, "M1: Sequential validation good1 failed");
+    bool badRejected = false;
+    try {
+      (void)m1Host.validateSource("({ onUpdate: 123 })", "seq", ScriptLanguage::Js);
+    } catch (const Error &err) {
+      badRejected = (err.code == "SCRIPT_ERROR");
+    }
+    require(badRejected, "M1: Sequential validation bad step must fail");
+    const auto good2 = m1Host.validateSource("({ onUpdate(i) {} })", "seq", ScriptLanguage::Js);
+    require(good2.hasOnUpdate, "M1: Sequential validation good2 must succeed after bad step");
+
+    const auto kBase = ScriptCacheKey::make("src", ScriptLanguage::Js, "v1", "optA", "abi1");
+    require(!(kBase == ScriptCacheKey::make("src2", ScriptLanguage::Js, "v1", "optA", "abi1")),
+            "CacheKey sourceBytes");
+    require(!(kBase == ScriptCacheKey::make("src", ScriptLanguage::Luau, "v1", "optA", "abi1")),
+            "CacheKey language");
+    require(!(kBase == ScriptCacheKey::make("src", ScriptLanguage::Js, "v2", "optA", "abi1")),
+            "CacheKey compilerVersion");
+    require(!(kBase == ScriptCacheKey::make("src", ScriptLanguage::Js, "v1", "optB", "abi1")),
+            "CacheKey compileOptions");
+    require(!(kBase == ScriptCacheKey::make("src", ScriptLanguage::Js, "v1", "optA", "abi2")),
+            "CacheKey guestAbi");
+
+    // M1: Explicit Luau language returns explicit SCRIPT_ERROR (never silently runs as JS)
+    auto checkLuauError = [](const auto &fn, const char *label) {
+      bool caught = false;
+      try {
+        fn();
+      } catch (const Error &err) {
+        const std::string msg(err.what());
+        caught = (err.code == "SCRIPT_ERROR" && msg.find("Luau") != std::string::npos);
+      }
+      require(caught, label);
+    };
+    checkLuauError(
+        [&] { (void)m1Host.validateSource("return {}", "luau_s", ScriptLanguage::Luau); },
+        "M1: validateSource(Luau) must return explicit SCRIPT_ERROR");
+    checkLuauError(
+        [&] { (void)m1Host.validateSource("i => ({})", "luau_js_src", ScriptLanguage::Luau); },
+        "M1: validateSource(Luau) with valid JS source must never silently run as JS");
+    ScriptCall luauCall = makeCall("i => ({ state: { leaked: true } })");
+    luauCall.scriptId = "luau_call";
+    luauCall.language = "luau";
+    checkLuauError([&] { (void)invokeEmpty(m1Host, luauCall); },
+                   "M1: invokeTyped(language=luau) must return explicit SCRIPT_ERROR");
+
+    ScriptCall unknownLangCall = makeCall("i => ({})");
+    unknownLangCall.language = "python";
+    bool unknownRejected = false;
+    try {
+      (void)invokeEmpty(m1Host, unknownLangCall);
+    } catch (const Error &err) {
+      unknownRejected = (err.code == "SCRIPT_ERROR");
+    }
+    require(unknownRejected, "M1: invokeTyped with unknown language must fail with SCRIPT_ERROR");
+  }
   std::cout<<"Bounded QuickJS, lifecycle, timers, query transport, replacement admission, typed ScriptHost/JsonSave/PlayerInput passed\n";
   return 0;
  } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}

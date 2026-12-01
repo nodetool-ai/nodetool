@@ -432,6 +432,28 @@ private slots:
     QVERIFY(!editor.step());
     QVERIFY(editor.diagnostic().contains("visible failure"));
     QVERIFY(editor.dirty());
+
+    // M1: opening a mixed-language document with a luau script fails cleanly at admission
+    auto luauDoc = fixture();
+    luauDoc["scripts"].push_back(
+        {{"id", "hero_luau"}, {"language", "luau"}, {"source", "i => ({})"}});
+    EditorController luauEditor;
+    bool openDocRejected = false;
+    try {
+      luauEditor.openDocument(luauDoc);
+    } catch (const Error &err) {
+      openDocRejected =
+          (err.code == "SCRIPT_ERROR" && std::string(err.what()).find("Luau") != std::string::npos);
+    }
+    QVERIFY(openDocRejected);
+    QTemporaryDir luauDir;
+    const QString luauPath = luauDir.filePath("luau_game.json");
+    QFile luauFile(luauPath);
+    QVERIFY(luauFile.open(QIODevice::WriteOnly));
+    luauFile.write(QByteArray::fromStdString(luauDoc.dump()));
+    luauFile.close();
+    QVERIFY(!luauEditor.open(luauPath));
+    QVERIFY(luauEditor.diagnostic().contains("Luau"));
   }
   void externalSaveConflictAndMissingAsset() {
     QTemporaryDir dir;
@@ -1502,7 +1524,15 @@ private slots:
     QCOMPARE(editor.scriptListModel()->rowCount(), 2);
     QCOMPARE(editor.scriptListModel()->sourceForScript("ai_move"),
              QString("input => ({ commands: [] })"));
+    QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("js"));
+    // M1: explicit luau script creation rejected cleanly without mutating revision or model
+    const auto revBeforeLuau = editor.revision();
+    QVERIFY(!editor.createScript("hero_luau", "return {}", "luau"));
+    QCOMPARE(editor.revision(), revBeforeLuau);
+    QVERIFY(editor.diagnostic().contains("Luau"));
+    QCOMPARE(editor.scriptListModel()->rowCount(), 2);
     QVERIFY(editor.editScript("ai_move", "input => ({ score: 1 })"));
+    QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("js"));
     QCOMPARE(editor.scriptListModel()->sourceForScript("ai_move"),
              QString("input => ({ score: 1 })"));
     QVERIFY(editor.deleteScript("ai_move"));

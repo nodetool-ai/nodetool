@@ -192,6 +192,7 @@ struct ScriptCameraAim {
 
 struct ScriptCall {
   std::string dimension = "3d";
+  std::string language = "js";
   ScriptCameraAim camera;
   std::string entityId;
   std::string behaviorId;

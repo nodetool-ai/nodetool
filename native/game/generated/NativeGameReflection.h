@@ -80,6 +80,7 @@ inline constexpr std::array<std::string_view, 3> kEnum_NativeGameVisualPrimitive
 inline constexpr std::array<std::string_view, 3> kEnum_NativeGameMaterial3DAlphaMode = {std::string_view("opaque"), std::string_view("mask"), std::string_view("blend")};
 inline constexpr std::array<std::string_view, 2> kEnum_NativeGameParticleEmitterSpace = {std::string_view("world"), std::string_view("local")};
 inline constexpr std::array<std::string_view, 2> kEnum_NativeGameParticleEmitterBlend = {std::string_view("normal"), std::string_view("additive")};
+inline constexpr std::array<std::string_view, 2> kEnum_NativeGameScriptLanguage = {std::string_view("js"), std::string_view("luau")};
 inline constexpr std::array<std::string_view, 6> kEnum_NativeGameAssetKind = {std::string_view("model"), std::string_view("image"), std::string_view("audio"), std::string_view("font"), std::string_view("collider"), std::string_view("buffer")};
 inline constexpr std::array<std::string_view, 3> kEnum_NativeGameUiTreeNodesItemTextAlign = {std::string_view("left"), std::string_view("center"), std::string_view("right")};
 inline constexpr std::array<std::string_view, 4> kEnum_NativeGameUiTreeNodesItemBarDirection = {std::string_view("leftToRight"), std::string_view("rightToLeft"), std::string_view("bottomToTop"), std::string_view("topToBottom")};
@@ -422,10 +423,11 @@ inline constexpr std::array<FieldMeta, 3> kFields_NativeGamePrefab = {{
     {"name", "name", FieldKind::String, "string", false, false, true, "\"Prefab\"", false, 0.0, false, false, 0.0, false, -1, 256, -1, "", std::span<const std::string_view>{}, 1},
     {"entities", "entities", FieldKind::Array, "NativeGameEntity", false, false, false, "", false, 0.0, false, false, 0.0, false, 1, 10000, -1, "", std::span<const std::string_view>{}, 2},
 }};
-inline constexpr std::array<FieldMeta, 3> kFields_NativeGameScript = {{
+inline constexpr std::array<FieldMeta, 4> kFields_NativeGameScript = {{
     {"id", "id", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, -1, -1, "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$", std::span<const std::string_view>{}, 0},
-    {"source", "source", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, 1048576, -1, "", std::span<const std::string_view>{}, 1},
-    {"stateVersion", "stateVersion", FieldKind::Int, "int64_t", false, false, true, "1", true, 1.0, false, true, 1000000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 2},
+    {"language", "language", FieldKind::Enum, "NativeGameScriptLanguage", false, false, true, "\"js\"", false, 0.0, false, false, 0.0, false, -1, -1, -1, "", kEnum_NativeGameScriptLanguage, 1},
+    {"source", "source", FieldKind::String, "string", false, false, false, "", false, 0.0, false, false, 0.0, false, -1, 1048576, -1, "", std::span<const std::string_view>{}, 2},
+    {"stateVersion", "stateVersion", FieldKind::Int, "int64_t", false, false, true, "1", true, 1.0, false, true, 1000000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 3},
 }};
 inline constexpr std::array<FieldMeta, 3> kFields_NativeGameAssetImportSettings = {{
     {"maxVertices", "maxVertices", FieldKind::Int, "int64_t", false, false, true, "100000", true, 1.0, false, true, 1000000.0, false, -1, -1, -1, "", std::span<const std::string_view>{}, 0},
@@ -1545,13 +1547,14 @@ inline constexpr std::array<VariantOptionMeta, 2> kVariantOptions_NativeFrame = 
     {"NativeFrame3D", kVariantDisc_NativeFrame_1},
 }};
 
-inline constexpr std::array<EnumMeta, 18> kAllEnums = {{
+inline constexpr std::array<EnumMeta, 19> kAllEnums = {{
     {"NativeGameBodyType", kEnum_NativeGameBodyType},
     {"NativeGameColliderOption0Shape", kEnum_NativeGameColliderOption0Shape},
     {"NativeGameVisualPrimitiveShape", kEnum_NativeGameVisualPrimitiveShape},
     {"NativeGameMaterial3DAlphaMode", kEnum_NativeGameMaterial3DAlphaMode},
     {"NativeGameParticleEmitterSpace", kEnum_NativeGameParticleEmitterSpace},
     {"NativeGameParticleEmitterBlend", kEnum_NativeGameParticleEmitterBlend},
+    {"NativeGameScriptLanguage", kEnum_NativeGameScriptLanguage},
     {"NativeGameAssetKind", kEnum_NativeGameAssetKind},
     {"NativeGameUiTreeNodesItemTextAlign", kEnum_NativeGameUiTreeNodesItemTextAlign},
     {"NativeGameUiTreeNodesItemBarDirection", kEnum_NativeGameUiTreeNodesItemBarDirection},

@@ -699,11 +699,10 @@ Session::Session(schema::NativeGameDocument document, std::uint32_t seed)
       }
     }
     for (const auto &s : doc3d->scripts) {
-      scripts_.validateSource(s.source, s.id);
-      const bool hasLateUpdate =
-          s.source.find("onLateUpdate") != std::string::npos;
-      anyScriptHasLateUpdate_ = anyScriptHasLateUpdate_ || hasLateUpdate;
-      sources_[s.id] = ScriptSource{s.source, digest(s.source), hasLateUpdate};
+      const ScriptLanguage lang = scriptLanguageFromSchema(s.language);
+      const ValidatedProgram program = scripts_.validateSource(s.source, s.id, lang);
+      anyScriptHasLateUpdate_ = anyScriptHasLateUpdate_ || program.hasOnLateUpdate;
+      sources_[s.id] = ScriptSource{s.source, digest(s.source), lang, program};
     }
     openScene(doc3d->initialSceneId);
     particlePresentation_ = std::make_unique<ParticlePresentation3D>(seed_);
@@ -717,11 +716,10 @@ Session::Session(schema::NativeGameDocument document, std::uint32_t seed)
                   "/initialSceneId");
     }
     for (const auto &s : doc2d->scripts) {
-      scripts_.validateSource(s.source, s.id);
-      const bool hasLateUpdate =
-          s.source.find("onLateUpdate") != std::string::npos;
-      anyScriptHasLateUpdate_ = anyScriptHasLateUpdate_ || hasLateUpdate;
-      sources_[s.id] = ScriptSource{s.source, digest(s.source), hasLateUpdate};
+      const ScriptLanguage lang = scriptLanguageFromSchema(s.language);
+      const ValidatedProgram program = scripts_.validateSource(s.source, s.id, lang);
+      anyScriptHasLateUpdate_ = anyScriptHasLateUpdate_ || program.hasOnLateUpdate;
+      sources_[s.id] = ScriptSource{s.source, digest(s.source), lang, program};
     }
     openScene(doc2d->initialSceneId);
   } else {
@@ -1059,6 +1057,7 @@ ScriptResult Session::invokeTyped(entt::entity entity,
   }
   ScriptCall call;
   call.dimension = is2D_ ? "2d" : "3d";
+  call.language = std::string(scriptLanguageName(source->second.language));
   call.camera = scriptCamera_;
   call.entityId = entityId;
   call.behaviorId = behavior.id;
@@ -1332,6 +1331,10 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       for (const auto &e : removed_) {
         const auto &eid = entityIdOf(e);
         for (const auto &b : entityBehaviorsOf(e)) {
+          const auto srcIt = sources_.find(b.scriptId);
+          if (srcIt != sources_.end() && !srcIt->second.program.hasOnDestroy) {
+            continue;
+          }
           checkCancellation();
           scriptBudget.checkBudget();
           ScriptLifecycle life;
@@ -1428,6 +1431,10 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           const std::string eid = identity->id;
           const ImmutableAuthoredRef authoredCopy = *ref;
           for (const auto &b : authoredBehaviorsOf(authoredCopy)) {
+            const auto srcIt = sources_.find(b.scriptId);
+            if (srcIt != sources_.end() && !srcIt->second.program.hasOnDestroy) {
+              continue;
+            }
             checkCancellation();
             scriptBudget.checkBudget();
             ScriptLifecycle life;
@@ -1907,9 +1914,18 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           }
           for (const entt::entity doomed :
                registry_.collectSubtreeDestroyOrder(candidateDespawnHandles)) {
-            if (registry_.raw().all_of<BehaviorRuntimeComponent>(doomed)) {
-              mightThrowPostPhysics = true;
-              break;
+            if (const auto *ref = registry_.raw().try_get<ImmutableAuthoredRef>(doomed);
+                ref != nullptr && registry_.raw().all_of<BehaviorRuntimeComponent>(doomed)) {
+              for (const auto &b : authoredBehaviorsOf(*ref)) {
+                const auto srcIt = sources_.find(b.scriptId);
+                if (srcIt == sources_.end() || srcIt->second.program.hasOnDestroy) {
+                  mightThrowPostPhysics = true;
+                  break;
+                }
+              }
+              if (mightThrowPostPhysics) {
+                break;
+              }
             }
             if (!activeCamId.empty() && registry_.idOf(doomed) == activeCamId) {
               mightThrowPostPhysics = true;
@@ -1931,7 +1947,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         (void)brc;
         for (const auto &b : authoredBehaviorsOf(ref)) {
           const auto srcIt = sources_.find(b.scriptId);
-          if (srcIt != sources_.end() && srcIt->second.hasLateUpdate) {
+          if (srcIt != sources_.end() && srcIt->second.program.hasOnLateUpdate) {
             willRunLateUpdate = true;
             break;
           }
@@ -2475,7 +2491,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           (void)brc;
           for (const auto &b : authoredBehaviorsOf(ref)) {
             const auto srcIt = sources_.find(b.scriptId);
-            if (srcIt != sources_.end() && srcIt->second.hasLateUpdate) {
+            if (srcIt != sources_.end() && srcIt->second.program.hasOnLateUpdate) {
               lateEntities.push_back(entity);
               break;
             }
@@ -2504,7 +2520,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           const ImmutableAuthoredRef authoredCopy = *ref;
           for (const auto &b : authoredBehaviorsOf(authoredCopy)) {
             const auto srcIt = sources_.find(b.scriptId);
-            if (srcIt == sources_.end() || !srcIt->second.hasLateUpdate) {
+            if (srcIt == sources_.end() || !srcIt->second.program.hasOnLateUpdate) {
               continue;
             }
             checkCancellation();
@@ -2560,8 +2576,18 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       for (const entt::entity entity : toDestroy) {
         const auto eid = registry_.idOf(entity);
         if (destroyedThisTick.contains(std::string(eid))) { continue; }
-        if (registry_.raw().all_of<BehaviorRuntimeComponent>(entity)) {
-          roundHasBehaviors = true;
+        const auto *ref = registry_.raw().try_get<ImmutableAuthoredRef>(entity);
+        if (!ref || !registry_.raw().all_of<BehaviorRuntimeComponent>(entity)) {
+          continue;
+        }
+        for (const auto &b : authoredBehaviorsOf(*ref)) {
+          const auto srcIt = sources_.find(b.scriptId);
+          if (srcIt == sources_.end() || srcIt->second.program.hasOnDestroy) {
+            roundHasBehaviors = true;
+            break;
+          }
+        }
+        if (roundHasBehaviors) {
           break;
         }
       }
@@ -2583,6 +2609,10 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           const auto behaviors = authoredBehaviorsOf(authoredCopy);
           if (behaviors.empty()) { continue; }
           for (const auto &b : behaviors) {
+            const auto srcIt = sources_.find(b.scriptId);
+            if (srcIt != sources_.end() && !srcIt->second.program.hasOnDestroy) {
+              continue;
+            }
             checkCancellation();
             scriptBudget.checkBudget();
             ScriptLifecycle life;
@@ -2674,6 +2704,10 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         const auto behaviors = authoredBehaviorsOf(authoredCopy);
         if (behaviors.empty()) { continue; }
         for (const auto &b : behaviors) {
+          const auto srcIt = sources_.find(b.scriptId);
+          if (srcIt != sources_.end() && !srcIt->second.program.hasOnDestroy) {
+            continue;
+          }
           checkCancellation();
           scriptBudget.checkBudget();
           ScriptLifecycle life;

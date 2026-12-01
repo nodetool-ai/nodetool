@@ -154,6 +154,20 @@ std::optional<NativeGameParticleEmitterBlend> fromJsonString_NativeGameParticleE
     return std::nullopt;
 }
 
+std::string_view toJsonString(NativeGameScriptLanguage value) noexcept {
+    switch (value) {
+    case NativeGameScriptLanguage::Js: return "js";
+    case NativeGameScriptLanguage::Luau: return "luau";
+    }
+    return "";
+}
+
+std::optional<NativeGameScriptLanguage> fromJsonString_NativeGameScriptLanguage(std::string_view value) noexcept {
+    if (value == "js") return NativeGameScriptLanguage::Js;
+    if (value == "luau") return NativeGameScriptLanguage::Luau;
+    return std::nullopt;
+}
+
 std::string_view toJsonString(NativeGameAssetKind value) noexcept {
     switch (value) {
     case NativeGameAssetKind::Model: return "model";
@@ -3488,6 +3502,14 @@ NativeGameScript fromJson_NativeGameScript(const nlohmann::json& obj) {
                 out.omittedFields_.reset(NativeGameScript::kOmitted_id);
             }
         }
+        else if (key == "language") {
+            if (val.is_string()) {
+                if (const auto parsed = fromJsonString_NativeGameScriptLanguage(val.get_ref<const std::string&>())) {
+                    out.language = *parsed;
+                    out.omittedFields_.reset(NativeGameScript::kOmitted_language);
+                }
+            }
+        }
         else if (key == "source") {
             if (val.is_string()) {
                 out.source = val.get<std::string>();
@@ -3508,6 +3530,9 @@ nlohmann::json toJson_NativeGameScript(const NativeGameScript& value) {
     nlohmann::json obj = nlohmann::json::object();
     if (!value.omittedFields_.test(NativeGameScript::kOmitted_id)) {
         obj["id"] = nlohmann::json(value.id);
+    }
+    if (!value.omittedFields_.test(NativeGameScript::kOmitted_language)) {
+        obj["language"] = nlohmann::json(std::string(toJsonString(value.language)));
     }
     if (!value.omittedFields_.test(NativeGameScript::kOmitted_source)) {
         obj["source"] = nlohmann::json(value.source);

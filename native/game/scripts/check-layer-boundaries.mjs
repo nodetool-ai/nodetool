@@ -351,6 +351,11 @@ function computeReachable(root) {
 
 const isJsonDep = (dep) => dep === "nlohmann_json" || dep.startsWith("nlohmann_json::");
 const isQtDep = (dep) => dep.startsWith("Qt6::") || dep.startsWith("Qt::");
+const isScriptVmDep = (dep) =>
+  dep === "game_quickjs" ||
+  dep === "game_luau" ||
+  dep.startsWith("Luau.") ||
+  dep.startsWith("Luau::");
 
 function checkForbidden(target, matchers, reason) {
   const reachable = computeReachable(target);
@@ -366,7 +371,7 @@ function checkForbidden(target, matchers, reason) {
   }
 }
 
-// Rule 1: Lower-tier pure/internal targets must never link JSON, Qt, QuickJS, or game_core.
+// Rule 1: Lower-tier pure/internal targets must never link JSON, Qt, or game_core.
 const jsonFreeLowLevelTargets = [
   "game_types",
   "game_scene",
@@ -377,9 +382,36 @@ const jsonFreeLowLevelTargets = [
 for (const target of jsonFreeLowLevelTargets) {
   checkForbidden(
     target,
-    [isJsonDep, "game_boundary_json", isQtDep, "game_quickjs", "game_core"],
+    [isJsonDep, "game_boundary_json", isQtDep, "game_core"],
     "lower-layer isolation"
   );
+}
+
+// Rule 1b: Lower layers must never link QuickJS or Luau directly or transitively.
+const vmIsolatedLowerTargets = [
+  "game_types",
+  "game_scene",
+  "game_boundary_json",
+  "game_physics",
+  "game_presentation",
+  "game_document",
+  "game_audio",
+  "game_player_audio",
+  "game_animation",
+  "game_assets"
+];
+for (const target of vmIsolatedLowerTargets) {
+  checkForbidden(target, [isScriptVmDep], "script VM isolation");
+}
+
+// Rule 1c: game_scripts direct dependencies are strictly allowlisted.
+const allowedGameScriptsDirectDeps = new Set(["game_document", "game_quickjs"]);
+for (const dep of directLinks.get("game_scripts") ?? []) {
+  if (!allowedGameScriptsDirectDeps.has(dep)) {
+    violations.push(
+      `game_scripts has forbidden direct dependency '${dep}' (allowed: ${[...allowedGameScriptsDirectDeps].join(", ")})`
+    );
+  }
 }
 
 // Rule 2: game_physics must never link game_scene (RTTI/EnTT isolation) or game_render.
@@ -413,6 +445,7 @@ const expectedOwnership = [
   ["game_physics", ["World.cpp", "WorldRtti.cpp", "SpatialWorld.cpp", "World2D.cpp"]],
   ["game_presentation", ["VisualHierarchy3D.cpp", "Particles3D.cpp"]],
   ["game_document", ["Document.cpp"]],
+  ["game_scripts", ["ScriptHost.cpp", "QuickJsBackend.cpp"]],
   ["game_core", ["Session.cpp"]]
 ];
 for (const [target, requiredSources] of expectedOwnership) {

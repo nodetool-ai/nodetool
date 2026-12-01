@@ -50,7 +50,8 @@ private:
   struct ScriptSource {
     std::string source;
     std::string digest;
-    bool hasLateUpdate = false;
+    ScriptLanguage language = ScriptLanguage::Js;
+    ValidatedProgram program;
   };
   struct InternalCheckpoint {
     std::uint64_t tick = 0;

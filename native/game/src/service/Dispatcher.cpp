@@ -42,7 +42,7 @@ void compileScripts(const schema::NativeGameDocument &document) {
         if constexpr (std::is_same_v<T, schema::NativeGame3dDocument> ||
                       std::is_same_v<T, schema::NativeGame2dDocument>) {
           for (const auto &source : doc.scripts) {
-            scripts.validateSource(source.source, source.id);
+            (void)scripts.validateSource(source.source, source.id, source.language);
           }
         }
       },

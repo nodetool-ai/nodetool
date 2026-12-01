@@ -1,4 +1,6 @@
-add_library(game_scripts ${GAME_SOURCE_DIR}/src/scripts/ScriptHost.cpp)
+add_library(game_scripts
+  ${GAME_SOURCE_DIR}/src/scripts/ScriptHost.cpp
+  ${GAME_SOURCE_DIR}/src/scripts/QuickJsBackend.cpp)
 target_include_directories(game_scripts PUBLIC ${GAME_SOURCE_DIR}/src)
 target_link_libraries(game_scripts PUBLIC game_document game_quickjs)
 if(BUILD_TESTING)

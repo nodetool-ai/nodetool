@@ -171,8 +171,11 @@ export const nativeGamePrefab = z.strictObject({
   name: z.string().max(256).default("Prefab"),
   entities: z.array(nativeGameEntity).min(1).max(10_000)
 });
+export const nativeGameScriptLanguage = z.enum(["js", "luau"]);
+export type NativeGameScriptLanguage = z.infer<typeof nativeGameScriptLanguage>;
 export const nativeGameScript = z.strictObject({
   id: nativeGameId,
+  language: nativeGameScriptLanguage.default("js"),
   source: z.string().max(1_048_576),
   stateVersion: z.number().int().min(1).max(1_000_000).default(1)
 });

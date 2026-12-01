@@ -7321,6 +7321,14 @@
                     "type": "string",
                     "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
                   },
+                  "language": {
+                    "default": "js",
+                    "type": "string",
+                    "enum": [
+                      "js",
+                      "luau"
+                    ]
+                  },
                   "source": {
                     "type": "string",
                     "maxLength": 1048576
@@ -7334,6 +7342,7 @@
                 },
                 "required": [
                   "id",
+                  "language",
                   "source",
                   "stateVersion"
                 ],
@@ -11398,6 +11407,14 @@
                           "type": "string",
                           "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
                         },
+                        "language": {
+                          "default": "js",
+                          "type": "string",
+                          "enum": [
+                            "js",
+                            "luau"
+                          ]
+                        },
                         "source": {
                           "type": "string",
                           "maxLength": 1048576
@@ -11411,6 +11428,7 @@
                       },
                       "required": [
                         "id",
+                        "language",
                         "source",
                         "stateVersion"
                       ],

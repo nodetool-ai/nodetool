@@ -436,6 +436,76 @@ int main() {
       exercisedOperations.insert("close");
     }
 
+    // 16b. M1 script language routing across validate, open, transaction(setScript), reload
+    {
+      auto jsDoc = make3dDoc("Lang Routing");
+      jsDoc["scripts"] = Json::array({{{"id", "main_js"}, {"source", "i => ({})"}}});
+      const auto valOk =
+          dispatcher.dispatch(makeRequest("req-lang-val-ok", "validate", {{"document", jsDoc}}));
+      requireOk(valOk, "validate(omitted language -> js)");
+      require(valOk.at("result").at("document").at("scripts")[0].at("language") == "js",
+              "validate must normalize omitted script language to js");
+
+      auto mixedDoc = jsDoc;
+      mixedDoc["scripts"].push_back(
+          {{"id", "hero_luau"}, {"language", "luau"}, {"source", "i => ({})"}});
+      bool mixedValidateRejected = false;
+      try {
+        (void)dispatcher.dispatch(
+            makeRequest("req-lang-val-luau", "validate", {{"document", mixedDoc}}));
+      } catch (const Error &err) {
+        mixedValidateRejected = (err.code == "SCRIPT_ERROR" &&
+                                 std::string(err.what()).find("Luau") != std::string::npos);
+      }
+      require(mixedValidateRejected,
+              "validate must route luau script to Luau backend and reject in M1");
+
+      bool mixedOpenRejected = false;
+      try {
+        (void)dispatcher.dispatch(makeRequest(
+            "req-lang-open-luau", "open", {{"sessionId", "s-luau-fail"}, {"document", mixedDoc}}));
+      } catch (const Error &err) {
+        mixedOpenRejected = (err.code == "SCRIPT_ERROR" &&
+                             std::string(err.what()).find("Luau") != std::string::npos);
+      }
+      require(mixedOpenRejected, "open must route luau script to Luau backend and reject in M1");
+
+      const auto openJs = dispatcher.dispatch(
+          makeRequest("req-lang-open-js", "open", {{"sessionId", "s-lang"}, {"document", jsDoc}}));
+      requireOk(openJs, "open(js)");
+      const auto startJs =
+          dispatcher.dispatch(makeRequest("req-lang-start-js", "start", {{"sessionId", "s-lang"}}));
+      requireOk(startJs, "start(js)");
+
+      // setScript with luau must fail cleanly without mutating revision
+      const auto txLuau = dispatcher.dispatch(makeRequest(
+          "req-lang-tx-luau", "transaction",
+          {{"sessionId", "s-lang"},
+           {"expectedRevision", 0},
+           {"operations",
+            Json::array(
+                {{{"kind", "setScript"},
+                  {"script",
+                   {{"id", "hero_luau"}, {"language", "luau"}, {"source", "i => ({})"}}}}})}}));
+      require(txLuau.at("status") == "error" && txLuau.at("error").at("code") == "SCRIPT_ERROR" &&
+                  txLuau.at("error").at("message").get<std::string>().find("Luau") !=
+                      std::string::npos,
+              "transaction(setScript luau) must return SCRIPT_ERROR mentioning Luau");
+
+      // reload with mixed luau document must fail cleanly without mutating session
+      const auto reloadLuau = dispatcher.dispatch(makeRequest(
+          "req-lang-reload-luau", "reload", {{"sessionId", "s-lang"}, {"document", mixedDoc}}));
+      require(reloadLuau.at("status") == "error" &&
+                  reloadLuau.at("error").at("code") == "SCRIPT_ERROR" &&
+                  reloadLuau.at("error").at("message").get<std::string>().find("Luau") !=
+                      std::string::npos,
+              "reload(mixed luau doc) must return SCRIPT_ERROR mentioning Luau");
+
+      const auto closeLang =
+          dispatcher.dispatch(makeRequest("req-lang-close", "close", {{"sessionId", "s-lang"}}));
+      requireOk(closeLang, "close(s-lang)");
+    }
+
     // 17. Coverage Meta-Guard: EVERY capability advertised by hello MUST be exercised
     std::vector<std::string> missingAdvertised;
     for (const auto &cap : advertisedCapabilities) {

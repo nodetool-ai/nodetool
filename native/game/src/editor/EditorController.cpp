@@ -639,7 +639,7 @@ Json authoredEntityToJson(const AuthoredEntity &entity) {
 void compileTyped(const schema::NativeGameDocument &doc) {
   ScriptHost host;
   for (const auto &script : scriptsOf(doc)) {
-    host.validateSource(script.source, script.id);
+    (void)host.validateSource(script.source, script.id, script.language);
   }
 }
 
@@ -3607,6 +3607,7 @@ bool EditorController::editScript(const QString &id, const QString &sourceText) 
     const std::string targetId = id.toStdString();
     schema::NativeGameScript script;
     script.id = targetId;
+    script.language = schema::NativeGameScriptLanguage::Js;
     script.source = sourceText.toStdString();
     script.stateVersion = 1;
     script.omittedFields_.reset();
@@ -5251,7 +5252,8 @@ void EditorController::setCloudGameId(const QString &gameId) {
   emit changed();
 }
 
-bool EditorController::createScript(const QString &scriptId, const QString &initialSource) {
+bool EditorController::createScript(const QString &scriptId, const QString &initialSource,
+                                    const QString &language) {
   try {
     const auto &doc = typedDocument();
     const std::string targetId = scriptId.trimmed().toStdString();
@@ -5263,10 +5265,20 @@ bool EditorController::createScript(const QString &scriptId, const QString &init
         throw Error("validation_error", "Script already exists: " + targetId);
       }
     }
+    const std::string langRaw =
+        language.trimmed().isEmpty() ? std::string("js") : language.trimmed().toStdString();
+    const auto parsedLang = schema::fromJsonString_NativeGameScriptLanguage(langRaw);
+    if (!parsedLang.has_value()) {
+      throw Error("validation_error", "Unsupported script language: " + langRaw);
+    }
     schema::NativeGameScript script;
     script.id = targetId;
-    script.source = initialSource.trimmed().isEmpty() ? std::string("input => ({})\n")
-                                                      : initialSource.toStdString();
+    script.language = *parsedLang;
+    script.source = initialSource.trimmed().isEmpty()
+                        ? (*parsedLang == schema::NativeGameScriptLanguage::Luau
+                               ? std::string("return {}\n")
+                               : std::string("input => ({})\n"))
+                        : initialSource.toStdString();
     script.stateVersion = 1;
     script.omittedFields_.reset();
 

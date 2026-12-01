@@ -1054,6 +1054,42 @@ int main() {
       expectError([&] { lateFail.step(); });
       require(lateFail.snapshot() == beforeFail,
               "Exception in onLateUpdate rolls back physics and script state atomically");
+
+      // M1: Computed property keys for onLateUpdate and onDestroy discovered via ValidatedProgram
+      auto compActor = entity("actor", {0, 0, 0});
+      compActor["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "comp"}}});
+      auto computedDoc =
+          document(Json::array({compActor}),
+                   Json::array({{{"id", "comp"},
+                                 {"source", "(() => {"
+                                            "  const lk = 'onLate' + 'Update';"
+                                            "  const dk = 'on' + 'Destroy';"
+                                            "  return {"
+                                            "    [lk](i) { i.command({kind: 'score', amount: 5}); "
+                                            "i.command({kind: 'despawn'}); },"
+                                            "    [dk](i) { i.command({kind: 'score', amount: 7}); }"
+                                            "  };"
+                                            "})()"}}}));
+      Session computedSession(computedDoc);
+      const auto computedFrame = computedSession.step();
+      require(
+          computedFrame.at("score") == 12,
+          "M1: Computed onLateUpdate (+5) and onDestroy (+7) both execute via ValidatedProgram");
+
+      // M1: Luau script rejected cleanly at Session admission (never silently run as JS)
+      auto luauActor = entity("actor", {0, 0, 0});
+      luauActor["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "luau_s"}}});
+      auto luauDoc = document(
+          Json::array({luauActor}),
+          Json::array({{{"id", "luau_s"}, {"language", "luau"}, {"source", "i => ({})"}}}));
+      bool luauRejected = false;
+      try {
+        Session luauSession(luauDoc);
+      } catch (const Error &err) {
+        luauRejected = (err.code == "SCRIPT_ERROR" &&
+                        std::string(err.what()).find("Luau") != std::string::npos);
+      }
+      require(luauRejected, "M1: Session rejects Luau script with explicit SCRIPT_ERROR");
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";

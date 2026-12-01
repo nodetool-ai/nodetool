@@ -681,6 +681,10 @@ Index validateScripts(const std::vector<schema::NativeGameScript>& scripts) {
         if (utf16Length(script.source) > 1048576) {
             throw Error("validation_error", "Script source exceeds limit", sPath + "/source");
         }
+        if (script.language != schema::NativeGameScriptLanguage::Js &&
+            script.language != schema::NativeGameScriptLanguage::Luau) {
+          throw Error("validation_error", "Unsupported script language", sPath + "/language");
+        }
         checkIntRange(script.stateVersion, 1, 1000000, sPath + "/stateVersion");
     }
     return ids;

@@ -1,7 +1,7 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { nativeGame3dDocument, nativeGameDocument, nativeGameDocumentJsonSchema, nativeGameTransaction, nativeGameScriptCommand, nativeGameScriptCommandJsonSchema, nativeGame2dDocument, nativeGame2dTransaction, nativeGame2dScriptCommand, nativeGame2dScriptCommandJsonSchema, nativeGameTransactionForDimension, nativeRuntimeRequest, nativeSaveCommand } from "../src/native-game.js";
+import { nativeGame3dDocument, nativeGameDocument, nativeGameDocumentJsonSchema, nativeGameScript, nativeGameScriptLanguage, nativeGameTransaction, nativeGameScriptCommand, nativeGameScriptCommandJsonSchema, nativeGame2dDocument, nativeGame2dTransaction, nativeGame2dScriptCommand, nativeGame2dScriptCommandJsonSchema, nativeGameTransactionForDimension, nativeRuntimeRequest, nativeSaveCommand } from "../src/native-game.js";
 
 import { nativeGameScriptDeclarations } from "../src/native-game-declarations.js";
 
@@ -152,6 +152,50 @@ describe("native game contract", () => {
     expect(source).toContain("readonly world: NativeGameScriptWorld");
     expect(source).toContain("declare function after(ticks: number, name: string)");
     expect(source).toContain("random(): number");
+  });
+  it("defaults omitted script language to js and round-trips explicit luau across v4/v5 documents and setScript", () => {
+    expect(nativeGameScriptLanguage.parse("js")).toBe("js");
+    expect(nativeGameScriptLanguage.parse("luau")).toBe("luau");
+    expect(nativeGameScriptLanguage.safeParse("python").success).toBe(false);
+
+    const legacyScript = nativeGameScript.parse({ id: "legacy", source: "i => ({})" });
+    expect(legacyScript.language).toBe("js");
+
+    const luauScript = nativeGameScript.parse({ id: "hero", language: "luau", source: "return {}" });
+    expect(luauScript.language).toBe("luau");
+
+    const doc3d = nativeGame3dDocument.parse({
+      ...minimal,
+      scripts: [{ id: "legacy", source: "i => ({})" }, { id: "hero", language: "luau", source: "return {}" }]
+    });
+    expect(doc3d.scripts[0]?.language).toBe("js");
+    expect(doc3d.scripts[1]?.language).toBe("luau");
+
+    const doc2d = nativeGame2dDocument.parse({
+      schemaVersion: 5,
+      engine: "native-cpp-1",
+      dimension: "2d",
+      id: "game2d",
+      title: "Course 2D",
+      initialSceneId: "main",
+      scenes: [{ id: "main", entities: [{ id: "player" }] }],
+      scripts: [{ id: "legacy", source: "i => ({})" }, { id: "hero", language: "luau", source: "return {}" }]
+    });
+    expect(doc2d.scripts[0]?.language).toBe("js");
+    expect(doc2d.scripts[1]?.language).toBe("luau");
+
+    const tx = nativeGameTransaction.parse({
+      requestId: "r1",
+      expectedRevision: 0,
+      operations: [
+        { kind: "setScript", script: { id: "s1", source: "i => ({})" } },
+        { kind: "setScript", script: { id: "s2", language: "luau", source: "return {}" } }
+      ]
+    });
+    expect(tx.operations[0]?.kind === "setScript" && tx.operations[0].script.language).toBe("js");
+    expect(tx.operations[1]?.kind === "setScript" && tx.operations[1].script.language).toBe("luau");
+
+    expect(nativeGameScript.safeParse({ id: "bad", language: "lua51", source: "return {}" }).success).toBe(false);
   });
 
 });

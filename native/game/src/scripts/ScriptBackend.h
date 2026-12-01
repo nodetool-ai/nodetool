@@ -1,0 +1,29 @@
+#pragma once
+#include "core/RuntimeTypes.h"
+#include "scripts/ScriptLimits.h"
+#include <cstdint>
+#include <string>
+
+namespace nodetool::game {
+
+class ScriptWorld;
+
+/**
+ * Internal language-backend interface owned by ScriptHost.
+ * Thread affinity: exclusive ownership via ScriptHost; may move sequentially between threads.
+ */
+class IScriptBackend {
+public:
+  virtual ~IScriptBackend() = default;
+
+  virtual ValidatedProgram validateSource(const std::string &source, const std::string &scriptId,
+                                          bool &outWatchdogTriggered) = 0;
+
+  virtual ScriptResult invokeTyped(const ScriptCall &call, const ScriptWorld &world,
+                                   double effectiveMaxTickMs, std::uint64_t tickRemainingInterrupts,
+                                   std::uint64_t &outInterrupts, bool &outWatchdogTriggered) = 0;
+
+  virtual void clear() noexcept = 0;
+};
+
+} // namespace nodetool::game
