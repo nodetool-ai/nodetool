@@ -2,6 +2,7 @@
 #include <array>
 #include <optional>
 #include "NodeLayout.h"
+#include "../run/NodeRuntimeModel.h"
 #include <QHash>
 #include <QImage>
 #include <QJsonArray>
@@ -158,7 +159,7 @@ struct CardBodyInput {
     PainterView painter;
     QImage paintMask;
     // The node's run state, which the List Generator body lists its items from.
-    QJsonObject runtime;
+    node_editor::NodeRuntimeState runtime;
     // The List Generator items the user expanded, by index.
     QSet<int> expandedItems;
     // Loaded thumbnails for the Collection body's image tiles, when the card has them.
@@ -249,7 +250,7 @@ double steppedVideoTime(double seconds, int frames, double fps = videoFrameRate)
 
 // ListGeneratorBody.tsx: the item strings of a run, from the list on the
 // `output` handle, and an item's first line without markdown markers.
-QStringList listGeneratorItems(const QJsonObject &runtime);
+QStringList listGeneratorItems(const node_editor::NodeRuntimeState &runtime);
 QString listItemPreview(const QString &item);
 
 // The Collection node keeps `{ type, uri, asset_id, name }` items of one type,

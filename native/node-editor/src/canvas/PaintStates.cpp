@@ -57,7 +57,7 @@ CardPaintState cardPaintState(const EditorSceneApi &scene, const WorkflowGraphMo
       .handles = {},
   };
   state.body.hasResult = hasResult && !layout.sourceTab;
-  state.body.running = state.runtime.value("status") == QStringLiteral("running");
+  state.body.running = state.runtime.status == QStringLiteral("running");
   state.body.hovered = item.hovered;
   if (scene.sliderDraftNode() == id) {
     state.body.draftProperty = scene.sliderDraftProperty();
@@ -125,8 +125,8 @@ void fillWirePaintState(WirePaintState &state, const EditorSceneApi &scene, cons
     state.bypassed = model.bypassed(id.outNodeId) || model.bypassed(id.inNodeId);
     state.streaming = model.metadata(id.outNodeId)["is_streaming_output"].toBool();
     state.flowing = model.runtimeWireFlowing(id) && model.runtimeConnected();
-    state.messageSent = runtime["status"] == "message_sent";
-    state.counter = runtime["counter"].toInt();
+    state.messageSent = runtime.status == QLatin1String("message_sent");
+    state.counter = runtime.counterInt();
     state.connecting = scene.draftEnd().node != InvalidNodeId;
     state.animationActive = scene.animationActive();
     state.animationPhase = scene.animationPhase();

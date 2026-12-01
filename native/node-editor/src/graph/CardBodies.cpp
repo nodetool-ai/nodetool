@@ -1714,7 +1714,7 @@ void layoutListGenerator(NodeLayout &layout, const CardBodyInput &input) {
         y += handles * nm::rowHeight + (handles - 1) * (nm::handleRowStep - nm::rowHeight) + nm::chipGap;
     }
     const auto items = listGeneratorItems(input.runtime);
-    const bool running = input.runtime["status"].toString() == QStringLiteral("running");
+    const bool running = input.runtime.status == QStringLiteral("running");
     const auto heading = !items.isEmpty() ? (items.size() == 1 ? QObject::tr("1 item") : QObject::tr("%1 items").arg(items.size()))
                          : running        ? QObject::tr("Generating…")
                                           : QObject::tr("List");
@@ -2700,7 +2700,7 @@ double steppedVideoTime(double seconds, int frames, double fps) {
     return std::max<long long>(0, frame) / fps;
 }
 
-QStringList listGeneratorItems(const QJsonObject &runtime) {
+QStringList listGeneratorItems(const node_editor::NodeRuntimeState &runtime) {
     // pullString in ListGeneratorBody.tsx: a string, or an object's item, output or text data.
     const auto pull = [](const QJsonValue &value) -> std::optional<QString> {
         if (value.isString()) {
@@ -2718,9 +2718,9 @@ QStringList listGeneratorItems(const QJsonObject &runtime) {
         return std::nullopt;
     };
     // The settled list on the output handle, from the run's outputs or its final result.
-    QJsonValue list = runtime["outputs"].toObject().value(QStringLiteral("output"));
-    if (!list.isArray()) {
-        list = runtime["result"].toObject().value(QStringLiteral("output"));
+    QJsonValue list = runtime.outputs ? runtime.outputs->value(QStringLiteral("output")) : QJsonValue{};
+    if (!list.isArray() && runtime.result) {
+        list = runtime.result->value(QStringLiteral("output"));
     }
     QStringList items;
     if (list.isArray()) {

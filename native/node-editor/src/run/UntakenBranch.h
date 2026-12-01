@@ -1,4 +1,5 @@
 #pragma once
+#include "NodeRuntimeModel.h"
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -27,7 +28,7 @@ inline bool isBranchNodeType(const QString &type) {
 // the focused run's {status, counter} for an edge, or an empty object before it
 // reports one.
 inline UntakenBranch findUntakenBranch(const QHash<QString, QString> &nodeTypes, const QJsonArray &edges,
-                                       const std::function<QJsonObject(const QString &)> &edgeState) {
+                                       const std::function<EdgeRuntimeState(const QString &)> &edgeState) {
     const auto isControl = [](const QJsonObject &edge) {
         return edge.value("type") == QLatin1String("control") || edge.value("edge_type") == QLatin1String("control")
             || edge.value("data").toObject().value("edge_type") == QLatin1String("control");
@@ -53,7 +54,7 @@ inline UntakenBranch findUntakenBranch(const QHash<QString, QString> &nodeTypes,
         const auto edge = value.toObject();
         if (isControl(edge) || !isBranchNodeType(nodeTypes.value(edge.value("source").toString()))) { continue; }
         const auto state = edgeState(edge.value("id").toString());
-        if (state.value("status") == QLatin1String("completed") && state.value("counter").toDouble() == 0) { markDead(edge); }
+        if (state.status == QLatin1String("completed") && state.counter.value_or(0.0) == 0.0) { markDead(edge); }
     }
     QSet<QString> deadNodes;
     for (qsizetype i = 0; i < queue.size(); ++i) {

@@ -243,17 +243,17 @@ QJsonObject handleType(const QJsonObject &node, const QJsonObject &meta, const Q
     return {};
 }
 // The fields of a runtime node state an agent can act on. The cards keep the rest.
-QJsonObject agentRunState(const QJsonObject &state) {
+QJsonObject agentRunState(const node_editor::NodeRuntimeState &state) { // json-boundary: chat tool report output
     QJsonObject result;
-    for (const auto *key : {"status", "error"}) {
-        const auto value = state[QLatin1String(key)].toString();
-        if (!value.isEmpty()) {
-            result[QLatin1String(key)] = value;
-        }
+    if (!state.status.isEmpty()) {
+        result[QStringLiteral("status")] = state.status;
     }
-    const auto outputs = state["outputs"].toObject();
-    if (!outputs.isEmpty()) {
-        result["output"] = outputs.size() == 1 ? outputs.begin().value() : QJsonValue(outputs);
+    if (!state.error.isEmpty()) {
+        result[QStringLiteral("error")] = state.error;
+    }
+    if (state.outputs.has_value() && !state.outputs->isEmpty()) {
+        const auto &outputs = *state.outputs;
+        result[QStringLiteral("output")] = outputs.size() == 1 ? outputs.begin().value() : QJsonValue(outputs);
     }
     return result;
 }

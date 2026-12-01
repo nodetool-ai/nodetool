@@ -585,7 +585,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
       if (model_.resourceId(id) != resource) { continue; }
       context.nodeType = model_.nodeSnapshot(id)["type"].toString();
       context.nodeTitle = model_.nodeData(id, QtNodes::NodeRole::Caption).toString();
-      context.errorText = model_.runtimeState(id)["error"].toString();
+      context.errorText = model_.runtimeState(id).error;
     }
     reportBug(context);
   });
@@ -1698,7 +1698,7 @@ void EditorWindow::syncRuntimePreviews() {
   }
   for (const auto &id : runtimePreviewSources_.keys()) {
     const auto state = runtime_.nodeState(id);
-    const bool held = !reported.contains(id) && (state.contains("result") || state.contains("outputs") || state.contains("text"));
+    const bool held = !reported.contains(id) && (state.result.has_value() || state.outputs.has_value() || !state.text.isEmpty());
     if (!imageNodes.contains(id) && !held) {
       mediaResolver_.cancel("node-image:" + id);
       model_.setRuntimePreview(id, {});

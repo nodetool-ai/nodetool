@@ -5,16 +5,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(CTest)
 include(cmake/sanitizers/Tests.cmake)
-include(../cmake/Immer.cmake)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets QuickWidgets Qml Quick QuickControls2 Svg Network WebSockets Multimedia Test)
 qt_standard_project_setup(REQUIRES 6.12)
-# Typed C++20/Qt6 workflow, catalog, runtime-event, and trace structs generated
-# from packages/protocol Zod schemas (`npm run generate:node-editor-cpp`).
-add_library(node_editor_schema STATIC
- src/model/generated/NodeEditorSchema.cpp
- src/model/generated/NodeEditorSchema.h)
-target_include_directories(node_editor_schema PUBLIC src)
-target_link_libraries(node_editor_schema PUBLIC Qt6::Core immer)
+include(cmake/Schema.cmake)
 # Configures only the QML components, their interfaces, the chat module and the
 # parity harness host (native/parity/host), without QtNodes, the graph runner
 # or the editor window. A components-only build needs Qt and nothing else.

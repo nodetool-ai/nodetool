@@ -1259,7 +1259,7 @@ void EditorWindow::syncNodeInfo() {
     const auto type = document_.node(nodeInfoId_)["type"].toString();
     nodeInfo_.setNode(nodeInfoId_, metadata["title"].toString(model_.layout(*found).title),
                       metadata["namespace"].toString(type.section('.', 0, -2)), metadata["description"].toString(),
-                      model_.runtimeState(*found)["error"].toString());
+                      model_.runtimeState(*found).error);
     positionNodeInfo();
 }
 

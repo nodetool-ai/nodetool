@@ -1,10 +1,10 @@
 #pragma once
 #include "AudioVisualAnalysis.h"
+#include "model/generated/NodeEditorSchema.h"
 #include <QAudioDevice>
 #include <QElapsedTimer>
 #include <QAudioFormat>
 #include <QByteArrayView>
-#include <QJsonObject>
 #include <QIODevice>
 #include <QPointer>
 #include <QTimer>
@@ -18,7 +18,7 @@ class PcmBuffer {
 public:
  static constexpr qsizetype MaxBytes = 4 * 1024 * 1024;
  void reset(QString scope, bool live = false);
- bool append(const QString &scope, const QJsonObject &chunk);
+ bool append(const QString &scope, const schema::WireChunk &chunk);
  QByteArrayView pending() const;
  void consume(qsizetype size);
  qint64 drain(QIODevice &device, qsizetype available);
@@ -108,7 +108,7 @@ public:
  double level() const { return m_level; }
  void reset(QString scope = {}, bool live = false);
  void replace(QString scope, bool live);
- bool append(const QString &scope, const QJsonObject &chunk);
+ bool append(const QString &scope, const schema::WireChunk &chunk);
  void finish();
  void setLeadMilliseconds(int value) { m_buffer.setLeadMilliseconds(value); }
  void setSinkFactory(SinkFactory factory);

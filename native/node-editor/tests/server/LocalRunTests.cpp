@@ -259,9 +259,9 @@ private slots:
     QVERIFY(session.runsInProcess(id));
     QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, id), QString("completed"), 30000);
     QCOMPARE(runtime.selectedRunId(), id);
-    QCOMPARE(runtime.nodeState("out")["outputs"].toObject()["items"].toArray(), (QJsonArray{0, 1, 2}));
-    QCOMPARE(runtime.nodeState("out")["text"].toString(), QString("[0,1,2]"));
-    QCOMPARE(runtime.nodeState("repeat")["status"].toString(), QString("completed"));
+    QCOMPARE(runtime.nodeState("out").outputs.value_or(QJsonObject{})["items"].toArray(), (QJsonArray{0, 1, 2}));
+    QCOMPARE(runtime.nodeState("out").text, QString("[0,1,2]"));
+    QCOMPARE(runtime.nodeState("repeat").status, QString("completed"));
     QVERIFY(runtime.nodeState("disabled").isEmpty());
     QVERIFY2(errors.isEmpty(), qPrintable(errors.isEmpty() ? QString() : errors.first().first().toString()));
   }
@@ -283,7 +283,7 @@ private slots:
         {{"id", "wf-audio"}, {"name", "Audio"}, {"graph", QJsonObject{{"nodes", nodes}, {"edges", edges}}}});
     QVERIFY(session.runsInProcess(id));
     QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, id), QString("completed"), 30000);
-    QCOMPARE(runtime.nodeState("out")["outputs"].toObject()["channels"].toInt(), 1);
+    QCOMPARE(runtime.nodeState("out").outputs.value_or(QJsonObject{})["channels"].toInt(), 1);
     QVERIFY(QFileInfo(QDir(m_workspaces.path()).filePath("1")).isDir());
   }
   // A constant node's asset:// ref reads from the local server's asset store,
@@ -307,7 +307,7 @@ private slots:
         {{"id", "wf-asset"}, {"name", "Asset"}, {"graph", QJsonObject{{"nodes", nodes}, {"edges", edges}}}});
     QVERIFY(session.runsInProcess(id));
     QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, id), QString("completed"), 30000);
-    QCOMPARE(runtime.nodeState("out")["outputs"].toObject()["width"].toInt(), 3);
+    QCOMPARE(runtime.nodeState("out").outputs.value_or(QJsonObject{})["width"].toInt(), 3);
   }
   // A GPU image output stays in this process: messages carry a local-media://
   // URI, the resolver turns it into a preview file, saving writes a PNG, and
@@ -364,15 +364,15 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(session.localRunnerReady(), 60000);
     const auto id = session.run(snapshot(1000000000));
     QVERIFY(session.runsInProcess(id));
-    QTRY_COMPARE_WITH_TIMEOUT(runtime.nodeState("repeat")["status"].toString(), QString("running"), 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(runtime.nodeState("repeat").status, QString("running"), 30000);
     QTest::qWait(100);
     session.stop(id);
     QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, id), QString("cancelled"), 30000);
-    QVERIFY(runtime.nodeState("out")["outputs"].toObject().isEmpty());
+    QVERIFY(runtime.nodeState("out").outputs.value_or(QJsonObject{}).isEmpty());
     const auto next = session.run(snapshot(4));
     QVERIFY(!next.isEmpty() && next != id);
     QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, next), QString("completed"), 30000);
-    QCOMPARE(runtime.nodeState("out")["outputs"].toObject()["items"].toArray(), (QJsonArray{0, 1, 2, 3}));
+    QCOMPARE(runtime.nodeState("out").outputs.value_or(QJsonObject{})["items"].toArray(), (QJsonArray{0, 1, 2, 3}));
     QCOMPARE(statusOf(session, id), QString("cancelled"));
   }
   void dropsEventsForDestroyedSession() {
@@ -390,7 +390,7 @@ private slots:
     observe(keeper, runtime);
     const auto next = keeper.run(snapshot(2));
     QTRY_COMPARE_WITH_TIMEOUT(statusOf(keeper, next), QString("completed"), 30000);
-    QCOMPARE(runtime.nodeState("out")["outputs"].toObject()["items"].toArray(), (QJsonArray{0, 1}));
+    QCOMPARE(runtime.nodeState("out").outputs.value_or(QJsonObject{})["items"].toArray(), (QJsonArray{0, 1}));
   }
   // Comment and Group nodes are pruned before the run, as on the server, so
   // they no longer send the graph to the server. The Group's child runs.
@@ -416,8 +416,8 @@ private slots:
     QVERIFY(!id.isEmpty());
     QVERIFY(session.runsInProcess(id));
     QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, id), QString("completed"), 30000);
-    QCOMPARE(runtime.nodeState("out")["outputs"].toObject()["items"].toArray(), (QJsonArray{0, 1, 2}));
-    QCOMPARE(runtime.nodeState("repeat")["status"].toString(), QString("completed"));
+    QCOMPARE(runtime.nodeState("out").outputs.value_or(QJsonObject{})["items"].toArray(), (QJsonArray{0, 1, 2}));
+    QCOMPARE(runtime.nodeState("repeat").status, QString("completed"));
     QVERIFY(runtime.nodeState("note").isEmpty());
     QVERIFY(runtime.nodeState("group").isEmpty());
   }
@@ -470,7 +470,7 @@ private slots:
       // These examples play until the run stops.
       const QStringList endless{"live-synth", "sampler-arpeggio", "sampler-drum-kit", "sampler-trigger"};
       if (endless.contains(info.baseName())) {
-        QTRY_VERIFY_WITH_TIMEOUT(!runtime.nodeState("out")["outputs"].toObject().isEmpty(), 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!runtime.nodeState("out").outputs.value_or(QJsonObject{}).isEmpty(), 1000);
         session.stop(id);
         QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, id), QString("cancelled"), 30000);
         QObject::disconnect(&session, nullptr, &runtime, nullptr);
@@ -485,7 +485,7 @@ private slots:
         const auto node = value.toObject();
         if (node["type"] != "nodetool.workflows.base_node.Preview" && node["type"] != "nodetool.audio.realtime.AudioOutput" && node["type"] != "nodetool.audio.realtime.ChunksToAudio") { continue; }
         ++previews;
-        QVERIFY2(!runtime.nodeState(node["id"].toString())["outputs"].toObject().isEmpty(),
+        QVERIFY2(!runtime.nodeState(node["id"].toString()).outputs.value_or(QJsonObject{}).isEmpty(),
                  qPrintable(info.fileName() + ": " + node["id"].toString()));
       }
       QVERIFY2(previews > 0, qPrintable(info.fileName()));

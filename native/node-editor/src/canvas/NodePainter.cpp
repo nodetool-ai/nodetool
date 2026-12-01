@@ -400,11 +400,11 @@ QRectF iconSquare(const QRectF &rect) {
 // DynamicSlotTypePicker's compact Chip: the slot type color as text, a half
 // opacity border and a 12 percent fill.
 // NodeProgress.tsx: "3 / 10", with "(eta 12s)" once a rate is known.
-QString progressLabel(const QJsonObject &runtime) {
-  const auto progress = runtime["progress"].toDouble(), total = runtime["total"].toDouble();
+QString progressLabel(const node_editor::NodeRuntimeState &runtime) {
+  const auto progress = runtime.progress.value_or(0.0), total = runtime.total.value_or(0.0);
   auto label = QStringLiteral("%1 / %2").arg(progress).arg(total);
-  const auto elapsed = double(QDateTime::currentMSecsSinceEpoch()) - runtime["progressStarted"].toDouble();
-  if (runtime.contains("progressStarted") && elapsed > 0 && progress > 0) {
+  const auto elapsed = double(QDateTime::currentMSecsSinceEpoch()) - runtime.progressStarted.value_or(0.0);
+  if (runtime.progressStarted.has_value() && elapsed > 0 && progress > 0) {
     const auto eta = std::lround((total - progress) / (progress / elapsed) / 1000);
     if (eta > 0) { label += QStringLiteral(" (eta %1s)").arg(eta); }
   }
@@ -950,7 +950,11 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
   paintHandles(painter, state, paintClip);
   auto runtime = state.runtime;
   // A collapsed strip keeps its status ring and drops the result body.
-  if (layout.collapsed && !runtime.isEmpty()) { runtime = QJsonObject{{"status", runtime["status"]}}; }
+  if (layout.collapsed && !runtime.isEmpty()) {
+    node_editor::NodeRuntimeState collapsed;
+    collapsed.status = runtime.status;
+    runtime = std::move(collapsed);
+  }
   if (!runtime.isEmpty()) {
     // A constant or a content card shows its own value, not the run result.
     const auto output = state.outputRect;
@@ -960,10 +964,10 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
       target.moveCenter(output.center());
       painter->drawImage(target, image);
     } else if (!output.isEmpty() && output.intersects(paintClip)) {
-      auto outputText = runtime["error"].toString();
-      if (outputText.isEmpty()) { outputText = runtime["text"].toString(); }
-      if (outputText.isEmpty() && runtime["result"].isObject()) {
-        outputText = QString::fromUtf8(QJsonDocument(runtime["result"].toObject()).toJson(QJsonDocument::Compact));
+      auto outputText = runtime.error;
+      if (outputText.isEmpty()) { outputText = runtime.text; }
+      if (outputText.isEmpty() && runtime.result.has_value()) {
+        outputText = QString::fromUtf8(QJsonDocument(*runtime.result).toJson(QJsonDocument::Compact)); // json-boundary: dynamic result display
       }
       painter->save();
       painter->setClipRect(output);
@@ -972,7 +976,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
       painter->drawText(output, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, outputText.left(4096));
       painter->restore();
     }
-    const auto status = runtime["status"].toString();
+    const auto &status = runtime.status;
     const bool running = !disabled && state.runningShown;
     auto color = status == "error" || status == "failed" ? QColor("#ff5555") : theme.primary;
     if (running) {
@@ -985,9 +989,9 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     QString label;
     if (status == "error" || status == "failed") { label = status; }
     if (!state.runtimeConnected && running) { label = QObject::tr("Disconnected"); }
-    const auto total = runtime["total"].toDouble();
+    const auto total = runtime.total.value_or(0.0);
     if (layout.progressBand) {
-      const auto fraction = std::clamp(runtime["progress"].toDouble() / total, 0.0, 1.0);
+      const auto fraction = std::clamp(runtime.progress.value_or(0.0) / total, 0.0, 1.0);
       const QRectF track(nm::progressBarInset, box.height() - nm::progressBarTop,
                          box.width() - 2 * nm::progressBarInset, nm::progressBarHeight);
       painter->setPen(Qt::NoPen);
@@ -1008,7 +1012,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     }
     const auto bottomInset = layout.subgraph ? nm::handleRowStep : 0;
     if (layout.subgraph && status == "running" && total > 0) {
-      const auto fraction = std::clamp(runtime["progress"].toDouble() / total, 0.0, 1.0);
+      const auto fraction = std::clamp(runtime.progress.value_or(0.0) / total, 0.0, 1.0);
       const QRectF track(inset, box.height() - bottomInset - nm::rowHeight - nm::padding, box.width() - 2 * inset,
                          nm::micro);
       painter->fillRect(track, theme.field);
@@ -1053,9 +1057,9 @@ QList<QRectF> NodePainter::animatedRegion(const CardPaintState &state) {
               QRectF(outer.right() - band, outer.top(), band, outer.height())};
   }
   // The status label and the report link use the pulsing colour.
-  const auto status = state.runtime["status"].toString();
+  const auto &status = state.runtime.status;
   const bool label = !state.runtimeConnected || status == "error" || status == "failed" ||
-                     (layout.subgraph && status == "running" && state.runtime["total"].toDouble() > 0);
+                     (layout.subgraph && status == "running" && state.runtime.total.value_or(0.0) > 0);
   if (label) {
     const auto bottom = box.height() - 2 - (layout.subgraph ? nm::handleRowStep : 0);
     region.append(QRectF(0, bottom - nm::rowHeight - 1, box.width(), nm::rowHeight + 3));

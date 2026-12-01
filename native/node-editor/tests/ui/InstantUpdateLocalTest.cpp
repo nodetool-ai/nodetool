@@ -296,10 +296,10 @@ private slots:
       const auto runtime = model.runtimeState(b);
       if (runtime.isEmpty() || !model.hasRuntimeOutput(b) || model.canvasResultRect(b).isEmpty()) { return; }
       if (!model.runtimePreview(b).isNull()) { return; }
-      auto text = runtime["error"].toString();
-      if (text.isEmpty()) { text = runtime["text"].toString(); }
-      if (text.isEmpty() && runtime["result"].isObject()) { text = QJsonDocument(runtime["result"].toObject()).toJson(QJsonDocument::Compact); }
-      if (!text.isEmpty() && drawn.size() < 5) { drawn.append(runtime["status"].toString() + ": " + text.left(120)); }
+      auto text = runtime.error;
+      if (text.isEmpty()) { text = runtime.text; }
+      if (text.isEmpty() && runtime.result.has_value()) { text = QJsonDocument(*runtime.result).toJson(QJsonDocument::Compact); }
+      if (!text.isEmpty() && drawn.size() < 5) { drawn.append(runtime.status + ": " + text.left(120)); }
     };
     // The ring, the Run button and the inspector change only once a state
     // holds. A slow machine can hold one run long enough to show it once.

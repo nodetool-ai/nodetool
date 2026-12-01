@@ -36,9 +36,9 @@ public:
   std::function<bool(const QJsonObject &)> commit;
   std::function<bool(const QJsonObject &)> validateConnection;
   void setRuntimeModel(node_editor::NodeRuntimeModel *runtime);
-  QJsonObject runtimeState(QtNodes::NodeId id) const;
+  node_editor::NodeRuntimeState runtimeState(QtNodes::NodeId id) const;
   bool runtimeConnected() const;
-  QJsonObject runtimeEdgeState(QtNodes::ConnectionId id) const;
+  node_editor::EdgeRuntimeState runtimeEdgeState(QtNodes::ConnectionId id) const;
   // The web's flow animation: the edge reported message_sent or its source node
   // is starting or running. Control edges never animate.
   bool runtimeWireFlowing(QtNodes::ConnectionId id) const;

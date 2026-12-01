@@ -812,7 +812,7 @@ private slots:
         image.fill(Qt::red);
         model.setRuntimePreview("subject", image);
         runtime.ingest("bounds", {{"type", "node_update"}, {"job_id", "bounds"}, {"node_id", "subject"}, {"status", "running"}});
-        QCOMPARE(model.runtimeState(id("subject"))["status"].toString(), QStringLiteral("running"));
+        QCOMPARE(model.runtimeState(id("subject")).status, QStringLiteral("running"));
         // Authored 360×420 generic card, 72-pixel result band above 18-pixel footer.
         QCOMPARE(model.canvasResultRect(id("subject")), QRectF(9, 322, 342, 72));
         // ResizeImageBody.tsx's .preview-area is flex 1 1 auto with minHeight 96, so

@@ -681,7 +681,9 @@ void RunOutputModel::ingest(QString jobId, QJsonObject event) {
         if (auto *stream = streamFor(nodeId, entry["outputName"].toString())) {
           const auto key = streamKey(nodeId, entry["outputName"].toString());
           const auto scope = QString::number(m_audioGeneration) + ':' + m_selected + ':' + key;
-          for (const auto &part : audioChunks) { stream->append(scope, part.toObject()); }
+          for (const auto &part : audioChunks) {
+            stream->append(scope, schema::WireChunk::fromJson(part.toObject())); // json-boundary: decode wire audio chunk
+          }
           if (event["done"].toBool()) { stream->finish(); }
           stream->autoplay();
           entry["pcmController"] = QVariant::fromValue(static_cast<QObject *>(stream));

@@ -426,7 +426,7 @@ void WorkflowGraphModel::refreshRuntimeNode(const QString &id) {
 }
 void WorkflowGraphModel::trackRunning(const QString &id) {
   const auto found = ids_.constFind(id);
-  const auto status = found == ids_.cend() ? QString() : runtimeState(*found)["status"].toString();
+  const auto status = found == ids_.cend() ? QString() : runtimeState(*found).status;
   const bool live = status == "running" || status == "loading" || status == "queued";
   if (found == ids_.cend()) { runningShown_.remove(id); }
   if (live == runningShown_.contains(id)) {
@@ -483,7 +483,9 @@ double WorkflowGraphModel::mediaRatio(NodeId id) const {
     return cardMediaRatio(natural);
   }
   // A result area shows the run result: its ref's size, then the decoded preview.
-  if (const auto ratio = cardMediaRatio(cardMediaDimensions(runtimeState(id)["result"])); ratio > 0) { return ratio; }
+  if (const auto result = runtimeState(id).result; result.has_value()) {
+    if (const auto ratio = cardMediaRatio(cardMediaDimensions(*result)); ratio > 0) { return ratio; }
+  }
   const auto preview = previews_.constFind(resourceId(id));
   return preview == previews_.cend() ? 0 : cardMediaRatio(preview->size());
 }
@@ -512,21 +514,20 @@ bool WorkflowGraphModel::hasRuntimeOutput(NodeId id) const {
     const auto state = runtimeState(id);
     // The List Generator lists its own items and a Collection shows its tiles. Only an error still shows below them.
     if (body == CardBody::ListGenerator || body == CardBody::Collection) {
-        return !state["error"].toString().isEmpty();
+        return !state.error.isEmpty();
     }
-    for (const auto *key : {"error", "text"}) {
-        if (!state[key].toString().isEmpty()) {
-            return true;
-        }
+    if (!state.error.isEmpty() || !state.text.isEmpty()) {
+        return true;
     }
-    return state["result"].isObject() || previews_.contains(resourceId(id));
+    return state.result.has_value() || previews_.contains(resourceId(id));
 }
 QJsonValue WorkflowGraphModel::upstreamImage(const QString &node, const QString &handle) const {
   const auto id = ids_.value(node, InvalidNodeId);
   if (!nodes_.contains(id)) { return {}; }
   const auto state = runtimeState(id);
-  for (const auto *key : {"result", "outputs"}) {
-    QJsonValue value = state[key].toObject().value(handle);
+  for (const auto *map : {state.result ? &*state.result : nullptr, state.outputs ? &*state.outputs : nullptr}) {
+    if (!map) { continue; }
+    QJsonValue value = map->value(handle);
     if (value.isArray() && !value.toArray().isEmpty()) { value = value.toArray().last(); }
     if (value.isObject()) { return value; }
   }
@@ -655,11 +656,11 @@ QRectF WorkflowGraphModel::canvasResultRect(NodeId id) const {
   return QRectF(inset, card.size.height() - bottomBand - node_metrics::previewHeight - node_metrics::rowHeight,
                 card.size.width() - 2 * inset, node_metrics::previewHeight - node_metrics::padding);
 }
-QJsonObject WorkflowGraphModel::runtimeState(NodeId id) const {
-  return runtime_ ? runtime_->nodeState(resourceId(id)) : QJsonObject{};
+node_editor::NodeRuntimeState WorkflowGraphModel::runtimeState(NodeId id) const {
+  return runtime_ ? runtime_->nodeState(resourceId(id)) : node_editor::NodeRuntimeState{};
 }
-QJsonObject WorkflowGraphModel::runtimeEdgeState(ConnectionId id) const {
-  return runtime_ ? runtime_->edgeState(edge(id)["id"].toString()) : QJsonObject{};
+node_editor::EdgeRuntimeState WorkflowGraphModel::runtimeEdgeState(ConnectionId id) const {
+  return runtime_ ? runtime_->edgeState(edge(id)["id"].toString()) : node_editor::EdgeRuntimeState{};
 }
 bool WorkflowGraphModel::isControlWire(ConnectionId id) const {
   const auto original = edge(id);
@@ -667,8 +668,8 @@ bool WorkflowGraphModel::isControlWire(ConnectionId id) const {
 }
 bool WorkflowGraphModel::runtimeWireFlowing(ConnectionId id) const {
   if (isControlWire(id)) { return false; }
-  const auto source = runtimeState(id.outNodeId)["status"].toString();
-  return runtimeEdgeState(id)["status"] == "message_sent" || source == "running" || source == "starting" || source == "booting";
+  const auto source = runtimeState(id.outNodeId).status;
+  return runtimeEdgeState(id).status == "message_sent" || source == "running" || source == "starting" || source == "booting";
 }
 node_editor::UntakenBranch WorkflowGraphModel::untakenBranch() const {
   if (!runtime_) { return {}; }
@@ -972,7 +973,8 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
       } else if (result.resultRect.isEmpty() && hasRuntimeOutput(id)) {
           result.size.rheight() += nm::previewHeight + nm::rowHeight;
       }
-      result.progressBand = runtimeState(id)["status"] == "running" && runtimeState(id)["total"].toDouble() > 0;
+      const auto state = runtimeState(id);
+      result.progressBand = state.status == "running" && state.total.value_or(0.0) > 0;
       if (result.progressBand) {
           result.size.rheight() += nm::progressHeight;
       }
@@ -1568,9 +1570,11 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
     result.size.rheight() += nm::playbackHeight + nm::rowHeight;
   }
   else if (hasRuntimeOutput(id)) { result.size.rheight() += nm::previewHeight + nm::rowHeight; }
-    result.runningProgress = result.subgraph && runtimeState(id)["status"] == "running" && runtimeState(id)["total"].toDouble() > 0;
+    const auto state = runtimeState(id);
+    const bool hasRunningProgress = state.status == "running" && state.total.value_or(0.0) > 0;
+    result.runningProgress = result.subgraph && hasRunningProgress;
     if (result.runningProgress) { result.size.rheight() += nm::handleRowStep; }
-    result.progressBand = !result.subgraph && runtimeState(id)["status"] == "running" && runtimeState(id)["total"].toDouble() > 0;
+    result.progressBand = !result.subgraph && hasRunningProgress;
     if (result.progressBand) {
         result.size.rheight() += nm::progressHeight;
     }
