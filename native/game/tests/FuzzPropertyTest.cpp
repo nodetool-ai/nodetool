@@ -2183,14 +2183,14 @@ std::size_t runWorld2DPropertySuite() {
         "world2d-zero-dir-ray");
     expectWorldError(
         [&] {
-          w.restoreTyped(PhysicsSnapshot{schema::OpaqueJson{"{\"bad\":true}"}});
+          w.restoreTyped(PhysicsSnapshot{});
         },
-        "world2d-bad-snapshot");
+        "world2d-empty-snapshot");
     expectWorldError(
         [&] {
-          w.restoreTyped(PhysicsSnapshot{schema::OpaqueJson{"not-json"}});
+          w.restoreTyped(PhysicsSnapshot{PhysicsSnapshot3D{}});
         },
-        "world2d-corrupt-snapshot-json");
+        "world2d-wrong-dimension-snapshot");
 
     assertWorld2DInvariants(w, "world2d-after-negative-checks");
   }
