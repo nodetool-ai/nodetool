@@ -11,6 +11,7 @@ Item {
     id: root
     implicitHeight: content.implicitHeight
     property bool fullscreen: false
+    property bool volumeOpen: false
     property bool compact: false
     property bool fillPreview: false
     property bool interactiveImage: false
@@ -86,7 +87,7 @@ Item {
         heldImage.source = ""
         const previousKey = resolverKey
         resolverKey = ""
-        fitImage(); downloadDialog.close(); downloadStatus = ""; savingToAssets = false; zoom = 1; waveScroll = 0; exitFullscreen()
+        fitImage(); downloadDialog.close(); downloadStatus = ""; savingToAssets = false; zoom = 1; waveScroll = 0; volumeOpen = false; exitFullscreen()
         if (root.resolver && previousKey) root.resolver.cancel(previousKey)
         player.stop(); player.source = ""; video.clearFrame(); resolvedSource = ""
         if (root.resolver && previousKey) root.resolver.release(previousKey)
@@ -119,7 +120,7 @@ Item {
     onRequestKeyChanged: if (completed) resolveTimer.restart()
     onLocatorChanged: if (completed) resolveTimer.restart()
     onMediaKindChanged: if (completed) resolveTimer.restart()
-    onVisibleChanged: if (!visible) { exitFullscreen(); player.stop() }
+    onVisibleChanged: if (!visible) { volumeOpen = false; exitFullscreen(); player.stop() }
     Component.onCompleted: { completed = true; resolve() }
     Component.onDestruction: reset()
     Connections {
@@ -185,7 +186,11 @@ Item {
         anchors.fill: parent
         spacing: Ui.Metrics.xs
         focus: root.fullscreen
-        Keys.onEscapePressed: event => { if (root.fullscreen) { root.exitFullscreen(); event.accepted = true } else event.accepted = false }
+        Keys.onEscapePressed: event => {
+            if (root.volumeOpen) { root.volumeOpen = false; event.accepted = true }
+            else if (root.fullscreen) { root.exitFullscreen(); event.accepted = true }
+            else event.accepted = false
+        }
         Ui.Text {
             objectName: "preview-filename"
             Layout.fillWidth: true
@@ -327,27 +332,35 @@ Item {
         visible: root.failure.length > 0
         Layout.fillWidth: true
         Ui.Text { Layout.fillWidth: true; text: root.failure; role: Ui.Typography.SansCaption; wrapMode: Text.WrapAnywhere }
-        Ui.EditorButton { text: "Retry"; variant: Ui.EditorButton.Outlined; flat: true; onClicked: root.resolve() }
+        Ui.ToolbarIconButton { iconName: "refresh"; text: "Retry"; accessibleName: "Retry"; onClicked: root.resolve() }
     }
     RowLayout {
         visible: root.mediaKind !== "image" && (!root.compact || root.mediaKind !== "audio")
         Layout.fillWidth: true
-        spacing: Ui.Metrics.sm
-        Ui.EditorButton { variant: Ui.EditorButton.Outlined; objectName: "preview-play"; text: root.playing ? "Pause" : "Play"; accessibleName: text; enabled: root.resolvedSource.toString().length > 0 && !root.failure; onClicked: root.togglePlayback() }
+        spacing: Ui.Metrics.xs
+        Ui.ToolbarIconButton {
+            objectName: "preview-play"
+            iconName: root.playing ? "pause" : "playArrow"
+            text: root.playing ? "Pause" : "Play"
+            accessibleName: text
+            enabled: root.resolvedSource.toString().length > 0 && !root.failure
+            onClicked: root.togglePlayback()
+        }
         Ui.Slider { objectName: "preview-seek"; Layout.fillWidth: true; Layout.minimumWidth: 0; accessibleName: "Seek media"; enabled: player.seekable; from: 0; to: Math.max(1, player.duration); value: player.position; onValueCommitted: value => root.seek(value) }
-        Ui.Text { text: root.time(player.position) + " / " + root.time(player.duration); role: Ui.Typography.MonoCaption }
+        Ui.Text { text: root.time(player.position) + " / " + root.time(player.duration); role: Ui.Typography.MonoCaption; tone: Ui.Text.Secondary }
     }
     Flow {
         Layout.fillWidth: true
-        spacing: Ui.Metrics.sm
+        spacing: Ui.Metrics.xs
         visible: root.mediaKind !== "image" || root.showDownload || root.showCopy
-        Ui.EditorButton { objectName: "preview-open-image"; visible: root.mediaKind === "image" && !root.interactiveImage; text: "Open"; accessibleName: "Open image viewer"; variant: Ui.EditorButton.Outlined; flat: true; onClicked: root.imageActivated() }
-        Ui.EditorButton { objectName: "preview-image-fit"; visible: root.interactiveImage; text: "Fit"; accessibleName: "Fit image"; variant: Ui.EditorButton.Outlined; flat: true; onClicked: root.fitImage() }
-        Ui.Text { objectName: "preview-image-dimensions"; visible: root.interactiveImage; text: image.sourceSize.width + " × " + image.sourceSize.height; role: Ui.Typography.MonoCaption; height: Ui.Metrics.standard; verticalAlignment: Text.AlignVCenter }
-        Ui.EditorButton { variant: Ui.EditorButton.Outlined; objectName: "preview-compact-play"; visible: root.compact && root.mediaKind === "audio"; text: root.playing ? "Pause" : "Play"; accessibleName: text; enabled: root.resolvedSource.toString().length > 0 && !root.failure; onClicked: root.togglePlayback() }
-        Ui.Text { visible: root.compact && root.mediaKind === "audio"; text: root.time(player.position) + " / " + root.time(player.duration); role: Ui.Typography.MonoCaption; height: Ui.Metrics.standard; verticalAlignment: Text.AlignVCenter }
+        Ui.ToolbarIconButton { objectName: "preview-open-image"; visible: root.mediaKind === "image" && !root.interactiveImage; iconName: "openInNew"; text: "Open"; accessibleName: "Open image viewer"; onClicked: root.imageActivated() }
+        Ui.ToolbarIconButton { objectName: "preview-image-fit"; visible: root.interactiveImage; iconName: "fitScreen"; text: "Fit"; accessibleName: "Fit image"; onClicked: root.fitImage() }
+        Ui.Text { objectName: "preview-image-dimensions"; visible: root.interactiveImage; text: image.sourceSize.width + " × " + image.sourceSize.height; role: Ui.Typography.MonoCaption; height: Ui.Metrics.compact; verticalAlignment: Text.AlignVCenter }
+        Ui.ToolbarIconButton { objectName: "preview-compact-play"; visible: root.compact && root.mediaKind === "audio"; iconName: root.playing ? "pause" : "playArrow"; text: root.playing ? "Pause" : "Play"; accessibleName: text; enabled: root.resolvedSource.toString().length > 0 && !root.failure; onClicked: root.togglePlayback() }
+        Ui.Text { visible: root.compact && root.mediaKind === "audio"; text: root.time(player.position) + " / " + root.time(player.duration); role: Ui.Typography.MonoCaption; tone: Ui.Text.Secondary; height: Ui.Metrics.compact; verticalAlignment: Text.AlignVCenter }
         Ui.Select {
             objectName: "preview-speed"
+            density: Ui.EditorButton.Compact
             visible: root.mediaKind !== "image" && (!root.compact || root.mediaKind !== "audio")
             accessibleName: "Playback speed"
             value: player.playbackRate
@@ -358,36 +371,66 @@ Item {
             objectName: "preview-zoom"
             visible: root.mediaKind === "audio"
             width: Ui.Metrics.xxxl * (root.compact ? 3 : 4)
+            height: Ui.Metrics.compact
             accessibleName: "Zoom audio waveform"
             from: 1; to: 100; stepSize: 1; value: root.zoom
             onValueCommitted: value => root.setZoom(value)
         }
-        Ui.EditorButton { objectName: "preview-fit"; visible: !root.compact && root.mediaKind === "audio"; text: "Fit"; accessibleName: "Fit audio waveform"; variant: Ui.EditorButton.Outlined; flat: true; onClicked: root.setZoom(1) }
-        Ui.EditorButton {
+        Ui.ToolbarIconButton { objectName: "preview-fit"; visible: !root.compact && root.mediaKind === "audio"; iconName: "fitScreen"; text: "Fit"; accessibleName: "Fit audio waveform"; onClicked: root.setZoom(1) }
+        Ui.ToolbarIconButton {
             objectName: "preview-loop"
             checkable: true
             checked: player.loops === MediaPlayer.Infinite
+            active: checked
             visible: root.mediaKind === "audio"
+            iconName: "repeat"
             text: player.loops === MediaPlayer.Infinite ? "Stop looping" : "Loop"
             accessibleName: text
-            variant: Ui.EditorButton.Outlined; flat: true
             onClicked: player.loops = player.loops === MediaPlayer.Infinite ? 1 : MediaPlayer.Infinite
         }
-        Ui.EditorButton {
+        Ui.ToolbarIconButton {
             id: fullscreenButton
             objectName: "preview-fullscreen"
             visible: root.mediaKind === "video"
+            iconName: root.fullscreen ? "fullscreenExit" : "fullscreen"
             text: root.fullscreen ? "Exit fullscreen" : "Fullscreen"
             accessibleName: text
             enabled: root.resolvedSource.toString().length > 0 && !root.failure
-            variant: Ui.EditorButton.Outlined; flat: true
             onClicked: root.toggleFullscreen()
         }
-        Ui.EditorButton { objectName: "preview-mute"; visible: root.mediaKind !== "image"; checkable: true; checked: audio.muted; text: audio.muted ? "Unmute" : "Mute"; accessibleName: text; variant: Ui.EditorButton.Outlined; flat: true; onClicked: audio.muted = !audio.muted }
-        Ui.Slider { objectName: "preview-volume"; visible: root.mediaKind !== "image" && (!root.compact || root.mediaKind !== "audio"); width: Ui.Metrics.xxxl * 3; accessibleName: "Volume"; from: 0; to: 1; value: audio.volume; onValueCommitted: value => audio.volume = value }
-        Ui.EditorButton { objectName: "preview-copy"; visible: root.showCopy; text: "Copy"; accessibleName: "Copy image"; variant: Ui.EditorButton.Outlined; flat: true; enabled: root.resolvedSource.toString().length > 0 && !root.failure; onClicked: root.copyImage() }
-        Ui.EditorButton { objectName: "preview-download"; visible: root.showDownload; text: "Download"; accessibleName: "Download media"; variant: Ui.EditorButton.Outlined; flat: true; enabled: root.resolvedSource.toString().length > 0 && !root.failure; onClicked: root.download() }
-        Ui.EditorButton { objectName: "preview-save-assets"; visible: root.showDownload && root.showSaveToAssets; text: "Save to assets"; accessibleName: "Save " + root.mediaKind + " to assets"; variant: Ui.EditorButton.Outlined; flat: true; enabled: root.resolvedSource.toString().length > 0 && !root.failure && !root.savingToAssets; onClicked: root.saveToAssets() }
+        Ui.ToolbarIconButton {
+            objectName: "preview-volume-toggle"
+            visible: root.mediaKind !== "image" && (!root.compact || root.mediaKind !== "audio")
+            iconName: audio.muted || audio.volume <= 0 ? "volumeOffOutlined" : "volumeUp"
+            active: root.volumeOpen
+            text: root.volumeOpen ? "Hide volume" : "Volume"
+            accessibleName: text
+            onClicked: root.volumeOpen = !root.volumeOpen
+        }
+        Ui.ToolbarIconButton {
+            objectName: "preview-mute"
+            visible: root.mediaKind !== "image" && (root.volumeOpen || (root.compact && root.mediaKind === "audio"))
+            checkable: true
+            checked: audio.muted
+            active: audio.muted
+            iconName: audio.muted ? "volumeOffOutlined" : "volumeUp"
+            text: audio.muted ? "Unmute" : "Mute"
+            accessibleName: text
+            onClicked: audio.muted = !audio.muted
+        }
+        Ui.Slider {
+            objectName: "preview-volume"
+            visible: root.volumeOpen && root.mediaKind !== "image" && (!root.compact || root.mediaKind !== "audio")
+            width: Ui.Metrics.xxxl * 2.5
+            height: Ui.Metrics.compact
+            accessibleName: "Volume"
+            from: 0; to: 1
+            value: audio.muted ? 0 : audio.volume
+            onValueCommitted: value => { if (value > 0 && audio.muted) audio.muted = false; audio.volume = value }
+        }
+        Ui.ToolbarIconButton { objectName: "preview-copy"; visible: root.showCopy; iconName: "copy"; text: "Copy"; accessibleName: "Copy image"; enabled: root.resolvedSource.toString().length > 0 && !root.failure; onClicked: root.copyImage() }
+        Ui.ToolbarIconButton { objectName: "preview-download"; visible: root.showDownload; iconName: "fileDownload"; text: "Download"; accessibleName: "Download media"; enabled: root.resolvedSource.toString().length > 0 && !root.failure; onClicked: root.download() }
+        Ui.ToolbarIconButton { objectName: "preview-save-assets"; visible: root.showDownload && root.showSaveToAssets; iconName: "saveOutlined"; text: "Save to assets"; accessibleName: "Save " + root.mediaKind + " to assets"; enabled: root.resolvedSource.toString().length > 0 && !root.failure && !root.savingToAssets; onClicked: root.saveToAssets() }
     }
 }
 }
