@@ -1,7 +1,7 @@
 #pragma once
 #include <QHash>
-#include <QJsonObject>
-#include <QJsonValue>
+#include <QJsonObject> // json-boundary: tRPC transport input/reply
+#include <QJsonValue>  // json-boundary: tRPC transport reply
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QSet>
@@ -45,8 +45,8 @@ class WorkerFleet : public QObject {
     // {title, details} after a reconcile found orphans. Empty otherwise.
     Q_PROPERTY(QVariantMap orphanWarning READ orphanWarning NOTIFY changed)
 public:
-    using Reply = std::function<void(const QJsonValue &data, const QString &error)>;
-    using Transport = std::function<void(const QString &procedure, const QJsonObject &input, bool mutation, Reply reply)>;
+    using Reply = std::function<void(const QJsonValue &data, const QString &error)>; // json-boundary: tRPC transport reply
+    using Transport = std::function<void(const QString &procedure, const QJsonObject &input, bool mutation, Reply reply)>; // json-boundary: tRPC transport
 
     explicit WorkerFleet(QObject *parent = nullptr);
     ~WorkerFleet() override;
@@ -106,7 +106,7 @@ signals:
     void apiKeyFinished(const QString &target, const QString &result);
 
 private:
-    void request(const QString &procedure, const QJsonObject &input, bool mutation, Reply reply);
+    void request(const QString &procedure, const QJsonObject &input, bool mutation, Reply reply); // json-boundary: tRPC transport
     void loadInstances();
     void loadProfiles();
     void loadApiKeyStatus();
@@ -114,9 +114,14 @@ private:
     void probe(const QString &id);
     void startWorker(const QString &profileName, std::function<void(const QString &error)> done);
     // Runs a lifecycle mutation, shows its failure in the banner and reloads the instances.
-    void lifecycle(const QString &procedure, const QJsonObject &input, std::function<void()> done = {});
+    void lifecycle(const QString &procedure, const QJsonObject &input, std::function<void()> done = {}); // json-boundary: tRPC transport
     void fail(const QString &error);
     bool hasAttached() const;
+
+    struct WorkerHealth {
+        bool healthy = false;
+        QString comfyEndpoint;
+    };
 
     Transport transport_;
     std::function<qint64()> clock_;
@@ -131,7 +136,7 @@ private:
     QVariantList instances_;
     QVariantList presets_;
     QVariantMap apiKeyStatus_;
-    QHash<QString, QJsonObject> health_;
+    QHash<QString, WorkerHealth> health_;
     QSet<QString> probing_;
     QSet<QString> autoAttach_;
     bool loading_ = false;

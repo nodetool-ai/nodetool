@@ -8,20 +8,20 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const TOTAL_CEILING = 1723;
+const TOTAL_CEILING = 1663;
 const SUBSYSTEM_CEILINGS = {
   canvas: 41,
   document: 303,
   graph: 347,
-  interfaces: 41,
+  interfaces: 0,
   layout: 0,
   library: 0,
   media: 0,
   properties: 159,
-  run: 188,
+  run: 176,
   server: 372,
   ui: 265,
-  root: 7
+  root: 0
 };
 
 const nodeEditorRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");

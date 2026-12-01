@@ -1,8 +1,8 @@
 #include "WorkerFleet.h"
 
 #include <QDateTime>
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QJsonArray>    // json-boundary: tRPC transport decode
+#include <QJsonDocument> // json-boundary: tRPC transport JSON I/O
 #include <QLocale>
 #include <QNetworkReply>
 #include <QUrlQuery>
@@ -42,7 +42,7 @@ QString uptime(const QString &createdAt, qint64 now) {
     return plural(seconds / 86400, QStringLiteral("day"));
 }
 
-QVariantList toList(const QJsonValue &value) {
+QVariantList toList(const QJsonValue &value) { // json-boundary: tRPC list reply decode
     return value.isArray() ? value.toArray().toVariantList() : QVariantList{};
 }
 
@@ -96,9 +96,9 @@ void WorkerFleet::setTransport(Transport transport) {
 
 void WorkerFleet::setClock(std::function<qint64()> clock) { clock_ = std::move(clock); }
 
-void WorkerFleet::request(const QString &procedure, const QJsonObject &input, bool mutation, Reply reply) {
+void WorkerFleet::request(const QString &procedure, const QJsonObject &input, bool mutation, Reply reply) { // json-boundary: tRPC transport
     const auto epoch = epoch_;
-    auto guarded = [this, epoch, reply = std::move(reply)](const QJsonValue &data, const QString &error) {
+    auto guarded = [this, epoch, reply = std::move(reply)](const QJsonValue &data, const QString &error) { // json-boundary: tRPC transport reply
         if (epoch == epoch_) { reply(data, error); }
     };
     if (transport_) {
@@ -109,7 +109,7 @@ void WorkerFleet::request(const QString &procedure, const QJsonObject &input, bo
     // Parented to this fleet, which deletes it.
     if (!network_) { network_ = new QNetworkAccessManager(this); }
     auto url = base_.resolved(QUrl("/trpc/" + procedure));
-    const auto body = QJsonDocument(input).toJson(QJsonDocument::Compact);
+    const auto body = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: tRPC request encode
     if (!mutation) {
         QUrlQuery query;
         query.addQueryItem("input", QString::fromUtf8(body));
@@ -124,7 +124,7 @@ void WorkerFleet::request(const QString &procedure, const QJsonObject &input, bo
     connect(httpReply, &QNetworkReply::finished, this, [httpReply, guarded = std::move(guarded)] {
         httpReply->deleteLater();
         const auto bytes = httpReply->readAll();
-        const auto envelope = QJsonDocument::fromJson(bytes).object();
+        const auto envelope = QJsonDocument::fromJson(bytes).object(); // json-boundary: tRPC response decode
         auto data = envelope["result"].toObject()["data"];
         if (data.isObject() && data.toObject().contains("json")) { data = data.toObject()["json"]; }
         if (httpReply->error() != QNetworkReply::NoError || envelope.contains("error") || !envelope.contains("result")) {
@@ -157,7 +157,7 @@ void WorkerFleet::refresh() {
     loadProfiles();
     loadApiKeyStatus();
     if (presets_.isEmpty()) {
-        request("worker.comfyPresets", {}, false, [this](const QJsonValue &data, const QString &error) {
+        request("worker.comfyPresets", {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
             if (!error.isEmpty()) { return; }
             presets_ = toList(data);
             emit changed();
@@ -171,7 +171,7 @@ void WorkerFleet::loadInstances() {
         loading_ = true;
         emit changed();
     }
-    request("worker.instances.list", {}, false, [this](const QJsonValue &data, const QString &error) {
+    request("worker.instances.list", {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
         loading_ = false;
         if (error.isEmpty()) {
             loaded_ = true;
@@ -192,7 +192,7 @@ void WorkerFleet::loadInstances() {
 }
 
 void WorkerFleet::loadProfiles() {
-    request("worker.profiles.list", {}, false, [this](const QJsonValue &data, const QString &error) {
+    request("worker.profiles.list", {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
         if (!error.isEmpty()) { return; }
         profiles_ = toList(data);
         emit changed();
@@ -200,7 +200,7 @@ void WorkerFleet::loadProfiles() {
 }
 
 void WorkerFleet::loadApiKeyStatus() {
-    request("worker.apiKeyStatus", {}, false, [this](const QJsonValue &data, const QString &error) {
+    request("worker.apiKeyStatus", {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
         if (!error.isEmpty()) { return; }
         apiKeyStatus_ = data.toObject().toVariantMap();
         emit changed();
@@ -217,15 +217,20 @@ void WorkerFleet::pollHealth() {
 
 void WorkerFleet::probe(const QString &id) {
     // A ready worker needs no more probes, except to attach one started here.
-    if (probing_.contains(id) || health_.value(id)["healthy"].toBool()) { return; }
+    if (probing_.contains(id) || health_.value(id).healthy) { return; }
     probing_.insert(id);
-    request("worker.health", {{"id", id}}, true, [this, id](const QJsonValue &data, const QString &error) {
+    request("worker.health", {{"id", id}}, true, [this, id](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
         probing_.remove(id);
-        health_.insert(id, error.isEmpty() ? data.toObject() : QJsonObject{{"healthy", false}});
+        WorkerHealth health;
+        if (error.isEmpty()) {
+            const auto obj = data.toObject();
+            health.healthy = obj["healthy"].toBool();
+            health.comfyEndpoint = obj["comfyEndpoint"].toString();
+        }
+        health_.insert(id, health);
         emit changed();
-        const auto health = health_.value(id);
         // A worker started here attaches the moment it answers. A ComfyUI pod has nothing to attach.
-        if (autoAttach_.contains(id) && health["healthy"].toBool() && !busy_ && health["comfyEndpoint"].toString().isEmpty()) {
+        if (autoAttach_.contains(id) && health.healthy && !busy_ && health.comfyEndpoint.isEmpty()) {
             autoAttach_.remove(id);
             // Never take over a worker the user attached in the meantime.
             if (!hasAttached()) { attach(id); }
@@ -250,9 +255,9 @@ QVariantList WorkerFleet::instances() const {
         const auto id = instance["id"].toString();
         const auto health = health_.value(id);
         const bool running = status == "running";
-        const bool healthy = health["healthy"].toBool();
+        const bool healthy = health.healthy;
         const bool booting = running && !healthy;
-        const auto comfy = health["comfyEndpoint"].toString();
+        const auto comfy = health.comfyEndpoint;
         const bool autoAttach = autoAttach_.contains(id);
         QString displayStatus = running ? (healthy ? "ready" : "booting") : status;
         static const QHash<QString, QString> labels{
@@ -321,8 +326,8 @@ void WorkerFleet::dismissOrphanWarning() {
     emit changed();
 }
 
-void WorkerFleet::lifecycle(const QString &procedure, const QJsonObject &input, std::function<void()> done) {
-    request(procedure, input, true, [this, done = std::move(done)](const QJsonValue &, const QString &error) {
+void WorkerFleet::lifecycle(const QString &procedure, const QJsonObject &input, std::function<void()> done) { // json-boundary: tRPC mutation
+    request(procedure, input, true, [this, done = std::move(done)](const QJsonValue &, const QString &error) { // json-boundary: tRPC reply
         if (error.isEmpty()) {
             error_.clear();
         } else {
@@ -336,7 +341,7 @@ void WorkerFleet::lifecycle(const QString &procedure, const QJsonObject &input, 
 
 void WorkerFleet::startWorker(const QString &profileName, std::function<void(const QString &)> done) {
     request("worker.provision", {{"profileName", profileName}}, true,
-            [this, done = std::move(done)](const QJsonValue &data, const QString &error) {
+            [this, done = std::move(done)](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
                 if (error.isEmpty()) {
                     autoAttach_.insert(data.toObject()["id"].toString());
                     loadInstances();
@@ -402,7 +407,7 @@ void WorkerFleet::detach() {
 void WorkerFleet::reconcile() {
     busy_ = true;
     emit changed();
-    request("worker.reconcile", {}, true, [this](const QJsonValue &data, const QString &error) {
+    request("worker.reconcile", {}, true, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
         busy_ = false;
         if (!error.isEmpty()) {
             error_ = "Could not reconcile workers: " + error;
@@ -427,11 +432,11 @@ void WorkerFleet::reconcile() {
 
 void WorkerFleet::createProfile(const QVariantMap &form, bool start) {
     const auto target = form["target"].toString();
-    QJsonObject input{{"name", form["name"].toString().trimmed()},
+    QJsonObject input{{"name", form["name"].toString().trimmed()}, // json-boundary: tRPC mutation input
                       {"target", target},
                       {"image", form["image"].toString().trimmed()},
                       {"token_policy", form.value("token_policy", "generate").toString()}};
-    QJsonObject spec;
+    QJsonObject spec; // json-boundary: tRPC mutation input
     const auto gpu = form["gpu"].toString().trimmed();
     if (!gpu.isEmpty()) { spec["gpu"] = gpu; }
     // A RunPod pod with no GPU id is a CPU pod and carries a vCPU count.
@@ -443,7 +448,7 @@ void WorkerFleet::createProfile(const QVariantMap &form, bool start) {
     if (const auto idle = positive(form["idle_timeout_minutes"])) { input["idle_timeout_minutes"] = *idle; }
     if (const auto lifetime = positive(form["max_lifetime_minutes"])) { input["max_lifetime_minutes"] = *lifetime; }
     const auto name = input["name"].toString();
-    request("worker.profiles.create", input, true, [this, name, start](const QJsonValue &, const QString &error) {
+    request("worker.profiles.create", input, true, [this, name, start](const QJsonValue &, const QString &error) { // json-boundary: tRPC reply
         if (!error.isEmpty()) {
             emit profileFinished("Could not create profile: " + error, false);
             return;
@@ -461,7 +466,7 @@ void WorkerFleet::createProfile(const QVariantMap &form, bool start) {
 }
 
 void WorkerFleet::deleteProfile(const QString &name) {
-    request("worker.profiles.delete", {{"name", name}}, true, [this](const QJsonValue &, const QString &error) {
+    request("worker.profiles.delete", {{"name", name}}, true, [this](const QJsonValue &, const QString &error) { // json-boundary: tRPC reply
         if (!error.isEmpty()) {
             emit profileFinished("Could not delete profile: " + error, false);
             return;
@@ -477,7 +482,7 @@ void WorkerFleet::saveApiKey(const QString &target, const QString &key, bool for
     if (secret.isEmpty() || value.isEmpty()) { return; }
     auto store = [this, target, secret, value] {
         request("settings.secrets.upsert", {{"key", secret}, {"value", value}}, true,
-                [this, target](const QJsonValue &, const QString &error) {
+                [this, target](const QJsonValue &, const QString &error) { // json-boundary: tRPC reply
                     emit apiKeyFinished(target, error.isEmpty() ? "saved" : "failed");
                     if (error.isEmpty()) { loadApiKeyStatus(); }
                 });
@@ -487,7 +492,7 @@ void WorkerFleet::saveApiKey(const QString &target, const QString &key, bool for
         return;
     }
     request("settings.secrets.validate", {{"key", secret}, {"value", value}}, true,
-            [this, target, store](const QJsonValue &data, const QString &error) {
+            [this, target, store](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
                 if (!error.isEmpty()) {
                     emit apiKeyFinished(target, "failed");
                 } else if (data.toObject()["status"] == "invalid") {

@@ -37,7 +37,7 @@ QString settledStatus(const QString &status) {
   return {};
 }
 
-QStringList strings(const QJsonValue &value) {
+QStringList nonEmptyStrings(const QJsonValue &value) { // json-boundary: decode wire string array
   QStringList result;
   for (const auto &item : value.toArray()) {
     if (item.isString() && !item.toString().isEmpty()) { result.append(item.toString()); }
@@ -45,13 +45,13 @@ QStringList strings(const QJsonValue &value) {
   return result;
 }
 
-QString string(const QJsonObject &object, const char *key) {
+QString wireString(const QJsonObject &object, const char *key) { // json-boundary: decode wire string field
   const auto value = object.value(QLatin1String(key));
   return value.isString() ? value.toString() : QString();
 }
 
-qint64 time(const QJsonObject &record, const char *key, qint64 fallback) {
-  const auto parsed = QDateTime::fromString(string(record, key), Qt::ISODateWithMs);
+qint64 wireTime(const QJsonObject &record, const char *key, qint64 fallback) { // json-boundary: decode wire ISO timestamp
+  const auto parsed = QDateTime::fromString(wireString(record, key), Qt::ISODateWithMs);
   return parsed.isValid() ? parsed.toMSecsSinceEpoch() : fallback;
 }
 
@@ -67,11 +67,12 @@ GenerationActivity::GenerationActivity(QObject *parent) : QObject(parent) {}
 
 GenerationActivity::~GenerationActivity() = default;
 
-void GenerationActivity::ingestPrediction(const QJsonObject &message, qint64 now) {
-  const auto capability = string(message, "capability");
-  const auto id = string(message, "id");
+void GenerationActivity::ingestPrediction(const schema::Prediction &message, qint64 now) {
+  const auto capability = message.capabilityOr();
+  const auto &id = message.id;
   if (!mediaCapability(capability) || id.isEmpty()) { return; }
-  const auto outcome = settledStatus(message.value("status").toString(QStringLiteral("running")));
+  const auto statusText = message.statusOr(QStringLiteral("running"));
+  const auto outcome = settledStatus(statusText);
   auto existing = entries_.find(id);
   if (existing == entries_.end()) {
     // The start was missed. The surface that ran it already shows the result.
@@ -81,12 +82,14 @@ void GenerationActivity::ingestPrediction(const QJsonObject &message, qint64 now
     entry.status = QStringLiteral("generating");
     entry.capability = capability;
     entry.kind = mediaKind(capability);
-    entry.provider = string(message, "provider");
-    entry.model = string(message, "model");
-    entry.workflowId = string(message, "workflow_id");
-    entry.params = message.value("params").toObject();
+    entry.provider = message.providerOr();
+    entry.model = message.modelOr();
+    entry.workflowId = message.workflow_idOr();
+    if (message.params.has_value() && message.params->isObject()) {
+      entry.params = message.params->toObject();
+    }
     entry.prompt = entry.params.value("prompt").isString() ? entry.params.value("prompt").toString() : QString();
-    entry.presetIds = strings(message.value("preset_ids"));
+    entry.presetIds = nonEmptyStrings(message.extras.value(QLatin1String("preset_ids")));
     entry.recorded = true;
     entry.startedAt = now;
     entries_.insert(id, entry);
@@ -98,53 +101,81 @@ void GenerationActivity::ingestPrediction(const QJsonObject &message, qint64 now
   // A settled generation keeps its first outcome.
   if (outcome.isEmpty() || existing->status != "generating") { return; }
   existing->status = outcome;
-  existing->assetIds = strings(message.value("asset_ids"));
-  existing->error = string(message, "error");
+  existing->assetIds.clear();
+  if (message.asset_ids.has_value()) {
+    for (const auto &assetId : *message.asset_ids) {
+      if (!assetId.isEmpty()) { existing->assetIds.append(assetId); }
+    }
+  }
+  existing->error = message.errorOr();
   existing->endedAt = now;
   prune();
   emit rowsChanged();
 }
 
-void GenerationActivity::replaceHistory(const QJsonArray &records, qint64 now) {
+void GenerationActivity::ingestPrediction(const QJsonObject &message, qint64 now) { // json-boundary: wire prediction decode
+  ingestPrediction(schema::Prediction::fromJson(message), now);
+}
+
+void GenerationActivity::replaceHistory(const QList<GenerationHistoryRecord> &records, qint64 now) {
   bool changed = false;
-  for (const auto &value : records) {
-    const auto record = value.toObject();
-    const auto id = string(record, "generation_id");
-    const auto capability = string(record, "capability");
-    if (id.isEmpty() || !mediaCapability(capability) || cleared_.contains(id)) { continue; }
-    const auto outcome = settledStatus(string(record, "status"));
-    auto existing = entries_.find(id);
+  for (const auto &record : records) {
+    if (record.id.isEmpty() || !mediaCapability(record.capability) || cleared_.contains(record.id)) { continue; }
+    const auto outcome = settledStatus(record.status);
+    auto existing = entries_.find(record.id);
     if (existing != entries_.end()) {
       // The server settles a live generation whose closing message never arrived.
       if (outcome.isEmpty() || existing->status != "generating") { continue; }
       existing->status = outcome;
-      existing->assetIds = strings(record.value("asset_ids"));
-      existing->endedAt = time(record, "completed_at", now);
+      existing->assetIds = record.assetIds;
+      existing->endedAt = record.endedAt > 0 ? record.endedAt : now;
       changed = true;
       continue;
     }
     Entry entry;
-    entry.id = id;
+    entry.id = record.id;
     entry.status = outcome.isEmpty() ? QStringLiteral("generating") : outcome;
-    entry.capability = capability;
-    entry.kind = mediaKind(capability);
-    entry.provider = string(record, "provider");
-    entry.model = string(record, "model");
-    entry.prompt = string(record, "prompt");
-    entry.workflowId = string(record, "workflow_id");
-    entry.assetIds = strings(record.value("asset_ids"));
-    for (const auto *key : {"generation_error", "provider_error", "submission_error", "output_error", "attachment_error"}) {
-      if (entry.error.isEmpty()) { entry.error = string(record, key); }
-    }
-    entry.startedAt = time(record, "started_at", now);
-    if (!outcome.isEmpty()) { entry.endedAt = time(record, "completed_at", entry.startedAt); }
-    entries_.insert(id, entry);
+    entry.capability = record.capability;
+    entry.kind = mediaKind(record.capability);
+    entry.provider = record.provider;
+    entry.model = record.model;
+    entry.prompt = record.prompt;
+    entry.workflowId = record.workflowId;
+    entry.assetIds = record.assetIds;
+    entry.error = record.error;
+    entry.startedAt = record.startedAt > 0 ? record.startedAt : now;
+    if (!outcome.isEmpty()) { entry.endedAt = record.endedAt > 0 ? record.endedAt : entry.startedAt; }
+    entries_.insert(record.id, entry);
     changed = true;
   }
   if (changed) {
     prune();
     emit rowsChanged();
   }
+}
+
+void GenerationActivity::replaceHistory(const QJsonArray &records, qint64 now) { // json-boundary: wire generations.list decode
+  QList<GenerationHistoryRecord> typed;
+  typed.reserve(records.size());
+  for (const auto &value : records) {
+    const auto record = value.toObject();
+    GenerationHistoryRecord item;
+    item.id = wireString(record, "generation_id");
+    item.status = wireString(record, "status");
+    item.capability = wireString(record, "capability");
+    item.provider = wireString(record, "provider");
+    item.model = wireString(record, "model");
+    item.prompt = wireString(record, "prompt");
+    item.workflowId = wireString(record, "workflow_id");
+    item.assetIds = nonEmptyStrings(record.value("asset_ids"));
+    for (const auto *key : {"generation_error", "provider_error", "submission_error", "output_error", "attachment_error"}) {
+      if (item.error.isEmpty()) { item.error = wireString(record, key); }
+    }
+    item.startedAt = wireTime(record, "started_at", now);
+    item.endedAt = wireTime(record, "completed_at", 0);
+    typed.append(std::move(item));
+  }
+  replaceHistory(typed, now);
 }
 
 void GenerationActivity::setLoading(bool loading, const QString &error) {
