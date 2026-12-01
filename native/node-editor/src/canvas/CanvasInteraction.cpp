@@ -67,7 +67,7 @@ bool CanvasInteraction::viewportPointerEvent(PointerAction action, const CanvasP
       if (surface.lineageAt(viewportPosition)) { return false; }
       middleEdge_.clear();
       if (const auto edge = surface.edgeAt(viewportPosition); edge && !host.readOnly()) {
-        middleEdge_ = model_.edge(*edge)["id"].toString();
+        if (const auto typed = model_.typedEdge(*edge)) { middleEdge_ = typed->idOr(); }
         middlePress_ = viewportPosition;
       }
       panning_ = true;
@@ -107,12 +107,12 @@ bool CanvasInteraction::viewportPointerEvent(PointerAction action, const CanvasP
 
 void CanvasInteraction::finishViewportRelease(quint64 epoch, CanvasViewportHost &host) {
   if (!viewportGesture_ || epoch != viewportEpoch_) { return; }
-  QJsonObject positions;
+  QJsonObject positions; // json-boundary: moveNodes command payload
   for (auto id : model_.allNodeIds()) {
     auto p = model_.nodeData(id, QtNodes::NodeRole::Position).toPointF();
     const auto resource = model_.resourceId(id);
     if (viewportPositions_.contains(resource) && p != viewportPositions_.value(resource)) {
-      positions[model_.resourceId(id)] = QJsonObject{{"x", p.x()}, {"y", p.y()}};
+      positions[model_.resourceId(id)] = QJsonObject{{"x", p.x()}, {"y", p.y()}}; // json-boundary: moveNodes command payload
     }
   }
   const auto outcome = takeDragOutcome();
@@ -122,7 +122,7 @@ void CanvasInteraction::finishViewportRelease(quint64 epoch, CanvasViewportHost 
     for (const auto &command : host.dragGroupCommands(positions, outcome.group, outcome.detach)) {
       viewportCommands_.append(command);
     }
-    viewportCommands_.append(QJsonObject{{"op", "moveNodes"}, {"positions", positions}, {"space", "absolute"}});
+    viewportCommands_.append(QJsonObject{{"op", "moveNodes"}, {"positions", positions}, {"space", "absolute"}}); // json-boundary: moveNodes command payload
   }
   viewportGesture_ = false;
   viewportPositions_.clear();
@@ -148,7 +148,7 @@ void CanvasInteraction::invalidateViewportGesture() {
   viewportPositions_.clear();
 }
 
-bool CanvasInteraction::bufferViewportCommand(const QJsonObject &command) {
+bool CanvasInteraction::bufferViewportCommand(const QJsonObject &command) { // json-boundary: document command boundary
   if (!viewportGesture_) { return false; }
   viewportCommands_.append(command);
   return true;
@@ -168,12 +168,12 @@ bool CanvasInteraction::viewportKeyPress(int key, Qt::KeyboardModifiers keyModif
                           key == Qt::Key_Up     ? -10
                           : key == Qt::Key_Down ? 10
                                                 : 0);
-      QJsonObject positions;
+      QJsonObject positions; // json-boundary: moveNodes command payload
       for (const auto id : model_.allNodeIds()) {
         const auto resource = model_.resourceId(id);
         if (!ids.contains(resource)) { continue; }
         const auto position = model_.nodeData(id, QtNodes::NodeRole::Position).toPointF() + delta;
-        positions.insert(resource, QJsonObject{{"x", position.x()}, {"y", position.y()}});
+        positions.insert(resource, QJsonObject{{"x", position.x()}, {"y", position.y()}}); // json-boundary: moveNodes command payload
       }
       if (host.apply({{"op", "moveNodes"}, {"positions", positions}, {"space", "absolute"}})) { host.disableFit(); }
       return true;
@@ -262,23 +262,17 @@ CanvasInteraction::HandleHover CanvasInteraction::draftEnd() const {
 int CanvasInteraction::handleConnectable(NodeId node, PortType side, PortIndex index) const {
   const auto end = draftEnd();
   if (end.node == InvalidNodeId) { return 0; }
-  const auto typeOf = [](const QJsonValue &port) {
-    const QJsonValue value = port.toObject()["type"];
-    return value.isObject() ? value.toObject() : QJsonObject{{"type", value.toString()}};
-  };
-  const auto fixedPorts = model_.ports(end.node, end.type);
-  const auto fixed = end.index < PortIndex(fixedPorts.size()) ? typeOf(fixedPorts[int(end.index)]) : QJsonObject{};
+  const auto fixed = model_.portTypeMetadata(end.node, end.type, end.index);
   // Control wires reach every control handle.
-  if (fixed["type"] == "control") { return 1; }
+  if (fixed.type == QLatin1String("control")) { return 1; }
   if (side == end.type) {
     // A drag from an output keeps its own handle lit. Every other handle on the
     // dragged side, and every input during a drag from an input, fades.
     return side == PortType::Out && node == end.node && index == end.index ? 1 : -1;
   }
   if (node == end.node) { return -1; }
-  const auto ports = model_.ports(node, side);
-  if (index >= PortIndex(ports.size())) { return -1; }
-  const auto other = typeOf(ports[int(index)]);
+  const auto other = model_.portTypeMetadata(node, side, index);
+  if (other.type.isEmpty()) { return -1; }
   const bool compatible = end.type == PortType::Out ? node_editor::connectionTypesCompatible(fixed, other)
                                                     : node_editor::connectionTypesCompatible(other, fixed);
   return compatible ? 1 : -1;
@@ -346,7 +340,7 @@ bool CanvasInteraction::groupTakesPointer(NodeId id) const {
   // Only a direct child counts, as GroupNode.tsx hasSelectedChild reads parentId.
   const auto resource = model_.resourceId(id);
   for (const auto node : host_.selectedNodes()) {
-    if (model_.nodeSnapshot(node)["parent_id"].toString() == resource) { return true; }
+    if (model_.parentResourceId(node) == resource) { return true; }
   }
   return false;
 }
@@ -414,13 +408,16 @@ void CanvasInteraction::contextMenu(const CanvasPointerEvent &event) {
       // A card covering a wire owns the pointer.
       if (hit.node != InvalidNodeId) { break; }
       if (!hit.wire || hit.draft) { continue; }
-      const auto edge = model_.edge(*hit.wire);
-      const auto data = edge["data"].toObject();
-      if (edge["type"] == "lineage" || edge["edge_type"] == "lineage" || data["edge_type"] == "lineage" ||
-          edge["id"].toString().isEmpty()) {
+      const auto edge = model_.typedEdge(*hit.wire);
+      if (!edge.has_value()) { break; }
+      const auto edgeId = edge->idOr();
+      if (edge->extras.value(QLatin1String("type")) == QLatin1String("lineage")
+          || edge->edge_typeOr() == QLatin1String("lineage")
+          || edge->extras.value(QLatin1String("data")).toObject().value(QLatin1String("edge_type")) == QLatin1String("lineage")
+          || edgeId.isEmpty()) {
         break;
       }
-      emit dataEdgeContextMenuRequested(edge["id"].toString(), event.scenePosition, event.screenPosition);
+      emit dataEdgeContextMenuRequested(edgeId, event.scenePosition, event.screenPosition);
       return;
     }
   }
@@ -521,7 +518,7 @@ void CanvasInteraction::resetDraftConnection() {
   host_.clearDraft();
   if (reconnectWire_) { host_.setWireVisible(*reconnectWire_, true); }
   reconnectWire_.reset();
-  reconnectEdge_ = {};
+  reconnectEdge_.reset();
   reconnectSide_ = PortType::None;
   if (draftFeedback_) {
     draftFeedback_ = false;
@@ -530,19 +527,10 @@ void CanvasInteraction::resetDraftConnection() {
 }
 bool CanvasInteraction::beginReconnect(ConnectionId connection, PortType side) {
   if (!model_.wireVisible(connection)) { return false; }
-  const auto endpoints = model_.edge(connection);
-  QJsonObject original;
-  for (const auto &value : model_.edgeSnapshot()) {
-    const auto edge = value.toObject();
-    if (edge["source"] == endpoints["source"] && edge["target"] == endpoints["target"] &&
-        edge["sourceHandle"] == endpoints["sourceHandle"] && edge["targetHandle"] == endpoints["targetHandle"]) {
-      original = edge;
-      break;
-    }
-  }
+  const auto original = model_.typedEdgeRecord(connection);
   const auto node = getNodeId(side, connection);
   const auto item = host_.node(node);
-  if (original.isEmpty() || !item || !host_.hasWire(connection)) { return false; }
+  if (!original.has_value() || !item || !host_.hasWire(connection)) { return false; }
   resetDraftConnection();
   reconnectEdge_ = original;
   reconnectSide_ = side;
@@ -729,7 +717,7 @@ bool CanvasInteraction::press(const CanvasPointerEvent &event) {
   host_.setViewportCursor(cursor, false);
   gestureOrigin_ = point;
   gestureBounds_ = QRectF(item->origin, model_.layout(target).size);
-  gestureUi_ = model_.uiProperties(target);
+  gestureUi_ = model_.typedUiProperties(target);
   resizeEdges_ = edges;
   minimumSize_ = model_.layout(target).minimumSize;
   // Web edge controls use a 200px minimum; its corner control permits 150px.
@@ -802,7 +790,7 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
         if (row.action == QStringLiteral("previewTab")) {
           model_.setPreviewTab(id, value.toString());
         } else if (!row.checked && model_.commit) {
-          model_.commit(model_.propertyCommand(id, row.propertyName, QJsonValue::fromVariant(value)));
+          model_.commit(model_.propertyCommand(id, row.propertyName, QJsonValue::fromVariant(value))); // json-boundary: dynamic property command
         }
         break;
       }
@@ -886,7 +874,7 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
         model_.commit({{"op", "addDynamicInput"}, {"id", resource}, {"name", QStringLiteral("var_%1").arg(index)}});
       } else if (row.action == QStringLiteral("resizePreset")) {
         model_.commit({{"op", "batch"},
-                       {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("width"), row.number),
+                       {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("width"), row.number), // json-boundary: batch command payload
                                                model_.propertyCommand(id, QStringLiteral("height"), row.number)}}});
       } else if (row.action == QStringLiteral("compareMode")) {
         // ImageComparer's toggle switches the divider direction and keeps its position.
@@ -930,7 +918,7 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
           model_.commit(model_.propertyCommand(id, QStringLiteral("items"), items));
         }
       } else if (row.action == QStringLiteral("clearCollection")) {
-        model_.commit(model_.propertyCommand(id, QStringLiteral("items"), QJsonArray{}));
+        model_.commit(model_.propertyCommand(id, QStringLiteral("items"), QJsonArray{})); // json-boundary: dynamic property command
       } else if (row.action == QStringLiteral("resetCrop")) {
         // CropBody's Reset selects the whole image, or 512 square before one arrives.
         QSizeF bounds(512, 512);
@@ -939,15 +927,15 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
         }
         model_.commit(
             {{"op", "batch"},
-             {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("left"), 0),
+             {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("left"), 0), // json-boundary: batch command payload
                                      model_.propertyCommand(id, QStringLiteral("top"), 0),
                                      model_.propertyCommand(id, QStringLiteral("right"), bounds.width()),
                                      model_.propertyCommand(id, QStringLiteral("bottom"), bounds.height())}}});
       } else if (row.action == QStringLiteral("resetSliders")) {
         // The Curves and Levels Reset writes every default in one step.
-        QJsonArray commands;
+        QJsonArray commands; // json-boundary: batch command payload
         for (int i = 0; i < row.options.size() && i < row.optionValues.size(); ++i) {
-          commands.append(model_.propertyCommand(id, row.options[i], QJsonValue::fromVariant(row.optionValues[i])));
+          commands.append(model_.propertyCommand(id, row.options[i], QJsonValue::fromVariant(row.optionValues[i]))); // json-boundary: dynamic property command
         }
         if (row.options.isEmpty()) {
           for (const auto &slider : layout.rows) {
@@ -960,7 +948,7 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
       } else if (row.action == QStringLiteral("resetTransform")) {
         // RotateAndFlipBody's Reset writes the angle and both flips together.
         model_.commit({{"op", "batch"},
-                       {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("angle"), 0),
+                       {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("angle"), 0), // json-boundary: batch command payload
                                                model_.propertyCommand(id, QStringLiteral("flip_horizontal"), false),
                                                model_.propertyCommand(id, QStringLiteral("flip_vertical"), false)}}});
       }
@@ -1173,7 +1161,7 @@ void CanvasInteraction::finishCrop(bool commit) {
   // One drag writes the four edges together, so a single undo step reverts it.
   if (commit && model_.nodeExists(id) && value != cropStart_ && model_.commit) {
     model_.commit({{"op", "batch"},
-                   {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("left"), value.left()),
+                   {"commands", QJsonArray{model_.propertyCommand(id, QStringLiteral("left"), value.left()), // json-boundary: batch command payload
                                            model_.propertyCommand(id, QStringLiteral("top"), value.top()),
                                            model_.propertyCommand(id, QStringLiteral("right"), value.right()),
                                            model_.propertyCommand(id, QStringLiteral("bottom"), value.bottom())}}});
@@ -1342,9 +1330,9 @@ bool CanvasInteraction::release(const CanvasPointerEvent &event) {
     headerActionPress_ = false;
     return true;
   }
-  if (!reconnectEdge_.isEmpty() && event.button == Qt::LeftButton) {
+  if (reconnectEdge_.has_value() && event.button == Qt::LeftButton) {
     const auto id = reconnectingEdgeId();
-    auto connection = reconnectEdge_;
+    auto connection = *reconnectEdge_;
     bool foundPort = false;
     for (const auto &hit : host_.hitsAt(event.scenePosition)) {
       const auto node = host_.node(hit.node);
@@ -1355,17 +1343,20 @@ bool CanvasInteraction::release(const CanvasPointerEvent &event) {
               nm::handleDiameter / 2 + nm::handleRing / 2) {
         continue;
       }
-      const auto source = reconnectSide_ == PortType::Out;
-      connection[source ? "source" : "target"] = model_.resourceId(node->id);
-      connection[source ? "sourceHandle" : "targetHandle"] =
-          model_.ports(node->id, reconnectSide_)[int(port)].toObject()["name"];
+      const auto handle = model_.portName(node->id, reconnectSide_, port);
+      if (reconnectSide_ == PortType::Out) {
+        connection = connection.withSource(model_.resourceId(node->id)).withSourceHandle(handle);
+      } else {
+        connection = connection.withTarget(model_.resourceId(node->id)).withTargetHandle(handle);
+      }
       foundPort = true;
       break;
     }
-    const bool valid = foundPort && model_.validateConnection && model_.validateConnection(connection);
+    const auto payload = connection.toJson(); // json-boundary: reconnect command payload
+    const bool valid = foundPort && model_.validateConnection && model_.validateConnection(payload);
     resetDraftConnection();
     if (valid) {
-      emit reconnectRequested(id, connection);
+      emit reconnectRequested(id, payload);
     } else {
       emit reconnectDiscarded(id);
     }
@@ -1440,18 +1431,20 @@ bool CanvasInteraction::release(const CanvasPointerEvent &event) {
     const auto position = model_.nodeData(id, NodeRole::Position).toPointF();
     if (size != gestureBounds_.size().toSize() || position != gestureBounds_.topLeft()) {
       auto ui = gestureUi_;
-      ui["width"] = size.width();
-      ui["height"] = size.height();
-      model_.markHandSized(id, ui);
-      QJsonArray commands{QJsonObject{
-          {"op", "setNodeField"}, {"id", model_.resourceId(id)}, {"field", "ui_properties"}, {"value", ui}}};
+      ui.width = node_editor::schema::Nullable<double>{double(size.width())};
+      ui.height = node_editor::schema::Nullable<double>{double(size.height())};
+      ui.extras.remove(QLatin1String("width"));
+      ui.extras.remove(QLatin1String("height"));
+      model_.markHandSizedTyped(id, ui);
+      QJsonArray commands{QJsonObject{ // json-boundary: resize batch command payload
+          {"op", "setNodeField"}, {"id", model_.resourceId(id)}, {"field", "ui_properties"}, {"value", ui.toJson()}}};
       if (position != gestureBounds_.topLeft()) {
-        QJsonObject positions{{model_.resourceId(id), QJsonObject{{"x", position.x()}, {"y", position.y()}}}};
+        QJsonObject positions{{model_.resourceId(id), QJsonObject{{"x", position.x()}, {"y", position.y()}}}}; // json-boundary: moveNodes command payload
         for (const auto child : model_.descendants(id)) {
           const auto p = gesturePositions_.value(child);
-          positions[model_.resourceId(child)] = QJsonObject{{"x", p.x()}, {"y", p.y()}};
+          positions[model_.resourceId(child)] = QJsonObject{{"x", p.x()}, {"y", p.y()}}; // json-boundary: moveNodes command payload
         }
-        commands.append(QJsonObject{{"op", "moveNodes"}, {"positions", positions}, {"space", "absolute"}});
+        commands.append(QJsonObject{{"op", "moveNodes"}, {"positions", positions}, {"space", "absolute"}}); // json-boundary: moveNodes command payload
       }
       if (model_.commit && !model_.commit({{"op", "batch"}, {"commands", commands}})) { cancelGesture(); }
     }

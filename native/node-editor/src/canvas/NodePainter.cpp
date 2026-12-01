@@ -2,8 +2,8 @@
 #include "properties/CodeHighlighter.h"
 #include <QAbstractTextDocumentLayout>
 #include <QConicalGradient>
-#include <QJsonArray>
-#include <QJsonDocument>
+#include <QJsonArray> // json-boundary: Lexical rich-text document
+#include <QJsonDocument> // json-boundary: Lexical rich-text document and dynamic result display
 #include <QPainter>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -700,7 +700,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
         } else {
           // Lexical stores formatting on leaf text and block kind on parents.
           struct Frame {
-            QJsonObject node;
+            QJsonObject node; // json-boundary: Lexical rich-text document node
             bool closing;
           };
           QVector<Frame> pending{{value.toObject()["root"].toObject(), false}};
@@ -750,7 +750,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
         const QString bodyKey = value.isString()
                                     ? QStringLiteral("md:") + value.toString()
                                     : QStringLiteral("lx:") +
-                                          QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact));
+                                          QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact)); // json-boundary: Lexical rich-text cache key
         const auto cacheKey = QStringLiteral("comment|%1|%2|%3|%4")
                                   .arg(theme.sansFamily)
                                   .arg(textWidth)

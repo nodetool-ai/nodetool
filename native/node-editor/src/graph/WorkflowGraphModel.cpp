@@ -493,6 +493,62 @@ void WorkflowGraphModel::markHandSized(NodeId id, QJsonObject &ui) const {
   if (const auto ratio = mediaRatio(id); ratio > 0) { ui["media_fit_ratio"] = cardMediaFitKey(ratio); }
   else { ui.remove("media_fit_ratio"); }
 }
+void WorkflowGraphModel::markHandSizedTyped(NodeId id, node_editor::schema::GraphNodeUiProperties &ui) const {
+  ui.extras.remove(QLatin1String("media_fit_ratio"));
+  if (const auto ratio = mediaRatio(id); ratio > 0) {
+    ui.media_fit_ratio = node_editor::schema::Nullable<double>{cardMediaFitKey(ratio)};
+  } else {
+    ui.media_fit_ratio.reset();
+  }
+}
+QString WorkflowGraphModel::parentResourceId(NodeId id) const {
+  return nodes_.value(id).value(QLatin1String("parent_id")).toString();
+}
+node_editor::schema::GraphNodeUiProperties WorkflowGraphModel::typedUiProperties(NodeId id) const {
+  return node_editor::schema::GraphNodeUiProperties::fromJson(uiProperties(id));
+}
+std::optional<node_editor::schema::GraphEdge> WorkflowGraphModel::typedEdge(ConnectionId id) const {
+  const auto raw = edge(id);
+  if (raw.isEmpty()) { return std::nullopt; }
+  return node_editor::schema::GraphEdge::fromJson(raw);
+}
+std::optional<node_editor::schema::GraphEdge> WorkflowGraphModel::typedEdgeRecord(ConnectionId id) const {
+  const auto endpoints = typedEdge(id);
+  if (!endpoints.has_value()) { return std::nullopt; }
+  for (const auto &value : edges_) {
+    const auto candidate = node_editor::schema::GraphEdge::fromJson(value.toObject());
+    if (candidate.source == endpoints->source && candidate.target == endpoints->target
+        && candidate.sourceHandle == endpoints->sourceHandle && candidate.targetHandle == endpoints->targetHandle) {
+      return candidate;
+    }
+  }
+  return std::nullopt;
+}
+QString WorkflowGraphModel::portName(NodeId id, PortType side, PortIndex index) const {
+  const auto list = ports(id, side);
+  return index < PortIndex(list.size()) ? list[int(index)].toObject().value(QLatin1String("name")).toString() : QString{};
+}
+node_editor::schema::PropertyTypeMetadata WorkflowGraphModel::portTypeMetadata(NodeId id, PortType side, PortIndex index) const {
+  const auto list = ports(id, side);
+  if (index >= PortIndex(list.size())) { return {}; }
+  const auto value = list[int(index)].toObject().value(QLatin1String("type"));
+  if (value.isObject()) { return node_editor::schema::PropertyTypeMetadata::fromJson(value.toObject()); }
+  if (value.isString() && !value.toString().isEmpty()) {
+    node_editor::schema::PropertyTypeMetadata meta;
+    meta.omittedFields_.set();
+    return meta.withType(value.toString());
+  }
+  return {};
+}
+bool WorkflowGraphModel::portIsCollect(NodeId id, PortType side, PortIndex index) const {
+  const auto declared = portTypeMetadata(id, side, index);
+  return declared.type == QLatin1String("list") && declared.type_args.has_value()
+      && declared.type_args->size() == 1 && declared.type_args->front().get()
+      && declared.type_args->front().get()->type != QLatin1String("any");
+}
+bool WorkflowGraphModel::portIsControl(NodeId id, PortType side, PortIndex index) const {
+  return portTypeMetadata(id, side, index).type == QLatin1String("control");
+}
 bool WorkflowGraphModel::authoredHeightApplies(NodeId id, const QJsonObject &ui) const {
   const auto ratio = mediaRatio(id);
   if (ratio <= 0 || ui["height"].toDouble() <= 0) { return true; }

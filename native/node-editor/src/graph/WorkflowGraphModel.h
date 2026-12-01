@@ -8,6 +8,8 @@
 #include "NodeLayout.h"
 #include "CardMedia.h"
 #include "RerouteTypes.h"
+#include "../model/generated/NodeEditorSchema.h"
+#include <optional>
 #include <unordered_map>
 #include <QSize>
 #include <QPointer>
@@ -59,6 +61,15 @@ public:
   // Writes the media ratio a hand-set size is for into ui, so the size holds
   // until the card shows media of another ratio.
   void markHandSized(QtNodes::NodeId id, QJsonObject &ui) const;
+  void markHandSizedTyped(QtNodes::NodeId id, node_editor::schema::GraphNodeUiProperties &ui) const;
+  QString parentResourceId(QtNodes::NodeId id) const;
+  node_editor::schema::GraphNodeUiProperties typedUiProperties(QtNodes::NodeId id) const;
+  std::optional<node_editor::schema::GraphEdge> typedEdge(QtNodes::ConnectionId id) const;
+  std::optional<node_editor::schema::GraphEdge> typedEdgeRecord(QtNodes::ConnectionId id) const;
+  QString portName(QtNodes::NodeId id, QtNodes::PortType side, QtNodes::PortIndex index) const;
+  node_editor::schema::PropertyTypeMetadata portTypeMetadata(QtNodes::NodeId id, QtNodes::PortType side, QtNodes::PortIndex index) const;
+  bool portIsCollect(QtNodes::NodeId id, QtNodes::PortType side, QtNodes::PortIndex index) const;
+  bool portIsControl(QtNodes::NodeId id, QtNodes::PortType side, QtNodes::PortIndex index) const;
   // A status alone changes no card size. The web shows no status text on a card.
   bool hasRuntimeOutput(QtNodes::NodeId id) const;
   // The image value leaving a node's output handle: its run result, or the
