@@ -2033,7 +2033,8 @@ static StepPatternOpOutcome runStepPatternOpImpl(const schema::Root& root, const
                     opts.rawInstrument = &rawInstHolder;
                 }
             }
-            const auto res = midiToPattern(clip.notes.value_or({}), clip.controllers.value_or({}), opts);
+            const auto res = midiToPattern(clip.notes.value_or(schema::List<schema::MidiNote>{}),
+                                           clip.controllers.value_or(schema::List<schema::MidiControllerLane>{}), opts);
             if (res.error) return fail(*res.error);
             const auto pat = res.pattern.value_or(StepPattern{});
             clip.notes.reset();
