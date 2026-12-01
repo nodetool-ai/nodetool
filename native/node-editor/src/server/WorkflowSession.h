@@ -131,7 +131,7 @@ public:
   QString runPreview(const QJsonObject &snapshot, const QStringList &nodeIds,
                      const QJsonArray &metadata, bool localOnly = false);
   void setNodeMetadata(const QJsonArray &metadata) { m_runMetadata = metadata; }
-  void clearGenerations() { m_history.setWorkflow({}); m_generations.clear(); }
+  void clearGenerations() { m_history.setWorkflow(schema::WorkflowResponse{}); m_generations.clear(); }
   GenerationHistory *generationHistory() { return &m_history; }
   PartialRunPlan lastPartialPlan() const { return m_lastPlan; }
   Q_INVOKABLE void stop(const QString &jobId);
