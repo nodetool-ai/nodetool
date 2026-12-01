@@ -1,5 +1,6 @@
 #pragma once
 #include "NativeGameTypes.h"
+#include "core/ScriptValue.h"
 #include <array>
 #include <cstdint>
 #include <map>
@@ -114,10 +115,8 @@ struct SpatialQueryResult {
 };
 
 using PhysicsCommand = std::variant<
-    schema::NativeGameScriptCommandSetPosition,
-    schema::NativeGameScriptCommandSetVelocity,
-    schema::NativeGameScriptCommandApplyImpulse,
-    schema::NativeGame2dScriptCommandSetPosition,
+    schema::NativeGameScriptCommandSetPosition, schema::NativeGameScriptCommandSetVelocity,
+    schema::NativeGameScriptCommandApplyImpulse, schema::NativeGame2dScriptCommandSetPosition,
     schema::NativeGame2dScriptCommandSetVelocity>;
 
 struct PhysicsContactPair3D {
@@ -201,8 +200,21 @@ struct ScriptCall {
   std::string sourceDigest;
   std::uint64_t tick = 0;
   schema::OpaqueJson state{"{}"};
+  // Optional typed copy-on-write state; if non-null, takes precedence over `state` on LuauBackend.
+  ScriptValuePtr stateValue;
   std::map<std::string, schema::OpaqueJson> props;
+  // Optional pre-converted props; if non-empty or hasPropValues is true, takes precedence on
+  // LuauBackend.
+  std::map<std::string, ScriptValuePtr> propValues;
+  bool hasPropValues = false;
   std::vector<schema::OpaqueJson> events;
+  // Optional typed event payloads; if non-empty or hasEventValues is true, takes precedence on
+  // LuauBackend.
+  std::vector<ScriptValuePtr> eventValues;
+  bool hasEventValues = false;
+  // When false (set by Session for Luau), LuauBackend skips JSON stringification of state/emit
+  // payloads.
+  bool populateOpaqueState = true;
   std::vector<SpatialQueryResult> queryResults;
   ScriptLifecycle lifecycle;
   std::uint32_t rngState = 1;
@@ -216,7 +228,10 @@ using ScriptCommandVariant =
 
 struct ScriptResult {
   schema::OpaqueJson state{"{}"};
+  ScriptValuePtr stateValue;
   std::vector<ScriptCommandVariant> commands;
+  // Typed `data` payloads for `emit` commands (indexed by position in `commands`).
+  std::vector<std::pair<std::size_t, ScriptValuePtr>> emitDataValues;
   std::uint32_t rngState = 1;
   std::vector<TimerEntry> timers;
   std::vector<std::string> logs;
@@ -446,8 +461,7 @@ struct UiWidgetOverride {
   std::optional<double> max;
   std::optional<bool> visible;
   bool empty() const noexcept {
-    return !text.has_value() && !value.has_value() && !max.has_value() &&
-           !visible.has_value();
+    return !text.has_value() && !value.has_value() && !max.has_value() && !visible.has_value();
   }
   bool operator==(const UiWidgetOverride &) const = default;
 };

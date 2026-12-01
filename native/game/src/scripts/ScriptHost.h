@@ -73,6 +73,9 @@ public:
 
   std::uint64_t lastCallInterrupts() const noexcept { return lastCallInterrupts_; }
   bool watchdogTriggered() const noexcept { return watchdogTriggered_; }
+  std::uint64_t luauHotPathJsonParses() const noexcept;
+  std::uint64_t luauHotPathJsonStringifies() const noexcept;
+  void resetLuauHotPathStats() noexcept;
 
 private:
   friend class TickBudgetScope;

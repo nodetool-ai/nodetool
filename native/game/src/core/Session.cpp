@@ -87,198 +87,88 @@ std::string digest(const std::string &text) {
   return assetDigest(std::vector<std::uint8_t>(text.begin(), text.end()));
 }
 
-int compareJsonCanonical(const Json &a, const Json &b) {
-  if (a.is_number() && b.is_number()) {
-    const double da = a.get<double>();
-    const double db = b.get<double>();
-    if (da < db) {
-      return -1;
-    }
-    if (da > db) {
-      return 1;
-    }
-    if (a.type() != b.type()) {
-      return a.type() < b.type() ? -1 : 1;
-    }
-    return 0;
+ScriptValuePtr buildRuntimeEventValue(const schema::NativeGameEvent &ev,
+                                      const ScriptValuePtr &emitDataValue) {
+  if (const auto *op = std::get_if<schema::OpaqueJson>(&ev)) {
+    return ScriptValue::fromJsonString(op->raw);
   }
-  if (a.type() != b.type()) {
-    return a.type() < b.type() ? -1 : 1;
-  }
-  switch (a.type()) {
-  case Json::value_t::null:
-  case Json::value_t::discarded:
-    return 0;
-  case Json::value_t::boolean: {
-    const bool ba = a.get<bool>(), bb = b.get<bool>();
-    return ba == bb ? 0 : (ba ? 1 : -1);
-  }
-  case Json::value_t::string: {
-    const auto &sa = a.get_ref<const std::string &>();
-    const auto &sb = b.get_ref<const std::string &>();
-    if (sa < sb) {
-      return -1;
-    }
-    if (sa > sb) {
-      return 1;
-    }
-    return 0;
-  }
-  case Json::value_t::array: {
-    const std::size_t n = std::min(a.size(), b.size());
-    for (std::size_t i = 0; i < n; ++i) {
-      if (const int cmp = compareJsonCanonical(a[i], b[i]); cmp != 0) {
-        return cmp;
-      }
-    }
-    if (a.size() < b.size()) {
-      return -1;
-    }
-    if (a.size() > b.size()) {
-      return 1;
-    }
-    return 0;
-  }
-  case Json::value_t::object: {
-    auto ia = a.begin(), ib = b.begin();
-    while (ia != a.end() && ib != b.end()) {
-      if (ia.key() < ib.key()) {
-        return -1;
-      }
-      if (ia.key() > ib.key()) {
-        return 1;
-      }
-      if (const int cmp = compareJsonCanonical(ia.value(), ib.value()); cmp != 0) {
-        return cmp;
-      }
-      ++ia;
-      ++ib;
-    }
-    if (ia == a.end() && ib == b.end()) {
-      return 0;
-    }
-    return ia == a.end() ? -1 : 1;
-  }
-  default:
-    return 0;
-  }
-}
-
-using EventFieldValue = std::variant<std::string_view, double, bool, const schema::OpaqueJson *>;
-
-struct EventFieldList {
-  std::array<std::pair<std::string_view, EventFieldValue>, 6> items;
-  std::size_t count = 0;
-  void push(std::string_view k, EventFieldValue v) noexcept { items[count++] = {k, v}; }
-};
-
-EventFieldList extractEventFields(const schema::NativeGameEvent &ev) {
-  EventFieldList out;
+  ScriptObject obj;
   if (const auto *c = std::get_if<schema::NativeGameEventOption0>(&ev)) {
     if (!c->omittedFields_.test(schema::NativeGameEventOption0::kOmitted_a)) {
-      out.push("a", std::string_view{c->a});
+      obj.emplace("a", ScriptValue{c->a});
     }
     if (!c->omittedFields_.test(schema::NativeGameEventOption0::kOmitted_b)) {
-      out.push("b", std::string_view{c->b});
+      obj.emplace("b", ScriptValue{c->b});
     }
     if (c->normalX.has_value()) {
-      out.push("normalX", *c->normalX);
+      obj.emplace("normalX", ScriptValue{*c->normalX});
     }
     if (c->normalY.has_value()) {
-      out.push("normalY", *c->normalY);
+      obj.emplace("normalY", ScriptValue{*c->normalY});
     }
     if (!c->omittedFields_.test(schema::NativeGameEventOption0::kOmitted_phase)) {
-      out.push("phase", schema::toJsonString(c->phase));
+      obj.emplace("phase", ScriptValue{std::string(schema::toJsonString(c->phase))});
     }
     if (!c->omittedFields_.test(schema::NativeGameEventOption0::kOmitted_sensor)) {
-      out.push("sensor", c->sensor);
+      obj.emplace("sensor", ScriptValue{c->sensor});
     }
   } else if (const auto *e = std::get_if<schema::NativeGameEventOption1>(&ev)) {
-    if (e->data.has_value()) {
-      out.push("data", &*e->data);
+    if (emitDataValue) {
+      obj.emplace("data", *emitDataValue);
+    } else if (e->data.has_value()) {
+      auto parsed = ScriptValue::fromJsonString(e->data->raw);
+      obj.emplace("data", *parsed);
     }
     if (e->entityId.has_value()) {
-      out.push("entityId", std::string_view{*e->entityId});
+      obj.emplace("entityId", ScriptValue{*e->entityId});
     }
     if (!e->omittedFields_.test(schema::NativeGameEventOption1::kOmitted_kind)) {
-      out.push("kind", std::string_view{e->kind});
+      obj.emplace("kind", ScriptValue{e->kind});
     }
     if (!e->omittedFields_.test(schema::NativeGameEventOption1::kOmitted_name)) {
-      out.push("name", std::string_view{e->name});
+      obj.emplace("name", ScriptValue{e->name});
     }
   } else if (const auto *col = std::get_if<schema::NativeGameEventOption2>(&ev)) {
     if (!col->omittedFields_.test(schema::NativeGameEventOption2::kOmitted_entityId)) {
-      out.push("entityId", std::string_view{col->entityId});
+      obj.emplace("entityId", ScriptValue{col->entityId});
     }
     if (!col->omittedFields_.test(schema::NativeGameEventOption2::kOmitted_kind)) {
-      out.push("kind", std::string_view{col->kind});
+      obj.emplace("kind", ScriptValue{col->kind});
     }
   } else if (const auto *se = std::get_if<schema::NativeGameEventOption3>(&ev)) {
     if (!se->omittedFields_.test(schema::NativeGameEventOption3::kOmitted_kind)) {
-      out.push("kind", std::string_view{se->kind});
+      obj.emplace("kind", ScriptValue{se->kind});
     }
     if (!se->omittedFields_.test(schema::NativeGameEventOption3::kOmitted_sceneId)) {
-      out.push("sceneId", std::string_view{se->sceneId});
+      obj.emplace("sceneId", ScriptValue{se->sceneId});
     }
   }
-  return out;
+  return std::make_shared<const ScriptValue>(std::move(obj));
 }
 
-int compareNativeGameEvent(const schema::NativeGameEvent &a, const schema::NativeGameEvent &b) {
-  if (std::holds_alternative<schema::OpaqueJson>(a) ||
-      std::holds_alternative<schema::OpaqueJson>(b)) {
-    return compareJsonCanonical(schema::toJson(a), schema::toJson(b));
-  }
-  const auto fa = extractEventFields(a);
-  const auto fb = extractEventFields(b);
-  const std::size_t n = std::min(fa.count, fb.count);
-  for (std::size_t i = 0; i < n; ++i) {
-    if (fa.items[i].first < fb.items[i].first) {
-      return -1;
-    }
-    if (fa.items[i].first > fb.items[i].first) {
-      return 1;
-    }
-    const auto &va = fa.items[i].second;
-    const auto &vb = fb.items[i].second;
-    if (const auto *sa = std::get_if<std::string_view>(&va)) {
-      const auto &sb = std::get<std::string_view>(vb);
-      if (*sa < sb) {
-        return -1;
-      }
-      if (*sa > sb) {
-        return 1;
-      }
-    } else if (const auto *da = std::get_if<double>(&va)) {
-      const double db = std::get<double>(vb);
-      if (*da < db) {
-        return -1;
-      }
-      if (*da > db) {
-        return 1;
-      }
-    } else if (const auto *ba = std::get_if<bool>(&va)) {
-      const bool bb = std::get<bool>(vb);
-      if (*ba != bb) {
-        return *ba ? 1 : -1;
-      }
-    } else if (const auto *oa = std::get_if<const schema::OpaqueJson *>(&va)) {
-      const auto *ob = std::get<const schema::OpaqueJson *>(vb);
-      if ((*oa)->raw != ob->raw) {
-        if (const int cmp = compareJsonCanonical(schema::toJson(**oa), schema::toJson(*ob));
-            cmp != 0) {
-          return cmp;
-        }
-      }
+std::shared_ptr<const std::map<std::string, std::map<std::string, ScriptValuePtr>>>
+buildAuthoredBehaviorProps(std::span<const schema::NativeGameBehavior> behaviors) {
+  bool anyProps = false;
+  for (const auto &b : behaviors) {
+    if (!b.props.empty()) {
+      anyProps = true;
+      break;
     }
   }
-  if (fa.count < fb.count) {
-    return -1;
+  if (!anyProps) {
+    return nullptr;
   }
-  if (fa.count > fb.count) {
-    return 1;
+  auto result = std::make_shared<std::map<std::string, std::map<std::string, ScriptValuePtr>>>();
+  for (const auto &b : behaviors) {
+    if (b.props.empty()) {
+      continue;
+    }
+    auto &propMap = (*result)[b.id];
+    for (const auto &[k, v] : b.props) {
+      propMap.emplace(k, ScriptValue::fromJsonString(v.raw));
+    }
   }
-  return 0;
+  return result;
 }
 
 void canonicalNumbers(Json &value) {
@@ -375,7 +265,29 @@ using StagedEntityMutation =
 struct TaggedCommand {
   std::string sourceEntityId;
   ScriptCommandVariant command;
+  ScriptValuePtr emitDataValue;
 };
+
+void appendScriptResultCommands(std::vector<TaggedCommand> &dst, const std::string &entityId,
+                                ScriptResult &result, std::size_t *totalCount,
+                                std::size_t limit = 4096) {
+  std::size_t emitCursor = 0;
+  for (std::size_t i = 0; i < result.commands.size(); ++i) {
+    ScriptValuePtr emitData;
+    if (emitCursor < result.emitDataValues.size() && result.emitDataValues[emitCursor].first == i) {
+      emitData = std::move(result.emitDataValues[emitCursor].second);
+      ++emitCursor;
+    }
+    dst.push_back(TaggedCommand{entityId, std::move(result.commands[i]), std::move(emitData)});
+    if (totalCount) {
+      if (++(*totalCount) > limit) {
+        throw Error("resource_limit", "Tick command limit exceeded");
+      }
+    } else if (dst.size() > limit) {
+      throw Error("resource_limit", "Tick command limit exceeded");
+    }
+  }
+}
 
 bool isTransitionCommand(const ScriptCommandVariant &command) {
   return std::visit(
@@ -650,6 +562,10 @@ void restoreBehaviorsFromMaps(SceneRegistry &registry,
         auto &inst = brc.behaviors[b.id];
         if (stIt != states.end()) {
           inst.state = stIt->second;
+          inst.stateValue = stIt->second.isEmptyObject()
+                                ? ScriptValue::emptyObjectPtr()
+                                : ScriptValue::fromJsonString(stIt->second.raw);
+          inst.opaqueStateSynced = true;
         }
         if (tmIt != timers.end()) {
           inst.timers = tmIt->second;
@@ -679,7 +595,12 @@ void restoreBehaviorsFromMaps(SceneRegistry &registry,
     }
   };
   for (const auto &[k, v] : states) {
-    applyUnmatched(k, [&](BehaviorInstanceRuntime &inst) { inst.state = v; });
+    applyUnmatched(k, [&](BehaviorInstanceRuntime &inst) {
+      inst.state = v;
+      inst.stateValue =
+          v.isEmptyObject() ? ScriptValue::emptyObjectPtr() : ScriptValue::fromJsonString(v.raw);
+      inst.opaqueStateSynced = true;
+    });
   }
   for (const auto &[k, v] : timers) {
     applyUnmatched(k, [&](BehaviorInstanceRuntime &inst) { inst.timers = v; });
@@ -703,6 +624,55 @@ void eraseMusicById(std::vector<schema::NativePresentationEvent> &music, std::st
 } // namespace
 
 std::string_view Session::buildIdentity() noexcept { return Build; }
+
+Session::RuntimeEvent Session::makeRuntimeEvent(schema::NativeGameEvent ev,
+                                                ScriptValuePtr emitDataValue) {
+  if (!emitDataValue) {
+    if (const auto *em = std::get_if<schema::NativeGameEventOption1>(&ev)) {
+      if (em->data.has_value()) {
+        emitDataValue = ScriptValue::fromJsonString(em->data->raw);
+      }
+    }
+  }
+  ScriptValuePtr value = buildRuntimeEventValue(ev, emitDataValue);
+  return RuntimeEvent{std::move(ev), std::move(value), std::move(emitDataValue)};
+}
+
+schema::NativeGameEvent Session::materializeNativeEvent(const RuntimeEvent &re) {
+  if (re.emitDataValue) {
+    if (const auto *em = std::get_if<schema::NativeGameEventOption1>(&re.event)) {
+      if (!em->data.has_value()) {
+        auto copy = *em;
+        copy.data = schema::OpaqueJson{re.emitDataValue->toJsonString()};
+        return copy;
+      }
+    }
+  }
+  return re.event;
+}
+
+std::vector<schema::NativeGameEvent>
+Session::materializeNativeEvents(const std::vector<RuntimeEvent> &events) {
+  std::vector<schema::NativeGameEvent> out;
+  out.reserve(events.size());
+  for (const auto &re : events) {
+    out.push_back(materializeNativeEvent(re));
+  }
+  return out;
+}
+
+int Session::compareRuntimeEvent(const RuntimeEvent &a, const RuntimeEvent &b) noexcept {
+  if (a.value == b.value) {
+    return 0;
+  }
+  if (!a.value) {
+    return -1;
+  }
+  if (!b.value) {
+    return 1;
+  }
+  return ScriptValue::compareCanonical(*a.value, *b.value);
+}
 
 Session::Session(Json document, std::uint32_t seed)
     : Session(schema::fromJson_NativeGameDocument(validateDocument(std::move(document))), seed) {}
@@ -859,7 +829,8 @@ void Session::insertEntitiesIntoRegistry(std::span<const RuntimeEntity> entities
         raw.emplace<VisualOverride3D>(e, VisualOverride3D{*e3d->visualOverride});
       }
       if (!a.behaviors.empty()) {
-        raw.emplace<BehaviorRuntimeComponent>(e);
+        auto &brc = raw.emplace<BehaviorRuntimeComponent>(e);
+        brc.authoredBehaviorProps = buildAuthoredBehaviorProps(a.behaviors);
       }
       if (a.parentId.has_value() && !a.parentId->empty()) {
         pendingParents.emplace_back(e, *a.parentId);
@@ -915,7 +886,8 @@ void Session::insertEntitiesIntoRegistry(std::span<const RuntimeEntity> entities
         raw.emplace<ActiveClip2D>(e, ActiveClip2D{*e2d->animation, e2d->animationTick.value_or(0)});
       }
       if (!a.behaviors.empty()) {
-        raw.emplace<BehaviorRuntimeComponent>(e);
+        auto &brc = raw.emplace<BehaviorRuntimeComponent>(e);
+        brc.authoredBehaviorProps = buildAuthoredBehaviorProps(a.behaviors);
       }
       if (a.parentId.has_value() && !a.parentId->empty()) {
         pendingParents.emplace_back(e, *a.parentId);
@@ -1064,6 +1036,7 @@ ScriptResult Session::invokeTyped(entt::entity entity, const std::string &entity
   if (source == sources_.end()) {
     throw Error("script_error", "Missing script");
   }
+  const bool isLuau = source->second.language == ScriptLanguage::Luau;
   ScriptCall call;
   call.dimension = is2D_ ? "2d" : "3d";
   call.language = std::string(scriptLanguageName(source->second.language));
@@ -1074,29 +1047,89 @@ ScriptResult Session::invokeTyped(entt::entity entity, const std::string &entity
   call.source = source->second.source;
   call.sourceDigest = source->second.digest;
   call.tick = tick_;
-  if (entity != entt::null && registry_.isAlive(entity)) {
-    if (const auto *brc = registry_.raw().try_get<BehaviorRuntimeComponent>(entity)) {
-      if (const auto it = brc->behaviors.find(behavior.id); it != brc->behaviors.end()) {
-        call.state = it->second.state;
+  call.populateOpaqueState = !isLuau;
+
+  const BehaviorRuntimeComponent *existingBrc =
+      (entity != entt::null && registry_.isAlive(entity))
+          ? registry_.raw().try_get<BehaviorRuntimeComponent>(entity)
+          : nullptr;
+
+  if (isLuau) {
+    if (existingBrc) {
+      if (const auto it = existingBrc->behaviors.find(behavior.id);
+          it != existingBrc->behaviors.end()) {
+        if (it->second.stateValue) {
+          call.stateValue = it->second.stateValue;
+        } else if (it->second.state.isEmptyObject()) {
+          call.stateValue = ScriptValue::emptyObjectPtr();
+        } else {
+          call.stateValue = ScriptValue::fromJsonString(it->second.state.raw);
+        }
+        call.timers = it->second.timers;
+      } else {
+        call.stateValue = ScriptValue::emptyObjectPtr();
+      }
+    } else {
+      call.stateValue = ScriptValue::emptyObjectPtr();
+    }
+
+    call.hasPropValues = true;
+    if (existingBrc && existingBrc->authoredBehaviorProps) {
+      if (const auto pIt = existingBrc->authoredBehaviorProps->find(behavior.id);
+          pIt != existingBrc->authoredBehaviorProps->end()) {
+        call.propValues = pIt->second;
+      }
+    } else if (!behavior.props.empty()) {
+      for (const auto &[k, v] : behavior.props) {
+        call.propValues.emplace(k, ScriptValue::fromJsonString(v.raw));
+      }
+    }
+
+    call.hasEventValues = true;
+    for (const auto &re : events_) {
+      bool matches = true;
+      if (const auto *em = std::get_if<schema::NativeGameEventOption1>(&re.event)) {
+        matches = !em->entityId.has_value() || *em->entityId == entityId;
+      } else if (const auto *col = std::get_if<schema::NativeGameEventOption2>(&re.event)) {
+        matches = col->entityId == entityId;
+      } else if (std::holds_alternative<schema::OpaqueJson>(re.event) && re.value &&
+                 re.value->isObject()) {
+        const auto &obj = std::get<ScriptObject>(re.value->data);
+        if (const auto eidIt = obj.find("entityId"); eidIt != obj.end()) {
+          matches =
+              eidIt->second.isString() && std::get<std::string>(eidIt->second.data) == entityId;
+        }
+      }
+      if (matches) {
+        call.eventValues.push_back(re.value);
+      }
+    }
+  } else {
+    if (existingBrc) {
+      if (const auto it = existingBrc->behaviors.find(behavior.id);
+          it != existingBrc->behaviors.end()) {
+        call.state = it->second.toOpaqueState();
         call.timers = it->second.timers;
       }
     }
-  }
-  call.props = behavior.props;
-  for (const auto &event : events_) {
-    bool matches = true;
-    if (const auto *em = std::get_if<schema::NativeGameEventOption1>(&event)) {
-      matches = !em->entityId.has_value() || *em->entityId == entityId;
-    } else if (const auto *col = std::get_if<schema::NativeGameEventOption2>(&event)) {
-      matches = col->entityId == entityId;
-    } else if (const auto *op = std::get_if<schema::OpaqueJson>(&event)) {
-      const Json parsed = schema::toJson(*op);
-      matches = !parsed.contains("entityId") || parsed.at("entityId") == entityId;
+    call.props = behavior.props;
+    for (const auto &re : events_) {
+      bool matches = true;
+      if (const auto *em = std::get_if<schema::NativeGameEventOption1>(&re.event)) {
+        matches = !em->entityId.has_value() || *em->entityId == entityId;
+      } else if (const auto *col = std::get_if<schema::NativeGameEventOption2>(&re.event)) {
+        matches = col->entityId == entityId;
+      } else if (const auto *op = std::get_if<schema::OpaqueJson>(&re.event)) {
+        const Json parsed = schema::toJson(*op);
+        matches = !parsed.contains("entityId") || parsed.at("entityId") == entityId;
+      }
+      if (matches) {
+        call.events.push_back(
+            schema::OpaqueJson{schema::toJson(materializeNativeEvent(re)).dump()});
+      }
     }
-    if (matches) {
-      call.events.push_back(schema::OpaqueJson{schema::toJson(event).dump()});
-    }
   }
+
   for (const auto &q : queries_) {
     if (q.ownerId == entityId) {
       call.queryResults.push_back(q);
@@ -1127,7 +1160,14 @@ ScriptResult Session::invokeTyped(entt::entity entity, const std::string &entity
   if (entity != entt::null && registry_.isAlive(entity)) {
     auto &brc = registry_.raw().get_or_emplace<BehaviorRuntimeComponent>(entity);
     auto &inst = brc.behaviors[behavior.id];
-    inst.state = result.state;
+    if (isLuau) {
+      inst.stateValue = std::move(result.stateValue);
+      inst.opaqueStateSynced = false;
+    } else {
+      inst.state = result.state;
+      inst.stateValue.reset();
+      inst.opaqueStateSynced = true;
+    }
     inst.timers = result.timers;
     inst.started = true;
   }
@@ -1294,8 +1334,8 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     if (anyBehaviors) {
       const ScriptWorld scriptWorld(ensureEntityView());
       std::map<std::string, std::vector<ContactEvent>> contactIndex;
-      for (const auto &event : events_) {
-        if (const auto *c = std::get_if<schema::NativeGameEventOption0>(&event)) {
+      for (const auto &re : events_) {
+        if (const auto *c = std::get_if<schema::NativeGameEventOption0>(&re.event)) {
           ContactEvent ce;
           ce.kind = "contact";
           ce.a = c->a;
@@ -1332,12 +1372,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           ScriptLifecycle life;
           life.destroy = true;
           auto result = invokeTyped(entt::null, eid, b, input, scriptWorld, life);
-          for (auto &c : result.commands) {
-            commands.push_back(TaggedCommand{eid, std::move(c)});
-          }
-          if (commands.size() > 4096) {
-            throw Error("resource_limit", "Tick command limit exceeded");
-          }
+          appendScriptResultCommands(commands, eid, result, nullptr);
         }
       }
       removed_.clear();
@@ -1392,12 +1427,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
             life.contacts = cIt->second;
           }
           auto result = invokeTyped(entity, eid, b, input, scriptWorld, life);
-          for (auto &c : result.commands) {
-            commands.push_back(TaggedCommand{eid, std::move(c)});
-          }
-          if (commands.size() > 4096) {
-            throw Error("resource_limit", "Tick command limit exceeded");
-          }
+          appendScriptResultCommands(commands, eid, result, nullptr);
         }
       }
 
@@ -1431,12 +1461,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
             ScriptLifecycle life;
             life.destroy = true;
             auto result = invokeTyped(entity, eid, b, input, scriptWorld, life);
-            for (auto &c : result.commands) {
-              commands.push_back(TaggedCommand{eid, std::move(c)});
-            }
-            if (commands.size() > 4096) {
-              throw Error("resource_limit", "Tick command limit exceeded");
-            }
+            appendScriptResultCommands(commands, eid, result, nullptr);
           }
         }
       }
@@ -1450,7 +1475,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     std::vector<PendingSpawn> pendingSpawns;
     std::vector<std::string> pendingDespawnRoots;
     std::vector<SpatialQuery> newQueries;
-    std::vector<schema::NativeGameEvent> nextEvents;
+    std::vector<RuntimeEvent> nextEvents;
     std::vector<schema::NativePresentationEvent> stagedPresentation;
     std::vector<PhysicsCommand> stagedPhysicsCommands;
     std::vector<StagedEntityMutation> stagedEntityMutations;
@@ -1650,7 +1675,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                     ev.data = cmd.data;
                     ev.entityId = cmd.entityId;
                     ev.omittedFields_.reset();
-                    nextEvents.emplace_back(std::move(ev));
+                    nextEvents.push_back(makeRuntimeEvent(std::move(ev), tc.emitDataValue));
                   } else if constexpr (std::is_same_v<T,
                                                       schema::NativeGameScriptCommandTransition>) {
                     transition = cmd.sceneId;
@@ -2015,7 +2040,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       ev.normalX = contact.normalX;
       ev.normalY = contact.normalY;
       ev.omittedFields_.reset();
-      nextEvents.emplace_back(std::move(ev));
+      nextEvents.push_back(makeRuntimeEvent(std::move(ev)));
     }
     for (const auto &contact : contacts_) {
       if (!currentContacts.contains(contactKeyOf(contact))) {
@@ -2027,7 +2052,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         ev.normalX = contact.normalX;
         ev.normalY = contact.normalY;
         ev.omittedFields_.reset();
-        nextEvents.emplace_back(std::move(ev));
+        nextEvents.push_back(makeRuntimeEvent(std::move(ev)));
       }
     }
     contacts_ = std::move(touching);
@@ -2064,7 +2089,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         col.kind = "collected";
         col.entityId = identity.id;
         col.omittedFields_.reset();
-        nextEvents.emplace_back(std::move(col));
+        nextEvents.push_back(makeRuntimeEvent(std::move(col)));
       }
     }
 
@@ -2097,7 +2122,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                     ev.data = cmd.data;
                     ev.entityId = cmd.entityId;
                     ev.omittedFields_.reset();
-                    nextEvents.emplace_back(std::move(ev));
+                    nextEvents.push_back(makeRuntimeEvent(std::move(ev), tc.emitDataValue));
                   } else if constexpr (std::is_same_v<T,
                                                       schema::NativeGameScriptCommandTransition>) {
                     if (!sceneExistsInDocument(typedDocument_, cmd.sceneId)) {
@@ -2391,12 +2416,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
             ScriptLifecycle life;
             life.lateUpdate = true;
             auto result = invokeTyped(entity, eid, b, input, lateWorld, life);
-            for (auto &c : result.commands) {
-              lateCommands.push_back(TaggedCommand{eid, std::move(c)});
-              if (++totalCommands > 4096) {
-                throw Error("resource_limit", "Tick command limit exceeded");
-              }
-            }
+            appendScriptResultCommands(lateCommands, eid, result, &totalCommands);
           }
         }
         scriptBudget.checkBudget();
@@ -2488,12 +2508,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
             ScriptLifecycle life;
             life.destroy = true;
             auto result = invokeTyped(entity, eid, b, input, flushWorld, life);
-            for (auto &c : result.commands) {
-              flushCommands.push_back(TaggedCommand{eid, std::move(c)});
-              if (++totalCommands > 4096) {
-                throw Error("resource_limit", "Tick command limit exceeded");
-              }
-            }
+            appendScriptResultCommands(flushCommands, eid, result, &totalCommands);
           }
         }
         scriptBudget.checkBudget();
@@ -2583,12 +2598,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           ScriptLifecycle life;
           life.destroy = true;
           auto result = invokeTyped(entity, eid, b, input, outgoingWorld, life);
-          for (auto &c : result.commands) {
-            outgoingCommands.push_back(TaggedCommand{eid, std::move(c)});
-            if (++totalCommands > 4096) {
-              throw Error("resource_limit", "Tick command limit exceeded");
-            }
-          }
+          appendScriptResultCommands(outgoingCommands, eid, result, &totalCommands);
         }
       }
       for (const auto &c : outgoingCommands) {
@@ -2603,15 +2613,15 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       enterEv.kind = "sceneEnter";
       enterEv.sceneId = transition;
       enterEv.omittedFields_.reset();
-      nextEvents.emplace_back(std::move(enterEv));
+      nextEvents.push_back(makeRuntimeEvent(std::move(enterEv)));
       presentation_.clear();
       checkCancellation();
     }
 
     if (nextEvents.size() > 1) {
       std::stable_sort(nextEvents.begin(), nextEvents.end(),
-                       [](const schema::NativeGameEvent &a, const schema::NativeGameEvent &b) {
-                         return compareNativeGameEvent(a, b) < 0;
+                       [](const RuntimeEvent &a, const RuntimeEvent &b) {
+                         return compareRuntimeEvent(a, b) < 0;
                        });
     }
     if (nextEvents.size() > 4096) {
@@ -3158,7 +3168,7 @@ schema::NativeFrame Session::baseFrameTyped() const {
     frame.sceneId = sceneId_;
     frame.dimension = "2d";
     frame.entities = std::move(shownEntities);
-    frame.events = events_;
+    frame.events = materializeNativeEvents(events_);
     frame.presentationEvents = presentation_;
     frame.hostRequests = hostRequests_;
     frame.queryResults = std::move(frameQueries);
@@ -3288,7 +3298,7 @@ schema::NativeFrame Session::baseFrameTyped() const {
   frame.sceneId = sceneId_;
   frame.dimension = "3d";
   frame.entities = std::move(shownEntities);
-  frame.events = events_;
+  frame.events = materializeNativeEvents(events_);
   frame.presentationEvents = presentation_;
   frame.hostRequests = hostRequests_;
   frame.queryResults = std::move(frameQueries);
@@ -3444,12 +3454,12 @@ SessionSnapshot Session::snapshotTyped() const {
     (void)entity;
     for (const auto &[bid, inst] : brc.behaviors) {
       const auto key = behaviorKey(identity.id, bid);
-      snap.states.emplace(key, inst.state);
+      snap.states.emplace(key, inst.toOpaqueState());
       snap.timers.emplace(key, inst.timers);
       snap.started.emplace(key, inst.started);
     }
   }
-  snap.events = events_;
+  snap.events = materializeNativeEvents(events_);
   snap.contacts = contacts_;
   snap.queries = queries_;
   snap.previousInput = previousInput_;
@@ -3484,7 +3494,7 @@ Json Session::captureCheckpoint() const {
     (void)entity;
     for (const auto &[bid, inst] : brc.behaviors) {
       const auto key = behaviorKey(identity.id, bid);
-      states[key] = schema::toJson(inst.state);
+      states[key] = schema::toJson(inst.toOpaqueState());
       Json arr = Json::array();
       for (const auto &t : inst.timers) {
         arr.push_back(boundary::timerEntryToJson(t));
@@ -3495,7 +3505,7 @@ Json Session::captureCheckpoint() const {
   }
   Json events = Json::array();
   for (const auto &ev : events_) {
-    events.push_back(schema::toJson(ev));
+    events.push_back(schema::toJson(materializeNativeEvent(ev)));
   }
   Json contacts = Json::array();
   for (const auto &c : contacts_) {
@@ -3650,7 +3660,11 @@ void Session::restoreTypedUnchecked(const SessionSnapshot &s) {
   tick_ = s.tick;
   generation_ = s.generation;
   rng_ = s.rngState;
-  events_ = s.events;
+  events_.clear();
+  events_.reserve(s.events.size());
+  for (const auto &ev : s.events) {
+    events_.push_back(makeRuntimeEvent(ev));
+  }
   contacts_ = s.contacts;
   queries_ = s.queries;
   previousInput_ = s.previousInput;
@@ -3732,7 +3746,7 @@ void Session::restoreUnchecked(const Json &s) {
   rng_ = s.at("rngState").get<std::uint32_t>();
   events_.clear();
   for (const auto &ev : s.at("events")) {
-    events_.push_back(schema::fromJson_NativeGameEvent(ev));
+    events_.push_back(makeRuntimeEvent(schema::fromJson_NativeGameEvent(ev)));
   }
   contacts_.clear();
   for (const auto &c : s.at("contacts")) {

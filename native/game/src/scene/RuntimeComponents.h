@@ -44,27 +44,21 @@ struct AuthoredOrderComponent {
 // must share immutable authored payloads in O(1) without deep-copying them
 // across live and checkpoint registries.
 struct ImmutableAuthoredRef {
-  using Storage = std::variant<
-      std::monostate,
-      std::shared_ptr<const schema::NativeGameEntity>,
-      std::shared_ptr<const schema::NativeGame2dEntity>>;
+  using Storage = std::variant<std::monostate, std::shared_ptr<const schema::NativeGameEntity>,
+                               std::shared_ptr<const schema::NativeGame2dEntity>>;
 
   Storage entity;
   std::size_t documentIndex = 0;
 
   const schema::NativeGameEntity *as3D() const noexcept {
-    if (const auto *ptr =
-            std::get_if<std::shared_ptr<const schema::NativeGameEntity>>(
-                &entity)) {
+    if (const auto *ptr = std::get_if<std::shared_ptr<const schema::NativeGameEntity>>(&entity)) {
       return ptr->get();
     }
     return nullptr;
   }
 
   const schema::NativeGame2dEntity *as2D() const noexcept {
-    if (const auto *ptr =
-            std::get_if<std::shared_ptr<const schema::NativeGame2dEntity>>(
-                &entity)) {
+    if (const auto *ptr = std::get_if<std::shared_ptr<const schema::NativeGame2dEntity>>(&entity)) {
       return ptr->get();
     }
     return nullptr;
@@ -89,14 +83,45 @@ struct PendingDestroyTag {};
 
 struct BehaviorInstanceRuntime {
   schema::OpaqueJson state{"{}"};
+  // Copy-on-write typed state (O(1) refcount copy across rollback checkpoints).
+  ScriptValuePtr stateValue;
+  // True when `state` reflects the latest state; false when `stateValue` is authoritative.
+  bool opaqueStateSynced = true;
   std::vector<TimerEntry> timers;
   bool started = false;
-  bool operator==(const BehaviorInstanceRuntime &) const = default;
+
+  schema::OpaqueJson toOpaqueState() const {
+    if (opaqueStateSynced) {
+      return state;
+    }
+    if (stateValue) {
+      return schema::OpaqueJson{stateValue->toJsonString()};
+    }
+    return schema::OpaqueJson{"{}"};
+  }
+
+  bool operator==(const BehaviorInstanceRuntime &other) const {
+    if (timers != other.timers || started != other.started) {
+      return false;
+    }
+    if (stateValue && other.stateValue) {
+      return stateValue == other.stateValue || *stateValue == *other.stateValue;
+    }
+    if (!opaqueStateSynced || !other.opaqueStateSynced) {
+      return toOpaqueState() == other.toOpaqueState();
+    }
+    return state == other.state;
+  }
 };
 
 struct BehaviorRuntimeComponent {
   std::map<std::string, BehaviorInstanceRuntime> behaviors;
-  bool operator==(const BehaviorRuntimeComponent &) const = default;
+  // Admission-time pre-converted behavior props shared O(1) across rollback checkpoints.
+  std::shared_ptr<const std::map<std::string, std::map<std::string, ScriptValuePtr>>>
+      authoredBehaviorProps;
+  bool operator==(const BehaviorRuntimeComponent &other) const {
+    return behaviors == other.behaviors;
+  }
 };
 
 // --- Resolved Transforms ---
@@ -149,81 +174,48 @@ struct ActiveClip2D {
 // identity -> hierarchy -> transforms -> physics -> gameplay/scripts -> presentation
 // so `registry.destroy(entity)` tears down in deterministic reverse order.
 
-using SharedRuntimeComponentTypes = schema::components::TypeList<
-    IdentityComponent,
-    AuthoredOrderComponent,
-    ImmutableAuthoredRef,
-    HierarchyComponent,
-    LifecycleMetaComponent,
-    PendingDestroyTag,
-    BehaviorRuntimeComponent>;
+using SharedRuntimeComponentTypes =
+    schema::components::TypeList<IdentityComponent, AuthoredOrderComponent, ImmutableAuthoredRef,
+                                 HierarchyComponent, LifecycleMetaComponent, PendingDestroyTag,
+                                 BehaviorRuntimeComponent>;
 
-using Runtime3DComponentTypes = schema::components::TypeList<
-    WorldTransform3D,
-    PhysicsState3D,
-    VisualOverride3D>;
+using Runtime3DComponentTypes =
+    schema::components::TypeList<WorldTransform3D, PhysicsState3D, VisualOverride3D>;
 
-using Runtime2DComponentTypes = schema::components::TypeList<
-    WorldTransform2D,
-    PhysicsState2D,
-    VisualOverride2D,
-    ActiveClip2D>;
+using Runtime2DComponentTypes =
+    schema::components::TypeList<WorldTransform2D, PhysicsState2D, VisualOverride2D, ActiveClip2D>;
 
 using OrderedScene3DPoolTypes = schema::components::TypeList<
     // 1. Identity
-    IdentityComponent,
-    AuthoredOrderComponent,
-    ImmutableAuthoredRef,
+    IdentityComponent, AuthoredOrderComponent, ImmutableAuthoredRef,
     // 2. Hierarchy & Lifecycle
-    HierarchyComponent,
-    LifecycleMetaComponent,
-    PendingDestroyTag,
+    HierarchyComponent, LifecycleMetaComponent, PendingDestroyTag,
     // 3. Transforms
-    schema::NativeGameTransform,
-    WorldTransform3D,
+    schema::NativeGameTransform, WorldTransform3D,
     // 4. Physics
-    schema::NativeGameBody,
-    schema::NativeGameCollider,
-    schema::NativeGameCharacter,
-    PhysicsState3D,
+    schema::NativeGameBody, schema::NativeGameCollider, schema::NativeGameCharacter, PhysicsState3D,
     // 5. Gameplay & Scripts
-    schema::NativeGameGameplay,
-    BehaviorRuntimeComponent,
+    schema::NativeGameGameplay, BehaviorRuntimeComponent,
     // 6. Presentation
-    schema::NativeGameVisual,
-    schema::NativeGameCamera3D,
-    schema::NativeGameAnimator3D,
-    schema::NativeGameLight3D,
-    schema::NativeGameDecal3D,
-    schema::NativeGameParticles,
+    schema::NativeGameVisual, schema::NativeGameCamera3D, schema::NativeGameAnimator3D,
+    schema::NativeGameLight3D, schema::NativeGameDecal3D, schema::NativeGameParticles,
     VisualOverride3D>;
 
 using OrderedScene2DPoolTypes = schema::components::TypeList<
     // 1. Identity
-    IdentityComponent,
-    AuthoredOrderComponent,
-    ImmutableAuthoredRef,
+    IdentityComponent, AuthoredOrderComponent, ImmutableAuthoredRef,
     // 2. Hierarchy & Lifecycle
-    HierarchyComponent,
-    LifecycleMetaComponent,
-    PendingDestroyTag,
+    HierarchyComponent, LifecycleMetaComponent, PendingDestroyTag,
     // 3. Transforms
-    schema::NativeGame2dTransform,
-    WorldTransform2D,
+    schema::NativeGame2dTransform, WorldTransform2D,
     // 4. Physics
-    schema::NativeGame2dEntityBody2d,
-    schema::NativeGame2dEntityCollider2d,
-    schema::NativeGame2dEntityTilemap,
-    PhysicsState2D,
+    schema::NativeGame2dEntityBody2d, schema::NativeGame2dEntityCollider2d,
+    schema::NativeGame2dEntityTilemap, PhysicsState2D,
     // 5. Gameplay & Scripts
-    schema::NativeGameGameplay,
-    BehaviorRuntimeComponent,
+    schema::NativeGameGameplay, BehaviorRuntimeComponent,
     // 6. Presentation
-    schema::NativeGame2dEntitySprite,
-    schema::NativeGame2dEntityAnimator,
-    schema::NativeGame2dEntityCamera2d,
-    schema::NativeGame2dEntityLight2d,
-    VisualOverride2D,
+    schema::NativeGame2dEntitySprite, schema::NativeGame2dEntityAnimator,
+    schema::NativeGame2dEntityCamera2d, schema::NativeGame2dEntityLight2d, VisualOverride2D,
     ActiveClip2D>;
 
 } // namespace nodetool::game

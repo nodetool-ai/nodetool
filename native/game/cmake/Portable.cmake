@@ -1,8 +1,9 @@
 set(GAME_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/..")
 
-add_library(game_types INTERFACE)
-target_include_directories(game_types INTERFACE ${GAME_SOURCE_DIR}/src ${GAME_SOURCE_DIR}/generated)
-target_compile_features(game_types INTERFACE cxx_std_20)
+add_library(game_types STATIC
+  ${GAME_SOURCE_DIR}/src/core/ScriptValue.cpp)
+target_include_directories(game_types PUBLIC ${GAME_SOURCE_DIR}/src ${GAME_SOURCE_DIR}/generated)
+target_compile_features(game_types PUBLIC cxx_std_20)
 
 set(OBJECT_LAYER_BITS 32 CACHE STRING "Native game collision layer encoding" FORCE)
 option(GAME_BUILD_DEPENDENCY_PROBES "Build QuickJS and Jolt dependency probes" ON)

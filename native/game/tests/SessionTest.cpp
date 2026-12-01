@@ -1481,6 +1481,107 @@ int main() {
                   "R15: Full-checkpoint rollback preserves previous tick logs, presentationEvents, "
                   "and hostRequests");
     }
+    {
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      // M3b: Zero-JSON hot-path proof across 60 Luau ticks with nested state, authored props,
+      // emit events with nested data, snapshotTyped -> restoreTyped, and rollback safety.
+      auto e = entity("luau_actor");
+      e["behaviors"] = Json::array(
+          {{{"id", "brain"},
+            {"scriptId", "luau_brain"},
+            {"props", {{"step", 3}, {"label", "probe"}, {"weights", Json::array({1, 2, 3})}}}}});
+      const std::string luauSource =
+          "return {\n"
+          "  onStart = function(ctx)\n"
+          "    ctx.state.ticks = 0\n"
+          "    ctx.state.received = 0\n"
+          "    ctx.state.lastSeq = -1\n"
+          "    ctx.state.negZero = -0.0\n"
+          "    ctx.state.emptyArr = ctx.array()\n"
+          "    ctx.state.emptyObj = ctx.object()\n"
+          "    ctx.state.marker = ctx.null\n"
+          "    ctx.state.nested = { label = ctx.props.label, sum = 0, history = ctx.array() }\n"
+          "  end,\n"
+          "  onEvent = function(ctx)\n"
+          "    if ctx.event.kind == 'emit' and ctx.event.name == 'pulse' then\n"
+          "      ctx.state.received = ctx.state.received + 1\n"
+          "      ctx.state.lastSeq = ctx.event.data.seq\n"
+          "      ctx.state.nested.sum = ctx.state.nested.sum + ctx.event.data.delta\n"
+          "    end\n"
+          "  end,\n"
+          "  onFixedUpdate = function(ctx)\n"
+          "    ctx.state.ticks = ctx.state.ticks + 1\n"
+          "    local h = ctx.state.nested.history\n"
+          "    if #h < 8 then\n"
+          "      h[#h + 1] = ctx.tick\n"
+          "    end\n"
+          "    if ctx.input.actions and ctx.input.actions.failNow then\n"
+          "      ctx.state.ticks = 99999\n"
+          "      error('intentional rollback test')\n"
+          "    end\n"
+          "    ctx.command({\n"
+          "      kind = 'emit',\n"
+          "      name = 'pulse',\n"
+          "      data = { seq = ctx.tick, delta = ctx.props.step + ctx.props.weights[2] }\n"
+          "    })\n"
+          "    ctx.command({ kind = 'score', amount = 1 })\n"
+          "  end\n"
+          "}\n";
+      auto doc = document(
+          Json::array({e}),
+          Json::array({{{"id", "luau_brain"}, {"language", "luau"}, {"source", luauSource}}}));
+      Session session(doc, 77);
+      session.resetLuauHotPathStats();
+
+      SessionSnapshot snapAt30;
+      for (int t = 0; t < 60; ++t) {
+        const auto frame = session.stepTyped(TickInput{});
+        const auto &f3d = std::get<schema::NativeFrame3D>(frame);
+        require(f3d.tick == t + 1 && f3d.score == static_cast<double>(t + 1),
+                "M3b: Luau 60-tick run advances tick and score cleanly");
+        if (t == 29) {
+          snapAt30 = session.snapshotTyped();
+        }
+      }
+      require(session.luauHotPathJsonParses() == 0,
+              "M3b: 60 Luau ticks with nested state, props & emit events perform 0 JSON parses");
+      require(session.luauHotPathJsonStringifies() == 0,
+              "M3b: 60 Luau ticks with nested state, props & emit events perform 0 JSON "
+              "stringifies");
+
+      const SessionSnapshot snapAt60 = session.snapshotTyped();
+      const Json state60 = Json::parse(snapAt60.states.at("luau_actor/brain").raw);
+      require(state60.at("ticks") == 60 && state60.at("received") == 59 &&
+                  state60.at("lastSeq") == 58 && state60.at("negZero") == 0 &&
+                  state60.at("emptyArr").is_array() && state60.at("emptyArr").empty() &&
+                  state60.at("emptyObj").is_object() && state60.at("emptyObj").empty() &&
+                  state60.at("marker").is_null() && state60.at("nested").at("label") == "probe" &&
+                  state60.at("nested").at("sum") == 59 * 5 &&
+                  state60.at("nested").at("history") == Json::array({0, 1, 2, 3, 4, 5, 6, 7}),
+              "M3b: Snapshot preserves exact nested Luau ScriptValue state");
+
+      // Rollback safety: failing tick does not corrupt committed ScriptValue state
+      TickInput failInput;
+      failInput.actions["failNow"] = true;
+      expectError([&] { (void)session.stepTyped(failInput); });
+      const SessionSnapshot afterFailSnap = session.snapshotTyped();
+      require(afterFailSnap.tick == snapAt60.tick && afterFailSnap.states == snapAt60.states &&
+                  afterFailSnap.events == snapAt60.events,
+              "M3b: Failed Luau tick rolls back copy-on-write ScriptValue state and events");
+
+      // Restore typed snapshot from tick 30 and replay 30 ticks -> exact match + 0 hot-path JSON!
+      session.restoreTyped(snapAt30);
+      session.resetLuauHotPathStats();
+      for (int t = 30; t < 60; ++t) {
+        (void)session.stepTyped(TickInput{});
+      }
+      require(session.luauHotPathJsonParses() == 0 && session.luauHotPathJsonStringifies() == 0,
+              "M3b: Post-restoreTyped 30 Luau ticks also perform 0 JSON parses and 0 stringifies");
+      const SessionSnapshot replayed60 = session.snapshotTyped();
+      require(replayed60.tick == snapAt60.tick && replayed60.states == snapAt60.states &&
+                  replayed60.events == snapAt60.events && replayed60.score == snapAt60.score,
+              "M3b: snapshotTyped -> restoreTyped replays exact nested Luau state and events");
+    }
     std::cout << "Native session simulation, scripting, Jolt, restoration and "
                  "failure cases passed\n";
     return 0;

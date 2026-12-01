@@ -1716,6 +1716,132 @@ end
         require(sameResult(host.invokeTyped(makeLuauCall(handoffSrc), emptyWorld), workerResult),
                 "Luau recovers cleanly after stack overflow following thread handoff");
       }
+
+      // 10. M3b: Pure-C++ copy-on-write ScriptValue round-trips, limits, and zero-JSON Luau
+      // marshaling
+      {
+        // Singleton zero-allocation pointers
+        require(ScriptValue::emptyObjectPtr() == ScriptValue::emptyObjectPtr() &&
+                    ScriptValue::emptyObjectPtr()->isEmptyObject() &&
+                    ScriptValue::emptyObjectPtr()->toJsonString() == "{}",
+                "ScriptValue::emptyObjectPtr returns stable singleton {}");
+        require(ScriptValue::emptyArrayPtr() == ScriptValue::emptyArrayPtr() &&
+                    ScriptValue::emptyArrayPtr()->isEmptyArray() &&
+                    ScriptValue::emptyArrayPtr()->toJsonString() == "[]",
+                "ScriptValue::emptyArrayPtr returns stable singleton []");
+        require(ScriptValue::nullPtr() == ScriptValue::nullPtr() &&
+                    ScriptValue::nullPtr()->isNull() &&
+                    ScriptValue::nullPtr()->toJsonString() == "null",
+                "ScriptValue::nullPtr returns stable singleton null");
+
+        // Round-trip: null, bool, int64, double, -0.0, UTF-8/surrogates, nested containers, sorted
+        // keys
+        const std::string richJson =
+            "{\"z\":true,\"a\":null,\"negZero\":-0.0,\"int64\":9007199254740993,\"flt\":3.25,"
+            "\"str\":\"hello\\n\\t\\\"\\\\\\u0001\\uD83D\\uDE80\",\"arr\":[1,false,[],{}],"
+            "\"obj\":{\"b\":2,\"a\":1}}";
+        const ScriptValuePtr parsed = ScriptValue::fromJsonString(richJson);
+        require(parsed != nullptr && parsed->isObject(), "ScriptValue parses rich JSON object");
+        const auto &rootObj = std::get<ScriptObject>(parsed->data);
+        require(rootObj.at("int64").isInt() &&
+                    std::get<std::int64_t>(rootObj.at("int64").data) == 9007199254740993LL,
+                "ScriptValue preserves exact int64 beyond double safe integer");
+        require(rootObj.at("flt").isDouble() && std::get<double>(rootObj.at("flt").data) == 3.25,
+                "ScriptValue preserves double");
+        require(rootObj.at("negZero").toJsonString() == "0",
+                "ScriptValue normalizes -0.0 to 0 in canonical JSON");
+        require(ScriptValue::fromNumber(-0.0).isInt() &&
+                    ScriptValue::fromNumber(-0.0).toJsonString() == "0",
+                "ScriptValue::fromNumber normalizes -0.0 to int64 0");
+
+        const std::string canonical = parsed->toJsonString();
+        const std::string expectedCanonical =
+            "{\"a\":null,\"arr\":[1,false,[],{}],\"flt\":3.25,\"int64\":9007199254740993,"
+            "\"negZero\":0,\"obj\":{\"a\":1,\"b\":2},"
+            "\"str\":\"hello\\n\\t\\\"\\\\\\u0001\xF0\x9F\x9A\x80\",\"z\":true}";
+        require(canonical == expectedCanonical,
+                "ScriptValue serializes canonical sorted-key UTF-8 JSON");
+        require(parsed->encodedJsonSize() == canonical.size(),
+                "ScriptValue::encodedJsonSize matches exact canonical byte length");
+        require(parsed->encodedJsonSize(16) == 17,
+                "ScriptValue::encodedJsonSize short-circuits cleanly past limit");
+        require(*ScriptValue::fromJsonString(canonical) == *parsed,
+                "ScriptValue canonical JSON round-trips identically");
+
+        // Depth cap (128 passes, 129 rejected)
+        std::string depth128(128, '[');
+        depth128.append(128, ']');
+        require(ScriptValue::fromJsonString(depth128, 128)->toJsonString() == depth128,
+                "ScriptValue accepts nesting up to maxDepth");
+        std::string depth129(129, '[');
+        depth129.append(129, ']');
+        bool depthRejected = false;
+        try {
+          (void)ScriptValue::fromJsonString(depth129, 128);
+        } catch (const Error &err) {
+          depthRejected = (err.code == "SCRIPT_ERROR");
+        }
+        require(depthRejected, "ScriptValue rejects JSON exceeding maxDepth");
+
+        // Byte cap in toJsonString
+        bool byteCapHit = false;
+        try {
+          (void)parsed->toJsonString(16);
+        } catch (const Error &err) {
+          byteCapHit = (err.code == "SCRIPT_LIMIT");
+        }
+        require(byteCapHit, "ScriptValue::toJsonString enforces maxBytes with SCRIPT_LIMIT");
+
+        // Unpaired surrogates & non-finite numbers rejected
+        bool badSurrogate = false;
+        try {
+          (void)ScriptValue::fromJsonString("\"\\uD800\"");
+        } catch (const Error &err) {
+          badSurrogate = (err.code == "SCRIPT_ERROR");
+        }
+        require(badSurrogate, "ScriptValue rejects unpaired UTF-16 surrogates");
+
+        bool badNonFinite = false;
+        try {
+          (void)ScriptValue::fromNumber(std::numeric_limits<double>::infinity());
+        } catch (const Error &err) {
+          badNonFinite = (err.code == "SCRIPT_ERROR");
+        }
+        require(badNonFinite, "ScriptValue::fromNumber rejects infinity");
+
+        // Canonical parity with QuickJsBackend + zero-JSON direct ScriptValue Luau call
+        ScriptHost host;
+        ScriptCall jsParity =
+            makeCall("ctx => ({ state: { z: ctx.props.factor * 2, a: -0.0, arr: [1, 2], "
+                     "ev: ctx.events[0].name, nilVal: null, emptyArr: [], emptyObj: {} } })");
+        jsParity.props["factor"] = schema::OpaqueJson{"7"};
+        jsParity.events.push_back(schema::OpaqueJson{"{\"kind\":\"emit\",\"name\":\"go\"}"});
+        const ScriptResult jsOut = host.invokeTyped(jsParity, emptyWorld);
+
+        ScriptCall luauDirect =
+            makeLuauCall("return function(ctx) "
+                         "  return { state = { z = ctx.props.factor * 2, a = -0.0, arr = { 1, 2 }, "
+                         "    ev = ctx.events[1].name, nilVal = ctx.null, emptyArr = ctx.array(), "
+                         "    emptyObj = ctx.object() } } "
+                         "end");
+        luauDirect.stateValue = ScriptValue::emptyObjectPtr();
+        luauDirect.hasPropValues = true;
+        luauDirect.propValues["factor"] = std::make_shared<const ScriptValue>(std::int64_t{7});
+        luauDirect.hasEventValues = true;
+        ScriptObject evObj;
+        evObj.emplace("kind", ScriptValue{std::string("emit")});
+        evObj.emplace("name", ScriptValue{std::string("go")});
+        luauDirect.eventValues.push_back(std::make_shared<const ScriptValue>(std::move(evObj)));
+        luauDirect.populateOpaqueState = false;
+
+        host.resetLuauHotPathStats();
+        const ScriptResult luauOut = host.invokeTyped(luauDirect, emptyWorld);
+        require(host.luauHotPathJsonParses() == 0 && host.luauHotPathJsonStringifies() == 0,
+                "Direct ScriptValue Luau call performs 0 JSON parses and 0 JSON stringifies");
+        require(luauOut.stateValue != nullptr &&
+                    luauOut.stateValue->toJsonString() == Json::parse(jsOut.state.raw).dump(),
+                "Direct ScriptValue Luau state matches QuickJsBackend canonical JSON verbatim");
+      }
     }
     std::cout << "Bounded QuickJS, Luau, lifecycle, timers, query transport, replacement "
                  "admission, typed ScriptHost/JsonSave/PlayerInput passed\n";

@@ -236,4 +236,18 @@ ValidatedProgram ScriptHost::validateSource(const std::string &source, const std
   return validateSource(source, scriptId, scriptLanguageFromSchema(language));
 }
 
+std::uint64_t ScriptHost::luauHotPathJsonParses() const noexcept {
+  return luauBackend_ ? luauBackend_->hotPathStats().jsonParses : 0;
+}
+
+std::uint64_t ScriptHost::luauHotPathJsonStringifies() const noexcept {
+  return luauBackend_ ? luauBackend_->hotPathStats().jsonStringifies : 0;
+}
+
+void ScriptHost::resetLuauHotPathStats() noexcept {
+  if (luauBackend_) {
+    luauBackend_->resetHotPathStats();
+  }
+}
+
 } // namespace nodetool::game

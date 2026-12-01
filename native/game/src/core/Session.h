@@ -43,6 +43,11 @@ public:
   Json timings() const;
   Json snapshot() const;
   bool irrecoverable() const noexcept { return irrecoverable_; }
+  std::uint64_t luauHotPathJsonParses() const noexcept { return scripts_.luauHotPathJsonParses(); }
+  std::uint64_t luauHotPathJsonStringifies() const noexcept {
+    return scripts_.luauHotPathJsonStringifies();
+  }
+  void resetLuauHotPathStats() noexcept { scripts_.resetLuauHotPathStats(); }
   void restore(const Json &saved);
   void reload(Json document);
 
@@ -52,6 +57,11 @@ private:
     std::string digest;
     ScriptLanguage language = ScriptLanguage::Js;
     ValidatedProgram program;
+  };
+  struct RuntimeEvent {
+    schema::NativeGameEvent event;
+    ScriptValuePtr value;
+    ScriptValuePtr emitDataValue;
   };
   struct InternalCheckpoint {
     std::uint64_t tick = 0;
@@ -70,7 +80,7 @@ private:
     std::optional<std::pair<double, double>> cameraYawPitch;
     std::map<std::string, UiWidgetOverride> uiOverrides;
     std::optional<ParticleSnapshot3D> particlePresentation;
-    std::vector<schema::NativeGameEvent> events;
+    std::vector<RuntimeEvent> events;
     std::vector<schema::NativePresentationEvent> music;
   };
 
@@ -90,7 +100,7 @@ private:
   std::vector<schema::NativeSaveRequest> hostRequests_;
   std::map<std::string, UiWidgetOverride> uiOverrides_;
   std::unique_ptr<ParticlePresentation3D> particlePresentation_;
-  std::vector<schema::NativeGameEvent> events_;
+  std::vector<RuntimeEvent> events_;
   std::vector<schema::NativePresentationEvent> presentation_;
   std::vector<ContactEvent> contacts_;
   std::vector<SpatialQueryResult> queries_;
@@ -118,6 +128,13 @@ private:
   std::map<std::string, std::size_t> authoredOrderSeed_;
   std::string authoredOrderSceneId_;
 
+  static RuntimeEvent makeRuntimeEvent(schema::NativeGameEvent ev,
+                                       ScriptValuePtr emitDataValue = nullptr);
+  static schema::NativeGameEvent materializeNativeEvent(const RuntimeEvent &re);
+  static std::vector<schema::NativeGameEvent>
+  materializeNativeEvents(const std::vector<RuntimeEvent> &events);
+  static int compareRuntimeEvent(const RuntimeEvent &a, const RuntimeEvent &b) noexcept;
+
   void adopt(Session &candidate) noexcept;
   void requireRecoverable() const;
   void createSpatialWorld();
@@ -126,11 +143,9 @@ private:
   RuntimeEntity3D materializeEntity3D(entt::entity entity) const;
   RuntimeEntity2D materializeEntity2D(entt::entity entity) const;
   RuntimeEntity materializeEntity(entt::entity entity) const;
-  std::vector<RuntimeEntity>
-  materializeAllEntities(bool includePendingDestroy = false) const;
+  std::vector<RuntimeEntity> materializeAllEntities(bool includePendingDestroy = false) const;
   std::span<const RuntimeEntity> ensureEntityView() const;
-  void cacheAuthoredOrder(const std::string &sceneId,
-                          std::span<const RuntimeEntity> entities);
+  void cacheAuthoredOrder(const std::string &sceneId, std::span<const RuntimeEntity> entities);
   void restoreUnchecked(const Json &saved);
   void restoreTypedUnchecked(const SessionSnapshot &saved);
   void restoreInternalCheckpoint(InternalCheckpoint &checkpoint);
@@ -139,11 +154,8 @@ private:
   schema::NativeFrame baseFrameTyped() const;
   schema::NativeGameFixedCamera resolveFixedCamera3D() const;
   ScriptCameraAim resolveCameraAimTyped() const;
-  ScriptResult invokeTyped(entt::entity entity,
-                           const std::string &entityId,
-                           const schema::NativeGameBehavior &behavior,
-                           const TickInput &input,
-                           const ScriptWorld &world,
-                           const ScriptLifecycle &lifecycle);
+  ScriptResult invokeTyped(entt::entity entity, const std::string &entityId,
+                           const schema::NativeGameBehavior &behavior, const TickInput &input,
+                           const ScriptWorld &world, const ScriptLifecycle &lifecycle);
 };
 } // namespace nodetool::game

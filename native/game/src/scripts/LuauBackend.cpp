@@ -617,7 +617,11 @@ private:
   }
 };
 
+void noteHotPathJsonParse(lua_State *L) noexcept;
+void noteHotPathJsonStringify(lua_State *L) noexcept;
+
 void pushOpaqueJsonToLua(lua_State *L, const schema::OpaqueJson &oj, bool freeze) {
+  noteHotPathJsonParse(L);
   if (oj.raw.empty() || oj.raw == "null") {
     lua_pushlightuserdata(L, kNullSentinel);
     return;
@@ -648,6 +652,360 @@ void pushOpaqueJsonToLua(lua_State *L, const schema::OpaqueJson &oj, bool freeze
   }
   JsonToLuaParser parser(L, oj.raw, freeze);
   parser.parseRoot();
+}
+
+// --- Direct ScriptValue <-> Luau stack marshaling (zero hot-path JSON) ---
+
+void pushScriptValue(lua_State *L, const ScriptValue &val, bool freeze, std::size_t depth = 0) {
+  if (depth > kMaxJsonDepth) {
+    throw Error("SCRIPT_ERROR", "JSON nesting exceeds 128 levels");
+  }
+  if (!lua_checkstack(L, 8)) {
+    throw Error("SCRIPT_LIMIT", "Luau stack exhausted during value push");
+  }
+  if (val.isNull()) {
+    lua_pushlightuserdata(L, kNullSentinel);
+    return;
+  }
+  if (const auto *b = std::get_if<bool>(&val.data)) {
+    lua_pushboolean(L, *b ? 1 : 0);
+    return;
+  }
+  if (const auto *i = std::get_if<std::int64_t>(&val.data)) {
+    lua_pushnumber(L, static_cast<double>(*i));
+    return;
+  }
+  if (const auto *d = std::get_if<double>(&val.data)) {
+    lua_pushnumber(L, *d == 0.0 ? 0.0 : *d);
+    return;
+  }
+  if (const auto *s = std::get_if<std::string>(&val.data)) {
+    lua_pushlstring(L, s->data(), s->size());
+    return;
+  }
+  if (const auto *arr = std::get_if<ScriptArray>(&val.data)) {
+    lua_createtable(L, static_cast<int>(arr->size()), 0);
+    const int arrIdx = lua_gettop(L);
+    setTableKind(L, arrIdx, kTableKindArray);
+    for (std::size_t idx = 0; idx < arr->size(); ++idx) {
+      pushScriptValue(L, (*arr)[idx], freeze, depth + 1);
+      lua_rawseti(L, arrIdx, static_cast<int>(idx + 1));
+    }
+    if (freeze) {
+      lua_setreadonly(L, arrIdx, 1);
+    }
+    return;
+  }
+  const auto &obj = std::get<ScriptObject>(val.data);
+  lua_createtable(L, 0, static_cast<int>(obj.size()));
+  const int objIdx = lua_gettop(L);
+  setTableKind(L, objIdx, kTableKindObject);
+  for (const auto &[k, v] : obj) {
+    lua_pushlstring(L, k.data(), k.size());
+    pushScriptValue(L, v, freeze, depth + 1);
+    lua_rawset(L, objIdx);
+  }
+  if (freeze) {
+    lua_setreadonly(L, objIdx, 1);
+  }
+}
+
+void pushScriptValueMap(lua_State *L, const std::map<std::string, ScriptValuePtr> &m, bool freeze) {
+  lua_createtable(L, 0, static_cast<int>(m.size()));
+  const int idx = lua_gettop(L);
+  setTableKind(L, idx, kTableKindObject);
+  for (const auto &[k, v] : m) {
+    lua_pushlstring(L, k.data(), k.size());
+    if (v) {
+      pushScriptValue(L, *v, freeze, 0);
+    } else {
+      lua_pushlightuserdata(L, kNullSentinel);
+    }
+    lua_rawset(L, idx);
+  }
+  if (freeze) {
+    lua_setreadonly(L, idx, 1);
+  }
+}
+
+struct ReadValueOpts {
+  std::size_t maxBytes = 65536;
+  std::size_t maxDepth = kMaxJsonDepth;
+  std::size_t encodedBytes = 0;
+  bool strictState = false;
+  bool allowNilAsNull = false;
+  std::string scriptId;
+};
+
+void addReadEncodedBytes(ReadValueOpts &opts, std::size_t n) {
+  if (n > opts.maxBytes || opts.encodedBytes > opts.maxBytes - n) {
+    throw GuestError{Error("SCRIPT_LIMIT", "Script state exceeds byte budget", opts.scriptId)};
+  }
+  opts.encodedBytes += n;
+}
+
+ScriptValue readScriptValueImpl(lua_State *L, int idx, ReadValueOpts &opts, std::size_t depth,
+                                std::vector<const void *> &ancestors) {
+  const int absIdx = lua_absindex(L, idx);
+  const int tp = lua_type(L, absIdx);
+  if (tp == LUA_TNIL) {
+    if (opts.allowNilAsNull) {
+      addReadEncodedBytes(opts, 4);
+      return ScriptValue{};
+    }
+    if (opts.strictState) {
+      throw GuestError{Error("SCRIPT_ERROR", "State must contain only JSON values", opts.scriptId)};
+    }
+    throw Error("validation_error", "Value must be JSON serializable");
+  }
+  if (tp == LUA_TLIGHTUSERDATA) {
+    if (lua_tolightuserdata(L, absIdx) == kNullSentinel) {
+      addReadEncodedBytes(opts, 4);
+      return ScriptValue{};
+    }
+    if (opts.strictState) {
+      throw GuestError{Error("SCRIPT_ERROR", "State must contain only JSON values", opts.scriptId)};
+    }
+    throw Error("validation_error", "Value must be JSON serializable");
+  }
+  if (tp == LUA_TBOOLEAN) {
+    const bool b = lua_toboolean(L, absIdx) != 0;
+    addReadEncodedBytes(opts, b ? 4U : 5U);
+    return ScriptValue{b};
+  }
+  if (tp == LUA_TNUMBER) {
+    const double d = lua_tonumber(L, absIdx);
+    if (!std::isfinite(d)) {
+      if (opts.strictState) {
+        throw GuestError{
+            Error("SCRIPT_ERROR", "State must contain only JSON values", opts.scriptId)};
+      }
+      throw Error("validation_error", "Number must be finite");
+    }
+    if (d == 0.0) {
+      addReadEncodedBytes(opts, 1);
+      return ScriptValue{std::int64_t{0}};
+    }
+    if (std::trunc(d) == d && std::abs(d) <= kMaxSafeInteger) {
+      const auto iv = static_cast<std::int64_t>(d);
+      addReadEncodedBytes(opts, ScriptValue::encodedInt64JsonSize(iv));
+      return ScriptValue{iv};
+    }
+    addReadEncodedBytes(opts, ScriptValue::encodedDoubleJsonSize(d));
+    return ScriptValue{d};
+  }
+  if (tp == LUA_TSTRING) {
+    std::size_t len = 0;
+    const char *ptr = lua_tolstring(L, absIdx, &len);
+    const std::string_view sv(ptr ? ptr : "", len);
+    if (!ScriptValue::isValidUtf8(sv)) {
+      if (opts.strictState) {
+        throw GuestError{Error("SCRIPT_ERROR", "State strings must be valid UTF-8", opts.scriptId)};
+      }
+      throw Error("validation_error", "String must be valid UTF-8");
+    }
+    addReadEncodedBytes(opts, ScriptValue::encodedStringJsonSize(sv));
+    return ScriptValue{std::string(sv)};
+  }
+  if (tp == LUA_TTABLE) {
+    if (depth >= opts.maxDepth) {
+      throw Error("validation_error", "JSON nesting exceeds 128 levels");
+    }
+    const void *ptr = lua_topointer(L, absIdx);
+    if (std::find(ancestors.begin(), ancestors.end(), ptr) != ancestors.end()) {
+      throw GuestError{Error("SCRIPT_ERROR", "Circular structure in JSON value", opts.scriptId)};
+    }
+    ancestors.push_back(ptr);
+    struct PopGuard {
+      std::vector<const void *> &stack;
+      explicit PopGuard(std::vector<const void *> &s) noexcept : stack(s) {}
+      ~PopGuard() { stack.pop_back(); }
+      PopGuard(const PopGuard &) = delete;
+      PopGuard &operator=(const PopGuard &) = delete;
+    } popGuard(ancestors);
+
+    if (!lua_checkstack(L, 8)) {
+      throw Error("SCRIPT_LIMIT", "Luau stack exhausted during serialization", opts.scriptId);
+    }
+
+    std::size_t intKeyCount = 0;
+    std::int64_t maxIntKey = 0;
+    std::vector<std::string> stringKeys;
+
+    lua_pushnil(L);
+    while (lua_next(L, absIdx) != 0) {
+      const int keyType = lua_type(L, -2);
+      if (keyType == LUA_TNUMBER) {
+        const double k = lua_tonumber(L, -2);
+        if (!std::isfinite(k) || std::floor(k) != k || k < 1.0 || k > 2147483647.0) {
+          lua_pop(L, 2);
+          if (opts.strictState) {
+            throw GuestError{Error("SCRIPT_ERROR",
+                                   "Table integer keys must be positive 1-based array indices",
+                                   opts.scriptId)};
+          }
+          throw Error("validation_error", "Table integer keys must be positive array indices");
+        }
+        const auto ik = static_cast<std::int64_t>(k);
+        ++intKeyCount;
+        if (ik > maxIntKey) {
+          maxIntKey = ik;
+        }
+      } else if (keyType == LUA_TSTRING) {
+        std::size_t klen = 0;
+        const char *kptr = lua_tolstring(L, -2, &klen);
+        stringKeys.emplace_back(kptr ? kptr : "", klen);
+      } else {
+        lua_pop(L, 2);
+        if (opts.strictState) {
+          throw GuestError{Error(
+              "SCRIPT_ERROR", "State table keys must be strings or array indices", opts.scriptId)};
+        }
+        throw Error("validation_error", "Table keys must be strings or positive integers");
+      }
+      lua_pop(L, 1);
+    }
+
+    if (intKeyCount > 0 && !stringKeys.empty()) {
+      if (opts.strictState) {
+        throw GuestError{Error(
+            "SCRIPT_ERROR", "State table cannot mix array indices and string keys", opts.scriptId)};
+      }
+      throw Error("validation_error", "Table cannot mix array indices and string keys");
+    }
+
+    const int kindTag = getTableKind(L, absIdx);
+    if (intKeyCount > 0) {
+      if (kindTag == kTableKindObject) {
+        if (opts.strictState) {
+          throw GuestError{Error("SCRIPT_ERROR", "Object-tagged table cannot contain integer keys",
+                                 opts.scriptId)};
+        }
+        throw Error("validation_error", "Object-tagged table cannot contain integer keys");
+      }
+      if (static_cast<std::size_t>(maxIntKey) != intKeyCount) {
+        if (opts.strictState) {
+          throw GuestError{
+              Error("SCRIPT_ERROR", "Sparse array holes are not allowed in state", opts.scriptId)};
+        }
+        throw Error("validation_error", "Sparse array holes are not allowed");
+      }
+      addReadEncodedBytes(opts, 2);
+      ScriptArray arr;
+      arr.reserve(intKeyCount);
+      for (int i = 1; i <= static_cast<int>(maxIntKey); ++i) {
+        if (i > 1) {
+          addReadEncodedBytes(opts, 1);
+        }
+        lua_rawgeti(L, absIdx, i);
+        try {
+          arr.push_back(readScriptValueImpl(L, -1, opts, depth + 1, ancestors));
+        } catch (...) {
+          lua_pop(L, 1);
+          throw;
+        }
+        lua_pop(L, 1);
+      }
+      return ScriptValue{std::move(arr)};
+    }
+    if (!stringKeys.empty()) {
+      if (kindTag == kTableKindArray) {
+        if (opts.strictState) {
+          throw GuestError{Error("SCRIPT_ERROR", "Array-tagged table cannot contain string keys",
+                                 opts.scriptId)};
+        }
+        throw Error("validation_error", "Array-tagged table cannot contain string keys");
+      }
+      std::sort(stringKeys.begin(), stringKeys.end());
+      addReadEncodedBytes(opts, 2);
+      ScriptObject obj;
+      bool first = true;
+      for (const auto &key : stringKeys) {
+        if (!ScriptValue::isValidUtf8(key)) {
+          if (opts.strictState) {
+            throw GuestError{
+                Error("SCRIPT_ERROR", "State strings must be valid UTF-8", opts.scriptId)};
+          }
+          throw Error("validation_error", "String must be valid UTF-8");
+        }
+        addReadEncodedBytes(opts, (first ? 0U : 1U) + ScriptValue::encodedStringJsonSize(key) + 1U);
+        first = false;
+        lua_pushlstring(L, key.data(), key.size());
+        lua_rawget(L, absIdx);
+        try {
+          obj.emplace_hint(obj.end(), key, readScriptValueImpl(L, -1, opts, depth + 1, ancestors));
+        } catch (...) {
+          lua_pop(L, 1);
+          throw;
+        }
+        lua_pop(L, 1);
+      }
+      return ScriptValue{std::move(obj)};
+    }
+    addReadEncodedBytes(opts, 2);
+    if (kindTag == kTableKindArray) {
+      return ScriptValue{ScriptArray{}};
+    }
+    return ScriptValue{ScriptObject{}};
+  }
+  if (opts.strictState) {
+    throw GuestError{Error("SCRIPT_ERROR", "State must contain only JSON values", opts.scriptId)};
+  }
+  throw Error("validation_error", "Value must be JSON serializable");
+}
+
+ScriptValuePtr readStrictStateValue(lua_State *L, int idx, std::size_t maxStateBytes,
+                                    const std::string &scriptId) {
+  const int absIdx = lua_absindex(L, idx);
+  if (lua_istable(L, absIdx)) {
+    lua_pushnil(L);
+    const bool hasAny = lua_next(L, absIdx) != 0;
+    if (hasAny) {
+      lua_pop(L, 2);
+    } else {
+      if (maxStateBytes < 2) {
+        throw GuestError{Error("SCRIPT_LIMIT", "Script state exceeds byte budget", scriptId)};
+      }
+      return getTableKind(L, absIdx) == kTableKindArray ? ScriptValue::emptyArrayPtr()
+                                                        : ScriptValue::emptyObjectPtr();
+    }
+  } else if (lua_type(L, absIdx) == LUA_TLIGHTUSERDATA &&
+             lua_tolightuserdata(L, absIdx) == kNullSentinel) {
+    if (maxStateBytes < 4) {
+      throw GuestError{Error("SCRIPT_LIMIT", "Script state exceeds byte budget", scriptId)};
+    }
+    return ScriptValue::nullPtr();
+  }
+  ReadValueOpts opts;
+  opts.maxBytes = maxStateBytes;
+  opts.maxDepth = kMaxJsonDepth;
+  opts.strictState = true;
+  opts.scriptId = scriptId;
+  std::vector<const void *> ancestors;
+  ancestors.reserve(8);
+  ScriptValue val = readScriptValueImpl(L, absIdx, opts, 0, ancestors);
+  return std::make_shared<const ScriptValue>(std::move(val));
+}
+
+ScriptValuePtr readEmitDataValue(lua_State *L, int idx, const std::string &scriptId) {
+  ReadValueOpts opts;
+  opts.maxBytes = kMaxInputBytes;
+  opts.maxDepth = kMaxJsonDepth;
+  opts.strictState = false;
+  opts.scriptId = scriptId;
+  std::vector<const void *> ancestors;
+  ancestors.reserve(8);
+  ScriptValue val = readScriptValueImpl(L, idx, opts, 0, ancestors);
+  if (val.isNull()) {
+    return ScriptValue::nullPtr();
+  }
+  if (val.isEmptyObject()) {
+    return ScriptValue::emptyObjectPtr();
+  }
+  if (val.isEmptyArray()) {
+    return ScriptValue::emptyArrayPtr();
+  }
+  return std::make_shared<const ScriptValue>(std::move(val));
 }
 
 // --- Self-contained RFC-8259 JSON serializer (Luau stack -> canonical sorted-key JSON) ---
@@ -900,34 +1258,6 @@ void serializeLuaValueImpl(lua_State *L, int idx, std::string &out, JsonSerializ
   checkByteBudget(out, opts);
 }
 
-std::string serializeStrictState(lua_State *L, int idx, std::size_t maxStateBytes,
-                                 const std::string &scriptId) {
-  const int absIdx = lua_absindex(L, idx);
-  if (lua_istable(L, absIdx)) {
-    lua_pushnil(L);
-    const bool hasAny = lua_next(L, absIdx) != 0;
-    if (hasAny) {
-      lua_pop(L, 2);
-    } else {
-      if (maxStateBytes < 2) {
-        throw GuestError{Error("SCRIPT_LIMIT", "Script state exceeds byte budget", scriptId)};
-      }
-      return getTableKind(L, absIdx) == kTableKindArray ? "[]" : "{}";
-    }
-  }
-  std::string out;
-  out.reserve(128);
-  JsonSerializeOpts opts;
-  opts.maxBytes = maxStateBytes;
-  opts.maxDepth = kMaxJsonDepth;
-  opts.strictState = true;
-  opts.scriptId = scriptId;
-  std::vector<const void *> ancestors;
-  ancestors.reserve(8);
-  serializeLuaValueImpl(L, absIdx, out, opts, 0, ancestors);
-  return out;
-}
-
 // --- Budget, Memory & Call Context ---
 
 struct LuauMemoryBudget {
@@ -1032,8 +1362,10 @@ void luauInterruptCallback(lua_State *L, int gc) {
 
 struct CallContext {
   const ScriptWorld *world = nullptr;
+  ScriptHotPathStats *hotPathStats = nullptr;
   bool is2D = false;
   bool validateOnly = false;
+  bool populateOpaqueState = true;
   std::uint64_t tick = 0;
   std::uint32_t rng = 1;
   std::string scriptId;
@@ -1041,12 +1373,29 @@ struct CallContext {
   std::size_t maxCommands = 128;
   std::size_t maxTimers = 32;
   std::vector<ScriptCommandVariant> commands;
+  std::vector<std::pair<std::size_t, ScriptValuePtr>> emitDataValues;
   std::vector<std::string> logs;
   std::vector<TimerEntry> timers;
   std::vector<std::string> hooks;
   std::optional<Error> commandError;
   bool commandErrorIsGuest = true;
 };
+
+void noteHotPathJsonParse(lua_State *L) noexcept {
+  if (auto *cc = static_cast<CallContext *>(lua_getthreaddata(L))) {
+    if (cc->hotPathStats) {
+      ++cc->hotPathStats->jsonParses;
+    }
+  }
+}
+
+void noteHotPathJsonStringify(lua_State *L) noexcept {
+  if (auto *cc = static_cast<CallContext *>(lua_getthreaddata(L))) {
+    if (cc->hotPathStats) {
+      ++cc->hotPathStats->jsonStringifies;
+    }
+  }
+}
 
 // --- Stack push helpers for marshaling ---
 
@@ -2992,6 +3341,7 @@ schema::NativeGame2dVisualOverride readVisualOverride2D(lua_State *L, int idx) {
 }
 
 schema::OpaqueJson readOpaqueValue(lua_State *L, int idx, const std::string &scriptId) {
+  noteHotPathJsonStringify(L);
   std::string raw;
   JsonSerializeOpts opts;
   opts.maxBytes = kMaxInputBytes;
@@ -3676,7 +4026,9 @@ template <typename Cmd> ScriptCommandVariant wrapCmd(Cmd &&cmd, bool is2D) {
 }
 
 ScriptCommandVariant decodeCommand(lua_State *L, int cmdIdx, bool is2D, const std::string &scriptId,
-                                   std::optional<std::string_view> forcedKind = std::nullopt) {
+                                   std::optional<std::string_view> forcedKind = std::nullopt,
+                                   bool populateOpaque = true,
+                                   ScriptValuePtr *outEmitData = nullptr) {
   const int absIdx = lua_absindex(L, cmdIdx);
   requireObjectTable(L, absIdx);
 
@@ -3774,7 +4126,14 @@ ScriptCommandVariant decodeCommand(lua_State *L, int cmdIdx, bool is2D, const st
         cmd.name = readId(L, valIdx);
         hasName = true;
       } else if (key == "data") {
-        cmd.data = readOpaqueValue(L, valIdx, scriptId);
+        ScriptValuePtr dataVal = readEmitDataValue(L, valIdx, scriptId);
+        if (populateOpaque) {
+          noteHotPathJsonStringify(L);
+          cmd.data = schema::OpaqueJson{dataVal->toJsonString()};
+        }
+        if (outEmitData) {
+          *outEmitData = std::move(dataVal);
+        }
       } else if (key == "entityId") {
         cmd.entityId = readId(L, valIdx);
       } else {
@@ -4609,7 +4968,14 @@ void pushDecodedCommand(lua_State *L, CallContext &cc, int cmdIdx,
   }
   std::string errMsg;
   try {
-    cc.commands.push_back(decodeCommand(L, cmdIdx, cc.is2D, cc.scriptId, forcedKind));
+    ScriptValuePtr emitData;
+    auto decoded = decodeCommand(L, cmdIdx, cc.is2D, cc.scriptId, forcedKind,
+                                 cc.populateOpaqueState, &emitData);
+    const std::size_t cmdIndex = cc.commands.size();
+    cc.commands.push_back(std::move(decoded));
+    if (emitData) {
+      cc.emitDataValues.emplace_back(cmdIndex, std::move(emitData));
+    }
     return;
   } catch (const GuestError &failure) {
     cc.commandError = static_cast<const Error &>(failure);
@@ -4760,12 +5126,29 @@ int nativeCancelTimer(lua_State *L) {
 
 std::size_t estimateInputBytes(const ScriptCall &call) {
   std::size_t bytes = 512 + call.dimension.size() + call.entityId.size() + call.behaviorId.size() +
-                      call.scriptId.size() + call.sourceDigest.size() + call.state.raw.size();
-  for (const auto &[k, v] : call.props) {
-    bytes += k.size() + v.raw.size() + 8;
+                      call.scriptId.size() + call.sourceDigest.size();
+  if (call.stateValue) {
+    bytes += call.stateValue->encodedJsonSize(kMaxInputBytes + 1);
+  } else {
+    bytes += call.state.raw.size();
   }
-  for (const auto &ev : call.events) {
-    bytes += ev.raw.size() + 4;
+  if (call.hasPropValues || !call.propValues.empty()) {
+    for (const auto &[k, v] : call.propValues) {
+      bytes += k.size() + (v ? v->encodedJsonSize(kMaxInputBytes + 1) : 4U) + 8;
+    }
+  } else {
+    for (const auto &[k, v] : call.props) {
+      bytes += k.size() + v.raw.size() + 8;
+    }
+  }
+  if (call.hasEventValues || !call.eventValues.empty()) {
+    for (const auto &ev : call.eventValues) {
+      bytes += (ev ? ev->encodedJsonSize(kMaxInputBytes + 1) : 4U) + 4;
+    }
+  } else {
+    for (const auto &ev : call.events) {
+      bytes += ev.raw.size() + 4;
+    }
   }
   bytes += call.queryResults.size() * 128;
   bytes += call.lifecycle.contacts.size() * 128;
@@ -4840,8 +5223,10 @@ void pushCtxTable(lua_State *L, const ScriptCall &call, double effectiveMaxTickM
     lua_rawsetfield(L, ctxIdx, "camera");
   }
 
-  // state (fast path for empty object)
-  if (call.state.isEmptyObject()) {
+  // state (direct ScriptValue path -> zero JSON parses)
+  if (call.stateValue) {
+    pushScriptValue(L, *call.stateValue, false);
+  } else if (call.state.isEmptyObject()) {
     lua_newtable(L);
     setTableKind(L, -1, kTableKindObject);
   } else {
@@ -4849,12 +5234,29 @@ void pushCtxTable(lua_State *L, const ScriptCall &call, double effectiveMaxTickM
   }
   lua_rawsetfield(L, ctxIdx, "state");
 
-  // props (detached mutable copies)
-  pushOpaqueMap(L, call.props, false);
+  // props (detached mutable copies; direct ScriptValue path -> zero JSON parses)
+  if (call.hasPropValues || !call.propValues.empty()) {
+    pushScriptValueMap(L, call.propValues, false);
+  } else {
+    pushOpaqueMap(L, call.props, false);
+  }
   lua_rawsetfield(L, ctxIdx, "props");
 
-  // events (1-based array of detached mutable copies)
-  {
+  // events (1-based array of detached mutable copies; direct ScriptValue path -> zero JSON parses)
+  if (call.hasEventValues || !call.eventValues.empty()) {
+    lua_createtable(L, static_cast<int>(call.eventValues.size()), 0);
+    const int evIdx = lua_gettop(L);
+    setTableKind(L, evIdx, kTableKindArray);
+    for (std::size_t i = 0; i < call.eventValues.size(); ++i) {
+      if (call.eventValues[i]) {
+        pushScriptValue(L, *call.eventValues[i], false);
+      } else {
+        lua_pushlightuserdata(L, kNullSentinel);
+      }
+      lua_rawseti(L, evIdx, static_cast<int>(i + 1));
+    }
+    lua_rawsetfield(L, ctxIdx, "events");
+  } else {
     lua_createtable(L, static_cast<int>(call.events.size()), 0);
     const int evIdx = lua_gettop(L);
     setTableKind(L, evIdx, kTableKindArray);
@@ -5191,7 +5593,8 @@ std::string compileLuauSource(const std::string &source) {
 ScriptResult executeLuau(LuauEngine &engine, const ScriptCacheKey &cacheKey, const ScriptCall &call,
                          bool validateOnly, const ScriptWorld *world, double effectiveMaxTickMs,
                          std::uint64_t tickRemainingInterrupts, std::uint64_t &outInterrupts,
-                         bool &outWatchdogTriggered, ValidatedProgram *outProgram) {
+                         bool &outWatchdogTriggered, ValidatedProgram *outProgram,
+                         ScriptHotPathStats *hotPathStats) {
   outInterrupts = 0;
   outWatchdogTriggered = false;
 
@@ -5251,8 +5654,10 @@ ScriptResult executeLuau(LuauEngine &engine, const ScriptCacheKey &cacheKey, con
 
   CallContext callCtx;
   callCtx.world = world;
+  callCtx.hotPathStats = hotPathStats;
   callCtx.is2D = call.dimension == "2d";
   callCtx.validateOnly = validateOnly;
+  callCtx.populateOpaqueState = call.populateOpaqueState;
   callCtx.tick = call.tick;
   callCtx.rng = call.rngState;
   callCtx.scriptId = scriptId;
@@ -5472,7 +5877,14 @@ ScriptResult executeLuau(LuauEngine &engine, const ScriptCacheKey &cacheKey, con
         }
         lua_rawgeti(callL, cmdsIdx, static_cast<int>(i + 1));
         try {
-          callCtx.commands.push_back(decodeCommand(callL, -1, callCtx.is2D, scriptId));
+          ScriptValuePtr emitData;
+          auto decoded = decodeCommand(callL, -1, callCtx.is2D, scriptId, std::nullopt,
+                                       callCtx.populateOpaqueState, &emitData);
+          const std::size_t cmdIndex = callCtx.commands.size();
+          callCtx.commands.push_back(std::move(decoded));
+          if (emitData) {
+            callCtx.emitDataValues.emplace_back(cmdIndex, std::move(emitData));
+          }
         } catch (const GuestError &) {
           lua_pop(callL, 2);
           throw;
@@ -5553,10 +5965,22 @@ ScriptResult executeLuau(LuauEngine &engine, const ScriptCacheKey &cacheKey, con
         invokeHook("onContact");
       }
     }
-    for (const auto &ev : call.events) {
-      pushOpaqueJsonToLua(callL, ev, false);
-      lua_rawsetfield(callL, ctxIdx, "event");
-      invokeHook("onEvent");
+    if (call.hasEventValues || !call.eventValues.empty()) {
+      for (const auto &ev : call.eventValues) {
+        if (ev) {
+          pushScriptValue(callL, *ev, false);
+        } else {
+          lua_pushlightuserdata(callL, kNullSentinel);
+        }
+        lua_rawsetfield(callL, ctxIdx, "event");
+        invokeHook("onEvent");
+      }
+    } else {
+      for (const auto &ev : call.events) {
+        pushOpaqueJsonToLua(callL, ev, false);
+        lua_rawsetfield(callL, ctxIdx, "event");
+        invokeHook("onEvent");
+      }
     }
     if (!callCtx.timers.empty()) {
       std::vector<TimerEntry> due;
@@ -5599,13 +6023,18 @@ ScriptResult executeLuau(LuauEngine &engine, const ScriptCacheKey &cacheKey, con
         buildDiagnosticJson(callCtx.currentHook, scriptId, effectiveMaxTickMs, call, msg))};
   }
 
-  // Extract and serialize final ctx.state using raw Luau APIs (no metamethods!).
+  // Extract final ctx.state directly into ScriptValuePtr using raw Luau APIs (no metamethods,
+  // zero hot-path JSON stringification when call.populateOpaqueState is false).
   const auto stateBudget =
       static_cast<std::size_t>(std::clamp(call.limits.maxStateBytes, 1, 1048576));
   ScriptResult result;
   lua_rawgetfield(callL, ctxIdx, "state");
   try {
-    result.state = schema::OpaqueJson{serializeStrictState(callL, -1, stateBudget, scriptId)};
+    result.stateValue = readStrictStateValue(callL, -1, stateBudget, scriptId);
+    if (call.populateOpaqueState) {
+      noteHotPathJsonStringify(callL);
+      result.state = schema::OpaqueJson{result.stateValue->toJsonString()};
+    }
   } catch (const GuestError &err) {
     lua_pop(callL, 1);
     Error copy = static_cast<const Error &>(err);
@@ -5627,6 +6056,7 @@ ScriptResult executeLuau(LuauEngine &engine, const ScriptCacheKey &cacheKey, con
   result.timers = std::move(callCtx.timers);
   result.hooks = std::move(callCtx.hooks);
   result.commands = std::move(callCtx.commands);
+  result.emitDataValues = std::move(callCtx.emitDataValues);
   result.logs = std::move(callCtx.logs);
 
   outInterrupts = budget.interrupts;
@@ -5653,7 +6083,7 @@ public:
     try {
       (void)executeLuau(*engine_, cacheKey, call, true, nullptr, 100.0,
                         std::numeric_limits<std::uint64_t>::max(), callInterrupts, watchdogHit,
-                        &program);
+                        &program, nullptr);
       return program;
     } catch (const GuestError &) {
       throw;
@@ -5687,7 +6117,8 @@ public:
     }
     try {
       return executeLuau(*engine_, cacheKey, call, false, &world, effectiveMaxTickMs,
-                         tickRemainingInterrupts, outInterrupts, outWatchdogTriggered, nullptr);
+                         tickRemainingInterrupts, outInterrupts, outWatchdogTriggered, nullptr,
+                         &hotPathStats_);
     } catch (const GuestError &) {
       throw;
     } catch (const Error &) {
@@ -5703,10 +6134,14 @@ public:
     }
   }
 
+  ScriptHotPathStats hotPathStats() const noexcept override { return hotPathStats_; }
+  void resetHotPathStats() noexcept override { hotPathStats_ = {}; }
+
   void clear() noexcept override { engine_.reset(); }
 
 private:
   std::unique_ptr<LuauEngine> engine_;
+  ScriptHotPathStats hotPathStats_;
 };
 
 } // namespace
