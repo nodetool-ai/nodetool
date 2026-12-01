@@ -99,37 +99,22 @@ This table is the single canonical CMake target contract for `native/game/`.
 
 ### Known Layer and JSON Cleanups Still Open
 
-- **Target splits (`#8078`):** `VisualHierarchy3D.cpp` and `World2D.cpp` still
-  live in `game_document` (`native/game/cmake/Portable.cmake`), and physics plus
-  particles still compile inside `game_core`. Target state: move them into
-  `game_physics` and `game_presentation`.
-- **Transitive `PUBLIC` JSON linkage:** `game_document` (`Portable.cmake`) and
-  `game_assets` (`Assets.cmake`) currently link `nlohmann_json::nlohmann_json`
+- **Transitive `PUBLIC` JSON linkage:** `game_boundary_json`, `game_document`,
+  and `game_assets` (`Assets.cmake`) still link `nlohmann_json::nlohmann_json`
   `PUBLIC`, `game_scripts` (`Scripts.cmake`) links `PUBLIC game_document`, and
   `game_render` (`Player.cmake`) links `PUBLIC game_document` and `game_assets`.
-  Target state: split `game_types` (zero JSON) from `game_boundary_json`
-  (`PRIVATE` JSON) and make `game_assets`'s glTF JSON dependency `PRIVATE`.
-- **Internal JSON allowlist debt:** `scripts/check-no-internal-json.mjs`
-  currently still allowlists `Session.{h,cpp}`, `World.cpp`, `World2D.cpp`, and
-  `Particles3D.cpp` because `World.cpp` serializes `PhysicsSnapshot` as JSON
-  text during rollback and `Session.cpp` parses `OpaqueJson` events per script
-  call. Target state: convert `PhysicsSnapshot` (Jolt `StateRecorder` bytes plus
-  typed ID map) and `ParticleSnapshot3D` to binary/typed structs and remove all
-  four internal files from the allowlist.
-- **Typed `Document` and undo history:** `Document.cpp` currently stores JSON as
-  its primary representation, converts typed transactions through JSON, and
-  re-serializes all 64 undo entries on every commit. Target state: typed
-  `Document` with cached entry byte sizes, operation-level inverses, and one
-  unified validator.
+  Lower layers (`game_types`, `game_scene`, `game_audio`, `game_physics`,
+  `game_presentation`) are already JSON/Qt/QuickJS-free and enforced by
+  `native-game-layer-boundaries` (`#8078`). Target state: make `game_assets`
+  and `game_boundary_json` JSON linkage `PRIVATE`.
+- **Internal JSON allowlist debt:** `World.cpp`, `World2D.cpp`, and
+  `Particles3D.cpp` now use binary/typed snapshots and are JSON-free. Only
+  `Session.{h,cpp}`'s authenticated JSON snapshot envelope wrappers remain on
+  the internal allowlist.
 - **`Scene2D -> Document` coupling:** `Scene2D.cpp` still includes
   `document/Document.h` (`resolvePrefabsTyped`) for edit-mode previews. Target
   state: resolve entities upstream in the host/editor before passing typed
   `NativeFrame2D` data to `Scene2D`.
-- **Thread-safety debt:** `document/Schema.cpp` declares two namespace-scope
-  `thread_local` variables (`#8091`), and several existing headers (`Session.h`,
-  `GameViewport.h`, `SpatialWorld.h`, `Sky3D.h`, `EditorController.h`,
-  `JsonSaveHost.h`, `Dispatcher.cpp`) still need explicit class-level
-  thread-affinity comments.
 
 ## 3. Schema, Codegen, and Boundary-Only JSON
 
@@ -203,8 +188,8 @@ flowchart LR
 | 2. Camera Aim & Script Update | Implemented (behavior sort: Target) | Update first-person yaw/pitch from `input.look`, resolve script camera aim, then invoke each entity's behaviors (currently in `(entityId, authored behavior order)`, with deterministic `behaviorId` sort as target): `onStart`, `onSceneEnter`, `onTriggerEnter`/`onTriggerExit`/`onContact`, `onEvent`, due timers, `onFixedUpdate`/`onUpdate`. Outgoing-scene `onDestroy` hooks also run before scene transition teardown. |
 | 3. Command Validation & Staging | Implemented (pre-commit physics check: Target) | Validate UI targets, visual constraints, transition targets, and spawn IDs/prefabs/parents before committing non-physics edits. Imperative physics commands (`setPosition`, `setVelocity`, `applyImpulse`) currently stage here and validate inside `SpatialWorld::commandTyped` under lazy rollback (target: validate targets before any tick mutation). Capture a lazy rollback checkpoint only when post-validation mutations can still throw (`transition`, imperative physics commands, or flush `onDestroy`). |
 | 4. Fixed Physics Step & Contacts | Implemented | Commit staged non-physics edits and imperative physics commands, run `SpatialWorld::stepTyped(intents)` (Jolt 3D or `World2D`), sync `transform`/`velocity`/`grounded`/`touching` back into entities, classify `enter`/`stay`/`exit` contacts, execute spatial queries, and evaluate `lifetimeTicks` and `collectible` triggers. |
-| 5. Lazy Sim Animation Eval | Target (`#8093`) | Advance clip clocks deterministically. Evaluate skeletal joint poses on `WorkerPool` in simulation only when a script requests a joint/socket transform (rendering evaluates visible poses directly from `(asset, clip, time)` for GPU skinning). |
-| 6. `onLateUpdate` | Target (`#8077`) | Run `onLateUpdate` hooks after physics and lazy pose evaluation so cameras, weapon rigs, and attachments read final frame transforms and joint sockets without 1-frame lag. |
+| 5. Animation & Lazy Sim Pose Eval | Implemented (`#8093`, script joint query API: Target) | Render-thread `AnimationSystem::evaluateBatch()` on `WorkerPool` evaluates `3x4` affine joint palettes for GPU skinning (`VSMainSkinned`), and `AnimationSystem::evaluateJointWorld()` supports lazy single-joint evaluation. |
+| 6. `onLateUpdate` | Implemented (`#8077`) | Runs `onLateUpdate` hooks after Phase 4 physics and spatial sync so cameras, weapon rigs, and attachments read final frame transforms without 1-frame lag (zero-overhead fast path when unused). |
 | 7. Bounded Two-Phase Flush | Implemented (`#8076`) | Resolve all `despawn` roots (explicit, `lifetimeTicks`, `collectible`) across up to 16 rounds per tick. See Entity Lifecycle Rules below. Insert validated `spawn` entities, sort by `id` (target: `SceneRegistry::syncPoolOrder`), and call `SpatialWorld::reconcileTyped`. |
 | 8. Particles & Audio | Implemented | Step `ParticlePresentation3D::stepTyped` with the committed `NativeFrame3D` and emitted presentation events. Audio host consumes committed frame events and mixes exact fixed-step samples (800 frames at 48 kHz / 60 Hz) offline or to the lock-free ring buffer. |
 | 9. Frame Output & Scene Control | Implemented (post-commit `transition` + `reload`/`quit` + render-only frame: Target) | `Session::stepTyped` currently executes a requested `transition` (`openScene`) before advancing `tick_`, building `schema::NativeFrame` (currently copying full authored entity structs, with a render-only frame shape as a future protocol upgrade), and stepping particles. Hosts (`game-player`, `EditorController`) publish the returned frame via `FrameMailbox::publishTyped` (single-slot atomic swap, never blocking simulation). Target: defer `transition`, `reload`, and `quit` requests until after the tick commits, never re-entrantly inside a script call. |
@@ -312,43 +297,29 @@ This module inherits all memory, RAII, and thread rules from
   - Timer budget: `maxTimers` defaults to 32 per behavior (schema max 128),
     ticks in `[1, 1000000]`
   - Log budget: 64 lines per call, 256 lines per tick, 4 KiB per line
-- **Host-sensitive limits and watchdogs (open determinism fix in `#8092`):**
+- **Deterministic interrupt-handler op-count budgets (Implemented, `#8092`):**
+  - `JS_ResetInterruptCounter` resets QuickJS's internal `interrupt_counter`
+    before each guest call so per-behavior (`maxTickMs` mapped deterministically
+    to interrupt counts, preserving fractional values) and cumulative per-tick
+    (`ScriptHost::TickBudgetScope`) rollback budgets are independent of host
+    speed.
+  - `steady_clock` remains strictly as an outer 5,000 ms fatal watchdog that
+    marks the session `irrecoverable` rather than triggering a replay-visible
+    rollback.
   - Runtime heap limit: 16 MiB above baseline via `JS_SetMemoryLimit` (applies
     per `JSRuntime`, not per `JSContext`, and depends on allocator metadata
     near the ceiling).
-  - Execution time limit: `Session.cpp` and `ScriptHost.cpp` currently enforce
-    authored `maxTickMs` (schema double `<= 20`, currently truncated to `int`
-    with minimum clamp `1 ms`, internal `validateSource` clamped to `100 ms`)
-    and the `200 ms` total tick deadline using `std::chrono::steady_clock`.
-    Wall-clock rollbacks make replay machine-dependent on slow or loaded hosts.
-  - **Target contract (`#8092`):** Replace wall-clock rollback budgets with
-    deterministic QuickJS interrupt-handler op counts per behavior and per tick.
-    Keep `steady_clock` strictly as an outer fatal watchdog that marks the
-    session `irrecoverable` rather than triggering a replay-visible rollback.
 - Guest exceptions discard only the offending `JSContext`. Runtime faults
   (limits, cancellation, OOM, queued jobs) destroy and recreate the QuickJS
   runtime.
 
-### Target Scripting Upgrade (Direct `JSValue` Bridge, `#8092`)
+### Direct `JSValue` Bridge (`#8092`, Implemented)
 
-Today `ScriptHost.cpp` serializes `ScriptCall` to a JSON string, parses it in
-QuickJS, stringifies the result in QuickJS, parses it back into `nlohmann::json`,
-and runs JSON-Schema validation on every entity call (~250 µs/script on the
-`queries` benchmark).
-
-Target architecture (`#8092`):
-
-1. **Direct `JSValue` marshaling:** Populate the hook argument (`tick`, `entityId`,
-   `camera`, `input`, `events`, `contacts`, `queryResults`) from a flat
-   read-only script view using direct QuickJS C API constructors
-   (`JS_NewObject`, `JS_NewFloat64`, `JS_NewAtomString`) and decode `state`
-   only when modified.
-2. **Direct native command sink:** Replace JS-array command buffering,
-   `JSON.stringify`, and JSON-Schema validation with a native C function
-   `__nativeCommand(kind, payload)` that validates arguments directly into typed
-   `schema::NativeGameScriptCommand` / `NativeGame2dScriptCommand` structs.
-3. **Precompiled bytecode / cached hook dispatch:** Compile each script source
-   once into a frozen behavior factory (preserving zero cross-call closure
-   leakage) and dispatch due hooks without re-parsing JSON per call.
-4. **Target budget:** 1,000 scripted entities moving per tick in **< 2.0 ms**
-   (matching Basalt's 1.75 ms reference).
+`ScriptHost.cpp` marshals `ScriptCall` directly via QuickJS C API
+constructors with a per-context `JSAtom` cache (`AtomCache`), parsing only
+`OpaqueJson` payloads (with an empty-object fast path). Native C sinks
+(`__nativeCommand`, `__nativeLog`) validate and decode 3D/2D commands directly
+into `ScriptCommandVariant`, `world.get(id)` marshals directly to deeply frozen
+`JSValue`s, and dual `JS_EVAL_FLAG_COMPILE_ONLY | JS_EVAL_FLAG_STRICT`
+expression checks plus frozen arrow factories close wrapper breakouts and
+`arguments.callee` leakage.

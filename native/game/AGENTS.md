@@ -35,26 +35,24 @@ conform to these architecture and design specifications:
    every new or touched class. Move data across threads only via `FrameMailbox`
    or explicit queues. Never declare namespace-scope `thread_local` variables
    (use function-local `static thread_local` accessors for MSVC leak-check
-   safety, existing `Schema.cpp` cleanup tracked in `#8091`).
+   safety).
 6. **C++ safety across QuickJS calls.** Never mutate `entities_` or a
    `SceneRegistry` pool while a `ScriptWorld` view or EnTT iterator is live,
    and never hold entity or component references across
    `ScriptHost::invokeTyped` or structural edits (swap-and-pop and sorting
    invalidate references).
 7. **Deterministic, bounded execution.** Keep all requests, assets, commands,
-   timers, logs, and flush rounds (max 16) bounded. Never use wall-clock sleeps
-   as test synchronization, and never add new wall-clock rollback conditions
-   (migration of existing `steady_clock` script timeouts to op-count budgets is
-   tracked in `#8092`). Report unsupported operations explicitly and never
-   swallow errors silently.
+   timers, logs, script interrupt budgets, and flush rounds (max 16) bounded.
+   Never use wall-clock sleeps as test synchronization, and never use
+   wall-clock deadlines for replay-visible rollbacks (keep `steady_clock` only
+   as an outer fatal watchdog). Report unsupported operations explicitly and
+   never swallow errors silently.
 8. **Worker stdio framing.** `game-worker` stdout contains only length-prefixed
    MsgPack frames. Diagnostics go to stderr.
-9. **GPU cache retention and NaN safety (target, open in `#8091`).** Do not
-   evict hidden dynamic mesh caches on a single-frame cull (`Scene3D.cpp`
-   currently violates this and is tracked in `#8091`). Evict only on despawn,
-   scene change, document reload, or explicit memory cap. Sanitize NaN/Inf
-   values using IEEE-754 float bit tests before HDR bloom downsampling
-   (`postfx.frag`, tracked in `#8091`).
+9. **GPU cache retention and NaN safety.** Do not evict hidden dynamic mesh
+   caches on a single-frame cull. Evict only on despawn, scene change, document
+   reload, or explicit LRU/memory cap. Sanitize NaN/Inf values using IEEE-754
+   float bit tests before HDR bloom downsampling (`postfx.frag`).
 10. **Bounded parallel builds.** When running parallel agents, use
     `native/game/scripts/configure-agent-build.sh` and
     `native/game/scripts/build-agent.sh` (`compile=2;link=1`, Ninja `-j 2 -l 8`,

@@ -292,7 +292,7 @@ document index rather than being deep-copied per checkpoint.
 | `ActiveClip2D` | 2D | `playAnimation` | `std::string clip`, `std::uint64_t animationTick` |
 
 Note on 3D skeletal animation: skeletal poses are a pure function of
-`(asset, clip, time)`. See [Rendering and Animation Design §3](RENDERING_DESIGN.md#3-skeletal-animation-architecture-target-state-8093)
+`(asset, clip, time)`. See [Rendering and Animation Design §3](RENDERING_DESIGN.md#3-skeletal-animation-architecture-active-8093)
 for why poses evaluate on the render thread for GPU skinning and lazily on the
 simulation thread only when a script queries a joint (no `ActivePose3D` stored
 in `SceneRegistry` snapshots or clones).

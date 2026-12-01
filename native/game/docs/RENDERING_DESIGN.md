@@ -32,37 +32,38 @@ Related docs:
   MSL, HLSL, and GLSL 300 es / 330 variants packaged into Qt resources (backend
   GPU drivers still compile MSL, GLSL, or DXBC/DXIL pipelines at runtime).
 
-## 2. Target 3D Render Pipeline (One File Per Pass)
+## 2. Modular 3D Render Pipeline (`Scene3D` Pass Architecture)
 
-`Scene3D.cpp` currently orchestrates shadows, sky, PBR opaque, transparent,
-decals, particles, post-processing, and HUD inside one monolithic file. The
-target design decomposes `Scene3D` into explicit pass modules (one file per
-pass, with declared input textures, output targets, and uniform layouts)
-matching the render graph below (`#8094`).
+`Scene3D.cpp` coordinates modular per-pass files (`Scene3DPassTypes.h`,
+`ShadowPass3D`, `Prepass3D`, `GtaoPass3D`, `ForwardPbrPass3D`, `Sky3D`,
+`Decals3D`, `Effects3D`, `PostFX3D`, `Hud3D`) with explicit pass input/output
+structs, GPU skinning (`pbr_skinned.vert`, `pbr_shadow_skinned.vert`,
+`entity_id_skinned.vert`), 3D hardware instancing (`pbr_instanced.vert`,
+`pbr_shadow_instanced.vert`), and `QRhi::Timestamps` frame timing (`#8094`,
+`#8093`, `#8079`, `#8084`).
 
 ```mermaid
 flowchart LR
-    P01["01. ShadowPass\n2-4 CSM + local casters\n(Target: spot maps, PCSS)"] --> P02["02. Prepass (Target)\nReverse-Z D32, Normals, EntityID"]
-    P02 --> P03["03. GtaoPass (Target)\nCompute horizon + 5x5 denoise"]
-    P03 --> P04["04. ForwardPbrPass\nGGX + IBL + PCF + height fog\n(Target: PCSS)"]
+    P01["01. ShadowPass3D\n2-4 CSM + local casters + instancing + GPU skinning\n(Target: spot maps, PCSS)"] --> P02["02. Prepass3D\nD32F Depth + R32_UINT EntityID picking\n(Target: Reverse-Z)"]
+    P02 --> P03["03. GtaoPass3D\nHorizon GTAO + 5x5 bilateral denoise -> R8 AO"]
+    P03 --> P04["04. ForwardPbrPass3D\nGGX + IBL + PCF + AO + instancing + GPU skinning\n(Target: PCSS)"]
     P04 --> P05["05. SkyboxPass\nProcedural / color sky\n(Target: HDRI cubemap, post-opaque order)"]
     P05 --> P06["06. DecalPass\nProjected world-space batches"]
     P06 --> P07["07. TransparentPass\nBack-to-front + depth fade + particles"]
-    P07 --> P08["08. BloomPass\nCurrent: 5-level Gaussian\n(Target: NaN-safe 13-tap down / tent up)"]
+    P07 --> P08["08. BloomPass\nNaN-safe Karis 13-tap down / 3x3 tent up"]
     P08 --> P09["09. TonemapPass\nAgX -> sRGB\n(Target: ACES / Neutral)"]
     P09 --> P10["10. AntialiasPass\nSMAA\n(Target: FXAA)"]
     P10 --> P11["11. OverlayAndHudPass\nScreen HUD\n(Target: Editor grid/gizmos/outlines)"]
 ```
 
-### Target Render Targets
+### Render Targets
 
 | Target | Format | Purpose | Status |
 |---|---|---|---|
-| Scene color | `RGBA16F` | Linear HDR lighting, reflections, transparents, particles | Active (`Scene3D`) |
-| Depth | `D32F` Reverse-Z | High far-plane precision, eliminates z-fighting on large levels | Target (currently standard Z) |
-| View normals | `RGBA16F` | Feeds compute GTAO and screen-space effects | Target |
-| Entity ID | `R32_UINT` | Exact GPU pixel picking and selection outlines in `game-editor` | Target |
-| Ambient occlusion | `R8` | Compute GTAO output sampled in `ForwardPbrPass` | Target |
+| Scene color | `RGBA16F` | Linear HDR lighting, reflections, transparents, particles | Active (`ForwardPbrPass3D`) |
+| Depth | `D32F` (Target: Reverse-Z) | Opaque, decal, transparent, and prepass depth | Active (standard Z, Reverse-Z Target) |
+| Entity ID | `R32_UINT` | Exact GPU pixel picking in `Prepass3D` and `game-editor` | Active (`Prepass3D`) |
+| Ambient occlusion | `R8` (`RGBA8` fallback) | Horizon GTAO + 5×5 bilateral denoise sampled in `ForwardPbrPass3D` | Active (`GtaoPass3D`, opt-in) |
 | Final display | `RGBA8` | Post-tonemap/AA output blitted to swapchain or QQuick item | Active (`PostFX3D`) |
 
 ### Per-Pass Contracts and Priority Upgrades
@@ -102,20 +103,13 @@ flowchart LR
    - Active: back-to-front sorted transparent surfaces with depth fade,
      interleaved with billboard, stretched, and mesh particle batches against
      transparent depth boundaries.
-8. **NaN-Safe Bloom (`PostFX3D`, Open Fix `#8091`):**
-   - Active: bright-pass extraction plus 5-level separable Gaussian blur
-     (`shaders/postfx.frag`), enforcing the 512 MiB post-processing texture
-     budget. Currently `postfx.frag` has no NaN/Inf sanitization (only
-     `pbr_fragment.glsl` clamps its own shader outputs).
-   - Priority fix (`#8091`): sanitize every HDR sample once at the bright-pass
-     read in `postfx.frag` using IEEE-754 float bit tests
-     (`(floatBitsToUint(c) & 0x7f800000u) == 0x7f800000u`) rather than
-     `isnan`/`isinf` (which fast-math shader compilers, including Metal by
-     default, can optimize away), replacing non-finite channels with `0.0` and
-     clamping to FP16-safe luminance (`<= 65504.0`). A single corrupt texel
-     must never blow out the bloom pyramid.
-   - Target (`#8094`): upgrade the blur chain to a 13-tap downsample / tent
-     upsample pyramid.
+8. **NaN-Safe 13-Tap / Tent Bloom (`PostFX3D`, Active `#8091` / `#8079`):**
+   - Bright-pass extraction sanitizes every HDR sample using IEEE-754 float bit
+     tests (`(floatBitsToUint(c) & 0x7f800000u) == 0x7f800000u`, safe under
+     Metal default fast-math), replacing non-finite channels with `0.0` and
+     clamping to FP16-safe luminance (`<= 65504.0`), with Karis-average firefly
+     suppression across 5-mip 13-tap downsample and 3×3 tent additive upsample
+     passes within the 512 MiB target budget.
 9. **Tonemap & Antialiasing (`PostFX3D`):**
    - Active: exposure scaling, AgX tone mapping, sRGB encoding, vignette, and
      SMAA (using embedded verified lookup tables documented in
@@ -127,12 +121,15 @@ flowchart LR
     - Target: editor grid, transform gizmos, and entity-ID selection outlines
       composited before the HUD in editor mode.
 
-## 3. Skeletal Animation Architecture (Target State, `#8093`)
+## 3. Skeletal Animation Architecture (Active, `#8093`)
 
-Currently `Scene3D.cpp` evaluates glTF animations on the Qt render thread via
-CPU vertex skinning, inverting a 4×4 matrix per joint per vertex every frame and
-re-uploading dynamic vertex buffers. This does not scale past a few dozen
-characters and prevents scripts from reading animated joint transforms.
+`AnimationSystem` (`src/presentation/AnimationSystem.{h,cpp}`) and `WorkerPool`
+(`src/core/WorkerPool.{h,cpp}`) evaluate glTF skins in parallel on the render
+thread into one per-frame dynamic joint-palette UBO (`128 × 3×4` `Affine3x4`),
+while `pbr_skinned.vert`, `pbr_shadow_skinned.vert`, and
+`entity_id_skinned.vert` perform GPU linear-blend skinning with cofactor
+normals over immutable vertex buffers (rigs exceeding 128 joints fall back
+cleanly with cofactor normals and normalized weights).
 
 ### End-to-End Target Design
 
@@ -180,13 +177,12 @@ flowchart LR
 
 ## 4. GPU Resource Cache and Lifetime Rules
 
-1. **Retain hidden dynamic caches across frames (Target, open in `#8091`):**
-   `Scene3D.cpp` currently clears `dynamicMeshes` and erases every unseen
-   `dynamic:` mesh each frame (and rebuilds skinned meshes every frame). Target
-   rule: never evict GPU vertex, index, or material caches solely because an
-   entity was hidden or frustum-culled for a frame. Evict cached GPU resources
-   only on entity despawn, scene change, document reload, or an explicit
-   LRU/memory cap.
+1. **Retain hidden dynamic caches across frames (Active, `#8091`):**
+   `Scene3D.cpp` retains dynamic GPU mesh caches across frames while
+   `(document.id, document.revision, activeSceneId, frame.generation)` and
+   prepared assets are unchanged, evicting only on scene/document change,
+   teardown, or bounded LRU limits (`256` entries / `32 MiB`). Static and
+   GPU-skinned mesh buffers stay immutable on the GPU.
 2. **Strict resource ceilings:** Every GPU cache (`Scene3D` meshes/textures,
    `Decals3D` projection buffers, `PostFX3D` transient targets, `Effects3D`
    particle vertex buffers) enforces deterministic byte and count limits and
