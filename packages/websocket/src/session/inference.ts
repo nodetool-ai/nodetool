@@ -107,7 +107,7 @@ export interface DirectMediaGenerationRequest {
   audioFormat?: string;
   /**
    * Music mode operation (MUSIC-MODE.md section 10). With `mode: "music"`
-   * it selects the music_task path; without it the plain text-to-music path
+   * it selects the timeline music generation path; without it the plain text-to-music path
    * runs (MD17).
    */
   music?: MusicGenerationRequest;
