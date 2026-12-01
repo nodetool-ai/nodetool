@@ -497,8 +497,12 @@ void MusicJobs::setCatalogProviders(const QStringList& local, const QStringList&
     for (const auto& provider : cloud) m_catalogLocal.insert(provider, false);
 }
 
-QVariantMap MusicJobs::musicSelection(const QString& task) const {
-    return nt::app::openTimelinePreferences()->value("music/selection/" + task).toMap();
+QString MusicJobs::selectedProvider(const QString& task) const {
+    return nt::app::openTimelinePreferences()->value("music/selection/" + task).toMap().value("provider").toString();
+}
+
+QString MusicJobs::selectedModel(const QString& task) const {
+    return nt::app::openTimelinePreferences()->value("music/selection/" + task).toMap().value("model").toString();
 }
 
 void MusicJobs::storeMusicSelection(const QString& task, const QString& provider, const QString& model) {

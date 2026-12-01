@@ -104,6 +104,11 @@ public:
     bool loaded() const { return m_loaded; }
     bool needsProviderSetup() const;
     Q_INVOKABLE bool hasAvailable(const QString& id, const QString& provider) const;
+    // Whether the list holds the model, whatever its execution state.
+    Q_INVOKABLE bool listsModel(const QString& id, const QString& provider) const;
+    // The id and provider of the first listed model, or an empty string.
+    Q_INVOKABLE QString firstModelId() const;
+    Q_INVOKABLE QString firstModelProvider() const;
     // Whether any listed model can be picked now.
     Q_INVOKABLE bool hasAnyAvailable() const;
     // An empty provider matches the first model with the id.

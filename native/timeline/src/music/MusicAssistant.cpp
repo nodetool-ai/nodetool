@@ -183,10 +183,11 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
     }
     const auto task = tool->task == MusicTask::Text2Music ? QStringLiteral("text_to_music") :
         tool->task == MusicTask::Lego ? QStringLiteral("music_inpaint:layer") : QStringLiteral("music_inpaint:replace");
-    auto selection = jobs.musicSelection(task);
-    if (selection.isEmpty()) selection = jobs.musicSelection(QStringLiteral("text_to_music"));
-    const auto provider = args.value("provider").toString(selection.value("provider").toString()).trimmed();
-    const auto modelName = args.value("model").toString(selection.value("model").toString()).trimmed();
+    // Without a stored choice for this operation, the Generate choice applies.
+    // The server refuses a model that cannot run the operation.
+    const auto key = jobs.selectedModel(task).isEmpty() ? QStringLiteral("text_to_music") : task;
+    const auto provider = args.value("provider").toString(jobs.selectedProvider(key)).trimmed();
+    const auto modelName = args.value("model").toString(jobs.selectedModel(key)).trimmed();
     for (const auto& field : {QStringLiteral("provider"), QStringLiteral("model")}) {
         if (args.contains(field) && args.value(field).toString().trimmed().isEmpty())
             return failure(field + QStringLiteral(" must be a non-empty string."));

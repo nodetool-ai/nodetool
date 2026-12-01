@@ -108,31 +108,35 @@ Rectangle {
         target: root.editor ? root.editor.timeline : null
         function onDocumentReplaced() { musicCatalog.reload() }
     }
-    property var preferred: ({})
+    // The stored choice for the operation. A stored model the catalog does not
+    // list gives way to the first listed one, and an automatic choice is
+    // stored only when no choice is stored yet.
+    property string preferredProvider: ""
+    property string preferredModel: ""
     function restoreChoice() {
-        preferred = jobs ? jobs.musicSelection(selectionKey) : ({})
+        preferredProvider = jobs ? jobs.selectedProvider(selectionKey) : ""
+        preferredModel = jobs ? jobs.selectedModel(selectionKey) : ""
     }
-    readonly property var choice: {
-        if (!musicCatalog.loaded || musicCatalog.loading) return ({})
-        const choices = musicCatalog.models.filter(m => (m.supported_tasks || []).includes(requiredTask)
-            && (!inpaintMode || (m.inpaint_modes || ["replace"]).includes(inpaintMode)))
-        return choices.find(m => m.id === preferred.model && m.provider === preferred.provider) || choices[0] || ({})
-    }
-    readonly property string model: choice.id || ""
-    readonly property string provider: choice.provider || ""
+    readonly property bool catalogReady: musicCatalog.loaded && !musicCatalog.loading
+    readonly property bool keepPreferred: catalogReady && preferredModel !== ""
+        && musicCatalog.listsModel(preferredModel, preferredProvider)
+    readonly property string model: !catalogReady ? "" : keepPreferred ? preferredModel : musicCatalog.firstModelId()
+    readonly property string provider: !catalogReady ? "" : keepPreferred ? preferredProvider : musicCatalog.firstModelProvider()
     function saveChoice() {
-        if (jobs && choice.id && choice.provider && !jobs.musicSelection(selectionKey).model) {
-            jobs.storeMusicSelection(selectionKey, choice.provider, choice.id)
+        if (jobs && model !== "" && provider !== "" && jobs.selectedModel(selectionKey) === "") {
+            jobs.storeMusicSelection(selectionKey, provider, model)
             restoreChoice()
         }
     }
-    onChoiceChanged: Qt.callLater(saveChoice)
+    onModelChanged: Qt.callLater(saveChoice)
+    onProviderChanged: Qt.callLater(saveChoice)
     onJobsChanged: {
         restoreChoice()
         if (musicCatalog) musicCatalog.updateProviders()
     }
-    readonly property var aceSetup: provider === "acestep" ? setup : null
-    onAceSetupChanged: { if (aceSetup && (aceSetup.state === "checking" || aceSetup.state === "offline")) aceSetup.refresh() }
+    // The ACE-Step setup applies only to the acestep provider.
+    readonly property bool aceSelected: provider === "acestep" && !!setup
+    onAceSelectedChanged: { if (aceSelected && (setup.state === "checking" || setup.state === "offline")) setup.refresh() }
     // The last refusal of a submission, cleared by the next edit of the inputs.
     property string submitError: ""
     onPromptChanged: submitError = ""
@@ -140,7 +144,7 @@ Rectangle {
 
     // The server can run the chosen operation (BE-5). Add instrument needs the base model too.
     readonly property bool setupSatisfied: provider !== "acestep" || !!setup && (setup.remote || (setup.ready && setup.modelPresent(model) && (operation !== "lego" || setup.addInstrumentReady)))
-    readonly property bool setupShown: !!aceSetup && operation !== ""
+    readonly property bool setupShown: aceSelected && operation !== ""
         && (setup.state === "setup" || (setup.state === "ready" && !setupSatisfied))
     readonly property bool generateEnabled: model !== "" && operation !== "" && prompt.trim() !== "" && setupSatisfied
         && !!jobs && jobs.activeCount < 8
@@ -150,8 +154,8 @@ Rectangle {
         if (musicCatalog.loading) return qsTr("Loading music models…")
         if (!model) return qsTr("No music model supports this operation.")
         if (provider === "acestep" && (!setup || setup.state === "offline")) return qsTr("Open a timeline from a NodeTool server to generate music.")
-        if (aceSetup && setup.state === "checking") return qsTr("Checking the music engine on the server…")
-        if (aceSetup && setup.state === "error") return setup.message || qsTr("The server did not answer. Check that it is running.")
+        if (aceSelected && setup.state === "checking") return qsTr("Checking the music engine on the server…")
+        if (aceSelected && setup.state === "error") return setup.message || qsTr("The server did not answer. Check that it is running.")
         if (!setupSatisfied) return qsTr("Set up music generation first.")
         if (prompt.trim() === "") return qsTr("Describe the part to generate.")
         if (jobs && jobs.activeCount >= 8) return qsTr("Eight jobs are active on this timeline. Wait for one to finish.")
@@ -480,7 +484,8 @@ Rectangle {
                         }
                         onSelected: m => {
                             root.jobs.storeMusicSelection(root.selectionKey, m.provider, m.id)
-                            root.preferred = {provider: m.provider, model: m.id}
+                            root.preferredProvider = m.provider
+                            root.preferredModel = m.id
                         }
                     }
                 }
@@ -495,7 +500,7 @@ Rectangle {
                     visible: root.setupShown
                     width: parent.width
                     setup: root.setup
-                    needsBase: !!root.aceSetup && root.aceSetup.state === "ready" && !root.setupSatisfied
+                    needsBase: root.aceSelected && root.setup.state === "ready" && !root.setupSatisfied
                 }
                 Ui.EditorButton {
                     objectName: "musicGenerate"
@@ -519,7 +524,7 @@ Rectangle {
                 }
                 Ui.Banner {
                     objectName: "musicSetupError"
-                    visible: !!root.aceSetup && root.setup.state === "error"
+                    visible: root.aceSelected && root.setup.state === "error"
                     width: parent.width
                     status: Ui.Status.Error
                     message: root.generateReason
@@ -540,7 +545,7 @@ Rectangle {
             Column {
                 width: parent.width
                 spacing: Ui.Metrics.sm
-                SectionHeader { title: qsTr("JOBS"); note: root.aceSetup && !root.aceSetup.remote ? qsTr("one at a time on this machine") : "" }
+                SectionHeader { title: qsTr("JOBS"); note: root.aceSelected && !root.setup.remote ? qsTr("one at a time on this machine") : "" }
                 MusicJobList {
                     width: parent.width
                     jobs: root.jobs
@@ -563,7 +568,7 @@ Rectangle {
             // 8. The backend status line.
             Row {
                 objectName: "musicBackendStatus"
-                visible: !!root.aceSetup
+                visible: root.aceSelected
                 width: parent.width
                 spacing: Ui.Metrics.sm
                 Ui.StatusDot {

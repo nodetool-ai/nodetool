@@ -241,12 +241,12 @@ private slots:
         selection()->set("c", barFrame(9), barFrame(13));
         QTRY_COMPARE(panel()->property("model").toString(), QStringLiteral("compose"));
         QCOMPARE(panel()->property("provider").toString(), QStringLiteral("studio"));
-        QCOMPARE(jobs()->musicSelection("text_to_music").value("model").toString(), QStringLiteral("turbo"));
+        QCOMPARE(jobs()->selectedModel("text_to_music"), QStringLiteral("turbo"));
         auto* picker = inPanel("musicModel")->property("popup").value<QObject*>();
         QVERIFY(picker);
         QVERIFY(QMetaObject::invokeMethod(picker, "choose", Q_ARG(QVariant, "strings"), Q_ARG(QVariant, "studio")));
         QTRY_COMPARE(panel()->property("model").toString(), QStringLiteral("strings"));
-        QCOMPARE(jobs()->musicSelection("text_to_music").value("model").toString(), QStringLiteral("strings"));
+        QCOMPARE(jobs()->selectedModel("text_to_music"), QStringLiteral("strings"));
         panel()->setProperty("prompt", "warm keys");
         QVERIFY(inPanel("musicGenerate")->isEnabled());
         QVERIFY(!inPanel("musicSetupView")->isVisible());

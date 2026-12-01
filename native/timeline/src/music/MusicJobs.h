@@ -202,7 +202,8 @@ public:
     Q_INVOKABLE void setCatalogProviders(const QStringList& local, const QStringList& cloud);
     // The provider and model last chosen for a provider task
     // ("text_to_music", "music_inpaint:replace", or "music_inpaint:layer"), kept in the timeline preferences.
-    Q_INVOKABLE QVariantMap musicSelection(const QString& task) const;
+    Q_INVOKABLE QString selectedProvider(const QString& task) const;
+    Q_INVOKABLE QString selectedModel(const QString& task) const;
     Q_INVOKABLE void storeMusicSelection(const QString& task, const QString& provider, const QString& model);
     // The expected run time of a window of `requestFrames` for this task and
     // model, from the stored average. 0: no job of that kind has finished.
