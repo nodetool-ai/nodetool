@@ -405,7 +405,7 @@ for (const target of vmIsolatedLowerTargets) {
 }
 
 // Rule 1c: game_scripts direct dependencies are strictly allowlisted.
-const allowedGameScriptsDirectDeps = new Set(["game_document", "game_quickjs"]);
+const allowedGameScriptsDirectDeps = new Set(["game_document", "game_quickjs", "game_luau"]);
 for (const dep of directLinks.get("game_scripts") ?? []) {
   if (!allowedGameScriptsDirectDeps.has(dep)) {
     violations.push(

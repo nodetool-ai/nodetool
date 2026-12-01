@@ -27,6 +27,16 @@
     "license": "MIT",
     "notice": "LICENSE"
   },
+  "luau": {
+    "version": "0.748",
+    "url": "https://github.com/luau-lang/luau/archive/refs/tags/0.748.tar.gz",
+    "sha256": "810b13d1480a7a2efa66fe356d7e551d2ba3548823a69a4df5a6597f2beb35e5",
+    "license": "MIT",
+    "notices": [
+      "LICENSE.txt",
+      "lua_LICENSE.txt"
+    ]
+  },
   "miniaudio": {
     "source": "../audio-io/third_party/miniaudio.h",
     "sha256": "9019743287e443c55e5737a7297f38e5e358561701d6db2d905afb114390c410",
