@@ -157,6 +157,38 @@ QString localAssetDir() {
   }
   return QDir(nodetoolDataDir()).filePath("assets");
 }
+// The asset ids that a node value names, through `asset://<id>` URIs and
+// `asset_id` keys, at any depth.
+void collectAssetIds(const QJsonValue &value, QSet<QString> &ids) { // json-boundary: dynamic node property values
+  if (value.isString()) {
+    const auto text = value.toString();
+    if (!text.startsWith(QLatin1String("asset://"))) { return; }
+    auto id = text.mid(8).section(QLatin1Char('/'), 0, 0).section(QLatin1Char('?'), 0, 0).section(QLatin1Char('#'), 0, 0);
+    id = id.section(QLatin1Char('.'), 0, 0);
+    if (!id.isEmpty()) { ids.insert(id); }
+  } else if (value.isArray()) {
+    for (const auto &item : value.toArray()) { collectAssetIds(item, ids); }
+  } else if (value.isObject()) {
+    const auto object = value.toObject();
+    for (auto it = object.begin(); it != object.end(); ++it) {
+      if (it.key() == QLatin1String("asset_id") && it.value().isString() && !it.value().toString().isEmpty()) {
+        ids.insert(it.value().toString());
+      } else {
+        collectAssetIds(it.value(), ids);
+      }
+    }
+  }
+}
+// Whether the local asset store holds the asset, under the local user's
+// folder or at its root, with or without an extension.
+bool localAssetExists(const QString &id) {
+  const QDir root(localAssetDir());
+  const QStringList names{id, id + QStringLiteral(".*")};
+  for (const auto &dir : {QDir(root.filePath(QStringLiteral("1"))), root}) {
+    if (!dir.entryList(names, QDir::Files).isEmpty()) { return true; }
+  }
+  return false;
+}
 // One loaded guest serves every session in the process. Sessions live on the
 // GUI thread, so the weak reference needs no lock. Runs get the local
 // workspace and asset store, the GPU, and native media with the encoders the
@@ -222,8 +254,19 @@ bool WorkflowSession::runsLocallyTyped(const schema::GraphNode &node) const {
 }
 bool WorkflowSession::runsLocally(const QJsonObject &node) const { // json-boundary: GraphRunner JSON wire check
   if (!localRunnerReady() || !isPersonalProject(runProject(workflow()))) { return false; }
+  if (!assetsAreLocal(QJsonArray{node})) { return false; }
   const QJsonObject graph{{"nodes", QJsonArray{node}}, {"edges", QJsonArray{}}}; // json-boundary: GraphRunner JSON wire check
   return m_localRunner->canRun(QJsonDocument(graph).toJson(QJsonDocument::Compact).toStdString()); // json-boundary: GraphRunner JSON wire codec
+}
+bool WorkflowSession::assetsAreLocal(const QJsonArray &nodes) const { // json-boundary: GraphRunner JSON wire check
+  QSet<QString> ids;
+  for (const auto &node : nodes) { collectAssetIds(node.toObject()["data"], ids); }
+  for (const auto &id : ids) {
+    if (m_localAssets.contains(id)) { continue; }
+    if (!localAssetExists(id)) { return false; }
+    m_localAssets.insert(id);
+  }
+  return true;
 }
 WorkflowSession::WorkflowSession(QObject *parent)
     : QObject(parent), m_autosave(this, [this] { flushAutosave(); }), m_history(&m_generations, this), m_network(this),
@@ -1363,11 +1406,13 @@ QString WorkflowSession::submitRunJson(const QJsonObject &snapshot, const QJsonO
   const auto project = runProjectTyped(fullSnapshot);
   const bool personal = isPersonalProject(project);
   const bool runnable = localRunnerReady() && m_localRunner->canRun(graphJson);
-  const bool inProcess = personal && runnable;
+  const bool assetsLocal = assetsAreLocal(nodes);
+  const bool inProcess = personal && runnable && assetsLocal;
   if (localOnly && !inProcess) { return {}; }
   if (!inProcess && !m_connected) {
-    emit errorOccurred(runnable ? tr("Connect to the server to run workflows of a project. Local runs write only to Personal's folder.")
-                                : tr("Connect before running"));
+    emit errorOccurred(!runnable    ? tr("Connect before running")
+                       : !personal  ? tr("Connect to the server to run workflows of a project. Local runs write only to Personal's folder.")
+                                    : tr("Connect to the server to run this workflow. It uses assets that are not on this computer."));
     return {};
   }
   const auto retained = queue();

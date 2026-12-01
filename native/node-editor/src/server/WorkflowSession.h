@@ -63,7 +63,9 @@ public:
   bool localRunnerReady() const;
   // Whether the in-process runner supports this node's type and the open
   // workflow may run in process. The runner writes into Personal's folder, so
-  // a workflow of another project runs on the server.
+  // a workflow of another project runs on the server. It reads assets only
+  // from the local store, so a node that names an asset missing there runs on
+  // the server, where an account on a remote server keeps its assets.
   bool runsLocallyTyped(const schema::GraphNode &node) const;
   bool runsLocally(const QJsonObject &node) const; // json-boundary: legacy JSON overload
   // The tab's project: empty for Personal. Every socket open sends it as
@@ -274,6 +276,11 @@ private:
   std::shared_ptr<gr::GraphRunner> m_localRunner;
   std::shared_ptr<LocalRunRelay> m_localRelay;
   QSet<QString> m_inProcessRuns;
+  // Whether the local asset store holds every asset that these nodes name.
+  bool assetsAreLocal(const QJsonArray &nodes) const; // json-boundary: GraphRunner JSON wire check
+  // Asset ids found in the local store. A found file stays, so only misses
+  // look again. GUI thread only.
+  mutable QSet<QString> m_localAssets;
   QNetworkAccessManager m_network;
   QWebSocket m_socket;
   QUrl m_base;

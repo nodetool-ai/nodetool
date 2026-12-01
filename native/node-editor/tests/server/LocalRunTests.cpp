@@ -309,6 +309,55 @@ private slots:
     QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, id), QString("completed"), 30000);
     QCOMPARE(runtime.nodeState("out").outputs.value_or(QJsonObject{})["width"].toInt(), 3);
   }
+  // An account on a remote server keeps its assets there. The runner reads
+  // only the local store, so a graph that names an asset missing from it runs
+  // on the server instead of failing in process with zero bytes.
+  void missingAssetsRunOnTheServer() {
+    const QString assetId = "8bad8c1e62ae4092abd2cb3371c01a01";
+    const QJsonObject ref{{"type", "audio"}, {"uri", "asset://" + assetId}, {"asset_id", assetId}};
+    const auto audio = node("a", "nodetool.constant.Audio", {{"value", ref}});
+    QJsonArray nodes{audio, node("info", "nodetool.audio.GetAudioInfo", {}),
+                     node("out", "nodetool.output.Output", {{"name", "channels"}})};
+    QJsonArray edges{edge("e1", "a", "output", "info", "audio"), edge("e2", "info", "channels", "out", "value")};
+    const QJsonObject workflow{{"id", "wf-remote-asset"}, {"name", "Remote asset"},
+                               {"graph", QJsonObject{{"nodes", nodes}, {"edges", edges}}}};
+    WorkflowSession session;
+    QTRY_VERIFY_WITH_TIMEOUT(session.localRunnerReady(), 60000);
+    session.setSnapshot(workflow);
+    QVERIFY(!session.runsLocally(audio));
+    QSignalSpy errors(&session, &WorkflowSession::errorOccurred);
+    QVERIFY(session.run(workflow).isEmpty());
+    QCOMPARE(errors.count(), 1);
+    QCOMPARE(errors.first().first().toString(),
+             QString("Connect to the server to run this workflow. It uses assets that are not on this computer."));
+    QVERIFY(session.runPreview(workflow, {"out"}, {}, true).isEmpty());
+    QCOMPARE(errors.count(), 1);
+
+    QWebSocketServer server("remote asset run", QWebSocketServer::NonSecureMode);
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QList<QJsonObject> runs;
+    connect(&server, &QWebSocketServer::newConnection, this, [&] {
+      auto *peer = server.nextPendingConnection();
+      peer->setParent(&server);
+      connect(peer, &QWebSocket::binaryMessageReceived, this, [&](const QByteArray &bytes) {
+        const auto message = decodeMsgPack(bytes);
+        if (message && message->toObject()["command"] == "run_job") { runs.append(message->toObject()["data"].toObject()); }
+      });
+    });
+    session.connectToServer(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), {});
+    QTRY_VERIFY(session.connected());
+    const auto remote = session.run(workflow);
+    QVERIFY(!remote.isEmpty());
+    QVERIFY(!session.runsInProcess(remote));
+    QTRY_COMPARE(runs.size(), 1);
+
+    // Once the asset is in the local store, the same graph runs in process.
+    QVERIFY(QDir(m_assets.path()).mkpath("1"));
+    QFile file(QDir(m_assets.path()).filePath("1/" + assetId + ".wav"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.close();
+    QVERIFY(session.runsLocally(audio));
+  }
   // A GPU image output stays in this process: messages carry a local-media://
   // URI, the resolver turns it into a preview file, saving writes a PNG, and
   // the image goes when its session does.
