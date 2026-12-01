@@ -20,6 +20,13 @@
     "license": "MIT",
     "notice": "LICENSE.MIT"
   },
+  "entt": {
+    "version": "3.14.0",
+    "url": "https://github.com/skypjack/entt/archive/refs/tags/v3.14.0.tar.gz",
+    "sha256": "e31f6e95a30e2977a50449ef9a607a9ff40febe6f9da2a8144a183f8606f7719",
+    "license": "MIT",
+    "notice": "LICENSE"
+  },
   "miniaudio": {
     "source": "../audio-io/third_party/miniaudio.h",
     "sha256": "9019743287e443c55e5737a7297f38e5e358561701d6db2d905afb114390c410",

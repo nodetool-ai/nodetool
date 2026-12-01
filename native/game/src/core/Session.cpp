@@ -3046,12 +3046,12 @@ Json Session::captureCheckpoint() const {
                  {"score", score_},
                  {"seed", seed_},
                  {"usedIds", usedIds_},
-                 {"physics", schema::toJson(physics_->snapshotTyped().raw)},
+                 {"physics", boundary::physicsSnapshotToJson(physics_->snapshotTyped())},
                  {"cameraState", std::move(cameraState)},
                  {"uiOverrides", std::move(uiOverrides)}};
   if (particlePresentation_) {
     result["particlePresentation"] =
-        schema::toJson(particlePresentation_->snapshotTyped().raw);
+        boundary::particleSnapshot3DToJson(particlePresentation_->snapshotTyped());
   }
   return result;
 }
@@ -3190,7 +3190,7 @@ void Session::restoreUnchecked(const Json &s) {
     entities_.push_back(boundary::runtimeEntityFromJson(item, is2D_));
   }
   createSpatialWorld();
-  physics_->restoreTyped(PhysicsSnapshot{schema::fromJson_OpaqueJson(s.at("physics"))});
+  physics_->restoreTyped(boundary::physicsSnapshotFromJson(s.at("physics")));
   tick_ = s.at("tick").get<std::uint64_t>();
   generation_ = s.at("generation").get<std::uint64_t>();
   rng_ = s.at("rngState").get<std::uint32_t>();
@@ -3245,7 +3245,7 @@ void Session::restoreUnchecked(const Json &s) {
   }
   if (particlePresentation_) {
     particlePresentation_->restoreTyped(
-        ParticleSnapshot3D{schema::fromJson_OpaqueJson(s.at("particlePresentation"))});
+        boundary::particleSnapshot3DFromJson(s.at("particlePresentation")));
   }
   music_.clear();
   for (const auto &m : s.at("music")) {

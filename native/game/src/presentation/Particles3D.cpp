@@ -1,5 +1,4 @@
 #include "Particles3D.h"
-#include "NativeGameJsonCodec.h"
 #include "core/Error.h"
 #include <algorithm>
 #include <array>
@@ -16,9 +15,7 @@
 
 namespace nodetool::game {
 namespace {
-using Json = nlohmann::json;
 constexpr std::size_t MaxParticles = 8192, MaxEmitters = 1024;
-constexpr std::size_t MaxStateBytes = 8 * 1024 * 1024;
 constexpr double SameTime = 1e-9, Seconds = 1. / 60;
 using Vec = std::array<double, 3>;
 using Quat = std::array<double, 4>;
@@ -337,24 +334,6 @@ std::size_t maxParticlesOf(const schema::NativeGameParticleEmitter &definition) 
              ? static_cast<std::size_t>(definition.maxParticles)
              : 0;
 }
-void validateJsonEmitter(const Json &definition) {
-  if (!definition.is_object()) {
-    throw Error("unsupported", "Unsupported native particle emitter branch");
-  }
-  if (definition.contains("sprite") ||
-      !definition.value("onDeath", Json::array()).empty() ||
-      definition.contains("speedOverLifetime") ||
-      !definition.value("color", Json("#ffffff")).is_string()) {
-    throw Error("unsupported", "Unsupported native particle emitter branch");
-  }
-  if (definition.contains("render")) {
-    const auto &render = definition.at("render");
-    if (!render.is_object() || !render.contains("kind") ||
-        !render.at("kind").is_string()) {
-      throw Error("unsupported", "Unsupported native particle render style");
-    }
-  }
-}
 } // namespace
 
 struct ParticlePresentation3D::State {
@@ -650,87 +629,75 @@ ParticlePresentation3D::frameTyped() const {
 }
 
 ParticleSnapshot3D ParticlePresentation3D::snapshotTyped() const {
-  Json emitters = Json::array();
+  ParticleSnapshot3D result;
+  result.scene = state_->scene;
+  result.tick = state_->tick;
+  result.emitters.reserve(state_->emitters.size());
   for (const auto &e : state_->emitters) {
-    emitters.push_back(
-        {{"entityId", e.entityId},
-         {"emitterId", e.emitterId},
-         {"definition",
-          schema::toJson(normalizeDefinitionForSnapshot(e.definition))},
-         {"random", e.random},
-                        {"time", e.time},
-                        {"accumulator", e.accumulator},
-                        {"pending", e.pending},
-                        {"attached", e.attached},
-                        {"playing", e.playing},
-                        {"position", e.transform.position},
-                        {"rotation", e.transform.rotation},
-                        {"scale", e.transform.scale},
-                        {"particles", e.particles}});
+    ParticleEmitterSnapshot3D snap;
+    snap.entityId = e.entityId;
+    snap.emitterId = e.emitterId;
+    snap.definition = normalizeDefinitionForSnapshot(e.definition);
+    snap.random = e.random;
+    snap.time = e.time;
+    snap.accumulator = e.accumulator;
+    snap.pending = e.pending;
+    snap.attached = e.attached;
+    snap.playing = e.playing;
+    snap.position = e.transform.position;
+    snap.rotation = e.transform.rotation;
+    snap.scale = e.transform.scale;
+    snap.particles = e.particles;
+    result.emitters.push_back(std::move(snap));
   }
-  Json result = {{"scene", state_->scene},
-                 {"tick", state_->tick ? Json(*state_->tick) : Json(nullptr)},
-                 {"emitters", std::move(emitters)}};
-  auto dumped = result.dump();
-  if (dumped.size() > MaxStateBytes) {
-    throw Error("resource_limit", "Native particle snapshot budget exceeded");
-  }
-  return ParticleSnapshot3D{schema::OpaqueJson{std::move(dumped)}};
+  return result;
 }
 
 void ParticlePresentation3D::restoreTyped(const ParticleSnapshot3D &saved) {
-  if (saved.raw.raw.size() > MaxStateBytes) {
-    throw Error("snapshot", "Invalid native particle snapshot");
-  }
-  Json parsed;
-  try {
-    parsed = schema::toJson(saved.raw);
-  } catch (const std::exception &) {
-    throw Error("snapshot", "Invalid native particle snapshot");
-  }
-  if (!parsed.is_object() || !parsed.contains("scene") ||
-      !parsed.at("scene").is_string() || !parsed.contains("tick") ||
-      !parsed.contains("emitters") || !parsed.at("emitters").is_array() ||
-      parsed.at("emitters").size() > MaxEmitters) {
+  if (saved.emitters.size() > MaxEmitters) {
     throw Error("snapshot", "Invalid native particle snapshot");
   }
   auto nextState = std::make_unique<State>();
-  nextState->scene = parsed.at("scene").get<std::string>();
-  if (!parsed.at("tick").is_null()) {
-    nextState->tick = parsed.at("tick").get<std::uint64_t>();
-  }
+  nextState->scene = saved.scene;
+  nextState->tick = saved.tick;
   std::set<std::pair<std::string, std::string>> ids;
-  for (const auto &value : parsed.at("emitters")) {
+  nextState->emitters.reserve(saved.emitters.size());
+  for (const auto &value : saved.emitters) {
     Emitter e;
-    e.entityId = value.at("entityId").get<std::string>();
-    e.emitterId = value.at("emitterId").get<std::string>();
+    e.entityId = value.entityId;
+    e.emitterId = value.emitterId;
     if (!ids.emplace(e.entityId, e.emitterId).second) {
       throw Error("snapshot", "Duplicate native particle emitter");
     }
-    const auto &rawDefinition = value.at("definition");
-    validateJsonEmitter(rawDefinition);
-    e.definition = schema::fromJson_NativeGameParticleEmitter(rawDefinition);
+    e.definition = value.definition;
     supported(e.definition);
-    e.random = value.at("random").get<std::uint32_t>();
-    e.time = value.at("time").get<double>();
-    e.accumulator = value.at("accumulator").get<double>();
-    e.pending = value.at("pending").get<std::uint32_t>();
-    e.attached = value.at("attached").get<bool>();
-    e.playing = value.at("playing").get<bool>();
-    e.transform.position = value.at("position").get<Vec>();
-    e.transform.rotation = value.at("rotation").get<Quat>();
-    e.transform.scale = value.at("scale").get<Vec>();
-    e.particles = value.at("particles").get<std::vector<Particle>>();
+    if (std::holds_alternative<schema::OpaqueJson>(e.definition.shape)) {
+      throw Error("unsupported", "Unsupported native particle shape");
+    }
+    e.random = value.random;
+    e.time = value.time;
+    e.accumulator = value.accumulator;
+    e.pending = value.pending;
+    e.attached = value.attached;
+    e.playing = value.playing;
+    e.transform.position = value.position;
+    e.transform.rotation = value.rotation;
+    e.transform.scale = value.scale;
+    e.particles = value.particles;
     nextState->count += e.particles.size();
+    const auto allFinite = [](const auto &arr) {
+      return std::all_of(arr.begin(), arr.end(),
+                         [](double v) { return std::isfinite(v); });
+    };
     if (nextState->count > MaxParticles ||
         e.particles.size() > maxParticlesOf(e.definition) ||
-        !std::isfinite(e.time) || !std::isfinite(e.accumulator)) {
+        !std::isfinite(e.time) || !std::isfinite(e.accumulator) ||
+        !allFinite(e.transform.position) || !allFinite(e.transform.rotation) ||
+        !allFinite(e.transform.scale)) {
       throw Error("snapshot", "Invalid native particle count or clock");
     }
     for (const auto &p : e.particles) {
-      if (!std::all_of(p.begin(), p.end(),
-                       [](double v) { return std::isfinite(v); }) ||
-          p[6] < 0 || p[7] <= 0 || p[6] >= p[7]) {
+      if (!allFinite(p) || p[6] < 0 || p[7] <= 0 || p[6] >= p[7]) {
         throw Error("snapshot", "Invalid native particle payload");
       }
     }

@@ -39,6 +39,12 @@ Json spatialQueryResultToJson(const SpatialQueryResult &result);
 PhysicsCommand physicsCommandFromJson(const Json &value, bool is2D);
 Json physicsCommandToJson(const PhysicsCommand &command);
 
+PhysicsSnapshot physicsSnapshotFromJson(const Json &value);
+Json physicsSnapshotToJson(const PhysicsSnapshot &snapshot);
+
+ParticleSnapshot3D particleSnapshot3DFromJson(const Json &value);
+Json particleSnapshot3DToJson(const ParticleSnapshot3D &snapshot);
+
 AudioEvent audioEventFromJson(const Json &value);
 Json audioEventToJson(const AudioEvent &event);
 

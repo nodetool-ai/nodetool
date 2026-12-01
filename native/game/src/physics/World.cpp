@@ -19,7 +19,6 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
 #include <Jolt/RegisterTypes.h>
-#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -97,38 +96,6 @@ Vec3 fromJoltVec(JPH::Vec3Arg v) {
 Vec3 fromJoltPos(JPH::RVec3Arg v) {
   return Vec3{static_cast<double>(v.GetX()), static_cast<double>(v.GetY()),
               static_cast<double>(v.GetZ())};
-}
-
-std::string encode(const std::string &s) {
-  static constexpr char hex[] = "0123456789abcdef";
-  std::string out;
-  out.reserve(s.size() * 2);
-  for (unsigned char c : s) {
-    out.push_back(hex[c >> 4]);
-    out.push_back(hex[c & 15]);
-  }
-  return out;
-}
-
-std::string decode(const std::string &s) {
-  if (s.size() % 2 || s.size() > 32 * 1024 * 1024) {
-    throw Error("snapshot_error", "Invalid physics bytes");
-  }
-  std::string out;
-  out.reserve(s.size() / 2);
-  auto digit = [](char c) {
-    if (c >= '0' && c <= '9') {
-      return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-      return c - 'a' + 10;
-    }
-    throw Error("snapshot_error", "Invalid physics bytes");
-  };
-  for (std::size_t i = 0; i < s.size(); i += 2) {
-    out.push_back(char(digit(s[i]) * 16 + digit(s[i + 1])));
-  }
-  return out;
 }
 
 struct JoltRuntime {
@@ -679,58 +646,53 @@ SpatialQueryResult PhysicsWorld::queryTyped(const SpatialQuery &query) const {
 }
 
 PhysicsSnapshot PhysicsWorld::snapshotTyped() const {
-  using Json = nlohmann::json;
+  PhysicsSnapshot3D snap;
   JPH::StateRecorderImpl stream;
   impl_->world.SaveState(stream);
-  Json characters = Json::object();
+  const auto &worldBytes = stream.GetData();
+  snap.joltStateBytes.assign(
+      reinterpret_cast<const std::uint8_t *>(worldBytes.data()),
+      reinterpret_cast<const std::uint8_t *>(worldBytes.data()) +
+          worldBytes.size());
   for (const auto &[id, c] : impl_->characters) {
     JPH::StateRecorderImpl saved;
     c->SaveState(saved);
-    characters[id] = encode(saved.GetData());
+    const auto &charBytes = saved.GetData();
+    snap.characterStateBytes[id].assign(
+        reinterpret_cast<const std::uint8_t *>(charBytes.data()),
+        reinterpret_cast<const std::uint8_t *>(charBytes.data()) +
+            charBytes.size());
   }
-  Json pairs = Json::array();
+  snap.activeContacts.reserve(impl_->activeContacts.size());
   for (const auto &[pair, sensor] : impl_->activeContacts) {
-    pairs.push_back({pair.first, pair.second, sensor});
+    snap.activeContacts.push_back(
+        PhysicsContactPair3D{pair.first, pair.second, sensor});
   }
-  Json bodyIds = Json::object();
   for (const auto &[id, body] : impl_->bodies) {
-    bodyIds[id] = body.GetIndexAndSequenceNumber();
+    snap.bodyIds[id] = body.GetIndexAndSequenceNumber();
   }
-  const Json snap = {{"bodyIds", bodyIds},
-                     {"nextCharacterId", impl_->nextCharacterId},
-                     {"world", encode(stream.GetData())},
-                     {"characters", characters},
-                     {"contacts", pairs}};
-  return PhysicsSnapshot{schema::OpaqueJson{snap.dump()}};
+  snap.nextCharacterId = impl_->nextCharacterId;
+  return PhysicsSnapshot{std::move(snap)};
 }
 
 void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
-  using Json = nlohmann::json;
-  if (saved.raw.raw.empty()) {
-    throw Error("snapshot_error", "Empty physics snapshot");
+  const auto *snap = std::get_if<PhysicsSnapshot3D>(&saved.data);
+  if (!snap) {
+    throw Error("snapshot_error", "Invalid 3D physics snapshot");
   }
-  Json parsed;
-  try {
-    parsed = Json::parse(saved.raw.raw);
-  } catch (const Json::exception &err) {
-    throw Error("snapshot_error",
-                std::string("Invalid physics snapshot JSON: ") + err.what());
-  }
-  if (!parsed.is_object() || !parsed.contains("bodyIds") ||
-      !parsed.at("bodyIds").is_object()) {
-    throw Error("snapshot_error", "Invalid physics snapshot");
+  if (snap->joltStateBytes.empty() ||
+      snap->joltStateBytes.size() > 16 * 1024 * 1024) {
+    throw Error("snapshot_error", "Invalid physics world state");
   }
   std::map<std::string, JPH::uint32> bodyIds;
-  for (const auto &[id, rawId] : parsed.at("bodyIds").items()) {
-    bodyIds[id] = rawId.get<JPH::uint32>();
+  for (const auto &[id, rawId] : snap->bodyIds) {
+    bodyIds[id] = static_cast<JPH::uint32>(rawId);
   }
-  const auto nextCharacterId = parsed.at("nextCharacterId").get<std::uint32_t>();
   std::map<std::pair<JPH::uint32, JPH::uint32>, bool> contacts;
-  for (const auto &c : parsed.value("contacts", Json::array())) {
-    contacts[{c.at(0).get<JPH::uint32>(), c.at(1).get<JPH::uint32>()}] =
-        c.at(2).get<bool>();
+  for (const auto &c : snap->activeContacts) {
+    contacts[{static_cast<JPH::uint32>(c.bodyA),
+              static_cast<JPH::uint32>(c.bodyB)}] = c.sensor;
   }
-  const auto bytes = decode(parsed.at("world").get<std::string>());
 
   auto next = std::make_unique<Impl>(impl_->authored, &bodyIds);
   if (next->bodies.size() != bodyIds.size()) {
@@ -742,20 +704,26 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
       throw Error("snapshot_error", "Unknown physics body identity");
     }
   }
-  next->nextCharacterId = nextCharacterId;
+  next->nextCharacterId = snap->nextCharacterId;
   next->activeContacts = std::move(contacts);
 
   JPH::StateRecorderImpl stream;
-  stream.WriteBytes(bytes.data(), bytes.size());
+  stream.WriteBytes(
+      reinterpret_cast<const char *>(snap->joltStateBytes.data()),
+      snap->joltStateBytes.size());
   stream.Rewind();
   if (!next->world.RestoreState(stream) || stream.IsFailed()) {
     throw Error("snapshot_error", "Invalid physics world state");
   }
-  const auto &savedCharacters = parsed.at("characters");
   for (const auto &[id, c] : next->characters) {
-    const auto data = decode(savedCharacters.at(id).get<std::string>());
+    const auto it = snap->characterStateBytes.find(id);
+    if (it == snap->characterStateBytes.end() ||
+        it->second.size() > 16 * 1024 * 1024) {
+      throw Error("snapshot_error", "Missing character state");
+    }
     JPH::StateRecorderImpl state;
-    state.WriteBytes(data.data(), data.size());
+    state.WriteBytes(reinterpret_cast<const char *>(it->second.data()),
+                     it->second.size());
     state.Rewind();
     c->RestoreState(state);
     if (state.IsFailed()) {

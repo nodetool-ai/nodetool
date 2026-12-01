@@ -1,7 +1,114 @@
 #include "RuntimeJsonCodec.h"
 #include "core/Error.h"
+#include <algorithm>
+#include <array>
+#include <cstdint>
 
 namespace nodetool::game::boundary {
+namespace {
+
+constexpr std::size_t kMaxPhysicsBytes = 16 * 1024 * 1024;
+constexpr std::size_t kMaxParticleStateBytes = 8 * 1024 * 1024;
+constexpr std::size_t kMaxParticleEmitters = 1024;
+
+std::string base64Encode(const std::vector<std::uint8_t> &bytes) {
+  static constexpr char kTable[] =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  out.reserve(((bytes.size() + 2) / 3) * 4);
+  for (std::size_t i = 0; i < bytes.size(); i += 3) {
+    const std::uint32_t b0 = bytes[i];
+    const bool has1 = (i + 1) < bytes.size();
+    const bool has2 = (i + 2) < bytes.size();
+    const std::uint32_t b1 = has1 ? bytes[i + 1] : 0u;
+    const std::uint32_t b2 = has2 ? bytes[i + 2] : 0u;
+    const std::uint32_t triple = (b0 << 16u) | (b1 << 8u) | b2;
+    out.push_back(kTable[(triple >> 18u) & 0x3fu]);
+    out.push_back(kTable[(triple >> 12u) & 0x3fu]);
+    out.push_back(has1 ? kTable[(triple >> 6u) & 0x3fu] : '=');
+    out.push_back(has2 ? kTable[triple & 0x3fu] : '=');
+  }
+  return out;
+}
+
+std::vector<std::uint8_t> base64Decode(const std::string &text) {
+  if (text.empty()) {
+    return {};
+  }
+  if ((text.size() % 4) != 0 || text.size() > ((kMaxPhysicsBytes + 2) / 3) * 4) {
+    throw Error("snapshot_error", "Invalid physics bytes");
+  }
+  auto decodeChar = [](char c) -> int {
+    if (c >= 'A' && c <= 'Z') {
+      return c - 'A';
+    }
+    if (c >= 'a' && c <= 'z') {
+      return c - 'a' + 26;
+    }
+    if (c >= '0' && c <= '9') {
+      return c - '0' + 52;
+    }
+    if (c == '+') {
+      return 62;
+    }
+    if (c == '/') {
+      return 63;
+    }
+    return -1;
+  };
+  std::vector<std::uint8_t> out;
+  out.reserve((text.size() / 4) * 3);
+  for (std::size_t i = 0; i < text.size(); i += 4) {
+    const int v0 = decodeChar(text[i]);
+    const int v1 = decodeChar(text[i + 1]);
+    const bool pad2 = text[i + 2] == '=';
+    const bool pad3 = text[i + 3] == '=';
+    if (v0 < 0 || v1 < 0) {
+      throw Error("snapshot_error", "Invalid physics bytes");
+    }
+    if ((pad2 && !pad3) || ((pad2 || pad3) && (i + 4) != text.size())) {
+      throw Error("snapshot_error", "Invalid physics bytes");
+    }
+    const int v2 = pad2 ? 0 : decodeChar(text[i + 2]);
+    const int v3 = pad3 ? 0 : decodeChar(text[i + 3]);
+    if (v2 < 0 || v3 < 0) {
+      throw Error("snapshot_error", "Invalid physics bytes");
+    }
+    const std::uint32_t triple = (static_cast<std::uint32_t>(v0) << 18u) |
+                                 (static_cast<std::uint32_t>(v1) << 12u) |
+                                 (static_cast<std::uint32_t>(v2) << 6u) |
+                                 static_cast<std::uint32_t>(v3);
+    out.push_back(static_cast<std::uint8_t>((triple >> 16u) & 0xffu));
+    if (!pad2) {
+      out.push_back(static_cast<std::uint8_t>((triple >> 8u) & 0xffu));
+    }
+    if (!pad3) {
+      out.push_back(static_cast<std::uint8_t>(triple & 0xffu));
+    }
+  }
+  return out;
+}
+
+void validateJsonParticleEmitter(const Json &definition) {
+  if (!definition.is_object()) {
+    throw Error("unsupported", "Unsupported native particle emitter branch");
+  }
+  if (definition.contains("sprite") ||
+      !definition.value("onDeath", Json::array()).empty() ||
+      definition.contains("speedOverLifetime") ||
+      !definition.value("color", Json("#ffffff")).is_string()) {
+    throw Error("unsupported", "Unsupported native particle emitter branch");
+  }
+  if (definition.contains("render")) {
+    const auto &render = definition.at("render");
+    if (!render.is_object() || !render.contains("kind") ||
+        !render.at("kind").is_string()) {
+      throw Error("unsupported", "Unsupported native particle render style");
+    }
+  }
+}
+
+} // namespace
 
 TickInput tickInputFromJson(const Json &value) {
   TickInput out;
@@ -371,6 +478,201 @@ PhysicsCommand physicsCommandFromJson(const Json &value, bool is2D) {
 
 Json physicsCommandToJson(const PhysicsCommand &command) {
   return std::visit([](const auto &cmd) { return schema::toJson(cmd); }, command);
+}
+
+PhysicsSnapshot physicsSnapshotFromJson(const Json &value) {
+  if (!value.is_object()) {
+    throw Error("snapshot_error", "Invalid physics snapshot");
+  }
+  if (value.contains("dimension") && value.at("dimension").is_string() &&
+      value.at("dimension").get<std::string>() == "2d") {
+    if (!value.contains("entities") || !value.at("entities").is_array() ||
+        !value.contains("gravity") || !value.contains("tickRate") ||
+        !value.at("tickRate").is_number() || !value.contains("contacts") ||
+        !value.at("contacts").is_array()) {
+      throw Error("snapshot_error", "Invalid 2D spatial snapshot");
+    }
+    const auto &entitiesJson = value.at("entities");
+    if (entitiesJson.size() > 20000) {
+      throw Error("resource_limit", "2D entity capacity exceeded");
+    }
+    PhysicsSnapshot2D snap2d;
+    snap2d.entities.reserve(entitiesJson.size());
+    for (const auto &entry : entitiesJson) {
+      checkCancellation();
+      snap2d.entities.push_back(runtimeEntity2DFromJson(entry));
+    }
+    snap2d.gravity = schema::fromJson_NativeGame2dVector(value.at("gravity"));
+    snap2d.tickRate = value.at("tickRate").get<double>();
+    snap2d.contacts.reserve(value.at("contacts").size());
+    for (const auto &c : value.at("contacts")) {
+      snap2d.contacts.push_back(contactEventFromJson(c));
+    }
+    return PhysicsSnapshot{std::move(snap2d)};
+  }
+
+  if (!value.contains("bodyIds") || !value.at("bodyIds").is_object() ||
+      !value.contains("nextCharacterId") || !value.contains("world") ||
+      !value.at("world").is_string() || !value.contains("characters") ||
+      !value.at("characters").is_object()) {
+    throw Error("snapshot_error", "Invalid physics snapshot");
+  }
+  PhysicsSnapshot3D snap3d;
+  try {
+    for (const auto &[id, rawId] : value.at("bodyIds").items()) {
+      snap3d.bodyIds[id] = rawId.get<std::uint32_t>();
+    }
+    snap3d.nextCharacterId = value.at("nextCharacterId").get<std::uint32_t>();
+    snap3d.joltStateBytes = base64Decode(value.at("world").get<std::string>());
+    for (const auto &[id, rawChar] : value.at("characters").items()) {
+      snap3d.characterStateBytes[id] = base64Decode(rawChar.get<std::string>());
+    }
+    if (value.contains("contacts") && value.at("contacts").is_array()) {
+      for (const auto &c : value.at("contacts")) {
+        if (!c.is_array() || c.size() != 3) {
+          throw Error("snapshot_error", "Invalid physics contact entry");
+        }
+        snap3d.activeContacts.push_back(PhysicsContactPair3D{
+            c.at(0).get<std::uint32_t>(),
+            c.at(1).get<std::uint32_t>(),
+            c.at(2).get<bool>(),
+        });
+      }
+    }
+  } catch (const Error &) {
+    throw;
+  } catch (const std::exception &err) {
+    throw Error("snapshot_error",
+                std::string("Invalid physics snapshot JSON: ") + err.what());
+  }
+  return PhysicsSnapshot{std::move(snap3d)};
+}
+
+Json physicsSnapshotToJson(const PhysicsSnapshot &snapshot) {
+  if (const auto *snap3d = std::get_if<PhysicsSnapshot3D>(&snapshot.data)) {
+    Json bodyIds = Json::object();
+    for (const auto &[id, bodyId] : snap3d->bodyIds) {
+      bodyIds[id] = bodyId;
+    }
+    Json characters = Json::object();
+    for (const auto &[id, bytes] : snap3d->characterStateBytes) {
+      characters[id] = base64Encode(bytes);
+    }
+    Json contacts = Json::array();
+    for (const auto &c : snap3d->activeContacts) {
+      contacts.push_back(Json::array({c.bodyA, c.bodyB, c.sensor}));
+    }
+    return {
+        {"bodyIds", std::move(bodyIds)},
+        {"nextCharacterId", snap3d->nextCharacterId},
+        {"world", base64Encode(snap3d->joltStateBytes)},
+        {"characters", std::move(characters)},
+        {"contacts", std::move(contacts)},
+    };
+  }
+  if (const auto *snap2d = std::get_if<PhysicsSnapshot2D>(&snapshot.data)) {
+    Json entitiesJson = Json::array();
+    for (const auto &entity : snap2d->entities) {
+      Json item = runtimeEntity2DToJson(entity);
+      if (entity.touching.has_value()) {
+        item["grounded"] = entity.touching->down;
+      }
+      entitiesJson.push_back(std::move(item));
+    }
+    Json contactsJson = Json::array();
+    for (const auto &c : snap2d->contacts) {
+      Json item = contactEventToJson(c);
+      item.erase("kind");
+      contactsJson.push_back(std::move(item));
+    }
+    return {
+        {"dimension", "2d"},
+        {"entities", std::move(entitiesJson)},
+        {"contacts", std::move(contactsJson)},
+        {"gravity", schema::toJson(snap2d->gravity)},
+        {"tickRate", snap2d->tickRate},
+    };
+  }
+  return Json::object();
+}
+
+ParticleSnapshot3D particleSnapshot3DFromJson(const Json &value) {
+  if (!value.is_object() || !value.contains("scene") ||
+      !value.at("scene").is_string() || !value.contains("tick") ||
+      !value.contains("emitters") || !value.at("emitters").is_array() ||
+      value.at("emitters").size() > kMaxParticleEmitters) {
+    throw Error("snapshot", "Invalid native particle snapshot");
+  }
+  if (value.dump().size() > kMaxParticleStateBytes) {
+    throw Error("snapshot", "Invalid native particle snapshot");
+  }
+  ParticleSnapshot3D out;
+  try {
+    out.scene = value.at("scene").get<std::string>();
+    if (!value.at("tick").is_null()) {
+      out.tick = value.at("tick").get<std::uint64_t>();
+    }
+    out.emitters.reserve(value.at("emitters").size());
+    for (const auto &entry : value.at("emitters")) {
+      if (!entry.is_object()) {
+        throw Error("snapshot", "Invalid native particle snapshot");
+      }
+      ParticleEmitterSnapshot3D emitter;
+      emitter.entityId = entry.at("entityId").get<std::string>();
+      emitter.emitterId = entry.at("emitterId").get<std::string>();
+      const auto &rawDefinition = entry.at("definition");
+      validateJsonParticleEmitter(rawDefinition);
+      emitter.definition =
+          schema::fromJson_NativeGameParticleEmitter(rawDefinition);
+      emitter.random = entry.at("random").get<std::uint32_t>();
+      emitter.time = entry.at("time").get<double>();
+      emitter.accumulator = entry.at("accumulator").get<double>();
+      emitter.pending = entry.at("pending").get<std::uint32_t>();
+      emitter.attached = entry.at("attached").get<bool>();
+      emitter.playing = entry.at("playing").get<bool>();
+      emitter.position = entry.at("position").get<Vec3>();
+      emitter.rotation = entry.at("rotation").get<Quat>();
+      emitter.scale = entry.at("scale").get<Vec3>();
+      emitter.particles =
+          entry.at("particles").get<std::vector<ParticleData3D>>();
+      out.emitters.push_back(std::move(emitter));
+    }
+  } catch (const Error &) {
+    throw;
+  } catch (const std::exception &) {
+    throw Error("snapshot", "Invalid native particle snapshot");
+  }
+  return out;
+}
+
+Json particleSnapshot3DToJson(const ParticleSnapshot3D &snapshot) {
+  Json emitters = Json::array();
+  for (const auto &e : snapshot.emitters) {
+    emitters.push_back({
+        {"entityId", e.entityId},
+        {"emitterId", e.emitterId},
+        {"definition", schema::toJson(e.definition)},
+        {"random", e.random},
+        {"time", e.time},
+        {"accumulator", e.accumulator},
+        {"pending", e.pending},
+        {"attached", e.attached},
+        {"playing", e.playing},
+        {"position", e.position},
+        {"rotation", e.rotation},
+        {"scale", e.scale},
+        {"particles", e.particles},
+    });
+  }
+  Json result = {
+      {"scene", snapshot.scene},
+      {"tick", snapshot.tick ? Json(*snapshot.tick) : Json(nullptr)},
+      {"emitters", std::move(emitters)},
+  };
+  if (result.dump().size() > kMaxParticleStateBytes) {
+    throw Error("resource_limit", "Native particle snapshot budget exceeded");
+  }
+  return result;
 }
 
 AudioEvent audioEventFromJson(const Json &value) {

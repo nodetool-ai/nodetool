@@ -1,12 +1,17 @@
 # Dependency probes deliberately use the same pins for native and Emscripten.
 enable_language(C)
 file(READ "${CMAKE_CURRENT_LIST_DIR}/../dependencies.json" GAME_DEPENDENCIES)
-foreach(dependency quickjs jolt)
+foreach(dependency quickjs jolt entt)
   string(JSON dependency_url GET "${GAME_DEPENDENCIES}" ${dependency} url)
   string(JSON dependency_hash GET "${GAME_DEPENDENCIES}" ${dependency} sha256)
   FetchContent_Declare(${dependency} URL "${dependency_url}" URL_HASH "SHA256=${dependency_hash}" SOURCE_SUBDIR nodetool-no-autoload)
   FetchContent_MakeAvailable(${dependency})
 endforeach()
+if(NOT TARGET EnTT::EnTT)
+  add_library(game_entt INTERFACE)
+  target_include_directories(game_entt SYSTEM INTERFACE "${entt_SOURCE_DIR}/single_include")
+  add_library(EnTT::EnTT ALIAS game_entt)
+endif()
 add_library(game_quickjs STATIC
   ${quickjs_SOURCE_DIR}/quickjs.c ${quickjs_SOURCE_DIR}/dtoa.c
   ${quickjs_SOURCE_DIR}/libregexp.c ${quickjs_SOURCE_DIR}/libunicode.c
@@ -60,9 +65,11 @@ endif()
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/licenses")
 configure_file(${quickjs_SOURCE_DIR}/LICENSE "${CMAKE_BINARY_DIR}/licenses/QuickJS-LICENSE" COPYONLY)
 configure_file(${jolt_SOURCE_DIR}/LICENSE "${CMAKE_BINARY_DIR}/licenses/Jolt-LICENSE" COPYONLY)
+configure_file(${entt_SOURCE_DIR}/LICENSE "${CMAKE_BINARY_DIR}/licenses/EnTT-LICENSE" COPYONLY)
 if(BUILD_TESTING)
   add_test(NAME native-game-dependency-notices COMMAND ${CMAKE_COMMAND}
     -DGAME_LICENSE_DIR=${CMAKE_BINARY_DIR}/licenses
+    -DGAME_NOTICES=QuickJS-LICENSE\;Jolt-LICENSE\;EnTT-LICENSE
     -P ${CMAKE_CURRENT_LIST_DIR}/../probes/CheckNotices.cmake)
 endif()
 

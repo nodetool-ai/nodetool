@@ -1,4 +1,5 @@
 #include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include "core/Error.h"
 #include "presentation/Particles3D.h"
 #include <algorithm>
@@ -41,10 +42,10 @@ Json frameToJson(const ParticlePresentation3D &particles) {
   return result;
 }
 Json snapshotToJson(const ParticlePresentation3D &particles) {
-  return schema::toJson(particles.snapshotTyped().raw);
+  return boundary::particleSnapshot3DToJson(particles.snapshotTyped());
 }
 void restoreFromJson(ParticlePresentation3D &particles, const Json &saved) {
-  particles.restoreTyped(ParticleSnapshot3D{schema::fromJson_OpaqueJson(saved)});
+  particles.restoreTyped(boundary::particleSnapshot3DFromJson(saved));
 }
 Json makeFrame(std::uint64_t tick, Json entities = Json::array()) {
   Json transforms = Json::object();
@@ -148,7 +149,9 @@ void runTypedApiTests() {
 
   rejected = false;
   try {
-    typed.restoreTyped(ParticleSnapshot3D{schema::OpaqueJson{"{invalid json"}});
+    auto badSnap = saved;
+    badSnap.emitters.at(0).particles.at(0)[7] = 0.0;
+    typed.restoreTyped(badSnap);
   } catch (const Error &) {
     rejected = true;
   }

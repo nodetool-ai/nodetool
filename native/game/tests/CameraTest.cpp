@@ -173,8 +173,13 @@ void testTypedPhysicsWorld() {
 
   // Corrupt snapshot rejection must be atomic
   const auto beforeCorrupt = world->entitiesTyped();
-  expectErrorCode([&] { world->restoreTyped(PhysicsSnapshot{schema::OpaqueJson{"{invalid"}}); },
-                  "snapshot_error", "Corrupt PhysicsSnapshot JSON must throw snapshot_error");
+  expectErrorCode(
+      [&] {
+        PhysicsSnapshot3D corrupt;
+        corrupt.joltStateBytes = {0xde, 0xad, 0xbe, 0xef};
+        world->restoreTyped(PhysicsSnapshot{std::move(corrupt)});
+      },
+      "snapshot_error", "Corrupt PhysicsSnapshot bytes must throw snapshot_error");
   require(world->entitiesTyped() == beforeCorrupt,
           "Failed restoreTyped must not mutate live physics world");
 

@@ -1,5 +1,4 @@
 #include "World2D.h"
-#include "boundary/RuntimeJsonCodec.h"
 #include "core/Error.h"
 #include <algorithm>
 #include <array>
@@ -14,7 +13,6 @@
 #include <vector>
 namespace nodetool::game {
 namespace {
-using Json = nlohmann::json;
 constexpr double touchEpsilon = .001;
 constexpr std::size_t capacity = 200000;
 struct Box {
@@ -65,21 +63,6 @@ double finiteBound(double n) {
                 "2D spatial value exceeds finite world bounds");
   }
   return n;
-}
-std::vector<RuntimeEntity2D> parseEntities2D(const Json &entities) {
-  if (!entities.is_array()) {
-    throw Error("validation_error", "2D entities must be an array");
-  }
-  if (entities.size() > 20000) {
-    throw Error("resource_limit", "2D entity capacity exceeded");
-  }
-  std::vector<RuntimeEntity2D> out;
-  out.reserve(entities.size());
-  for (const auto &e : entities) {
-    checkCancellation();
-    out.push_back(boundary::runtimeEntity2DFromJson(e));
-  }
-  return out;
 }
 struct Grid {
   static constexpr double size = 4;
@@ -982,61 +965,35 @@ SpatialQueryResult World2D::queryTyped(const SpatialQuery &query) const {
 PhysicsSnapshot World2D::snapshotTyped() const {
   const auto &w = *impl_;
   const auto states = entitiesTyped();
-  Json entitiesJson = Json::array();
+  PhysicsSnapshot2D snap;
+  snap.entities.reserve(w.states.size());
   for (std::size_t i = 0; i < w.states.size(); ++i) {
-    Json item = boundary::runtimeEntity2DToJson(w.states[i].entity);
-    item["transform"] = schema::toJson(
-        std::get<schema::NativeGame2dTransform>(states[i].transform));
+    RuntimeEntity2D item = w.states[i].entity;
+    item.authored.transform =
+        std::get<schema::NativeGame2dTransform>(states[i].transform);
     if (states[i].velocity.has_value()) {
-      item["velocity"] = schema::toJson(
-          std::get<schema::NativeGame2dVector>(*states[i].velocity));
+      item.velocity =
+          std::get<schema::NativeGame2dVector>(*states[i].velocity);
     }
     if (states[i].touching.has_value()) {
-      item["touching"] = schema::toJson(*states[i].touching);
+      item.touching = *states[i].touching;
     }
-    if (states[i].grounded.has_value()) {
-      item["grounded"] = *states[i].grounded;
-    }
-    entitiesJson.push_back(std::move(item));
+    snap.entities.push_back(std::move(item));
   }
-  Json contactsJson = Json::array();
-  for (const auto &c : contactsTyped()) {
-    Json item = boundary::contactEventToJson(c);
-    item.erase("kind");
-    contactsJson.push_back(std::move(item));
-  }
-  Json snap = {
-      {"dimension", "2d"},
-      {"entities", std::move(entitiesJson)},
-      {"contacts", std::move(contactsJson)},
-      {"gravity", schema::toJson(impl_->gravity)},
-      {"tickRate", 1.0 / impl_->dt},
-  };
-  return PhysicsSnapshot{schema::fromJson_OpaqueJson(snap)};
+  snap.contacts = contactsTyped();
+  snap.gravity = impl_->gravity;
+  snap.tickRate = 1.0 / impl_->dt;
+  return PhysicsSnapshot{std::move(snap)};
 }
 
 void World2D::restoreTyped(const PhysicsSnapshot &saved) {
-  Json parsed;
-  try {
-    parsed = schema::toJson(saved.raw);
-  } catch (const std::exception &) {
+  const auto *snap = std::get_if<PhysicsSnapshot2D>(&saved.data);
+  if (!snap) {
     throw Error("snapshot_error", "Invalid 2D spatial snapshot");
   }
-  if (!parsed.is_object() || !parsed.contains("dimension") ||
-      parsed.at("dimension") != "2d" || !parsed.contains("entities") ||
-      !parsed.contains("gravity") || !parsed.contains("tickRate") ||
-      !parsed.at("tickRate").is_number() || !parsed.contains("contacts") ||
-      !parsed.at("contacts").is_array()) {
-    throw Error("snapshot_error", "Invalid 2D spatial snapshot");
-  }
-  auto typedEntities = parseEntities2D(parsed.at("entities"));
-  auto gravity = schema::fromJson_NativeGame2dVector(parsed.at("gravity"));
-  const double tickRate = parsed.at("tickRate").get<double>();
-  auto next = std::make_unique<Impl>(typedEntities, gravity, tickRate);
-  next->contactList.reserve(parsed.at("contacts").size());
-  for (const auto &c : parsed.at("contacts")) {
-    next->contactList.push_back(boundary::contactEventFromJson(c));
-  }
+  auto next =
+      std::make_unique<Impl>(snap->entities, snap->gravity, snap->tickRate);
+  next->contactList = snap->contacts;
   impl_ = std::move(next);
 }
 } // namespace nodetool::game

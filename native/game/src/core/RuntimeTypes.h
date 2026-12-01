@@ -120,8 +120,32 @@ using PhysicsCommand = std::variant<
     schema::NativeGame2dScriptCommandSetPosition,
     schema::NativeGame2dScriptCommandSetVelocity>;
 
+struct PhysicsContactPair3D {
+  std::uint32_t bodyA = 0;
+  std::uint32_t bodyB = 0;
+  bool sensor = false;
+  bool operator==(const PhysicsContactPair3D &) const = default;
+};
+
+struct PhysicsSnapshot3D {
+  std::map<std::string, std::uint32_t> bodyIds;
+  std::uint32_t nextCharacterId = 1;
+  std::vector<std::uint8_t> joltStateBytes;
+  std::map<std::string, std::vector<std::uint8_t>> characterStateBytes;
+  std::vector<PhysicsContactPair3D> activeContacts;
+  bool operator==(const PhysicsSnapshot3D &) const = default;
+};
+
+struct PhysicsSnapshot2D {
+  std::vector<RuntimeEntity2D> entities;
+  std::vector<ContactEvent> contacts;
+  schema::NativeGame2dVector gravity;
+  double tickRate = 60.0;
+  bool operator==(const PhysicsSnapshot2D &) const = default;
+};
+
 struct PhysicsSnapshot {
-  schema::OpaqueJson raw{"{}"};
+  std::variant<std::monostate, PhysicsSnapshot3D, PhysicsSnapshot2D> data;
   bool operator==(const PhysicsSnapshot &) const = default;
 };
 
@@ -257,8 +281,29 @@ struct PlayerAudioReport {
   bool operator==(const PlayerAudioReport &) const = default;
 };
 
+using ParticleData3D = std::array<double, 14>;
+
+struct ParticleEmitterSnapshot3D {
+  std::string entityId;
+  std::string emitterId;
+  schema::NativeGameParticleEmitter definition;
+  std::uint32_t random = 0;
+  double time = 0.0;
+  double accumulator = 0.0;
+  std::uint32_t pending = 0;
+  bool attached = false;
+  bool playing = true;
+  Vec3 position{0.0, 0.0, 0.0};
+  Quat rotation{0.0, 0.0, 0.0, 1.0};
+  Vec3 scale{1.0, 1.0, 1.0};
+  std::vector<ParticleData3D> particles;
+  bool operator==(const ParticleEmitterSnapshot3D &) const = default;
+};
+
 struct ParticleSnapshot3D {
-  schema::OpaqueJson raw{"{}"};
+  std::string scene;
+  std::optional<std::uint64_t> tick;
+  std::vector<ParticleEmitterSnapshot3D> emitters;
   bool operator==(const ParticleSnapshot3D &) const = default;
 };
 

@@ -385,8 +385,7 @@ int main() {
       // Reject wrong-dimension snapshot on restoreTyped.
       bool badSnapRejected = false;
       try {
-        world.restoreTyped(
-            PhysicsSnapshot{schema::OpaqueJson{R"({"dimension":"3d"})"}});
+        world.restoreTyped(PhysicsSnapshot{PhysicsSnapshot3D{}});
       } catch (const Error &e) {
         badSnapRejected = e.code == "snapshot_error";
       }

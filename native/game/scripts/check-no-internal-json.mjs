@@ -45,10 +45,7 @@ const ALLOWED_JSON_FILES = new Set([
   "src/editor/EditorController.cpp",
   // Authenticated JSON snapshot envelope codecs (Decision D2)
   "src/core/Session.h",
-  "src/core/Session.cpp",
-  "src/physics/World.cpp",
-  "src/physics/World2D.cpp",
-  "src/presentation/Particles3D.cpp"
+  "src/core/Session.cpp"
 ]);
 
 const FORBIDDEN_PATTERNS = [
