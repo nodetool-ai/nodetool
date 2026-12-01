@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import NodeTool.Game 1.0
 ApplicationWindow {
  id: root
+ required property EditorController editor
  width: tokens.windowWidth; height: tokens.windowHeight; minimumWidth: tokens.minimumWidth; minimumHeight: tokens.minimumHeight
  visible: true; title: "NodeTool Game — " + editor.saveState
  color: tokens.background

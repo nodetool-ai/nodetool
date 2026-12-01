@@ -1,11 +1,11 @@
 #include "NativeGameJsonCodec.h"
 #include "boundary/RuntimeJsonCodec.h"
+#include "editor/EditorBootstrap.h"
 #include "editor/EditorController.h"
-#include <QGuiApplication>
 #include <QCryptographicHash>
 #include <QFile>
+#include <QGuiApplication>
 #include <QQmlApplicationEngine>
-#include <QQmlContext>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QTemporaryDir>
@@ -39,26 +39,43 @@ private slots:
     QVERIFY(file.open(QIODevice::ReadOnly));
     const auto bytes = file.readAll();
     EditorController editor;
-    const Json doc{{"engine", "native-cpp-1"}, {"schemaVersion", 5}, {"dimension", "2d"},
-      {"id", "preview"}, {"title", "Preview"}, {"initialSceneId", "scene"},
-      {"assets", Json::array({{{"id", "white"}, {"kind", "image"}, {"path", "white.png"},
-        {"size", bytes.size()}, {"digest", QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex().toStdString()}}})},
-      {"scenes", Json::array({{{"id", "scene"}, {"entities", Json::array({
-        {{"id", "parent"}, {"transform", {{"x", 1}, {"y", 0}}}},
-        {{"id", "sprite"}, {"parentId", "parent"}, {"sprite", {{"assetId", "white"}, {"width", 1}, {"height", 1}}}}
-      })}}})}};
+    const Json doc{
+        {"engine", "native-cpp-1"},
+        {"schemaVersion", 5},
+        {"dimension", "2d"},
+        {"id", "preview"},
+        {"title", "Preview"},
+        {"initialSceneId", "scene"},
+        {"assets",
+         Json::array({{{"id", "white"},
+                       {"kind", "image"},
+                       {"path", "white.png"},
+                       {"size", bytes.size()},
+                       {"digest", QCryptographicHash::hash(bytes, QCryptographicHash::Sha256)
+                                      .toHex()
+                                      .toStdString()}}})},
+        {"scenes",
+         Json::array(
+             {{{"id", "scene"},
+               {"entities",
+                Json::array(
+                    {{{"id", "parent"}, {"transform", {{"x", 1}, {"y", 0}}}},
+                     {{"id", "sprite"},
+                      {"parentId", "parent"},
+                      {"sprite", {{"assetId", "white"}, {"width", 1}, {"height", 1}}}}})}}})}};
     editor.openDocument(doc, dir.filePath("game.json"));
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty("editor", &editor);
-    engine.load(QUrl("qrc:/game-editor/Editor.qml"));
-    QVERIFY(!engine.rootObjects().empty());
+    QVERIFY(loadGameEditorWindow(engine, editor));
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().front());
     QVERIFY(window);
 #if QT_CONFIG(vulkan)
-    if (vulkan_) { window->setVulkanInstance(vulkan_); }
+    if (vulkan_) {
+      window->setVulkanInstance(vulkan_);
+    }
 #endif
     QVERIFY(QTest::qWaitForWindowExposed(window));
-    auto *viewport = qobject_cast<GameViewport *>(visualChild(window->contentItem(), "editorViewport"));
+    auto *viewport =
+        qobject_cast<GameViewport *>(visualChild(window->contentItem(), "editorViewport"));
     QVERIFY(viewport);
     auto latestFrameJson = [&]() {
       const auto f = editor.mailbox()->latestTyped();
@@ -80,10 +97,15 @@ private slots:
       const double scale = double(capture.width()) / window->width();
       double sum = 0;
       int count = 0;
-      for (int y = int((origin.y() + 10) * scale); y < int((origin.y() + viewport->height() - 10) * scale); ++y) {
-        for (int x = int((origin.x() + 10) * scale); x < int((origin.x() + viewport->width() - 10) * scale); ++x) {
+      for (int y = int((origin.y() + 10) * scale);
+           y < int((origin.y() + viewport->height() - 10) * scale); ++y) {
+        for (int x = int((origin.x() + 10) * scale);
+             x < int((origin.x() + viewport->width() - 10) * scale); ++x) {
           const auto color = capture.pixelColor(x, y);
-          if (color.red() > 250 && color.green() > 250 && color.blue() > 250) { sum += x; ++count; }
+          if (color.red() > 250 && color.green() > 250 && color.blue() > 250) {
+            sum += x;
+            ++count;
+          }
         }
       }
       return count > 50 ? sum / count : -1.;
@@ -117,20 +139,20 @@ private slots:
     QFETCH(bool, is2D);
     QTemporaryDir dir;
     EditorController editor;
-    auto document = Json(
-        {{"id", "game"},
-         {"engine", "native-cpp-1"},
-         {"schemaVersion", 4},
-         {"dimension", "3d"},
-         {"title", "Gesture fixture"},
-         {"initialSceneId", "scene"},
-         {"scenes", Json::array({{{"id", "scene"},
-                                  {"entities",
-                                   Json::array({{{"id", "cube"},
-                                                 {"name", "Cube"},
-                                                 {"visual",
-                                                  {{"kind", "primitive"},
-                                                   {"shape", "box"}}}}})}}})}});
+    auto document =
+        Json({{"id", "game"},
+              {"engine", "native-cpp-1"},
+              {"schemaVersion", 4},
+              {"dimension", "3d"},
+              {"title", "Gesture fixture"},
+              {"initialSceneId", "scene"},
+              {"scenes",
+               Json::array(
+                   {{{"id", "scene"},
+                     {"entities",
+                      Json::array({{{"id", "cube"},
+                                    {"name", "Cube"},
+                                    {"visual", {{"kind", "primitive"}, {"shape", "box"}}}}})}}})}});
     if (is2D) {
       document["dimension"] = "2d";
       document["schemaVersion"] = 5;
@@ -138,16 +160,12 @@ private slots:
     }
     editor.openDocument(document);
     const auto selectedX = [&]() {
-      const auto transform =
-          editor.document()["scenes"][0]["entities"][0]["transform"];
-      return is2D ? transform["x"].get<double>()
-                  : transform["position"][0].get<double>();
+      const auto transform = editor.document()["scenes"][0]["entities"][0]["transform"];
+      return is2D ? transform["x"].get<double>() : transform["position"][0].get<double>();
     };
     QVERIFY(editor.save(dir.filePath("game.json")));
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty("editor", &editor);
-    engine.load(QUrl("qrc:/game-editor/Editor.qml"));
-    QVERIFY(!engine.rootObjects().empty());
+    QVERIFY(loadGameEditorWindow(engine, editor));
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().front());
     QVERIFY(window);
 #if QT_CONFIG(vulkan)
@@ -161,8 +179,7 @@ private slots:
     QQuickItem *row = nullptr;
     QTRY_VERIFY((row = visualChild(window->contentItem(), "entity-cube")));
     auto center = [&](QQuickItem *item) {
-      return item->mapToScene(QPointF(item->width() / 2, item->height() / 2))
-          .toPoint();
+      return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
     };
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center(row));
     QCOMPARE(editor.selectedId(), QString("cube"));
@@ -172,8 +189,7 @@ private slots:
     QTest::keyClick(window, Qt::Key_W);
     QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, point);
     QTest::mouseMove(window, point + QPoint(70, 0), 30);
-    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier,
-                        point + QPoint(70, 0));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, point + QPoint(70, 0));
     QCOMPARE(editor.revision(), 1ULL);
     QVERIFY(selectedX() > 0);
     QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
@@ -184,17 +200,15 @@ private slots:
     QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, point);
     QTest::mouseMove(window, point + QPoint(30, 0), 30);
     QTest::keyClick(window, Qt::Key_Escape);
-    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier,
-                        point + QPoint(30, 0));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, point + QPoint(30, 0));
     QTRY_COMPARE(editor.revision(), 3ULL);
     QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, point);
     QTest::mouseMove(window, point + QPoint(30, 0), 30);
-    editor.dispatch({{"operation", "transaction"},
-                     {"expectedRevision", 3},
-                     {"operations", Json::array({{{"kind", "setTitle"},
-                                                  {"title", "Agent edit"}}})}});
-    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier,
-                        point + QPoint(30, 0));
+    editor.dispatch(
+        {{"operation", "transaction"},
+         {"expectedRevision", 3},
+         {"operations", Json::array({{{"kind", "setTitle"}, {"title", "Agent edit"}}})}});
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, point + QPoint(30, 0));
     QCOMPARE(editor.revision(), 4ULL);
     QVERIFY(editor.diagnostic().contains("revision", Qt::CaseInsensitive));
     QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
@@ -226,7 +240,7 @@ int main(int argc, char **argv) {
     return 1;
   }
 #endif
-  qmlRegisterType<GameViewport>("NodeTool.Game", 1, 0, "GameViewport");
+  registerGameEditorTypes();
   EditorGestureTest test;
 #if QT_CONFIG(vulkan)
   if (useVulkan) {
