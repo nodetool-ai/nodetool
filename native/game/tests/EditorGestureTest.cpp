@@ -5,17 +5,22 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QGuiApplication>
-#include <QQmlApplicationEngine>
+#include <QQmlEngine>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QTemporaryDir>
+#include <QtTest>
 #include <cmath>
+#include <qpa/qwindowsysteminterface.h>
 #if QT_CONFIG(vulkan)
 #include <QVulkanInstance>
 #endif
-#include <QtTest>
 using namespace nodetool::game;
+namespace {
 QQuickItem *visualChild(QQuickItem *root, const QString &name) {
+  if (!root) {
+    return nullptr;
+  }
   if (root->objectName() == name) {
     return root;
   }
@@ -26,6 +31,14 @@ QQuickItem *visualChild(QQuickItem *root, const QString &name) {
   }
   return nullptr;
 }
+void activateOffscreenWindow(QQuickWindow *window) {
+  window->create();
+  QWindowSystemInterface::handleApplicationStateChanged(Qt::ApplicationActive);
+  QWindowSystemInterface::handleFocusWindowChanged(window, Qt::ActiveWindowFocusReason);
+  QWindowSystemInterface::flushWindowSystemEvents();
+  QCoreApplication::processEvents();
+}
+} // namespace
 class EditorGestureTest final : public QObject {
   Q_OBJECT
 private slots:
@@ -64,37 +77,50 @@ private slots:
                       {"parentId", "parent"},
                       {"sprite", {{"assetId", "white"}, {"width", 1}, {"height", 1}}}}})}}})}};
     editor.openDocument(doc, dir.filePath("game.json"));
-    QQmlApplicationEngine engine;
-    QVERIFY(loadGameEditorWindow(engine, editor));
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().front());
-    QVERIFY(window);
+    QQmlEngine engine;
+    OffscreenRenderHost host;
 #if QT_CONFIG(vulkan)
-    if (vulkan_) {
-      window->setVulkanInstance(vulkan_);
-    }
+    QVERIFY(host.initialize(QSize(1280, 800), vulkan_));
+#else
+    QVERIFY(host.initialize(QSize(1280, 800)));
 #endif
-    QVERIFY(QTest::qWaitForWindowExposed(window));
-    auto *viewport =
-        qobject_cast<GameViewport *>(visualChild(window->contentItem(), "editorViewport"));
+    QVERIFY(host.rhi() != nullptr);
+    auto content = loadGameEditorContent(engine, *host.window(), editor);
+    QVERIFY(content != nullptr);
+    GameViewport *viewport = nullptr;
+    for (int i = 0; i < 20; ++i) {
+      host.renderFrame();
+      viewport = qobject_cast<GameViewport *>(
+          visualChild(host.window()->contentItem(), QStringLiteral("editorViewport")));
+      if (viewport && viewport->width() > 0 && viewport->height() > 0) {
+        break;
+      }
+    }
     QVERIFY(viewport);
     auto latestFrameJson = [&]() {
       const auto f = editor.mailbox()->latestTyped();
       return f ? schema::toJson(*f) : Json::object();
     };
     QVERIFY(!latestFrameJson().contains("worldTransforms"));
-    QTRY_VERIFY_WITH_TIMEOUT(
-        (viewport->update(),
-         boundary::renderReportToJson(viewport->reportTyped()).value("vertices", 0) >= 6 ||
-             !viewport->renderError().isEmpty()),
-        10000);
+    bool rendered = false;
+    for (int i = 0; i < 30; ++i) {
+      viewport->update();
+      host.renderFrame();
+      if (boundary::renderReportToJson(viewport->reportTyped()).value("vertices", 0) >= 6 ||
+          !viewport->renderError().isEmpty()) {
+        rendered = true;
+        break;
+      }
+    }
+    QVERIFY(rendered);
     QVERIFY2(viewport->renderError().isEmpty(), qPrintable(viewport->renderError()));
     const auto whiteCenter = [&]() {
       viewport->update();
-      window->grabWindow();
+      host.renderFrame();
       viewport->update();
-      const auto capture = window->grabWindow();
+      const auto capture = host.grabImage();
       const auto origin = viewport->mapToScene(QPointF(0, 0));
-      const double scale = double(capture.width()) / window->width();
+      const double scale = double(capture.width()) / host.window()->width();
       double sum = 0;
       int count = 0;
       for (int y = int((origin.y() + 10) * scale);
@@ -127,8 +153,6 @@ private slots:
     QVERIFY(whiteCenter() > initialCenter + 10);
     QVERIFY2(viewport->renderError().isEmpty(), qPrintable(viewport->renderError()));
     QVERIFY(editor.endDrag());
-    window->setProperty("closingConfirmed", true);
-    window->close();
   }
   void pointerKeyboardAndAgentConflict_data() {
     QTest::addColumn<bool>("is2D");
@@ -164,26 +188,33 @@ private slots:
       return is2D ? transform["x"].get<double>() : transform["position"][0].get<double>();
     };
     QVERIFY(editor.save(dir.filePath("game.json")));
-    QQmlApplicationEngine engine;
-    QVERIFY(loadGameEditorWindow(engine, editor));
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().front());
-    QVERIFY(window);
+    QQmlEngine engine;
+    OffscreenRenderHost host;
 #if QT_CONFIG(vulkan)
-    if (vulkan_) {
-      window->setVulkanInstance(vulkan_);
-    }
+    QVERIFY(host.initialize(QSize(1280, 800), vulkan_));
+#else
+    QVERIFY(host.initialize(QSize(1280, 800)));
 #endif
-    QVERIFY(QTest::qWaitForWindowExposed(window));
-    window->requestActivate();
-    QVERIFY(QTest::qWaitForWindowActive(window));
+    QVERIFY(host.rhi() != nullptr);
+    auto content = loadGameEditorContent(engine, *host.window(), editor);
+    QVERIFY(content != nullptr);
+    auto *window = host.window();
+    activateOffscreenWindow(window);
     QQuickItem *row = nullptr;
-    QTRY_VERIFY((row = visualChild(window->contentItem(), "entity-cube")));
+    for (int i = 0; i < 20; ++i) {
+      host.renderFrame();
+      row = visualChild(window->contentItem(), QStringLiteral("entity-cube"));
+      if (row && row->width() > 0 && row->height() > 0) {
+        break;
+      }
+    }
+    QVERIFY(row);
     auto center = [&](QQuickItem *item) {
       return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
     };
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center(row));
     QCOMPARE(editor.selectedId(), QString("cube"));
-    auto *viewport = visualChild(window->contentItem(), "editorViewport");
+    auto *viewport = visualChild(window->contentItem(), QStringLiteral("editorViewport"));
     QVERIFY(viewport);
     const auto point = center(viewport);
     QTest::keyClick(window, Qt::Key_W);
@@ -213,8 +244,6 @@ private slots:
     QVERIFY(editor.diagnostic().contains("revision", Qt::CaseInsensitive));
     QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
     QVERIFY(!editor.dirty());
-    window->setProperty("closingConfirmed", true);
-    window->close();
   }
 
 #if QT_CONFIG(vulkan)

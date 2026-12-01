@@ -17,7 +17,9 @@ Ui.Surface {
 
     readonly property string selectionSummary: {
         if (editor.selectedCount > 1) {
-            return qsTr("%1 entities selected in %2").arg(editor.selectedCount).arg(editor.activeSceneId)
+            return editor.activeSceneId.length > 0
+                ? qsTr("%1 entities selected in %2").arg(editor.selectedCount).arg(editor.activeSceneId)
+                : qsTr("%1 entities selected").arg(editor.selectedCount)
         }
         if (editor.hasSelection) {
             const label = editor.selectedName.length > 0 ? editor.selectedName : editor.selectedId
@@ -25,7 +27,9 @@ Ui.Surface {
                 ? qsTr("%1 (%2)").arg(label).arg(editor.selectedId)
                 : label
         }
-        return qsTr("%1 entities in %2").arg(editor.entityCount).arg(editor.activeSceneId)
+        return editor.activeSceneId.length > 0
+            ? qsTr("%1 entities in %2").arg(editor.entityCount).arg(editor.activeSceneId)
+            : qsTr("%1 entities").arg(editor.entityCount)
     }
 
     readonly property string modeLabel: !editor.playing

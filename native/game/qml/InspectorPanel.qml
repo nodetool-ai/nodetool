@@ -13,6 +13,9 @@ Item {
 
     property string mode: "fields"
     property string selectedAddKey: ""
+    property string selectedBehaviorScriptId: ""
+
+    signal editScriptRequested(string scriptId)
 
     function buildAddableOptions() {
         const model = root.editor.addableComponentModel
@@ -58,6 +61,31 @@ Item {
         root.editor.addComponent(targetKey, defaultVariant)
     }
 
+    function buildAttachableScripts() {
+        const model = root.editor.scriptListModel
+        const items = []
+        for (let i = 0; i < model.count; ++i) {
+            const id = String(model.data(model.index(i, 0), ScriptListModel.ScriptIdRole))
+            if (!root.editor.isScriptAttachedToSelected(id)) {
+                items.push({ label: id, value: id })
+            }
+        }
+        return items
+    }
+
+    function effectiveBehaviorScript(): string {
+        const opts = buildAttachableScripts()
+        if (opts.length === 0) {
+            return ""
+        }
+        for (let i = 0; i < opts.length; ++i) {
+            if (opts[i].value === root.selectedBehaviorScriptId) {
+                return opts[i].value
+            }
+        }
+        return opts[0].value
+    }
+
     function buildVariantOptions(opts) {
         const items = []
         for (let i = 0; i < opts.length; ++i) {
@@ -97,6 +125,7 @@ Item {
                 value: root.mode
                 options: [
                     { label: qsTr("Fields"), value: "fields", objectName: "inspectorModeFields" },
+                    { label: qsTr("Game"), value: "game", objectName: "inspectorModeGame" },
                     { label: qsTr("JSON"), value: "json", objectName: "inspectorModeJson" }
                 ]
                 onValueCommitted: nextMode => root.mode = String(nextMode)
@@ -156,234 +185,388 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            Ui.EmptyState {
-                anchors.centerIn: parent
-                visible: !root.editor.hasSelection
-                maxTextWidth: Math.max(Ui.Metrics.xxxl * 4, parent.width - Ui.Metrics.xl)
-                title: qsTr("No entity selected")
-                message: qsTr("Select an entity in the hierarchy or viewport to inspect its components.")
+            GameSettingsTab {
+                anchors.fill: parent
+                visible: root.mode === "game"
+                editor: root.editor
             }
 
-            ListView {
-                id: schemaInspector
-                objectName: "schemaInspector"
+            SceneSettingsSection {
                 anchors.fill: parent
-                anchors.topMargin: Ui.Metrics.xs
-                anchors.bottomMargin: Ui.Metrics.xs
-                clip: true
+                visible: root.mode === "fields" && !root.editor.hasSelection
+                editor: root.editor
+            }
+
+            Ui.EmptyState {
+                anchors.centerIn: parent
+                visible: root.mode === "json" && !root.editor.hasSelection
+                maxTextWidth: Math.max(Ui.Metrics.xxxl * 4, parent.width - Ui.Metrics.xl)
+                title: qsTr("No entity selected")
+                message: qsTr("Select an entity in the hierarchy or viewport to inspect its JSON.")
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 0
                 visible: root.editor.hasSelection && root.mode === "fields"
-                spacing: Ui.Metrics.xs
-                reuseItems: true
-                cacheBuffer: 320
-                model: root.editor.inspectorModel
-                ScrollBar.vertical: Ui.ScrollBar {}
 
-                delegate: Item {
-                    id: inspectorRow
-                    required property int rowKind
-                    required property string rowKey
-                    required property string componentKey
-                    required property string displayName
-                    required property bool removable
-                    required property bool expanded
-                    required property string discriminatorField
-                    required property string activeVariant
-                    required property list<string> variantOptions
-                    required property string fieldPath
-                    required property string label
-                    required property string valueKind
-                    required property bool boolValue
-                    required property int intValue
-                    required property real doubleValue
-                    required property string stringValue
-                    required property real vecX
-                    required property real vecY
-                    required property real vecZ
-                    required property real vecW
-                    required property list<string> enumOptions
-                    required property bool hasMin
-                    required property real minValue
-                    required property bool hasMax
-                    required property real maxValue
-                    required property bool readOnly
-                    required property bool customWidget
+                Ui.Banner {
+                    objectName: "pausedRuntimeBanner"
+                    Layout.fillWidth: true
+                    Layout.margins: Ui.Metrics.sm
+                    visible: root.editor.playing
+                        && root.editor.paused
+                        && root.editor.pausedRuntimeSummary.length > 0
+                    status: Ui.Status.Info
+                    message: root.editor.pausedRuntimeSummary
+                }
 
-                    objectName: rowKind === InspectorModel.ComponentHeaderRow
-                        ? ("component-" + componentKey)
-                        : ("inspectorRow-" + rowKey)
-                    width: schemaInspector.width
-                    implicitHeight: rowLoader.implicitHeight
-                    height: implicitHeight
+                ListView {
+                    id: schemaInspector
+                    objectName: "schemaInspector"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.topMargin: Ui.Metrics.xs
+                    Layout.bottomMargin: Ui.Metrics.xs
+                    clip: true
+                    spacing: Ui.Metrics.xs
+                    reuseItems: true
+                    cacheBuffer: 320
+                    model: root.editor.inspectorModel
+                    ScrollBar.vertical: Ui.ScrollBar {}
 
-                    Loader {
-                        id: rowLoader
-                        width: parent.width
-                        sourceComponent: {
-                            if (inspectorRow.rowKind === InspectorModel.EntityHeaderRow) {
-                                return entityHeaderDelegate
+                    delegate: Item {
+                        id: inspectorRow
+                        required property int rowKind
+                        required property string rowKey
+                        required property string componentKey
+                        required property string displayName
+                        required property bool removable
+                        required property bool expanded
+                        required property string discriminatorField
+                        required property string activeVariant
+                        required property list<string> variantOptions
+                        required property string fieldPath
+                        required property string label
+                        required property string valueKind
+                        required property bool boolValue
+                        required property int intValue
+                        required property real doubleValue
+                        required property string stringValue
+                        required property real vecX
+                        required property real vecY
+                        required property real vecZ
+                        required property real vecW
+                        required property list<string> enumOptions
+                        required property bool hasMin
+                        required property real minValue
+                        required property bool hasMax
+                        required property real maxValue
+                        required property bool readOnly
+                        required property bool customWidget
+
+                        objectName: rowKind === InspectorModel.ComponentHeaderRow
+                            ? ("component-" + componentKey)
+                            : ("inspectorRow-" + rowKey)
+                        width: schemaInspector.width
+                        implicitHeight: rowLoader.implicitHeight
+                        height: implicitHeight
+
+                        Loader {
+                            id: rowLoader
+                            width: parent.width
+                            sourceComponent: {
+                                if (inspectorRow.rowKind === InspectorModel.EntityHeaderRow) {
+                                    return entityHeaderDelegate
+                                }
+                                if (inspectorRow.rowKind === InspectorModel.ComponentHeaderRow) {
+                                    return componentHeaderDelegate
+                                }
+                                if (inspectorRow.rowKind === InspectorModel.CustomNoticeRow) {
+                                    return customNoticeDelegate
+                                }
+                                return fieldRowDelegate
                             }
-                            if (inspectorRow.rowKind === InspectorModel.ComponentHeaderRow) {
-                                return componentHeaderDelegate
-                            }
-                            if (inspectorRow.rowKind === InspectorModel.CustomNoticeRow) {
-                                return customNoticeDelegate
-                            }
-                            return fieldRowDelegate
                         }
-                    }
 
-                    Component {
-                        id: entityHeaderDelegate
-                        Item {
-                            implicitHeight: headerColumn.implicitHeight + Ui.Metrics.sm
+                        Component {
+                            id: entityHeaderDelegate
+                            Item {
+                                implicitHeight: headerColumn.implicitHeight + Ui.Metrics.sm
+                                ColumnLayout {
+                                    id: headerColumn
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.leftMargin: Ui.Metrics.md
+                                    anchors.rightMargin: Ui.Metrics.md
+                                    spacing: Ui.Metrics.xs
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Ui.Metrics.xs
+
+                                        Ui.Text {
+                                            Layout.fillWidth: true
+                                            text: qsTr("Entity · %1").arg(inspectorRow.stringValue)
+                                            role: Ui.Typography.MonoCaption
+                                            tone: Ui.Text.Secondary
+                                            tight: true
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Ui.ToolbarIconButton {
+                                            objectName: "deleteEntityButton"
+                                            iconName: "deleteOutline"
+                                            iconTone: Ui.Text.Error
+                                            accessibleName: qsTr("Delete selected entity")
+                                            onClicked: root.editor.deleteSelection()
+                                        }
+                                    }
+
+                                    Ui.TextField {
+                                        objectName: "entityNameField"
+                                        Layout.fillWidth: true
+                                        density: Ui.EditorButton.Compact
+                                        value: inspectorRow.displayName
+                                        placeholderText: qsTr("Entity name")
+                                        accessibleName: qsTr("Entity name")
+                                        onValueCommitted: nextName => root.editor.editEntityField("name", nextName)
+                                    }
+                                }
+                            }
+                        }
+
+                        Component {
+                            id: componentHeaderDelegate
                             ColumnLayout {
-                                id: headerColumn
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.leftMargin: Ui.Metrics.md
-                                anchors.rightMargin: Ui.Metrics.md
                                 spacing: Ui.Metrics.xs
+
+                                Ui.Separator {
+                                    Layout.fillWidth: true
+                                }
 
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    Layout.leftMargin: Ui.Metrics.sm
+                                    Layout.rightMargin: Ui.Metrics.md
                                     spacing: Ui.Metrics.xs
 
-                                    Ui.Text {
+                                    Ui.EditorButton {
+                                        objectName: "sectionToggle-" + inspectorRow.componentKey
                                         Layout.fillWidth: true
-                                        text: qsTr("Entity · %1").arg(inspectorRow.stringValue)
-                                        role: Ui.Typography.MonoCaption
-                                        tone: Ui.Text.Secondary
-                                        tight: true
-                                        elide: Text.ElideRight
+                                        variant: Ui.EditorButton.Flat
+                                        density: Ui.EditorButton.Compact
+                                        contentAlignment: Qt.AlignLeft
+                                        iconName: inspectorRow.expanded ? "arrowDropDown" : "navigateNext"
+                                        text: inspectorRow.displayName
+                                        accessibleName: inspectorRow.displayName
+                                        onClicked: root.editor.inspectorModel.toggleComponentExpanded(inspectorRow.componentKey)
+                                    }
+
+                                    Ui.Select {
+                                        objectName: "variant-" + inspectorRow.componentKey
+                                        visible: inspectorRow.variantOptions.length > 1
+                                        density: Ui.EditorButton.Compact
+                                        accessibleName: inspectorRow.displayName + " " + qsTr("variant")
+                                        value: inspectorRow.activeVariant
+                                        options: root.buildVariantOptions(inspectorRow.variantOptions)
+                                        onValueCommitted: nextVar => root.editor.editComponentField(
+                                            inspectorRow.componentKey,
+                                            inspectorRow.discriminatorField,
+                                            String(nextVar))
                                     }
 
                                     Ui.ToolbarIconButton {
-                                        objectName: "deleteEntityButton"
+                                        objectName: "remove-" + inspectorRow.componentKey
+                                        visible: inspectorRow.removable
                                         iconName: "deleteOutline"
-                                        iconTone: Ui.Text.Error
-                                        accessibleName: qsTr("Delete selected entity")
-                                        onClicked: root.editor.deleteSelection()
+                                        accessibleName: qsTr("Remove %1").arg(inspectorRow.displayName)
+                                        onClicked: root.editor.removeComponent(inspectorRow.componentKey)
                                     }
                                 }
-
-                                Ui.TextField {
-                                    objectName: "entityNameField"
-                                    Layout.fillWidth: true
-                                    density: Ui.EditorButton.Compact
-                                    value: inspectorRow.displayName
-                                    placeholderText: qsTr("Entity name")
-                                    accessibleName: qsTr("Entity name")
-                                    onValueCommitted: nextName => root.editor.editEntityField("name", nextName)
-                                }
                             }
                         }
-                    }
 
-                    Component {
-                        id: componentHeaderDelegate
-                        ColumnLayout {
-                            spacing: Ui.Metrics.xs
-
-                            Ui.Separator {
-                                Layout.fillWidth: true
+                        Component {
+                            id: fieldRowDelegate
+                            ComponentFieldRow {
+                                editor: root.editor
+                                componentKey: inspectorRow.componentKey
+                                fieldPath: inspectorRow.fieldPath
+                                label: inspectorRow.label
+                                valueKind: inspectorRow.valueKind
+                                boolValue: inspectorRow.boolValue
+                                intValue: inspectorRow.intValue
+                                doubleValue: inspectorRow.doubleValue
+                                stringValue: inspectorRow.stringValue
+                                vecX: inspectorRow.vecX
+                                vecY: inspectorRow.vecY
+                                vecZ: inspectorRow.vecZ
+                                vecW: inspectorRow.vecW
+                                enumOptions: inspectorRow.enumOptions
+                                hasMin: inspectorRow.hasMin
+                                minValue: inspectorRow.minValue
+                                hasMax: inspectorRow.hasMax
+                                maxValue: inspectorRow.maxValue
+                                readOnly: inspectorRow.readOnly
                             }
+                        }
 
+                        Component {
+                            id: customNoticeDelegate
                             RowLayout {
                                 Layout.fillWidth: true
-                                Layout.leftMargin: Ui.Metrics.sm
-                                Layout.rightMargin: Ui.Metrics.md
-                                spacing: Ui.Metrics.xs
+                                spacing: Ui.Metrics.sm
+
+                                Item {
+                                    Layout.preferredWidth: Ui.Metrics.sm
+                                }
+
+                                Ui.Text {
+                                    Layout.fillWidth: true
+                                    text: inspectorRow.label
+                                    role: Ui.Typography.SansCaption
+                                    tone: Ui.Text.Secondary
+                                    wrapMode: Text.WordWrap
+                                }
 
                                 Ui.EditorButton {
-                                    objectName: "sectionToggle-" + inspectorRow.componentKey
-                                    Layout.fillWidth: true
                                     variant: Ui.EditorButton.Flat
                                     density: Ui.EditorButton.Compact
-                                    contentAlignment: Qt.AlignLeft
-                                    iconName: inspectorRow.expanded ? "arrowDropDown" : "navigateNext"
-                                    text: inspectorRow.displayName
-                                    accessibleName: inspectorRow.displayName
-                                    onClicked: root.editor.inspectorModel.toggleComponentExpanded(inspectorRow.componentKey)
+                                    text: qsTr("JSON")
+                                    accessibleName: qsTr("Open JSON view")
+                                    onClicked: root.mode = "json"
                                 }
 
-                                Ui.Select {
-                                    objectName: "variant-" + inspectorRow.componentKey
-                                    visible: inspectorRow.variantOptions.length > 1
-                                    density: Ui.EditorButton.Compact
-                                    accessibleName: inspectorRow.displayName + " " + qsTr("variant")
-                                    value: inspectorRow.activeVariant
-                                    options: root.buildVariantOptions(inspectorRow.variantOptions)
-                                    onValueCommitted: nextVar => root.editor.editComponentField(
-                                        inspectorRow.componentKey,
-                                        inspectorRow.discriminatorField,
-                                        String(nextVar))
+                                Item {
+                                    Layout.preferredWidth: Ui.Metrics.sm
                                 }
+                            }
+                        }
+                    }
+                }
 
-                                Ui.ToolbarIconButton {
-                                    objectName: "remove-" + inspectorRow.componentKey
-                                    visible: inspectorRow.removable
-                                    iconName: "deleteOutline"
-                                    accessibleName: qsTr("Remove %1").arg(inspectorRow.displayName)
-                                    onClicked: root.editor.removeComponent(inspectorRow.componentKey)
+                Ui.Separator {
+                    Layout.fillWidth: true
+                }
+
+                ColumnLayout {
+                    id: behaviorsStrip
+                    objectName: "inspectorBehaviorsStrip"
+                    Layout.fillWidth: true
+                    Layout.margins: Ui.Metrics.sm
+                    spacing: Ui.Metrics.xs
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Ui.Metrics.xs
+
+                        Ui.Text {
+                            text: qsTr("Behaviors")
+                            role: Ui.Typography.SansCaption
+                            weight: Font.DemiBold
+                            tone: Ui.Text.Secondary
+                            tight: true
+                        }
+
+                        Ui.Select {
+                            id: addBehaviorSelect
+                            objectName: "addBehaviorSelect"
+                            Layout.fillWidth: true
+                            density: Ui.EditorButton.Compact
+                            accessibleName: qsTr("Attach behavior script")
+                            enabled: options.length > 0
+                            value: {
+                                root.editor.scriptListModel.count
+                                root.editor.selectedEntityScripts
+                                root.selectedBehaviorScriptId
+                                return root.effectiveBehaviorScript()
+                            }
+                            options: {
+                                root.editor.scriptListModel.count
+                                root.editor.selectedEntityScripts
+                                return root.buildAttachableScripts()
+                            }
+                            onValueCommitted: scriptId => root.selectedBehaviorScriptId = String(scriptId)
+                        }
+
+                        Ui.EditorButton {
+                            objectName: "addBehaviorButton"
+                            density: Ui.EditorButton.Compact
+                            text: qsTr("Attach")
+                            enabled: addBehaviorSelect.options.length > 0
+                            onClicked: {
+                                const target = root.effectiveBehaviorScript()
+                                if (target.length > 0) {
+                                    root.editor.addBehaviorScript(root.editor.selectedId, target)
                                 }
                             }
                         }
                     }
 
-                    Component {
-                        id: fieldRowDelegate
-                        ComponentFieldRow {
-                            editor: root.editor
-                            componentKey: inspectorRow.componentKey
-                            fieldPath: inspectorRow.fieldPath
-                            label: inspectorRow.label
-                            valueKind: inspectorRow.valueKind
-                            boolValue: inspectorRow.boolValue
-                            intValue: inspectorRow.intValue
-                            doubleValue: inspectorRow.doubleValue
-                            stringValue: inspectorRow.stringValue
-                            vecX: inspectorRow.vecX
-                            vecY: inspectorRow.vecY
-                            vecZ: inspectorRow.vecZ
-                            vecW: inspectorRow.vecW
-                            enumOptions: inspectorRow.enumOptions
-                            hasMin: inspectorRow.hasMin
-                            minValue: inspectorRow.minValue
-                            hasMax: inspectorRow.hasMax
-                            maxValue: inspectorRow.maxValue
-                            readOnly: inspectorRow.readOnly
-                        }
-                    }
+                    Repeater {
+                        model: root.editor.selectedEntityScripts
 
-                    Component {
-                        id: customNoticeDelegate
-                        RowLayout {
+                        delegate: RowLayout {
+                            id: behaviorRow
+                            required property int index
+                            required property string modelData
+
                             Layout.fillWidth: true
-                            spacing: Ui.Metrics.sm
+                            spacing: Ui.Metrics.micro
 
-                            Item {
-                                Layout.preferredWidth: Ui.Metrics.sm
+                            Ui.Icon {
+                                name: "code"
+                                size: Ui.Metrics.iconXs
+                                tone: Ui.Text.Secondary
                             }
 
                             Ui.Text {
                                 Layout.fillWidth: true
-                                text: inspectorRow.label
-                                role: Ui.Typography.SansCaption
-                                tone: Ui.Text.Secondary
-                                wrapMode: Text.WordWrap
+                                text: behaviorRow.modelData
+                                role: Ui.Typography.MonoCaption
+                                tight: true
+                                elide: Text.ElideRight
                             }
 
-                            Ui.EditorButton {
-                                variant: Ui.EditorButton.Flat
-                                density: Ui.EditorButton.Compact
-                                text: qsTr("JSON")
-                                accessibleName: qsTr("Open JSON view")
-                                onClicked: root.mode = "json"
+                            Ui.ToolbarIconButton {
+                                objectName: "behaviorUp-" + behaviorRow.modelData
+                                iconName: "arrowUpward"
+                                enabled: behaviorRow.index > 0
+                                accessibleName: qsTr("Move behavior up")
+                                onClicked: root.editor.moveBehaviorScript(
+                                    root.editor.selectedId,
+                                    behaviorRow.index,
+                                    behaviorRow.index - 1)
                             }
 
-                            Item {
-                                Layout.preferredWidth: Ui.Metrics.sm
+                            Ui.ToolbarIconButton {
+                                objectName: "behaviorDown-" + behaviorRow.modelData
+                                iconName: "arrowDownward"
+                                enabled: behaviorRow.index + 1 < root.editor.selectedEntityScripts.length
+                                accessibleName: qsTr("Move behavior down")
+                                onClicked: root.editor.moveBehaviorScript(
+                                    root.editor.selectedId,
+                                    behaviorRow.index,
+                                    behaviorRow.index + 1)
+                            }
+
+                            Ui.ToolbarIconButton {
+                                objectName: "behaviorEdit-" + behaviorRow.modelData
+                                iconName: "editOutlined"
+                                accessibleName: qsTr("Edit script %1").arg(behaviorRow.modelData)
+                                onClicked: root.editScriptRequested(behaviorRow.modelData)
+                            }
+
+                            Ui.ToolbarIconButton {
+                                objectName: "behaviorRemove-" + behaviorRow.modelData
+                                iconName: "deleteOutline"
+                                iconTone: Ui.Text.Error
+                                accessibleName: qsTr("Remove behavior %1").arg(behaviorRow.modelData)
+                                onClicked: root.editor.removeBehaviorScript(
+                                    root.editor.selectedId,
+                                    behaviorRow.modelData)
                             }
                         }
                     }

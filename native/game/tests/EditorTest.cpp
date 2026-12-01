@@ -1,9 +1,14 @@
 #include "editor/EditorController.h"
 #include <QFile>
+#include <QFileInfo>
+#include <QImage>
 #include <QLocalSocket>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <atomic>
+#include <cmath>
+#include <memory>
 #include <set>
 #include <string>
 using namespace nodetool::game;
@@ -1449,6 +1454,274 @@ private slots:
     QVERIFY(editor.restartPlay());
     editor.stop();
     QVERIFY(!editor.playing());
+  }
+  void a4ModelsDiagnosticsAndSettings() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString docPath = tempDir.filePath("a4_game.json");
+    const QString pngPath = tempDir.filePath("sprite.png");
+    {
+      QImage img(16, 16, QImage::Format_RGBA8888);
+      img.fill(Qt::red);
+      QVERIFY(img.save(pngPath, "PNG"));
+    }
+
+    auto doc = fixture();
+    const std::string fakeDigest(64, 'a');
+    doc["assets"] = Json::array({
+        {{"id", "hero_tex"},
+         {"kind", "image"},
+         {"path", "sprite.png"},
+         {"digest", fakeDigest},
+         {"size", 128}},
+        {{"id", "bgm_track"},
+         {"kind", "audio"},
+         {"path", "bgm.ogg"},
+         {"digest", fakeDigest},
+         {"size", 256}},
+    });
+    doc["prefabs"] = Json::array({
+        {{"id", "crate_prefab"},
+         {"name", "Crate Prefab"},
+         {"entities", Json::array({{{"id", "root"}, {"name", "Crate Root"}}})}},
+    });
+    doc["scenes"].push_back(Json{{"id", "scene2"},
+                                 {"name", "Second Scene"},
+                                 {"entities", Json::array({{{"id", "target_ent"},
+                                                            {"name", "Target Entity"},
+                                                            {"assetIds", Json::array({"hero_tex"})},
+                                                            {"prefabId", "crate_prefab"}}})}});
+
+    EditorController editor;
+    editor.openDocument(doc, docPath);
+
+    // 1. ScriptListModel sync, createScript, editScript, deleteScript, undo/redo
+    QCOMPARE(editor.scriptListModel()->rowCount(), 1);
+    QCOMPARE(editor.scriptListModel()->rowForScript("valid"), 0);
+    QVERIFY(editor.createScript("ai_move", "input => ({ commands: [] })"));
+    QCOMPARE(editor.scriptListModel()->rowCount(), 2);
+    QCOMPARE(editor.scriptListModel()->sourceForScript("ai_move"),
+             QString("input => ({ commands: [] })"));
+    QVERIFY(editor.editScript("ai_move", "input => ({ score: 1 })"));
+    QCOMPARE(editor.scriptListModel()->sourceForScript("ai_move"),
+             QString("input => ({ score: 1 })"));
+    QVERIFY(editor.deleteScript("ai_move"));
+    QCOMPARE(editor.scriptListModel()->rowCount(), 1);
+    QCOMPARE(editor.scriptListModel()->rowForScript("ai_move"), -1);
+    QVERIFY(editor.undo());
+    QCOMPARE(editor.scriptListModel()->rowCount(), 2);
+    QVERIFY(editor.scriptListModel()->rowForScript("ai_move") >= 0);
+    QVERIFY(editor.redo());
+    QCOMPARE(editor.scriptListModel()->rowCount(), 1);
+    QVERIFY(editor.undo()); // restore ai_move for behavior tests below
+
+    // 2. AssetBrowserModel tabs, kind filter, search filter, resolvedAssetPaths & thumbnail
+    // provider
+    auto *assetsModel = editor.assetBrowserModel();
+    QCOMPARE(assetsModel->assetsCount(), 2);
+    QCOMPARE(assetsModel->prefabsCount(), 1);
+    QCOMPARE(assetsModel->scenesCount(), 2);
+    QCOMPARE(assetsModel->rowCount(), 2);
+
+    assetsModel->setKindFilter("image");
+    QCOMPARE(assetsModel->rowCount(), 1);
+    QCOMPARE(assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::ItemIdRole).toString(),
+             QString("hero_tex"));
+    assetsModel->setKindFilter("");
+
+    assetsModel->setActiveTab("prefabs");
+    QCOMPARE(assetsModel->rowCount(), 1);
+    QCOMPARE(assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::ItemIdRole).toString(),
+             QString("crate_prefab"));
+
+    assetsModel->setActiveTab("scenes");
+    QCOMPARE(assetsModel->rowCount(), 2);
+    assetsModel->setSearchText("Second");
+    QCOMPARE(assetsModel->rowCount(), 1);
+    assetsModel->setSearchText("");
+    assetsModel->setActiveTab("assets");
+
+    const auto resolved = assetsModel->resolvedAssetPaths();
+    QVERIFY(resolved.contains("hero_tex"));
+    QCOMPARE(QString::fromStdString(resolved.at("hero_tex")),
+             QFileInfo(pngPath).absoluteFilePath());
+
+    {
+      auto provider = editor.createThumbnailProvider();
+      QVERIFY(provider != nullptr);
+      std::unique_ptr<QQuickImageResponse> response(
+          provider->requestImageResponse("hero_tex", QSize(16, 16)));
+      QVERIFY(response != nullptr);
+      QSignalSpy finishedSpy(response.get(), &QQuickImageResponse::finished);
+      QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(3000));
+      QVERIFY(response->errorString().isEmpty());
+      std::unique_ptr<QQuickTextureFactory> factory(response->textureFactory());
+      QVERIFY(factory != nullptr);
+      // Provider destruction before EditorController must be safe via shared AssetPathStore.
+    }
+    // Mutating document after provider destruction must not dangle.
+    QVERIFY(editor.editDocumentSetting("title", QString("After Thumbnail Provider")));
+
+    // 3. ConsoleLogModel validation diagnostics, consecutive collapse, filtering & clearStored
+    auto *console = editor.consoleLogModel();
+    QCOMPARE(console->errorCount(), 0);
+    console->setValidationDiagnostics(
+        {{QStringLiteral("Missing mesh asset"), QStringLiteral("scene"), QStringLiteral("cube"),
+          QStringLiteral("Cube"), QStringLiteral("error")}});
+    QCOMPARE(console->errorCount(), 1);
+    console->appendEntry("warning", "script", "Low ammo", "scene", "cube", "Cube", 10);
+    console->appendEntry("warning", "script", "Low ammo", "scene", "cube", "Cube", 11);
+    console->appendEntry("log", "runtime", "Spawned", "scene", "cube", "Cube", 12);
+    QCOMPARE(console->warningCount(), 2);
+    QCOMPARE(console->logCount(), 1);
+    QCOMPARE(console->rowCount(), 3); // 1 validation + 1 collapsed warning + 1 log
+    QCOMPARE(console->data(console->index(1, 0), ConsoleLogModel::RepeatCountRole).toInt(), 2);
+    console->setShowLogs(false);
+    QCOMPARE(console->rowCount(), 2);
+    console->setSearchText("ammo");
+    QCOMPARE(console->rowCount(), 1);
+    console->setSearchText("");
+    console->setShowLogs(true);
+    console->clearStored();
+    QCOMPARE(console->warningCount(), 0);
+    QCOMPARE(console->logCount(), 0);
+    QCOMPARE(console->errorCount(), 1); // validation entry remains
+    console->clearValidationDiagnostics();
+    QCOMPARE(console->totalCount(), 0);
+
+    // 4. ProfilerSampleModel rolling window, capture mode, missing GPU timestamp, exportJson
+    auto *profiler = editor.profilerSampleModel();
+    profiler->clear();
+    profiler->setTickRate(60.0);
+    TickTimings timings;
+    timings.recorded = true;
+    timings.scriptsMs = 1.2;
+    timings.physicsMs = 2.3;
+    timings.presentationMs = 0.5;
+    timings.totalMs = 4.0;
+    RenderReport report;
+    report.renderCpuMs = 3.1;
+    report.gpuTimestampsSupported = false;
+    report.gpuFrameMs.reset();
+    report.drawCalls = 12;
+    report.triangles = 420;
+    report.entitiesRendered = 2;
+
+    profiler->startRecording();
+    QVERIFY(profiler->recording());
+    for (int i = 0; i < 10; ++i) {
+      profiler->recordFromTelemetry(static_cast<std::uint64_t>(i + 1), 16.0, timings, report, 2);
+    }
+    QVERIFY(!profiler->hasGpuFrameMs());
+    QCOMPARE(profiler->sampleCount(), 10);
+    profiler->stopRecording();
+    QVERIFY(!profiler->recording());
+    QVERIFY(profiler->viewingCapture());
+    QCOMPARE(profiler->sampleCount(), 10);
+    const QString exported = profiler->exportJson();
+    QVERIFY(exported.contains(QStringLiteral("\"format\":\"nodetool.game-profile\"")));
+    QVERIFY(exported.contains(QStringLiteral("\"latestGpuFrameMs\":null")));
+    profiler->showLive();
+    QVERIFY(!profiler->viewingCapture());
+
+    // 5. GameCommandRegistry defaults, matchShortcut (2D/3D, playing/paused), conflicts, overrides
+    auto *commands = editor.commandRegistry();
+    commands->resetAllShortcuts();
+    QVERIFY(commands->rowCount() > 10);
+    QCOMPARE(commands->matchShortcut("W", false, false), QString("tool.move"));
+    QCOMPARE(commands->matchShortcut("W", true, false), QString("tool.move"));
+    QCOMPARE(commands->matchShortcut("W", false, true), QString());
+    QCOMPARE(commands->matchShortcut("Ctrl+S", false, true), QString("editor.save"));
+    QCOMPARE(commands->matchShortcut("Num+1", false, false), QString("view.front"));
+    QCOMPARE(commands->matchShortcut("Num+1", true, false), QString());
+    QCOMPARE(commands->shortcutConflict("tool.rotate", "W"), QString("tool.move"));
+    QVERIFY(commands->setShortcut("play.toggle", "F5"));
+    QCOMPARE(commands->shortcutForCommand("play.toggle"), QString("F5"));
+    commands->resetShortcut("play.toggle");
+    QCOMPARE(commands->shortcutForCommand("play.toggle"), QString());
+
+    // 6. Isolated runScriptDiagnostic(1) runs off-thread without mutating editor state
+    const qulonglong revBeforeDiag = editor.revision();
+    const bool playingBeforeDiag = editor.playing();
+    const bool canUndoBeforeDiag = editor.canUndo();
+    QSignalSpy diagSpy(&editor, &EditorController::scriptDiagnosticChanged);
+    QVERIFY(editor.runScriptDiagnostic(1));
+    QTRY_VERIFY_WITH_TIMEOUT(!editor.scriptDiagnosticRunning(), 10000);
+    QVERIFY(diagSpy.count() >= 2);
+    QVERIFY(editor.scriptDiagnosticError().isEmpty());
+    QVERIFY(editor.scriptDiagnosticSummary().contains(QStringLiteral("60 ticks")));
+    QCOMPARE(editor.revision(), revBeforeDiag);
+    QCOMPARE(editor.playing(), playingBeforeDiag);
+    QCOMPARE(editor.canUndo(), canUndoBeforeDiag);
+
+    // 7. Document settings, scene settings, environment presets, collision matrix, behaviors & jump
+    QCOMPARE(editor.documentId(), QString("game"));
+    QVERIFY(editor.editDocumentSetting("title", QString("A4 Title")));
+    QCOMPARE(editor.documentTitle(), QString("A4 Title"));
+    QVERIFY(editor.editDocumentSetting("seed", 42));
+    QCOMPARE(editor.documentSeed(), 42);
+    QVERIFY(editor.editDocumentSetting("tickRate", 120.0));
+    QCOMPARE(editor.documentTickRate(), 120.0);
+    QCOMPARE(profiler->tickRate(), 120.0);
+    QVERIFY(editor.editDocumentSetting("width", 1920));
+    QVERIFY(editor.editDocumentSetting("height", 1080));
+    QCOMPARE(editor.documentWidth(), 1920);
+    QCOMPARE(editor.documentHeight(), 1080);
+
+    QVERIFY(editor.editSceneSetting("name", QString("Main Arena")));
+    QCOMPARE(editor.activeSceneName(), QString("Main Arena"));
+    QVERIFY(editor.editSceneSetting("gravityX", 1.5));
+    QVERIFY(editor.editSceneSetting("gravityY", -12.0));
+    QVERIFY(editor.editSceneSetting("gravityZ", -0.5));
+    QCOMPARE(editor.activeSceneGravityX(), 1.5);
+    QCOMPARE(editor.activeSceneGravityY(), -12.0);
+    QCOMPARE(editor.activeSceneGravityZ(), -0.5);
+
+    QVERIFY(editor.applyEnvironmentPreset("sunset"));
+    QCOMPARE(editor.activeSceneEnvironmentPreset(), QString("sunset"));
+    QVERIFY(editor.activeSceneFogEnabled());
+    QVERIFY(editor.editSceneSetting("backgroundColor", QString("#112233")));
+    QCOMPARE(editor.activeSceneBackgroundColor(), QString("#112233"));
+    QVERIFY(editor.editSceneSetting("fogNear", 5.0));
+    QVERIFY(editor.editSceneSetting("fogFar", 80.0));
+    QCOMPARE(editor.activeSceneFogNear(), 5.0);
+    QVERIFY(std::abs(editor.activeSceneFogFar() - 80.0) < 1e-6);
+    QVERIFY(editor.editSceneSetting("fogEnabled", false));
+    QVERIFY(!editor.activeSceneFogEnabled());
+    QVERIFY(editor.editSceneSetting("ambientColor", QString("#aabbcc")));
+    QVERIFY(editor.editSceneSetting("ambientIntensity", 1.25));
+    QCOMPARE(editor.activeSceneAmbientColor(), QString("#aabbcc"));
+    QCOMPARE(editor.activeSceneAmbientIntensity(), 1.25);
+
+    // Collision matrix updates symmetrically and updates colliders in document
+    editor.select("cube");
+    QVERIFY(editor.addComponent("collider"));
+    QVERIFY(editor.collisionMaskBit(0, 1));
+    QVERIFY(editor.setCollisionMaskBit(0, 1, false));
+    QVERIFY(!editor.collisionMaskBit(0, 1));
+    QVERIFY(!editor.collisionMaskBit(1, 0));
+    const auto updatedMask =
+        editor.document()["scenes"][0]["entities"][0]["collider"]["mask"].get<std::int64_t>();
+    QCOMPARE(updatedMask & (1 << 1), 0LL);
+
+    // Behavior script attach, reorder, detach
+    QCOMPARE(editor.selectedEntityScripts(), QStringList{QStringLiteral("valid")});
+    QVERIFY(editor.isScriptAttachedToSelected("valid"));
+    QVERIFY(!editor.isScriptAttachedToSelected("ai_move"));
+    QVERIFY(editor.addBehaviorScript("cube", "ai_move"));
+    QCOMPARE(editor.selectedEntityScripts(),
+             (QStringList{QStringLiteral("valid"), QStringLiteral("ai_move")}));
+    QVERIFY(editor.isScriptAttachedToSelected("ai_move"));
+    QVERIFY(editor.moveBehaviorScript("cube", 1, 0));
+    QCOMPARE(editor.selectedEntityScripts(),
+             (QStringList{QStringLiteral("ai_move"), QStringLiteral("valid")}));
+    QVERIFY(editor.removeBehaviorScript("cube", "ai_move"));
+    QCOMPARE(editor.selectedEntityScripts(), QStringList{QStringLiteral("valid")});
+
+    // jumpToEntity switches scene and selects entity
+    editor.jumpToEntity("scene2", "target_ent");
+    QCOMPARE(editor.activeSceneId(), QString("scene2"));
+    QCOMPARE(editor.selectedId(), QString("target_ent"));
   }
 };
 QTEST_MAIN(EditorTest)

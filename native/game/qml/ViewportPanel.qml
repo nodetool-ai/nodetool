@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import NodeTool.Game 1.0
-import NodeTool.Dock as Dock
 import NodeTool.UiPrimitives as Ui
 
 Item {
@@ -58,14 +57,42 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        Dock.DockPanelHeader {
+        Item {
+            id: viewportHeader
+            objectName: "viewportPanelHeader"
             Layout.fillWidth: true
-            title: qsTr("Viewport")
-            controls: [
+            Layout.preferredHeight: Math.max(Ui.Metrics.comfortable, viewportToolbar.implicitHeight + Ui.Metrics.sm)
+            Accessible.role: Accessible.ToolBar
+            Accessible.name: qsTr("Viewport panel toolbar")
+
+            Flickable {
+                id: toolbarScroll
+                objectName: "viewportToolbarScroll"
+                anchors.fill: parent
+                anchors.leftMargin: Ui.Metrics.sm
+                anchors.rightMargin: Ui.Metrics.sm
+                anchors.bottomMargin: Ui.Metrics.border
+                clip: true
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                contentWidth: viewportToolbar.implicitWidth
+                contentHeight: height
+                interactive: contentWidth > width
+
                 ViewportToolbar {
+                    id: viewportToolbar
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 0
+                    height: implicitHeight
                     editor: root.editor
                 }
-            ]
+            }
+
+            Ui.Separator {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+            }
         }
 
         Item {

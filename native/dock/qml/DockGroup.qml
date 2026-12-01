@@ -81,9 +81,9 @@ Rectangle {
         anchors.bottom: parent.bottom
         width: parent.width
         Accessible.role: Accessible.Pane
-        Accessible.name: root.dock.store.panelTitle(root.activePanelId)
+        Accessible.name: root.dock.layoutRevision >= 0 ? root.dock.store.panelTitle(root.activePanelId) : root.activePanelId
         DockPanelHeader {
-            title: root.dock.store.panelTitle(root.activePanelId)
+            title: root.dock.layoutRevision >= 0 ? root.dock.store.panelTitle(root.activePanelId) : root.activePanelId
             width: parent.width
             height: implicitHeight
         }

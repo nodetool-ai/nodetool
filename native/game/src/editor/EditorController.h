@@ -1,8 +1,14 @@
 #pragma once
 #include "AddableComponentModel.h"
+#include "AssetBrowserModel.h"
+#include "ConsoleLogModel.h"
 #include "EntityTreeModel.h"
+#include "GameAssetThumbnailProvider.h"
+#include "GameCommandRegistry.h"
 #include "InspectorModel.h"
+#include "ProfilerSampleModel.h"
 #include "SceneListModel.h"
+#include "ScriptListModel.h"
 #include "core/Session.h"
 #include "player/JsonSaveHost.h"
 #include "render/GameViewport.h"
@@ -15,10 +21,14 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector3D>
+#include <array>
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <deque>
 #include <future>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -38,18 +48,47 @@ class EditorController final : public QObject {
   Q_PROPERTY(nodetool::game::InspectorModel *inspectorModel READ inspectorModel CONSTANT)
   Q_PROPERTY(nodetool::game::AddableComponentModel *addableComponentModel READ addableComponentModel
                  CONSTANT)
+  Q_PROPERTY(nodetool::game::ScriptListModel *scriptListModel READ scriptListModel CONSTANT)
+  Q_PROPERTY(nodetool::game::AssetBrowserModel *assetBrowserModel READ assetBrowserModel CONSTANT)
+  Q_PROPERTY(nodetool::game::ConsoleLogModel *consoleLogModel READ consoleLogModel CONSTANT)
+  Q_PROPERTY(
+      nodetool::game::ProfilerSampleModel *profilerSampleModel READ profilerSampleModel CONSTANT)
+  Q_PROPERTY(nodetool::game::GameCommandRegistry *commandRegistry READ commandRegistry CONSTANT)
 
   // Active scene and selection state
   Q_PROPERTY(QString activeSceneId READ activeSceneId WRITE selectScene NOTIFY activeSceneChanged)
+  Q_PROPERTY(QString activeSceneName READ activeSceneName NOTIFY activeSceneChanged)
+  Q_PROPERTY(
+      QString activeSceneBackgroundColor READ activeSceneBackgroundColor NOTIFY activeSceneChanged)
+  Q_PROPERTY(double activeSceneGravityX READ activeSceneGravityX NOTIFY activeSceneChanged)
+  Q_PROPERTY(double activeSceneGravityY READ activeSceneGravityY NOTIFY activeSceneChanged)
+  Q_PROPERTY(double activeSceneGravityZ READ activeSceneGravityZ NOTIFY activeSceneChanged)
+  Q_PROPERTY(QString activeSceneEnvironmentPreset READ activeSceneEnvironmentPreset NOTIFY
+                 activeSceneChanged)
+  Q_PROPERTY(bool activeSceneFogEnabled READ activeSceneFogEnabled NOTIFY activeSceneChanged)
+  Q_PROPERTY(QString activeSceneFogColor READ activeSceneFogColor NOTIFY activeSceneChanged)
+  Q_PROPERTY(double activeSceneFogNear READ activeSceneFogNear NOTIFY activeSceneChanged)
+  Q_PROPERTY(double activeSceneFogFar READ activeSceneFogFar NOTIFY activeSceneChanged)
+  Q_PROPERTY(QString activeSceneAmbientColor READ activeSceneAmbientColor NOTIFY activeSceneChanged)
+  Q_PROPERTY(
+      double activeSceneAmbientIntensity READ activeSceneAmbientIntensity NOTIFY activeSceneChanged)
+
   Q_PROPERTY(QString selectedId READ selectedId WRITE select NOTIFY selectionChanged)
   Q_PROPERTY(QStringList selectedIds READ selectedIds NOTIFY selectionChanged)
   Q_PROPERTY(QString selectedName READ selectedName NOTIFY selectionChanged)
   Q_PROPERTY(QString selectedParentId READ selectedParentId NOTIFY selectionChanged)
+  Q_PROPERTY(QStringList selectedEntityScripts READ selectedEntityScripts NOTIFY selectionChanged)
   Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
   Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
 
   // Document and save state
+  Q_PROPERTY(QString documentId READ documentId NOTIFY documentChanged)
   Q_PROPERTY(QString documentTitle READ documentTitle NOTIFY documentChanged)
+  Q_PROPERTY(int documentSeed READ documentSeed NOTIFY documentChanged)
+  Q_PROPERTY(double documentTickRate READ documentTickRate NOTIFY documentChanged)
+  Q_PROPERTY(int documentWidth READ documentWidth NOTIFY documentChanged)
+  Q_PROPERTY(int documentHeight READ documentHeight NOTIFY documentChanged)
+  Q_PROPERTY(QStringList collisionLayerNames READ collisionLayerNames NOTIFY documentChanged)
   Q_PROPERTY(int entityCount READ entityCount NOTIFY documentChanged)
   Q_PROPERTY(qulonglong revision READ revision NOTIFY documentChanged)
   Q_PROPERTY(bool is2D READ is2D NOTIFY documentChanged)
@@ -62,15 +101,32 @@ class EditorController final : public QObject {
   Q_PROPERTY(bool dirty READ dirty NOTIFY saveStateChanged)
   Q_PROPERTY(QString diagnostic READ diagnostic NOTIFY diagnosticChanged)
 
+  // Isolated script diagnostic runner
+  Q_PROPERTY(
+      bool scriptDiagnosticRunning READ scriptDiagnosticRunning NOTIFY scriptDiagnosticChanged)
+  Q_PROPERTY(
+      QString scriptDiagnosticSummary READ scriptDiagnosticSummary NOTIFY scriptDiagnosticChanged)
+  Q_PROPERTY(
+      QString scriptDiagnosticError READ scriptDiagnosticError NOTIFY scriptDiagnosticChanged)
+
   // Playback and viewport telemetry
   Q_PROPERTY(bool playing READ playing NOTIFY playbackChanged)
   Q_PROPERTY(bool paused READ paused NOTIFY playbackChanged)
+  Q_PROPERTY(QString pausedRuntimeSummary READ pausedRuntimeSummary NOTIFY playbackChanged)
   Q_PROPERTY(qulonglong currentTick READ currentTick NOTIFY playbackChanged)
   Q_PROPERTY(double currentScore READ currentScore NOTIFY playbackChanged)
   Q_PROPERTY(QString renderBackend READ renderBackend NOTIFY playbackChanged)
   Q_PROPERTY(double renderCpuMs READ renderCpuMs NOTIFY playbackChanged)
   Q_PROPERTY(double gpuFrameMs READ gpuFrameMs NOTIFY playbackChanged)
   Q_PROPERTY(bool gpuTimestampsSupported READ gpuTimestampsSupported NOTIFY playbackChanged)
+
+  // Optional capabilities, host-injected assistant, and server connection config
+  Q_PROPERTY(bool hasMediaPlayer READ hasMediaPlayer CONSTANT)
+  Q_PROPERTY(bool hasChat READ hasChat CONSTANT)
+  Q_PROPERTY(QObject *assistantSession READ assistantSession WRITE setAssistantSession NOTIFY
+                 assistantSessionChanged)
+  Q_PROPERTY(QString serverUrl READ serverUrl WRITE setServerUrl NOTIFY serverConfigChanged)
+  Q_PROPERTY(QString cloudGameId READ cloudGameId WRITE setCloudGameId NOTIFY serverConfigChanged)
 
   // Non-authored viewport and camera settings (outside undo)
   Q_PROPERTY(QString transformTool READ transformTool WRITE setTransformTool NOTIFY
@@ -101,6 +157,12 @@ public:
   EntityTreeModel *entityTreeModel() noexcept { return &entityTreeModel_; }
   InspectorModel *inspectorModel() noexcept { return &inspectorModel_; }
   AddableComponentModel *addableComponentModel() noexcept { return &addableComponentModel_; }
+  ScriptListModel *scriptListModel() noexcept { return &scriptListModel_; }
+  AssetBrowserModel *assetBrowserModel() noexcept { return &assetBrowserModel_; }
+  ConsoleLogModel *consoleLogModel() noexcept { return &consoleLogModel_; }
+  ProfilerSampleModel *profilerSampleModel() noexcept { return &profilerSampleModel_; }
+  GameCommandRegistry *commandRegistry() noexcept { return &commandRegistry_; }
+  std::unique_ptr<GameAssetThumbnailProvider> createThumbnailProvider() const;
 
   // Legacy QVariant accessors
   QVariantList entities() const;
@@ -113,15 +175,35 @@ public:
 
   // Active scene & selection scalars
   QString activeSceneId() const { return activeSceneId_; }
+  QString activeSceneName() const;
+  QString activeSceneBackgroundColor() const;
+  double activeSceneGravityX() const;
+  double activeSceneGravityY() const;
+  double activeSceneGravityZ() const;
+  QString activeSceneEnvironmentPreset() const;
+  bool activeSceneFogEnabled() const;
+  QString activeSceneFogColor() const;
+  double activeSceneFogNear() const;
+  double activeSceneFogFar() const;
+  QString activeSceneAmbientColor() const;
+  double activeSceneAmbientIntensity() const;
+
   QString selectedId() const { return selected_; }
   QStringList selectedIds() const { return selectedIds_; }
   QString selectedName() const;
   QString selectedParentId() const;
+  QStringList selectedEntityScripts() const;
   int selectedCount() const { return static_cast<int>(selectedIds_.size()); }
   bool hasSelection() const { return !selectedIds_.isEmpty(); }
 
   // Document & save scalars
+  QString documentId() const;
   QString documentTitle() const;
+  int documentSeed() const noexcept { return documentSeed_; }
+  double documentTickRate() const noexcept { return documentTickRate_; }
+  int documentWidth() const;
+  int documentHeight() const;
+  QStringList collisionLayerNames() const;
   int entityCount() const;
   QString diagnostic() const { return diagnostic_; }
   QString saveState() const;
@@ -136,15 +218,43 @@ public:
   bool canUndo() const;
   bool canRedo() const;
 
+  // Isolated script diagnostic runner scalars
+  bool scriptDiagnosticRunning() const noexcept { return scriptDiagnosticRunning_; }
+  QString scriptDiagnosticSummary() const { return scriptDiagnosticSummary_; }
+  QString scriptDiagnosticError() const { return scriptDiagnosticError_; }
+
   // Playback & telemetry scalars
   bool playing() const { return bool(session_); }
   bool paused() const { return bool(session_) && !advancing_.load(); }
+  QString pausedRuntimeSummary() const;
   qulonglong currentTick() const;
   double currentScore() const;
   QString renderBackend() const;
   double renderCpuMs() const;
   double gpuFrameMs() const;
   bool gpuTimestampsSupported() const;
+
+  // Capabilities, assistant session & server config
+  bool hasMediaPlayer() const noexcept {
+#ifdef GAME_EDITOR_HAS_MEDIA_PLAYER
+    return true;
+#else
+    return false;
+#endif
+  }
+  bool hasChat() const noexcept {
+#ifdef GAME_EDITOR_HAS_CHAT
+    return true;
+#else
+    return false;
+#endif
+  }
+  QObject *assistantSession() const noexcept { return assistantSession_.data(); }
+  void setAssistantSession(QObject *session);
+  QString serverUrl() const { return serverUrl_; }
+  void setServerUrl(const QString &url);
+  QString cloudGameId() const { return cloudGameId_; }
+  void setCloudGameId(const QString &gameId);
 
   // Viewport settings
   QString transformTool() const { return transformTool_; }
@@ -210,6 +320,25 @@ public:
   Q_INVOKABLE QQuaternion eulerDegreesToQuaternion(double pitch, double yaw, double roll) const;
   Q_INVOKABLE bool setEntityRotationEuler(double pitch, double yaw, double roll);
   Q_INVOKABLE bool editScript(const QString &id, const QString &source);
+  Q_INVOKABLE bool createScript(const QString &scriptId, const QString &initialSource = {});
+  Q_INVOKABLE bool deleteScript(const QString &scriptId);
+  Q_INVOKABLE bool addBehaviorScript(const QString &entityId, const QString &scriptId);
+  Q_INVOKABLE bool removeBehaviorScript(const QString &entityId, const QString &scriptId);
+  Q_INVOKABLE bool moveBehaviorScript(const QString &entityId, int fromIndex, int toIndex);
+  Q_INVOKABLE bool isScriptAttachedToSelected(const QString &scriptId) const;
+  Q_INVOKABLE void jumpToEntity(const QString &sceneId, const QString &entityId);
+
+  // Scene, world, document settings & collision matrix
+  Q_INVOKABLE bool editDocumentSetting(const QString &key, const QVariant &value);
+  Q_INVOKABLE bool editSceneSetting(const QString &key, const QVariant &value);
+  Q_INVOKABLE bool applyEnvironmentPreset(const QString &preset);
+  Q_INVOKABLE bool collisionMaskBit(int layerA, int layerB) const;
+  Q_INVOKABLE bool setCollisionMaskBit(int layerA, int layerB, bool enabled);
+
+  // Isolated script diagnostic runner
+  Q_INVOKABLE bool runScriptDiagnostic(int seconds = 10);
+  Q_INVOKABLE void cancelScriptDiagnostic();
+
   Q_INVOKABLE bool transact(const QString &operations, qulonglong expectedRevision);
   Q_INVOKABLE bool undo();
   Q_INVOKABLE bool redo();
@@ -248,6 +377,9 @@ signals:
   void saveStateChanged();
   void diagnosticChanged();
   void viewportSettingsChanged();
+  void scriptDiagnosticChanged();
+  void assistantSessionChanged();
+  void serverConfigChanged();
 
 private:
   using AuthoredEntity = std::variant<schema::NativeGameEntity, schema::NativeGame2dEntity>;
@@ -264,11 +396,27 @@ private:
     qulonglong revision = 0;
     bool additive = false;
   };
+  struct PendingRuntimeLog {
+    QString level;
+    QString source;
+    QString message;
+    QString sceneId;
+    QString entityId;
+    QString entityName;
+    qint64 tick = -1;
+  };
 
   SceneListModel sceneModel_;
   EntityTreeModel entityTreeModel_;
   InspectorModel inspectorModel_;
   AddableComponentModel addableComponentModel_;
+  ScriptListModel scriptListModel_;
+  AssetBrowserModel assetBrowserModel_;
+  ConsoleLogModel consoleLogModel_;
+  ProfilerSampleModel profilerSampleModel_;
+  GameCommandRegistry commandRegistry_;
+  // Shared with QQmlEngine-owned GameAssetThumbnailProvider instances.
+  std::shared_ptr<AssetPathStore> thumbnailPathStore_ = std::make_shared<AssetPathStore>();
 
   std::unique_ptr<Document> document_;
   std::unique_ptr<Session> session_;
@@ -304,6 +452,34 @@ private:
   double lastObservedScore_ = 0.0;
   double lastObservedCpuMs_ = 0.0;
   double lastObservedGpuMs_ = 0.0;
+  std::optional<std::chrono::steady_clock::time_point> lastProfilerSampleTime_;
+  // Guards latestTimings_ and pendingRuntimeLogs_ across playback_ and GUI threads.
+  mutable std::mutex telemetryMutex_;
+  TickTimings latestTimings_;
+  std::deque<PendingRuntimeLog> pendingRuntimeLogs_;
+  QString lastLoggedPlaybackError_;
+
+  // Document runtime defaults, 2D scene presentation helpers, and collision matrix
+  int documentSeed_ = 1;
+  double documentTickRate_ = 60.0;
+  int documentWidth_ = 1280;
+  int documentHeight_ = 720;
+  std::map<std::string, QString> scene2dBackgroundColors_;
+  std::array<std::uint16_t, 16> collisionMatrix_ = {
+      0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU,
+      0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU};
+
+  // Isolated script diagnostic runner (joined in ~EditorController and before relaunch)
+  bool scriptDiagnosticRunning_ = false;
+  QString scriptDiagnosticSummary_;
+  QString scriptDiagnosticError_;
+  quint64 diagnosticRunId_ = 0;
+  std::jthread diagnosticThread_;
+
+  // Optional host-injected assistant session and server connection settings
+  QPointer<QObject> assistantSession_;
+  QString serverUrl_;
+  QString cloudGameId_;
 
   QTimer timer_;
   QLocalServer server_;
@@ -351,6 +527,12 @@ private:
   bool repairSelectionAndScene();
   void syncModels();
   void syncSelectionModels();
+  void syncValidationDiagnostics();
+  void syncCollisionMatrixFromDocument(bool resetDefaults);
+  void captureRuntimeFrameLogs(const schema::NativeFrame &frame);
+  void drainRuntimeLogsToConsole();
+  void recordProfilerTick();
+  void stopScriptDiagnosticThread();
   bool pasteEntities(const std::vector<AuthoredEntity> &sourceEntities, bool sourceIs2D);
   void handlePickResult(quint64 requestId, const QString &entityId);
   void pickViewport2D(double x, double y, bool additive);

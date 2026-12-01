@@ -13,6 +13,11 @@ Rectangle {
     required property Dock.DockLayoutStore dockStore
     property bool hierarchyVisible: true
     property bool inspectorVisible: true
+    property bool scriptsVisible: true
+    property bool assetsVisible: false
+    property bool consoleVisible: false
+    property bool profilerVisible: false
+    property bool assistantVisible: false
 
     signal openRequested()
     signal saveRequested()
@@ -20,6 +25,13 @@ Rectangle {
     signal loadPlayStateRequested()
     signal toggleHierarchyRequested()
     signal toggleInspectorRequested()
+    signal toggleScriptsRequested()
+    signal toggleAssetsRequested()
+    signal toggleConsoleRequested()
+    signal toggleProfilerRequested()
+    signal toggleAssistantRequested()
+    signal commandPaletteRequested()
+    signal shortcutsRequested()
 
     color: Ui.Theme.surfacePanel
     implicitHeight: Math.max(Ui.Metrics.comfortable + Ui.Metrics.xs, barRow.implicitHeight + Ui.Metrics.sm)
@@ -30,14 +42,14 @@ Rectangle {
     RowLayout {
         id: barRow
         anchors.fill: parent
-        anchors.leftMargin: Ui.Metrics.md
-        anchors.rightMargin: Ui.Metrics.md
-        spacing: Ui.Metrics.sm
+        anchors.leftMargin: Ui.Metrics.sm
+        anchors.rightMargin: Ui.Metrics.sm
+        spacing: Ui.Metrics.xs
 
         RowLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: Ui.Metrics.xs
+            spacing: Ui.Metrics.micro
 
             Ui.Icon {
                 name: "viewInAr"
@@ -52,7 +64,7 @@ Rectangle {
                 weight: Font.Medium
                 tight: true
                 elide: Text.ElideRight
-                Layout.maximumWidth: Ui.Metrics.panelWidth
+                Layout.maximumWidth: Ui.Metrics.xxxl * 5
             }
 
             Ui.Chip {
@@ -174,7 +186,7 @@ Rectangle {
                 visible: root.editor.playing && root.editor.hasSelection
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Outlined
-                text: qsTr("Apply transform")
+                text: qsTr("Apply")
                 accessibleName: qsTr("Apply selected play transform")
                 onClicked: root.editor.applySimulation()
             }
@@ -183,7 +195,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: Ui.Metrics.xs
+            spacing: Ui.Metrics.micro
 
             Item {
                 Layout.fillWidth: true
@@ -205,6 +217,47 @@ Rectangle {
                 onClicked: root.toggleInspectorRequested()
             }
 
+            Ui.ToolbarIconButton {
+                objectName: "toggleScriptsButton"
+                iconName: "code"
+                accessibleName: qsTr("Toggle scripts panel")
+                active: root.scriptsVisible
+                onClicked: root.toggleScriptsRequested()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "toggleAssetsButton"
+                iconName: "collectionsOutlined"
+                accessibleName: qsTr("Toggle assets panel")
+                active: root.assetsVisible
+                onClicked: root.toggleAssetsRequested()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "toggleConsoleButton"
+                iconName: "article"
+                accessibleName: qsTr("Toggle console panel")
+                active: root.consoleVisible
+                onClicked: root.toggleConsoleRequested()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "toggleProfilerButton"
+                iconName: "showChart"
+                accessibleName: qsTr("Toggle profiler panel")
+                active: root.profilerVisible
+                onClicked: root.toggleProfilerRequested()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "toggleAssistantButton"
+                visible: root.editor.hasChat
+                iconName: "autoAwesome"
+                accessibleName: qsTr("Toggle assistant panel")
+                active: root.assistantVisible
+                onClicked: root.toggleAssistantRequested()
+            }
+
             Dock.DockLayoutMenu {
                 store: root.dockStore
             }
@@ -212,6 +265,21 @@ Rectangle {
             Ui.Separator {
                 orientation: Qt.Vertical
                 Layout.preferredHeight: Ui.Metrics.iconMd
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "commandPaletteButton"
+                iconName: "search"
+                accessibleName: qsTr("Open command palette")
+                shortcutText: "Mod+Shift+K"
+                onClicked: root.commandPaletteRequested()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "shortcutsButton"
+                iconName: "keyboard"
+                accessibleName: qsTr("Keyboard shortcuts")
+                onClicked: root.shortcutsRequested()
             }
 
             Ui.ToolbarIconButton {

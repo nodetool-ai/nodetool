@@ -111,7 +111,7 @@ Rectangle {
                     required property int index
                     readonly property string panelId: index >= 0 && index < root.panels.length ? root.panels[index] : ""
                     readonly property bool selected: root.activeId === panelId
-                    readonly property bool closable: root.dock.store.isPanelClosable(panelId)
+                    readonly property bool closable: root.dock.layoutRevision >= 0 && root.dock.store.isPanelClosable(panelId)
                     readonly property bool showClose: closable && selected
                     objectName: "dockTab_" + panelId
                     width: Math.min(
@@ -121,7 +121,7 @@ Rectangle {
                     color: selected ? Ui.Theme.surfacePanel : hover.containsMouse ? Ui.Theme.actionHover : Ui.Theme.surfaceCanvas
                     activeFocusOnTab: selected
                     Accessible.role: Accessible.PageTab
-                    Accessible.name: root.dock.store.panelTitle(panelId)
+                    Accessible.name: root.dock.layoutRevision >= 0 ? root.dock.store.panelTitle(panelId) : panelId
                     Accessible.selected: selected
                     Accessible.onPressAction: tab.activate()
 
@@ -134,7 +134,7 @@ Rectangle {
                         id: glyph
                         x: Ui.Metrics.md
                         anchors.verticalCenter: parent.verticalCenter
-                        name: root.dock.store.panelIcon(tab.panelId)
+                        name: root.dock.layoutRevision >= 0 ? root.dock.store.panelIcon(tab.panelId) : ""
                         visible: name !== ""
                         tone: tab.selected ? Ui.Text.Primary : Ui.Text.Secondary
                     }
@@ -143,7 +143,7 @@ Rectangle {
                         x: glyph.visible ? glyph.x + glyph.width + Ui.Metrics.sm : Ui.Metrics.md
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - x - Ui.Metrics.md - (tab.showClose ? Ui.Metrics.compact : 0)
-                        text: root.dock.store.panelTitle(tab.panelId)
+                        text: root.dock.layoutRevision >= 0 ? root.dock.store.panelTitle(tab.panelId) : tab.panelId
                         elide: Text.ElideRight
                         role: Ui.Typography.SansLabel
                         tone: tab.selected ? Ui.Text.Primary : Ui.Text.Secondary

@@ -752,6 +752,156 @@ std::optional<QString> optionalStringField(const Json &request, const char *fiel
   }
   return QString::fromStdString(request.at(fieldName).get<std::string>());
 }
+
+schema::NativeGameEnvironment3D makeDefaultEnvironment3d() {
+  schema::NativeGameEnvironment3D env;
+  env.background = "#202838";
+  env.ambient.color = "#ffffff";
+  env.ambient.intensity = 0.35;
+  env.ambient.omittedFields_.reset();
+  env.shadows.enabled = false;
+  env.shadows.mapSize = std::int64_t{1024};
+  env.shadows.extent = 25.0;
+  env.shadows.omittedFields_.reset();
+  env.postProcessing.enabled = true;
+  env.postProcessing.exposure = 1.0;
+  env.postProcessing.toneMapping = "agx";
+  env.postProcessing.antialias = "smaa";
+  env.postProcessing.omittedFields_.reset();
+  env.omittedFields_.reset();
+  return env;
+}
+
+schema::NativeGameEnvironment3DFog makeDefaultFog3d(const std::string &color) {
+  schema::NativeGameEnvironment3DFog fog;
+  fog.kind = "height";
+  fog.color = color.empty() ? std::string("#c8d6e5") : color;
+  fog.density = 0.02;
+  fog.baseHeight = 0.0;
+  fog.heightFalloff = 0.2;
+  fog.maxOpacity = 1.0;
+  fog.omittedFields_.reset();
+  return fog;
+}
+
+schema::NativeGame2dSceneLighting makeDefaultLighting2d() {
+  schema::NativeGame2dSceneLighting lighting;
+  lighting.ambient.color = "#ffffff";
+  lighting.ambient.intensity = 1.0;
+  lighting.ambient.omittedFields_.reset();
+  lighting.points.clear();
+  lighting.omittedFields_.reset();
+  return lighting;
+}
+
+std::string normalizeHexColor(const QString &raw) {
+  const QString trimmed = raw.trimmed();
+  const QColor parsed(trimmed);
+  if (!parsed.isValid()) {
+    throw Error("validation_error", "Invalid color value: " + trimmed.toStdString());
+  }
+  return parsed.name(QColor::HexRgb).toLower().toStdString();
+}
+
+struct EnvironmentPresetSpec {
+  const char *name;
+  const char *background;
+  const char *ambientColor;
+  double ambientIntensity;
+  double ambientIntensity2D;
+  bool fogEnabled;
+  const char *fogColor;
+  double fogDensity;
+  double fogBaseHeight;
+  double fogHeightFalloff;
+  double fogMaxOpacity;
+  bool proceduralSky;
+  double skyTurbidity;
+  double skyRayleigh;
+  const char *skyGroundColor;
+  double skyIntensity;
+  double exposure;
+};
+
+constexpr std::array<EnvironmentPresetSpec, 5> kEnvironmentPresets = {{
+    {"day", "#87b8e8", "#dcecff", 0.65, 0.95, true, "#cde1f5", 0.008, 0.0, 0.12, 0.65, true, 3.5,
+     1.6, "#5a564e", 1.2, 1.0},
+    {"sunset", "#3b2533", "#ffb07c", 0.55, 0.8, true, "#d98762", 0.014, 0.0, 0.15, 0.75, true, 10.0,
+     3.0, "#3b2a24", 1.0, 1.05},
+    {"night", "#0d1322", "#4e6491", 0.25, 0.35, true, "#121b2e", 0.02, 0.0, 0.2, 0.85, false, 10.0,
+     2.0, "#10141c", 0.6, 0.85},
+    {"studio", "#23262e", "#f2f4f8", 0.85, 1.0, false, "#23262e", 0.01, 0.0, 0.2, 0.5, false, 10.0,
+     2.0, "#23262e", 1.0, 1.0},
+    {"overcast", "#8b96a3", "#cfd6de", 0.7, 0.85, true, "#9aa5b2", 0.018, 0.0, 0.18, 0.8, true,
+     14.0, 0.8, "#52565c", 0.85, 0.95},
+}};
+
+const EnvironmentPresetSpec *findEnvironmentPreset(const QString &name) {
+  const std::string key = name.trimmed().toLower().toStdString();
+  for (const auto &spec : kEnvironmentPresets) {
+    if (key == spec.name) {
+      return &spec;
+    }
+  }
+  return nullptr;
+}
+
+QString matchEnvironmentPreset3d(const schema::NativeGameEnvironment3D &env) {
+  for (const auto &spec : kEnvironmentPresets) {
+    const bool bgMatch = QString::fromStdString(env.background)
+                             .compare(QLatin1String(spec.background), Qt::CaseInsensitive) == 0;
+    const bool ambColorMatch =
+        QString::fromStdString(env.ambient.color)
+            .compare(QLatin1String(spec.ambientColor), Qt::CaseInsensitive) == 0;
+    const bool ambIntMatch = std::abs(env.ambient.intensity - spec.ambientIntensity) < 1e-4;
+    const bool fogMatch = env.fog.has_value() == spec.fogEnabled;
+    if (bgMatch && ambColorMatch && ambIntMatch && fogMatch) {
+      return QString::fromLatin1(spec.name);
+    }
+  }
+  return QStringLiteral("custom");
+}
+
+QString matchEnvironmentPreset2d(const QString &bgColor,
+                                 const std::optional<schema::NativeGame2dSceneLighting> &lighting) {
+  for (const auto &spec : kEnvironmentPresets) {
+    if (bgColor.compare(QLatin1String(spec.background), Qt::CaseInsensitive) != 0) {
+      continue;
+    }
+    if (lighting.has_value()) {
+      const bool ambColorMatch =
+          QString::fromStdString(lighting->ambient.color)
+              .compare(QLatin1String(spec.ambientColor), Qt::CaseInsensitive) == 0;
+      const bool ambIntMatch =
+          std::abs(lighting->ambient.intensity - spec.ambientIntensity2D) < 1e-4;
+      if (ambColorMatch && ambIntMatch) {
+        return QString::fromLatin1(spec.name);
+      }
+    }
+  }
+  return QStringLiteral("custom");
+}
+
+std::string makeUniqueBehaviorId(const std::string &scriptId,
+                                 const std::vector<schema::NativeGameBehavior> &existing) {
+  std::unordered_set<std::string> used;
+  used.reserve(existing.size());
+  for (const auto &b : existing) {
+    used.insert(b.id);
+  }
+  std::string base = scriptId.empty() ? std::string("behavior") : scriptId;
+  if (!used.contains(base)) {
+    return base;
+  }
+  for (int i = 2; i < 10000; ++i) {
+    std::string candidate = base + "_" + std::to_string(i);
+    if (!used.contains(candidate)) {
+      return candidate;
+    }
+  }
+  throw Error("resource_limit", "Could not allocate unique behavior ID");
+}
+
 } // namespace
 
 EditorController::EditorController(QObject *parent) : QObject(parent) {
@@ -828,6 +978,10 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
   connect(&timer_, &QTimer::timeout, this, [this] {
     if (viewport_) {
       viewport_->update();
+    }
+    drainRuntimeLogsToConsole();
+    if (viewport_ || session_) {
+      recordProfilerTick();
     }
     const qulonglong tick = currentTick();
     const double score = currentScore();
@@ -928,6 +1082,7 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
 }
 
 EditorController::~EditorController() {
+  stopScriptDiagnosticThread();
   halt();
   if (assetCancel_) {
     assetCancel_->store(true);
@@ -944,8 +1099,14 @@ void EditorController::halt() {
   }
   advancing_ = false;
   timer_.stop();
+  drainRuntimeLogsToConsole();
   if (!playbackError_.empty()) {
     diagnostic_ = QString::fromStdString(playbackError_);
+    if (lastLoggedPlaybackError_ != diagnostic_) {
+      lastLoggedPlaybackError_ = diagnostic_;
+      consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"), diagnostic_,
+                                   activeSceneId_, {}, {}, static_cast<qint64>(currentTick()));
+    }
   }
 }
 
@@ -954,11 +1115,17 @@ void EditorController::resume() {
     return;
   }
   halt();
+  session_->recordTimings(true);
   advancing_ = true;
   playbackError_.clear();
+  lastLoggedPlaybackError_.clear();
+  lastProfilerSampleTime_.reset();
+  commandRegistry_.setPlaying(playing());
   timer_.start();
   const bool docIs2D = is2D();
-  playback_ = std::jthread([this, docIs2D](std::stop_token stop) {
+  const auto tickPeriodUs = std::chrono::microseconds(std::max<std::int64_t>(
+      1000, static_cast<std::int64_t>(std::llround(1000000.0 / documentTickRate_))));
+  playback_ = std::jthread([this, docIs2D, tickPeriodUs](std::stop_token stop) {
     auto next = std::chrono::steady_clock::now();
     while (!stop.stop_requested()) {
       try {
@@ -968,23 +1135,38 @@ void EditorController::resume() {
           inputActions = actions_;
         }
         auto frame = jsonSaves_.stepTyped(*session_, movementInputTyped(inputActions, docIs2D));
+        {
+          std::scoped_lock lock(telemetryMutex_);
+          latestTimings_ = session_->timingsTyped();
+        }
+        captureRuntimeFrameLogs(frame);
         mailbox_->publishTyped(std::move(frame));
       } catch (const std::exception &e) {
         playbackError_ = e.what();
         const auto error = QString::fromUtf8(e.what());
         QMetaObject::invokeMethod(
             this,
-            [this, error] {
-              diagnostic_ = error;
-              timer_.stop();
-              emit diagnosticChanged();
-              emit playbackChanged();
-              emit changed();
+            [self = QPointer<EditorController>(this), error] {
+              if (!self) {
+                return;
+              }
+              self->diagnostic_ = error;
+              if (self->lastLoggedPlaybackError_ != error) {
+                self->lastLoggedPlaybackError_ = error;
+                self->consoleLogModel_.appendEntry(
+                    QStringLiteral("error"), QStringLiteral("runtime"), error, self->activeSceneId_,
+                    {}, {}, static_cast<qint64>(self->currentTick()));
+              }
+              self->timer_.stop();
+              self->commandRegistry_.setPlaying(self->playing());
+              emit self->diagnosticChanged();
+              emit self->playbackChanged();
+              emit self->changed();
             },
             Qt::QueuedConnection);
         break;
       }
-      next += std::chrono::microseconds(16667);
+      next += tickPeriodUs;
       std::this_thread::sleep_until(next);
     }
     advancing_ = false;
@@ -1172,6 +1354,217 @@ bool EditorController::repairSelectionAndScene() {
   return selectionDidChange;
 }
 
+std::unique_ptr<GameAssetThumbnailProvider> EditorController::createThumbnailProvider() const {
+  return std::make_unique<GameAssetThumbnailProvider>(thumbnailPathStore_);
+}
+
+void EditorController::syncValidationDiagnostics() {
+  if (!document_) {
+    consoleLogModel_.clearValidationDiagnostics();
+    return;
+  }
+  try {
+    (void)validateDocumentTyped(document_->typed());
+    consoleLogModel_.clearValidationDiagnostics();
+  } catch (const Error &err) {
+    ConsoleLogModel::ValidationDiagnostic diag;
+    diag.message = QString::fromUtf8(err.what());
+    diag.level = QStringLiteral("error");
+    consoleLogModel_.setValidationDiagnostics({std::move(diag)});
+  } catch (const std::exception &err) {
+    ConsoleLogModel::ValidationDiagnostic diag;
+    diag.message = QString::fromUtf8(err.what());
+    diag.level = QStringLiteral("error");
+    consoleLogModel_.setValidationDiagnostics({std::move(diag)});
+  }
+}
+
+void EditorController::syncCollisionMatrixFromDocument(bool resetDefaults) {
+  if (resetDefaults) {
+    collisionMatrix_.fill(0xFFFFU);
+  }
+  if (!document_) {
+    return;
+  }
+  std::array<bool, 16> layerSeen{};
+  std::array<std::uint16_t, 16> layerMask{};
+  layerMask.fill(0U);
+
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      for (const auto &entity : scene.entities) {
+        if (!entity.collider.has_value()) {
+          continue;
+        }
+        std::int64_t layer = 0;
+        std::int64_t mask = 65535;
+        if (const auto *prim = std::get_if<schema::NativeGameColliderOption0>(&*entity.collider)) {
+          layer = prim->layer;
+          mask = prim->mask;
+        } else if (const auto *mesh =
+                       std::get_if<schema::NativeGameColliderOption1>(&*entity.collider)) {
+          layer = mesh->layer;
+          mask = mesh->mask;
+        } else {
+          continue;
+        }
+        if (layer >= 0 && layer < 16) {
+          const auto idx = static_cast<std::size_t>(layer);
+          layerSeen[idx] = true;
+          layerMask[idx] |= static_cast<std::uint16_t>(mask & 0xFFFF);
+        }
+      }
+    }
+  } else if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    for (const auto &scene : doc2d->scenes) {
+      for (const auto &entity : scene.entities) {
+        if (!entity.collider2d.has_value()) {
+          continue;
+        }
+        const auto cat = static_cast<std::uint32_t>(entity.collider2d->category);
+        const auto mask = static_cast<std::uint16_t>(entity.collider2d->mask & 0xFFFF);
+        for (std::size_t i = 0; i < 16; ++i) {
+          if ((cat & (1U << i)) != 0U) {
+            layerSeen[i] = true;
+            layerMask[i] |= mask;
+          }
+        }
+      }
+    }
+  }
+
+  for (std::size_t i = 0; i < 16; ++i) {
+    if (layerSeen[i]) {
+      collisionMatrix_[i] = layerMask[i];
+    }
+  }
+}
+
+void EditorController::captureRuntimeFrameLogs(const schema::NativeFrame &frame) {
+  std::vector<PendingRuntimeLog> batch;
+  auto process = [&](const auto &typedFrame) {
+    const QString sceneId = QString::fromStdString(typedFrame.sceneId);
+    const qint64 tick = static_cast<qint64>(typedFrame.tick);
+    for (const auto &logItem : typedFrame.logs) {
+      batch.push_back(PendingRuntimeLog{
+          .level = QStringLiteral("log"),
+          .source = QStringLiteral("script"),
+          .message = QString::fromStdString(logItem.message),
+          .sceneId = sceneId,
+          .entityId = QString::fromStdString(logItem.entityId),
+          .entityName = {},
+          .tick = logItem.tick >= 0 ? static_cast<qint64>(logItem.tick) : tick,
+      });
+    }
+    for (const auto &ev : typedFrame.events) {
+      if (const auto *custom = std::get_if<schema::NativeGameEventOption1>(&ev)) {
+        if (custom->name.empty()) {
+          continue;
+        }
+        QString level = QStringLiteral("log");
+        if (custom->kind == "error") {
+          level = QStringLiteral("error");
+        } else if (custom->kind == "warning" || custom->kind == "warn") {
+          level = QStringLiteral("warning");
+        }
+        QString msg = QString::fromStdString(custom->name);
+        if (custom->data.has_value() && !custom->data->raw.empty() && custom->data->raw != "null" &&
+            custom->data->raw != "{}") {
+          msg += QStringLiteral(" ") + QString::fromStdString(custom->data->raw);
+        }
+        batch.push_back(PendingRuntimeLog{
+            .level = std::move(level),
+            .source = QStringLiteral("runtime"),
+            .message = std::move(msg),
+            .sceneId = sceneId,
+            .entityId = custom->entityId.has_value() ? QString::fromStdString(*custom->entityId)
+                                                     : QString{},
+            .entityName = {},
+            .tick = tick,
+        });
+      }
+    }
+  };
+
+  if (const auto *f3d = std::get_if<schema::NativeFrame3D>(&frame)) {
+    process(*f3d);
+  } else if (const auto *f2d = std::get_if<schema::NativeFrame2D>(&frame)) {
+    process(*f2d);
+  }
+
+  if (batch.empty()) {
+    return;
+  }
+  constexpr std::size_t kMaxPendingRuntimeLogs = 512;
+  std::scoped_lock lock(telemetryMutex_);
+  for (auto &item : batch) {
+    if (pendingRuntimeLogs_.size() >= kMaxPendingRuntimeLogs) {
+      pendingRuntimeLogs_.pop_front();
+    }
+    pendingRuntimeLogs_.push_back(std::move(item));
+  }
+}
+
+void EditorController::drainRuntimeLogsToConsole() {
+  std::deque<PendingRuntimeLog> local;
+  {
+    std::scoped_lock lock(telemetryMutex_);
+    if (pendingRuntimeLogs_.empty()) {
+      return;
+    }
+    local.swap(pendingRuntimeLogs_);
+  }
+  for (auto &entry : local) {
+    if (entry.entityName.isEmpty() && !entry.entityId.isEmpty() && document_) {
+      try {
+        const auto authored =
+            findAuthoredEntity(document_->typed(), entry.entityId, entry.sceneId.toStdString());
+        entry.entityName =
+            std::visit([](const auto &e) { return QString::fromStdString(e.name); }, authored);
+      } catch (...) {
+        // Runtime-spawned entities may not exist in the authored document.
+      }
+    }
+    consoleLogModel_.appendEntry(entry.level, entry.source, entry.message, entry.sceneId,
+                                 entry.entityId, entry.entityName, entry.tick);
+  }
+}
+
+void EditorController::recordProfilerTick() {
+  TickTimings timings;
+  {
+    std::scoped_lock lock(telemetryMutex_);
+    timings = latestTimings_;
+  }
+  RenderReport report = viewport_ ? viewport_->reportTyped() : RenderReport{};
+  if (!report.gpuTimestampsSupported.value_or(false)) {
+    report.gpuFrameMs.reset();
+  }
+
+  const auto now = std::chrono::steady_clock::now();
+  double frameMs = timings.totalMs + report.renderCpuMs.value_or(0.0);
+  if (lastProfilerSampleTime_.has_value()) {
+    const double deltaMs =
+        std::chrono::duration<double, std::milli>(now - *lastProfilerSampleTime_).count();
+    if (std::isfinite(deltaMs) && deltaMs > 0.0) {
+      frameMs = deltaMs;
+    }
+  }
+  lastProfilerSampleTime_ = now;
+
+  int liveEntities = entityCount();
+  if (const auto frame = mailbox_ ? mailbox_->latestTyped() : nullptr) {
+    if (const auto *f3d = std::get_if<schema::NativeFrame3D>(frame.get())) {
+      liveEntities = static_cast<int>(f3d->entities.size());
+    } else if (const auto *f2d = std::get_if<schema::NativeFrame2D>(frame.get())) {
+      liveEntities = static_cast<int>(f2d->entities.size());
+    }
+  }
+
+  profilerSampleModel_.setTickRate(documentTickRate_);
+  profilerSampleModel_.recordFromTelemetry(currentTick(), frameMs, timings, report, liveEntities);
+}
+
 void EditorController::syncModels() {
   const auto *doc = document_ ? &document_->typed() : nullptr;
   const QString resolvedScene =
@@ -1181,6 +1574,17 @@ void EditorController::syncModels() {
   inspectorModel_.sync(doc, resolvedScene, selected_,
                        drag_.has_value() ? &drag_->preview : nullptr);
   addableComponentModel_.sync(doc, resolvedScene, selected_);
+  scriptListModel_.sync(doc);
+  const QString docDir = path_.isEmpty() ? QString{} : QFileInfo(path_).absolutePath();
+  assetBrowserModel_.sync(doc, docDir);
+  {
+    std::scoped_lock lock(thumbnailPathStore_->mutex);
+    thumbnailPathStore_->paths = assetBrowserModel_.resolvedAssetPaths();
+  }
+  commandRegistry_.setIs2D(is2D());
+  commandRegistry_.setPlaying(playing());
+  profilerSampleModel_.setTickRate(documentTickRate_);
+  syncValidationDiagnostics();
 }
 
 void EditorController::syncSelectionModels() {
@@ -1462,6 +1866,19 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   savedBase_ = document_->typed();
   localRevision_.reset();
   diagnostic_.clear();
+  lastLoggedPlaybackError_.clear();
+  lastProfilerSampleTime_.reset();
+  {
+    std::scoped_lock lock(telemetryMutex_);
+    latestTimings_ = TickTimings{};
+    pendingRuntimeLogs_.clear();
+  }
+  documentSeed_ = 1;
+  documentTickRate_ = 60.0;
+  documentWidth_ = 1280;
+  documentHeight_ = 720;
+  scene2dBackgroundColors_.clear();
+  syncCollisionMatrixFromDocument(true);
   drag_.reset();
   camera_.reset();
   syncModels();
@@ -1553,6 +1970,7 @@ bool EditorController::save(const QString &requested) {
     dirty_ = false;
     QFile::remove(path_ + ".draft.json");
     diagnostic_.clear();
+    syncModels();
     emit saveStateChanged();
     emit diagnosticChanged();
     emit changed();
@@ -1631,6 +2049,9 @@ void EditorController::select(const QString &id) {
   selectedIds_ = std::move(nextIds);
   syncSelectionModels();
   emit selectionChanged();
+  if (paused()) {
+    emit playbackChanged();
+  }
   emit changed();
 }
 
@@ -1648,6 +2069,9 @@ void EditorController::selectAdditive(const QString &id) {
   }
   syncSelectionModels();
   emit selectionChanged();
+  if (paused()) {
+    emit playbackChanged();
+  }
   emit changed();
 }
 
@@ -1680,6 +2104,9 @@ void EditorController::selectAll() {
   selected_ = selectedIds_.isEmpty() ? QString{} : selectedIds_.back();
   syncSelectionModels();
   emit selectionChanged();
+  if (paused()) {
+    emit playbackChanged();
+  }
   emit changed();
 }
 
@@ -1691,6 +2118,9 @@ void EditorController::clearSelection() {
   selected_.clear();
   syncSelectionModels();
   emit selectionChanged();
+  if (paused()) {
+    emit playbackChanged();
+  }
   emit changed();
 }
 
@@ -2616,7 +3046,9 @@ void EditorController::commit(const Json &operations, std::uint64_t expected) {
     const auto effect = classify(QString::fromStdString(operations.dump()));
     std::unique_ptr<Session> prepared;
     if (session_ && effect == "restart") {
-      prepared = std::make_unique<Session>(candidate.typed());
+      prepared = std::make_unique<Session>(candidate.typed(),
+                                           static_cast<std::uint32_t>(std::max(1, documentSeed_)));
+      prepared->recordTimings(true);
     }
     document_->transact({{"requestId", QUuid::createUuid().toString(QUuid::Id128).toStdString()},
                          {"expectedRevision", expected},
@@ -2634,10 +3066,12 @@ void EditorController::commit(const Json &operations, std::uint64_t expected) {
     editEffect_ = effect;
     diagnostic_.clear();
     const bool selectionChangedNow = repairSelectionAndScene();
+    syncCollisionMatrixFromDocument(false);
     syncModels();
     draft();
     publish();
     emit documentChanged();
+    emit activeSceneChanged();
     emit saveStateChanged();
     emit diagnosticChanged();
     if (selectionChangedNow) {
@@ -2687,7 +3121,9 @@ void EditorController::commitTyped(const TypedOperations &operations, std::uint6
     const auto effect = classifyTyped(operations);
     std::unique_ptr<Session> prepared;
     if (session_ && effect == "restart") {
-      prepared = std::make_unique<Session>(candidate.typed());
+      prepared = std::make_unique<Session>(candidate.typed(),
+                                           static_cast<std::uint32_t>(std::max(1, documentSeed_)));
+      prepared->recordTimings(true);
     }
     document_->transactTyped(
         makeTransaction(QUuid::createUuid().toString(QUuid::Id128).toStdString()));
@@ -2704,10 +3140,12 @@ void EditorController::commitTyped(const TypedOperations &operations, std::uint6
     editEffect_ = effect;
     diagnostic_.clear();
     const bool selectionChangedNow = repairSelectionAndScene();
+    syncCollisionMatrixFromDocument(false);
     syncModels();
     draft();
     publish();
     emit documentChanged();
+    emit activeSceneChanged();
     emit saveStateChanged();
     emit diagnosticChanged();
     if (selectionChangedNow) {
@@ -3159,19 +3597,39 @@ bool EditorController::undo() {
     compileTyped(candidate.typed());
     std::unique_ptr<Session> prepared;
     if (session_) {
-      prepared = std::make_unique<Session>(candidate.typed());
+      prepared = std::make_unique<Session>(candidate.typed(),
+                                           static_cast<std::uint32_t>(std::max(1, documentSeed_)));
+      prepared->recordTimings(true);
     }
     *document_ = std::move(candidate);
     if (prepared) {
       session_ = std::move(prepared);
       jsonSaves_ = JsonSaveHost{};
     }
+    if (undoDepth_ > 0) {
+      --undoDepth_;
+    }
+    redoDepth_ = std::min<std::size_t>(redoDepth_ + 1, 64);
     dirty_ = true;
     if (!externalEdit_) {
       localRevision_ = revision();
     }
+    diagnostic_.clear();
+    const bool selectionChangedNow = repairSelectionAndScene();
+    syncCollisionMatrixFromDocument(false);
+    syncModels();
     draft();
     publish();
+    emit documentChanged();
+    emit activeSceneChanged();
+    emit saveStateChanged();
+    emit diagnosticChanged();
+    if (selectionChangedNow) {
+      emit selectionChanged();
+    }
+    if (session_) {
+      emit playbackChanged();
+    }
     if (running) {
       resume();
     }
@@ -3200,19 +3658,39 @@ bool EditorController::redo() {
     compileTyped(candidate.typed());
     std::unique_ptr<Session> prepared;
     if (session_) {
-      prepared = std::make_unique<Session>(candidate.typed());
+      prepared = std::make_unique<Session>(candidate.typed(),
+                                           static_cast<std::uint32_t>(std::max(1, documentSeed_)));
+      prepared->recordTimings(true);
     }
     *document_ = std::move(candidate);
     if (prepared) {
       session_ = std::move(prepared);
       jsonSaves_ = JsonSaveHost{};
     }
+    if (redoDepth_ > 0) {
+      --redoDepth_;
+    }
+    undoDepth_ = std::min<std::size_t>(undoDepth_ + 1, 64);
     dirty_ = true;
     if (!externalEdit_) {
       localRevision_ = revision();
     }
+    diagnostic_.clear();
+    const bool selectionChangedNow = repairSelectionAndScene();
+    syncCollisionMatrixFromDocument(false);
+    syncModels();
     draft();
     publish();
+    emit documentChanged();
+    emit activeSceneChanged();
+    emit saveStateChanged();
+    emit diagnosticChanged();
+    if (selectionChangedNow) {
+      emit selectionChanged();
+    }
+    if (session_) {
+      emit playbackChanged();
+    }
     if (running) {
       resume();
     }
@@ -3338,11 +3816,23 @@ void EditorController::cancelDrag() {
 bool EditorController::start() {
   try {
     halt();
-    session_ = std::make_unique<Session>(typedDocument());
+    session_ = std::make_unique<Session>(typedDocument(),
+                                         static_cast<std::uint32_t>(std::max(1, documentSeed_)));
+    session_->recordTimings(true);
     jsonSaves_ = JsonSaveHost{};
+    playbackError_.clear();
+    lastLoggedPlaybackError_.clear();
+    lastProfilerSampleTime_.reset();
+    {
+      std::scoped_lock lock(telemetryMutex_);
+      latestTimings_ = TickTimings{};
+      pendingRuntimeLogs_.clear();
+    }
     diagnostic_ = "Play saves use temporary memory and are cleared when play restarts.";
+    commandRegistry_.setPlaying(true);
     publish();
     resume();
+    emit playbackChanged();
     return true;
   } catch (const std::exception &e) {
     return fail(e);
@@ -3352,11 +3842,14 @@ bool EditorController::start() {
 void EditorController::stop() {
   halt();
   session_.reset();
+  lastProfilerSampleTime_.reset();
   {
     std::scoped_lock lock(inputMutex_);
     actions_.clear();
   }
+  commandRegistry_.setPlaying(false);
   publish();
+  emit playbackChanged();
 }
 
 bool EditorController::step() {
@@ -3368,16 +3861,28 @@ bool EditorController::step() {
     if (!playbackError_.empty()) {
       throw Error("script_error", playbackError_);
     }
+    session_->recordTimings(true);
     std::map<std::string, bool> inputActions;
     {
       std::scoped_lock lock(inputMutex_);
       inputActions = actions_;
     }
-    jsonSaves_.stepTyped(*session_, movementInputTyped(inputActions, is2D()));
+    auto frame = jsonSaves_.stepTyped(*session_, movementInputTyped(inputActions, is2D()));
+    {
+      std::scoped_lock lock(telemetryMutex_);
+      latestTimings_ = session_->timingsTyped();
+    }
+    captureRuntimeFrameLogs(frame);
+    drainRuntimeLogsToConsole();
     publish();
+    recordProfilerTick();
+    emit playbackChanged();
     return true;
   } catch (const std::exception &e) {
     timer_.stop();
+    consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"),
+                                 QString::fromUtf8(e.what()), activeSceneId_, {}, {},
+                                 static_cast<qint64>(currentTick()));
     return fail(e);
   }
 }
@@ -3398,6 +3903,7 @@ void EditorController::pause() {
     return;
   }
   halt();
+  commandRegistry_.setPlaying(playing());
   publish();
   emit playbackChanged();
   emit changed();
@@ -3411,6 +3917,7 @@ bool EditorController::resumePlay() {
     return fail(Error("script_error", playbackError_));
   }
   resume();
+  commandRegistry_.setPlaying(playing());
   publish();
   emit playbackChanged();
   emit changed();
@@ -3449,10 +3956,14 @@ bool EditorController::loadPlayState() {
     const bool wasAdvancing = advancing_.load();
     halt();
     if (!session_) {
-      session_ = std::make_unique<Session>(typedDocument());
+      session_ = std::make_unique<Session>(typedDocument(),
+                                           static_cast<std::uint32_t>(std::max(1, documentSeed_)));
+      session_->recordTimings(true);
     }
     session_->restoreTyped(*savedPlaySnapshot_);
     playbackError_.clear();
+    lastLoggedPlaybackError_.clear();
+    commandRegistry_.setPlaying(playing());
     diagnostic_ = QStringLiteral("Play state restored to tick %1.")
                       .arg(static_cast<qulonglong>(savedPlaySnapshot_->tick));
     publish();
@@ -4271,4 +4782,1289 @@ Json EditorController::dispatch(const Json &request) {
   }
   return {{"document", document()}, {"revision", revision()}, {"playing", playing()}};
 }
+
+QString EditorController::documentId() const {
+  if (!document_) {
+    return {};
+  }
+  return QString::fromStdString(documentIdOf(document_->typed()));
+}
+
+int EditorController::documentWidth() const {
+  if (document_) {
+    if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+      if (doc3d->presentation.has_value() && doc3d->presentation->hudWidth > 0.0) {
+        return static_cast<int>(std::lround(doc3d->presentation->hudWidth));
+      }
+    }
+  }
+  return documentWidth_;
+}
+
+int EditorController::documentHeight() const {
+  if (document_) {
+    if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+      if (doc3d->presentation.has_value() && doc3d->presentation->hudHeight > 0.0) {
+        return static_cast<int>(std::lround(doc3d->presentation->hudHeight));
+      }
+    }
+  }
+  return documentHeight_;
+}
+
+QStringList EditorController::collisionLayerNames() const {
+  return {
+      QStringLiteral("Default"),  QStringLiteral("Player"),       QStringLiteral("Enemy"),
+      QStringLiteral("World"),    QStringLiteral("Trigger"),      QStringLiteral("Projectile"),
+      QStringLiteral("Pickup"),   QStringLiteral("UI / Raycast"), QStringLiteral("Layer 8"),
+      QStringLiteral("Layer 9"),  QStringLiteral("Layer 10"),     QStringLiteral("Layer 11"),
+      QStringLiteral("Layer 12"), QStringLiteral("Layer 13"),     QStringLiteral("Layer 14"),
+      QStringLiteral("Layer 15"),
+  };
+}
+
+QString EditorController::activeSceneName() const {
+  if (!document_) {
+    return {};
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId) {
+        return QString::fromStdString(scene.name);
+      }
+    }
+  } else if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    for (const auto &scene : doc2d->scenes) {
+      if (scene.id == sceneId) {
+        return QString::fromStdString(scene.name);
+      }
+    }
+  }
+  return {};
+}
+
+QString EditorController::activeSceneBackgroundColor() const {
+  if (!document_) {
+    return QStringLiteral("#202838");
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId && scene.environment.has_value()) {
+        return QString::fromStdString(scene.environment->background);
+      }
+    }
+    return QStringLiteral("#202838");
+  }
+  if (const auto it = scene2dBackgroundColors_.find(sceneId);
+      it != scene2dBackgroundColors_.end()) {
+    return it->second;
+  }
+  return QStringLiteral("#202838");
+}
+
+double EditorController::activeSceneGravityX() const {
+  if (!document_) {
+    return 0.0;
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId && scene.gravity.has_value()) {
+        return (*scene.gravity)[0];
+      }
+    }
+    return doc3d->gravity.has_value() ? (*doc3d->gravity)[0] : 0.0;
+  }
+  if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    for (const auto &scene : doc2d->scenes) {
+      if (scene.id == sceneId && scene.gravity.has_value()) {
+        return scene.gravity->x;
+      }
+    }
+    return doc2d->omittedFields_.test(schema::NativeGame2dDocument::kOmitted_gravity)
+               ? 0.0
+               : doc2d->gravity.x;
+  }
+  return 0.0;
+}
+
+double EditorController::activeSceneGravityY() const {
+  if (!document_) {
+    return -9.81;
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId && scene.gravity.has_value()) {
+        return (*scene.gravity)[1];
+      }
+    }
+    return doc3d->gravity.has_value() ? (*doc3d->gravity)[1] : -9.81;
+  }
+  if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    for (const auto &scene : doc2d->scenes) {
+      if (scene.id == sceneId && scene.gravity.has_value()) {
+        return scene.gravity->y;
+      }
+    }
+    return doc2d->omittedFields_.test(schema::NativeGame2dDocument::kOmitted_gravity)
+               ? -9.81
+               : doc2d->gravity.y;
+  }
+  return -9.81;
+}
+
+double EditorController::activeSceneGravityZ() const {
+  if (!document_) {
+    return 0.0;
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId && scene.gravity.has_value()) {
+        return (*scene.gravity)[2];
+      }
+    }
+    return doc3d->gravity.has_value() ? (*doc3d->gravity)[2] : 0.0;
+  }
+  return 0.0;
+}
+
+QString EditorController::activeSceneEnvironmentPreset() const {
+  if (!document_) {
+    return {};
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId) {
+        if (!scene.environment.has_value()) {
+          return QStringLiteral("custom");
+        }
+        return matchEnvironmentPreset3d(*scene.environment);
+      }
+    }
+  } else if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    for (const auto &scene : doc2d->scenes) {
+      if (scene.id == sceneId) {
+        const auto lighting = scene.lighting.has_value() ? scene.lighting : doc2d->lighting;
+        return matchEnvironmentPreset2d(activeSceneBackgroundColor(), lighting);
+      }
+    }
+  }
+  return QStringLiteral("custom");
+}
+
+bool EditorController::activeSceneFogEnabled() const {
+  if (!document_) {
+    return false;
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId) {
+        return scene.environment.has_value() && scene.environment->fog.has_value();
+      }
+    }
+  }
+  return false;
+}
+
+QString EditorController::activeSceneFogColor() const {
+  if (!document_) {
+    return QStringLiteral("#c8d6e5");
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId && scene.environment.has_value() &&
+          scene.environment->fog.has_value()) {
+        return QString::fromStdString(scene.environment->fog->color);
+      }
+    }
+  }
+  return QStringLiteral("#c8d6e5");
+}
+
+double EditorController::activeSceneFogNear() const {
+  if (!document_) {
+    return 0.0;
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId && scene.environment.has_value() &&
+          scene.environment->fog.has_value()) {
+        return scene.environment->fog->baseHeight;
+      }
+    }
+  }
+  return 0.0;
+}
+
+double EditorController::activeSceneFogFar() const {
+  if (!document_) {
+    return 50.0;
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId && scene.environment.has_value() &&
+          scene.environment->fog.has_value() && scene.environment->fog->density > 0.0) {
+        return 1.0 / scene.environment->fog->density;
+      }
+    }
+  }
+  return 50.0;
+}
+
+QString EditorController::activeSceneAmbientColor() const {
+  if (!document_) {
+    return QStringLiteral("#ffffff");
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId && scene.environment.has_value()) {
+        return QString::fromStdString(scene.environment->ambient.color);
+      }
+    }
+  } else if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    for (const auto &scene : doc2d->scenes) {
+      if (scene.id == sceneId && scene.lighting.has_value()) {
+        return QString::fromStdString(scene.lighting->ambient.color);
+      }
+    }
+    if (doc2d->lighting.has_value()) {
+      return QString::fromStdString(doc2d->lighting->ambient.color);
+    }
+  }
+  return QStringLiteral("#ffffff");
+}
+
+double EditorController::activeSceneAmbientIntensity() const {
+  if (!document_) {
+    return 0.35;
+  }
+  const std::string sceneId = resolveActiveSceneId(document_->typed());
+  if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed())) {
+    for (const auto &scene : doc3d->scenes) {
+      if (scene.id == sceneId && scene.environment.has_value()) {
+        return scene.environment->ambient.intensity;
+      }
+    }
+    return 0.35;
+  }
+  if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&document_->typed())) {
+    for (const auto &scene : doc2d->scenes) {
+      if (scene.id == sceneId && scene.lighting.has_value()) {
+        return scene.lighting->ambient.intensity;
+      }
+    }
+    if (doc2d->lighting.has_value()) {
+      return doc2d->lighting->ambient.intensity;
+    }
+    return 1.0;
+  }
+  return 0.35;
+}
+
+QStringList EditorController::selectedEntityScripts() const {
+  QStringList out;
+  if (!document_ || selected_.isEmpty()) {
+    return out;
+  }
+  try {
+    const auto authored = findActiveAuthoredEntity(document_->typed(), selected_);
+    std::visit(
+        [&](const auto &entity) {
+          out.reserve(static_cast<qsizetype>(entity.behaviors.size()));
+          for (const auto &b : entity.behaviors) {
+            out.push_back(QString::fromStdString(b.scriptId));
+          }
+        },
+        authored);
+  } catch (...) {
+    return {};
+  }
+  return out;
+}
+
+bool EditorController::isScriptAttachedToSelected(const QString &scriptId) const {
+  if (scriptId.isEmpty()) {
+    return false;
+  }
+  return selectedEntityScripts().contains(scriptId);
+}
+
+QString EditorController::pausedRuntimeSummary() const {
+  if (!paused()) {
+    return {};
+  }
+  int liveCount = entityCount();
+  QString selectedDetail;
+  if (const auto frame = mailbox_ ? mailbox_->latestTyped() : nullptr) {
+    if (const auto *f3d = std::get_if<schema::NativeFrame3D>(frame.get())) {
+      liveCount = static_cast<int>(f3d->entities.size());
+      if (!selected_.isEmpty()) {
+        const std::string target = selected_.toStdString();
+        for (const auto &e : f3d->entities) {
+          if (e.id == target) {
+            selectedDetail = QStringLiteral(" · %1 (%2, %3, %4)")
+                                 .arg(selected_)
+                                 .arg(e.transform.position[0], 0, 'f', 2)
+                                 .arg(e.transform.position[1], 0, 'f', 2)
+                                 .arg(e.transform.position[2], 0, 'f', 2);
+            break;
+          }
+        }
+      }
+    } else if (const auto *f2d = std::get_if<schema::NativeFrame2D>(frame.get())) {
+      liveCount = static_cast<int>(f2d->entities.size());
+      if (!selected_.isEmpty()) {
+        const std::string target = selected_.toStdString();
+        for (const auto &e : f2d->entities) {
+          if (e.id == target) {
+            selectedDetail = QStringLiteral(" · %1 (%2, %3)")
+                                 .arg(selected_)
+                                 .arg(e.transform.x, 0, 'f', 2)
+                                 .arg(e.transform.y, 0, 'f', 2);
+            break;
+          }
+        }
+      }
+    }
+  }
+  return QStringLiteral("Paused at tick %1 · Score %2 · %3 entities%4")
+      .arg(currentTick())
+      .arg(currentScore(), 0, 'f', 0)
+      .arg(liveCount)
+      .arg(selectedDetail);
+}
+
+void EditorController::setAssistantSession(QObject *session) {
+  if (assistantSession_.data() == session) {
+    return;
+  }
+  assistantSession_ = session;
+  emit assistantSessionChanged();
+  emit changed();
+}
+
+void EditorController::setServerUrl(const QString &url) {
+  if (serverUrl_ == url) {
+    return;
+  }
+  serverUrl_ = url;
+  emit serverConfigChanged();
+  emit changed();
+}
+
+void EditorController::setCloudGameId(const QString &gameId) {
+  if (cloudGameId_ == gameId) {
+    return;
+  }
+  cloudGameId_ = gameId;
+  emit serverConfigChanged();
+  emit changed();
+}
+
+bool EditorController::createScript(const QString &scriptId, const QString &initialSource) {
+  try {
+    const auto &doc = typedDocument();
+    const std::string targetId = scriptId.trimmed().toStdString();
+    if (targetId.empty()) {
+      throw Error("validation_error", "Script ID cannot be empty");
+    }
+    for (const auto &existing : scriptsOf(doc)) {
+      if (existing.id == targetId) {
+        throw Error("validation_error", "Script already exists: " + targetId);
+      }
+    }
+    schema::NativeGameScript script;
+    script.id = targetId;
+    script.source = initialSource.trimmed().isEmpty() ? std::string("input => ({})\n")
+                                                      : initialSource.toStdString();
+    script.stateVersion = 1;
+    script.omittedFields_.reset();
+
+    schema::NativeGameOperationSetScript op;
+    op.kind = "setScript";
+    op.script = std::move(script);
+    op.omittedFields_.reset();
+    if (is2D()) {
+      commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)}, revision());
+    } else {
+      commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    }
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::deleteScript(const QString &scriptId) {
+  try {
+    const auto &doc = typedDocument();
+    const std::string targetId = scriptId.trimmed().toStdString();
+    if (targetId.empty()) {
+      throw Error("validation_error", "Script ID cannot be empty");
+    }
+    bool found = false;
+    for (const auto &existing : scriptsOf(doc)) {
+      if (existing.id == targetId) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      throw Error("validation_error", "Script does not exist: " + targetId);
+    }
+    schema::NativeGameOperationRemoveScript op;
+    op.kind = "removeScript";
+    op.scriptId = targetId;
+    op.omittedFields_.reset();
+    if (is2D()) {
+      commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)}, revision());
+    } else {
+      commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    }
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::addBehaviorScript(const QString &entityId, const QString &scriptId) {
+  try {
+    const auto &doc = typedDocument();
+    const std::string targetScript = scriptId.trimmed().toStdString();
+    if (targetScript.empty()) {
+      throw Error("validation_error", "Script ID cannot be empty");
+    }
+    bool scriptExists = false;
+    for (const auto &s : scriptsOf(doc)) {
+      if (s.id == targetScript) {
+        scriptExists = true;
+        break;
+      }
+    }
+    if (!scriptExists) {
+      throw Error("validation_error", "Script does not exist: " + targetScript);
+    }
+    auto authored = findActiveAuthoredEntity(doc, entityId);
+    const std::string sceneId = sceneForActiveEntity(doc, entityId);
+    auto appendBehavior = [&](auto &entity) {
+      for (const auto &b : entity.behaviors) {
+        if (b.scriptId == targetScript) {
+          throw Error("validation_error", "Script is already attached to entity: " + targetScript);
+        }
+      }
+      schema::NativeGameBehavior behavior;
+      behavior.id = makeUniqueBehaviorId(targetScript, entity.behaviors);
+      behavior.scriptId = targetScript;
+      behavior.maxCommands = 128;
+      behavior.maxTickMs = 20.0;
+      behavior.maxStateBytes = 65536;
+      behavior.maxTimers = 32;
+      behavior.omittedFields_.reset();
+      entity.behaviors.push_back(std::move(behavior));
+    };
+    if (auto *e3d = std::get_if<schema::NativeGameEntity>(&authored)) {
+      appendBehavior(*e3d);
+      e3d->omittedFields_.reset(schema::NativeGameEntity::kOmitted_behaviors);
+      schema::NativeGameOperationUpdateEntity op;
+      op.kind = "updateEntity";
+      op.sceneId = sceneId;
+      op.entity = std::move(*e3d);
+      op.omittedFields_.reset();
+      commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    } else {
+      auto &e2d = std::get<schema::NativeGame2dEntity>(authored);
+      appendBehavior(e2d);
+      e2d.omittedFields_.reset(schema::NativeGame2dEntity::kOmitted_behaviors);
+      schema::NativeGame2dOperationUpdateEntity op;
+      op.kind = "updateEntity";
+      op.sceneId = sceneId;
+      op.entity = std::move(e2d);
+      op.omittedFields_.reset();
+      commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)}, revision());
+    }
+    if (entityId == selected_) {
+      emit selectionChanged();
+    }
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::removeBehaviorScript(const QString &entityId, const QString &scriptId) {
+  try {
+    const auto &doc = typedDocument();
+    const std::string targetScript = scriptId.trimmed().toStdString();
+    auto authored = findActiveAuthoredEntity(doc, entityId);
+    const std::string sceneId = sceneForActiveEntity(doc, entityId);
+    auto eraseBehavior = [&](auto &entity) {
+      auto it = std::find_if(entity.behaviors.begin(), entity.behaviors.end(),
+                             [&](const schema::NativeGameBehavior &b) {
+                               return b.scriptId == targetScript || b.id == targetScript;
+                             });
+      if (it == entity.behaviors.end()) {
+        throw Error("validation_error", "Behavior script is not attached: " + targetScript);
+      }
+      entity.behaviors.erase(it);
+    };
+    if (auto *e3d = std::get_if<schema::NativeGameEntity>(&authored)) {
+      eraseBehavior(*e3d);
+      schema::NativeGameOperationUpdateEntity op;
+      op.kind = "updateEntity";
+      op.sceneId = sceneId;
+      op.entity = std::move(*e3d);
+      op.omittedFields_.reset();
+      commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    } else {
+      auto &e2d = std::get<schema::NativeGame2dEntity>(authored);
+      eraseBehavior(e2d);
+      schema::NativeGame2dOperationUpdateEntity op;
+      op.kind = "updateEntity";
+      op.sceneId = sceneId;
+      op.entity = std::move(e2d);
+      op.omittedFields_.reset();
+      commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)}, revision());
+    }
+    if (entityId == selected_) {
+      emit selectionChanged();
+    }
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::moveBehaviorScript(const QString &entityId, int fromIndex, int toIndex) {
+  try {
+    const auto &doc = typedDocument();
+    auto authored = findActiveAuthoredEntity(doc, entityId);
+    const std::string sceneId = sceneForActiveEntity(doc, entityId);
+    auto reorder = [&](auto &entity) -> bool {
+      const int n = static_cast<int>(entity.behaviors.size());
+      if (fromIndex < 0 || fromIndex >= n || toIndex < 0 || toIndex >= n) {
+        throw Error("validation_error", "Behavior index out of range");
+      }
+      if (fromIndex == toIndex) {
+        return false;
+      }
+      auto moved = std::move(entity.behaviors[static_cast<std::size_t>(fromIndex)]);
+      entity.behaviors.erase(entity.behaviors.begin() + fromIndex);
+      entity.behaviors.insert(entity.behaviors.begin() + toIndex, std::move(moved));
+      return true;
+    };
+    if (auto *e3d = std::get_if<schema::NativeGameEntity>(&authored)) {
+      if (!reorder(*e3d)) {
+        return true;
+      }
+      schema::NativeGameOperationUpdateEntity op;
+      op.kind = "updateEntity";
+      op.sceneId = sceneId;
+      op.entity = std::move(*e3d);
+      op.omittedFields_.reset();
+      commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    } else {
+      auto &e2d = std::get<schema::NativeGame2dEntity>(authored);
+      if (!reorder(e2d)) {
+        return true;
+      }
+      schema::NativeGame2dOperationUpdateEntity op;
+      op.kind = "updateEntity";
+      op.sceneId = sceneId;
+      op.entity = std::move(e2d);
+      op.omittedFields_.reset();
+      commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)}, revision());
+    }
+    if (entityId == selected_) {
+      emit selectionChanged();
+    }
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+void EditorController::jumpToEntity(const QString &sceneId, const QString &entityId) {
+  if (!sceneId.isEmpty() && sceneId != activeSceneId_) {
+    selectScene(sceneId);
+  }
+  if (!entityId.isEmpty()) {
+    select(entityId);
+  }
+}
+
+bool EditorController::editDocumentSetting(const QString &key, const QVariant &value) {
+  try {
+    const auto &doc = typedDocument();
+    const QString k = key.trimmed();
+    if (k == QStringLiteral("title")) {
+      const std::string nextTitle = value.toString().toStdString();
+      if (nextTitle.empty()) {
+        throw Error("validation_error", "Document title cannot be empty");
+      }
+      schema::NativeGameOperationSetTitle op;
+      op.kind = "setTitle";
+      op.title = nextTitle;
+      op.omittedFields_.reset();
+      if (is2D()) {
+        commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)}, revision());
+      } else {
+        commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+      }
+      return true;
+    }
+    if (k == QStringLiteral("seed")) {
+      bool ok = false;
+      const int nextSeed = value.toInt(&ok);
+      if (!ok || nextSeed < 0) {
+        throw Error("validation_error", "Seed must be a non-negative integer");
+      }
+      documentSeed_ = nextSeed;
+      emit documentChanged();
+      emit changed();
+      return true;
+    }
+    if (k == QStringLiteral("tickRate")) {
+      bool ok = false;
+      const double nextRate = value.toDouble(&ok);
+      if (!ok || !std::isfinite(nextRate) || nextRate < 1.0 || nextRate > 240.0) {
+        throw Error("validation_error", "Tick rate must be between 1 and 240 Hz");
+      }
+      documentTickRate_ = nextRate;
+      profilerSampleModel_.setTickRate(documentTickRate_);
+      emit documentChanged();
+      emit changed();
+      return true;
+    }
+    if (k == QStringLiteral("width") || k == QStringLiteral("height")) {
+      bool ok = false;
+      const int dim = value.toInt(&ok);
+      if (!ok || dim < 64 || dim > 4096) {
+        throw Error("validation_error", "Document dimension must be between 64 and 4096");
+      }
+      if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+        auto updated = *doc3d;
+        schema::NativeGamePresentation pres =
+            updated.presentation.value_or(schema::NativeGamePresentation{
+                .aspectRatio = 16.0 / 9.0, .hudWidth = 1280.0, .hudHeight = 720.0});
+        if (k == QStringLiteral("width")) {
+          pres.hudWidth = static_cast<double>(dim);
+        } else {
+          pres.hudHeight = static_cast<double>(dim);
+        }
+        if (pres.hudWidth <= 0.0) {
+          pres.hudWidth = 1280.0;
+        }
+        if (pres.hudHeight <= 0.0) {
+          pres.hudHeight = 720.0;
+        }
+        pres.aspectRatio = pres.hudWidth / pres.hudHeight;
+        pres.omittedFields_.reset();
+        updated.presentation = pres;
+        schema::NativeGameOperationReplaceDocument op;
+        op.kind = "replaceDocument";
+        op.document = std::move(updated);
+        op.omittedFields_.reset();
+        commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+        return true;
+      }
+      if (k == QStringLiteral("width")) {
+        documentWidth_ = dim;
+      } else {
+        documentHeight_ = dim;
+      }
+      emit documentChanged();
+      emit changed();
+      return true;
+    }
+    throw Error("validation_error", "Unknown document setting: " + k.toStdString());
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::editSceneSetting(const QString &key, const QVariant &value) {
+  try {
+    const auto &doc = typedDocument();
+    const std::string sceneId = resolveActiveSceneId(doc);
+    const QString k = key.trimmed();
+
+    if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+      auto updated = *doc3d;
+      schema::NativeGameScene *targetScene = nullptr;
+      for (auto &scene : updated.scenes) {
+        if (scene.id == sceneId) {
+          targetScene = &scene;
+          break;
+        }
+      }
+      if (targetScene == nullptr) {
+        throw Error("validation_error", "Active scene not found");
+      }
+
+      if (k == QStringLiteral("name")) {
+        const std::string nextName = value.toString().trimmed().toStdString();
+        if (nextName.empty()) {
+          throw Error("validation_error", "Scene name cannot be empty");
+        }
+        targetScene->name = nextName;
+        targetScene->omittedFields_.reset(schema::NativeGameScene::kOmitted_name);
+      } else if (k == QStringLiteral("gravityX") || k == QStringLiteral("gravityY") ||
+                 k == QStringLiteral("gravityZ")) {
+        bool ok = false;
+        const double v = value.toDouble(&ok);
+        if (!ok || !std::isfinite(v)) {
+          throw Error("validation_error", "Gravity component must be finite");
+        }
+        auto g = targetScene->gravity.value_or(
+            updated.gravity.value_or(std::array<double, 3>{0.0, -9.81, 0.0}));
+        if (k == QStringLiteral("gravityX")) {
+          g[0] = v;
+        } else if (k == QStringLiteral("gravityY")) {
+          g[1] = v;
+        } else {
+          g[2] = v;
+        }
+        targetScene->gravity = g;
+      } else if (k == QStringLiteral("backgroundColor")) {
+        if (!targetScene->environment.has_value()) {
+          targetScene->environment = makeDefaultEnvironment3d();
+        }
+        targetScene->environment->background = normalizeHexColor(value.toString());
+        targetScene->environment->omittedFields_.reset(
+            schema::NativeGameEnvironment3D::kOmitted_background);
+      } else if (k == QStringLiteral("fogEnabled")) {
+        if (!targetScene->environment.has_value()) {
+          targetScene->environment = makeDefaultEnvironment3d();
+        }
+        if (value.toBool()) {
+          if (!targetScene->environment->fog.has_value()) {
+            targetScene->environment->fog = makeDefaultFog3d(targetScene->environment->background);
+          }
+        } else {
+          targetScene->environment->fog.reset();
+        }
+      } else if (k == QStringLiteral("fogColor")) {
+        if (!targetScene->environment.has_value()) {
+          targetScene->environment = makeDefaultEnvironment3d();
+        }
+        if (!targetScene->environment->fog.has_value()) {
+          targetScene->environment->fog = makeDefaultFog3d(targetScene->environment->background);
+        }
+        targetScene->environment->fog->color = normalizeHexColor(value.toString());
+        targetScene->environment->fog->omittedFields_.reset(
+            schema::NativeGameEnvironment3DFog::kOmitted_color);
+      } else if (k == QStringLiteral("fogNear")) {
+        bool ok = false;
+        const double nearVal = value.toDouble(&ok);
+        if (!ok || !std::isfinite(nearVal) || nearVal < -10000.0 || nearVal > 10000.0) {
+          throw Error("validation_error", "Fog near/base height out of range");
+        }
+        if (!targetScene->environment.has_value()) {
+          targetScene->environment = makeDefaultEnvironment3d();
+        }
+        if (!targetScene->environment->fog.has_value()) {
+          targetScene->environment->fog = makeDefaultFog3d(targetScene->environment->background);
+        }
+        targetScene->environment->fog->baseHeight = nearVal;
+        targetScene->environment->fog->omittedFields_.reset(
+            schema::NativeGameEnvironment3DFog::kOmitted_baseHeight);
+      } else if (k == QStringLiteral("fogFar")) {
+        bool ok = false;
+        const double farVal = value.toDouble(&ok);
+        if (!ok || !std::isfinite(farVal) || farVal <= 0.1 || farVal > 1000000.0) {
+          throw Error("validation_error", "Fog far distance must be positive");
+        }
+        if (!targetScene->environment.has_value()) {
+          targetScene->environment = makeDefaultEnvironment3d();
+        }
+        if (!targetScene->environment->fog.has_value()) {
+          targetScene->environment->fog = makeDefaultFog3d(targetScene->environment->background);
+        }
+        targetScene->environment->fog->density = std::clamp(1.0 / farVal, 0.000001, 10.0);
+        targetScene->environment->fog->omittedFields_.reset(
+            schema::NativeGameEnvironment3DFog::kOmitted_density);
+      } else if (k == QStringLiteral("ambientColor")) {
+        if (!targetScene->environment.has_value()) {
+          targetScene->environment = makeDefaultEnvironment3d();
+        }
+        targetScene->environment->ambient.color = normalizeHexColor(value.toString());
+        targetScene->environment->ambient.omittedFields_.reset(
+            schema::NativeGameEnvironment3DAmbient::kOmitted_color);
+        targetScene->environment->omittedFields_.reset(
+            schema::NativeGameEnvironment3D::kOmitted_ambient);
+      } else if (k == QStringLiteral("ambientIntensity")) {
+        bool ok = false;
+        const double intensity = value.toDouble(&ok);
+        if (!ok || !std::isfinite(intensity) || intensity < 0.0 || intensity > 4.0) {
+          throw Error("validation_error", "Ambient intensity must be between 0 and 4");
+        }
+        if (!targetScene->environment.has_value()) {
+          targetScene->environment = makeDefaultEnvironment3d();
+        }
+        targetScene->environment->ambient.intensity = intensity;
+        targetScene->environment->ambient.omittedFields_.reset(
+            schema::NativeGameEnvironment3DAmbient::kOmitted_intensity);
+        targetScene->environment->omittedFields_.reset(
+            schema::NativeGameEnvironment3D::kOmitted_ambient);
+      } else {
+        throw Error("validation_error", "Unknown scene setting: " + k.toStdString());
+      }
+
+      schema::NativeGameOperationReplaceDocument op;
+      op.kind = "replaceDocument";
+      op.document = std::move(updated);
+      op.omittedFields_.reset();
+      commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+      return true;
+    }
+
+    const auto &doc2d = std::get<schema::NativeGame2dDocument>(doc);
+    auto updated = doc2d;
+    schema::NativeGame2dScene *targetScene = nullptr;
+    for (auto &scene : updated.scenes) {
+      if (scene.id == sceneId) {
+        targetScene = &scene;
+        break;
+      }
+    }
+    if (targetScene == nullptr) {
+      throw Error("validation_error", "Active scene not found");
+    }
+
+    if (k == QStringLiteral("backgroundColor")) {
+      const std::string hex = normalizeHexColor(value.toString());
+      scene2dBackgroundColors_[sceneId] = QString::fromStdString(hex);
+      emit activeSceneChanged();
+      emit changed();
+      return true;
+    }
+    if (k == QStringLiteral("name")) {
+      const std::string nextName = value.toString().trimmed().toStdString();
+      if (nextName.empty()) {
+        throw Error("validation_error", "Scene name cannot be empty");
+      }
+      targetScene->name = nextName;
+      targetScene->omittedFields_.reset(schema::NativeGame2dScene::kOmitted_name);
+    } else if (k == QStringLiteral("gravityX") || k == QStringLiteral("gravityY")) {
+      bool ok = false;
+      const double v = value.toDouble(&ok);
+      if (!ok || !std::isfinite(v)) {
+        throw Error("validation_error", "Gravity component must be finite");
+      }
+      schema::NativeGame2dVector g = targetScene->gravity.value_or(
+          updated.omittedFields_.test(schema::NativeGame2dDocument::kOmitted_gravity)
+              ? schema::NativeGame2dVector{0.0, -9.81}
+              : updated.gravity);
+      if (k == QStringLiteral("gravityX")) {
+        g.x = v;
+      } else {
+        g.y = v;
+      }
+      g.omittedFields_.reset();
+      targetScene->gravity = g;
+    } else if (k == QStringLiteral("gravityZ")) {
+      return true;
+    } else if (k == QStringLiteral("ambientColor")) {
+      if (!targetScene->lighting.has_value()) {
+        targetScene->lighting = updated.lighting.value_or(makeDefaultLighting2d());
+      }
+      targetScene->lighting->ambient.color = normalizeHexColor(value.toString());
+      targetScene->lighting->ambient.omittedFields_.reset(
+          schema::NativeGame2dSceneLightingAmbient::kOmitted_color);
+      targetScene->lighting->omittedFields_.reset(
+          schema::NativeGame2dSceneLighting::kOmitted_ambient);
+    } else if (k == QStringLiteral("ambientIntensity")) {
+      bool ok = false;
+      const double intensity = value.toDouble(&ok);
+      if (!ok || !std::isfinite(intensity) || intensity < 0.0 || intensity > 1.0) {
+        throw Error("validation_error", "2D ambient intensity must be between 0 and 1");
+      }
+      if (!targetScene->lighting.has_value()) {
+        targetScene->lighting = updated.lighting.value_or(makeDefaultLighting2d());
+      }
+      targetScene->lighting->ambient.intensity = intensity;
+      targetScene->lighting->ambient.omittedFields_.reset(
+          schema::NativeGame2dSceneLightingAmbient::kOmitted_intensity);
+      targetScene->lighting->omittedFields_.reset(
+          schema::NativeGame2dSceneLighting::kOmitted_ambient);
+    } else if (k == QStringLiteral("fogEnabled") || k == QStringLiteral("fogColor") ||
+               k == QStringLiteral("fogNear") || k == QStringLiteral("fogFar")) {
+      throw Error("validation_error", "Fog settings are only available in 3D scenes");
+    } else {
+      throw Error("validation_error", "Unknown scene setting: " + k.toStdString());
+    }
+
+    schema::NativeGame2dOperationReplaceDocument op;
+    op.kind = "replaceDocument";
+    op.document = std::move(updated);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::applyEnvironmentPreset(const QString &preset) {
+  try {
+    const auto &doc = typedDocument();
+    const EnvironmentPresetSpec *spec = findEnvironmentPreset(preset);
+    if (spec == nullptr) {
+      throw Error("validation_error",
+                  "Unknown environment preset: " + preset.trimmed().toStdString());
+    }
+    const std::string sceneId = resolveActiveSceneId(doc);
+
+    if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+      auto updated = *doc3d;
+      schema::NativeGameScene *targetScene = nullptr;
+      for (auto &scene : updated.scenes) {
+        if (scene.id == sceneId) {
+          targetScene = &scene;
+          break;
+        }
+      }
+      if (targetScene == nullptr) {
+        throw Error("validation_error", "Active scene not found");
+      }
+
+      schema::NativeGameEnvironment3D env =
+          targetScene->environment.value_or(makeDefaultEnvironment3d());
+      env.background = spec->background;
+      env.ambient.color = spec->ambientColor;
+      env.ambient.intensity = spec->ambientIntensity;
+      env.ambient.omittedFields_.reset();
+      if (spec->fogEnabled) {
+        schema::NativeGameEnvironment3DFog fog;
+        fog.kind = "height";
+        fog.color = spec->fogColor;
+        fog.density = spec->fogDensity;
+        fog.baseHeight = spec->fogBaseHeight;
+        fog.heightFalloff = spec->fogHeightFalloff;
+        fog.maxOpacity = spec->fogMaxOpacity;
+        fog.omittedFields_.reset();
+        env.fog = std::move(fog);
+      } else {
+        env.fog.reset();
+      }
+      if (spec->proceduralSky) {
+        schema::NativeGameEnvironment3DSkyProcedural sky;
+        sky.kind = "procedural";
+        sky.turbidity = spec->skyTurbidity;
+        sky.rayleigh = spec->skyRayleigh;
+        sky.groundColor = spec->skyGroundColor;
+        sky.intensity = spec->skyIntensity;
+        sky.omittedFields_.reset();
+        env.sky = std::move(sky);
+      } else {
+        schema::NativeGameEnvironment3DSkyColor sky;
+        sky.kind = "color";
+        sky.omittedFields_.reset();
+        env.sky = std::move(sky);
+      }
+      env.postProcessing.enabled = true;
+      env.postProcessing.exposure = spec->exposure;
+      env.postProcessing.toneMapping = "agx";
+      env.postProcessing.antialias = "smaa";
+      env.postProcessing.omittedFields_.reset();
+      env.omittedFields_.reset();
+      targetScene->environment = std::move(env);
+
+      schema::NativeGameOperationReplaceDocument op;
+      op.kind = "replaceDocument";
+      op.document = std::move(updated);
+      op.omittedFields_.reset();
+      commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+      return true;
+    }
+
+    const auto &doc2d = std::get<schema::NativeGame2dDocument>(doc);
+    auto updated = doc2d;
+    schema::NativeGame2dScene *targetScene = nullptr;
+    for (auto &scene : updated.scenes) {
+      if (scene.id == sceneId) {
+        targetScene = &scene;
+        break;
+      }
+    }
+    if (targetScene == nullptr) {
+      throw Error("validation_error", "Active scene not found");
+    }
+    scene2dBackgroundColors_[sceneId] = QString::fromLatin1(spec->background);
+    schema::NativeGame2dSceneLighting lighting =
+        targetScene->lighting.value_or(updated.lighting.value_or(makeDefaultLighting2d()));
+    lighting.ambient.color = spec->ambientColor;
+    lighting.ambient.intensity = spec->ambientIntensity2D;
+    lighting.ambient.omittedFields_.reset();
+    lighting.omittedFields_.reset();
+    targetScene->lighting = std::move(lighting);
+
+    schema::NativeGame2dOperationReplaceDocument op;
+    op.kind = "replaceDocument";
+    op.document = std::move(updated);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::collisionMaskBit(int layerA, int layerB) const {
+  if (layerA < 0 || layerA >= 16 || layerB < 0 || layerB >= 16) {
+    return false;
+  }
+  const auto a = static_cast<std::size_t>(layerA);
+  const auto b = static_cast<std::size_t>(layerB);
+  return ((collisionMatrix_[a] & static_cast<std::uint16_t>(1U << b)) != 0U) &&
+         ((collisionMatrix_[b] & static_cast<std::uint16_t>(1U << a)) != 0U);
+}
+
+bool EditorController::setCollisionMaskBit(int layerA, int layerB, bool enabled) {
+  try {
+    if (layerA < 0 || layerA >= 16 || layerB < 0 || layerB >= 16) {
+      throw Error("validation_error", "Collision layer index must be between 0 and 15");
+    }
+    const auto a = static_cast<std::size_t>(layerA);
+    const auto b = static_cast<std::size_t>(layerB);
+    const auto bitA = static_cast<std::uint16_t>(1U << a);
+    const auto bitB = static_cast<std::uint16_t>(1U << b);
+
+    if (enabled) {
+      collisionMatrix_[a] |= bitB;
+      collisionMatrix_[b] |= bitA;
+    } else {
+      collisionMatrix_[a] &= static_cast<std::uint16_t>(~bitB);
+      collisionMatrix_[b] &= static_cast<std::uint16_t>(~bitA);
+    }
+
+    if (document_) {
+      const auto &doc = document_->typed();
+      if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+        std::vector<schema::NativeGameOperation> ops;
+        for (const auto &scene : doc3d->scenes) {
+          for (const auto &entity : scene.entities) {
+            if (!entity.collider.has_value()) {
+              continue;
+            }
+            auto updated = entity;
+            bool modified = false;
+            auto updateCollider = [&](auto &col) {
+              if (col.layer == layerA) {
+                const std::int64_t nextMask = enabled
+                                                  ? (col.mask | static_cast<std::int64_t>(bitB))
+                                                  : (col.mask & ~static_cast<std::int64_t>(bitB));
+                if (nextMask != col.mask) {
+                  col.mask = nextMask;
+                  modified = true;
+                }
+              }
+              if (col.layer == layerB) {
+                const std::int64_t nextMask = enabled
+                                                  ? (col.mask | static_cast<std::int64_t>(bitA))
+                                                  : (col.mask & ~static_cast<std::int64_t>(bitA));
+                if (nextMask != col.mask) {
+                  col.mask = nextMask;
+                  modified = true;
+                }
+              }
+            };
+            if (auto *prim = std::get_if<schema::NativeGameColliderOption0>(&*updated.collider)) {
+              updateCollider(*prim);
+              if (modified) {
+                prim->omittedFields_.reset(schema::NativeGameColliderOption0::kOmitted_mask);
+              }
+            } else if (auto *mesh =
+                           std::get_if<schema::NativeGameColliderOption1>(&*updated.collider)) {
+              updateCollider(*mesh);
+              if (modified) {
+                mesh->omittedFields_.reset(schema::NativeGameColliderOption1::kOmitted_mask);
+              }
+            }
+            if (modified) {
+              schema::NativeGameOperationUpdateEntity op;
+              op.kind = "updateEntity";
+              op.sceneId = scene.id;
+              op.entity = std::move(updated);
+              op.omittedFields_.reset();
+              ops.emplace_back(std::move(op));
+            }
+          }
+        }
+        if (!ops.empty()) {
+          commitTyped(std::move(ops), revision());
+          return true;
+        }
+      } else if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+        std::vector<schema::NativeGame2dOperation> ops;
+        for (const auto &scene : doc2d->scenes) {
+          for (const auto &entity : scene.entities) {
+            if (!entity.collider2d.has_value()) {
+              continue;
+            }
+            auto updated = entity;
+            bool modified = false;
+            auto &col = *updated.collider2d;
+            if ((col.category & static_cast<std::int64_t>(bitA)) != 0) {
+              const std::int64_t nextMask = enabled ? (col.mask | static_cast<std::int64_t>(bitB))
+                                                    : (col.mask & ~static_cast<std::int64_t>(bitB));
+              if (nextMask != col.mask) {
+                col.mask = nextMask;
+                modified = true;
+              }
+            }
+            if ((col.category & static_cast<std::int64_t>(bitB)) != 0) {
+              const std::int64_t nextMask = enabled ? (col.mask | static_cast<std::int64_t>(bitA))
+                                                    : (col.mask & ~static_cast<std::int64_t>(bitA));
+              if (nextMask != col.mask) {
+                col.mask = nextMask;
+                modified = true;
+              }
+            }
+            if (modified) {
+              col.omittedFields_.reset(schema::NativeGame2dEntityCollider2d::kOmitted_mask);
+              schema::NativeGame2dOperationUpdateEntity op;
+              op.kind = "updateEntity";
+              op.sceneId = scene.id;
+              op.entity = std::move(updated);
+              op.omittedFields_.reset();
+              ops.emplace_back(std::move(op));
+            }
+          }
+        }
+        if (!ops.empty()) {
+          commitTyped(std::move(ops), revision());
+          return true;
+        }
+      }
+    }
+
+    emit documentChanged();
+    emit changed();
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+void EditorController::stopScriptDiagnosticThread() {
+  ++diagnosticRunId_;
+  if (diagnosticThread_.joinable()) {
+    diagnosticThread_.request_stop();
+    diagnosticThread_.join();
+  }
+}
+
+bool EditorController::runScriptDiagnostic(int seconds) {
+  if (!document_ || seconds <= 0) {
+    return false;
+  }
+  const int boundedSeconds = std::clamp(seconds, 1, 60);
+  stopScriptDiagnosticThread();
+
+  const schema::NativeGameDocument docCopy = document_->typed();
+  const double tickRate = std::clamp(documentTickRate_, 1.0, 240.0);
+  const auto totalTicks =
+      static_cast<std::uint64_t>(std::max(1.0, std::round(boundedSeconds * tickRate)));
+  const auto seed = static_cast<std::uint32_t>(std::max(1, documentSeed_));
+  const quint64 runId = ++diagnosticRunId_;
+
+  scriptDiagnosticRunning_ = true;
+  scriptDiagnosticSummary_.clear();
+  scriptDiagnosticError_.clear();
+  emit scriptDiagnosticChanged();
+  emit changed();
+
+  diagnosticThread_ = std::jthread([this, docCopy, totalTicks, seed, boundedSeconds,
+                                    runId](std::stop_token stop) {
+    const auto startTime = std::chrono::steady_clock::now();
+    std::uint64_t completedTicks = 0;
+    QString errorMsg;
+    bool cancelled = false;
+    try {
+      Session isolated(docCopy, seed);
+      for (std::uint64_t tick = 0; tick < totalTicks; ++tick) {
+        if (stop.stop_requested()) {
+          cancelled = true;
+          break;
+        }
+        (void)isolated.stepTyped(TickInput{});
+        ++completedTicks;
+      }
+    } catch (const std::exception &e) {
+      errorMsg = QString::fromUtf8(e.what());
+    }
+    const double elapsedMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startTime)
+            .count();
+
+    QMetaObject::invokeMethod(
+        this,
+        [self = QPointer<EditorController>(this), runId, completedTicks, totalTicks, boundedSeconds,
+         elapsedMs, cancelled, errorMsg = std::move(errorMsg)] {
+          if (!self || self->diagnosticRunId_ != runId) {
+            return;
+          }
+          self->scriptDiagnosticRunning_ = false;
+          if (cancelled) {
+            self->scriptDiagnosticSummary_ =
+                QStringLiteral("Script diagnostic cancelled after %1/%2 ticks (%3 ms).")
+                    .arg(static_cast<qulonglong>(completedTicks))
+                    .arg(static_cast<qulonglong>(totalTicks))
+                    .arg(elapsedMs, 0, 'f', 1);
+            self->consoleLogModel_.appendEntry(
+                QStringLiteral("warning"), QStringLiteral("diagnostic"),
+                self->scriptDiagnosticSummary_, {}, {}, {}, static_cast<qint64>(completedTicks));
+          } else if (!errorMsg.isEmpty()) {
+            self->scriptDiagnosticError_ = errorMsg;
+            self->scriptDiagnosticSummary_ =
+                QStringLiteral("Script diagnostic failed at tick %1/%2 (%3 ms): %4")
+                    .arg(static_cast<qulonglong>(completedTicks))
+                    .arg(static_cast<qulonglong>(totalTicks))
+                    .arg(elapsedMs, 0, 'f', 1)
+                    .arg(errorMsg);
+            self->consoleLogModel_.appendEntry(
+                QStringLiteral("error"), QStringLiteral("diagnostic"),
+                self->scriptDiagnosticSummary_, {}, {}, {}, static_cast<qint64>(completedTicks));
+          } else {
+            self->scriptDiagnosticSummary_ =
+                QStringLiteral("Script diagnostic passed: %1 ticks (%2s simulated) in %3 ms.")
+                    .arg(static_cast<qulonglong>(completedTicks))
+                    .arg(boundedSeconds)
+                    .arg(elapsedMs, 0, 'f', 1);
+            self->consoleLogModel_.appendEntry(QStringLiteral("log"), QStringLiteral("diagnostic"),
+                                               self->scriptDiagnosticSummary_, {}, {}, {},
+                                               static_cast<qint64>(completedTicks));
+          }
+          emit self->scriptDiagnosticChanged();
+          emit self->changed();
+        },
+        Qt::QueuedConnection);
+  });
+  return true;
+}
+
+void EditorController::cancelScriptDiagnostic() {
+  const bool wasRunning = scriptDiagnosticRunning_ || diagnosticThread_.joinable();
+  stopScriptDiagnosticThread();
+  if (scriptDiagnosticRunning_ || wasRunning) {
+    scriptDiagnosticRunning_ = false;
+    if (scriptDiagnosticSummary_.isEmpty()) {
+      scriptDiagnosticSummary_ = QStringLiteral("Script diagnostic cancelled.");
+    }
+    emit scriptDiagnosticChanged();
+    emit changed();
+  }
+}
+
 } // namespace nodetool::game
