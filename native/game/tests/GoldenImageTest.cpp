@@ -576,9 +576,9 @@ GoldenSceneResult renderScene1PbrShadows(QRhi *rhi) {
           "scene3d_pbr_shadows: expected active AgX + bloom PostFX");
   require(report.sky.has_value() && report.sky->iblReady,
           "scene3d_pbr_shadows: expected procedural sky IBL ready");
-  require(std::stoull(report.extras.at("shadowLayers").raw) == 2,
+  require(report.shadowLayers.value_or(0) == 2,
           "scene3d_pbr_shadows: expected 2 CSM shadow layers");
-  require(std::stoull(report.extras.at("shadowDrawCalls").raw) >= 2,
+  require(report.shadowDrawCalls.value_or(0) >= 2,
           "scene3d_pbr_shadows: expected CSM shadow draw calls");
 
   return {"scene3d_pbr_shadows", std::move(image), std::move(report)};
@@ -591,8 +591,6 @@ GoldenSceneResult renderScene2SkinnedPose(QRhi *rhi) {
   // Joint 0 = pelvis/base (stationary), Joint 1 = torso (leans + twists),
   // Joint 2 = arm/crest (swings upward & outward at t = 0.35).
   auto riggedModel = std::make_shared<PreparedModel>();
-  riggedModel->source = {
-      {"nodes", AssetJson::array({AssetJson::object(), AssetJson::object(), AssetJson::object()})}};
 
   ModelMaterial torsoMat;
   torsoMat.color = {0.22F, 0.45F, 0.88F, 1.0F};
@@ -811,15 +809,14 @@ GoldenSceneResult renderScene2SkinnedPose(QRhi *rhi) {
         report = scene3d.renderTyped(rhi, cb, target, doc, frame, models, images, fonts);
       });
 
-  require(report.extras.at("gpuSkinning").raw == "true",
-          "scene3d_skinned_pose: expected GPU skinning active");
-  require(std::stoull(report.extras.at("skinnedDraws").raw) >= 1,
+  require(report.gpuSkinning.value_or(false), "scene3d_skinned_pose: expected GPU skinning active");
+  require(report.skinnedDraws.value_or(0) >= 1,
           "scene3d_skinned_pose: expected >= 1 GPU-skinned draw");
-  require(std::stoull(report.extras.at("skinnedSkeletons").raw) == 1,
+  require(report.skinnedSkeletons.value_or(0) == 1,
           "scene3d_skinned_pose: expected 1 skinned skeleton");
-  require(std::stoull(report.extras.at("dynamicMeshAllocations").raw) == 0,
+  require(report.dynamicMeshAllocations.value_or(1) == 0,
           "scene3d_skinned_pose: expected 0 CPU dynamic mesh fallbacks");
-  require(std::stoull(report.extras.at("shadowDrawCalls").raw) >= 1,
+  require(report.shadowDrawCalls.value_or(0) >= 1,
           "scene3d_skinned_pose: expected skinned shadow draw calls");
 
   return {"scene3d_skinned_pose", std::move(image), std::move(report)};
@@ -881,7 +878,6 @@ QImage makeDecalTexture() {
 // HUD panel/bar overlay (pure geometric panel + bars for cross-OS determinism).
 GoldenSceneResult renderScene3DecalsHud(QRhi *rhi) {
   auto receiverModel = std::make_shared<PreparedModel>();
-  receiverModel->source = {{"nodes", AssetJson::array({AssetJson::object()})}};
   ModelMaterial wallMat;
   wallMat.color = {0.58F, 0.62F, 0.68F, 1.0F};
   wallMat.metallic = 0.05F;
@@ -1312,7 +1308,7 @@ GoldenSceneResult renderScene4Scene2dBatchedLights(QRhi *rhi) {
   require(report.dimension == "2d", "scene2d_batched_lights: expected 2d report");
   require(report.entitiesRendered == 14,
           "scene2d_batched_lights: expected 1 tilemap + 12 gems + 1 orb = 14 entities");
-  require(std::stoull(report.extras.at("pointLights").raw) == 3,
+  require(report.pointLights.value_or(0) == 3,
           "scene2d_batched_lights: expected 3 colored 2D point lights");
 
   return {"scene2d_batched_lights", std::move(image), std::move(report)};

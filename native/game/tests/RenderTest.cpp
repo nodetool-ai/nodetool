@@ -240,14 +240,20 @@ private slots:
       }
       file.close();
       const std::vector<std::uint8_t> bytes(encoded.begin(), encoded.end());
+      const std::string digest = assetDigest(bytes);
       Json entry = {{"id", "image"},
                     {"kind", "image"},
                     {"path", "image"},
                     {"size", encoded.size()},
-                    {"digest", assetDigest(bytes)}};
+                    {"digest", digest}};
       entry.update(extra);
-      Json manifest = Json::array({entry});
-      PreparedAssets assets(directory.path().toStdString(), manifest);
+      PreparedAssets assets(
+          directory.path().toStdString(),
+          {AssetManifestEntry{.id = "image",
+                              .kind = "image",
+                              .path = "image",
+                              .digest = digest,
+                              .size = static_cast<std::size_t>(encoded.size())}});
       const std::vector<schema::NativeGame2dAsset> typedManifest = {
           schema::fromJson_NativeGame2dAsset(entry)};
       return prepareImagesTyped(assets, typedManifest);
@@ -377,27 +383,27 @@ private slots:
         "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>");
     const auto svgDigest = writeAsset("bad.svg", svgBytes);
 
-    Json rawManifest = Json::array(
-        {{{"id", "sprite"},
-          {"kind", "image"},
-          {"path", "sprite.png"},
-          {"size", pngBytes.size()},
-          {"digest", pngDigest}},
-         {{"id", "bg"},
-          {"kind", "image"},
-          {"path", "bg.jpg"},
-          {"size", jpegBytes.size()},
-          {"digest", jpegDigest}},
-         {{"id", "sfx"},
-          {"kind", "audio"},
-          {"path", "sfx.wav"},
-          {"size", audioBytes.size()},
-          {"digest", audioDigest}},
-         {{"id", "bad"},
-          {"kind", "image"},
-          {"path", "bad.svg"},
-          {"size", svgBytes.size()},
-          {"digest", svgDigest}}});
+    std::vector<AssetManifestEntry> rawManifest = {
+        AssetManifestEntry{.id = "sprite",
+                           .kind = "image",
+                           .path = "sprite.png",
+                           .digest = pngDigest,
+                           .size = static_cast<std::size_t>(pngBytes.size())},
+        AssetManifestEntry{.id = "bg",
+                           .kind = "image",
+                           .path = "bg.jpg",
+                           .digest = jpegDigest,
+                           .size = static_cast<std::size_t>(jpegBytes.size())},
+        AssetManifestEntry{.id = "sfx",
+                           .kind = "audio",
+                           .path = "sfx.wav",
+                           .digest = audioDigest,
+                           .size = static_cast<std::size_t>(audioBytes.size())},
+        AssetManifestEntry{.id = "bad",
+                           .kind = "image",
+                           .path = "bad.svg",
+                           .digest = svgDigest,
+                           .size = static_cast<std::size_t>(svgBytes.size())}};
     PreparedAssets assets(directory.path().toStdString(), rawManifest);
 
     // 2D typed manifest overload (skips non-image assets, validates valid trim).
@@ -651,9 +657,9 @@ private slots:
     QCOMPARE(report.tick, std::uint64_t(4));
     QCOMPARE(report.drawCalls, std::size_t(4));
     QCOMPARE(report.entitiesRendered, std::size_t(2));
-    QCOMPARE(report.extras.at("vertices").raw, std::string("24"));
-    QCOMPARE(report.extras.at("pointLights").raw, std::string("2"));
-    QCOMPARE(report.extras.at("preparedImages").raw, std::string("1"));
+    QCOMPARE(report.vertices.value_or(0), std::size_t(24));
+    QCOMPARE(report.pointLights.value_or(0), std::size_t(2));
+    QCOMPARE(report.preparedImages.value_or(0), std::size_t(1));
 
     // Scene override suppresses document backgrounds and replaces static point lights.
     auto overrideFrame = frame;
@@ -663,7 +669,7 @@ private slots:
     // 0 bg + 1 child sprite + 1 visible tile + 1 HUD = 3 draw calls; only 1 entity light.
     QCOMPARE(overrideReport.drawCalls, std::size_t(3));
     QCOMPARE(overrideReport.entitiesRendered, std::size_t(2));
-    QCOMPARE(overrideReport.extras.at("pointLights").raw, std::string("1"));
+    QCOMPARE(overrideReport.pointLights.value_or(0), std::size_t(1));
 
     // Repeating and mirrored backgrounds generate tiled draw calls; explicit camera & worldTransforms work.
     {
@@ -706,7 +712,7 @@ private slots:
     cappedFrame.entities.push_back(secondLight);
     RenderReport cappedReport;
     runRender(cappedDoc, cappedFrame, cappedReport);
-    QCOMPARE(cappedReport.extras.at("pointLights").raw, std::string("32"));
+    QCOMPARE(cappedReport.pointLights.value_or(0), std::size_t(32));
 
     // Error paths: out-of-bounds atlas frame, unprepared image, parent cycle, missing parent, and >32 static point lights.
     {
@@ -843,11 +849,6 @@ private slots:
     // retention, scene/revision eviction, and the 256-entry LRU cap.
     auto skinnedModel = std::make_shared<PreparedModel>();
     constexpr std::size_t kFallbackJointCount = 129;
-    AssetJson nodesJson = AssetJson::array();
-    for (std::size_t j = 0; j < kFallbackJointCount; ++j) {
-      nodesJson.push_back(AssetJson::object());
-    }
-    skinnedModel->source = {{"nodes", std::move(nodesJson)}};
     ModelPrimitive prim;
     for (const auto &pos : std::array<std::array<float, 3>, 3>{
              {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}}}) {
@@ -948,10 +949,10 @@ private slots:
     // Frame 1: skinned entity visible -> allocates 1 dynamic mesh and reports Sky3D::GgxSamples.
     const RenderReport r1 = renderFrame(doc, frame);
     QCOMPARE(r1.entitiesRendered, std::size_t(1));
-    QCOMPARE(std::stoull(r1.extras.at("sceneMeshCount").raw), std::size_t(1));
-    const std::size_t heroBytes = std::stoull(r1.extras.at("meshBytes").raw);
+    QCOMPARE(r1.sceneMeshCount.value_or(0), std::size_t(1));
+    const std::size_t heroBytes = r1.meshBytes.value_or(0);
     QVERIFY(heroBytes > 0);
-    QCOMPARE(std::stoull(r1.extras.at("dynamicMeshAllocations").raw), std::size_t(1));
+    QCOMPARE(r1.dynamicMeshAllocations.value_or(0), std::size_t(1));
     const Json boundary1 = boundary::renderReportToBoundaryJson(r1);
     QCOMPARE(boundary1.at("sky").at("ggxSamples").get<int>(), Sky3D::GgxSamples);
     QCOMPARE(boundary1.at("sky").at("maxMip").get<int>(), Sky3D::MaxMip);
@@ -961,49 +962,49 @@ private slots:
     frame.entities.clear();
     const RenderReport r2 = renderFrame(doc, frame);
     QCOMPARE(r2.entitiesRendered, std::size_t(0));
-    QCOMPARE(std::stoull(r2.extras.at("sceneMeshCount").raw), std::size_t(1));
-    QCOMPARE(std::stoull(r2.extras.at("meshBytes").raw), heroBytes);
-    QCOMPARE(std::stoull(r2.extras.at("dynamicMeshAllocations").raw), std::size_t(1));
+    QCOMPARE(r2.sceneMeshCount.value_or(0), std::size_t(1));
+    QCOMPARE(r2.meshBytes.value_or(0), heroBytes);
+    QCOMPARE(r2.dynamicMeshAllocations.value_or(0), std::size_t(1));
 
     // Frame 3: re-show entity -> reuses cached entry with zero new allocations.
     frame.tick = 3;
     frame.entities = {makeSkinnedEntity("hero")};
     const RenderReport r3 = renderFrame(doc, frame);
     QCOMPARE(r3.entitiesRendered, std::size_t(1));
-    QCOMPARE(std::stoull(r3.extras.at("sceneMeshCount").raw), std::size_t(1));
-    QCOMPARE(std::stoull(r3.extras.at("meshBytes").raw), heroBytes);
-    QCOMPARE(std::stoull(r3.extras.at("dynamicMeshAllocations").raw), std::size_t(1));
+    QCOMPARE(r3.sceneMeshCount.value_or(0), std::size_t(1));
+    QCOMPARE(r3.meshBytes.value_or(0), heroBytes);
+    QCOMPARE(r3.dynamicMeshAllocations.value_or(0), std::size_t(1));
 
     // Frame 4: scene change -> evicts stale dynamic meshes from the old scene.
     frame.tick = 4;
     frame.sceneId = "level-2";
     frame.entities.clear();
     const RenderReport r4 = renderFrame(doc, frame);
-    QCOMPARE(std::stoull(r4.extras.at("sceneMeshCount").raw), std::size_t(0));
-    QCOMPARE(std::stoull(r4.extras.at("meshBytes").raw), std::size_t(0));
+    QCOMPARE(r4.sceneMeshCount.value_or(1), std::size_t(0));
+    QCOMPARE(r4.meshBytes.value_or(1), std::size_t(0));
 
     // Frame 5: document revision change -> also evicts dynamic meshes.
     frame.tick = 5;
     frame.entities = {makeSkinnedEntity("hero")};
     const RenderReport r5 = renderFrame(doc, frame);
-    QCOMPARE(std::stoull(r5.extras.at("sceneMeshCount").raw), std::size_t(1));
-    QCOMPARE(std::stoull(r5.extras.at("dynamicMeshAllocations").raw), std::size_t(2));
+    QCOMPARE(r5.sceneMeshCount.value_or(0), std::size_t(1));
+    QCOMPARE(r5.dynamicMeshAllocations.value_or(0), std::size_t(2));
 
     doc.revision = 2;
     frame.tick = 6;
     frame.entities.clear();
     const RenderReport r6 = renderFrame(doc, frame);
-    QCOMPARE(std::stoull(r6.extras.at("sceneMeshCount").raw), std::size_t(0));
-    QCOMPARE(std::stoull(r6.extras.at("meshBytes").raw), std::size_t(0));
+    QCOMPARE(r6.sceneMeshCount.value_or(1), std::size_t(0));
+    QCOMPARE(r6.meshBytes.value_or(1), std::size_t(0));
 
     // Cap breach: creating >256 distinct dynamic meshes across frames evicts
     // least-recently-used hidden entries while keeping recent ones cached.
-    std::size_t allocsBeforeLru = std::stoull(r6.extras.at("dynamicMeshAllocations").raw);
+    std::size_t allocsBeforeLru = r6.dynamicMeshAllocations.value_or(0);
     for (int i = 0; i < 260; ++i) {
       frame.tick = 10 + i;
       frame.entities = {makeSkinnedEntity("mob-" + std::to_string(i))};
       const RenderReport r = renderFrame(doc, frame);
-      QVERIFY(std::stoull(r.extras.at("sceneMeshCount").raw) <= std::size_t(256));
+      QVERIFY(r.sceneMeshCount.value_or(257) <= std::size_t(256));
     }
     const std::size_t allocsAfterCap = allocsBeforeLru + 260;
 
@@ -1011,15 +1012,13 @@ private slots:
     frame.tick = 300;
     frame.entities = {makeSkinnedEntity("mob-259")};
     const RenderReport hitReport = renderFrame(doc, frame);
-    QCOMPARE(std::stoull(hitReport.extras.at("dynamicMeshAllocations").raw),
-             allocsAfterCap);
+    QCOMPARE(hitReport.dynamicMeshAllocations.value_or(0), allocsAfterCap);
 
     // Oldest evicted entry ("mob-0") must re-allocate (miss).
     frame.tick = 301;
     frame.entities = {makeSkinnedEntity("mob-0")};
     const RenderReport missReport = renderFrame(doc, frame);
-    QCOMPARE(std::stoull(missReport.extras.at("dynamicMeshAllocations").raw),
-             allocsAfterCap + 1);
+    QCOMPARE(missReport.dynamicMeshAllocations.value_or(0), allocsAfterCap + 1);
   }
 
   void scene3dModularShadowAndForwardPassParity() {
@@ -1143,13 +1142,12 @@ private slots:
     QCOMPARE(report.dimension, std::string("3d"));
     QCOMPARE(report.entitiesRendered, std::size_t(2));
     QCOMPARE(report.drawCalls, std::size_t(2));
-    QCOMPARE(std::stoull(report.extras.at("lights").raw), std::size_t(2));
-    QCOMPARE(std::stoull(report.extras.at("shadowLayers").raw), std::size_t(2));
-    QCOMPARE(std::stoull(report.extras.at("shadowDrawCalls").raw),
-             std::size_t(4));
-    QVERIFY(std::stoull(report.extras.at("shadowTriangles").raw) > 0);
-    QVERIFY(std::stoull(report.extras.at("shadowTextureBytes").raw) > 0);
-    QVERIFY(std::stoull(report.extras.at("scenePipelineCount").raw) >= 3);
+    QCOMPARE(report.lights.value_or(0), 2);
+    QCOMPARE(report.shadowLayers.value_or(0), std::size_t(2));
+    QCOMPARE(report.shadowDrawCalls.value_or(0), std::size_t(4));
+    QVERIFY(report.shadowTriangles.value_or(0) > 0);
+    QVERIFY(report.shadowTextureBytes.value_or(0) > 0);
+    QVERIFY(report.scenePipelineCount.value_or(0) >= 3);
     // Picking disabled by default -> no readback data produced.
     QVERIFY(!scene3d.pickEntityId(64, 64).has_value());
   }
@@ -1335,8 +1333,6 @@ private slots:
       // t = 0.0 to x = +2.0 at t = 0.5 while rotating around Y so both
       // position and normal deform on the GPU.
       auto riggedModel = std::make_shared<PreparedModel>();
-      riggedModel->source = {{"nodes", AssetJson::array({AssetJson::object(),
-                                                         AssetJson::object()})}};
       ModelMaterial mat;
       mat.color = {0.95F, 0.2F, 0.15F, 1.0F};
       mat.emissive = {0.6F, 0.1F, 0.08F};
@@ -1546,16 +1542,13 @@ private slots:
 
       QRhiReadbackResult rb0;
       const RenderReport r0 = renderAndReadback(frame0, rb0);
-      QCOMPARE(r0.extras.at("gpuSkinning").raw, std::string("true"));
-      QCOMPARE(std::stoull(r0.extras.at("skinnedDraws").raw), std::size_t(1));
-      QCOMPARE(std::stoull(r0.extras.at("skinnedSkeletons").raw),
-               std::size_t(1));
-      QVERIFY(std::stoull(r0.extras.at("skinPaletteBytes").raw) > 0);
-      QCOMPARE(std::stoull(r0.extras.at("dynamicMeshAllocations").raw),
-               std::size_t(0));
-      QVERIFY(std::stoull(r0.extras.at("shadowDrawCalls").raw) >= 1);
-      const std::size_t meshCountAfterFirst =
-          std::stoull(r0.extras.at("sceneMeshCount").raw);
+      QCOMPARE(r0.gpuSkinning.value_or(false), true);
+      QCOMPARE(r0.skinnedDraws.value_or(0), std::size_t(1));
+      QCOMPARE(r0.skinnedSkeletons.value_or(0), std::size_t(1));
+      QVERIFY(r0.skinPaletteBytes.value_or(0) > 0);
+      QCOMPARE(r0.dynamicMeshAllocations.value_or(1), std::size_t(0));
+      QVERIFY(r0.shadowDrawCalls.value_or(0) >= 1);
+      const std::size_t meshCountAfterFirst = r0.sceneMeshCount.value_or(0);
 
       // Picking at t = 0.0 hits "hero" on the left and "backdrop" on the right.
       QCOMPARE(scene3d.pickEntityId(leftPx.x(), leftPx.y()),
@@ -1570,11 +1563,9 @@ private slots:
 
       QRhiReadbackResult rb1;
       const RenderReport r1 = renderAndReadback(frame1, rb1);
-      QCOMPARE(std::stoull(r1.extras.at("skinnedDraws").raw), std::size_t(1));
-      QCOMPARE(std::stoull(r1.extras.at("dynamicMeshAllocations").raw),
-               std::size_t(0));
-      QCOMPARE(std::stoull(r1.extras.at("sceneMeshCount").raw),
-               meshCountAfterFirst);
+      QCOMPARE(r1.skinnedDraws.value_or(0), std::size_t(1));
+      QCOMPARE(r1.dynamicMeshAllocations.value_or(1), std::size_t(0));
+      QCOMPARE(r1.sceneMeshCount.value_or(0), meshCountAfterFirst);
 
       // Picking at t = 0.5 hits "hero" on the right and "backdrop" on the left.
       QCOMPARE(scene3d.pickEntityId(rightPx.x(), rightPx.y()),
@@ -1624,13 +1615,10 @@ private slots:
                          makeRiggedEntity("hero-right", 0.5)};
       QRhiReadbackResult rb2;
       const RenderReport r2 = renderAndReadback(frame2, rb2);
-      QCOMPARE(std::stoull(r2.extras.at("skinnedDraws").raw), std::size_t(2));
-      QCOMPARE(std::stoull(r2.extras.at("skinnedSkeletons").raw),
-               std::size_t(2));
-      QCOMPARE(std::stoull(r2.extras.at("dynamicMeshAllocations").raw),
-               std::size_t(0));
-      QCOMPARE(std::stoull(r2.extras.at("sceneMeshCount").raw),
-               meshCountAfterFirst);
+      QCOMPARE(r2.skinnedDraws.value_or(0), std::size_t(2));
+      QCOMPARE(r2.skinnedSkeletons.value_or(0), std::size_t(2));
+      QCOMPARE(r2.dynamicMeshAllocations.value_or(1), std::size_t(0));
+      QCOMPARE(r2.sceneMeshCount.value_or(0), meshCountAfterFirst);
       QCOMPARE(scene3d.pickEntityId(leftPx.x(), leftPx.y()),
                std::optional<std::string>("hero-left"));
       QCOMPARE(scene3d.pickEntityId(rightPx.x(), rightPx.y()),
@@ -1666,18 +1654,13 @@ private slots:
       }
       QRhiReadbackResult rbCrowd;
       const RenderReport rCrowd = renderAndReadback(crowdFrame, rbCrowd);
-      QCOMPARE(std::stoull(rCrowd.extras.at("skinnedDraws").raw),
-               std::size_t(20));
-      QCOMPARE(std::stoull(rCrowd.extras.at("skinnedSkeletons").raw),
-               std::size_t(20));
-      QCOMPARE(std::stoull(rCrowd.extras.at("dynamicMeshAllocations").raw),
-               std::size_t(0));
-      QCOMPARE(std::stoull(rCrowd.extras.at("sceneMeshCount").raw),
-               meshCountAfterFirst);
+      QCOMPARE(rCrowd.skinnedDraws.value_or(0), std::size_t(20));
+      QCOMPARE(rCrowd.skinnedSkeletons.value_or(0), std::size_t(20));
+      QCOMPARE(rCrowd.dynamicMeshAllocations.value_or(1), std::size_t(0));
+      QCOMPARE(rCrowd.sceneMeshCount.value_or(0), meshCountAfterFirst);
 
       // Verify non-skinned animated node hierarchy via evaluateJointWorld().
       auto rigidAnimModel = std::make_shared<PreparedModel>();
-      rigidAnimModel->source = {{"nodes", AssetJson::array({AssetJson::object()})}};
       rigidAnimModel->materials.push_back(mat);
       ModelPrimitive rigidPrim = prim;
       for (auto &v : rigidPrim.vertices) {
@@ -1885,19 +1868,15 @@ private slots:
       frame.tick = 2;
       const RenderReport reportOff = renderAndReadback(rbOff);
 
-      QCOMPARE(reportOff.extras.at("gtaoEnabled").raw, std::string("false"));
-      QCOMPARE(std::stoull(reportOff.extras.at("gtaoTextureBytes").raw),
-               std::size_t(0));
-      QVERIFY(reportOff.extras.contains("renderCpuMs"));
-      const double cpuMsOff = std::stod(reportOff.extras.at("renderCpuMs").raw);
+      QCOMPARE(reportOff.gtaoEnabled.value_or(true), false);
+      QCOMPARE(reportOff.gtaoTextureBytes.value_or(1), std::size_t(0));
+      QVERIFY(reportOff.renderCpuMs.has_value());
+      const double cpuMsOff = *reportOff.renderCpuMs;
       QVERIFY(std::isfinite(cpuMsOff) && cpuMsOff >= 0.0);
-      QVERIFY(reportOff.extras.contains("gpuTimestampsSupported"));
-      const bool tsSupported =
-          reportOff.extras.at("gpuTimestampsSupported").raw == "true";
-      QVERIFY(reportOff.extras.at("gpuTimestampsSupported").raw == "true" ||
-              reportOff.extras.at("gpuTimestampsSupported").raw == "false");
-      QVERIFY(reportOff.extras.contains("gpuFrameMs"));
-      const double gpuMsOff = std::stod(reportOff.extras.at("gpuFrameMs").raw);
+      QVERIFY(reportOff.gpuTimestampsSupported.has_value());
+      const bool tsSupported = *reportOff.gpuTimestampsSupported;
+      QVERIFY(reportOff.gpuFrameMs.has_value());
+      const double gpuMsOff = *reportOff.gpuFrameMs;
       QVERIFY(std::isfinite(gpuMsOff) && gpuMsOff >= 0.0);
 
       // Render 2 frames with GTAO enabled.
@@ -1909,14 +1888,14 @@ private slots:
       frame.tick = 4;
       const RenderReport reportOn = renderAndReadback(rbOn);
 
-      QCOMPARE(reportOn.extras.at("gtaoEnabled").raw, std::string("true"));
-      QVERIFY(std::stoull(reportOn.extras.at("gtaoTextureBytes").raw) > 0);
-      const double cpuMsOn = std::stod(reportOn.extras.at("renderCpuMs").raw);
+      QCOMPARE(reportOn.gtaoEnabled.value_or(false), true);
+      QVERIFY(reportOn.gtaoTextureBytes.value_or(0) > 0);
+      const double cpuMsOn = reportOn.renderCpuMs.value_or(-1.0);
       QVERIFY(std::isfinite(cpuMsOn) && cpuMsOn >= 0.0);
-      const double gpuMsOn = std::stod(reportOn.extras.at("gpuFrameMs").raw);
+      const double gpuMsOn = reportOn.gpuFrameMs.value_or(-1.0);
       QVERIFY(std::isfinite(gpuMsOn) && gpuMsOn >= 0.0);
       if (tsSupported) {
-        QVERIFY(reportOn.extras.at("gpuTimestampsSupported").raw == "true");
+        QVERIFY(reportOn.gpuTimestampsSupported.value_or(false));
       }
 
       if (checkPixels) {
@@ -2184,18 +2163,15 @@ private slots:
 
       QVERIFY(instReport.entitiesRendered >= std::size_t(64));
       QCOMPARE(instReport.entitiesRendered, std::size_t(65));
-      QCOMPARE(std::stoull(instReport.extras.at("instancedBatches").raw),
-               std::size_t(1));
-      QCOMPARE(std::stoull(instReport.extras.at("instancedEntities").raw),
-               std::size_t(64));
-      QCOMPARE(std::stoull(instReport.extras.at("instanceBufferBytes").raw),
+      QCOMPARE(instReport.instancedBatches.value_or(0), std::size_t(1));
+      QCOMPARE(instReport.instancedEntities.value_or(0), std::size_t(64));
+      QCOMPARE(instReport.instanceBufferBytes.value_or(0),
                std::size_t(64) * sizeof(SceneInstanceData3D));
       QVERIFY2(instReport.drawCalls < std::size_t(15),
                qPrintable(QString("Expected instanced drawCalls < 15, got %1")
                               .arg(instReport.drawCalls)));
       QCOMPARE(instReport.drawCalls, std::size_t(2));
-      QCOMPARE(std::stoull(instReport.extras.at("shadowDrawCalls").raw),
-               std::size_t(2));
+      QCOMPARE(instReport.shadowDrawCalls.value_or(0), std::size_t(2));
 
       Scene3D referenceScene;
       QRhiReadbackResult rbReference;
@@ -2203,17 +2179,12 @@ private slots:
           renderAndReadback(referenceScene, referenceFrame, models, rbReference);
 
       QCOMPARE(refReport.entitiesRendered, std::size_t(65));
-      QCOMPARE(std::stoull(refReport.extras.at("instancedBatches").raw),
-               std::size_t(0));
-      QCOMPARE(std::stoull(refReport.extras.at("instancedEntities").raw),
-               std::size_t(0));
+      QCOMPARE(refReport.instancedBatches.value_or(1), std::size_t(0));
+      QCOMPARE(refReport.instancedEntities.value_or(1), std::size_t(0));
       QCOMPARE(refReport.drawCalls, std::size_t(65));
-      QCOMPARE(std::stoull(refReport.extras.at("shadowDrawCalls").raw),
-               std::size_t(128));
-      QCOMPARE(instReport.extras.at("sceneTriangles").raw,
-               refReport.extras.at("sceneTriangles").raw);
-      QCOMPARE(instReport.extras.at("shadowTriangles").raw,
-               refReport.extras.at("shadowTriangles").raw);
+      QCOMPARE(refReport.shadowDrawCalls.value_or(0), std::size_t(128));
+      QCOMPARE(instReport.sceneTriangles, refReport.sceneTriangles);
+      QCOMPARE(instReport.shadowTriangles, refReport.shadowTriangles);
 
       const auto assertPixelParity = [&](const QRhiReadbackResult &a,
                                          const QRhiReadbackResult &b,
@@ -2292,7 +2263,6 @@ private slots:
       // vs CCW), and exclusion of cameraRelative models.
       auto makeIndexedBoxModel = [](float alphaCutoff) {
         auto model = std::make_shared<PreparedModel>();
-        model->source = {{"nodes", AssetJson::array({AssetJson::object()})}};
         ModelMaterial mat;
         mat.color = {0.25F, 0.72F, 0.85F, 1.0F};
         mat.metallic = 0.2F;
@@ -2415,22 +2385,17 @@ private slots:
           instancedScene, buildIndexedFrame(false), indexedModels,
           rbIdxInstanced);
       QCOMPARE(idxInstReport.entitiesRendered, std::size_t(5));
-      QCOMPARE(std::stoull(idxInstReport.extras.at("instancedBatches").raw),
-               std::size_t(2));
-      QCOMPARE(std::stoull(idxInstReport.extras.at("instancedEntities").raw),
-               std::size_t(4));
+      QCOMPARE(idxInstReport.instancedBatches.value_or(0), std::size_t(2));
+      QCOMPARE(idxInstReport.instancedEntities.value_or(0), std::size_t(4));
       QCOMPARE(idxInstReport.drawCalls, std::size_t(3));
-      QCOMPARE(std::stoull(idxInstReport.extras.at("shadowDrawCalls").raw),
-               std::size_t(6));
+      QCOMPARE(idxInstReport.shadowDrawCalls.value_or(0), std::size_t(6));
 
       QRhiReadbackResult rbIdxRef;
       const RenderReport idxRefReport = renderAndReadback(
           referenceScene, buildIndexedFrame(true), indexedModels, rbIdxRef);
-      QCOMPARE(std::stoull(idxRefReport.extras.at("instancedBatches").raw),
-               std::size_t(0));
+      QCOMPARE(idxRefReport.instancedBatches.value_or(1), std::size_t(0));
       QCOMPARE(idxRefReport.drawCalls, std::size_t(5));
-      QCOMPARE(std::stoull(idxRefReport.extras.at("shadowDrawCalls").raw),
-               std::size_t(10));
+      QCOMPARE(idxRefReport.shadowDrawCalls.value_or(0), std::size_t(10));
 
       if (checkPixels) {
         assertPixelParity(rbIdxInstanced, rbIdxRef,
@@ -2485,11 +2450,6 @@ private slots:
                                std::array<std::uint16_t, 4> joints,
                                std::array<float, 4> weights) {
         auto model = std::make_shared<PreparedModel>();
-        AssetJson nodeArray = AssetJson::array();
-        for (std::size_t i = 0; i < jointCount; ++i) {
-          nodeArray.push_back(AssetJson::object());
-        }
-        model->source = {{"nodes", std::move(nodeArray)}};
         ModelMaterial mat;
         mat.color = {0.92F, 0.35F, 0.2F, 1.0F};
         mat.metallic = 0.0F;
@@ -2664,10 +2624,8 @@ private slots:
           makeRiggedQuad(2, {0, 1, 0, 0}, {0.6F, 0.4F, 0.0F, 0.0F}), gpuNormRb);
       const auto gpuHalfRep = renderModel(
           makeRiggedQuad(2, {0, 1, 0, 0}, {0.3F, 0.2F, 0.0F, 0.0F}), gpuHalfRb);
-      QCOMPARE(std::stoull(gpuNormRep.extras.at("skinnedDraws").raw),
-               std::size_t(1));
-      QCOMPARE(std::stoull(gpuHalfRep.extras.at("skinnedDraws").raw),
-               std::size_t(1));
+      QCOMPARE(gpuNormRep.skinnedDraws.value_or(0), std::size_t(1));
+      QCOMPARE(gpuHalfRep.skinnedDraws.value_or(0), std::size_t(1));
       assertParity(gpuNormRb, gpuHalfRb, "gpu-skin-sum-0.5-vs-1.0");
 
       // 2) GPU skinning degenerate weights (0, negative, NaN) fall back to
@@ -2693,10 +2651,8 @@ private slots:
       const auto cpuHalfRep = renderModel(
           makeRiggedQuad(130, {0, 1, 0, 0}, {0.3F, 0.2F, 0.0F, 0.0F}),
           cpuHalfRb);
-      QCOMPARE(std::stoull(cpuNormRep.extras.at("skinnedDraws").raw),
-               std::size_t(0));
-      QCOMPARE(std::stoull(cpuHalfRep.extras.at("skinnedDraws").raw),
-               std::size_t(0));
+      QCOMPARE(cpuNormRep.skinnedDraws.value_or(1), std::size_t(0));
+      QCOMPARE(cpuHalfRep.skinnedDraws.value_or(1), std::size_t(0));
       assertParity(cpuNormRb, cpuHalfRb, "cpu-fallback-skin-sum-0.5-vs-1.0");
       assertParity(gpuNormRb, cpuNormRb, "gpu-vs-cpu-fallback-parity");
     };
@@ -2735,11 +2691,6 @@ private slots:
       // Build a 130-joint model so Scene3D allocates a dynamic CPU-skinned mesh
       // ("dynamic:skin:*"), plus a static box entity to pick.
       auto cpuSkinnedModel = std::make_shared<PreparedModel>();
-      AssetJson nodeArray = AssetJson::array();
-      for (std::size_t i = 0; i < 130; ++i) {
-        nodeArray.push_back(AssetJson::object());
-      }
-      cpuSkinnedModel->source = {{"nodes", std::move(nodeArray)}};
       ModelMaterial mat;
       mat.color = {0.3F, 0.7F, 0.9F, 1.0F};
       mat.alphaMode = "OPAQUE";
@@ -2840,8 +2791,7 @@ private slots:
       QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
       const RenderReport report1 = scene.renderTyped(
           rhi, cb, target.get(), doc, frame, models, images, fonts);
-      const auto allocs1 =
-          std::stoull(report1.extras.at("dynamicMeshAllocations").raw);
+      const auto allocs1 = report1.dynamicMeshAllocations.value_or(0);
       QCOMPARE(allocs1, std::size_t(1));
 
       bool hitCalled = false;
@@ -2875,8 +2825,7 @@ private slots:
       QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
       const RenderReport report2 = scene.renderTyped(
           rhi, cb, target.get(), doc, frame, models, images, fonts);
-      QCOMPARE(std::stoull(report2.extras.at("dynamicMeshAllocations").raw),
-               allocs1);
+      QCOMPARE(report2.dynamicMeshAllocations.value_or(0), allocs1);
 
       // Cache-miss in-frame pick (different entity list, without cpu-rig) must
       // still not increment frameIndex or evict Frame 2's dynamic mesh.
@@ -2901,8 +2850,7 @@ private slots:
       QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
       const RenderReport report3 = scene.renderTyped(
           rhi, cb, target.get(), doc, frame, models, images, fonts);
-      QCOMPARE(std::stoull(report3.extras.at("dynamicMeshAllocations").raw),
-               allocs1);
+      QCOMPARE(report3.dynamicMeshAllocations.value_or(0), allocs1);
       QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
       rhi->finish();
 

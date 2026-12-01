@@ -195,12 +195,43 @@ int main(int argc, char **argv) {
     rawFrame = normalizeSchema(readBounded(GAME_FRAME_SCHEMA),
                                std::move(rawFrame));
     auto typedFrame = schema::fromJson_NativeFrame3D(rawFrame);
-    Json manifestJson = Json::array();
-    for (const auto &entry : doc3d->assets) {
-      manifestJson.push_back(schema::toJson(entry));
+    std::vector<AssetManifestEntry> manifestEntries;
+    manifestEntries.reserve(doc3d->assets.size());
+    for (const auto &asset : doc3d->assets) {
+      AssetManifestEntry item;
+      item.id = asset.id;
+      item.kind = std::string(schema::toJsonString(asset.kind));
+      item.path = asset.path;
+      item.digest = asset.digest;
+      item.size =
+          static_cast<std::size_t>(std::max<std::int64_t>(0, asset.size));
+      item.dependencies = asset.dependencies;
+      if (asset.importSettings.has_value()) {
+        AssetImportSettings settings;
+        if (!asset.importSettings->omittedFields_.test(
+                schema::NativeGameAssetImportSettings::kOmitted_maxVertices) &&
+            asset.importSettings->maxVertices >= 0) {
+          settings.maxVertices =
+              static_cast<std::size_t>(asset.importSettings->maxVertices);
+        }
+        if (!asset.importSettings->omittedFields_.test(
+                schema::NativeGameAssetImportSettings::kOmitted_maxIndices) &&
+            asset.importSettings->maxIndices >= 0) {
+          settings.maxIndices =
+              static_cast<std::size_t>(asset.importSettings->maxIndices);
+        }
+        if (!asset.importSettings->omittedFields_.test(
+                schema::NativeGameAssetImportSettings::kOmitted_maxNodes) &&
+            asset.importSettings->maxNodes >= 0) {
+          settings.maxNodes =
+              static_cast<std::size_t>(asset.importSettings->maxNodes);
+        }
+        item.importSettings = settings;
+      }
+      manifestEntries.push_back(std::move(item));
     }
     PreparedAssets assets(parser.value("assets-dir").toStdString(),
-                          std::move(manifestJson));
+                          std::move(manifestEntries));
     for (const auto &entry : doc3d->assets) {
       assets.bytes(entry.id);
     }

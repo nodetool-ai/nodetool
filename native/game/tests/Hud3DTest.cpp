@@ -373,18 +373,18 @@ void runTypedTests() {
                 static_cast<std::streamsize>(badFontBytes.size()));
     }
     const std::string digest = assetDigest(badFontBytes);
-    const Json manifestJson = Json::array(
-        {{{"id", "mesh-only"},
-          {"kind", "model"},
-          {"path", "unused.glb"},
-          {"size", 4},
-          {"digest", digest}},
-         {{"id", "bad-font"},
-          {"kind", "font"},
-          {"path", "bad.ttf"},
-          {"size", badFontBytes.size()},
-          {"digest", digest}}});
-    PreparedAssets assets(tmpDir, manifestJson);
+    const std::vector<AssetManifestEntry> manifestEntries = {
+        AssetManifestEntry{.id = "mesh-only",
+                           .kind = "model",
+                           .path = "unused.glb",
+                           .digest = digest,
+                           .size = 4},
+        AssetManifestEntry{.id = "bad-font",
+                           .kind = "font",
+                           .path = "bad.ttf",
+                           .digest = digest,
+                           .size = badFontBytes.size()}};
+    PreparedAssets assets(tmpDir, manifestEntries);
 
     std::vector<schema::NativeGameAsset> nonFontOnly;
     schema::NativeGameAsset meshAsset;
@@ -480,7 +480,7 @@ int main(int argc, char **argv) {
       std::ifstream input(argv[1]);
       Json original;
       input >> original;
-      Json manifest = Json::array();
+      std::vector<AssetManifestEntry> manifest;
       std::vector<schema::NativeGameAsset> typedManifest;
       for (const auto &[id, binding] : original.at("assets").items()) {
         if (binding.at("mediaKind") != "font") {
@@ -488,12 +488,18 @@ int main(int argc, char **argv) {
         }
         const auto path = binding.at("assetId").get<std::string>() + ".ttf";
         const auto file = std::filesystem::path(argv[2]) / path;
+        const auto fileSize = std::filesystem::file_size(file);
+        const auto digest = binding.at("digest").get<std::string>();
         const auto entry = Json{{"id", id},
                                 {"kind", "font"},
                                 {"path", path},
-                                {"size", std::filesystem::file_size(file)},
-                                {"digest", binding.at("digest")}};
-        manifest.push_back(entry);
+                                {"size", fileSize},
+                                {"digest", digest}};
+        manifest.push_back(AssetManifestEntry{.id = id,
+                                              .kind = "font",
+                                              .path = path,
+                                              .digest = digest,
+                                              .size = fileSize});
         typedManifest.push_back(schema::fromJson_NativeGameAsset(entry));
       }
       PreparedAssets assets(argv[2], manifest);

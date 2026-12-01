@@ -25,16 +25,12 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
-#include <iomanip>
 #include <limits>
-#include <locale>
 #include <numbers>
 #include <qfloat16.h>
 #include <set>
 #include <span>
-#include <sstream>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -452,70 +448,6 @@ resolveCamera3D(const schema::NativeGame3dDocument &document,
   return {};
 }
 
-std::string jsonQuote(std::string_view text) {
-  std::string out;
-  out.reserve(text.size() + 2);
-  out.push_back('"');
-  for (const unsigned char ch : text) {
-    switch (ch) {
-    case '"':
-      out += "\\\"";
-      break;
-    case '\\':
-      out += "\\\\";
-      break;
-    case '\b':
-      out += "\\b";
-      break;
-    case '\f':
-      out += "\\f";
-      break;
-    case '\n':
-      out += "\\n";
-      break;
-    case '\r':
-      out += "\\r";
-      break;
-    case '\t':
-      out += "\\t";
-      break;
-    default:
-      if (ch < 0x20) {
-        char buf[7];
-        std::snprintf(buf, sizeof(buf), "\\u%04x", ch);
-        out += buf;
-      } else {
-        out.push_back(static_cast<char>(ch));
-      }
-      break;
-    }
-  }
-  out.push_back('"');
-  return out;
-}
-
-std::string jsonStringArray(const std::vector<std::string> &items) {
-  std::string out = "[";
-  for (std::size_t i = 0; i < items.size(); ++i) {
-    if (i > 0) {
-      out.push_back(',');
-    }
-    out += jsonQuote(items[i]);
-  }
-  out.push_back(']');
-  return out;
-}
-
-std::string formatTimingMs(double ms) {
-  if (!std::isfinite(ms) || ms < 0.0) {
-    ms = 0.0;
-  }
-  std::ostringstream ss;
-  ss.imbue(std::locale::classic());
-  ss << std::fixed << std::setprecision(4) << ms;
-  return ss.str();
-}
-
 std::optional<std::string>
 readEntityIdFromReadback(const QRhiReadbackResult &rb, bool yUp,
                          const std::vector<std::string> &entityIdTable,
@@ -544,27 +476,6 @@ readEntityIdFromReadback(const QRhiReadbackResult &rb, bool yUp,
     return std::nullopt;
   }
   return entityIdTable[index];
-}
-
-std::string formatCameraJson(const schema::NativeGameFixedCamera &cam) {
-  std::ostringstream ss;
-  ss.imbue(std::locale::classic());
-  ss << std::setprecision(17);
-  ss << "{\"position\":[" << cam.position[0] << ',' << cam.position[1] << ','
-     << cam.position[2] << "],\"target\":[" << cam.target[0] << ','
-     << cam.target[1] << ',' << cam.target[2] << "],\"fov\":" << cam.fov;
-  if (cam.up.has_value()) {
-    ss << ",\"up\":[" << (*cam.up)[0] << ',' << (*cam.up)[1] << ','
-       << (*cam.up)[2] << ']';
-  }
-  if (cam.near.has_value()) {
-    ss << ",\"near\":" << *cam.near;
-  }
-  if (cam.far.has_value()) {
-    ss << ",\"far\":" << *cam.far;
-  }
-  ss << '}';
-  return ss.str();
 }
 
 std::uint64_t computePostFXTargetBytes(QSize size) {
@@ -2519,70 +2430,65 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   report.entitiesRendered = renderedEntityCount;
   report.decalsRendered = decals.size();
   report.particleBatches = s.effects.batches().size();
-  report.sky = skyReport;
+  auto sky = skyReport;
+  sky.builds = s.skyBuilds;
+  sky.textureBytes = skyTexBytes;
+  sky.maxMip = Sky3D::MaxMip;
+  sky.ggxSamples = Sky3D::GgxSamples;
+  report.sky = std::move(sky);
   report.postfx = postReport;
-  const auto setExtra = [&](const char *key, std::string raw) {
-    report.extras.emplace(key, schema::OpaqueJson{std::move(raw)});
-  };
-  setExtra("passes", std::to_string(postPasses));
-  setExtra("targetBytes", std::to_string(computePostFXTargetBytes(s.size)));
-  setExtra("maxTargetBytes", std::to_string(PostFXMaxTargetBytes));
-  setExtra("smaa", "\"1x-medium\"");
-  setExtra("bloomMips", "5");
-  setExtra("__skyDetails",
-           "{\"builds\":" + std::to_string(s.skyBuilds) +
-               ",\"textureBytes\":" + std::to_string(skyTexBytes) +
-               ",\"enabled\":" + (skyReport.iblReady ? "true" : "false") +
-               ",\"maxMip\":" + std::to_string(Sky3D::MaxMip) +
-               ",\"ggxSamples\":" + std::to_string(Sky3D::GgxSamples) + "}");
-  setExtra("shadowTextureBytes", std::to_string(s.shadowPass.textureBytes()));
-  setExtra("scenePipelineCount",
-           std::to_string(forwardOutput.pipelineCount +
-                          s.shadowPass.pipelineCount()));
-  setExtra("sceneMeshCount", std::to_string(s.meshes.size()));
-  setExtra("dynamicMeshAllocations", std::to_string(s.dynamicMeshAllocations));
-  setExtra("sceneImageTextureCount", std::to_string(s.textures.size()));
-  setExtra("camera", formatCameraJson(camera));
-  setExtra("vertices", std::to_string(forwardOutput.triangles * 3));
-  setExtra("triangles", std::to_string(forwardOutput.triangles));
-  setExtra("particleBytes", std::to_string(s.effects.vertexBytes()));
-  setExtra("decalDiagnostics", jsonStringArray(s.decals.diagnostics()));
-  setExtra("meshBytes", std::to_string(s.meshBytes));
-  setExtra("texturePixels", std::to_string(s.texturePixels));
-  setExtra("imageGpuBytes", std::to_string(s.textureBytes));
-  setExtra("imageGpuByteBudget", std::to_string(TextureByteBudget));
-  setExtra("sceneTriangles", std::to_string(forwardOutput.triangles));
-  setExtra("shadowTriangles", std::to_string(shadowStats.triangles));
-  setExtra("sceneDrawCalls", std::to_string(sceneDrawCalls));
-  setExtra("shadowDrawCalls", std::to_string(shadowStats.drawCalls));
-  setExtra("fullscreenDrawCalls", std::to_string(fullscreenDrawCalls));
-  setExtra("totalDrawCalls",
-           std::to_string(sceneDrawCalls + shadowStats.drawCalls +
-                          fullscreenDrawCalls));
-  setExtra("totalTriangles",
-           std::to_string(forwardOutput.triangles + shadowStats.triangles +
-                          fullscreenDrawCalls));
-  setExtra("geometryCountScope",
-           jsonQuote("scene and shadow geometry; fullscreen adds postFX, sky, "
-                     "final copy and HUD"));
-  setExtra("shadowLayers", std::to_string(s.shadowPass.shadowLayerCount()));
-  setExtra("lights", std::to_string(int(scene.ambientCount[3])));
-  setExtra("width", std::to_string(s.size.width()));
-  setExtra("height", std::to_string(s.size.height()));
-  setExtra("pipeline", "\"linear-hdr-pbr\"");
-  setExtra("gpuSkinning", "true");
-  setExtra("skinnedDraws", std::to_string(s.lastSkinnedDrawCount));
-  setExtra("skinnedSkeletons", std::to_string(s.lastSkinnedSkeletonCount));
-  setExtra("skinPaletteBytes", std::to_string(s.skinPaletteUsedBytes));
-  setExtra("instancedBatches", std::to_string(s.instancedBatches.size()));
-  setExtra("instancedEntities", std::to_string(s.lastInstancedEntityCount));
-  setExtra("instanceBufferBytes", std::to_string(s.instanceBufferUsedBytes));
-  setExtra("gtaoEnabled", gtaoEnabled_ ? "true" : "false");
-  setExtra("gtaoTextureBytes", std::to_string(gtaoOut.textureBytes));
-  setExtra("renderCpuMs", formatTimingMs(renderCpuMs));
-  setExtra("gpuTimestampsSupported",
-           gpuTimestampsSupported ? "true" : "false");
-  setExtra("gpuFrameMs", formatTimingMs(gpuFrameMs));
+  report.passes = postPasses;
+  report.targetBytes =
+      static_cast<std::size_t>(computePostFXTargetBytes(s.size));
+  report.maxTargetBytes = static_cast<std::size_t>(PostFXMaxTargetBytes);
+  report.smaa = "1x-medium";
+  report.bloomMips = 5;
+  report.shadowTextureBytes = s.shadowPass.textureBytes();
+  report.scenePipelineCount =
+      forwardOutput.pipelineCount + s.shadowPass.pipelineCount();
+  report.sceneMeshCount = s.meshes.size();
+  report.dynamicMeshAllocations = s.dynamicMeshAllocations;
+  report.sceneImageTextureCount = s.textures.size();
+  report.camera = camera;
+  report.vertices = forwardOutput.triangles * 3;
+  report.triangles = forwardOutput.triangles;
+  report.particleBytes = s.effects.vertexBytes();
+  report.decalDiagnostics = s.decals.diagnostics();
+  report.meshBytes = s.meshBytes;
+  report.texturePixels = s.texturePixels;
+  report.imageGpuBytes = s.textureBytes;
+  report.imageGpuByteBudget = TextureByteBudget;
+  report.sceneTriangles = forwardOutput.triangles;
+  report.shadowTriangles = shadowStats.triangles;
+  report.sceneDrawCalls = sceneDrawCalls;
+  report.shadowDrawCalls = shadowStats.drawCalls;
+  report.fullscreenDrawCalls = fullscreenDrawCalls;
+  report.totalDrawCalls =
+      sceneDrawCalls + shadowStats.drawCalls + fullscreenDrawCalls;
+  report.totalTriangles =
+      forwardOutput.triangles + shadowStats.triangles + fullscreenDrawCalls;
+  report.geometryCountScope =
+      "scene and shadow geometry; fullscreen adds postFX, sky, "
+      "final copy and HUD";
+  report.shadowLayers = s.shadowPass.shadowLayerCount();
+  report.lights = int(scene.ambientCount[3]);
+  report.width = s.size.width();
+  report.height = s.size.height();
+  report.pipeline = "linear-hdr-pbr";
+  report.gpuSkinning = true;
+  report.skinnedDraws = s.lastSkinnedDrawCount;
+  report.skinnedSkeletons = s.lastSkinnedSkeletonCount;
+  report.skinPaletteBytes = s.skinPaletteUsedBytes;
+  report.instancedBatches = s.instancedBatches.size();
+  report.instancedEntities = s.lastInstancedEntityCount;
+  report.instanceBufferBytes = s.instanceBufferUsedBytes;
+  report.gtaoEnabled = gtaoEnabled_;
+  report.gtaoTextureBytes = gtaoOut.textureBytes;
+  report.renderCpuMs =
+      (std::isfinite(renderCpuMs) && renderCpuMs >= 0.0) ? renderCpuMs : 0.0;
+  report.gpuTimestampsSupported = gpuTimestampsSupported;
+  report.gpuFrameMs =
+      (std::isfinite(gpuFrameMs) && gpuFrameMs >= 0.0) ? gpuFrameMs : 0.0;
   return report;
 }
 

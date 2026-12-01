@@ -57,7 +57,7 @@ struct BrowserModelResult {
   std::vector<int> roots;
   std::vector<ModelSkin> skins;
   std::vector<ModelAnimation> animations;
-  AssetJson source;
+  Json source;
 };
 
 BrowserModelResult buildBrowserModelResult(const PreparedModel &model);

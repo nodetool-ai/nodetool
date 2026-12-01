@@ -5,7 +5,6 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
-#include <map>
 #include <numeric>
 #include <type_traits>
 #ifdef _WIN32
@@ -132,13 +131,35 @@ int main(int argc, char **argv) {
     for (std::size_t i = 0; i < warmup; ++i) {
       session.stepTyped(emptyInput);
     }
-    std::map<std::string, std::vector<double>> samples;
+    std::vector<double> inputSamples, checkpointSamples, scriptsSamples,
+        commandsSamples, physicsSamples, spatialSyncSamples, lateUpdateSamples,
+        gameplaySamples, presentationSamples, totalSamples;
+    inputSamples.reserve(ticks);
+    checkpointSamples.reserve(ticks);
+    scriptsSamples.reserve(ticks);
+    commandsSamples.reserve(ticks);
+    physicsSamples.reserve(ticks);
+    spatialSyncSamples.reserve(ticks);
+    lateUpdateSamples.reserve(ticks);
+    gameplaySamples.reserve(ticks);
+    presentationSamples.reserve(ticks);
+    totalSamples.reserve(ticks);
     std::vector<double> serialization;
     serialization.reserve(ticks);
     for (std::size_t i = 0; i < ticks; ++i) {
       const auto frame = session.stepTyped(emptyInput);
-      for (const auto &[key, value] : session.timings().items()) {
-        samples[key].push_back(value.get<double>());
+      const auto &t = session.timingsTyped();
+      if (t.recorded) {
+        inputSamples.push_back(t.inputMs);
+        checkpointSamples.push_back(t.checkpointMs);
+        scriptsSamples.push_back(t.scriptsMs);
+        commandsSamples.push_back(t.commandsMs);
+        physicsSamples.push_back(t.physicsMs);
+        spatialSyncSamples.push_back(t.spatialSyncMs);
+        lateUpdateSamples.push_back(t.lateUpdateMs);
+        gameplaySamples.push_back(t.gameplayMs);
+        presentationSamples.push_back(t.presentationMs);
+        totalSamples.push_back(t.totalMs);
       }
       const auto start = Clock::now();
       const auto bytes = Json::to_msgpack(schema::toJson(frame));
@@ -168,8 +189,17 @@ int main(int argc, char **argv) {
     }
     const double lifecycleMs = elapsed(lifecycleStart);
     Json measured = Json::object();
-    for (const auto &[key, values] : samples) {
-      measured[key] = stats(values);
+    if (!totalSamples.empty()) {
+      measured["inputMs"] = stats(std::move(inputSamples));
+      measured["checkpointMs"] = stats(std::move(checkpointSamples));
+      measured["scriptsMs"] = stats(std::move(scriptsSamples));
+      measured["commandsMs"] = stats(std::move(commandsSamples));
+      measured["physicsMs"] = stats(std::move(physicsSamples));
+      measured["spatialSyncMs"] = stats(std::move(spatialSyncSamples));
+      measured["lateUpdateMs"] = stats(std::move(lateUpdateSamples));
+      measured["gameplayMs"] = stats(std::move(gameplaySamples));
+      measured["presentationMs"] = stats(std::move(presentationSamples));
+      measured["totalMs"] = stats(std::move(totalSamples));
     }
     measured["msgpackEncodeMs"] = stats(serialization);
     measured["documentTransactionMs"] = stats(transactions);

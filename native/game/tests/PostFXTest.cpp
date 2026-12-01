@@ -848,7 +848,7 @@ private slots:
              qPrintable(QString("Expected <= 3 batched draw calls for 32+1 sprites + HUD, got %1")
                             .arg(report.drawCalls)));
     QCOMPARE(report.drawCalls, std::size_t(3));
-    QCOMPARE(report.extras.at("vertices").raw, std::to_string(34 * 6));
+    QCOMPARE(report.vertices.value_or(0), std::size_t(34 * 6));
 
     // Verify overlapping sprite_0 (#ff0000) + additive_top (#00ff00) produced yellow (#ffff00).
     // World (-7.0, -4.5) maps to screen x = (-7 + 8)/16 * 128 = 8, y = (6 - (-4.5))/12 * 96 = 84.

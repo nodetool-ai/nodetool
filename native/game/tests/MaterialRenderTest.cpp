@@ -92,7 +92,6 @@ QImage capture(GameViewport &item, QQuickRenderControl &control,
 std::shared_ptr<PreparedModel> quad(ModelMaterial material,
                                     std::array<float, 4> color = {1, 1, 1, 1}) {
   auto model = std::make_shared<PreparedModel>();
-  model->source = {{"nodes", AssetJson::array({AssetJson::object()})}};
   model->materials.push_back(material);
   ModelPrimitive primitive;
   primitive.material = 0;
@@ -219,9 +218,8 @@ QImage render(const std::shared_ptr<PreparedModel> &model, bool pbr = true,
   const auto image = capture(viewport, control, window, {128, 128});
   if (shadows) {
     const auto &report = viewport.reportTyped();
-    const int shadowLayers = std::stoi(report.extras.at("shadowLayers").raw);
-    const int shadowDrawCalls =
-        std::stoi(report.extras.at("shadowDrawCalls").raw);
+    const std::size_t shadowLayers = report.shadowLayers.value_or(0);
+    const std::size_t shadowDrawCalls = report.shadowDrawCalls.value_or(0);
     check(shadowLayers > 0, "Shadow fixture must allocate shadow layers");
     check(shadowDrawCalls == (caster ? shadowLayers : 0),
           "Shadow fixture must submit its caster for every shadow layer");

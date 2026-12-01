@@ -142,7 +142,7 @@ float maxAbsDiffMatrix4(const Affine3x4 &affine, const Matrix4 &colMajor) {
   return maxAbsDiff(affine, affineFromMatrix4(colMajor));
 }
 
-// Build a rigged PreparedModel with matching model.source["nodes"] JSON so
+// Build a rigged PreparedModel with matching node TRS defaults so
 // sampleModel() can evaluate it directly for parity testing.
 PreparedModel buildRiggedModel(std::size_t jointCount,
                                std::size_t keyframesPerChannel,
@@ -151,7 +151,6 @@ PreparedModel buildRiggedModel(std::size_t jointCount,
   model.nodes.resize(jointCount);
   model.roots = {0};
 
-  AssetJson sourceNodes = AssetJson::array();
   for (std::size_t i = 0; i < jointCount; ++i) {
     const std::array<float, 3> t =
         (i == 0) ? std::array<float, 3>{0.1f, 0.2f, -0.3f}
@@ -165,6 +164,10 @@ PreparedModel buildRiggedModel(std::size_t jointCount,
                  : std::array<float, 3>{1.0f, 1.0f, 1.0f};
 
     model.nodes[i].local = trsToColumnMajor(t, q, s);
+    model.nodes[i].translation = t;
+    model.nodes[i].rotation = q;
+    model.nodes[i].scale = s;
+    model.nodes[i].hasMatrix = false;
     if (i > 0) {
       // Branching humanoid-like tree: spine 0->1->2->3, branches off 2 and 3.
       std::size_t parent = i - 1;
@@ -179,14 +182,7 @@ PreparedModel buildRiggedModel(std::size_t jointCount,
       }
       model.nodes[parent].children.push_back(static_cast<int>(i));
     }
-
-    AssetJson nodeJson = AssetJson::object();
-    nodeJson["translation"] = t;
-    nodeJson["rotation"] = q;
-    nodeJson["scale"] = s;
-    sourceNodes.push_back(std::move(nodeJson));
   }
-  model.source = AssetJson{{"nodes", std::move(sourceNodes)}};
 
   // Skin with non-trivial inverseBind matrices.
   ModelSkin skin;

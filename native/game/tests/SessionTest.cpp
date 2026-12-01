@@ -131,7 +131,18 @@ int main() {
       require(first.at("camera").at("position")[1] == 1.65, "Active camera uses parent hierarchy");
       require(!first.at("particles").empty(), "Portable particles advance committed tick");
       const auto checkpoint = presentation.snapshot();
+      const SessionSnapshot typedCheckpoint = presentation.snapshotTyped();
+      require(typedCheckpoint.uiOverrides.contains("label") &&
+                  typedCheckpoint.uiOverrides.at("label").text ==
+                      std::optional<std::string>{"committed"} &&
+                  !typedCheckpoint.uiOverrides.at("label").visible.has_value(),
+              "snapshotTyped exposes typed UiWidgetOverride entries");
       const auto continuous = presentation.step();
+      presentation.restoreTyped(typedCheckpoint);
+      auto resumedTyped = presentation.step();
+      require(continuous.at("particles") == resumedTyped.at("particles") &&
+                  continuous.at("ui") == resumedTyped.at("ui"),
+              "Presentation particles and UI restore identically via restoreTyped");
       presentation.restore(checkpoint);
       const auto resumed = presentation.step();
       require(continuous.at("particles") == resumed.at("particles") && continuous.at("ui") == resumed.at("ui"), "Presentation particles and UI restore exactly");
@@ -677,6 +688,25 @@ int main() {
                   typedSnap.entities.size() == 3 &&
                   typedSnap.particlePresentation.has_value(),
               "snapshotTyped captures typed 3D simulation state");
+      const SessionInspection inspected3d = typedSession.inspectTyped();
+      const Json inspected3dJson = typedSession.inspect();
+      require(inspected3d.tick == 20 &&
+                  inspected3d.generation == typedSession.generation() &&
+                  inspected3d.sceneId == "scene" &&
+                  inspected3d.entities == 3 &&
+                  inspected3d.score == 60.0 && !inspected3d.faulted &&
+                  !inspected3d.irrecoverable && inspected3d.dimension == "3d",
+              "inspectTyped returns typed 3D session metadata");
+      require(inspected3dJson.at("tick") == inspected3d.tick &&
+                  inspected3dJson.at("generation") == inspected3d.generation &&
+                  inspected3dJson.at("sceneId") == inspected3d.sceneId &&
+                  inspected3dJson.at("entities") == inspected3d.entities &&
+                  inspected3dJson.at("score") == inspected3d.score &&
+                  inspected3dJson.at("faulted") == inspected3d.faulted &&
+                  inspected3dJson.at("irrecoverable") ==
+                      inspected3d.irrecoverable &&
+                  inspected3dJson.at("dimension") == inspected3d.dimension,
+              "inspect() matches inspectTyped() field-for-field");
 
       TickInput moveRight;
       moveRight.move = Vec3{1.0, 0.0, 0.0};

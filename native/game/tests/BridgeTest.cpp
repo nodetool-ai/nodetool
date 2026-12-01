@@ -167,7 +167,7 @@ void testTypedBrowserModel() {
     anim.duration = 1.5f;
     anim.channels.push_back(AnimationChannel{0, "translation", "LINEAR", {0.0f, 1.5f}, {{0, 0, 0, 0}, {1, 0, 0, 0}}});
     prepared.animations.push_back(anim);
-    prepared.source = Json{{"asset", {{"version", "2.0"}}}};
+    prepared.sourceJson = Json{{"asset", {{"version", "2.0"}}}}.dump();
 
     const auto typedResult = buildBrowserModelResult(prepared);
     require(typedResult.meshes.size() == 1 && typedResult.meshes[0].size() == 2, "typed result meshes");

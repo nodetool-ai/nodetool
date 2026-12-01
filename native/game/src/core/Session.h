@@ -28,6 +28,7 @@ public:
   explicit Session(schema::NativeGameDocument document, std::uint32_t seed = 1);
 
   schema::NativeFrame stepTyped(const TickInput &input = {});
+  SessionInspection inspectTyped() const;
   schema::NativeFrame frameTyped() const;
   SessionSnapshot snapshotTyped() const;
   void restoreTyped(const SessionSnapshot &saved);
@@ -38,7 +39,8 @@ public:
   Json frame() const;
   std::uint64_t generation() const;
   void recordTimings(bool enabled) noexcept { recordTimings_ = enabled; }
-  const Json &timings() const noexcept { return timings_; }
+  const TickTimings &timingsTyped() const noexcept { return timings_; }
+  Json timings() const;
   Json snapshot() const;
   bool irrecoverable() const noexcept { return irrecoverable_; }
   void restore(const Json &saved);
@@ -65,13 +67,12 @@ private:
     std::set<std::string> usedIds;
     PhysicsSnapshot physics;
     std::optional<std::pair<double, double>> cameraYawPitch;
-    std::map<std::string, std::map<std::string, schema::OpaqueJson>> uiOverrides;
+    std::map<std::string, UiWidgetOverride> uiOverrides;
     std::optional<ParticleSnapshot3D> particlePresentation;
     std::vector<schema::NativeGameEvent> events;
     std::vector<schema::NativePresentationEvent> music;
   };
 
-  Json document_;
   schema::NativeGameDocument typedDocument_;
   bool is2D_ = false;
   std::optional<schema::NativeGameFirstPersonCamera> firstPersonCamera_;
@@ -86,7 +87,7 @@ private:
 
   std::vector<schema::NativePresentationEvent> music_;
   std::vector<schema::NativeSaveRequest> hostRequests_;
-  std::map<std::string, std::map<std::string, schema::OpaqueJson>> uiOverrides_;
+  std::map<std::string, UiWidgetOverride> uiOverrides_;
   std::unique_ptr<ParticlePresentation3D> particlePresentation_;
   std::vector<schema::NativeGameEvent> events_;
   std::vector<schema::NativePresentationEvent> presentation_;
@@ -108,9 +109,9 @@ private:
   std::unique_ptr<SpatialWorld> physics_;
   ScriptHost scripts_;
   std::array<std::uint8_t, 32> snapshotKey_;
-  std::string documentDigest_, manifestDigest_;
+  mutable std::string documentDigest_, manifestDigest_;
   bool recordTimings_ = false;
-  Json timings_ = Json::object();
+  TickTimings timings_;
   std::map<std::string, ScriptSource> sources_;
   bool anyScriptHasLateUpdate_ = false;
   std::map<std::string, std::size_t> authoredOrderSeed_;

@@ -318,6 +318,17 @@ int main() {
       require(snap.tick == 1 && snap.score == 2.0 &&
                   !snap.particlePresentation.has_value(),
               "snapshotTyped captures 2D session without 3D particles");
+      const SessionInspection inspected2d = typed2d.inspectTyped();
+      const Json inspected2dJson = typed2d.inspect();
+      require(inspected2d.tick == 1 &&
+                  inspected2d.generation == typed2d.generation() &&
+                  inspected2d.sceneId == "scene" &&
+                  inspected2d.entities == 1 && inspected2d.score == 2.0 &&
+                  !inspected2d.faulted && !inspected2d.irrecoverable &&
+                  inspected2d.dimension == "2d" &&
+                  inspected2dJson.at("dimension") == "2d" &&
+                  inspected2dJson.at("entities") == 1,
+              "inspectTyped and inspect report typed 2D session metadata");
 
       TickInput move2d;
       move2d.move = schema::NativeGame2dVector{6.0, 0.0};

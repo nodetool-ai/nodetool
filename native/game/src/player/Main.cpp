@@ -291,17 +291,51 @@ int main(int argc, char **argv) {
             : std::filesystem::path(
                   parser.positionalArguments().front().toStdString())
                   .parent_path();
-    Json manifestJson = Json::array();
+    std::vector<AssetManifestEntry> manifestEntries;
+    const auto appendAsset = [&](const auto &asset) {
+      AssetManifestEntry entry;
+      entry.id = asset.id;
+      entry.kind = std::string(schema::toJsonString(asset.kind));
+      entry.path = asset.path;
+      entry.digest = asset.digest;
+      entry.size = static_cast<std::size_t>(std::max<std::int64_t>(0, asset.size));
+      entry.dependencies = asset.dependencies;
+      if (asset.importSettings.has_value()) {
+        AssetImportSettings settings;
+        if (!asset.importSettings->omittedFields_.test(
+                schema::NativeGameAssetImportSettings::kOmitted_maxVertices) &&
+            asset.importSettings->maxVertices >= 0) {
+          settings.maxVertices =
+              static_cast<std::size_t>(asset.importSettings->maxVertices);
+        }
+        if (!asset.importSettings->omittedFields_.test(
+                schema::NativeGameAssetImportSettings::kOmitted_maxIndices) &&
+            asset.importSettings->maxIndices >= 0) {
+          settings.maxIndices =
+              static_cast<std::size_t>(asset.importSettings->maxIndices);
+        }
+        if (!asset.importSettings->omittedFields_.test(
+                schema::NativeGameAssetImportSettings::kOmitted_maxNodes) &&
+            asset.importSettings->maxNodes >= 0) {
+          settings.maxNodes =
+              static_cast<std::size_t>(asset.importSettings->maxNodes);
+        }
+        entry.importSettings = settings;
+      }
+      manifestEntries.push_back(std::move(entry));
+    };
     if (doc3d) {
+      manifestEntries.reserve(doc3d->assets.size());
       for (const auto &asset : doc3d->assets) {
-        manifestJson.push_back(schema::toJson(asset));
+        appendAsset(asset);
       }
     } else if (doc2d) {
+      manifestEntries.reserve(doc2d->assets.size());
       for (const auto &asset : doc2d->assets) {
-        manifestJson.push_back(schema::toJson(asset));
+        appendAsset(asset);
       }
     }
-    PreparedAssets assets(root, std::move(manifestJson));
+    PreparedAssets assets(root, std::move(manifestEntries));
     auto renderModels = std::make_shared<RenderModels>();
     std::shared_ptr<const RenderImages> renderImages;
     auto assetLoad = std::async(std::launch::async, [&]() {
@@ -600,7 +634,7 @@ int main(int argc, char **argv) {
       item.update();
       const auto latestFrame = mailbox->latestTyped();
       if (parser.isSet("quit-after") &&
-          item.reportTyped().extras.contains("vertices") && latestFrame &&
+          item.reportTyped().vertices.has_value() && latestFrame &&
           frameTick(*latestFrame) >=
               parser.value("quit-after").toULongLong()) {
         app.quit();

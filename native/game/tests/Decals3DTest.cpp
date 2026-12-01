@@ -33,7 +33,6 @@ void near(float actual, float expected, const char *message) {
 Matrix4 identity() { return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; }
 std::shared_ptr<PreparedModel> plane() {
   auto model = std::make_shared<PreparedModel>();
-  model->source = Json::object();
   ModelPrimitive primitive;
   for (const auto &point : std::array<std::array<float, 3>, 4>{
            {{-2, -2, 0}, {2, -2, 0}, {2, 2, 0}, {-2, 2, 0}}}) {
@@ -469,12 +468,23 @@ int main() {
     drops(
         decals, [&] { prepareFromJson(decals, input, models, transforms); }, "skinning");
     auto transparent = plane();
-    transparent->source = {
-        {"materials", Json::array({{{"alphaMode", "MASK"}}})}};
+    transparent->hasNonOpaqueMaterial = true;
     models->at("model") = transparent;
     drops(
         decals, [&] { prepareFromJson(decals, input, models, transforms); },
         "alpha masking");
+    auto instanced = plane();
+    instanced->hasGpuInstancing = true;
+    models->at("model") = instanced;
+    drops(
+        decals, [&] { prepareFromJson(decals, input, models, transforms); },
+        "instancing");
+    auto morphed = plane();
+    morphed->hasMorphTargets = true;
+    models->at("model") = morphed;
+    drops(
+        decals, [&] { prepareFromJson(decals, input, models, transforms); },
+        "morph targets");
     auto animated = plane();
     animated->animations.push_back({});
     models->at("model") = animated;

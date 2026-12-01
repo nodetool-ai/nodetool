@@ -35,34 +35,28 @@ std::optional<std::size_t> readOptionalLimit(const Json &settings,
   return static_cast<std::size_t>(limit);
 }
 
-AssetJson serializeManifest(
+std::vector<AssetManifestEntry> toAssetManifest(
     const std::vector<BrowserAssetManifestEntry> &manifest) {
-  AssetJson array = AssetJson::array();
+  std::vector<AssetManifestEntry> entries;
+  entries.reserve(manifest.size());
   for (const auto &entry : manifest) {
-    AssetJson item{
-        {"id", entry.id},
-        {"kind", entry.kind},
-        {"digest", entry.digest},
-        {"path", entry.path},
-        {"size", entry.size},
-        {"dependencies", entry.dependencies},
-    };
+    AssetManifestEntry item;
+    item.id = entry.id;
+    item.kind = entry.kind;
+    item.path = entry.path;
+    item.digest = entry.digest;
+    item.size = static_cast<std::size_t>(entry.size);
+    item.dependencies = entry.dependencies;
     if (entry.importSettings) {
-      AssetJson settings = AssetJson::object();
-      if (entry.importSettings->maxVertices) {
-        settings["maxVertices"] = *entry.importSettings->maxVertices;
-      }
-      if (entry.importSettings->maxIndices) {
-        settings["maxIndices"] = *entry.importSettings->maxIndices;
-      }
-      if (entry.importSettings->maxNodes) {
-        settings["maxNodes"] = *entry.importSettings->maxNodes;
-      }
-      item["importSettings"] = std::move(settings);
+      AssetImportSettings settings;
+      settings.maxVertices = entry.importSettings->maxVertices;
+      settings.maxIndices = entry.importSettings->maxIndices;
+      settings.maxNodes = entry.importSettings->maxNodes;
+      item.importSettings = settings;
     }
-    array.push_back(std::move(item));
+    entries.push_back(std::move(item));
   }
-  return array;
+  return entries;
 }
 
 Json encodeSampler(const ModelSampler &value) {
@@ -90,7 +84,8 @@ BrowserModelResult buildBrowserModelResult(const PreparedModel &model) {
   result.roots = model.roots;
   result.skins = model.skins;
   result.animations = model.animations;
-  result.source = model.source;
+  result.source = model.sourceJson.empty() ? Json::object()
+                                           : Json::parse(model.sourceJson);
   return result;
 }
 
@@ -98,7 +93,7 @@ BrowserModelResult prepareBrowserModelTyped(
     const BrowserModelRequest &request,
     const std::filesystem::path &assetRoot,
     AssetLimits limits) {
-  PreparedAssets assets(assetRoot, serializeManifest(request.manifest), limits);
+  PreparedAssets assets(assetRoot, toAssetManifest(request.manifest), limits);
   const auto model = assets.model(request.id);
   return buildBrowserModelResult(*model);
 }

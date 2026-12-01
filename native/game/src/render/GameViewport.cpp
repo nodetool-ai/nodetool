@@ -17,13 +17,9 @@
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
-#include <iomanip>
-#include <locale>
 #include <numbers>
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
-#include <sstream>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -279,77 +275,6 @@ resolveCamera3D(const schema::NativeGame3dDocument &document,
     }
   }
   return {};
-}
-std::string jsonQuote(std::string_view text) {
-  std::string out;
-  out.reserve(text.size() + 2);
-  out.push_back('"');
-  for (const unsigned char ch : text) {
-    switch (ch) {
-    case '"':
-      out += "\\\"";
-      break;
-    case '\\':
-      out += "\\\\";
-      break;
-    case '\b':
-      out += "\\b";
-      break;
-    case '\f':
-      out += "\\f";
-      break;
-    case '\n':
-      out += "\\n";
-      break;
-    case '\r':
-      out += "\\r";
-      break;
-    case '\t':
-      out += "\\t";
-      break;
-    default:
-      if (ch < 0x20) {
-        char buf[7];
-        std::snprintf(buf, sizeof(buf), "\\u%04x", ch);
-        out += buf;
-      } else {
-        out.push_back(static_cast<char>(ch));
-      }
-      break;
-    }
-  }
-  out.push_back('"');
-  return out;
-}
-std::string formatTimingMs(double ms) {
-  if (!std::isfinite(ms) || ms < 0.0) {
-    ms = 0.0;
-  }
-  std::ostringstream ss;
-  ss.imbue(std::locale::classic());
-  ss << std::fixed << std::setprecision(4) << ms;
-  return ss.str();
-}
-
-std::string formatCameraJson(const schema::NativeGameFixedCamera &cam) {
-  std::ostringstream ss;
-  ss.imbue(std::locale::classic());
-  ss << std::setprecision(17);
-  ss << "{\"position\":[" << cam.position[0] << ',' << cam.position[1] << ','
-     << cam.position[2] << "],\"target\":[" << cam.target[0] << ','
-     << cam.target[1] << ',' << cam.target[2] << "],\"fov\":" << cam.fov;
-  if (cam.up.has_value()) {
-    ss << ",\"up\":[" << (*cam.up)[0] << ',' << (*cam.up)[1] << ','
-       << (*cam.up)[2] << ']';
-  }
-  if (cam.near.has_value()) {
-    ss << ",\"near\":" << *cam.near;
-  }
-  if (cam.far.has_value()) {
-    ss << ",\"far\":" << *cam.far;
-  }
-  ss << '}';
-  return ss.str();
 }
 const std::vector<schema::NativeGameHudWidget> *
 hudWidgets(const schema::NativeGameDocument &document) {
@@ -654,8 +579,7 @@ private:
       deviceName_ = rhi()->driverInfo().deviceName.toStdString();
       report_ = RenderReport{};
       report_.backend = backendName_;
-      report_.extras.emplace("device",
-                             schema::OpaqueJson{jsonQuote(deviceName_)});
+      report_.device = deviceName_;
     } catch (const std::exception &error) {
       error_ = QString::fromUtf8(error.what());
     }
@@ -767,12 +691,12 @@ private:
       const double renderCpuMs =
           std::chrono::duration<double, std::milli>(renderEnd - renderStart)
               .count();
-      targetReport.extras["renderCpuMs"] =
-          schema::OpaqueJson{formatTimingMs(renderCpuMs)};
-      targetReport.extras["gpuTimestampsSupported"] =
-          schema::OpaqueJson{gpuTimestampsSupported ? "true" : "false"};
-      targetReport.extras["gpuFrameMs"] =
-          schema::OpaqueJson{formatTimingMs(gpuFrameMs)};
+      targetReport.renderCpuMs =
+          (std::isfinite(renderCpuMs) && renderCpuMs >= 0.0) ? renderCpuMs
+                                                             : 0.0;
+      targetReport.gpuTimestampsSupported = gpuTimestampsSupported;
+      targetReport.gpuFrameMs =
+          (std::isfinite(gpuFrameMs) && gpuFrameMs >= 0.0) ? gpuFrameMs : 0.0;
     };
     try {
       const auto size = renderTarget()->pixelSize();
@@ -783,8 +707,8 @@ private:
           cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0});
           cb->endPass();
           report_.backend = backendName_;
-          report_.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
-          report_.extras["loading"] = schema::OpaqueJson{"true"};
+          report_.device = deviceName_;
+          report_.loading = true;
           attachTimingExtras(report_);
           return;
         }
@@ -811,11 +735,10 @@ private:
                                          *f2d, images_);
         next.backend = backendName_;
         next.dimension = "2d";
-        next.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
-        next.extras["loading"] = schema::OpaqueJson{"false"};
-        next.extras["width"] = schema::OpaqueJson{std::to_string(size.width())};
-        next.extras["height"] =
-            schema::OpaqueJson{std::to_string(size.height())};
+        next.device = deviceName_;
+        next.loading = false;
+        next.width = size.width();
+        next.height = size.height();
         attachTimingExtras(next);
         report_ = std::move(next);
         return;
@@ -856,8 +779,8 @@ private:
           cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0});
           cb->endPass();
           report_.backend = backendName_;
-          report_.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
-          report_.extras["loading"] = schema::OpaqueJson{"true"};
+          report_.device = deviceName_;
+          report_.loading = true;
           attachTimingExtras(report_);
           return;
         }
@@ -866,8 +789,8 @@ private:
                                  *presentationPtr, models_, images_, fonts_);
         processPendingPicks3D(cb, size, doc3d, *presentationPtr);
         next.backend = backendName_;
-        next.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
-        next.extras["loading"] = schema::OpaqueJson{"false"};
+        next.device = deviceName_;
+        next.loading = false;
         report_ = std::move(next);
         return;
       }
@@ -1056,16 +979,12 @@ private:
       next.tick = static_cast<std::uint64_t>(std::max<int64_t>(0, f3d.tick));
       next.drawCalls = draw.draws.size() + 1;
       next.entitiesRendered = f3d.entities.size();
-      next.extras.emplace("device", schema::OpaqueJson{jsonQuote(deviceName_)});
-      next.extras.emplace("vertices",
-                          schema::OpaqueJson{std::to_string(data.size())});
-      next.extras.emplace("width",
-                          schema::OpaqueJson{std::to_string(size.width())});
-      next.extras.emplace("height",
-                          schema::OpaqueJson{std::to_string(size.height())});
-      next.extras.emplace("shadowMapSize", schema::OpaqueJson{"1024"});
-      next.extras.emplace("camera",
-                          schema::OpaqueJson{formatCameraJson(camera)});
+      next.device = deviceName_;
+      next.vertices = data.size();
+      next.width = size.width();
+      next.height = size.height();
+      next.shadowMapSize = 1024;
+      next.camera = camera;
       attachTimingExtras(next);
       report_ = std::move(next);
     } catch (const std::exception &error) {

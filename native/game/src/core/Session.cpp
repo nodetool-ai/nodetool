@@ -20,7 +20,6 @@ EM_JS(int, nativeGameEntropy, (unsigned char *destination, int length), {
 #include <random>
 #include <set>
 #include <string_view>
-#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
@@ -522,6 +521,14 @@ void mergeVisualOverride2D(schema::NativeGame2dVisualOverride &target,
   if (patch.scaleY.has_value()) { target.scaleY = patch.scaleY; }
 }
 
+void mergeUiWidgetOverride(UiWidgetOverride &target,
+                           const UiWidgetOverride &patch) {
+  if (patch.text.has_value()) { target.text = patch.text; }
+  if (patch.value.has_value()) { target.value = patch.value; }
+  if (patch.max.has_value()) { target.max = patch.max; }
+  if (patch.visible.has_value()) { target.visible = patch.visible; }
+}
+
 bool validBoundedDouble(double value) noexcept {
   return std::isfinite(value) && std::abs(value) <= 1000000.0;
 }
@@ -657,13 +664,14 @@ void eraseMusicById(std::vector<schema::NativePresentationEvent> &music,
 
 std::string_view Session::buildIdentity() noexcept { return Build; }
 
-Session::Session(schema::NativeGameDocument document, std::uint32_t seed)
-    : Session(schema::toJson_NativeGameDocument(document), seed) {}
-
 Session::Session(Json document, std::uint32_t seed)
-    : document_(validateDocument(std::move(document))),
-      registry_(SceneDimension::Dim3D), rng_(seed), seed_(seed),
-      snapshotKey_{} {
+    : Session(schema::fromJson_NativeGameDocument(
+                  validateDocument(std::move(document))),
+              seed) {}
+
+Session::Session(schema::NativeGameDocument document, std::uint32_t seed)
+    : typedDocument_(std::move(document)), registry_(SceneDimension::Dim3D),
+      rng_(seed), seed_(seed), snapshotKey_{} {
 #ifdef __EMSCRIPTEN__
   if (!nativeGameEntropy(snapshotKey_.data(),
                          static_cast<int>(snapshotKey_.size()))) {
@@ -676,12 +684,13 @@ Session::Session(Json document, std::uint32_t seed)
     value = static_cast<std::uint8_t>(random());
   }
 #endif
-  documentDigest_ = digest(document_.dump());
-  manifestDigest_ = digest(document_.at("assets").dump());
-  typedDocument_ = schema::fromJson_NativeGameDocument(document_);
   is2D_ = std::holds_alternative<schema::NativeGame2dDocument>(typedDocument_);
   if (const auto *doc3d =
           std::get_if<schema::NativeGame3dDocument>(&typedDocument_)) {
+    if (!sceneExistsInDocument(typedDocument_, doc3d->initialSceneId)) {
+      throw Error("validation_error", "Initial scene does not exist",
+                  "/initialSceneId");
+    }
     if (doc3d->camera.has_value()) {
       if (const auto *fp =
               std::get_if<schema::NativeGameFirstPersonCamera>(&*doc3d->camera)) {
@@ -703,6 +712,10 @@ Session::Session(Json document, std::uint32_t seed)
         std::get<schema::NativeFrame3D>(initialFrame), {});
   } else if (const auto *doc2d =
                  std::get_if<schema::NativeGame2dDocument>(&typedDocument_)) {
+    if (!sceneExistsInDocument(typedDocument_, doc2d->initialSceneId)) {
+      throw Error("validation_error", "Initial scene does not exist",
+                  "/initialSceneId");
+    }
     for (const auto &s : doc2d->scripts) {
       scripts_.validateSource(s.source, s.id);
       const bool hasLateUpdate =
@@ -1184,23 +1197,22 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
   using Clock = std::chrono::steady_clock;
   const auto timingStart = recordTimings_ ? Clock::now() : Clock::time_point{};
   auto phaseStart = timingStart;
-  const auto measure = [&](const char *name) {
+  const auto measure = [&](double &field) {
     if (recordTimings_) {
       const auto now = Clock::now();
-      timings_[name] =
+      field =
           std::chrono::duration<double, std::milli>(now - phaseStart).count();
       phaseStart = now;
     }
   };
-  if (recordTimings_) {
-    timings_ = Json::object();
-  }
+  timings_ = {};
+  timings_.recorded = recordTimings_;
 
   if (faulted_) {
     throw Error("session_faulted", "Session requires restore or restart");
   }
   validateTypedInput(input, is2D_);
-  measure("inputMs");
+  measure(timings_.inputMs);
 
   struct TickRollback {
     bool hasFullCheckpoint = false;
@@ -1220,7 +1232,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
   } rb;
   rb.rng = rng_;
   rb.cameraYawPitch = cameraYawPitch_;
-  measure("checkpointMs");
+  measure(timings_.checkpointMs);
 
   try {
     checkCancellation();
@@ -1432,7 +1444,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       }
       scriptBudget.checkBudget();
     }
-    measure("scriptsMs");
+    measure(timings_.scriptsMs);
 
     struct PendingSpawn {
       std::variant<schema::NativeGameEntity, schema::NativeGame2dEntity> entity;
@@ -1444,8 +1456,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     std::vector<schema::NativePresentationEvent> stagedPresentation;
     std::vector<PhysicsCommand> stagedPhysicsCommands;
     std::vector<StagedEntityMutation> stagedEntityMutations;
-    std::vector<std::tuple<std::string, std::string, schema::OpaqueJson>>
-        stagedUiEdits;
+    std::vector<std::pair<std::string, UiWidgetOverride>> stagedUiEdits;
     std::vector<schema::NativePresentationEvent> stagedMusic = music_;
     bool musicModified = false;
     double stagedScoreDelta = 0.0;
@@ -1507,15 +1518,14 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                       throw Error("command_error", "Unknown UI widget",
                                   "ui/" + cmd.id);
                     }
+                    UiWidgetOverride patch;
                     if (cmd.text.has_value()) {
                       if (*widgetKind != "text") {
                         throw Error("command_error",
                                     "UI override does not match widget kind",
                                     "ui/" + cmd.id);
                       }
-                      stagedUiEdits.emplace_back(
-                          cmd.id, "text",
-                          schema::OpaqueJson{Json(*cmd.text).dump()});
+                      patch.text = *cmd.text;
                     }
                     if (cmd.value.has_value()) {
                       if (*widgetKind != "bar") {
@@ -1523,9 +1533,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                                     "UI override does not match widget kind",
                                     "ui/" + cmd.id);
                       }
-                      stagedUiEdits.emplace_back(
-                          cmd.id, "value",
-                          schema::OpaqueJson{Json(*cmd.value).dump()});
+                      patch.value = *cmd.value;
                     }
                     if (cmd.max.has_value()) {
                       if (*widgetKind != "bar") {
@@ -1533,14 +1541,13 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                                     "UI override does not match widget kind",
                                     "ui/" + cmd.id);
                       }
-                      stagedUiEdits.emplace_back(
-                          cmd.id, "max",
-                          schema::OpaqueJson{Json(*cmd.max).dump()});
+                      patch.max = *cmd.max;
                     }
                     if (cmd.visible.has_value()) {
-                      stagedUiEdits.emplace_back(
-                          cmd.id, "visible",
-                          schema::OpaqueJson{Json(*cmd.visible).dump()});
+                      patch.visible = *cmd.visible;
+                    }
+                    if (!patch.empty()) {
+                      stagedUiEdits.emplace_back(cmd.id, std::move(patch));
                     }
                   } else if constexpr (
                       std::is_same_v<
@@ -1967,8 +1974,8 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     presentation_ = std::move(stagedPresentation);
     if (musicModified) { music_ = std::move(stagedMusic); }
     score_ += stagedScoreDelta;
-    for (auto &[widgetId, field, value] : stagedUiEdits) {
-      uiOverrides_[widgetId][field] = std::move(value);
+    for (const auto &[widgetId, patch] : stagedUiEdits) {
+      mergeUiWidgetOverride(uiOverrides_[widgetId], patch);
     }
     if (!stagedEntityMutations.empty()) {
       auto &raw = registry_.raw();
@@ -1999,10 +2006,10 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
     for (const auto &pc : stagedPhysicsCommands) {
       physics_->commandTyped(pc);
     }
-    measure("commandsMs");
+    measure(timings_.commandsMs);
 
     physics_->stepTyped(intents);
-    measure("physicsMs");
+    measure(timings_.physicsMs);
 
     auto syncSpatialToRegistry = [&]() {
       const auto spatial = physics_->entitiesTyped();
@@ -2054,7 +2061,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       entityViewDirty_ = true;
     };
     syncSpatialToRegistry();
-    measure("spatialSyncMs");
+    measure(timings_.spatialSyncMs);
 
     auto touching = physics_->contactsTyped();
     std::set<ContactKey> previousContacts, currentContacts;
@@ -2222,14 +2229,14 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                       throw Error("command_error", "Unknown UI widget",
                                   "ui/" + cmd.id);
                     }
+                    UiWidgetOverride patch;
                     if (cmd.text.has_value()) {
                       if (*widgetKind != "text") {
                         throw Error("command_error",
                                     "UI override does not match widget kind",
                                     "ui/" + cmd.id);
                       }
-                      uiOverrides_[cmd.id]["text"] =
-                          schema::OpaqueJson{Json(*cmd.text).dump()};
+                      patch.text = *cmd.text;
                     }
                     if (cmd.value.has_value()) {
                       if (*widgetKind != "bar") {
@@ -2237,8 +2244,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                                     "UI override does not match widget kind",
                                     "ui/" + cmd.id);
                       }
-                      uiOverrides_[cmd.id]["value"] =
-                          schema::OpaqueJson{Json(*cmd.value).dump()};
+                      patch.value = *cmd.value;
                     }
                     if (cmd.max.has_value()) {
                       if (*widgetKind != "bar") {
@@ -2246,12 +2252,13 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
                                     "UI override does not match widget kind",
                                     "ui/" + cmd.id);
                       }
-                      uiOverrides_[cmd.id]["max"] =
-                          schema::OpaqueJson{Json(*cmd.max).dump()};
+                      patch.max = *cmd.max;
                     }
                     if (cmd.visible.has_value()) {
-                      uiOverrides_[cmd.id]["visible"] =
-                          schema::OpaqueJson{Json(*cmd.visible).dump()};
+                      patch.visible = *cmd.visible;
+                    }
+                    if (!patch.empty()) {
+                      mergeUiWidgetOverride(uiOverrides_[cmd.id], patch);
                     }
                   } else if constexpr (
                       std::is_same_v<
@@ -2524,7 +2531,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
         }
       }
     }
-    measure("lateUpdateMs");
+    measure(timings_.lateUpdateMs);
 
     auto markRootsPending = [&](std::vector<std::string> &roots) {
       for (const auto &rootId : roots) {
@@ -2722,7 +2729,7 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
           },
           request);
     }
-    measure("gameplayMs");
+    measure(timings_.gameplayMs);
 
     auto presentation = baseFrameTyped();
     if (particlePresentation_) {
@@ -2730,9 +2737,9 @@ schema::NativeFrame Session::stepTyped(const TickInput &input) {
       particlePresentation_->stepTyped(frame3d, presentation_);
       frame3d.particles = particlePresentation_->frameTyped();
     }
-    measure("presentationMs");
+    measure(timings_.presentationMs);
     if (recordTimings_) {
-      timings_["totalMs"] =
+      timings_.totalMs =
           std::chrono::duration<double, std::milli>(Clock::now() - timingStart)
               .count();
     }
@@ -3414,39 +3421,37 @@ schema::NativeFrame Session::baseFrameTyped() const {
                                          schema::NativeGameUiTreeNodesItemPanel>) {
               if (const auto ovIt = uiOverrides_.find(n.id);
                   ovIt != uiOverrides_.end()) {
-                if (const auto fIt = ovIt->second.find("visible");
-                    fIt != ovIt->second.end()) {
-                  const Json parsed = schema::toJson(fIt->second);
-                  n.visible = parsed.get<bool>();
+                if (ovIt->second.visible.has_value()) {
+                  n.visible = *ovIt->second.visible;
                 }
               }
             } else if constexpr (
                 std::is_same_v<T, schema::NativeGameUiTreeNodesItemText>) {
               if (const auto ovIt = uiOverrides_.find(n.id);
                   ovIt != uiOverrides_.end()) {
-                for (const auto &[fk, fv] : ovIt->second) {
-                  const Json parsed = schema::toJson(fv);
-                  if (fk == "text") {
-                    n.text = parsed.get<std::string>();
-                    n.omittedFields_.reset(2);
-                  } else if (fk == "visible") {
-                    n.visible = parsed.get<bool>();
-                  }
+                const auto &ov = ovIt->second;
+                if (ov.text.has_value()) {
+                  n.text = *ov.text;
+                  n.omittedFields_.reset(
+                      schema::NativeGameUiTreeNodesItemText::kOmitted_text);
+                }
+                if (ov.visible.has_value()) {
+                  n.visible = *ov.visible;
                 }
               }
             } else if constexpr (
                 std::is_same_v<T, schema::NativeGameUiTreeNodesItemBar>) {
               if (const auto ovIt = uiOverrides_.find(n.id);
                   ovIt != uiOverrides_.end()) {
-                for (const auto &[fk, fv] : ovIt->second) {
-                  const Json parsed = schema::toJson(fv);
-                  if (fk == "value") {
-                    n.value = parsed.get<double>();
-                  } else if (fk == "max") {
-                    n.max = parsed.get<double>();
-                  } else if (fk == "visible") {
-                    n.visible = parsed.get<bool>();
-                  }
+                const auto &ov = ovIt->second;
+                if (ov.value.has_value()) {
+                  n.value = *ov.value;
+                }
+                if (ov.max.has_value()) {
+                  n.max = *ov.max;
+                }
+                if (ov.visible.has_value()) {
+                  n.visible = *ov.visible;
                 }
               }
             }
@@ -3462,11 +3467,49 @@ schema::NativeFrame Session::baseFrameTyped() const {
   return frame;
 }
 
+Json Session::timings() const {
+  if (!timings_.recorded) {
+    return Json::object();
+  }
+  return {
+      {"inputMs", timings_.inputMs},
+      {"checkpointMs", timings_.checkpointMs},
+      {"scriptsMs", timings_.scriptsMs},
+      {"commandsMs", timings_.commandsMs},
+      {"physicsMs", timings_.physicsMs},
+      {"spatialSyncMs", timings_.spatialSyncMs},
+      {"lateUpdateMs", timings_.lateUpdateMs},
+      {"gameplayMs", timings_.gameplayMs},
+      {"presentationMs", timings_.presentationMs},
+      {"totalMs", timings_.totalMs},
+  };
+}
+
+SessionInspection Session::inspectTyped() const {
+  SessionInspection out;
+  out.tick = tick_;
+  out.generation = generation_;
+  out.sceneId = sceneId_;
+  out.entities = registry_.liveCount();
+  out.score = score_;
+  out.faulted = faulted_;
+  out.irrecoverable = irrecoverable_;
+  out.dimension = is2D_ ? "2d" : "3d";
+  return out;
+}
+
 Json Session::inspect() const {
-  requireRecoverable();
-  auto result = frame();
-  result["faulted"] = faulted_;
-  return result;
+  const auto info = inspectTyped();
+  return Json{
+      {"tick", info.tick},
+      {"generation", info.generation},
+      {"sceneId", info.sceneId},
+      {"entities", info.entities},
+      {"score", info.score},
+      {"faulted", info.faulted},
+      {"irrecoverable", info.irrecoverable},
+      {"dimension", info.dimension},
+  };
 }
 
 Session::InternalCheckpoint Session::captureInternalCheckpoint() const {
@@ -3516,10 +3559,7 @@ SessionSnapshot Session::snapshotTyped() const {
       snap.started.emplace(key, inst.started);
     }
   }
-  snap.events.reserve(events_.size());
-  for (const auto &ev : events_) {
-    snap.events.push_back(schema::OpaqueJson{schema::toJson(ev).dump()});
-  }
+  snap.events = events_;
   snap.contacts = contacts_;
   snap.queries = queries_;
   snap.previousInput = previousInput_;
@@ -3591,11 +3631,13 @@ Json Session::captureCheckpoint() const {
                    {"pitch", cameraYawPitch_->second}};
   }
   Json uiOverrides = Json::object();
-  for (const auto &[wid, fields] : uiOverrides_) {
+  for (const auto &[wid, ov] : uiOverrides_) {
+    if (ov.empty()) { continue; }
     Json obj = Json::object();
-    for (const auto &[fk, fv] : fields) {
-      obj[fk] = schema::toJson(fv);
-    }
+    if (ov.text.has_value()) { obj["text"] = *ov.text; }
+    if (ov.value.has_value()) { obj["value"] = *ov.value; }
+    if (ov.max.has_value()) { obj["max"] = *ov.max; }
+    if (ov.visible.has_value()) { obj["visible"] = *ov.visible; }
     uiOverrides[wid] = std::move(obj);
   }
 
@@ -3630,7 +3672,14 @@ Json Session::snapshot() const {
   requireRecoverable();
   auto result = captureCheckpoint();
   result["build"] = Build;
-  result["document"] = document_;
+  Json docJson = schema::toJson(typedDocument_);
+  if (documentDigest_.empty()) {
+    documentDigest_ = digest(docJson.dump());
+    manifestDigest_ = digest(
+        (docJson.contains("assets") ? docJson.at("assets") : Json::array())
+            .dump());
+  }
+  result["document"] = std::move(docJson);
   result["documentDigest"] = documentDigest_;
   result["assetManifestDigest"] = manifestDigest_;
   result["restoreScope"] = "same-session";
@@ -3706,11 +3755,7 @@ void Session::restoreTypedUnchecked(const SessionSnapshot &s) {
   tick_ = s.tick;
   generation_ = s.generation;
   rng_ = s.rngState;
-  events_.clear();
-  events_.reserve(s.events.size());
-  for (const auto &raw : s.events) {
-    events_.push_back(schema::fromJson_NativeGameEvent(schema::toJson(raw)));
-  }
+  events_ = s.events;
   contacts_ = s.contacts;
   queries_ = s.queries;
   previousInput_ = s.previousInput;
@@ -3737,7 +3782,9 @@ void Session::restoreTypedUnchecked(const SessionSnapshot &s) {
 
 void Session::restoreTyped(const SessionSnapshot &saved) {
   requireRecoverable();
-  Session candidate(document_, saved.seed);
+  Session candidate(typedDocument_, saved.seed);
+  candidate.documentDigest_ = documentDigest_;
+  candidate.manifestDigest_ = manifestDigest_;
   candidate.restoreTypedUnchecked(saved);
   checkCancellation();
   const auto nextGeneration = generation_ + 1;
@@ -3816,8 +3863,25 @@ void Session::restoreUnchecked(const Json &s) {
   score_ = s.at("score").get<double>();
   uiOverrides_.clear();
   for (const auto &[wid, fields] : s.at("uiOverrides").items()) {
+    if (!fields.is_object()) {
+      throw Error("snapshot_error", "Snapshot UI override must be an object");
+    }
+    UiWidgetOverride ov;
     for (const auto &[fk, fv] : fields.items()) {
-      uiOverrides_[wid][fk] = schema::fromJson_OpaqueJson(fv);
+      if (fk == "text") {
+        ov.text = fv.get<std::string>();
+      } else if (fk == "value") {
+        ov.value = fv.get<double>();
+      } else if (fk == "max") {
+        ov.max = fv.get<double>();
+      } else if (fk == "visible") {
+        ov.visible = fv.get<bool>();
+      } else {
+        throw Error("snapshot_error", "Unknown snapshot UI override field");
+      }
+    }
+    if (!ov.empty()) {
+      uiOverrides_.emplace(wid, std::move(ov));
     }
   }
   if (particlePresentation_) {
@@ -3847,10 +3911,13 @@ void Session::restore(const Json &s) {
     throw Error("snapshot_error",
                 "Snapshot authentication failed or belongs to another session");
   }
-  if (s.at("build") != Build || s.at("document") != document_) {
+  if (s.at("build") != Build ||
+      s.at("document") != schema::toJson(typedDocument_)) {
     throw Error("snapshot_error", "Snapshot build or document mismatch");
   }
-  Session candidate(document_);
+  Session candidate(typedDocument_);
+  candidate.documentDigest_ = documentDigest_;
+  candidate.manifestDigest_ = manifestDigest_;
   candidate.restoreUnchecked(s);
   checkCancellation();
   const auto nextGeneration = generation_ + 1;
@@ -3883,7 +3950,6 @@ void Session::adopt(Session &other) noexcept {
   documentDigest_.swap(other.documentDigest_);
   manifestDigest_.swap(other.manifestDigest_);
   logs_.swap(other.logs_);
-  document_.swap(other.document_);
   typedDocument_.swap(other.typedDocument_);
   std::swap(is2D_, other.is2D_);
   std::swap(firstPersonCamera_, other.firstPersonCamera_);

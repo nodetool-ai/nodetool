@@ -286,57 +286,18 @@ void checkReceiverTriangles(const std::vector<Receiver> &receivers) {
     }
   }
 }
-void validateReceiverGltfSource(const AssetJson &source) {
-  if (!source.is_object()) {
-    return;
-  }
-  if (const auto nodes = source.find("nodes");
-      nodes != source.end() && nodes->is_array()) {
-    for (const auto &node : *nodes) {
-      if (node.is_object()) {
-        if (const auto extensions = node.find("extensions");
-            extensions != node.end() && extensions->is_object()) {
-          require(!extensions->contains("EXT_mesh_gpu_instancing"),
-                  "receivers must not use instancing");
-        }
-      }
-    }
-  }
-  if (const auto meshes = source.find("meshes");
-      meshes != source.end() && meshes->is_array()) {
-    for (const auto &mesh : *meshes) {
-      if (mesh.is_object()) {
-        if (const auto primitives = mesh.find("primitives");
-            primitives != mesh.end() && primitives->is_array()) {
-          for (const auto &primitive : *primitives) {
-            if (primitive.is_object()) {
-              require(!primitive.contains("targets"),
-                      "receivers must not have morph targets");
-            }
-          }
-        }
-      }
-    }
-  }
-  if (const auto materials = source.find("materials");
-      materials != source.end() && materials->is_array()) {
-    for (const auto &material : *materials) {
-      if (material.is_object()) {
-        const auto mode = material.find("alphaMode");
-        require(mode == material.end() ||
-                    (mode->is_string() &&
-                     mode->get_ref<const std::string &>() == "OPAQUE"),
-                "receivers must use opaque materials without alpha masking");
-      }
-    }
-  }
+void validateReceiverModelCapabilities(const PreparedModel &model) {
+  require(!model.hasGpuInstancing, "receivers must not use instancing");
+  require(!model.hasMorphTargets, "receivers must not have morph targets");
+  require(!model.hasNonOpaqueMaterial,
+          "receivers must use opaque materials without alpha masking");
 }
 void projectReceiver(const Receiver &receiver, const Projector &projection,
                      DecalWork3D &work, std::vector<DecalVertex3D> &vertices) {
   const auto &model = *receiver.model;
   require(model.animations.empty(),
           "receivers must be static rigid models without animation");
-  validateReceiverGltfSource(model.source);
+  validateReceiverModelCapabilities(model);
   struct Pending {
     int node = -1;
     QMatrix4x4 parent;

@@ -860,6 +860,265 @@ int main() {
             require(perfRev == 64 && elapsedMs < 15000, "64 commits on 500 KB document took unexpectedly long: " + std::to_string(elapsedMs) + " ms");
             std::cout << "64 commits on 500 KB document completed in " << elapsedMs << " ms\n";
         }
+        {
+            // 8. Pure C++ validateDocumentTyped(NativeGameDocument) & full 3D/2D transactTyped coverage
+            auto makeTyped3d = [] {
+                schema::NativeGame3dDocument d;
+                d.schemaVersion = 4;
+                d.engine = "native-cpp-1";
+                d.dimension = "3d";
+                d.id = "pure3d";
+                d.title = "Pure 3D";
+                d.initialSceneId = "main";
+                d.scenes.push_back(schema::NativeGameScene{.id = "main"});
+                return d;
+            };
+            auto makeTyped2d = [] {
+                schema::NativeGame2dDocument d;
+                d.schemaVersion = 5;
+                d.engine = "native-cpp-1";
+                d.dimension = "2d";
+                d.id = "pure2d";
+                d.title = "Pure 2D";
+                d.initialSceneId = "stage";
+                d.gravity = {.x = 0.0, .y = -9.81};
+                d.scenes.push_back(schema::NativeGame2dScene{.id = "stage"});
+                return d;
+            };
+
+            // Direct typed validation accepts valid 3D & 2D structs
+            const auto validated3d = validateDocumentTyped(schema::NativeGameDocument{makeTyped3d()});
+            require(std::holds_alternative<schema::NativeGame3dDocument>(validated3d), "Direct typed 3D validation failed");
+            const auto validated2d = validateDocumentTyped(schema::NativeGameDocument{makeTyped2d()});
+            require(std::holds_alternative<schema::NativeGame2dDocument>(validated2d), "Direct typed 2D validation failed");
+
+            // Direct typed validation rejects invalid 3D structs
+            {
+                auto badVer = makeTyped3d(); badVer.schemaVersion = 3;
+                rejects([&] { (void)validateDocumentTyped(schema::NativeGameDocument{badVer}); });
+
+                auto badEngine = makeTyped3d(); badEngine.engine = "other";
+                rejects([&] { (void)validateDocumentTyped(schema::NativeGameDocument{badEngine}); });
+
+                auto badInitial = makeTyped3d(); badInitial.initialSceneId = "missing";
+                rejects([&] { (void)validateDocumentTyped(schema::NativeGameDocument{badInitial}); });
+
+                auto badQuat = makeTyped3d();
+                schema::NativeGameEntity e; e.id = "e1"; e.transform.rotation = {0.0, 0.0, 0.0, 2.0};
+                badQuat.scenes[0].entities.push_back(e);
+                rejects([&] { (void)validateDocumentTyped(schema::NativeGameDocument{badQuat}); });
+
+                auto badPath = makeTyped3d();
+                schema::NativeGameAsset a;
+                a.id = "m1"; a.kind = schema::NativeGameAssetKind::Model;
+                a.digest = std::string(64, 'a'); a.path = "../escape.glb"; a.size = 16;
+                badPath.assets.push_back(a);
+                rejects([&] { (void)validateDocumentTyped(schema::NativeGameDocument{badPath}); });
+
+                auto oversized = makeTyped3d();
+                schema::NativeGameEntity bigE; bigE.id = "big";
+                bigE.props["blob"] = schema::OpaqueJson{"\"" + std::string(4 * 1024 * 1024 + 128, 'x') + "\""};
+                oversized.scenes[0].entities.push_back(bigE);
+                rejects([&] { (void)validateDocumentTyped(schema::NativeGameDocument{oversized}); }, "resource_limit");
+
+                // Document(NativeGameDocument) rejects invalid typed struct directly
+                rejects([&] { Document invalidDoc{schema::NativeGameDocument{badQuat}}; });
+            }
+
+            // Direct typed validation rejects invalid 2D structs
+            {
+                auto badSprite = makeTyped2d();
+                schema::NativeGame2dEntity s; s.id = "s1";
+                s.sprite = schema::NativeGame2dEntitySprite{.assetId = "missingImg", .width = 1.0, .height = 1.0};
+                badSprite.scenes[0].entities.push_back(s);
+                rejects([&] { (void)validateDocumentTyped(schema::NativeGameDocument{badSprite}); });
+
+                auto badRotPhys = makeTyped2d();
+                schema::NativeGame2dEntity p; p.id = "p1"; p.transform.rotation = 0.25;
+                p.body2d = schema::NativeGame2dEntityBody2d{.type = schema::NativeGame2dEntityBody2dType::Static};
+                badRotPhys.scenes[0].entities.push_back(p);
+                rejects([&] { (void)validateDocumentTyped(schema::NativeGameDocument{badRotPhys}); });
+            }
+
+            // 3D transactTyped across all operation variants + atomic rollback on invalid batch & cancellation
+            {
+                Document doc3d(schema::NativeGameDocument{makeTyped3d()});
+                schema::NativeGameAsset asset3d;
+                asset3d.id = "crateMesh"; asset3d.kind = schema::NativeGameAssetKind::Model;
+                asset3d.digest = std::string(64, 'b'); asset3d.path = "models/crate.glb"; asset3d.size = 256;
+                schema::NativeGameScript script3d; script3d.id = "ctrl"; script3d.source = "i=>({})";
+                schema::NativeGameEntity prefabLeaf; prefabLeaf.id = "leaf";
+                schema::NativeGamePrefab prefab3d; prefab3d.id = "cratePrefab"; prefab3d.entities.push_back(prefabLeaf);
+                schema::NativeGameScene bonusScene; bonusScene.id = "bonus";
+                schema::NativeGameEntity hero; hero.id = "hero"; hero.name = "Hero";
+                schema::NativeGameEntity updatedHero = hero; updatedHero.name = "SuperHero";
+                schema::NativeGameInputAction jumpAct; jumpAct.id = "jump"; jumpAct.bindings = {"Space"};
+
+                schema::NativeGameTransaction txAdd;
+                txAdd.requestId = "ops3d-1";
+                txAdd.expectedRevision = 0;
+                txAdd.operations = {
+                    schema::NativeGameOperationSetTitle{.title = "Pure 3D v2"},
+                    schema::NativeGameOperationSetAsset{.asset = asset3d},
+                    schema::NativeGameOperationSetScript{.script = script3d},
+                    schema::NativeGameOperationAddPrefab{.prefab = prefab3d},
+                    schema::NativeGameOperationAddScene{.scene = bonusScene},
+                    schema::NativeGameOperationAddEntity{.sceneId = "main", .entity = hero},
+                    schema::NativeGameOperationUpdateEntity{.sceneId = "main", .entity = updatedHero},
+                    schema::NativeGameOperationCloneEntity{.sceneId = "main", .entityId = "hero", .newId = "heroClone"},
+                    schema::NativeGameOperationSetInputActions{.inputActions = {jumpAct}},
+                };
+                const auto r1 = doc3d.transactTyped(txAdd);
+                require(r1.revision == 1, "3D batch transactTyped revision mismatch");
+                const auto& cur1 = std::get<schema::NativeGame3dDocument>(doc3d.typed());
+                require(cur1.title == "Pure 3D v2" && cur1.scenes.size() == 2 && cur1.prefabs.size() == 1 &&
+                        cur1.scripts.size() == 1 && cur1.assets.size() == 1 && cur1.inputActions.size() == 1 &&
+                        cur1.scenes[0].entities.size() == 2 && cur1.scenes[0].entities[0].name == "SuperHero" &&
+                        cur1.scenes[0].entities[1].id == "heroClone",
+                        "3D batch transactTyped state mismatch");
+                require(doc3d.inspect().at("title") == "Pure 3D v2" && doc3d.inspect().at("revision") == 1,
+                        "3D inspect() after pure transactTyped mismatch");
+
+                // Atomic rejection: valid setTitle paired with invalid entity or missing scene removal leaves state intact
+                const auto snapBeforeInvalid = doc3d.typed();
+                const auto jsonBeforeInvalid = doc3d.inspect();
+                schema::NativeGameTransaction badBatch;
+                badBatch.requestId = "ops3d-bad";
+                badBatch.expectedRevision = 1;
+                schema::NativeGameEntity badEnt; badEnt.id = "bad"; badEnt.transform.rotation = {0.0, 0.0, 0.0, 3.0};
+                badBatch.operations = {
+                    schema::NativeGameOperationSetTitle{.title = "Should Not Commit"},
+                    schema::NativeGameOperationAddEntity{.sceneId = "main", .entity = badEnt},
+                };
+                rejects([&] { (void)doc3d.transactTyped(badBatch); });
+                require(doc3d.typed() == snapBeforeInvalid && doc3d.inspect() == jsonBeforeInvalid,
+                        "Failed 3D transactTyped mutated document state");
+
+                // Remove operations
+                schema::NativeGameTransaction txRemove;
+                txRemove.requestId = "ops3d-2";
+                txRemove.expectedRevision = 1;
+                txRemove.operations = {
+                    schema::NativeGameOperationRemoveEntity{.sceneId = "main", .entityId = "heroClone"},
+                    schema::NativeGameOperationRemoveScene{.sceneId = "bonus"},
+                    schema::NativeGameOperationRemovePrefab{.prefabId = "cratePrefab"},
+                    schema::NativeGameOperationRemoveScript{.scriptId = "ctrl"},
+                    schema::NativeGameOperationRemoveAsset{.assetId = "crateMesh"},
+                };
+                const auto r2 = doc3d.transactTyped(txRemove);
+                require(r2.revision == 2, "3D remove batch revision mismatch");
+                const auto& cur2 = std::get<schema::NativeGame3dDocument>(doc3d.typed());
+                require(cur2.scenes.size() == 1 && cur2.scenes[0].entities.size() == 1 &&
+                        cur2.prefabs.empty() && cur2.scripts.empty() && cur2.assets.empty(),
+                        "3D remove batch state mismatch");
+
+                // replaceDocument: reject identity change, accept same-id replacement
+                auto wrongIdDoc = makeTyped3d(); wrongIdDoc.id = "different";
+                schema::NativeGameTransaction txWrongReplace;
+                txWrongReplace.requestId = "ops3d-wrong-replace";
+                txWrongReplace.expectedRevision = 2;
+                txWrongReplace.operations = {schema::NativeGameOperationReplaceDocument{.document = wrongIdDoc}};
+                rejects([&] { (void)doc3d.transactTyped(txWrongReplace); });
+                require(std::get<schema::NativeGame3dDocument>(doc3d.typed()).revision == 2, "Wrong replace mutated revision");
+
+                auto okReplaceDoc = makeTyped3d(); okReplaceDoc.title = "Replaced 3D";
+                schema::NativeGameTransaction txOkReplace;
+                txOkReplace.requestId = "ops3d-ok-replace";
+                txOkReplace.expectedRevision = 2;
+                txOkReplace.operations = {schema::NativeGameOperationReplaceDocument{.document = okReplaceDoc}};
+                const auto r3 = doc3d.transactTyped(txOkReplace);
+                require(r3.revision == 3 && std::get<schema::NativeGame3dDocument>(doc3d.typed()).title == "Replaced 3D" &&
+                        std::get<schema::NativeGame3dDocument>(doc3d.typed()).scenes[0].entities.empty(),
+                        "3D replaceDocument failed");
+
+                // Cancellation during pure transactTyped leaves state untouched
+                const auto snapBeforeCancel = doc3d.typed();
+                int cancelTicks = 0;
+                setCancellationCheck([&] { if (++cancelTicks >= 3) { throw Error("cancelled", "Cancelled typed tx"); } });
+                schema::NativeGameTransaction txCancel;
+                txCancel.requestId = "ops3d-cancel";
+                txCancel.expectedRevision = 3;
+                txCancel.operations = {schema::NativeGameOperationSetTitle{.title = "Cancelled"}};
+                rejects([&] { (void)doc3d.transactTyped(txCancel); }, "cancelled");
+                setCancellationCheck({});
+                require(doc3d.typed() == snapBeforeCancel, "Cancelled typed transaction mutated state");
+            }
+
+            // 2D transactTyped across all operation variants + atomic rollback on invalid batch
+            {
+                Document doc2d(schema::NativeGameDocument{makeTyped2d()});
+                schema::NativeGame2dAsset tex2d;
+                tex2d.id = "heroTex"; tex2d.kind = schema::NativeGameAssetKind::Image;
+                tex2d.digest = std::string(64, 'c'); tex2d.path = "sprites/hero.png"; tex2d.size = 64;
+                schema::NativeGameScript script2d; script2d.id = "move2d"; script2d.source = "i=>({})";
+                schema::NativeGame2dEntity coinPart; coinPart.id = "part";
+                schema::NativeGame2dPrefab prefab2d; prefab2d.id = "coin"; prefab2d.entities.push_back(coinPart);
+                schema::NativeGame2dScene scene2; scene2.id = "stage2";
+                schema::NativeGame2dEntity player; player.id = "player";
+                player.sprite = schema::NativeGame2dEntitySprite{.assetId = "heroTex", .width = 1.0, .height = 1.0};
+                schema::NativeGame2dEntity updatedPlayer = player; updatedPlayer.name = "Hero2D";
+                schema::NativeGameInputAction dashAct; dashAct.id = "dash"; dashAct.bindings = {"ShiftLeft"};
+
+                schema::NativeGame2dTransaction tx2dAdd;
+                tx2dAdd.requestId = "ops2d-1";
+                tx2dAdd.expectedRevision = 0;
+                tx2dAdd.operations = {
+                    schema::NativeGameOperationSetTitle{.title = "Pure 2D v2"},
+                    schema::NativeGame2dOperationSetAsset{.asset = tex2d},
+                    schema::NativeGameOperationSetScript{.script = script2d},
+                    schema::NativeGame2dOperationAddPrefab{.prefab = prefab2d},
+                    schema::NativeGame2dOperationAddScene{.scene = scene2},
+                    schema::NativeGame2dOperationAddEntity{.sceneId = "stage", .entity = player},
+                    schema::NativeGame2dOperationUpdateEntity{.sceneId = "stage", .entity = updatedPlayer},
+                    schema::NativeGameOperationCloneEntity{.sceneId = "stage", .entityId = "player", .newId = "player2"},
+                    schema::NativeGameOperationSetInputActions{.inputActions = {dashAct}},
+                };
+                const auto r2d1 = doc2d.transactTyped(tx2dAdd);
+                require(r2d1.revision == 1, "2D batch transactTyped revision mismatch");
+                const auto& cur2d1 = std::get<schema::NativeGame2dDocument>(doc2d.typed());
+                require(cur2d1.title == "Pure 2D v2" && cur2d1.scenes.size() == 2 && cur2d1.prefabs.size() == 1 &&
+                        cur2d1.scripts.size() == 1 && cur2d1.assets.size() == 1 && cur2d1.inputActions.size() == 1 &&
+                        cur2d1.scenes[0].entities.size() == 2 && cur2d1.scenes[0].entities[0].name == "Hero2D" &&
+                        cur2d1.scenes[0].entities[1].id == "player2",
+                        "2D batch transactTyped state mismatch");
+
+                // Atomic rollback: removing an asset still referenced by sprites must reject the entire batch
+                const auto snap2dBefore = doc2d.typed();
+                schema::NativeGame2dTransaction bad2dBatch;
+                bad2dBatch.requestId = "ops2d-bad";
+                bad2dBatch.expectedRevision = 1;
+                bad2dBatch.operations = {
+                    schema::NativeGameOperationSetTitle{.title = "Should Roll Back"},
+                    schema::NativeGameOperationRemoveAsset{.assetId = "heroTex"},
+                };
+                rejects([&] { (void)doc2d.transactTyped(bad2dBatch); });
+                require(doc2d.typed() == snap2dBefore, "Failed 2D transactTyped mutated document state");
+
+                // Clean removals + replaceDocument
+                schema::NativeGame2dTransaction tx2dRemove;
+                tx2dRemove.requestId = "ops2d-2";
+                tx2dRemove.expectedRevision = 1;
+                tx2dRemove.operations = {
+                    schema::NativeGameOperationRemoveEntity{.sceneId = "stage", .entityId = "player"},
+                    schema::NativeGameOperationRemoveEntity{.sceneId = "stage", .entityId = "player2"},
+                    schema::NativeGameOperationRemoveScene{.sceneId = "stage2"},
+                    schema::NativeGameOperationRemovePrefab{.prefabId = "coin"},
+                    schema::NativeGameOperationRemoveScript{.scriptId = "move2d"},
+                    schema::NativeGameOperationRemoveAsset{.assetId = "heroTex"},
+                };
+                const auto r2d2 = doc2d.transactTyped(tx2dRemove);
+                require(r2d2.revision == 2, "2D remove batch revision mismatch");
+
+                auto replace2d = makeTyped2d(); replace2d.title = "Replaced 2D";
+                schema::NativeGame2dTransaction tx2dReplace;
+                tx2dReplace.requestId = "ops2d-replace";
+                tx2dReplace.expectedRevision = 2;
+                tx2dReplace.operations = {schema::NativeGame2dOperationReplaceDocument{.document = replace2d}};
+                const auto r2d3 = doc2d.transactTyped(tx2dReplace);
+                require(r2d3.revision == 3 && std::get<schema::NativeGame2dDocument>(doc2d.typed()).title == "Replaced 2D",
+                        "2D replaceDocument failed");
+            }
+        }
 
         std::cout << "Document transactions, history, references, prefabs, large hierarchy and typed APIs passed\n";
         return 0;

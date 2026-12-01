@@ -315,6 +315,10 @@ struct SkyReport3D {
   bool iblReady = false;
   float intensity = 1.0f;
   std::string error;
+  std::optional<std::size_t> builds;
+  std::optional<std::size_t> textureBytes;
+  std::optional<int> maxMip;
+  std::optional<int> ggxSamples;
   bool operator==(const SkyReport3D &) const = default;
 };
 
@@ -359,11 +363,105 @@ struct RenderReport {
   std::optional<SkyReport3D> sky;
   std::optional<PostFXReport3D> postfx;
   std::string error;
-  std::map<std::string, schema::OpaqueJson> extras;
+
+  // Viewport / common telemetry
+  std::optional<std::string> device;
+  std::optional<bool> loading;
+  std::optional<int> width;
+  std::optional<int> height;
+  std::optional<std::size_t> vertices;
+  std::optional<double> renderCpuMs;
+  std::optional<bool> gpuTimestampsSupported;
+  std::optional<double> gpuFrameMs;
+  std::optional<schema::NativeGameFixedCamera> camera;
+  std::optional<int> shadowMapSize;
+
+  // 2D renderer telemetry
+  std::optional<std::size_t> pointLights;
+  std::optional<std::size_t> preparedImages;
+
+  // 3D PBR renderer telemetry
+  std::optional<std::size_t> passes;
+  std::optional<std::size_t> targetBytes;
+  std::optional<std::size_t> maxTargetBytes;
+  std::optional<std::string> smaa;
+  std::optional<int> bloomMips;
+  std::optional<std::size_t> shadowTextureBytes;
+  std::optional<std::size_t> scenePipelineCount;
+  std::optional<std::size_t> sceneMeshCount;
+  std::optional<std::size_t> dynamicMeshAllocations;
+  std::optional<std::size_t> sceneImageTextureCount;
+  std::optional<std::size_t> triangles;
+  std::optional<std::size_t> particleBytes;
+  std::optional<std::vector<std::string>> decalDiagnostics;
+  std::optional<std::size_t> meshBytes;
+  std::optional<std::size_t> texturePixels;
+  std::optional<std::size_t> imageGpuBytes;
+  std::optional<std::size_t> imageGpuByteBudget;
+  std::optional<std::size_t> sceneTriangles;
+  std::optional<std::size_t> shadowTriangles;
+  std::optional<std::size_t> sceneDrawCalls;
+  std::optional<std::size_t> shadowDrawCalls;
+  std::optional<std::size_t> fullscreenDrawCalls;
+  std::optional<std::size_t> totalDrawCalls;
+  std::optional<std::size_t> totalTriangles;
+  std::optional<std::string> geometryCountScope;
+  std::optional<std::size_t> shadowLayers;
+  std::optional<int> lights;
+  std::optional<std::string> pipeline;
+  std::optional<bool> gpuSkinning;
+  std::optional<std::size_t> skinnedDraws;
+  std::optional<std::size_t> skinnedSkeletons;
+  std::optional<std::size_t> skinPaletteBytes;
+  std::optional<std::size_t> instancedBatches;
+  std::optional<std::size_t> instancedEntities;
+  std::optional<std::size_t> instanceBufferBytes;
+  std::optional<bool> gtaoEnabled;
+  std::optional<std::size_t> gtaoTextureBytes;
+
   bool operator==(const RenderReport &) const = default;
 };
 
-// --- Session Snapshot ---
+// --- Session Telemetry, UI Overrides & Snapshot ---
+
+struct TickTimings {
+  bool recorded = false;
+  double inputMs = 0.0;
+  double checkpointMs = 0.0;
+  double scriptsMs = 0.0;
+  double commandsMs = 0.0;
+  double physicsMs = 0.0;
+  double spatialSyncMs = 0.0;
+  double lateUpdateMs = 0.0;
+  double gameplayMs = 0.0;
+  double presentationMs = 0.0;
+  double totalMs = 0.0;
+  bool operator==(const TickTimings &) const = default;
+};
+
+struct UiWidgetOverride {
+  std::optional<std::string> text;
+  std::optional<double> value;
+  std::optional<double> max;
+  std::optional<bool> visible;
+  bool empty() const noexcept {
+    return !text.has_value() && !value.has_value() && !max.has_value() &&
+           !visible.has_value();
+  }
+  bool operator==(const UiWidgetOverride &) const = default;
+};
+
+struct SessionInspection {
+  std::uint64_t tick = 0;
+  std::uint64_t generation = 1;
+  std::string sceneId;
+  std::size_t entities = 0;
+  double score = 0.0;
+  bool faulted = false;
+  bool irrecoverable = false;
+  std::string dimension;
+  bool operator==(const SessionInspection &) const = default;
+};
 
 struct SessionSnapshot {
   std::uint64_t tick = 0;
@@ -375,7 +473,7 @@ struct SessionSnapshot {
   std::map<std::string, schema::OpaqueJson> states;
   std::map<std::string, std::vector<TimerEntry>> timers;
   std::map<std::string, bool> started;
-  std::vector<schema::OpaqueJson> events;
+  std::vector<schema::NativeGameEvent> events;
   std::vector<ContactEvent> contacts;
   std::vector<SpatialQueryResult> queries;
   TickInput previousInput;
@@ -385,7 +483,7 @@ struct SessionSnapshot {
   std::set<std::string> usedIds;
   PhysicsSnapshot physics;
   std::optional<std::pair<double, double>> cameraYawPitch;
-  std::map<std::string, std::map<std::string, schema::OpaqueJson>> uiOverrides;
+  std::map<std::string, UiWidgetOverride> uiOverrides;
   std::optional<ParticleSnapshot3D> particlePresentation;
   bool operator==(const SessionSnapshot &) const = default;
 };

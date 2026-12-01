@@ -966,14 +966,9 @@ RenderReport Scene2D::renderTyped(
   report.drawCalls = n.batches.size();
   report.entitiesRendered = static_cast<std::size_t>(
       std::count(renderedEntities.begin(), renderedEntities.end(), true));
-  report.extras.emplace(
-      "vertices", schema::OpaqueJson{std::to_string(neededQuads * 6)});
-  report.extras.emplace("pointLights",
-                        schema::OpaqueJson{std::to_string(points.size())});
-  report.extras.emplace(
-      "preparedImages",
-      schema::OpaqueJson{
-          std::to_string(images ? images->size() : std::size_t{0})});
+  report.vertices = neededQuads * 6;
+  report.pointLights = points.size();
+  report.preparedImages = images ? images->size() : std::size_t{0};
   return report;
 }
 } // namespace nodetool::game

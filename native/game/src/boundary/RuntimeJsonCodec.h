@@ -73,4 +73,11 @@ RenderReport renderReportFromJson(const Json &value);
 Json renderReportToJson(const RenderReport &report);
 Json renderReportToBoundaryJson(const RenderReport &report);
 
+Json tickTimingsToJson(const TickTimings &timings);
+
+UiWidgetOverride uiWidgetOverrideFromJson(const Json &value);
+Json uiWidgetOverrideToJson(const UiWidgetOverride &overrideValue);
+
+Json sessionInspectionToJson(const SessionInspection &inspection);
+
 } // namespace nodetool::game::boundary

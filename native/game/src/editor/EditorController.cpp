@@ -742,12 +742,45 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
               ? std::get_if<schema::NativeGame3dDocument>(&document_->typed())
               : nullptr;
       if (loaded.error.isEmpty() && doc3d && !doc3d->assets.empty()) {
-        Json manifestJson = Json::array();
+        std::vector<AssetManifestEntry> manifestEntries;
+        manifestEntries.reserve(doc3d->assets.size());
         for (const auto &asset : doc3d->assets) {
-          manifestJson.push_back(schema::toJson(asset));
+          AssetManifestEntry entry;
+          entry.id = asset.id;
+          entry.kind = std::string(schema::toJsonString(asset.kind));
+          entry.path = asset.path;
+          entry.digest = asset.digest;
+          entry.size =
+              static_cast<std::size_t>(std::max<std::int64_t>(0, asset.size));
+          entry.dependencies = asset.dependencies;
+          if (asset.importSettings.has_value()) {
+            AssetImportSettings settings;
+            if (!asset.importSettings->omittedFields_.test(
+                    schema::NativeGameAssetImportSettings::
+                        kOmitted_maxVertices) &&
+                asset.importSettings->maxVertices >= 0) {
+              settings.maxVertices =
+                  static_cast<std::size_t>(asset.importSettings->maxVertices);
+            }
+            if (!asset.importSettings->omittedFields_.test(
+                    schema::NativeGameAssetImportSettings::
+                        kOmitted_maxIndices) &&
+                asset.importSettings->maxIndices >= 0) {
+              settings.maxIndices =
+                  static_cast<std::size_t>(asset.importSettings->maxIndices);
+            }
+            if (!asset.importSettings->omittedFields_.test(
+                    schema::NativeGameAssetImportSettings::kOmitted_maxNodes) &&
+                asset.importSettings->maxNodes >= 0) {
+              settings.maxNodes =
+                  static_cast<std::size_t>(asset.importSettings->maxNodes);
+            }
+            entry.importSettings = settings;
+          }
+          manifestEntries.push_back(std::move(entry));
         }
         PreparedAssets prepared(QFileInfo(path_).absolutePath().toStdString(),
-                                std::move(manifestJson));
+                                std::move(manifestEntries));
         fonts_ = prepareHudFonts3DTyped(prepared, doc3d->assets);
       } else {
         fonts_ = std::make_shared<RenderFonts>();
@@ -2183,18 +2216,54 @@ void EditorController::launchAssets() {
     auto images = std::make_shared<RenderImages>();
     QString error;
     try {
+      const auto buildManifest = [](const auto &assetsList) {
+        std::vector<AssetManifestEntry> entries;
+        entries.reserve(assetsList.size());
+        for (const auto &asset : assetsList) {
+          AssetManifestEntry entry;
+          entry.id = asset.id;
+          entry.kind = std::string(schema::toJsonString(asset.kind));
+          entry.path = asset.path;
+          entry.digest = asset.digest;
+          entry.size =
+              static_cast<std::size_t>(std::max<std::int64_t>(0, asset.size));
+          entry.dependencies = asset.dependencies;
+          if (asset.importSettings.has_value()) {
+            AssetImportSettings settings;
+            if (!asset.importSettings->omittedFields_.test(
+                    schema::NativeGameAssetImportSettings::
+                        kOmitted_maxVertices) &&
+                asset.importSettings->maxVertices >= 0) {
+              settings.maxVertices =
+                  static_cast<std::size_t>(asset.importSettings->maxVertices);
+            }
+            if (!asset.importSettings->omittedFields_.test(
+                    schema::NativeGameAssetImportSettings::
+                        kOmitted_maxIndices) &&
+                asset.importSettings->maxIndices >= 0) {
+              settings.maxIndices =
+                  static_cast<std::size_t>(asset.importSettings->maxIndices);
+            }
+            if (!asset.importSettings->omittedFields_.test(
+                    schema::NativeGameAssetImportSettings::kOmitted_maxNodes) &&
+                asset.importSettings->maxNodes >= 0) {
+              settings.maxNodes =
+                  static_cast<std::size_t>(asset.importSettings->maxNodes);
+            }
+            entry.importSettings = settings;
+          }
+          entries.push_back(std::move(entry));
+        }
+        return entries;
+      };
       if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
         if (!doc3d->assets.empty()) {
           if (path.isEmpty()) {
             throw Error("asset_error",
                         "Save the document before loading workspace assets");
           }
-          Json manifestJson = Json::array();
-          for (const auto &asset : doc3d->assets) {
-            manifestJson.push_back(schema::toJson(asset));
-          }
           PreparedAssets prepared(QFileInfo(path).absolutePath().toStdString(),
-                                  std::move(manifestJson));
+                                  buildManifest(doc3d->assets));
           *images = prepareImagesTyped(prepared, doc3d->assets);
           for (const auto &asset : doc3d->assets) {
             if (asset.kind == schema::NativeGameAssetKind::Model) {
@@ -2210,12 +2279,8 @@ void EditorController::launchAssets() {
             throw Error("asset_error",
                         "Save the document before loading workspace assets");
           }
-          Json manifestJson = Json::array();
-          for (const auto &asset : doc2d->assets) {
-            manifestJson.push_back(schema::toJson(asset));
-          }
           PreparedAssets prepared(QFileInfo(path).absolutePath().toStdString(),
-                                  std::move(manifestJson));
+                                  buildManifest(doc2d->assets));
           *images = prepareImagesTyped(prepared, doc2d->assets);
         }
       }

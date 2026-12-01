@@ -27,7 +27,6 @@ const ALLOWED_JSON_FILES = new Set([
   "src/document/Schema.cpp",
   "src/document/Document.h",
   "src/document/Document.cpp",
-  "src/assets/PreparedAssets.h",
   "src/assets/PreparedAssets.cpp",
   // External wire RPC, CLI, WASM bridge, host save files, and QuickJS guest FFI
   "src/core/JsonSave.h",

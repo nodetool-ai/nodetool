@@ -5,10 +5,12 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <nlohmann/json.hpp>
 #include <set>
 #include <stdexcept>
 namespace nodetool::game {
 namespace {
+using AssetJson = nlohmann::json;
 void require(bool condition, const std::string &message) {
   if (!condition) {
     throw std::runtime_error("Asset: " + message);
@@ -33,14 +35,9 @@ std::uint32_t little32(const std::uint8_t *p) {
   return std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) |
          (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[3]) << 24);
 }
-Matrix4 transform(const AssetJson &node) {
-  if (node.contains("matrix")) {
-    require(node["matrix"].size() == 16, "matrix must have 16 elements");
-    return node["matrix"].get<Matrix4>();
-  }
-  auto t = node.value("translation", std::array<float, 3>{0, 0, 0});
-  auto s = node.value("scale", std::array<float, 3>{1, 1, 1});
-  auto q = node.value("rotation", std::array<float, 4>{0, 0, 0, 1});
+Matrix4 trsMatrix(const std::array<float, 3> &t,
+                  const std::array<float, 4> &q,
+                  const std::array<float, 3> &s) {
   const auto [x, y, z, w] = q;
   float n = x * x + y * y + z * z + w * w;
   require(std::isfinite(n) && std::abs(n - 1) < 0.01f, "invalid rotation");
@@ -60,6 +57,19 @@ Matrix4 transform(const AssetJson &node) {
           t[1],
           t[2],
           1};
+}
+bool isValidAssetKind(const std::string &kind) {
+  return kind == "model" || kind == "image" || kind == "audio" ||
+         kind == "font" || kind == "collider" || kind == "buffer";
+}
+bool isValidHexDigest(const std::string &digest) {
+  if (digest.size() != 64) {
+    return false;
+  }
+  return std::all_of(digest.begin(), digest.end(), [](unsigned char ch) {
+    return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+           (ch >= 'A' && ch <= 'F');
+  });
 }
 } // namespace
 std::string assetDigest(const std::vector<std::uint8_t> &bytes) {
@@ -135,20 +145,28 @@ Matrix4 multiplyMatrix(const Matrix4 &a, const Matrix4 &b) {
   }
   return out;
 }
-PreparedAssets::PreparedAssets(std::filesystem::path root, AssetJson manifest,
+PreparedAssets::PreparedAssets(std::filesystem::path root,
+                               std::vector<AssetManifestEntry> manifest,
                                AssetLimits limits)
     : root_(std::filesystem::canonical(root)), manifest_(std::move(manifest)),
       limits_(limits) {
-  require(manifest_.is_array() && manifest_.size() <= 10000,
-          "invalid manifest");
+  require(manifest_.size() <= 10000, "invalid manifest");
   for (const auto &entry : manifest_) {
-    auto id = entry.at("id").get<std::string>();
-    require(!entries_.contains(id), "duplicate asset ID");
-    entries_.emplace(id, entry);
+    require(!entry.id.empty(), "empty asset ID");
+    require(!entries_.contains(entry.id), "duplicate asset ID");
+    require(isValidAssetKind(entry.kind), "invalid asset kind");
+    auto relative = std::filesystem::path(entry.path);
+    require(!relative.is_absolute() && !relative.empty(),
+            "absolute/empty asset path");
+    for (const auto &part : relative) {
+      require(part != ".." && part != ".", "path traversal");
+    }
+    require(isValidHexDigest(entry.digest), "invalid asset digest");
+    entries_.emplace(entry.id, entry);
   }
   for (const auto &[id, entry] : entries_) {
-    for (const auto &dep : entry.value("dependencies", AssetJson::array())) {
-      require(dep.is_string() && entries_.contains(dep.get<std::string>()),
+    for (const auto &dep : entry.dependencies) {
+      require(entries_.contains(dep),
               "missing manifest dependency for " + id);
     }
   }
@@ -162,7 +180,7 @@ PreparedAssets::bytes(const std::string &id,
   }
   require(entries_.contains(id), "missing asset " + id);
   const auto &entry = entries_.at(id);
-  auto relative = std::filesystem::path(entry.at("path").get<std::string>());
+  auto relative = std::filesystem::path(entry.path);
   require(!relative.is_absolute() && !relative.empty(),
           "absolute/empty asset path");
   for (const auto &part : relative) {
@@ -173,8 +191,7 @@ PreparedAssets::bytes(const std::string &id,
   require(!within.empty() && *within.begin() != "..",
           "asset symlink escapes root");
   auto size = std::filesystem::file_size(path);
-  require(size <= limits_.maxBytes &&
-              size == entry.at("size").get<std::uint64_t>(),
+  require(size <= limits_.maxBytes && size == entry.size,
           "asset size mismatch or limit");
   require(size <= limits_.maxTotalBytes - loadedBytes_,
           "total asset byte limit");
@@ -190,8 +207,7 @@ PreparedAssets::bytes(const std::string &id,
             "truncated asset");
     offset += count;
   }
-  require(assetDigest(*result) == entry.at("digest").get<std::string>(),
-          "digest mismatch");
+  require(assetDigest(*result) == entry.digest, "digest mismatch");
   checkpoint(stop);
   loadedBytes_ += size;
   bytes_[id] = result;
@@ -217,7 +233,7 @@ PreparedAssets::model(const std::string &id,
 std::shared_ptr<const PreparedModel>
 PreparedAssets::prepare(const std::string &id,
                         const std::function<bool()> &stop) {
-  require(entries_.contains(id) && entries_.at(id).at("kind") == "model",
+  require(entries_.contains(id) && entries_.at(id).kind == "model",
           "asset is not a model");
   const auto &entry = entries_.at(id);
   auto source = bytes(id, stop);
@@ -277,13 +293,20 @@ PreparedAssets::prepare(const std::string &id,
                 (gltf[field].is_array() && gltf[field].size() <= 10000),
             "model structure budget");
   }
-  const auto settings = entry.value("importSettings", AssetJson::object());
-  auto maxVertices = std::min(
-      limits_.maxVertices, settings.value("maxVertices", limits_.maxVertices));
-  auto maxIndices = std::min(limits_.maxIndices,
-                             settings.value("maxIndices", limits_.maxIndices));
-  auto maxNodes =
-      std::min(limits_.maxNodes, settings.value("maxNodes", limits_.maxNodes));
+  auto maxVertices = limits_.maxVertices;
+  auto maxIndices = limits_.maxIndices;
+  auto maxNodes = limits_.maxNodes;
+  if (entry.importSettings.has_value()) {
+    if (entry.importSettings->maxVertices.has_value()) {
+      maxVertices = std::min(maxVertices, *entry.importSettings->maxVertices);
+    }
+    if (entry.importSettings->maxIndices.has_value()) {
+      maxIndices = std::min(maxIndices, *entry.importSettings->maxIndices);
+    }
+    if (entry.importSettings->maxNodes.has_value()) {
+      maxNodes = std::min(maxNodes, *entry.importSettings->maxNodes);
+    }
+  }
   auto dependencyId = [&](const std::string &uri) {
     require(!uri.empty() && uri.find(':') == std::string::npos &&
                 uri.find('\\') == std::string::npos &&
@@ -294,13 +317,11 @@ PreparedAssets::prepare(const std::string &id,
     for (const auto &part : relative) {
       require(part != ".." && part != ".", "dependency traversal");
     }
-    auto target = (std::filesystem::path(entry.at("path").get<std::string>())
-                       .parent_path() /
-                   relative)
-                      .generic_string();
-    for (const auto &dep : entry.value("dependencies", AssetJson::array())) {
-      auto key = dep.get<std::string>();
-      if (entries_.at(key).at("path") == target) {
+    auto target =
+        (std::filesystem::path(entry.path).parent_path() / relative)
+            .generic_string();
+    for (const auto &key : entry.dependencies) {
+      if (entries_.at(key).path == target) {
         return key;
       }
     }
@@ -399,7 +420,7 @@ PreparedAssets::prepare(const std::string &id,
     return values;
   };
   auto result = std::make_shared<PreparedModel>();
-  result->source = gltf;
+  result->sourceJson = gltf.dump();
   std::size_t imageBytes = 0;
   for (const auto &image : gltf.value("images", AssetJson::array())) {
     checkpoint(stop);
@@ -408,7 +429,7 @@ PreparedAssets::prepare(const std::string &id,
     if (image.contains("uri")) {
       const auto sourceId = dependencyId(image.at("uri").get<std::string>());
       prepared.bytes = *bytes(sourceId, stop);
-      prepared.source = ModelImageSource{sourceId, 0, prepared.bytes.size(), entries_.at(sourceId).at("digest").get<std::string>()};
+      prepared.source = ModelImageSource{sourceId, 0, prepared.bytes.size(), entries_.at(sourceId).digest};
     } else {
       const auto viewIndex = image.at("bufferView").get<std::size_t>();
       auto [data, start, length, stride] =
@@ -516,6 +537,9 @@ PreparedAssets::prepare(const std::string &id,
                 prepared.metallic <= 1 && std::isfinite(prepared.roughness) &&
                 prepared.roughness >= 0 && prepared.roughness <= 1,
             "invalid material factors");
+    if (prepared.alphaMode != "OPAQUE") {
+      result->hasNonOpaqueMaterial = true;
+    }
     result->materials.push_back(prepared);
   }
   std::size_t vertices = 0, indices = 0;
@@ -524,6 +548,9 @@ PreparedAssets::prepare(const std::string &id,
     for (const auto &primitive : mesh.at("primitives")) {
       checkpoint(stop);
       require(primitive.value("mode", 4) == 4, "only triangles supported");
+      if (primitive.contains("targets")) {
+        result->hasMorphTargets = true;
+      }
       require(!primitive.contains("targets"), "morph targets unsupported");
       ModelPrimitive prepared;
       auto positions = read(primitive.at("attributes").at("POSITION"), 3);
@@ -630,9 +657,27 @@ PreparedAssets::prepare(const std::string &id,
   std::vector<int> parents(nodes.size(), -1);
   for (const auto &node : nodes) {
     ModelNode prepared;
-    prepared.local = transform(node);
+    if (node.contains("matrix")) {
+      require(node["matrix"].size() == 16, "matrix must have 16 elements");
+      prepared.local = node["matrix"].get<Matrix4>();
+      prepared.hasMatrix = true;
+    } else {
+      prepared.translation =
+          node.value("translation", std::array<float, 3>{0.F, 0.F, 0.F});
+      prepared.rotation =
+          node.value("rotation", std::array<float, 4>{0.F, 0.F, 0.F, 1.F});
+      prepared.scale = node.value("scale", std::array<float, 3>{1.F, 1.F, 1.F});
+      prepared.hasMatrix = false;
+      prepared.local =
+          trsMatrix(prepared.translation, prepared.rotation, prepared.scale);
+    }
     for (float value : prepared.local) {
       require(std::isfinite(value), "nonfinite node transform");
+    }
+    if (const auto extensions = node.find("extensions");
+        extensions != node.end() && extensions->is_object() &&
+        extensions->contains("EXT_mesh_gpu_instancing")) {
+      result->hasGpuInstancing = true;
     }
     prepared.mesh = node.value("mesh", -1);
     prepared.skin = node.value("skin", -1);
@@ -733,7 +778,7 @@ PreparedAssets::prepare(const std::string &id,
       output.node = channel.at("target").at("node");
       require(output.node >= 0 && std::size_t(output.node) < nodes.size(),
               "animation target missing");
-      require(!nodes[output.node].contains("matrix"),
+      require(!result->nodes[output.node].hasMatrix,
               "animation requires TRS node");
       output.path = channel["target"].at("path");
       require(output.path == "translation" || output.path == "rotation" ||
@@ -777,7 +822,18 @@ PreparedAssets::prepare(const std::string &id,
 ModelPose sampleModel(const PreparedModel &model, std::size_t animation,
                       double seconds, bool loop) {
   require(std::isfinite(seconds) && seconds >= 0, "invalid animation time");
-  auto nodes = model.source.value("nodes", AssetJson::array());
+  struct NodeTrs {
+    std::array<float, 3> translation;
+    std::array<float, 4> rotation;
+    std::array<float, 3> scale;
+    bool animated = false;
+  };
+  std::vector<NodeTrs> nodeTrs;
+  nodeTrs.reserve(model.nodes.size());
+  for (const auto &node : model.nodes) {
+    nodeTrs.push_back(
+        NodeTrs{node.translation, node.rotation, node.scale, false});
+  }
   ModelPose pose;
   pose.world.resize(model.nodes.size(), identityMatrix());
   pose.joints.resize(model.skins.size());
@@ -800,6 +856,8 @@ ModelPose sampleModel(const PreparedModel &model, std::size_t animation,
                                (channel.times[right] - channel.times[left]),
                            0.0f, 1.0f);
       auto a = channel.values[left], b = channel.values[right];
+      auto &target = nodeTrs.at(static_cast<std::size_t>(channel.node));
+      target.animated = true;
       if (channel.path == "rotation") {
         float dot = 0;
         for (int k = 0; k < 4; ++k) {
@@ -832,13 +890,17 @@ ModelPose sampleModel(const PreparedModel &model, std::size_t animation,
         for (float &value : q) {
           value /= std::sqrt(norm);
         }
-        nodes[channel.node]["rotation"] = q;
+        target.rotation = q;
       } else {
         std::array<float, 3> v{};
         for (int k = 0; k < 3; ++k) {
           v[k] = a[k] + alpha * (b[k] - a[k]);
         }
-        nodes[channel.node][channel.path] = v;
+        if (channel.path == "translation") {
+          target.translation = v;
+        } else if (channel.path == "scale") {
+          target.scale = v;
+        }
       }
     }
   }
@@ -856,9 +918,16 @@ ModelPose sampleModel(const PreparedModel &model, std::size_t animation,
   }
   for (std::size_t i = 0; i < queue.size(); ++i) {
     auto [index, parent] = queue[i];
-    pose.world[index] = multiplyMatrix(parent, transform(nodes[index]));
-    for (int next : model.nodes[index].children) {
-      queue.emplace_back(next, pose.world[index]);
+    const auto idx = static_cast<std::size_t>(index);
+    const auto &node = model.nodes[idx];
+    const Matrix4 local =
+        (node.hasMatrix || !nodeTrs[idx].animated)
+            ? node.local
+            : trsMatrix(nodeTrs[idx].translation, nodeTrs[idx].rotation,
+                        nodeTrs[idx].scale);
+    pose.world[idx] = multiplyMatrix(parent, local);
+    for (int next : node.children) {
+      queue.emplace_back(next, pose.world[idx]);
     }
   }
   for (std::size_t i = 0; i < model.skins.size(); ++i) {

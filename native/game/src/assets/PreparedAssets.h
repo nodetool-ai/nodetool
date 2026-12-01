@@ -1,17 +1,32 @@
 #pragma once
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
-#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 namespace nodetool::game {
-using AssetJson = nlohmann::json;
 using Matrix4 = std::array<float, 16>;
+struct AssetImportSettings {
+  std::optional<std::size_t> maxVertices;
+  std::optional<std::size_t> maxIndices;
+  std::optional<std::size_t> maxNodes;
+  bool operator==(const AssetImportSettings &) const = default;
+};
+struct AssetManifestEntry {
+  std::string id;
+  std::string kind;
+  std::string path;
+  std::string digest;
+  std::size_t size = 0;
+  std::vector<std::string> dependencies;
+  std::optional<AssetImportSettings> importSettings;
+  bool operator==(const AssetManifestEntry &) const = default;
+};
 struct ModelVertex {
   std::array<float, 3> position{}, normal{};
   std::array<float, 2> uv{};
@@ -52,6 +67,10 @@ struct ModelNode {
   Matrix4 local;
   std::vector<int> children;
   int mesh = -1, skin = -1;
+  std::array<float, 3> translation{0.F, 0.F, 0.F};
+  std::array<float, 4> rotation{0.F, 0.F, 0.F, 1.F};
+  std::array<float, 3> scale{1.F, 1.F, 1.F};
+  bool hasMatrix = false;
 };
 struct ModelSkin {
   std::vector<int> joints;
@@ -76,7 +95,10 @@ struct PreparedModel {
   std::vector<int> roots;
   std::vector<ModelSkin> skins;
   std::vector<ModelAnimation> animations;
-  AssetJson source;
+  bool hasGpuInstancing = false;
+  bool hasMorphTargets = false;
+  bool hasNonOpaqueMaterial = false;
+  std::string sourceJson;
 };
 struct ModelPose {
   std::vector<Matrix4> world;
@@ -93,7 +115,8 @@ ModelPose sampleModel(const PreparedModel &model, std::size_t animation,
                       double seconds, bool loop = true);
 class PreparedAssets {
 public:
-  explicit PreparedAssets(std::filesystem::path root, AssetJson manifest,
+  explicit PreparedAssets(std::filesystem::path root,
+                          std::vector<AssetManifestEntry> manifest,
                           AssetLimits limits = {});
   std::shared_ptr<const PreparedModel>
   model(const std::string &id, const std::function<bool()> &cancelled = {});
@@ -103,10 +126,10 @@ public:
 
 private:
   std::filesystem::path root_;
-  AssetJson manifest_;
+  std::vector<AssetManifestEntry> manifest_;
   AssetLimits limits_;
   std::size_t loadedBytes_ = 0;
-  std::map<std::string, AssetJson> entries_;
+  std::map<std::string, AssetManifestEntry> entries_;
   std::map<std::string, std::shared_ptr<const std::vector<std::uint8_t>>>
       bytes_;
   std::map<std::string, std::shared_ptr<const PreparedModel>> models_;

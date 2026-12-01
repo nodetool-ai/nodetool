@@ -35,6 +35,7 @@ struct ComponentAttachResult {
 
 Json validateDocument(Json document);
 schema::NativeGameDocument validateDocumentTyped(const Json& rawDocument);
+schema::NativeGameDocument validateDocumentTyped(schema::NativeGameDocument document);
 
 ComponentAttachResult canAttachComponent(
     const schema::NativeGameDocument& document,
@@ -63,7 +64,7 @@ public:
     explicit Document(Json document);
     explicit Document(schema::NativeGameDocument document);
 
-    const Json& inspect() const;
+    Json inspect() const;
     const schema::NativeGameDocument& typed() const noexcept { return typed_; }
 
     Json transact(const Json& transaction);
@@ -82,14 +83,11 @@ private:
 
     schema::NativeGameDocument typed_;
     std::size_t typedApproxBytes_ = 0;
-    mutable Json jsonCache_;
-    mutable bool jsonCacheDirty_ = true;
     std::deque<HistoryEntry> past_;
     std::deque<HistoryEntry> future_;
     std::size_t historyBytes_ = 0;
 
     void pushPast(HistoryEntry entry);
-    Json commit(Json candidate, const Json& operations, bool history);
     void checkRevision(std::uint64_t expected) const;
 };
 

@@ -7,9 +7,11 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 using namespace nodetool::game;
 namespace {
+using AssetJson = nlohmann::json;
 void check(bool ok, const char *message) {
   if (!ok) {
     throw std::runtime_error(message);
@@ -41,15 +43,38 @@ void write(const std::filesystem::path &path,
   std::ofstream out(path, std::ios::binary);
   out.write(reinterpret_cast<const char *>(data.data()), data.size());
 }
-AssetJson entry(const std::string &id, const std::string &path,
-                const std::vector<std::uint8_t> &bytes,
-                const std::string &kind = "model") {
-  return {{"id", id},
-          {"path", path},
-          {"kind", kind},
-          {"digest", assetDigest(bytes)},
-          {"size", bytes.size()},
-          {"dependencies", AssetJson::array()}};
+AssetManifestEntry entry(const std::string &id, const std::string &path,
+                         const std::vector<std::uint8_t> &bytes,
+                         const std::string &kind = "model") {
+  return AssetManifestEntry{.id = id,
+                            .kind = kind,
+                            .path = path,
+                            .digest = assetDigest(bytes),
+                            .size = bytes.size(),
+                            .dependencies = {}};
+}
+std::vector<AssetManifestEntry> manifestFromJson(const AssetJson &assets) {
+  std::vector<AssetManifestEntry> out;
+  out.reserve(assets.size());
+  for (const auto &item : assets) {
+    AssetManifestEntry e;
+    e.id = item.at("id").get<std::string>();
+    e.kind = item.at("kind").get<std::string>();
+    e.path = item.at("path").get<std::string>();
+    e.digest = item.at("digest").get<std::string>();
+    e.size = item.at("size").get<std::size_t>();
+    e.dependencies = item.value("dependencies", std::vector<std::string>{});
+    if (item.contains("importSettings") && item.at("importSettings").is_object()) {
+      const auto &s = item.at("importSettings");
+      AssetImportSettings settings;
+      if (s.contains("maxVertices")) { settings.maxVertices = s.at("maxVertices").get<std::size_t>(); }
+      if (s.contains("maxIndices")) { settings.maxIndices = s.at("maxIndices").get<std::size_t>(); }
+      if (s.contains("maxNodes")) { settings.maxNodes = s.at("maxNodes").get<std::size_t>(); }
+      e.importSettings = settings;
+    }
+    out.push_back(std::move(e));
+  }
+  return out;
 }
 AssetJson modelJson() {
   return {
@@ -85,8 +110,8 @@ void materialChannels() {
     write(directory.path / "triangle.gltf", source);
     write(directory.path / "triangle.bin", bytes);
     auto modelEntry = entry("mesh", "triangle.gltf", source);
-    modelEntry["dependencies"] = {"buffer"};
-    PreparedAssets assets(directory.path, AssetJson::array({modelEntry, entry("buffer", "triangle.bin", bytes, "buffer")}));
+    modelEntry.dependencies = {"buffer"};
+    PreparedAssets assets(directory.path, {modelEntry, entry("buffer", "triangle.bin", bytes, "buffer")});
     return assets.model("mesh");
   };
   std::vector<std::uint8_t> positions;
@@ -161,7 +186,7 @@ int main(int argc, char **argv) {
     if (argc == 3) {
       std::ifstream documentFile(argv[1]);
       const auto document = AssetJson::parse(documentFile);
-      PreparedAssets admitted(argv[2], document.at("assets"));
+      PreparedAssets admitted(argv[2], manifestFromJson(document.at("assets")));
       AssetJson models = AssetJson::array();
       for (const auto &asset : document.at("assets")) {
         if (asset.at("kind") != "model") { continue; }
@@ -194,9 +219,9 @@ int main(int argc, char **argv) {
     auto source = encoded(json);
     write(dir.path / "triangle.gltf", source);
     auto modelEntry = entry("mesh", "triangle.gltf", source);
-    modelEntry["dependencies"] = {"buffer"};
-    auto manifest = AssetJson::array(
-        {modelEntry, entry("buffer", "triangle.bin", buffer, "buffer")});
+    modelEntry.dependencies = {"buffer"};
+    std::vector<AssetManifestEntry> manifest = {
+        modelEntry, entry("buffer", "triangle.bin", buffer, "buffer")};
     PreparedAssets assets(dir.path, manifest);
     auto first = assets.model("mesh");
     check(first->meshes[0][0].vertices.size() == 3, "triangle vertices");
@@ -232,8 +257,8 @@ int main(int argc, char **argv) {
       const auto data = encoded(candidate);
       write(dir.path / "material.gltf", data);
       auto sourceEntry = entry("material", "material.gltf", data);
-      sourceEntry["dependencies"] = {"material-buffer", "image"};
-      PreparedAssets prepared(dir.path, AssetJson::array({sourceEntry, entry("material-buffer", "material.bin", materialBuffer, "buffer"), entry("image", "pixel.png", imageBytes, "image")}));
+      sourceEntry.dependencies = {"material-buffer", "image"};
+      PreparedAssets prepared(dir.path, {sourceEntry, entry("material-buffer", "material.bin", materialBuffer, "buffer"), entry("image", "pixel.png", imageBytes, "image")});
       return prepared.model("material");
     };
     const auto materialModel = prepareMaterial(textured);
@@ -294,7 +319,7 @@ int main(int argc, char **argv) {
     imageWord(static_cast<std::uint32_t>(materialBuffer.size())); imageWord(0x004e4942);
     imageGlb.insert(imageGlb.end(), materialBuffer.begin(), materialBuffer.end());
     write(dir.path / "image.glb", imageGlb);
-    PreparedAssets embeddedImageAssets(dir.path, AssetJson::array({entry("image-model", "image.glb", imageGlb)}));
+    PreparedAssets embeddedImageAssets(dir.path, {entry("image-model", "image.glb", imageGlb)});
     const auto embeddedImageModel = embeddedImageAssets.model("image-model");
     const auto &embeddedImageSource = embeddedImageModel->images[0].source;
     check(embeddedImageSource && embeddedImageSource->assetId == "image-model" && embeddedImageSource->offset == 28 + embeddedImageJson.size() + 96 && embeddedImageSource->length == imageBytes.size() && embeddedImageSource->digest == assetDigest(imageBytes), "Embedded GLB image source uses absolute BIN payload file offset");
@@ -323,25 +348,34 @@ int main(int argc, char **argv) {
       rejects([&] { prepareMaterial(invalid); });
     }
     auto badManifest = manifest;
-    badManifest[0]["digest"] = std::string(64, '0');
+    badManifest[0].digest = std::string(64, '0');
     rejects([&] {
       PreparedAssets invalid(dir.path, badManifest);
       invalid.model("mesh");
     });
     badManifest = manifest;
-    badManifest[0]["size"] = 1;
+    badManifest[0].digest = "not-a-hex-digest";
+    rejects([&] { PreparedAssets invalid(dir.path, badManifest); });
+    badManifest = manifest;
+    badManifest[0].id = "";
+    rejects([&] { PreparedAssets invalid(dir.path, badManifest); });
+    badManifest = manifest;
+    badManifest[0].kind = "unknown";
+    rejects([&] { PreparedAssets invalid(dir.path, badManifest); });
+    badManifest = manifest;
+    badManifest[0].size = 1;
     rejects([&] {
       PreparedAssets invalid(dir.path, badManifest);
       invalid.model("mesh");
     });
     badManifest = manifest;
-    badManifest[0]["path"] = "../triangle.gltf";
+    badManifest[0].path = "../triangle.gltf";
     rejects([&] {
       PreparedAssets invalid(dir.path, badManifest);
       invalid.model("mesh");
     });
     badManifest = manifest;
-    badManifest[0]["dependencies"] = AssetJson::array();
+    badManifest[0].dependencies = {};
     rejects([&] {
       PreparedAssets invalid(dir.path, badManifest);
       invalid.model("mesh");
@@ -350,8 +384,8 @@ int main(int argc, char **argv) {
       auto data = encoded(candidate);
       write(dir.path / "bad.gltf", data);
       auto e = entry("bad", "bad.gltf", data);
-      e["dependencies"] = {"buffer"};
-      PreparedAssets invalid(dir.path, AssetJson::array({e, manifest[1]}));
+      e.dependencies = {"buffer"};
+      PreparedAssets invalid(dir.path, {e, manifest[1]});
       invalid.model("bad");
     };
     auto bad = json;
@@ -412,7 +446,7 @@ int main(int argc, char **argv) {
     glb.insert(glb.end(), buffer.begin(), buffer.end());
     write(dir.path / "embedded.glb", glb);
     PreparedAssets embedded(
-        dir.path, AssetJson::array({entry("embedded", "embedded.glb", glb)}));
+        dir.path, {entry("embedded", "embedded.glb", glb)});
     check(embedded.model("embedded")->meshes[0][0].vertices.size() == 3,
           "GLB embedded geometry");
     auto broken = glb;
@@ -420,7 +454,7 @@ int main(int argc, char **argv) {
     write(dir.path / "broken.glb", broken);
     rejects([&] {
       PreparedAssets invalid(
-          dir.path, AssetJson::array({entry("broken", "broken.glb", broken)}));
+          dir.path, {entry("broken", "broken.glb", broken)});
       invalid.model("broken");
     });
 
@@ -471,10 +505,10 @@ int main(int argc, char **argv) {
     auto skinSource = encoded(skinned);
     write(dir.path / "skin.gltf", skinSource);
     auto skinEntry = entry("skin", "skin.gltf", skinSource);
-    skinEntry["dependencies"] = {"skinBuffer"};
+    skinEntry.dependencies = {"skinBuffer"};
     PreparedAssets skinAssets(
-        dir.path, AssetJson::array({skinEntry, entry("skinBuffer", "skin.bin",
-                                                     skinBuffer, "buffer")}));
+        dir.path, {skinEntry, entry("skinBuffer", "skin.bin",
+                                    skinBuffer, "buffer")});
     auto skinModel = skinAssets.model("skin");
     check(sampleModel(*skinModel, 0, 0.5).joints[0][0][12] == 1,
           "parsed skin joint animation");
@@ -483,7 +517,6 @@ int main(int argc, char **argv) {
     // Animation sampling is pure and seeking back does not preserve hidden
     // mixer state.
     PreparedModel animated;
-    animated.source = {{"nodes", AssetJson::array({AssetJson::object()})}};
     animated.nodes = {ModelNode{identityMatrix(), {}, -1, -1}};
     ModelAnimation clip;
     clip.duration = 1;

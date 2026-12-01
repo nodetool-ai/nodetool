@@ -55,13 +55,12 @@ int main() {
       std::ofstream f(root / "tone.wav", std::ios::binary);
       f.write(reinterpret_cast<const char *>(wav.data()), wav.size());
     }
-    const nlohmann::json manifest =
-        nlohmann::json::array({{{"id", "tone"},
-                                {"kind", "audio"},
-                                {"digest", assetDigest(wav)},
-                                {"path", "tone.wav"},
-                                {"size", wav.size()},
-                                {"dependencies", nlohmann::json::array()}}});
+    const std::vector<AssetManifestEntry> manifest = {
+        AssetManifestEntry{.id = "tone",
+                           .kind = "audio",
+                           .path = "tone.wav",
+                           .digest = assetDigest(wav),
+                           .size = wav.size()}};
     PreparedAssets assets(root, manifest);
     const auto doc3d = makeDoc3D("tone");
     const auto doc2d = makeDoc2D("tone");
@@ -222,7 +221,7 @@ int main() {
     }
 
     auto wrong = manifest;
-    wrong[0]["digest"] = std::string(64, '0');
+    wrong[0].digest = std::string(64, '0');
     PreparedAssets corrupt(root, wrong);
     PlayerAudio broken(corrupt, doc3d, true);
     if (broken.reportTyped().diagnostics.empty()) {

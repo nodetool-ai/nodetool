@@ -844,12 +844,43 @@ SkyReport3D skyReportFromJson(const Json &value) {
   out.iblReady = value.value("iblReady", false);
   out.intensity = value.value("intensity", 1.0f);
   out.error = value.value("error", std::string{});
+  if (value.contains("builds")) {
+    const auto &b = value.at("builds");
+    if (b.is_number_unsigned()) {
+      out.builds = b.get<std::size_t>();
+    } else if (b.is_number_integer() && b.get<std::int64_t>() >= 0) {
+      out.builds = static_cast<std::size_t>(b.get<std::int64_t>());
+    }
+  }
+  if (value.contains("textureBytes")) {
+    const auto &t = value.at("textureBytes");
+    if (t.is_number_unsigned()) {
+      out.textureBytes = t.get<std::size_t>();
+    } else if (t.is_number_integer() && t.get<std::int64_t>() >= 0) {
+      out.textureBytes = static_cast<std::size_t>(t.get<std::int64_t>());
+    }
+  }
+  if (value.contains("maxMip") && value.at("maxMip").is_number_integer()) {
+    out.maxMip = value.at("maxMip").get<int>();
+  }
+  if (value.contains("ggxSamples") &&
+      value.at("ggxSamples").is_number_integer()) {
+    out.ggxSamples = value.at("ggxSamples").get<int>();
+  }
   return out;
 }
 
 Json skyReportToJson(const SkyReport3D &report) {
-  Json out = {{"mode", report.mode}, {"iblReady", report.iblReady}, {"intensity", report.intensity}};
+  Json out = {{"mode", report.mode},
+              {"iblReady", report.iblReady},
+              {"intensity", report.intensity}};
   if (!report.error.empty()) { out["error"] = report.error; }
+  if (report.builds.has_value()) { out["builds"] = *report.builds; }
+  if (report.textureBytes.has_value()) {
+    out["textureBytes"] = *report.textureBytes;
+  }
+  if (report.maxMip.has_value()) { out["maxMip"] = *report.maxMip; }
+  if (report.ggxSamples.has_value()) { out["ggxSamples"] = *report.ggxSamples; }
   return out;
 }
 
@@ -932,12 +963,108 @@ RenderReport renderReportFromJson(const Json &value) {
   if (value.contains("postfx") && value.at("postfx").is_object()) {
     out.postfx = postfxReportFromJson(value.at("postfx"));
   }
+
+  const auto readSize = [&](const char *key, std::optional<std::size_t> &dst) {
+    const auto it = value.find(key);
+    if (it == value.end()) { return; }
+    if (it->is_number_unsigned()) {
+      dst = it->get<std::size_t>();
+    } else if (it->is_number_integer()) {
+      const auto signedVal = it->get<std::int64_t>();
+      if (signedVal >= 0) { dst = static_cast<std::size_t>(signedVal); }
+    }
+  };
+  const auto readInt = [&](const char *key, std::optional<int> &dst) {
+    const auto it = value.find(key);
+    if (it != value.end() && it->is_number_integer()) {
+      dst = it->get<int>();
+    }
+  };
+  const auto readDouble = [&](const char *key, std::optional<double> &dst) {
+    const auto it = value.find(key);
+    if (it != value.end() && it->is_number()) {
+      dst = it->get<double>();
+    }
+  };
+  const auto readBool = [&](const char *key, std::optional<bool> &dst) {
+    const auto it = value.find(key);
+    if (it != value.end() && it->is_boolean()) {
+      dst = it->get<bool>();
+    }
+  };
+  const auto readString = [&](const char *key,
+                              std::optional<std::string> &dst) {
+    const auto it = value.find(key);
+    if (it != value.end() && it->is_string()) {
+      dst = it->get<std::string>();
+    }
+  };
+
+  readString("device", out.device);
+  readBool("loading", out.loading);
+  readInt("width", out.width);
+  readInt("height", out.height);
+  readSize("vertices", out.vertices);
+  readDouble("renderCpuMs", out.renderCpuMs);
+  readBool("gpuTimestampsSupported", out.gpuTimestampsSupported);
+  readDouble("gpuFrameMs", out.gpuFrameMs);
+  if (value.contains("camera") && value.at("camera").is_object()) {
+    out.camera = schema::fromJson_NativeGameFixedCamera(value.at("camera"));
+  }
+  readInt("shadowMapSize", out.shadowMapSize);
+
+  readSize("pointLights", out.pointLights);
+  readSize("preparedImages", out.preparedImages);
+
+  readSize("passes", out.passes);
+  readSize("targetBytes", out.targetBytes);
+  readSize("maxTargetBytes", out.maxTargetBytes);
+  readString("smaa", out.smaa);
+  readInt("bloomMips", out.bloomMips);
+  readSize("shadowTextureBytes", out.shadowTextureBytes);
+  readSize("scenePipelineCount", out.scenePipelineCount);
+  readSize("sceneMeshCount", out.sceneMeshCount);
+  readSize("dynamicMeshAllocations", out.dynamicMeshAllocations);
+  readSize("sceneImageTextureCount", out.sceneImageTextureCount);
+  readSize("triangles", out.triangles);
+  readSize("particleBytes", out.particleBytes);
+  if (value.contains("decalDiagnostics") &&
+      value.at("decalDiagnostics").is_array()) {
+    std::vector<std::string> diags;
+    for (const auto &entry : value.at("decalDiagnostics")) {
+      if (entry.is_string()) { diags.push_back(entry.get<std::string>()); }
+    }
+    out.decalDiagnostics = std::move(diags);
+  }
+  readSize("meshBytes", out.meshBytes);
+  readSize("texturePixels", out.texturePixels);
+  readSize("imageGpuBytes", out.imageGpuBytes);
+  readSize("imageGpuByteBudget", out.imageGpuByteBudget);
+  readSize("sceneTriangles", out.sceneTriangles);
+  readSize("shadowTriangles", out.shadowTriangles);
+  readSize("sceneDrawCalls", out.sceneDrawCalls);
+  readSize("shadowDrawCalls", out.shadowDrawCalls);
+  readSize("fullscreenDrawCalls", out.fullscreenDrawCalls);
+  readSize("totalDrawCalls", out.totalDrawCalls);
+  readSize("totalTriangles", out.totalTriangles);
+  readString("geometryCountScope", out.geometryCountScope);
+  readSize("shadowLayers", out.shadowLayers);
+  readInt("lights", out.lights);
+  readString("pipeline", out.pipeline);
+  readBool("gpuSkinning", out.gpuSkinning);
+  readSize("skinnedDraws", out.skinnedDraws);
+  readSize("skinnedSkeletons", out.skinnedSkeletons);
+  readSize("skinPaletteBytes", out.skinPaletteBytes);
+  readSize("instancedBatches", out.instancedBatches);
+  readSize("instancedEntities", out.instancedEntities);
+  readSize("instanceBufferBytes", out.instanceBufferBytes);
+  readBool("gtaoEnabled", out.gtaoEnabled);
+  readSize("gtaoTextureBytes", out.gtaoTextureBytes);
   return out;
 }
 
 Json renderReportToJson(const RenderReport &report) {
   Json out = Json::object();
-  for (const auto &[k, v] : report.extras) { out[k] = schema::toJson(v); }
   if (!report.backend.empty()) { out["backend"] = report.backend; }
   if (!report.dimension.empty()) { out["dimension"] = report.dimension; }
   out["tick"] = report.tick;
@@ -948,19 +1075,146 @@ Json renderReportToJson(const RenderReport &report) {
   if (report.sky.has_value()) { out["sky"] = skyReportToJson(*report.sky); }
   if (report.postfx.has_value()) { out["postfx"] = postfxReportToJson(*report.postfx); }
   if (!report.error.empty()) { out["error"] = report.error; }
+
+  const auto writeOpt = [&](const char *key, const auto &opt) {
+    if (opt.has_value()) { out[key] = *opt; }
+  };
+
+  writeOpt("device", report.device);
+  writeOpt("loading", report.loading);
+  writeOpt("width", report.width);
+  writeOpt("height", report.height);
+  writeOpt("vertices", report.vertices);
+  writeOpt("renderCpuMs", report.renderCpuMs);
+  writeOpt("gpuTimestampsSupported", report.gpuTimestampsSupported);
+  writeOpt("gpuFrameMs", report.gpuFrameMs);
+  if (report.camera.has_value()) {
+    auto cam = *report.camera;
+    cam.omittedFields_.reset();
+    out["camera"] = schema::toJson_NativeGameFixedCamera(cam);
+  }
+  writeOpt("shadowMapSize", report.shadowMapSize);
+
+  writeOpt("pointLights", report.pointLights);
+  writeOpt("preparedImages", report.preparedImages);
+
+  writeOpt("passes", report.passes);
+  writeOpt("targetBytes", report.targetBytes);
+  writeOpt("maxTargetBytes", report.maxTargetBytes);
+  writeOpt("smaa", report.smaa);
+  writeOpt("bloomMips", report.bloomMips);
+  writeOpt("shadowTextureBytes", report.shadowTextureBytes);
+  writeOpt("scenePipelineCount", report.scenePipelineCount);
+  writeOpt("sceneMeshCount", report.sceneMeshCount);
+  writeOpt("dynamicMeshAllocations", report.dynamicMeshAllocations);
+  writeOpt("sceneImageTextureCount", report.sceneImageTextureCount);
+  writeOpt("triangles", report.triangles);
+  writeOpt("particleBytes", report.particleBytes);
+  if (report.decalDiagnostics.has_value()) {
+    Json arr = Json::array();
+    for (const auto &entry : *report.decalDiagnostics) {
+      arr.push_back(entry);
+    }
+    out["decalDiagnostics"] = std::move(arr);
+  }
+  writeOpt("meshBytes", report.meshBytes);
+  writeOpt("texturePixels", report.texturePixels);
+  writeOpt("imageGpuBytes", report.imageGpuBytes);
+  writeOpt("imageGpuByteBudget", report.imageGpuByteBudget);
+  writeOpt("sceneTriangles", report.sceneTriangles);
+  writeOpt("shadowTriangles", report.shadowTriangles);
+  writeOpt("sceneDrawCalls", report.sceneDrawCalls);
+  writeOpt("shadowDrawCalls", report.shadowDrawCalls);
+  writeOpt("fullscreenDrawCalls", report.fullscreenDrawCalls);
+  writeOpt("totalDrawCalls", report.totalDrawCalls);
+  writeOpt("totalTriangles", report.totalTriangles);
+  writeOpt("geometryCountScope", report.geometryCountScope);
+  writeOpt("shadowLayers", report.shadowLayers);
+  writeOpt("lights", report.lights);
+  writeOpt("pipeline", report.pipeline);
+  writeOpt("gpuSkinning", report.gpuSkinning);
+  writeOpt("skinnedDraws", report.skinnedDraws);
+  writeOpt("skinnedSkeletons", report.skinnedSkeletons);
+  writeOpt("skinPaletteBytes", report.skinPaletteBytes);
+  writeOpt("instancedBatches", report.instancedBatches);
+  writeOpt("instancedEntities", report.instancedEntities);
+  writeOpt("instanceBufferBytes", report.instanceBufferBytes);
+  writeOpt("gtaoEnabled", report.gtaoEnabled);
+  writeOpt("gtaoTextureBytes", report.gtaoTextureBytes);
   return out;
 }
 
 Json renderReportToBoundaryJson(const RenderReport &report) {
   Json out = renderReportToJson(report);
-  if (out.contains("__skyDetails")) {
-    if (out.contains("sky") && out["sky"].is_object() &&
-        out["__skyDetails"].is_object()) {
-      out["sky"].update(out["__skyDetails"]);
+  if (report.sky.has_value() && out.contains("sky") && out["sky"].is_object()) {
+    if (report.sky->builds.has_value() ||
+        report.sky->textureBytes.has_value() ||
+        report.sky->maxMip.has_value() ||
+        report.sky->ggxSamples.has_value()) {
+      out["sky"]["enabled"] = report.sky->iblReady;
     }
-    out.erase("__skyDetails");
   }
   return out;
+}
+
+Json tickTimingsToJson(const TickTimings &timings) {
+  if (!timings.recorded) {
+    return Json::object();
+  }
+  return {
+      {"inputMs", timings.inputMs},
+      {"checkpointMs", timings.checkpointMs},
+      {"scriptsMs", timings.scriptsMs},
+      {"commandsMs", timings.commandsMs},
+      {"physicsMs", timings.physicsMs},
+      {"spatialSyncMs", timings.spatialSyncMs},
+      {"lateUpdateMs", timings.lateUpdateMs},
+      {"gameplayMs", timings.gameplayMs},
+      {"presentationMs", timings.presentationMs},
+      {"totalMs", timings.totalMs},
+  };
+}
+
+UiWidgetOverride uiWidgetOverrideFromJson(const Json &value) {
+  UiWidgetOverride out;
+  if (!value.is_object()) { return out; }
+  if (value.contains("text") && value.at("text").is_string()) {
+    out.text = value.at("text").get<std::string>();
+  }
+  if (value.contains("value") && value.at("value").is_number()) {
+    out.value = value.at("value").get<double>();
+  }
+  if (value.contains("max") && value.at("max").is_number()) {
+    out.max = value.at("max").get<double>();
+  }
+  if (value.contains("visible") && value.at("visible").is_boolean()) {
+    out.visible = value.at("visible").get<bool>();
+  }
+  return out;
+}
+
+Json uiWidgetOverrideToJson(const UiWidgetOverride &overrideValue) {
+  Json out = Json::object();
+  if (overrideValue.text.has_value()) { out["text"] = *overrideValue.text; }
+  if (overrideValue.value.has_value()) { out["value"] = *overrideValue.value; }
+  if (overrideValue.max.has_value()) { out["max"] = *overrideValue.max; }
+  if (overrideValue.visible.has_value()) {
+    out["visible"] = *overrideValue.visible;
+  }
+  return out;
+}
+
+Json sessionInspectionToJson(const SessionInspection &inspection) {
+  return {
+      {"tick", inspection.tick},
+      {"generation", inspection.generation},
+      {"sceneId", inspection.sceneId},
+      {"entities", inspection.entities},
+      {"score", inspection.score},
+      {"faulted", inspection.faulted},
+      {"irrecoverable", inspection.irrecoverable},
+      {"dimension", inspection.dimension},
+  };
 }
 
 } // namespace nodetool::game::boundary
