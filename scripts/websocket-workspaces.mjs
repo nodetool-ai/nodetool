@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
@@ -34,7 +34,10 @@ function readWorkspaces() {
 
     byName.set(packageJson.name, {
       dir: workspaceDir,
-      dependencies: Object.keys(packageJson.dependencies ?? {}),
+      dependencies: Object.keys({
+        ...packageJson.dependencies,
+        ...packageJson.devDependencies,
+      }),
     });
   }
 
@@ -105,3 +108,33 @@ export const electronWorkspaces = buildOrderFrom(
   Object.keys({ ...electronPackage.dependencies, ...electronPackage.devDependencies })
     .filter((name) => workspacesByName.has(name))
 );
+
+// The graph runner guest bundle imports workspace packages from their dist/
+// outputs both directly at build time and via esbuild bundling.
+function readGuestRootWorkspaces() {
+  const roots = new Set();
+  const guestDir = resolve(rootDir, "native/graph-runner/guest");
+  const files = [];
+  if (existsSync(guestDir)) {
+    for (const entry of readdirSync(guestDir, { recursive: true, withFileTypes: true })) {
+      if (entry.isFile() && /\.(mjs|cjs)$/.test(entry.name)) {
+        files.push(resolve(entry.parentPath, entry.name));
+      }
+    }
+  }
+  const parityModules = resolve(rootDir, "native/graph-runner/parity/modules.mjs");
+  if (existsSync(parityModules)) {
+    files.push(parityModules);
+  }
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(/@nodetool-ai\/[a-z0-9-]+/g)) {
+      if (workspacesByName.has(match[0])) {
+        roots.add(match[0]);
+      }
+    }
+  }
+  return [...roots].sort();
+}
+
+export const guestWorkspaces = buildOrderFrom(readGuestRootWorkspaces());
