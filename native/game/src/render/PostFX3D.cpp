@@ -161,8 +161,9 @@ struct PostFX3D::State {
   std::unique_ptr<QRhiBuffer> vertices;
   std::unique_ptr<QRhiSampler> linear, nearest;
   std::array<std::unique_ptr<QRhiTexture>, 2> lookups;
-  Pass bright, composite, add, tone, vignette, edges, weights, blend;
-  std::array<Pass, 5> horizontal, vertical;
+  Pass add, tone, vignette, edges, weights, blend;
+  std::array<Pass, BloomMips> downsample;
+  std::array<Pass, BloomMips - 1> upsample;
   int completedPasses = 0;
   PostFXReport3D report;
 };
@@ -177,7 +178,22 @@ QRhiTexture *PostFX3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiTexture
   if (!post.enabled || post.toneMapping != "agx" || post.antialias != "smaa") { throw Error("unavailable_capability", "Native postFX supports explicit AgX and SMAA"); }
   if (state_->rhi != rhi || state_->size != size) {
     reset(); auto replacement = std::make_unique<State>(); auto &n = *replacement; n.rhi = rhi; n.size = size;
-    n.bytes = quint64(size.width()) * quint64(size.height()) * 56 + 160 * 560 * 4 + 66 * 33 * 4;
+    const auto computeTargetBytes = [](QSize s) -> quint64 {
+      quint64 total = 160ULL * 560ULL * 4ULL + 66ULL * 33ULL * 4ULL;
+      const auto addBytes = [&](QSize ts, QRhiTexture::Format fmt) {
+        total += quint64(ts.width()) * quint64(ts.height()) * (fmt == QRhiTexture::RGBA8 ? 4ULL : 8ULL);
+      };
+      QSize mip((s.width() + 1) / 2, (s.height() + 1) / 2);
+      for (int i = 0; i < BloomMips; ++i) {
+        addBytes(mip, QRhiTexture::RGBA16F);
+        if (i < BloomMips - 1) { addBytes(mip, QRhiTexture::RGBA16F); }
+        mip = QSize((mip.width() + 1) / 2, (mip.height() + 1) / 2);
+      }
+      for (int i = 0; i < 5; ++i) { addBytes(s, QRhiTexture::RGBA16F); }
+      addBytes(s, QRhiTexture::RGBA8);
+      return total;
+    };
+    n.bytes = computeTargetBytes(size);
     if (size.width() > 8192 || size.height() > 8192 || n.bytes > MaxTargetBytes) { throw Error("resource_limit", "Native postFX target budget exceeded"); }
     if (!rhi->isTextureFormatSupported(QRhiTexture::RGBA16F)) { throw Error("unavailable_capability", "Native postFX requires renderable half-float textures"); }
     n.vertices.reset(rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, 15 * sizeof(float)));
@@ -198,16 +214,23 @@ QRhiTexture *PostFX3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiTexture
     const QString vert = QStringLiteral(":/game/shaders/postfx.vert.qsb");
     const QString frag = QStringLiteral(":/game/shaders/postfx.frag.qsb");
     const auto make = [&](Pass &pass, QSize targetSize, QRhiTexture::Format format = QRhiTexture::RGBA16F) { pass.create(rhi, targetSize, format, vert, frag); };
-    QSize mip((size.width() + 1) / 2, (size.height() + 1) / 2); make(n.bright, mip);
-    for (int i = 0; i < 5; ++i) { make(n.horizontal[i], mip); make(n.vertical[i], mip); mip = QSize((mip.width() + 1) / 2, (mip.height() + 1) / 2); }
-    make(n.composite, n.bright.output.texture->pixelSize()); make(n.add, size); make(n.tone, size); make(n.vignette, size);
+    QSize mip((size.width() + 1) / 2, (size.height() + 1) / 2);
+    for (int i = 0; i < BloomMips; ++i) {
+      make(n.downsample[i], mip);
+      if (i < BloomMips - 1) { make(n.upsample[i], mip); }
+      mip = QSize((mip.width() + 1) / 2, (mip.height() + 1) / 2);
+    }
+    make(n.add, size); make(n.tone, size); make(n.vignette, size);
     n.edges.create(rhi, size, QRhiTexture::RGBA16F, QStringLiteral(":/game/shaders/postfx_smaa_edges.vert.qsb"), QStringLiteral(":/game/shaders/postfx_smaa_edges.frag.qsb"));
     n.weights.create(rhi, size, QRhiTexture::RGBA16F, QStringLiteral(":/game/shaders/postfx_smaa_weights.vert.qsb"), QStringLiteral(":/game/shaders/postfx_smaa_weights.frag.qsb"));
     n.blend.create(rhi, size, QRhiTexture::RGBA8, QStringLiteral(":/game/shaders/postfx_smaa_blend.vert.qsb"), QStringLiteral(":/game/shaders/postfx_smaa_blend.frag.qsb"));
-    n.bytes = 160 * 560 * 4 + 66 * 33 * 4;
-    const auto count = [&](const Pass &pass) { const auto pixels = pass.output.texture->pixelSize(); n.bytes += quint64(pixels.width()) * quint64(pixels.height()) * (pass.output.texture->format() == QRhiTexture::RGBA8 ? 4 : 8); };
-    for (const auto *pass : {&n.bright, &n.composite, &n.add, &n.tone, &n.vignette, &n.edges, &n.weights, &n.blend}) { count(*pass); }
-    for (int i = 0; i < 5; ++i) { count(n.horizontal[i]); count(n.vertical[i]); }
+    n.bytes = 160ULL * 560ULL * 4ULL + 66ULL * 33ULL * 4ULL;
+    const auto count = [&](const Pass &pass) { const auto pixels = pass.output.texture->pixelSize(); n.bytes += quint64(pixels.width()) * quint64(pixels.height()) * (pass.output.texture->format() == QRhiTexture::RGBA8 ? 4ULL : 8ULL); };
+    for (const auto *pass : {&n.add, &n.tone, &n.vignette, &n.edges, &n.weights, &n.blend}) { count(*pass); }
+    for (int i = 0; i < BloomMips; ++i) {
+      count(n.downsample[i]);
+      if (i < BloomMips - 1) { count(n.upsample[i]); }
+    }
     state_ = std::move(replacement);
   }
   auto &n = *state_; n.completedPasses = 0;
@@ -219,24 +242,45 @@ QRhiTexture *PostFX3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiTexture
     ++n.completedPasses; return pass.run(rhi, cb, n.vertices.get(), inputs, n.linear.get(), n.nearest.get(), data, special);
   };
   const auto regular = [&](Pass &pass, int operation, std::initializer_list<QRhiTexture *> inputs) {
-    std::array<QRhiTexture *, 5> bound{}; std::fill(bound.begin(), bound.end(), *inputs.begin()); std::copy(inputs.begin(), inputs.end(), bound.begin()); return run(pass, operation, bound);
+    std::array<QRhiTexture *, 2> bound{}; std::fill(bound.begin(), bound.end(), *inputs.begin()); std::copy(inputs.begin(), inputs.end(), bound.begin()); return run(pass, operation, bound);
   };
   auto *color = hdrInput;
   if (post.bloom.has_value()) {
     const auto &bloom = *post.bloom;
-    data.p1[0] = static_cast<float>(bloom.threshold);
-    data.p1[2] = static_cast<float>(bloom.intensity);
-    data.p1[3] = static_cast<float>(bloom.radius);
-    data.p2[3] = static_cast<float>(bloom.softness);
-    color = regular(n.bright, 0, {hdrInput}); constexpr std::array<int, 5> kernels{6,10,14,18,22};
-    for (int i = 0; i < 5; ++i) {
-      const double sigma = double(kernels[i]) / 3.0; data.p0[1] = float(kernels[i]);
-      for (int j = 0; j < kernels[i]; ++j) { data.weights[j][0] = static_cast<float>(.39894 * std::exp(-.5 * j * j / (sigma * sigma)) / sigma); }
-      data.p0[2] = 1; data.p0[3] = 0; color = regular(n.horizontal[i], 1, {color});
-      data.p0[2] = 0; data.p0[3] = 1; color = regular(n.vertical[i], 1, {color});
+    const float radius = std::clamp(static_cast<float>(bloom.radius), 0.0f, 1.0f);
+    const float scatter = 0.4f + (0.95f - 0.4f) * radius;
+    float pyramidGain = 1.0f;
+    float scatterPower = 1.0f;
+    for (int i = 1; i < BloomMips; ++i) {
+      scatterPower *= scatter;
+      pyramidGain += scatterPower;
     }
-    color = regular(n.composite, 2, {n.vertical[0].output.texture.get(), n.vertical[1].output.texture.get(), n.vertical[2].output.texture.get(), n.vertical[3].output.texture.get(), n.vertical[4].output.texture.get()});
-    color = regular(n.add, 3, {hdrInput, color});
+    data.p1[0] = static_cast<float>(bloom.threshold);
+    data.p1[2] = static_cast<float>(bloom.intensity) / pyramidGain;
+    data.p1[3] = radius;
+    data.p2[3] = static_cast<float>(bloom.softness);
+
+    auto *src = hdrInput;
+    for (int i = 0; i < BloomMips; ++i) {
+      const auto srcSize = src->pixelSize();
+      data.p0[2] = 1.0f / static_cast<float>(srcSize.width());
+      data.p0[3] = 1.0f / static_cast<float>(srcSize.height());
+      src = regular(n.downsample[i], i == 0 ? 0 : 1, {src});
+    }
+
+    data.p0[1] = scatter;
+    auto *lower = n.downsample[BloomMips - 1].output.texture.get();
+    for (int i = BloomMips - 2; i >= 0; --i) {
+      const auto lowerSize = lower->pixelSize();
+      data.p0[2] = 1.0f / static_cast<float>(lowerSize.width());
+      data.p0[3] = 1.0f / static_cast<float>(lowerSize.height());
+      lower = regular(n.upsample[i], 2, {lower, n.downsample[i].output.texture.get()});
+    }
+
+    const auto bloomSize = lower->pixelSize();
+    data.p0[2] = 1.0f / static_cast<float>(bloomSize.width());
+    data.p0[3] = 1.0f / static_cast<float>(bloomSize.height());
+    color = regular(n.add, 3, {hdrInput, lower});
   }
   color = regular(n.tone, 4, {color});
   if (post.vignette.has_value()) {

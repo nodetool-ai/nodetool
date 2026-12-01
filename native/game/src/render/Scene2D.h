@@ -20,7 +20,8 @@ RenderImages prepareImagesTyped(
     PreparedAssets &assets,
     std::span<const schema::NativeGameAsset> manifest);
 
-// Render thread only. Owns QRhi 2D pipelines, buffers, samplers, and textures.
+// Thread affinity: Qt RHI render thread only.
+// Owns QRhi 2D pipelines, dynamic batch buffers, samplers, and textures.
 class Scene2D {
 public:
   Scene2D();

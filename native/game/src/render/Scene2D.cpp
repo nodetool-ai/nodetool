@@ -31,15 +31,21 @@ static void initializeScene2DShaders() {
 namespace nodetool::game {
 namespace {
 constexpr int MaxVertices2D = 1'000'000;
+constexpr std::size_t MaxQuads2D = MaxVertices2D / 6;
+constexpr std::size_t InitialQuadCapacity2D = 1024;
 
 struct SpriteVertex {
   float x, y, u, v, r, g, b, a, wx, wy, unlit;
 };
 
 struct Batch {
-  int first, count;
+  std::uint32_t firstQuad = 0;
+  std::uint32_t quadCount = 0;
   std::string asset;
-  bool linear, additive;
+  bool linear = false;
+  bool additive = false;
+  bool unlit = false;
+  bool batchable = true;
 };
 
 struct DrawQuad {
@@ -204,7 +210,11 @@ struct Scene2D::State {
   // Shared with GameViewport/editor so immutable decoded images are reused
   // across frames without duplicating raster buffers on the render thread.
   std::shared_ptr<const RenderImages> images;
-  std::unique_ptr<QRhiBuffer> vertices, lights;
+  std::unique_ptr<QRhiBuffer> vertices, indices, lights;
+  std::size_t quadCapacity = 0;
+  std::vector<SpriteVertex> vertexStaging;
+  std::vector<std::uint32_t> indexStaging;
+  std::vector<Batch> batches;
   std::array<std::unique_ptr<QRhiSampler>, 2> samplers;
   struct Surface {
     std::unique_ptr<QRhiTexture> texture;
@@ -229,13 +239,10 @@ RenderReport Scene2D::renderTyped(
     auto &n = *state_;
     n.rhi = rhi;
     n.samples = target->sampleCount();
-    n.vertices.reset(rhi->newBuffer(QRhiBuffer::Dynamic,
-                                    QRhiBuffer::VertexBuffer,
-                                    MaxVertices2D * sizeof(SpriteVertex)));
     n.lights.reset(rhi->newBuffer(QRhiBuffer::Dynamic,
                                   QRhiBuffer::UniformBuffer,
                                   65 * 4 * sizeof(float)));
-    if (!n.vertices->create() || !n.lights->create()) {
+    if (!n.lights->create()) {
       throw Error("render", "2D buffers unavailable");
     }
     for (int i = 0; i < 2; ++i) {
@@ -382,8 +389,8 @@ RenderReport Scene2D::renderTyped(
   const double width = std::max(viewWidth, viewHeight * aspect);
   const double height = std::max(viewHeight, viewWidth / aspect);
 
-  std::vector<SpriteVertex> vertices;
-  std::vector<Batch> batches;
+  n.vertexStaging.clear();
+  n.batches.clear();
   struct Item {
     std::int64_t layer = 0;
     bool isBackground = false;
@@ -394,7 +401,7 @@ RenderReport Scene2D::renderTyped(
   };
   std::vector<Item> items;
   const auto appendItem = [&](Item item) {
-    if (items.size() >= MaxVertices2D / 6 - 1) {
+    if (items.size() >= MaxQuads2D - 1) {
       throw Error("resource_limit", "2D visible item budget exceeded");
     }
     items.push_back(std::move(item));
@@ -731,7 +738,8 @@ RenderReport Scene2D::renderTyped(
                      std::abs(y - cy) > height / 2.0 + radius)) {
       return;
     }
-    if (vertices.size() + 6 > MaxVertices2D) {
+    const std::size_t quadCountSoFar = n.vertexStaging.size() / 4;
+    if (quadCountSoFar + 1 > MaxQuads2D) {
       throw Error("resource_limit", "2D vertex budget exceeded");
     }
     if (entityIndex.has_value()) {
@@ -739,14 +747,12 @@ RenderReport Scene2D::renderTyped(
     }
     const auto tint = parseColor(quad.tint);
     const float opacity = quad.opacity * static_cast<float>(tint.alphaF());
-    const int first = int(vertices.size());
-    constexpr std::array<std::array<float, 2>, 6> points = {{{-.5F, .5F},
-                                                             {-.5F, -.5F},
-                                                             {.5F, -.5F},
-                                                             {-.5F, .5F},
-                                                             {.5F, -.5F},
-                                                             {.5F, .5F}}};
-    for (const auto &p : points) {
+    const auto quadIndex = static_cast<std::uint32_t>(quadCountSoFar);
+    // Emit 4 unique corners per quad (TL, BL, BR, TR); shared index buffer
+    // expands each quad to 2 CCW triangles (0, 1, 2) and (0, 2, 3).
+    constexpr std::array<std::array<float, 2>, 4> corners = {
+        {{-.5F, .5F}, {-.5F, -.5F}, {.5F, -.5F}, {.5F, .5F}}};
+    for (const auto &p : corners) {
       const double wx =
           x + std::cos(angle) * p[0] * sx - std::sin(angle) * p[1] * sy;
       const double wy =
@@ -757,7 +763,7 @@ RenderReport Scene2D::renderTyped(
                     0.0F));
       const float u = p[0] + .5F;
       const float v = .5F - p[1];
-      vertices.push_back(
+      n.vertexStaging.push_back(
           {clip.x(), clip.y(),
            float((fx + (quad.flipX ? 1.0F - u : u) * fw) / imageSize.width()),
            float((fy + (quad.flipY ? 1.0F - v : v) * fh) / imageSize.height()),
@@ -768,9 +774,22 @@ RenderReport Scene2D::renderTyped(
       const auto found = sampling.find(id);
       return found != sampling.end() && found->second;
     }();
-    batches.push_back(
-        {first, 6, id, hudQuad || quad.linearSampling.value_or(assetLinear),
-         quad.additive});
+    const bool linear = hudQuad || quad.linearSampling.value_or(assetLinear);
+    // Merge contiguous sorted non-background quads sharing identical pipeline
+    // and sampling state; preserve per-tile background batches to honor the
+    // tiled-background draw contract.
+    const bool batchable = !quad.background && !hudQuad;
+    if (batchable && !n.batches.empty()) {
+      auto &prev = n.batches.back();
+      if (prev.batchable && prev.asset == id && prev.linear == linear &&
+          prev.additive == quad.additive && prev.unlit == quad.unlit &&
+          prev.firstQuad + prev.quadCount == quadIndex) {
+        ++prev.quadCount;
+        return;
+      }
+    }
+    n.batches.push_back(
+        {quadIndex, 1, id, linear, quad.additive, quad.unlit, batchable});
   };
 
   for (const auto &item : items) {
@@ -868,31 +887,87 @@ RenderReport Scene2D::renderTyped(
     lighting[o + 7] = p.intensity;
   }
 
+  const std::size_t neededQuads = n.vertexStaging.size() / 4;
+  if (neededQuads > n.quadCapacity) {
+    std::size_t newCapacity =
+        std::max<std::size_t>(InitialQuadCapacity2D, n.quadCapacity);
+    while (newCapacity < neededQuads) {
+      newCapacity = std::min<std::size_t>(MaxQuads2D, newCapacity * 2);
+    }
+    std::unique_ptr<QRhiBuffer> newVertices(rhi->newBuffer(
+        QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
+        static_cast<quint32>(newCapacity * 4 * sizeof(SpriteVertex))));
+    std::unique_ptr<QRhiBuffer> newIndices(rhi->newBuffer(
+        QRhiBuffer::Dynamic, QRhiBuffer::IndexBuffer,
+        static_cast<quint32>(newCapacity * 6 * sizeof(std::uint32_t))));
+    if (!newVertices->create() || !newIndices->create()) {
+      throw Error("render", "2D buffers unavailable");
+    }
+    n.indexStaging.resize(newCapacity * 6);
+    for (std::size_t q = 0; q < newCapacity; ++q) {
+      const auto base = static_cast<std::uint32_t>(q * 4);
+      const std::size_t o = q * 6;
+      n.indexStaging[o + 0] = base + 0;
+      n.indexStaging[o + 1] = base + 1;
+      n.indexStaging[o + 2] = base + 2;
+      n.indexStaging[o + 3] = base + 0;
+      n.indexStaging[o + 4] = base + 2;
+      n.indexStaging[o + 5] = base + 3;
+    }
+    update->updateDynamicBuffer(
+        newIndices.get(), 0,
+        static_cast<quint32>(n.indexStaging.size() * sizeof(std::uint32_t)),
+        n.indexStaging.data());
+    n.vertices = std::move(newVertices);
+    n.indices = std::move(newIndices);
+    n.quadCapacity = newCapacity;
+  }
+
   update->updateDynamicBuffer(n.lights.get(), 0, sizeof(lighting),
                               lighting.data());
-  update->updateDynamicBuffer(n.vertices.get(), 0,
-                              int(vertices.size() * sizeof(SpriteVertex)),
-                              vertices.data());
+  if (!n.vertexStaging.empty()) {
+    update->updateDynamicBuffer(
+        n.vertices.get(), 0,
+        static_cast<quint32>(n.vertexStaging.size() * sizeof(SpriteVertex)),
+        n.vertexStaging.data());
+  }
   cb->beginPass(target, QColor(18, 22, 30), {1, 0}, update);
   const QRhiCommandBuffer::VertexInput input(n.vertices.get(), 0);
-  for (const auto &batch : batches) {
-    cb->setGraphicsPipeline(n.pipelines[batch.additive ? 1 : 0].get());
-    cb->setViewport({0, 0, float(size.width()), float(size.height())});
-    cb->setShaderResources(
-        n.surfaces.at(batch.asset).bindings[batch.linear ? 1 : 0].get());
-    cb->setVertexInput(0, 1, &input);
-    cb->draw(batch.count, 1, batch.first);
+  QRhiGraphicsPipeline *boundPipeline = nullptr;
+  QRhiShaderResourceBindings *boundSrb = nullptr;
+  bool vertexInputBound = false;
+  for (const auto &batch : n.batches) {
+    auto *pipeline = n.pipelines[batch.additive ? 1 : 0].get();
+    auto *srb =
+        n.surfaces.at(batch.asset).bindings[batch.linear ? 1 : 0].get();
+    if (pipeline != boundPipeline) {
+      cb->setGraphicsPipeline(pipeline);
+      cb->setViewport({0, 0, float(size.width()), float(size.height())});
+      boundPipeline = pipeline;
+      boundSrb = nullptr;
+      vertexInputBound = false;
+    }
+    if (srb != boundSrb) {
+      cb->setShaderResources(srb);
+      boundSrb = srb;
+    }
+    if (!vertexInputBound) {
+      cb->setVertexInput(0, 1, &input, n.indices.get(), 0,
+                         QRhiCommandBuffer::IndexUInt32);
+      vertexInputBound = true;
+    }
+    cb->drawIndexed(batch.quadCount * 6U, 1, batch.firstQuad * 6U);
   }
   cb->endPass();
 
   RenderReport report;
   report.dimension = "2d";
   report.tick = frameTick;
-  report.drawCalls = batches.size();
+  report.drawCalls = n.batches.size();
   report.entitiesRendered = static_cast<std::size_t>(
       std::count(renderedEntities.begin(), renderedEntities.end(), true));
-  report.extras.emplace("vertices",
-                        schema::OpaqueJson{std::to_string(vertices.size())});
+  report.extras.emplace(
+      "vertices", schema::OpaqueJson{std::to_string(neededQuads * 6)});
   report.extras.emplace("pointLights",
                         schema::OpaqueJson{std::to_string(points.size())});
   report.extras.emplace(
