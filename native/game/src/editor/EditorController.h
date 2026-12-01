@@ -13,6 +13,8 @@
 #include <future>
 #include <map>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <thread>
 #include <variant>
 namespace nodetool::game {
@@ -64,6 +66,7 @@ public:
   QString editEffect() const { return editEffect_; }
   std::shared_ptr<FrameMailbox> mailbox() const { return mailbox_; }
   Q_INVOKABLE void attachViewport(GameViewport *viewport);
+  static std::span<const std::string_view> supportedRpcOperations() noexcept;
   Json dispatch(const Json &request);
   bool listen(const QString &name);
   Q_INVOKABLE bool open(const QString &path, bool recover = true);

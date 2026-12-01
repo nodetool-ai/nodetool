@@ -16,6 +16,7 @@
 #include <QUuid>
 #include <QVector3D>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <type_traits>
@@ -679,6 +680,45 @@ Json saveReportToJson(const JsonSaveHostReport &report) {
   return {{"persistence", report.persistence},
           {"replay", report.replay},
           {"diagnostics", std::move(diags)}};
+}
+
+std::uint64_t requireExpectedRevision(const Json &request) {
+  if (!request.contains("expectedRevision")) {
+    throw Error("validation_error", "expectedRevision is required");
+  }
+  const auto &rev = request.at("expectedRevision");
+  if (rev.is_boolean() ||
+      (!rev.is_number_unsigned() && !(rev.is_number_integer() && rev.get<std::int64_t>() >= 0))) {
+    throw Error("validation_error", "expectedRevision must be a non-negative integer");
+  }
+  return rev.get<std::uint64_t>();
+}
+
+void ensureExpectedRevision(const Json &request, std::uint64_t current) {
+  if (requireExpectedRevision(request) != current) {
+    throw Error("conflict", "Document revision changed");
+  }
+}
+
+QString requireNonEmptyStringField(const Json &request, const char *fieldName) {
+  if (!request.contains(fieldName) || !request.at(fieldName).is_string()) {
+    throw Error("validation_error", std::string(fieldName) + " must be a string");
+  }
+  const auto value = request.at(fieldName).get<std::string>();
+  if (value.empty()) {
+    throw Error("validation_error", std::string(fieldName) + " cannot be empty");
+  }
+  return QString::fromStdString(value);
+}
+
+std::optional<QString> optionalStringField(const Json &request, const char *fieldName) {
+  if (!request.contains(fieldName) || request.at(fieldName).is_null()) {
+    return std::nullopt;
+  }
+  if (!request.at(fieldName).is_string()) {
+    throw Error("validation_error", std::string(fieldName) + " must be a string");
+  }
+  return QString::fromStdString(request.at(fieldName).get<std::string>());
 }
 } // namespace
 
@@ -2419,17 +2459,63 @@ bool EditorController::listen(const QString &name) {
   return server_.listen(name);
 }
 
+std::span<const std::string_view> EditorController::supportedRpcOperations() noexcept {
+  static constexpr std::array<std::string_view, 14> kOperations = {
+      "hello",
+      "inspect",
+      "select",
+      "inspectComponents",
+      "addComponent",
+      "removeComponent",
+      "editComponentField",
+      "transaction",
+      "undo",
+      "redo",
+      "save",
+      "start",
+      "step",
+      "stop",
+  };
+  return kOperations;
+}
+
 Json EditorController::dispatch(const Json &request) {
   struct External {
     bool &value;
     External(bool &v) : value(v) { value = true; }
     ~External() { value = false; }
   } external(externalEdit_);
+  if (!request.is_object()) {
+    throw Error("validation_error", "Editor RPC request must be an object");
+  }
+  if (!request.contains("operation") || !request.at("operation").is_string()) {
+    throw Error("validation_error", "Editor RPC operation must be a string");
+  }
+  const auto op = request.at("operation").get<std::string>();
+  if (op == "hello") {
+    if (request.contains("documentId")) {
+      if (!document_ || request.at("documentId") != documentIdOf(document_->typed())) {
+        throw Error("conflict", "Editor document identity changed");
+      }
+    }
+    Json operations = Json::array();
+    for (const auto name : supportedRpcOperations()) {
+      operations.push_back(std::string(name));
+    }
+    Json result = {
+        {"engine", "native-cpp-1"}, {"operations", std::move(operations)},
+        {"revision", revision()},   {"is2D", is2D()},
+        {"playing", playing()},
+    };
+    if (document_) {
+      result["documentId"] = documentIdOf(document_->typed());
+    }
+    return result;
+  }
   if (request.contains("documentId") &&
       request.at("documentId") != documentIdOf(typedDocument())) {
     throw Error("conflict", "Editor document identity changed");
   }
-  const auto op = request.at("operation").get<std::string>();
   if (op == "inspect") {
     return {{"document", document()},
             {"revision", revision()},
@@ -2438,17 +2524,108 @@ Json EditorController::dispatch(const Json &request) {
             {"jsonSaveStorage", saveReportToJson(jsonSaves_.reportTyped())},
             {"diagnostic", diagnostic_.toStdString()}};
   }
-  if (op == "transaction") {
-    commit(request.at("operations"), request.at("expectedRevision"));
-  } else if (op == "undo" || op == "redo") {
-    if (request.at("expectedRevision") != revision()) {
-      throw Error("conflict", "Document revision changed");
+  if (op == "inspectComponents") {
+    const auto &doc = typedDocument();
+    if (const auto entityId = optionalStringField(request, "entityId")) {
+      if (!entityId->isEmpty()) {
+        (void)sceneForEntity(doc, *entityId);
+      }
+      select(*entityId);
     }
+    return {{"entityId", selected_.toStdString()},
+            {"selectedComponents", jsonFromVariant(selectedComponents())},
+            {"addableComponents", jsonFromVariant(addableComponents())}};
+  }
+  if (op == "addComponent") {
+    const auto &doc = typedDocument();
+    ensureExpectedRevision(request, revision());
+    const QString componentKey = requireNonEmptyStringField(request, "componentKey");
+    const auto entityId = optionalStringField(request, "entityId");
+    const auto variantOption = optionalStringField(request, "variantOption");
+    QVariantMap initParams;
+    if (request.contains("initParams") && !request.at("initParams").is_null()) {
+      if (!request.at("initParams").is_object()) {
+        throw Error("validation_error", "initParams must be an object");
+      }
+      initParams = variant(request.at("initParams")).toMap();
+    }
+    if (entityId.has_value()) {
+      (void)sceneForEntity(doc, *entityId);
+      select(*entityId);
+    }
+    if (!addComponent(componentKey, variantOption.value_or(QString{}), initParams)) {
+      throw Error("validation_error", diagnostic_.toStdString());
+    }
+    return {{"document", document()},
+            {"revision", revision()},
+            {"playing", playing()},
+            {"entityId", selected_.toStdString()},
+            {"selectedComponents", jsonFromVariant(selectedComponents())},
+            {"addableComponents", jsonFromVariant(addableComponents())}};
+  }
+  if (op == "removeComponent") {
+    const auto &doc = typedDocument();
+    ensureExpectedRevision(request, revision());
+    const QString componentKey = requireNonEmptyStringField(request, "componentKey");
+    const auto entityId = optionalStringField(request, "entityId");
+    if (entityId.has_value()) {
+      (void)sceneForEntity(doc, *entityId);
+      select(*entityId);
+    }
+    if (!removeComponent(componentKey)) {
+      throw Error("validation_error", diagnostic_.toStdString());
+    }
+    return {{"document", document()},
+            {"revision", revision()},
+            {"playing", playing()},
+            {"entityId", selected_.toStdString()},
+            {"selectedComponents", jsonFromVariant(selectedComponents())},
+            {"addableComponents", jsonFromVariant(addableComponents())}};
+  }
+  if (op == "editComponentField") {
+    const auto &doc = typedDocument();
+    ensureExpectedRevision(request, revision());
+    const QString componentKey = requireNonEmptyStringField(request, "componentKey");
+    const QString fieldPath = requireNonEmptyStringField(request, "fieldPath");
+    if (!request.contains("value")) {
+      throw Error("validation_error", "value is required");
+    }
+    const QVariant value = variant(request.at("value"));
+    const auto entityId = optionalStringField(request, "entityId");
+    if (entityId.has_value()) {
+      (void)sceneForEntity(doc, *entityId);
+      select(*entityId);
+    }
+    if (!editComponentField(componentKey, fieldPath, value)) {
+      throw Error("validation_error", diagnostic_.toStdString());
+    }
+    return {{"document", document()},
+            {"revision", revision()},
+            {"playing", playing()},
+            {"entityId", selected_.toStdString()},
+            {"selectedComponents", jsonFromVariant(selectedComponents())},
+            {"addableComponents", jsonFromVariant(addableComponents())}};
+  }
+  if (op == "transaction") {
+    (void)typedDocument();
+    const auto expected = requireExpectedRevision(request);
+    if (!request.contains("operations") || !request.at("operations").is_array()) {
+      throw Error("validation_error", "operations must be an array");
+    }
+    commit(request.at("operations"), expected);
+  } else if (op == "undo" || op == "redo") {
+    (void)typedDocument();
+    ensureExpectedRevision(request, revision());
     if (!(op == "undo" ? undo() : redo())) {
       throw Error("edit_error", diagnostic_.toStdString());
     }
   } else if (op == "save") {
-    if (!save()) {
+    (void)typedDocument();
+    if (request.contains("expectedRevision") && !request.at("expectedRevision").is_null()) {
+      ensureExpectedRevision(request, revision());
+    }
+    const auto targetPath = optionalStringField(request, "path");
+    if (!save(targetPath.value_or(QString{}))) {
       throw Error("file_error", diagnostic_.toStdString());
     }
   } else if (op == "start") {
@@ -2462,7 +2639,11 @@ Json EditorController::dispatch(const Json &request) {
       throw Error("script_error", diagnostic_.toStdString());
     }
   } else if (op == "select") {
-    select(QString::fromStdString(request.at("entityId")));
+    (void)typedDocument();
+    if (!request.contains("entityId") || !request.at("entityId").is_string()) {
+      throw Error("validation_error", "entityId must be a string");
+    }
+    select(QString::fromStdString(request.at("entityId").get<std::string>()));
   } else {
     throw Error("unavailable", "Unsupported editor operation");
   }

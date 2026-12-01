@@ -1,9 +1,11 @@
 #include "editor/EditorController.h"
-#include <atomic>
 #include <QFile>
 #include <QLocalSocket>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <atomic>
+#include <set>
+#include <string>
 using namespace nodetool::game;
 namespace {
 Json fixture() {
@@ -390,9 +392,8 @@ private slots:
                      {"operations", title("Agent")}});
     QVERIFY(!editor.undo());
     QCOMPARE(editor.revision(), 2ULL);
-    QVERIFY_EXCEPTION_THROWN(
-        editor.dispatch({{"operation", "inspect"}, {"documentId", "another"}}),
-        Error);
+    QVERIFY_THROWS_EXCEPTION(
+        Error, editor.dispatch({{"operation", "inspect"}, {"documentId", "another"}}));
   }
   void liveSocketSharesRevision() {
     EditorController editor;
@@ -932,6 +933,394 @@ private slots:
     QVERIFY(editor2d.undo());
     QVERIFY(editor2d.document()["scenes"][0]["entities"][0].contains("light2d"));
     QVERIFY(!editor2d.removeComponent("transform"));
+  }
+  void editorRpcCoverageGuard() {
+    auto expectErrorCode = [](auto &&fn, const std::string &expectedCode, const char *context) {
+      bool threwExpected = false;
+      std::string actualCode;
+      std::string actualMessage;
+      try {
+        fn();
+      } catch (const Error &error) {
+        actualCode = error.code;
+        actualMessage = error.what();
+        threwExpected = (error.code == expectedCode);
+      }
+      if (!threwExpected) {
+        QFAIL(QStringLiteral("%1: expected Error('%2'), got code='%3' msg='%4'")
+                  .arg(QString::fromUtf8(context), QString::fromStdString(expectedCode),
+                       QString::fromStdString(actualCode), QString::fromStdString(actualMessage))
+                  .toUtf8()
+                  .constData());
+      }
+    };
+
+    auto hasJsonKey = [](const Json &arr, const std::string &key) {
+      if (!arr.is_array()) {
+        return false;
+      }
+      for (const auto &item : arr) {
+        if (item.is_object() && item.value("key", std::string{}) == key) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    EditorController editor;
+    std::set<std::string> exercisedOperations;
+
+    // 1. hello works before any document is opened, omitting documentId.
+    const auto canonicalOps = EditorController::supportedRpcOperations();
+    QVERIFY(!canonicalOps.empty());
+    {
+      const auto helloBefore = editor.dispatch({{"operation", "hello"}});
+      QCOMPARE(helloBefore.at("engine").get<std::string>(), std::string("native-cpp-1"));
+      QVERIFY(!helloBefore.contains("documentId"));
+      QCOMPARE(helloBefore.at("revision").get<std::uint64_t>(), 0ULL);
+      QCOMPARE(helloBefore.at("is2D").get<bool>(), false);
+      QCOMPARE(helloBefore.at("playing").get<bool>(), false);
+      const auto &opsBefore = helloBefore.at("operations");
+      QVERIFY(opsBefore.is_array());
+      QCOMPARE(opsBefore.size(), canonicalOps.size());
+      for (std::size_t i = 0; i < canonicalOps.size(); ++i) {
+        QCOMPARE(opsBefore[i].get<std::string>(), std::string(canonicalOps[i]));
+      }
+      expectErrorCode(
+          [&] { (void)editor.dispatch({{"operation", "hello"}, {"documentId", "game"}}); },
+          "conflict", "hello with documentId before open");
+    }
+
+    // Open a 3D document with scene.environment so environment-gated components are addable.
+    auto doc = fixture();
+    doc["scenes"][0]["environment"] = {
+        {"background", "#202838"},
+        {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
+    editor.openDocument(doc);
+
+    // 2. hello after open includes documentId and matches supportedRpcOperations() exactly.
+    std::set<std::string> advertisedOperations;
+    {
+      const auto helloOpen = editor.dispatch({{"operation", "hello"}, {"documentId", "game"}});
+      QCOMPARE(helloOpen.at("engine").get<std::string>(), std::string("native-cpp-1"));
+      QCOMPARE(helloOpen.at("documentId").get<std::string>(), std::string("game"));
+      QCOMPARE(helloOpen.at("revision").get<std::uint64_t>(), 0ULL);
+      QCOMPARE(helloOpen.at("is2D").get<bool>(), false);
+      QCOMPARE(helloOpen.at("playing").get<bool>(), false);
+      const auto &ops = helloOpen.at("operations");
+      QVERIFY(ops.is_array());
+      QCOMPARE(ops.size(), canonicalOps.size());
+      for (std::size_t i = 0; i < canonicalOps.size(); ++i) {
+        const auto opName = ops[i].get<std::string>();
+        QCOMPARE(opName, std::string(canonicalOps[i]));
+        QVERIFY2(advertisedOperations.insert(opName).second,
+                 "Duplicate operation in hello.operations");
+      }
+      exercisedOperations.insert("hello");
+    }
+
+    // 3. inspect + documentId mismatch conflict check.
+    {
+      const auto inspected = editor.dispatch({{"operation", "inspect"}, {"documentId", "game"}});
+      QCOMPARE(inspected.at("document").at("id").get<std::string>(), std::string("game"));
+      QCOMPARE(inspected.at("revision").get<std::uint64_t>(), 0ULL);
+      QCOMPARE(inspected.at("playing").get<bool>(), false);
+      QCOMPARE(inspected.at("dirty").get<bool>(), false);
+      QVERIFY(inspected.at("jsonSaveStorage").is_object());
+      QVERIFY(inspected.at("diagnostic").is_string());
+
+      expectErrorCode(
+          [&] { (void)editor.dispatch({{"operation", "inspect"}, {"documentId", "wrong-doc"}}); },
+          "conflict", "inspect with mismatched documentId");
+      exercisedOperations.insert("inspect");
+    }
+
+    // 4. select
+    {
+      const auto selected =
+          editor.dispatch({{"operation", "select"}, {"documentId", "game"}, {"entityId", "cube"}});
+      QCOMPARE(selected.at("revision").get<std::uint64_t>(), 0ULL);
+      QCOMPARE(editor.selectedId(), QString("cube"));
+      exercisedOperations.insert("select");
+    }
+
+    // 5. inspectComponents (current selection and explicit entityId)
+    {
+      const auto inspectedCurrent =
+          editor.dispatch({{"operation", "inspectComponents"}, {"documentId", "game"}});
+      QCOMPARE(inspectedCurrent.at("entityId").get<std::string>(), std::string("cube"));
+      QVERIFY(hasJsonKey(inspectedCurrent.at("selectedComponents"), "transform"));
+      QVERIFY(hasJsonKey(inspectedCurrent.at("selectedComponents"), "visual"));
+      QVERIFY(hasJsonKey(inspectedCurrent.at("addableComponents"), "light3d"));
+      QVERIFY(hasJsonKey(inspectedCurrent.at("addableComponents"), "collider"));
+
+      editor.select("");
+      const auto inspectedExplicit = editor.dispatch(
+          {{"operation", "inspectComponents"}, {"documentId", "game"}, {"entityId", "cube"}});
+      QCOMPARE(inspectedExplicit.at("entityId").get<std::string>(), std::string("cube"));
+      QCOMPARE(editor.selectedId(), QString("cube"));
+      QVERIFY(hasJsonKey(inspectedExplicit.at("selectedComponents"), "visual"));
+      exercisedOperations.insert("inspectComponents");
+    }
+
+    // 6. addComponent (including revision conflict rejection & initParams/variantOption)
+    {
+      expectErrorCode(
+          [&] {
+            (void)editor.dispatch({{"operation", "addComponent"},
+                                   {"documentId", "game"},
+                                   {"expectedRevision", 99},
+                                   {"entityId", "cube"},
+                                   {"componentKey", "light3d"}});
+          },
+          "conflict", "addComponent with stale expectedRevision");
+      QCOMPARE(editor.revision(), 0ULL);
+
+      const auto added = editor.dispatch({{"operation", "addComponent"},
+                                          {"documentId", "game"},
+                                          {"expectedRevision", 0},
+                                          {"entityId", "cube"},
+                                          {"componentKey", "light3d"},
+                                          {"variantOption", "point"},
+                                          {"initParams", {{"color", "#ffaa00"}, {"range", 14.0}}}});
+      QCOMPARE(added.at("revision").get<std::uint64_t>(), 1ULL);
+      QCOMPARE(editor.revision(), 1ULL);
+      QCOMPARE(added.at("entityId").get<std::string>(), std::string("cube"));
+      QVERIFY(hasJsonKey(added.at("selectedComponents"), "light3d"));
+      QVERIFY(!hasJsonKey(added.at("addableComponents"), "light3d"));
+      const auto &lightJson = added.at("document")["scenes"][0]["entities"][0]["light3d"];
+      QCOMPARE(lightJson.at("kind").get<std::string>(), std::string("point"));
+      QCOMPARE(lightJson.at("color").get<std::string>(), std::string("#ffaa00"));
+      QCOMPARE(lightJson.at("range").get<double>(), 14.0);
+      exercisedOperations.insert("addComponent");
+    }
+
+    // 7. editComponentField (including revision conflict rejection & variant switch)
+    {
+      expectErrorCode(
+          [&] {
+            (void)editor.dispatch({{"operation", "editComponentField"},
+                                   {"documentId", "game"},
+                                   {"expectedRevision", 0},
+                                   {"entityId", "cube"},
+                                   {"componentKey", "light3d"},
+                                   {"fieldPath", "intensity"},
+                                   {"value", 4.5}});
+          },
+          "conflict", "editComponentField with stale expectedRevision");
+      QCOMPARE(editor.revision(), 1ULL);
+
+      const auto edited = editor.dispatch({{"operation", "editComponentField"},
+                                           {"documentId", "game"},
+                                           {"expectedRevision", 1},
+                                           {"entityId", "cube"},
+                                           {"componentKey", "light3d"},
+                                           {"fieldPath", "intensity"},
+                                           {"value", 4.5}});
+      QCOMPARE(edited.at("revision").get<std::uint64_t>(), 2ULL);
+      QCOMPARE(edited.at("document")["scenes"][0]["entities"][0]["light3d"]
+                   .at("intensity")
+                   .get<double>(),
+               4.5);
+
+      const auto switched = editor.dispatch({{"operation", "editComponentField"},
+                                             {"documentId", "game"},
+                                             {"expectedRevision", 2},
+                                             {"entityId", "cube"},
+                                             {"componentKey", "light3d"},
+                                             {"fieldPath", "kind"},
+                                             {"value", "directional"}});
+      QCOMPARE(switched.at("revision").get<std::uint64_t>(), 3ULL);
+      const auto &dirLight = switched.at("document")["scenes"][0]["entities"][0]["light3d"];
+      QCOMPARE(dirLight.at("kind").get<std::string>(), std::string("directional"));
+      QCOMPARE(dirLight.at("intensity").get<double>(), 4.5);
+      QVERIFY(!dirLight.contains("range"));
+      exercisedOperations.insert("editComponentField");
+    }
+
+    // 8. removeComponent (including revision conflict and required-component rejection)
+    {
+      expectErrorCode(
+          [&] {
+            (void)editor.dispatch({{"operation", "removeComponent"},
+                                   {"documentId", "game"},
+                                   {"expectedRevision", 0},
+                                   {"entityId", "cube"},
+                                   {"componentKey", "light3d"}});
+          },
+          "conflict", "removeComponent with stale expectedRevision");
+      QCOMPARE(editor.revision(), 3ULL);
+
+      expectErrorCode(
+          [&] {
+            (void)editor.dispatch({{"operation", "removeComponent"},
+                                   {"documentId", "game"},
+                                   {"expectedRevision", 3},
+                                   {"entityId", "cube"},
+                                   {"componentKey", "transform"}});
+          },
+          "validation_error", "removeComponent on required transform");
+      QCOMPARE(editor.revision(), 3ULL);
+
+      const auto removed = editor.dispatch({{"operation", "removeComponent"},
+                                            {"documentId", "game"},
+                                            {"expectedRevision", 3},
+                                            {"entityId", "cube"},
+                                            {"componentKey", "light3d"}});
+      QCOMPARE(removed.at("revision").get<std::uint64_t>(), 4ULL);
+      QVERIFY(!removed.at("document")["scenes"][0]["entities"][0].contains("light3d"));
+      QVERIFY(!hasJsonKey(removed.at("selectedComponents"), "light3d"));
+      QVERIFY(hasJsonKey(removed.at("addableComponents"), "light3d"));
+      exercisedOperations.insert("removeComponent");
+    }
+
+    // 9. transaction (including revision conflict rejection)
+    {
+      expectErrorCode(
+          [&] {
+            (void)editor.dispatch({{"operation", "transaction"},
+                                   {"documentId", "game"},
+                                   {"expectedRevision", 0},
+                                   {"operations", title("Stale")}});
+          },
+          "conflict", "transaction with stale expectedRevision");
+
+      const auto tx = editor.dispatch({{"operation", "transaction"},
+                                       {"documentId", "game"},
+                                       {"expectedRevision", 4},
+                                       {"operations", title("RPC Title")}});
+      QCOMPARE(tx.at("revision").get<std::uint64_t>(), 5ULL);
+      QCOMPARE(tx.at("document").at("title").get<std::string>(), std::string("RPC Title"));
+      exercisedOperations.insert("transaction");
+    }
+
+    // 10. undo (including revision conflict rejection)
+    {
+      expectErrorCode(
+          [&] {
+            (void)editor.dispatch(
+                {{"operation", "undo"}, {"documentId", "game"}, {"expectedRevision", 0}});
+          },
+          "conflict", "undo with stale expectedRevision");
+
+      const auto undone =
+          editor.dispatch({{"operation", "undo"}, {"documentId", "game"}, {"expectedRevision", 5}});
+      QCOMPARE(undone.at("revision").get<std::uint64_t>(), 6ULL);
+      QCOMPARE(undone.at("document").at("title").get<std::string>(), std::string("Editor fixture"));
+      exercisedOperations.insert("undo");
+    }
+
+    // 11. redo (including revision conflict rejection)
+    {
+      expectErrorCode(
+          [&] {
+            (void)editor.dispatch(
+                {{"operation", "redo"}, {"documentId", "game"}, {"expectedRevision", 0}});
+          },
+          "conflict", "redo with stale expectedRevision");
+
+      const auto redone =
+          editor.dispatch({{"operation", "redo"}, {"documentId", "game"}, {"expectedRevision", 6}});
+      QCOMPARE(redone.at("revision").get<std::uint64_t>(), 7ULL);
+      QCOMPARE(redone.at("document").at("title").get<std::string>(), std::string("RPC Title"));
+      exercisedOperations.insert("redo");
+    }
+
+    // 12. save (to temp path, plus saving again to established path)
+    {
+      QTemporaryDir tempDir;
+      QVERIFY(tempDir.isValid());
+      const QString savePath = tempDir.filePath("rpc-saved.json");
+      const auto saved = editor.dispatch(
+          {{"operation", "save"}, {"documentId", "game"}, {"path", savePath.toStdString()}});
+      QCOMPARE(saved.at("revision").get<std::uint64_t>(), 7ULL);
+      QVERIFY(!editor.dirty());
+      QVERIFY(QFile::exists(savePath));
+      QFile file(savePath);
+      QVERIFY(file.open(QIODevice::ReadOnly));
+      const auto onDisk = Json::parse(file.readAll().toStdString());
+      QCOMPARE(onDisk.at("title").get<std::string>(), std::string("RPC Title"));
+      QCOMPARE(onDisk.at("revision").get<std::uint64_t>(), 7ULL);
+
+      const auto resaved = editor.dispatch({{"operation", "save"}, {"documentId", "game"}});
+      QCOMPARE(resaved.at("revision").get<std::uint64_t>(), 7ULL);
+      exercisedOperations.insert("save");
+    }
+
+    // 13. start, step, stop
+    {
+      const auto started = editor.dispatch({{"operation", "start"}, {"documentId", "game"}});
+      QCOMPARE(started.at("playing").get<bool>(), true);
+      QVERIFY(editor.playing());
+      exercisedOperations.insert("start");
+
+      const auto stepped = editor.dispatch({{"operation", "step"}, {"documentId", "game"}});
+      QCOMPARE(stepped.at("playing").get<bool>(), true);
+      const auto latestFrame = editor.mailbox()->latestTyped();
+      QVERIFY(latestFrame != nullptr);
+      const auto *f3d = std::get_if<schema::NativeFrame3D>(latestFrame.get());
+      QVERIFY(f3d != nullptr);
+      QVERIFY(f3d->tick >= 1);
+      exercisedOperations.insert("step");
+
+      const auto stopped = editor.dispatch({{"operation", "stop"}, {"documentId", "game"}});
+      QCOMPARE(stopped.at("playing").get<bool>(), false);
+      QVERIFY(!editor.playing());
+      exercisedOperations.insert("stop");
+    }
+
+    // 14. Unknown operation rejection
+    expectErrorCode([&] { (void)editor.dispatch({{"operation", "nonExistentEditorOperation"}}); },
+                    "unavailable", "unknown editor RPC operation");
+
+    // 15. Verify hello reports is2D=true on a 2D document.
+    {
+      auto doc2d = fixture();
+      doc2d["dimension"] = "2d";
+      doc2d["schemaVersion"] = 5;
+      doc2d["scenes"][0]["entities"][0].erase("visual");
+      EditorController editor2d;
+      editor2d.openDocument(doc2d);
+      const auto hello2d = editor2d.dispatch({{"operation", "hello"}});
+      QCOMPARE(hello2d.at("is2D").get<bool>(), true);
+      QCOMPARE(hello2d.at("documentId").get<std::string>(), std::string("game"));
+    }
+
+    // 16. Coverage Meta-Guard: every operation in supportedRpcOperations() / hello
+    //     MUST be explicitly exercised above.
+    QStringList missingFromGuard;
+    for (const auto &op : advertisedOperations) {
+      if (!exercisedOperations.contains(op)) {
+        missingFromGuard.push_back(QString::fromStdString(op));
+      }
+    }
+    for (const auto op : canonicalOps) {
+      const std::string opStr(op);
+      if (!exercisedOperations.contains(opStr) &&
+          !missingFromGuard.contains(QString::fromStdString(opStr))) {
+        missingFromGuard.push_back(QString::fromStdString(opStr));
+      }
+    }
+    if (!missingFromGuard.isEmpty()) {
+      QFAIL(QStringLiteral("Advertised EditorController RPC operation(s) not covered by "
+                           "editorRpcCoverageGuard: %1")
+                .arg(missingFromGuard.join(", "))
+                .toUtf8()
+                .constData());
+    }
+    QStringList unadvertised;
+    for (const auto &op : exercisedOperations) {
+      if (!advertisedOperations.contains(op)) {
+        unadvertised.push_back(QString::fromStdString(op));
+      }
+    }
+    if (!unadvertised.isEmpty()) {
+      QFAIL(QStringLiteral("Exercised EditorController RPC operation(s) missing from "
+                           "supportedRpcOperations() / hello: %1")
+                .arg(unadvertised.join(", "))
+                .toUtf8()
+                .constData());
+    }
   }
 };
 QTEST_MAIN(EditorTest)
