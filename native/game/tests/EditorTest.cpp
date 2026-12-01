@@ -1525,11 +1525,17 @@ private slots:
     QCOMPARE(editor.scriptListModel()->sourceForScript("ai_move"),
              QString("input => ({ commands: [] })"));
     QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("js"));
-    // M1: explicit luau script creation rejected cleanly without mutating revision or model
-    const auto revBeforeLuau = editor.revision();
-    QVERIFY(!editor.createScript("hero_luau", "return {}", "luau"));
-    QCOMPARE(editor.revision(), revBeforeLuau);
+    // M3a: invalid Luau syntax rejected cleanly without mutating revision or model,
+    // while valid Luau script creation succeeds and persists language="luau".
+    const auto revBeforeBadLuau = editor.revision();
+    QVERIFY(!editor.createScript("bad_luau", "i => ({})", "luau"));
+    QCOMPARE(editor.revision(), revBeforeBadLuau);
     QVERIFY(editor.diagnostic().contains("Luau"));
+    QCOMPARE(editor.scriptListModel()->rowCount(), 2);
+    QVERIFY(editor.createScript("hero_luau", "return {}", "luau"));
+    QCOMPARE(editor.scriptListModel()->rowCount(), 3);
+    QCOMPARE(editor.document().at("scripts")[2].at("language"), Json("luau"));
+    QVERIFY(editor.deleteScript("hero_luau"));
     QCOMPARE(editor.scriptListModel()->rowCount(), 2);
     QVERIFY(editor.editScript("ai_move", "input => ({ score: 1 })"));
     QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("js"));

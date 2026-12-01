@@ -39,13 +39,12 @@ Json make3dDoc(const std::string &title = "RPC 3D") {
       {"scenes",
        Json::array({{
            {"id", "main"},
-           {"entities",
-            Json::array({{
-                {"id", "actor"},
-                {"transform", {{"position", {0.0, 1.0, 0.0}}}},
-                {"body", {{"type", "dynamic"}, {"velocity", {1.0, 0.0, 0.0}}}},
-                {"collider", {{"shape", "sphere"}, {"radius", 0.5}}},
-            }})},
+           {"entities", Json::array({{
+                            {"id", "actor"},
+                            {"transform", {{"position", {0.0, 1.0, 0.0}}}},
+                            {"body", {{"type", "dynamic"}, {"velocity", {1.0, 0.0, 0.0}}}},
+                            {"collider", {{"shape", "sphere"}, {"radius", 0.5}}},
+                        }})},
        }})},
   };
 }
@@ -66,16 +65,13 @@ Json make2dDoc(const std::string &title = "RPC 2D") {
             Json::array({{
                 {"id", "runner"},
                 {"transform", {{"x", 0.0}, {"y", 0.0}}},
-                {"body2d",
-                 {{"type", "kinematic"},
-                  {"velocity", {{"x", 2.0}, {"y", 0.0}}}}},
+                {"body2d", {{"type", "kinematic"}, {"velocity", {{"x", 2.0}, {"y", 0.0}}}}},
             }})},
        }})},
   };
 }
 
-Json makeRequest(const std::string &requestId,
-                 const std::string &operation,
+Json makeRequest(const std::string &requestId, const std::string &operation,
                  Json extra = Json::object()) {
   Json req = std::move(extra);
   req["protocolVersion"] = 1;
@@ -106,10 +102,8 @@ int main() {
       requireOk(res, "hello");
       const auto &result = res.at("result");
       require(result.at("engine") == "native-cpp-1", "hello: engine mismatch");
-      require(result.at("protocolVersion") == 1,
-              "hello: protocolVersion mismatch");
-      require(result.contains("capabilities") &&
-                  result.at("capabilities").is_array() &&
+      require(result.at("protocolVersion") == 1, "hello: protocolVersion mismatch");
+      require(result.contains("capabilities") && result.at("capabilities").is_array() &&
                   !result.at("capabilities").empty(),
               "hello: capabilities must be a non-empty array");
       for (const auto &cap : result.at("capabilities")) {
@@ -124,14 +118,14 @@ int main() {
 
     // 2. validate (3D & 2D)
     {
-      const auto res3d = dispatcher.dispatch(makeRequest(
-          "req-validate-3d", "validate", {{"document", make3dDoc()}}));
+      const auto res3d = dispatcher.dispatch(
+          makeRequest("req-validate-3d", "validate", {{"document", make3dDoc()}}));
       requireOk(res3d, "validate(3d)");
       require(res3d.at("result").at("document").at("id") == "rpc-3d",
               "validate(3d): document id mismatch");
 
-      const auto res2d = dispatcher.dispatch(makeRequest(
-          "req-validate-2d", "validate", {{"document", make2dDoc()}}));
+      const auto res2d = dispatcher.dispatch(
+          makeRequest("req-validate-2d", "validate", {{"document", make2dDoc()}}));
       requireOk(res2d, "validate(2d)");
       require(res2d.at("result").at("document").at("id") == "rpc-2d",
               "validate(2d): document id mismatch");
@@ -141,35 +135,30 @@ int main() {
 
     // 3. open (3D & 2D)
     {
-      const auto open3d = dispatcher.dispatch(makeRequest(
-          "req-open-3d", "open",
-          {{"sessionId", "s3d"}, {"document", make3dDoc()}}));
+      const auto open3d = dispatcher.dispatch(
+          makeRequest("req-open-3d", "open", {{"sessionId", "s3d"}, {"document", make3dDoc()}}));
       requireOk(open3d, "open(3d)");
-      require(open3d.at("result").at("revision") == 0,
-              "open(3d): expected revision 0");
+      require(open3d.at("result").at("revision") == 0, "open(3d): expected revision 0");
 
-      const auto open2d = dispatcher.dispatch(makeRequest(
-          "req-open-2d", "open",
-          {{"sessionId", "s2d"}, {"document", make2dDoc()}}));
+      const auto open2d = dispatcher.dispatch(
+          makeRequest("req-open-2d", "open", {{"sessionId", "s2d"}, {"document", make2dDoc()}}));
       requireOk(open2d, "open(2d)");
-      require(open2d.at("result").at("revision") == 0,
-              "open(2d): expected revision 0");
+      require(open2d.at("result").at("revision") == 0, "open(2d): expected revision 0");
 
       exercisedOperations.insert("open");
     }
 
     // 4. inspect
     {
-      const auto ins3d = dispatcher.dispatch(
-          makeRequest("req-inspect-3d", "inspect", {{"sessionId", "s3d"}}));
+      const auto ins3d =
+          dispatcher.dispatch(makeRequest("req-inspect-3d", "inspect", {{"sessionId", "s3d"}}));
       requireOk(ins3d, "inspect(3d)");
       require(ins3d.at("result").at("document").at("title") == "RPC 3D",
               "inspect(3d): title mismatch");
-      require(ins3d.at("result").at("revision") == 0,
-              "inspect(3d): revision mismatch");
+      require(ins3d.at("result").at("revision") == 0, "inspect(3d): revision mismatch");
 
-      const auto ins2d = dispatcher.dispatch(
-          makeRequest("req-inspect-2d", "inspect", {{"sessionId", "s2d"}}));
+      const auto ins2d =
+          dispatcher.dispatch(makeRequest("req-inspect-2d", "inspect", {{"sessionId", "s2d"}}));
       requireOk(ins2d, "inspect(2d)");
       require(ins2d.at("result").at("document").at("title") == "RPC 2D",
               "inspect(2d): title mismatch");
@@ -183,11 +172,9 @@ int main() {
           "req-tx-3d", "transaction",
           {{"sessionId", "s3d"},
            {"expectedRevision", 0},
-           {"operations",
-            Json::array({{{"kind", "setTitle"}, {"title", "RPC 3D Updated"}}})}}));
+           {"operations", Json::array({{{"kind", "setTitle"}, {"title", "RPC 3D Updated"}}})}}));
       requireOk(tx3d, "transaction(3d)");
-      require(tx3d.at("result").at("revision") == 1,
-              "transaction(3d): expected revision 1");
+      require(tx3d.at("result").at("revision") == 1, "transaction(3d): expected revision 1");
       require(tx3d.at("result").at("document").at("title") == "RPC 3D Updated",
               "transaction(3d): updated title mismatch");
 
@@ -196,12 +183,10 @@ int main() {
 
     // 6. undo
     {
-      const auto undo3d = dispatcher.dispatch(makeRequest(
-          "req-undo-3d", "undo",
-          {{"sessionId", "s3d"}, {"expectedRevision", 1}}));
+      const auto undo3d = dispatcher.dispatch(
+          makeRequest("req-undo-3d", "undo", {{"sessionId", "s3d"}, {"expectedRevision", 1}}));
       requireOk(undo3d, "undo(3d)");
-      require(undo3d.at("result").at("revision") == 2,
-              "undo(3d): expected revision 2");
+      require(undo3d.at("result").at("revision") == 2, "undo(3d): expected revision 2");
       require(undo3d.at("result").at("document").at("title") == "RPC 3D",
               "undo(3d): restored title mismatch");
 
@@ -210,12 +195,10 @@ int main() {
 
     // 7. redo
     {
-      const auto redo3d = dispatcher.dispatch(makeRequest(
-          "req-redo-3d", "redo",
-          {{"sessionId", "s3d"}, {"expectedRevision", 2}}));
+      const auto redo3d = dispatcher.dispatch(
+          makeRequest("req-redo-3d", "redo", {{"sessionId", "s3d"}, {"expectedRevision", 2}}));
       requireOk(redo3d, "redo(3d)");
-      require(redo3d.at("result").at("revision") == 3,
-              "redo(3d): expected revision 3");
+      require(redo3d.at("result").at("revision") == 3, "redo(3d): expected revision 3");
       require(redo3d.at("result").at("document").at("title") == "RPC 3D Updated",
               "redo(3d): reapplied title mismatch");
 
@@ -224,34 +207,30 @@ int main() {
 
     // 8. start (3D & 2D)
     {
-      const auto start3d = dispatcher.dispatch(makeRequest(
-          "req-start-3d", "start", {{"sessionId", "s3d"}, {"seed", 7}}));
+      const auto start3d = dispatcher.dispatch(
+          makeRequest("req-start-3d", "start", {{"sessionId", "s3d"}, {"seed", 7}}));
       requireOk(start3d, "start(3d)");
-      require(start3d.at("result").at("tick") == 0,
-              "start(3d): expected initial tick 0");
-      require(start3d.at("result").at("dimension") == "3d",
-              "start(3d): expected 3d frame");
+      require(start3d.at("result").at("tick") == 0, "start(3d): expected initial tick 0");
+      require(start3d.at("result").at("dimension") == "3d", "start(3d): expected 3d frame");
 
-      const auto start2d = dispatcher.dispatch(makeRequest(
-          "req-start-2d", "start", {{"sessionId", "s2d"}, {"seed", 9}}));
+      const auto start2d = dispatcher.dispatch(
+          makeRequest("req-start-2d", "start", {{"sessionId", "s2d"}, {"seed", 9}}));
       requireOk(start2d, "start(2d)");
-      require(start2d.at("result").at("tick") == 0,
-              "start(2d): expected initial tick 0");
-      require(start2d.at("result").at("dimension") == "2d",
-              "start(2d): expected 2d frame");
+      require(start2d.at("result").at("tick") == 0, "start(2d): expected initial tick 0");
+      require(start2d.at("result").at("dimension") == "2d", "start(2d): expected 2d frame");
 
       exercisedOperations.insert("start");
     }
 
     // 9. frame
     {
-      const auto frame3d = dispatcher.dispatch(
-          makeRequest("req-frame-3d", "frame", {{"sessionId", "s3d"}}));
+      const auto frame3d =
+          dispatcher.dispatch(makeRequest("req-frame-3d", "frame", {{"sessionId", "s3d"}}));
       requireOk(frame3d, "frame(3d)");
       require(frame3d.at("result").at("tick") == 0, "frame(3d): tick mismatch");
 
-      const auto frame2d = dispatcher.dispatch(
-          makeRequest("req-frame-2d", "frame", {{"sessionId", "s2d"}}));
+      const auto frame2d =
+          dispatcher.dispatch(makeRequest("req-frame-2d", "frame", {{"sessionId", "s2d"}}));
       requireOk(frame2d, "frame(2d)");
       require(frame2d.at("result").at("tick") == 0, "frame(2d): tick mismatch");
 
@@ -261,86 +240,72 @@ int main() {
     // 10. step
     {
       const auto step3d = dispatcher.dispatch(makeRequest(
-          "req-step-3d", "step",
-          {{"sessionId", "s3d"}, {"input", {{"move", {0.0, 0.0, 0.0}}}}}));
+          "req-step-3d", "step", {{"sessionId", "s3d"}, {"input", {{"move", {0.0, 0.0, 0.0}}}}}));
       requireOk(step3d, "step(3d)");
-      require(step3d.at("result").at("tick") == 1,
-              "step(3d): expected tick 1");
+      require(step3d.at("result").at("tick") == 1, "step(3d): expected tick 1");
 
-      const auto step2d = dispatcher.dispatch(makeRequest(
-          "req-step-2d", "step",
-          {{"sessionId", "s2d"},
-           {"input", {{"move", {{"x", 0.0}, {"y", 0.0}}}}}}));
+      const auto step2d = dispatcher.dispatch(
+          makeRequest("req-step-2d", "step",
+                      {{"sessionId", "s2d"}, {"input", {{"move", {{"x", 0.0}, {"y", 0.0}}}}}}));
       requireOk(step2d, "step(2d)");
-      require(step2d.at("result").at("tick") == 1,
-              "step(2d): expected tick 1");
+      require(step2d.at("result").at("tick") == 1, "step(2d): expected tick 1");
 
       exercisedOperations.insert("step");
     }
 
     // 11. snapshot & 12. restore
     {
-      const auto snap3d = dispatcher.dispatch(
-          makeRequest("req-snap-3d", "snapshot", {{"sessionId", "s3d"}}));
+      const auto snap3d =
+          dispatcher.dispatch(makeRequest("req-snap-3d", "snapshot", {{"sessionId", "s3d"}}));
       requireOk(snap3d, "snapshot(3d)");
-      require(snap3d.at("result").at("tick") == 1,
-              "snapshot(3d): expected tick 1");
+      require(snap3d.at("result").at("tick") == 1, "snapshot(3d): expected tick 1");
 
-      const auto snap2d = dispatcher.dispatch(
-          makeRequest("req-snap-2d", "snapshot", {{"sessionId", "s2d"}}));
+      const auto snap2d =
+          dispatcher.dispatch(makeRequest("req-snap-2d", "snapshot", {{"sessionId", "s2d"}}));
       requireOk(snap2d, "snapshot(2d)");
-      require(snap2d.at("result").at("tick") == 1,
-              "snapshot(2d): expected tick 1");
+      require(snap2d.at("result").at("tick") == 1, "snapshot(2d): expected tick 1");
 
       exercisedOperations.insert("snapshot");
 
       // Advance both sessions to tick 2, then restore back to tick 1
-      const auto step3d2 = dispatcher.dispatch(
-          makeRequest("req-step-3d-2", "step", {{"sessionId", "s3d"}}));
+      const auto step3d2 =
+          dispatcher.dispatch(makeRequest("req-step-3d-2", "step", {{"sessionId", "s3d"}}));
       requireOk(step3d2, "step(3d, tick 2)");
-      require(step3d2.at("result").at("tick") == 2,
-              "step(3d, tick 2): expected tick 2");
+      require(step3d2.at("result").at("tick") == 2, "step(3d, tick 2): expected tick 2");
 
       const auto restore3d = dispatcher.dispatch(makeRequest(
-          "req-restore-3d", "restore",
-          {{"sessionId", "s3d"}, {"snapshot", snap3d.at("result")}}));
+          "req-restore-3d", "restore", {{"sessionId", "s3d"}, {"snapshot", snap3d.at("result")}}));
       requireOk(restore3d, "restore(3d)");
-      require(restore3d.at("result").at("tick") == 1,
-              "restore(3d): expected restored tick 1");
+      require(restore3d.at("result").at("tick") == 1, "restore(3d): expected restored tick 1");
 
-      const auto step2d2 = dispatcher.dispatch(
-          makeRequest("req-step-2d-2", "step", {{"sessionId", "s2d"}}));
+      const auto step2d2 =
+          dispatcher.dispatch(makeRequest("req-step-2d-2", "step", {{"sessionId", "s2d"}}));
       requireOk(step2d2, "step(2d, tick 2)");
       const auto restore2d = dispatcher.dispatch(makeRequest(
-          "req-restore-2d", "restore",
-          {{"sessionId", "s2d"}, {"snapshot", snap2d.at("result")}}));
+          "req-restore-2d", "restore", {{"sessionId", "s2d"}, {"snapshot", snap2d.at("result")}}));
       requireOk(restore2d, "restore(2d)");
-      require(restore2d.at("result").at("tick") == 1,
-              "restore(2d): expected restored tick 1");
+      require(restore2d.at("result").at("tick") == 1, "restore(2d): expected restored tick 1");
 
       exercisedOperations.insert("restore");
     }
 
     // 13. reload (in-place & with replacement document)
     {
-      const auto reloadInPlace = dispatcher.dispatch(
-          makeRequest("req-reload-inplace", "reload", {{"sessionId", "s3d"}}));
+      const auto reloadInPlace =
+          dispatcher.dispatch(makeRequest("req-reload-inplace", "reload", {{"sessionId", "s3d"}}));
       requireOk(reloadInPlace, "reload(in-place)");
-      require(reloadInPlace.at("result").at("tick") == 0,
-              "reload(in-place): expected tick 0");
+      require(reloadInPlace.at("result").at("tick") == 0, "reload(in-place): expected tick 0");
 
-      const auto reloadWithDoc = dispatcher.dispatch(makeRequest(
-          "req-reload-doc", "reload",
-          {{"sessionId", "s3d"}, {"document", make3dDoc("RPC 3D Reloaded")}}));
+      const auto reloadWithDoc = dispatcher.dispatch(
+          makeRequest("req-reload-doc", "reload",
+                      {{"sessionId", "s3d"}, {"document", make3dDoc("RPC 3D Reloaded")}}));
       requireOk(reloadWithDoc, "reload(with document)");
-      require(reloadWithDoc.at("result").at("tick") == 0,
-              "reload(with document): expected tick 0");
+      require(reloadWithDoc.at("result").at("tick") == 0, "reload(with document): expected tick 0");
 
-      const auto afterReload = dispatcher.dispatch(makeRequest(
-          "req-inspect-after-reload", "inspect", {{"sessionId", "s3d"}}));
+      const auto afterReload = dispatcher.dispatch(
+          makeRequest("req-inspect-after-reload", "inspect", {{"sessionId", "s3d"}}));
       requireOk(afterReload, "inspect(after reload)");
-      require(afterReload.at("result").at("document").at("title") ==
-                  "RPC 3D Reloaded",
+      require(afterReload.at("result").at("document").at("title") == "RPC 3D Reloaded",
               "reload(with document): document title was not updated");
 
       exercisedOperations.insert("reload");
@@ -350,31 +315,26 @@ int main() {
     {
       const auto beforeRev =
           dispatcher
-              .dispatch(makeRequest("req-inspect-pre-cancel", "inspect",
-                                    {{"sessionId", "s3d"}}))
+              .dispatch(makeRequest("req-inspect-pre-cancel", "inspect", {{"sessionId", "s3d"}}))
               .at("result")
               .at("revision")
               .get<std::uint64_t>();
-      setCancellationCheck(
-          [] { throw Error("cancelled", "Operation cancelled"); });
+      setCancellationCheck([] { throw Error("cancelled", "Operation cancelled"); });
       const auto cancelled = dispatcher.dispatch(makeRequest(
           "req-cancelled-tx", "transaction",
           {{"sessionId", "s3d"},
            {"expectedRevision", beforeRev},
-           {"operations",
-            Json::array({{{"kind", "setTitle"}, {"title", "Should Cancel"}}})}}));
+           {"operations", Json::array({{{"kind", "setTitle"}, {"title", "Should Cancel"}}})}}));
       setCancellationCheck({});
       require(cancelled.value("status", std::string{}) == "error",
               "cancel: expected structured error status");
       require(cancelled.at("error").at("code") == "cancelled",
-              "cancel: expected error.code == 'cancelled', got: " +
-                  cancelled.dump());
+              "cancel: expected error.code == 'cancelled', got: " + cancelled.dump());
 
-      const auto afterCancel = dispatcher.dispatch(makeRequest(
-          "req-inspect-post-cancel", "inspect", {{"sessionId", "s3d"}}));
+      const auto afterCancel = dispatcher.dispatch(
+          makeRequest("req-inspect-post-cancel", "inspect", {{"sessionId", "s3d"}}));
       requireOk(afterCancel, "inspect(post-cancel)");
-      require(afterCancel.at("result").at("revision").get<std::uint64_t>() ==
-                  beforeRev,
+      require(afterCancel.at("result").at("revision").get<std::uint64_t>() == beforeRev,
               "cancel: cancelled transaction must not advance revision");
 
       exercisedOperations.insert("cancel");
@@ -382,13 +342,12 @@ int main() {
 
     // 15. Unknown operation returns structured error
     {
-      const auto unknown = dispatcher.dispatch(makeRequest(
-          "req-unknown-op", "nonExistentOperation", {{"sessionId", "s3d"}}));
+      const auto unknown = dispatcher.dispatch(
+          makeRequest("req-unknown-op", "nonExistentOperation", {{"sessionId", "s3d"}}));
       require(unknown.value("status", std::string{}) == "error",
               "unknown operation: expected status 'error'");
       require(unknown.at("error").at("code") == "unavailable_capability",
-              "unknown operation: expected 'unavailable_capability', got: " +
-                  unknown.dump());
+              "unknown operation: expected 'unavailable_capability', got: " + unknown.dump());
     }
 
     // 15b. Boolean / non-integer protocolVersion coercion is rejected with protocol_error
@@ -397,36 +356,31 @@ int main() {
                                 Json(static_cast<std::int64_t>(4294967297LL))}) {
         bool rejected = false;
         try {
-          (void)dispatcher.dispatch(Json{{"protocolVersion", badPv},
-                                         {"requestId", "req-bad-pv"},
-                                         {"operation", "hello"}});
+          (void)dispatcher.dispatch(Json{
+              {"protocolVersion", badPv}, {"requestId", "req-bad-pv"}, {"operation", "hello"}});
         } catch (const Error &error) {
           rejected = (error.code == "protocol_error");
         }
         require(rejected,
-                "protocolVersion must reject non-integer/boolean coercion: " +
-                    badPv.dump());
+                "protocolVersion must reject non-integer/boolean coercion: " + badPv.dump());
       }
     }
 
     // 16. close (3D & 2D)
     {
-      const auto close3d = dispatcher.dispatch(
-          makeRequest("req-close-3d", "close", {{"sessionId", "s3d"}}));
+      const auto close3d =
+          dispatcher.dispatch(makeRequest("req-close-3d", "close", {{"sessionId", "s3d"}}));
       requireOk(close3d, "close(3d)");
-      require(close3d.at("result").at("closed") == true,
-              "close(3d): expected closed=true");
+      require(close3d.at("result").at("closed") == true, "close(3d): expected closed=true");
 
-      const auto close2d = dispatcher.dispatch(
-          makeRequest("req-close-2d", "close", {{"sessionId", "s2d"}}));
+      const auto close2d =
+          dispatcher.dispatch(makeRequest("req-close-2d", "close", {{"sessionId", "s2d"}}));
       requireOk(close2d, "close(2d)");
-      require(close2d.at("result").at("closed") == true,
-              "close(2d): expected closed=true");
+      require(close2d.at("result").at("closed") == true, "close(2d): expected closed=true");
 
       bool closedSessionMissing = false;
       try {
-        dispatcher.dispatch(makeRequest("req-inspect-closed", "inspect",
-                                        {{"sessionId", "s3d"}}));
+        dispatcher.dispatch(makeRequest("req-inspect-closed", "inspect", {{"sessionId", "s3d"}}));
       } catch (const Error &error) {
         closedSessionMissing = (error.code == "not_found");
       }
@@ -499,7 +453,24 @@ int main() {
                   reloadLuau.at("error").at("code") == "SCRIPT_ERROR" &&
                   reloadLuau.at("error").at("message").get<std::string>().find("Luau") !=
                       std::string::npos,
-              "reload(mixed luau doc) must return SCRIPT_ERROR mentioning Luau");
+              "reload(mixed invalid luau doc) must return SCRIPT_ERROR mentioning Luau");
+
+      // M3a: valid Luau script succeeds through setScript, validate, open, start, step, and reload
+      const auto txValidLuau = dispatcher.dispatch(makeRequest(
+          "req-lang-tx-luau-ok", "transaction",
+          {{"sessionId", "s-lang"},
+           {"expectedRevision", 0},
+           {"operations",
+            Json::array(
+                {{{"kind", "setScript"},
+                  {"script",
+                   {{"id", "hero_luau"},
+                    {"language", "luau"},
+                    {"source", "return { onUpdate = function(ctx) "
+                               "ctx.command({ kind = 'score', amount = 4 }) end }"}}}}})}}));
+      requireOk(txValidLuau, "transaction(setScript valid luau)");
+      require(txValidLuau.at("result").at("document").at("scripts")[1].at("language") == "luau",
+              "setScript valid luau must persist language=luau");
 
       const auto closeLang =
           dispatcher.dispatch(makeRequest("req-lang-close", "close", {{"sessionId", "s-lang"}}));
@@ -519,18 +490,16 @@ int main() {
 
     // Also verify all expected core Dispatcher operations are exercised
     const std::vector<std::string> expectedCoreOps = {
-        "hello",  "validate", "open",    "inspect",  "transaction",
-        "undo",   "redo",     "close",   "cancel",   "start",
-        "step",   "frame",    "snapshot","restore",  "reload"};
+        "hello",  "validate", "open", "inspect", "transaction", "undo",    "redo",  "close",
+        "cancel", "start",    "step", "frame",   "snapshot",    "restore", "reload"};
     std::vector<std::string> missingCore;
     for (const auto &op : expectedCoreOps) {
       if (!exercisedOperations.contains(op)) {
         missingCore.push_back(op);
       }
     }
-    require(missingCore.empty(),
-            "Core Dispatcher operation(s) not covered by RpcCoverageTest: " +
-                joinList(missingCore));
+    require(missingCore.empty(), "Core Dispatcher operation(s) not covered by RpcCoverageTest: " +
+                                     joinList(missingCore));
 
     std::cout << "RpcCoverageTest passed: " << advertisedCapabilities.size()
               << " advertised capabilities + " << exercisedOperations.size()

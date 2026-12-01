@@ -1,4 +1,5 @@
 #include "ScriptHost.h"
+#include "LuauBackend.h"
 #include "QuickJsBackend.h"
 #include <algorithm>
 #include <cmath>
@@ -157,8 +158,7 @@ IScriptBackend &ScriptHost::resolveBackend(ScriptLanguage language, const std::s
     return *jsBackend_;
   case ScriptLanguage::Luau:
     if (!luauBackend_) {
-      throw Error("SCRIPT_ERROR", "Luau script backend is not yet enabled (planned in M3a)",
-                  scriptId);
+      luauBackend_ = makeLuauBackend();
     }
     return *luauBackend_;
   }

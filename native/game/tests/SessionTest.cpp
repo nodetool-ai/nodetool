@@ -29,8 +29,7 @@ Json scripted(std::string source, Json extra = Json::object()) {
   for (auto it = extra.begin(); it != extra.end(); ++it) {
     e[it.key()] = it.value();
   }
-  return document(Json::array({e}),
-                  Json::array({{{"id", "script"}, {"source", source}}}));
+  return document(Json::array({e}), Json::array({{{"id", "script"}, {"source", source}}}));
 }
 Json dynamic(std::string id, Json position) {
   auto e = entity(id, position);
@@ -54,80 +53,124 @@ void expectError(const std::function<void()> &f) {
 }
 } // namespace
 int main() {
-  int caseIndex=0;
+  int caseIndex = 0;
   try {
     for (const bool transition : {false, true}) {
-      auto doc = scripted(std::string("i=>({state:{calls:(i.state.calls||0)+1,random:i.random()},commands:[{kind:'score',amount:1},") +
-        (transition ? "{kind:'transition',sceneId:'next'}" : "{kind:'despawn'}") + "]})");
+      auto doc = scripted(std::string("i=>({state:{calls:(i.state.calls||0)+1,random:i.random()},"
+                                      "commands:[{kind:'score',amount:1},") +
+                          (transition ? "{kind:'transition',sceneId:'next'}" : "{kind:'despawn'}") +
+                          "]})");
       doc["scenes"].push_back({{"id", "next"}, {"entities", Json::array()}});
       Session function(doc);
       const auto checkpoint = function.snapshot();
       const auto first = function.step();
-      require(first.at("score") == 1 && function.step().at("score") == 1, "Function updates do not run during destruction");
+      require(first.at("score") == 1 && function.step().at("score") == 1,
+              "Function updates do not run during destruction");
       const auto completed = function.snapshot();
       function.restore(checkpoint);
-      function.step(); function.step();
+      function.step();
+      function.step();
       const auto replayed = function.snapshot();
-      for (const auto *field : {"tick", "rngState", "states", "timers", "started", "entities", "removed", "score"}) {
-        require(replayed.at(field) == completed.at(field), "Function destruction preserves transaction and RNG replay");
+      for (const auto *field :
+           {"tick", "rngState", "states", "timers", "started", "entities", "removed", "score"}) {
+        require(replayed.at(field) == completed.at(field),
+                "Function destruction preserves transaction and RNG replay");
       }
     }
     for (const bool despawn : {false, true}) {
-      auto doc = scripted(std::string("({onStart(i){i.state.payload='retained';") +
-        (despawn ? "i.command({kind:'despawn'});" : "") +
-        "i.command({kind:'transition',sceneId:'next'});},onDestroy(i){if(i.state.payload!=='retained')throw Error('lost state');i.command({kind:'score',amount:7});}})");
+      auto doc = scripted(
+          std::string("({onStart(i){i.state.payload='retained';") +
+          (despawn ? "i.command({kind:'despawn'});" : "") +
+          "i.command({kind:'transition',sceneId:'next'});},onDestroy(i){if(i.state.payload!=='"
+          "retained')throw Error('lost state');i.command({kind:'score',amount:7});}})");
       doc["scenes"].push_back({{"id", "next"}, {"entities", Json::array()}});
       Session transition(doc);
       const auto checkpoint = transition.snapshot();
-      require(transition.step().at("score") == 7, "Outgoing scene destruction runs with preserved state");
+      require(transition.step().at("score") == 7,
+              "Outgoing scene destruction runs with preserved state");
       require(transition.step().at("score") == 7, "Despawn plus transition destroys exactly once");
       transition.restore(checkpoint);
       require(transition.step().at("score") == 7, "Outgoing destruction replays from checkpoint");
     }
     {
-      auto doc = scripted("({onStart(i){i.state.payload='staged';i.command({kind:'transition',sceneId:'next'});},onDestroy(i){i.command({kind:'health',entityId:'missing',amount:1});}})");
+      auto doc = scripted(
+          "({onStart(i){i.state.payload='staged';i.command({kind:'transition',sceneId:'next'});},"
+          "onDestroy(i){i.command({kind:'health',entityId:'missing',amount:1});}})");
       doc["scenes"].push_back({{"id", "next"}, {"entities", Json::array()}});
       Session transition(doc);
       const auto checkpoint = transition.snapshot();
       expectError([&] { transition.step(); });
-      require(transition.snapshot() == checkpoint, "Failed outgoing destruction rolls back entire transition");
+      require(transition.snapshot() == checkpoint,
+              "Failed outgoing destruction rolls back entire transition");
     }
     {
       auto controller = entity("controller");
       controller["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "controller"}}});
-      auto doc = document(Json::array({controller}), Json::array({
-        {{"id", "controller"}, {"source", "({onFixedUpdate(i){if(i.tick<40)i.command({kind:'spawn',entity:{id:'ephemeral'+i.tick,behaviors:[{id:'b',scriptId:'ephemeral'}]}});}})"}},
-        {{"id", "ephemeral"}, {"source", "({onStart(i){i.state.payload='x'.repeat(4096);after(100,'later');i.command({kind:'despawn'});},onDestroy(i){i.command({kind:'score',amount:1});},later(){}})"}}
-      }));
+      auto doc = document(
+          Json::array({controller}),
+          Json::array(
+              {{{"id", "controller"},
+                {"source", "({onFixedUpdate(i){if(i.tick<40)i.command({kind:'spawn',entity:{id:'"
+                           "ephemeral'+i.tick,behaviors:[{id:'b',scriptId:'ephemeral'}]}});}})"}},
+               {{"id", "ephemeral"},
+                {"source",
+                 "({onStart(i){i.state.payload='x'.repeat(4096);after(100,'later');i.command({kind:"
+                 "'despawn'});},onDestroy(i){i.command({kind:'score',amount:1});},later(){}})"}}}));
       Session lifecycle(doc);
       lifecycle.step();
       auto baseline = lifecycle.snapshot();
-      for (int i = 0; i < 43; ++i) { lifecycle.step(); }
+      for (int i = 0; i < 43; ++i) {
+        lifecycle.step();
+      }
       const auto saved = lifecycle.snapshot();
       require(saved.at("score") == 40, "Each ephemeral entity destroys once");
-      require(saved.dump().size() < baseline.dump().size() + 4096, "Checkpoint size retains ID history without accumulating dead state payloads");
+      require(saved.dump().size() < baseline.dump().size() + 4096,
+              "Checkpoint size retains ID history without accumulating dead state payloads");
       for (const auto *field : {"states", "timers", "started"}) {
-        require(saved.at(field).size() == 1 && saved.at(field).contains("controller/b"), "Dead behavior state, timers and started keys released");
-        require(saved.at(field).dump().size() == baseline.at(field).dump().size(), "Lifecycle checkpoint state returns to live baseline");
+        require(saved.at(field).size() == 1 && saved.at(field).contains("controller/b"),
+                "Dead behavior state, timers and started keys released");
+        require(saved.at(field).dump().size() == baseline.at(field).dump().size(),
+                "Lifecycle checkpoint state returns to live baseline");
       }
     }
     {
-      auto camera = entity("camera", {0, .65, 0}); camera["parentId"] = "actor";
-      camera["camera3d"] = {{"projection", {{"kind", "perspective"}, {"fov", 78}, {"near", .03}, {"far", 160}}}, {"behavior", {{"kind", "fixed"}}}};
+      auto camera = entity("camera", {0, .65, 0});
+      camera["parentId"] = "actor";
+      camera["camera3d"] = {
+          {"projection", {{"kind", "perspective"}, {"fov", 78}, {"near", .03}, {"far", 160}}},
+          {"behavior", {{"kind", "fixed"}}}};
       camera["behaviors"] = Json::array({{{"id", "pose"}, {"scriptId", "pose"}}});
-      auto muzzle = entity("muzzle", {0, 0, -1}); muzzle["parentId"] = "camera";
-      auto emitter = entity("emitter"); emitter["particles"] = {{"emitters", Json::array({{{"id", "spark"}, {"rate", 60}, {"maxParticles", 16}, {"speed", 0}, {"lifetime", 1}}})}};
-      auto doc = document(Json::array({entity("actor", {0, 1, 0}), camera, muzzle, emitter}), Json::array({{{"id", "pose"}, {"source", "i=>({commands:i.tick===0?[{kind:'setVisual',rotation:[0,0,0.7071067811865475,0.7071067811865475]},{kind:'ui',id:'label',text:'committed'},{kind:'emitParticles',entityId:'emitter',emitter:'spark',count:2}]:[]})"}}}));
+      auto muzzle = entity("muzzle", {0, 0, -1});
+      muzzle["parentId"] = "camera";
+      auto emitter = entity("emitter");
+      emitter["particles"] = {{"emitters", Json::array({{{"id", "spark"},
+                                                         {"rate", 60},
+                                                         {"maxParticles", 16},
+                                                         {"speed", 0},
+                                                         {"lifetime", 1}}})}};
+      auto doc = document(
+          Json::array({entity("actor", {0, 1, 0}), camera, muzzle, emitter}),
+          Json::array(
+              {{{"id", "pose"},
+                {"source",
+                 "i=>({commands:i.tick===0?[{kind:'setVisual',rotation:[0,0,0.7071067811865475,0."
+                 "7071067811865475]},{kind:'ui',id:'label',text:'committed'},{kind:'emitParticles',"
+                 "entityId:'emitter',emitter:'spark',count:2}]:[]})"}}}));
       doc["scenes"][0]["activeCameraId"] = "camera";
-      doc["scenes"][0]["environment"] = {{"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
+      doc["scenes"][0]["environment"] = {
+          {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
       doc["presentation"] = {{"aspectRatio", 16. / 9.}, {"hudWidth", 1280}, {"hudHeight", 720}};
-      doc["ui"] = {{"nodes", Json::array({{{"kind", "text"}, {"id", "label"}, {"text", "initial"}}})}};
+      doc["ui"] = {
+          {"nodes", Json::array({{{"kind", "text"}, {"id", "label"}, {"text", "initial"}}})}};
       Session presentation(doc);
       const auto original = presentation.snapshot();
       const auto first = presentation.step();
-      require(first.at("environment").at("postProcessing").at("toneMapping") == "agx", "Committed authored environment");
-      require(first.at("ui").at("nodes")[0].at("text") == "committed", "UI command commits to frame");
-      require(first.at("camera").at("up")[0].get<double>() < -.99, "Active camera preserves authored recoil roll");
+      require(first.at("environment").at("postProcessing").at("toneMapping") == "agx",
+              "Committed authored environment");
+      require(first.at("ui").at("nodes")[0].at("text") == "committed",
+              "UI command commits to frame");
+      require(first.at("camera").at("up")[0].get<double>() < -.99,
+              "Active camera preserves authored recoil roll");
       require(first.at("camera").at("position")[1] == 1.65, "Active camera uses parent hierarchy");
       require(!first.at("particles").empty(), "Portable particles advance committed tick");
       const auto checkpoint = presentation.snapshot();
@@ -145,54 +188,86 @@ int main() {
               "Presentation particles and UI restore identically via restoreTyped");
       presentation.restore(checkpoint);
       const auto resumed = presentation.step();
-      require(continuous.at("particles") == resumed.at("particles") && continuous.at("ui") == resumed.at("ui"), "Presentation particles and UI restore exactly");
+      require(continuous.at("particles") == resumed.at("particles") &&
+                  continuous.at("ui") == resumed.at("ui"),
+              "Presentation particles and UI restore exactly");
       presentation.restore(original);
-      require(presentation.frame().at("ui").at("nodes")[0].at("text") == "initial" && presentation.frame().at("particles").empty(), "Original presentation snapshot restores initial state");
-      require(presentation.snapshot().at("document").at("scenes")[0].at("entities")[1].at("transform").at("rotation") == Json::array({0, 0, 0, 1}), "Visual override never mutates authored pose");
+      require(presentation.frame().at("ui").at("nodes")[0].at("text") == "initial" &&
+                  presentation.frame().at("particles").empty(),
+              "Original presentation snapshot restores initial state");
+      require(presentation.snapshot()
+                      .at("document")
+                      .at("scenes")[0]
+                      .at("entities")[1]
+                      .at("transform")
+                      .at("rotation") == Json::array({0, 0, 0, 1}),
+              "Visual override never mutates authored pose");
     }
     for (const auto *dimension : {"3d", "2d"}) {
-      auto source = std::string("i=>({commands:i.tick===0?[{kind:'save',scope:'progress',slot:'slot',data:{version:1,level:2}},{kind:'load',scope:'settings',slot:'slot'}]:[],state:{loaded:i.input.loaded||[]}})");
+      auto source = std::string("i=>({commands:i.tick===0?[{kind:'save',scope:'progress',slot:'"
+                                "slot',data:{version:1,level:2}},{kind:'load',scope:'settings',"
+                                "slot:'slot'}]:[],state:{loaded:i.input.loaded||[]}})");
       auto doc = scripted(source);
       if (std::string(dimension) == "2d") {
-        doc["dimension"] = "2d"; doc["schemaVersion"] = 5;
+        doc["dimension"] = "2d";
+        doc["schemaVersion"] = 5;
         doc["scenes"][0]["entities"][0]["transform"] = {{"x", 0}, {"y", 0}};
       }
       Session invalidMove(doc);
       bool accurateInputError = false;
-      try { invalidMove.step({{"move", std::string(dimension) == "2d" ? Json::array({0, 0}) : Json{{"x", 0}, {"y", 0}}}}); }
-      catch (const Error &error) { accurateInputError = error.code == "validation_error" && error.path == "input.move"; }
-      require(accurateInputError && invalidMove.frame().at("tick") == 0 && !invalidMove.inspect().at("faulted").get<bool>(), "Dimensional input errors are structured and do not fault the session");
+      try {
+        invalidMove.step({{"move", std::string(dimension) == "2d" ? Json::array({0, 0})
+                                                                  : Json{{"x", 0}, {"y", 0}}}});
+      } catch (const Error &error) {
+        accurateInputError = error.code == "validation_error" && error.path == "input.move";
+      }
+      require(accurateInputError && invalidMove.frame().at("tick") == 0 &&
+                  !invalidMove.inspect().at("faulted").get<bool>(),
+              "Dimensional input errors are structured and do not fault the session");
       Session saves(doc);
       const auto original = saves.snapshot();
       const auto committed = saves.step();
       require(committed.at("hostRequests").size() == 2, "Committed JSON requests");
-      require(committed.at("hostRequests")[0].at("sequence") == 0 && committed.at("hostRequests")[1].at("sequence") == 1, "Ordered JSON requests");
-      require(committed.at("hostRequests")[0].at("tick") == 1 && committed.at("hostRequests")[0].at("generation") == committed.at("generation"), "Committed request identity");
-      require(!saves.snapshot().contains("hostRequests"), "Storage requests excluded from snapshot");
-      auto loaded = Json::array({{{"scope", "progress"}, {"slot", "slot"}, {"data", {{"version", 1}, {"level", 2}}}}});
+      require(committed.at("hostRequests")[0].at("sequence") == 0 &&
+                  committed.at("hostRequests")[1].at("sequence") == 1,
+              "Ordered JSON requests");
+      require(committed.at("hostRequests")[0].at("tick") == 1 &&
+                  committed.at("hostRequests")[0].at("generation") == committed.at("generation"),
+              "Committed request identity");
+      require(!saves.snapshot().contains("hostRequests"),
+              "Storage requests excluded from snapshot");
+      auto loaded = Json::array(
+          {{{"scope", "progress"}, {"slot", "slot"}, {"data", {{"version", 1}, {"level", 2}}}}});
       saves.step({{"loaded", loaded}});
-      require(saves.snapshot().at("states").at("player/update").at("loaded") == loaded, "Recorded load reaches guest input");
+      require(saves.snapshot().at("states").at("player/update").at("loaded") == loaded,
+              "Recorded load reaches guest input");
       saves.restore(original);
       require(saves.frame().at("hostRequests").empty(), "Restore drops host outputs");
-      require(saves.snapshot().at("document").at("scripts")[0].at("source") == source, "Source preserved across save and restore");
-      for (const auto *commands : {
-        "[{kind:'save',slot:'slot',data:{ok:true}},{kind:'move',entityId:'missing',direction:DIRECTION}]",
-        "[{kind:'save',slot:'slot',data:{},snapshot:true}]",
-        "Array.from({length:5},()=>({kind:'load',slot:'slot'}))",
-        "[{kind:'save',slot:'slot',data:{huge:'x'.repeat(16384)}}]",
-        "[{kind:'save',slot:'slot',data:{constructor:1}}]"}) {
+      require(saves.snapshot().at("document").at("scripts")[0].at("source") == source,
+              "Source preserved across save and restore");
+      for (const auto *commands : {"[{kind:'save',slot:'slot',data:{ok:true}},{kind:'move',"
+                                   "entityId:'missing',direction:DIRECTION}]",
+                                   "[{kind:'save',slot:'slot',data:{},snapshot:true}]",
+                                   "Array.from({length:5},()=>({kind:'load',slot:'slot'}))",
+                                   "[{kind:'save',slot:'slot',data:{huge:'x'.repeat(16384)}}]",
+                                   "[{kind:'save',slot:'slot',data:{constructor:1}}]"}) {
         auto code = std::string(commands);
-        if (const auto pos = code.find("DIRECTION"); pos != std::string::npos) { code.replace(pos, 9, std::string(dimension) == "2d" ? "{x:1,y:0}" : "[1,0,0]"); }
-        auto invalid = doc; invalid["scripts"][0]["source"] = "i=>({commands:" + code + "})";
+        if (const auto pos = code.find("DIRECTION"); pos != std::string::npos) {
+          code.replace(pos, 9, std::string(dimension) == "2d" ? "{x:1,y:0}" : "[1,0,0]");
+        }
+        auto invalid = doc;
+        invalid["scripts"][0]["source"] = "i=>({commands:" + code + "})";
         Session rejected(invalid);
         expectError([&] { rejected.step(); });
-        require(rejected.inspect().at("tick") == 0 && rejected.frame().at("hostRequests").empty(), "Failed tick rolls back all save requests");
+        require(rejected.inspect().at("tick") == 0 && rejected.frame().at("hostRequests").empty(),
+                "Failed tick rolls back all save requests");
       }
-      expectError([&] { saves.step({{"loaded", Json::array({loaded[0], loaded[0], loaded[0]})}}); });
+      expectError(
+          [&] { saves.step({{"loaded", Json::array({loaded[0], loaded[0], loaded[0]})}}); });
     }
 
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       Session s(scripted("i=>({state:{n:(i.state.n||0)+1},commands:[{kind:'"
                          "score',amount:2}]})"));
       auto a = s.step();
@@ -204,13 +279,11 @@ int main() {
       require(continuous["score"] == resumed["score"] &&
                   continuous["entities"] == resumed["entities"],
               "script replay");
-      require(s.snapshot()["states"]["player/update"]["n"] == 2,
-              "explicit state replay");
+      require(s.snapshot()["states"]["player/update"]["n"] == 2, "explicit state replay");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
-      auto doc = scripted(
-          "i=>({commands:[{kind:'score',amount:1},{kind:'score',amount:1}]})");
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      auto doc = scripted("i=>({commands:[{kind:'score',amount:1},{kind:'score',amount:1}]})");
       doc["scenes"][0]["entities"][0]["behaviors"][0]["maxCommands"] = 1;
       Session s(doc);
       expectError([&] { s.step(); });
@@ -219,7 +292,7 @@ int main() {
       require(s.inspect()["faulted"] == true, "failed session faulted");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       Session s(document(Json::array({dynamic("ball", {0, 5, 0}), ground()})));
       for (int i = 0; i < 20; ++i) {
         s.step();
@@ -233,11 +306,10 @@ int main() {
       for (int i = 0; i < 20; ++i) {
         s.step();
       }
-      require(s.frame()["entities"] == continuous["entities"],
-              "Jolt world replay");
+      require(s.frame()["entities"] == continuous["entities"], "Jolt world replay");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       auto c = entity("hero", {0, 1, 0});
       c["character"] = Json::object();
       c["collider"] = {{"shape", "capsule"}};
@@ -254,44 +326,51 @@ int main() {
       for (int i = 0; i < 10; ++i) {
         s.step({{"move", {1, 0, 0}}});
       }
-      require(a["entities"] == s.frame()["entities"],
-              "virtual character replay");
-      require(
-          s.frame()["entities"][1]["transform"]["position"][0].get<double>() >
-              .1,
-          "character horizontal movement");
+      require(a["entities"] == s.frame()["entities"], "virtual character replay");
+      require(s.frame()["entities"][1]["transform"]["position"][0].get<double>() > .1,
+              "character horizontal movement");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
-      Session s(scripted(
-          "i=>({commands:i.tick===0?[{kind:'query',queryId:'ray',origin:[0,4,0]"
-          ",direction:[0,-1,0],maxDistance:10}]:[],state:{seen:i.queryResults."
-          "length}})"));
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      Session s(scripted("i=>({commands:i.tick===0?[{kind:'query',queryId:'ray',origin:[0,4,0]"
+                         ",direction:[0,-1,0],maxDistance:10}]:[],state:{seen:i.queryResults."
+                         "length}})"));
       auto a = s.step();
       require(a["queryResults"][0]["queryId"] == "ray", "query result");
       s.step();
-      require(s.snapshot()["states"]["player/update"]["seen"] == 1,
-              "query arrives next tick");
+      require(s.snapshot()["states"]["player/update"]["seen"] == 1, "query arrives next tick");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       auto actor = entity("actor");
       actor["behaviors"] = Json::array({{{"id", "rays"}, {"scriptId", "rays"}}});
       auto wall = entity("wall", {3, 2, 0});
       const double half = std::sqrt(.5);
-      wall["transform"]["rotation"] = {0, 0, std::sin(std::acos(-1.) / 8), std::cos(std::acos(-1.) / 8)};
+      wall["transform"]["rotation"] = {0, 0, std::sin(std::acos(-1.) / 8),
+                                       std::cos(std::acos(-1.) / 8)};
       wall["body"] = {{"type", "static"}};
       wall["collider"] = {{"shape", "box"}, {"halfExtents", {.2, 2, 4}}};
-      auto script = Json{{"id", "rays"}, {"source", "i=>({commands:i.tick===0?[{kind:'query',queryId:'floor',origin:[0,4,0],direction:[0,-1,0],maxDistance:10},{kind:'query',queryId:'wall',origin:[0,2,0],direction:[1,0,0],maxDistance:10},{kind:'query',queryId:'miss',origin:[0,4,0],direction:[0,0,1],maxDistance:10}]:[]})"}};
+      auto script =
+          Json{{"id", "rays"},
+               {"source", "i=>({commands:i.tick===0?[{kind:'query',queryId:'floor',origin:[0,4,0],"
+                          "direction:[0,-1,0],maxDistance:10},{kind:'query',queryId:'wall',origin:["
+                          "0,2,0],direction:[1,0,0],maxDistance:10},{kind:'query',queryId:'miss',"
+                          "origin:[0,4,0],direction:[0,0,1],maxDistance:10}]:[]})"}};
       Session rays(document(Json::array({actor, wall, ground()}), Json::array({script})));
       const auto saved = rays.snapshot();
       const auto result = rays.step().at("queryResults");
-      require(result[0].at("hit") && result[1].at("hit") && !result[2].at("hit"), "Floor and rotated wall ray hits");
-      require(std::abs(result[0]["normal"][1].get<double>() - 1) < 1e-6, "Floor ray normal points up");
-      require(std::abs(result[1]["normal"][0].get<double>() + half) < 1e-5 && std::abs(result[1]["normal"][1].get<double>() + half) < 1e-5, "Rotated wall ray normal is world-space");
+      require(result[0].at("hit") && result[1].at("hit") && !result[2].at("hit"),
+              "Floor and rotated wall ray hits");
+      require(std::abs(result[0]["normal"][1].get<double>() - 1) < 1e-6,
+              "Floor ray normal points up");
+      require(std::abs(result[1]["normal"][0].get<double>() + half) < 1e-5 &&
+                  std::abs(result[1]["normal"][1].get<double>() + half) < 1e-5,
+              "Rotated wall ray normal is world-space");
       for (const auto &hit : {result[0], result[1]}) {
         double length = 0;
-        for (const auto &value : hit.at("normal")) { length += value.get<double>() * value.get<double>(); }
+        for (const auto &value : hit.at("normal")) {
+          length += value.get<double>() * value.get<double>();
+        }
         require(std::abs(length - 1) < 1e-6, "Ray hit normal is unit length");
       }
       require(!result[2].contains("normal"), "Miss omits hit normal");
@@ -299,15 +378,14 @@ int main() {
       require(rays.step().at("queryResults") == result, "Ray normals survive same-session replay");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       Session s(scripted("({onStart(i){i.state.started=(i.state.started||0)+1;"
                          "after(2,'timer')},timer(i){i.state.fired=true}})"));
       s.step();
       auto snap = s.snapshot();
       s.step();
       s.step();
-      require(s.snapshot()["states"]["player/update"]["fired"] == true,
-              "timer fires");
+      require(s.snapshot()["states"]["player/update"]["fired"] == true, "timer fires");
       s.restore(snap);
       s.step();
       s.step();
@@ -315,7 +393,7 @@ int main() {
               "onStart not duplicated on restore");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       Session s(document());
       auto before = s.frame();
       auto broken = s.snapshot();
@@ -328,7 +406,7 @@ int main() {
       require(before == s.frame(), "incomplete restore atomic");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       Session s(scripted("i=>({commands:[{kind:'score',amount:1}]})"));
       s.step();
       auto before = s.frame();
@@ -340,7 +418,7 @@ int main() {
       require(s.step()["score"] == 5, "reload installs source");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       auto doc = scripted("i=>({commands:i.tick===2?[{kind:'spawn',entity:{id:'"
                           "spawned',transform:{position:[10,10,10]}}}]:[]})");
       doc["scenes"][0]["entities"].push_back(dynamic("ball", {0, 5, 0}));
@@ -356,8 +434,7 @@ int main() {
         }
         throw std::runtime_error("ball missing");
       };
-      require(ball(c)["velocity"][1].get<double>() <
-                  ball(b)["velocity"][1].get<double>(),
+      require(ball(c)["velocity"][1].get<double>() < ball(b)["velocity"][1].get<double>(),
               "spawn preserves moving body velocity");
       auto snap = s.snapshot();
       auto d = s.step();
@@ -365,7 +442,7 @@ int main() {
       require(s.step()["entities"] == d["entities"], "spawn replay");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       Session s(scripted("i=>({commands:[{kind:'score',amount:1}]})"));
       auto before = s.frame();
       setCancellationCheck([] { throw Error("cancelled", "cancel"); });
@@ -374,11 +451,10 @@ int main() {
       require(s.frame() == before, "cancellation atomic");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       auto character = entity("hero", {0, 1, 0});
       character["character"] = {{"speed", 3}, {"stepHeight", .3}};
-      character["collider"] = {
-          {"shape", "capsule"}, {"radius", .4}, {"halfHeight", .5}};
+      character["collider"] = {{"shape", "capsule"}, {"radius", .4}, {"halfHeight", .5}};
       auto step = entity("step", {2, .1, 0});
       step["collider"] = {{"shape", "box"}, {"halfExtents", {.6, .1, 2}}};
       Session stairs(document(Json::array({character, ground(), step})));
@@ -393,8 +469,7 @@ int main() {
         }
         throw std::runtime_error("hero missing");
       };
-      require(hero(stairs.frame())["transform"]["position"][0].get<double>() >
-                  3,
+      require(hero(stairs.frame())["transform"]["position"][0].get<double>() > 3,
               "character climbs allowed step");
       auto wall = entity("ceiling", {2, 1.5, 0});
       wall["collider"] = {{"shape", "box"}, {"halfExtents", {.5, .4, 2}}};
@@ -405,8 +480,7 @@ int main() {
       require(hero(low.frame())["transform"]["position"][0].get<double>() < 1.5,
               "low ceiling blocks capsule");
       auto sensor = entity("sensor", {1, 1, 0});
-      sensor["collider"] = {
-          {"shape", "box"}, {"halfExtents", {.2, 1, 1}}, {"sensor", true}};
+      sensor["collider"] = {{"shape", "box"}, {"halfExtents", {.2, 1, 1}}, {"sensor", true}};
       Session triggers(document(Json::array({character, ground(), sensor})));
       bool enter = false, exit = false;
       for (int i = 0; i < 90; ++i) {
@@ -426,35 +500,30 @@ int main() {
       for (int i = 0; i < 90; ++i) {
         elevator.step();
       }
-      require(hero(elevator.frame())["transform"]["position"][1].get<double>() >
-                  1.2,
+      require(hero(elevator.frame())["transform"]["position"][1].get<double>() > 1.2,
               "character follows moving platform");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       auto mesh = entity("mesh");
-      mesh["collider"] = {
-          {"shape", "mesh"},
-          {"vertices", {{-10, 0, -10}, {0, 0, 10}, {10, 0, -10}}},
-          {"indices", {0, 1, 2}}};
+      mesh["collider"] = {{"shape", "mesh"},
+                          {"vertices", {{-10, 0, -10}, {0, 0, 10}, {10, 0, -10}}},
+                          {"indices", {0, 1, 2}}};
       Session s(document(Json::array({mesh, dynamic("ball", {0, 3, 0})})));
       for (int i = 0; i < 100; ++i) {
         s.step();
       }
-      require(
-          s.frame()["entities"][0]["transform"]["position"][1].get<double>() >
-              .4,
-          "static prepared mesh collision");
+      require(s.frame()["entities"][0]["transform"]["position"][1].get<double>() > .4,
+              "static prepared mesh collision");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       Session s(document());
       auto saved = s.snapshot();
       auto before = s.frame();
       saved["physics"]["world"] = "00";
       expectError([&] { s.restore(saved); });
-      require(s.frame() == before,
-              "tampered opaque bytes rejected before physics");
+      require(s.frame() == before, "tampered opaque bytes rejected before physics");
       saved = s.snapshot();
       saved["physics"]["bodyIds"]["fake"] = 999999;
       expectError([&] { s.restore(saved); });
@@ -464,7 +533,7 @@ int main() {
       require(other.frame()["tick"] == 0, "foreign snapshot rejected");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       auto floor = ground();
       floor["collider"]["layer"] = 1;
       floor["collider"]["mask"] = 0;
@@ -472,30 +541,25 @@ int main() {
       for (int i = 0; i < 80; ++i) {
         s.step();
       }
-      require(
-          s.frame()["entities"][0]["transform"]["position"][1].get<double>() <
-              0,
-          "collision mask disables floor collision");
+      require(s.frame()["entities"][0]["transform"]["position"][1].get<double>() < 0,
+              "collision mask disables floor collision");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       auto doc = scripted("i=>({state:{random:Math.random()}})");
       Session s(doc, 77);
       s.step();
       auto first = s.snapshot()["states"];
       s.reload(doc);
       s.step();
-      require(first == s.snapshot()["states"],
-              "reload retains authored session seed");
+      require(first == s.snapshot()["states"], "reload retains authored session seed");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
-      auto doc =
-          scripted("i=>({commands:i.tick===0?[{kind:'spawn',entity:{id:'child',"
-                   "behaviors:[{id:'boot',scriptId:'childScript'}]}}]:[]})");
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      auto doc = scripted("i=>({commands:i.tick===0?[{kind:'spawn',entity:{id:'child',"
+                          "behaviors:[{id:'boot',scriptId:'childScript'}]}}]:[]})");
       doc["scripts"].push_back(
-          {{"id", "childScript"},
-           {"source", "({onStart(i){i.state.booted=true}})"}});
+          {{"id", "childScript"}, {"source", "({onStart(i){i.state.booted=true}})"}});
       Session s(doc);
       s.step();
       s.step();
@@ -503,11 +567,10 @@ int main() {
               "spawned behavior onStart next tick");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
-      auto doc =
-          scripted("i=>({commands:i.tick===0?[{kind:'spawn',entity:{id:'child'}"
-                   "}]:i.tick===1?[{kind:'despawn',entityId:'child'}]:i.tick==="
-                   "2?[{kind:'spawn',entity:{id:'child'}}]:[]})");
+      std::cerr << "Session case " << ++caseIndex << "\n";
+      auto doc = scripted("i=>({commands:i.tick===0?[{kind:'spawn',entity:{id:'child'}"
+                          "}]:i.tick===1?[{kind:'despawn',entityId:'child'}]:i.tick==="
+                          "2?[{kind:'spawn',entity:{id:'child'}}]:[]})");
       Session s(doc);
       s.step();
       s.step();
@@ -515,7 +578,7 @@ int main() {
       require(s.frame()["tick"] == 2, "stale ID reuse fails before commit");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       // 3D parent-child-grandchild cascade despawn: intact Phase 1 queries,
       // same-tick child-before-parent teardown, and no VisualHierarchy3D orphan error.
       auto controller = entity("controller");
@@ -531,36 +594,33 @@ int main() {
       auto bystander = entity("bystander", {5, 0, 0});
       auto doc = document(
           Json::array({controller, parent, child, grandchild, bystander}),
-          Json::array({
-              {{"id", "controller"},
-               {"source", "({onStart(i){i.command({kind:'despawn',entityId:'parent'});}})"}},
-              {{"id", "node"},
-               {"source",
-                "({onStart(i){i.state.tag=i.entityId;after(50,'noop');},"
-                "onDestroy(i){"
-                "if(!i.world.get('parent')||!i.world.get('child')||!i.world.get('grandchild'))throw Error('hierarchy missing in Phase 1');"
-                "log(i.entityId);"
-                "i.command({kind:'score',amount:1});"
-                "},noop(){}})"}}}));
+          Json::array(
+              {{{"id", "controller"},
+                {"source", "({onStart(i){i.command({kind:'despawn',entityId:'parent'});}})"}},
+               {{"id", "node"},
+                {"source", "({onStart(i){i.state.tag=i.entityId;after(50,'noop');},"
+                           "onDestroy(i){"
+                           "if(!i.world.get('parent')||!i.world.get('child')||!i.world.get('"
+                           "grandchild'))throw Error('hierarchy missing in Phase 1');"
+                           "log(i.entityId);"
+                           "i.command({kind:'score',amount:1});"
+                           "},noop(){}})"}}}));
       Session cascade(doc);
       const auto before = cascade.snapshot();
       const auto frame = cascade.step();
       require(frame.at("tick") == 1 && frame.at("score") == 3,
               "3D cascade despawn runs onDestroy for parent and descendants on same tick");
-      require(frame.at("entities").size() == 2 &&
-                  frame.at("entities")[0].at("id") == "bystander" &&
+      require(frame.at("entities").size() == 2 && frame.at("entities")[0].at("id") == "bystander" &&
                   frame.at("entities")[1].at("id") == "controller",
               "3D cascade despawn removes parent, child, and grandchild without orphan errors");
-      require(frame.at("logs").size() == 3 &&
-                  frame.at("logs")[0].at("entityId") == "grandchild" &&
+      require(frame.at("logs").size() == 3 && frame.at("logs")[0].at("entityId") == "grandchild" &&
                   frame.at("logs")[1].at("entityId") == "child" &&
                   frame.at("logs")[2].at("entityId") == "parent",
               "3D cascade onDestroy runs strictly children before parents");
       const auto after = cascade.snapshot();
       require(after.at("removed").empty(), "Two-phase flush leaves removed queue empty");
       for (const auto *field : {"states", "timers", "started"}) {
-        require(!after.at(field).contains("parent/b") &&
-                    !after.at(field).contains("child/b") &&
+        require(!after.at(field).contains("parent/b") && !after.at(field).contains("child/b") &&
                     !after.at(field).contains("grandchild/b"),
                 "3D cascade teardown releases all descendant behavior state and timers");
       }
@@ -570,7 +630,7 @@ int main() {
       require(replayed == frame, "3D cascade teardown replays identically from checkpoint");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       // Multi-round cascading despawns emitted from onDestroy resolve on the same tick.
       auto mkChainEntity = [](int idx) {
         auto e = entity("c" + std::to_string(idx));
@@ -578,24 +638,27 @@ int main() {
         return e;
       };
       Json ents = Json::array();
-      for (int i = 0; i < 3; ++i) { ents.push_back(mkChainEntity(i)); }
+      for (int i = 0; i < 3; ++i) {
+        ents.push_back(mkChainEntity(i));
+      }
       auto doc = document(
           ents,
-          Json::array({{{"id", "chain"},
-                        {"source",
-                         "({onStart(i){if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
-                         "onDestroy(i){"
-                         "if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c1'});"
-                         "if(i.entityId==='c1')i.command({kind:'despawn',entityId:'c2'});"
-                         "i.command({kind:'score',amount:2});"
-                         "}})"}}}));
+          Json::array(
+              {{{"id", "chain"},
+                {"source",
+                 "({onStart(i){if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
+                 "onDestroy(i){"
+                 "if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c1'});"
+                 "if(i.entityId==='c1')i.command({kind:'despawn',entityId:'c2'});"
+                 "i.command({kind:'score',amount:2});"
+                 "}})"}}}));
       Session multiRound(doc);
       const auto frame = multiRound.step();
       require(frame.at("entities").empty() && frame.at("score") == 6,
               "Multi-round cascading despawns resolve on the same tick");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       // Exceeding 16 flush rounds throws resource_limit and rolls back atomically.
       Json ents = Json::array();
       for (int i = 0; i <= 16; ++i) {
@@ -605,25 +668,30 @@ int main() {
       }
       auto doc = document(
           ents,
-          Json::array({{{"id", "chain"},
-                        {"source",
-                         "({onStart(i){if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
-                         "onDestroy(i){"
-                         "const n=Number(i.entityId.slice(1));"
-                         "if(n<16)i.command({kind:'despawn',entityId:'c'+(n+1)});"
-                         "i.command({kind:'score',amount:1});"
-                         "}})"}}}));
+          Json::array(
+              {{{"id", "chain"},
+                {"source",
+                 "({onStart(i){if(i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
+                 "onDestroy(i){"
+                 "const n=Number(i.entityId.slice(1));"
+                 "if(n<16)i.command({kind:'despawn',entityId:'c'+(n+1)});"
+                 "i.command({kind:'score',amount:1});"
+                 "}})"}}}));
       Session overflow(doc);
       const auto before = overflow.snapshot();
       std::string code;
-      try { overflow.step(); } catch (const Error &err) { code = err.code; }
+      try {
+        overflow.step();
+      } catch (const Error &err) {
+        code = err.code;
+      }
       require(code == "resource_limit",
               "Cascading despawns beyond 16 rounds fail with resource_limit");
       require(overflow.snapshot() == before,
               "Flush round overflow rolls back entire tick atomically");
     }
     {
-      std::cerr<<"Session case "<<++caseIndex<<"\n";
+      std::cerr << "Session case " << ++caseIndex << "\n";
       // Phase 1 onDestroy failure rolls back the entire tick atomically.
       auto controller = entity("controller");
       controller["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "controller"}}});
@@ -631,13 +699,13 @@ int main() {
       auto child = entity("child");
       child["parentId"] = "parent";
       child["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "boom"}}});
-      auto doc = document(
-          Json::array({controller, parent, child}),
-          Json::array({
-              {{"id", "controller"},
-               {"source", "({onStart(i){i.command({kind:'score',amount:10});i.command({kind:'despawn',entityId:'parent'});}})"}},
-              {{"id", "boom"},
-               {"source", "({onDestroy(i){throw Error('destroy failed');}})"}}}));
+      auto doc =
+          document(Json::array({controller, parent, child}),
+                   Json::array({{{"id", "controller"},
+                                 {"source", "({onStart(i){i.command({kind:'score',amount:10});i."
+                                            "command({kind:'despawn',entityId:'parent'});}})"}},
+                                {{"id", "boom"},
+                                 {"source", "({onDestroy(i){throw Error('destroy failed');}})"}}}));
       Session failing(doc);
       const auto before = failing.snapshot();
       expectError([&] { failing.step(); });
@@ -648,8 +716,8 @@ int main() {
       std::cerr << "Session case " << ++caseIndex << "\n";
       // Typed 3D Session API: Session(NativeGameDocument), stepTyped, frameTyped,
       // snapshotTyped, restoreTyped, reloadTyped, and input validation.
-      auto rawDoc = scripted(
-          "i=>({state:{calls:(i.state.calls||0)+1,r:i.random()},commands:[{kind:'score',amount:3}]})");
+      auto rawDoc = scripted("i=>({state:{calls:(i.state.calls||0)+1,r:i.random()},commands:[{kind:"
+                             "'score',amount:3}]})");
       auto hero = entity("hero", {0, 1, 0});
       hero["character"] = Json::object();
       hero["collider"] = {{"shape", "capsule"}};
@@ -661,8 +729,7 @@ int main() {
       Session typedSession(typedDoc, 42);
       const auto initialFrame = typedSession.frameTyped();
       const auto &initial3d = std::get<schema::NativeFrame3D>(initialFrame);
-      require(initial3d.tick == 0 && initial3d.dimension == "3d" &&
-                  initial3d.entities.size() == 3,
+      require(initial3d.tick == 0 && initial3d.dimension == "3d" && initial3d.entities.size() == 3,
               "Typed 3D Session constructs and exposes initial NativeFrame3D");
 
       // Wrong-dimension TickInput.move rejects without faulting the session.
@@ -672,8 +739,7 @@ int main() {
       try {
         typedSession.stepTyped(badMove);
       } catch (const Error &err) {
-        rejectedMove =
-            err.code == "validation_error" && err.path == "input.move";
+        rejectedMove = err.code == "validation_error" && err.path == "input.move";
       }
       require(rejectedMove && !typedSession.inspect().at("faulted").get<bool>() &&
                   std::get<schema::NativeFrame3D>(typedSession.frameTyped()).tick == 0,
@@ -684,18 +750,15 @@ int main() {
         typedSession.stepTyped();
       }
       const SessionSnapshot typedSnap = typedSession.snapshotTyped();
-      require(typedSnap.tick == 20 && typedSnap.score == 60.0 &&
-                  typedSnap.entities.size() == 3 &&
+      require(typedSnap.tick == 20 && typedSnap.score == 60.0 && typedSnap.entities.size() == 3 &&
                   typedSnap.particlePresentation.has_value(),
               "snapshotTyped captures typed 3D simulation state");
       const SessionInspection inspected3d = typedSession.inspectTyped();
       const Json inspected3dJson = typedSession.inspect();
-      require(inspected3d.tick == 20 &&
-                  inspected3d.generation == typedSession.generation() &&
-                  inspected3d.sceneId == "scene" &&
-                  inspected3d.entities == 3 &&
-                  inspected3d.score == 60.0 && !inspected3d.faulted &&
-                  !inspected3d.irrecoverable && inspected3d.dimension == "3d",
+      require(inspected3d.tick == 20 && inspected3d.generation == typedSession.generation() &&
+                  inspected3d.sceneId == "scene" && inspected3d.entities == 3 &&
+                  inspected3d.score == 60.0 && !inspected3d.faulted && !inspected3d.irrecoverable &&
+                  inspected3d.dimension == "3d",
               "inspectTyped returns typed 3D session metadata");
       require(inspected3dJson.at("tick") == inspected3d.tick &&
                   inspected3dJson.at("generation") == inspected3d.generation &&
@@ -703,8 +766,7 @@ int main() {
                   inspected3dJson.at("entities") == inspected3d.entities &&
                   inspected3dJson.at("score") == inspected3d.score &&
                   inspected3dJson.at("faulted") == inspected3d.faulted &&
-                  inspected3dJson.at("irrecoverable") ==
-                      inspected3d.irrecoverable &&
+                  inspected3dJson.at("irrecoverable") == inspected3d.irrecoverable &&
                   inspected3dJson.at("dimension") == inspected3d.dimension,
               "inspect() matches inspectTyped() field-for-field");
 
@@ -727,8 +789,7 @@ int main() {
       typedSession.restoreTyped(typedSnap);
       require(typedSession.generation() == genBeforeRestore + 1,
               "restoreTyped increments session generation");
-      auto replayed3d =
-          std::get<schema::NativeFrame3D>(typedSession.stepTyped(moveRight));
+      auto replayed3d = std::get<schema::NativeFrame3D>(typedSession.stepTyped(moveRight));
       replayed3d.generation = continuous3d.generation;
       require(replayed3d == continuous3d,
               "restoreTyped + stepTyped replays identical NativeFrame3D");
@@ -741,8 +802,7 @@ int main() {
       typedSession.reloadTyped(reloadedTyped);
       require(typedSession.generation() == genBeforeReload + 1,
               "reloadTyped increments session generation");
-      const auto afterReload =
-          std::get<schema::NativeFrame3D>(typedSession.stepTyped());
+      const auto afterReload = std::get<schema::NativeFrame3D>(typedSession.stepTyped());
       require(afterReload.tick == 1 && afterReload.score == 9.0,
               "reloadTyped resets tick and installs new typed document");
 
@@ -756,9 +816,9 @@ int main() {
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
       // Deterministic fractional maxTickMs per-behavior op-count budget and atomic rollback.
-      auto tightDoc = scripted(
-          "() => { let s = 0; for (let k = 0; k < 200000; ++k) { s = (s + k) | 0; } "
-          "return {state: {s}, commands: [{kind: 'score', amount: 1}]}; }");
+      auto tightDoc =
+          scripted("() => { let s = 0; for (let k = 0; k < 200000; ++k) { s = (s + k) | 0; } "
+                   "return {state: {s}, commands: [{kind: 'score', amount: 1}]}; }");
       tightDoc["scenes"][0]["entities"][0]["behaviors"][0]["maxTickMs"] = 0.25;
       Session tightSession(tightDoc);
       std::string errCode;
@@ -769,23 +829,28 @@ int main() {
       }
       require(errCode == "SCRIPT_LIMIT" && tightSession.frame().at("tick") == 0 &&
                   tightSession.frame().at("score") == 0 && !tightSession.irrecoverable(),
-              "Fractional maxTickMs op-count limit rolls back atomically without marking irrecoverable");
+              "Fractional maxTickMs op-count limit rolls back atomically without marking "
+              "irrecoverable");
 
-      // Cumulative per-tick op-count budget across behaviors (each behavior individually under 20ms).
+      // Cumulative per-tick op-count budget across behaviors (each behavior individually under
+      // 20ms).
       Json entities = Json::array();
       for (int i = 0; i < 16; ++i) {
         auto e = entity("worker_" + std::to_string(i));
-        e["behaviors"] = Json::array({{{"id", "work"}, {"scriptId", "heavy"}, {"maxTickMs", 20.0}}});
+        e["behaviors"] =
+            Json::array({{{"id", "work"}, {"scriptId", "heavy"}, {"maxTickMs", 20.0}}});
         entities.push_back(std::move(e));
       }
       // ~1,500,000 loop iterations = ~300 interrupts per entity (< 400 per-behavior cap),
-      // so 16 entities (~4,800 interrupts) exceed the 4,000-interrupt per-tick cap deterministically.
+      // so 16 entities (~4,800 interrupts) exceed the 4,000-interrupt per-tick cap
+      // deterministically.
       auto tickCapDoc = document(
           std::move(entities),
-          Json::array({{{"id", "heavy"},
-                        {"source",
-                         "() => { let s = 0; for (let k = 0; k < 1500000; ++k) { s = (s + k) | 0; } "
-                         "return {state: {s}, commands: [{kind: 'score', amount: 1}]}; }"}}}));
+          Json::array(
+              {{{"id", "heavy"},
+                {"source",
+                 "() => { let s = 0; for (let k = 0; k < 1500000; ++k) { s = (s + k) | 0; } "
+                 "return {state: {s}, commands: [{kind: 'score', amount: 1}]}; }"}}}));
       Session tickCapSession(tickCapDoc);
       std::string capCode;
       std::string capMsg;
@@ -798,9 +863,9 @@ int main() {
       require(capCode == "SCRIPT_LIMIT" &&
                   capMsg.find("Total script phase budget exceeded") != std::string::npos &&
                   tickCapSession.frame().at("tick") == 0 &&
-                  tickCapSession.frame().at("score") == 0 &&
-                  !tickCapSession.irrecoverable(),
-              "Cumulative per-tick interrupt budget rejects excess total work and rolls back atomically");
+                  tickCapSession.frame().at("score") == 0 && !tickCapSession.irrecoverable(),
+              "Cumulative per-tick interrupt budget rejects excess total work and rolls back "
+              "atomically");
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
@@ -819,25 +884,23 @@ int main() {
           {"initialSceneId", "sceneA"},
           {"assets", Json::array()},
           {"scripts",
-           Json::array({
-               {{"id", "ctrlA"},
-                {"source",
-                 "({onUpdate(i){"
-                 "if(i.tick===0)i.command({kind:'spawn',entity:{id:'runtime_once'}});"
-                 "else if(i.tick===1)i.command({kind:'transition',sceneId:'sceneB'});"
-                 "else if(i.tick===3)i.command({kind:'spawn',entity:{id:'runtime_fresh'}});"
-                 "else if(i.tick===4)i.command({kind:'spawn',entity:{id:'runtime_once'}});"
-                 "}})"}},
-               {{"id", "ctrlB"},
-                {"source",
-                 "({onUpdate(i){"
-                 "if(i.tick===2)i.command({kind:'transition',sceneId:'sceneA'});"
-                 "}})"}}})},
-          {"scenes",
-           Json::array({
-               {{"id", "sceneA"}, {"entities", Json::array({heroA})}},
-               {{"id", "sceneB"}, {"entities", Json::array({heroB})}},
-           })}};
+           Json::array(
+               {{{"id", "ctrlA"},
+                 {"source",
+                  "({onUpdate(i){"
+                  "if(i.tick===0)i.command({kind:'spawn',entity:{id:'runtime_once'}});"
+                  "else if(i.tick===1)i.command({kind:'transition',sceneId:'sceneB'});"
+                  "else if(i.tick===3)i.command({kind:'spawn',entity:{id:'runtime_fresh'}});"
+                  "else if(i.tick===4)i.command({kind:'spawn',entity:{id:'runtime_once'}});"
+                  "}})"}},
+                {{"id", "ctrlB"},
+                 {"source", "({onUpdate(i){"
+                            "if(i.tick===2)i.command({kind:'transition',sceneId:'sceneA'});"
+                            "}})"}}})},
+          {"scenes", Json::array({
+                         {{"id", "sceneA"}, {"entities", Json::array({heroA})}},
+                         {{"id", "sceneB"}, {"entities", Json::array({heroB})}},
+                     })}};
       Session reentry(multiSceneDoc);
       const auto f1 = reentry.step(); // tick 0 -> 1: spawn runtime_once in sceneA
       require(f1.at("sceneId") == "sceneA" && f1.at("entities").size() == 2,
@@ -851,13 +914,11 @@ int main() {
                   f3.at("entities")[0].at("id") == "heroA",
               "Scene re-entry B -> A reloads authored heroA without usedIds conflict");
       const auto usedAfterReentry = reentry.snapshot().at("usedIds").get<std::set<std::string>>();
-      require(usedAfterReentry.contains("heroA") &&
-                  usedAfterReentry.contains("heroB") &&
+      require(usedAfterReentry.contains("heroA") && usedAfterReentry.contains("heroB") &&
                   usedAfterReentry.contains("runtime_once"),
               "Session::usedIds_ persists across A -> B -> A scene transitions");
       const auto f4 = reentry.step(); // tick 3 -> 4: fresh runtime spawn succeeds
-      require(f4.at("entities").size() == 2,
-              "Fresh runtime spawn succeeds after scene re-entry");
+      require(f4.at("entities").size() == 2, "Fresh runtime spawn succeeds after scene re-entry");
       const auto beforeDup = reentry.snapshot();
       std::string dupCode;
       try {
@@ -892,58 +953,55 @@ int main() {
 
       auto nestedDoc = document(
           Json::array({keeper, rootA, childA, rootB, childB, grandB}),
-          Json::array({
-              {{"id", "keeper"},
-               {"source",
-                "({onStart(i){i.state.alive=1;after(30,'ping');},"
-                "onUpdate(i){i.state.ticks=(i.state.ticks||0)+1;"
-                "if(i.tick===1)i.command({kind:'despawn',entityId:'rootA'});},"
-                "ping(){}})"}},
-              {{"id", "cascadeNode"},
-               {"source",
-                "({onStart(i){i.state.owner=i.entityId;after(30,'ping');},"
-                "onDestroy(i){"
-                "if(i.entityId==='childA'&&(!i.world.get('rootA')||!i.world.get('childA')))throw Error('round1 missing');"
-                "if(i.entityId==='rootA')i.command({kind:'despawn',entityId:'rootB'});"
-                "if(i.entityId==='grandB'&&(i.world.get('rootA')||!i.world.get('rootB')||!i.world.get('childB')||!i.world.get('grandB')))throw Error('round2 mismatch');"
-                "log(i.entityId);"
-                "i.command({kind:'score',amount:1});"
-                "},ping(){}})"}}}));
+          Json::array(
+              {{{"id", "keeper"},
+                {"source", "({onStart(i){i.state.alive=1;after(30,'ping');},"
+                           "onUpdate(i){i.state.ticks=(i.state.ticks||0)+1;"
+                           "if(i.tick===1)i.command({kind:'despawn',entityId:'rootA'});},"
+                           "ping(){}})"}},
+               {{"id", "cascadeNode"},
+                {"source",
+                 "({onStart(i){i.state.owner=i.entityId;after(30,'ping');},"
+                 "onDestroy(i){"
+                 "if(i.entityId==='childA'&&(!i.world.get('rootA')||!i.world.get('childA')))throw "
+                 "Error('round1 missing');"
+                 "if(i.entityId==='rootA')i.command({kind:'despawn',entityId:'rootB'});"
+                 "if(i.entityId==='grandB'&&(i.world.get('rootA')||!i.world.get('rootB')||!i.world."
+                 "get('childB')||!i.world.get('grandB')))throw Error('round2 mismatch');"
+                 "log(i.entityId);"
+                 "i.command({kind:'score',amount:1});"
+                 "},ping(){}})"}}}));
       Session nested(nestedDoc);
-      nested.step(); // tick 0 -> 1: populate BehaviorRuntimeComponent state + timers on all 6 entities
+      nested.step(); // tick 0 -> 1: populate BehaviorRuntimeComponent state + timers on all 6
+                     // entities
       const SessionSnapshot preCascadeSnap = nested.snapshotTyped();
-      require(preCascadeSnap.states.size() == 6 &&
-                  preCascadeSnap.timers.size() == 6 &&
+      require(preCascadeSnap.states.size() == 6 && preCascadeSnap.timers.size() == 6 &&
                   preCascadeSnap.started.size() == 6,
               "All 6 entities hold BehaviorRuntimeComponent state before cascade");
 
-      const auto afterCascadeFrame =
-          std::get<schema::NativeFrame3D>(nested.stepTyped());
+      const auto afterCascadeFrame = std::get<schema::NativeFrame3D>(nested.stepTyped());
       require(afterCascadeFrame.entities.size() == 1 &&
-                  afterCascadeFrame.entities[0].id == "keeper" &&
-                  afterCascadeFrame.score == 5.0,
+                  afterCascadeFrame.entities[0].id == "keeper" && afterCascadeFrame.score == 5.0,
               "Nested multi-round hierarchical cascade destroys both subtrees on same tick");
-      require(afterCascadeFrame.logs.size() == 5 &&
-                  afterCascadeFrame.logs[0].entityId == "childA" &&
-                  afterCascadeFrame.logs[1].entityId == "rootA" &&
-                  afterCascadeFrame.logs[2].entityId == "grandB" &&
-                  afterCascadeFrame.logs[3].entityId == "childB" &&
-                  afterCascadeFrame.logs[4].entityId == "rootB",
-              "Nested cascade runs Phase 1 onDestroy in strict child-before-parent order per round");
+      require(
+          afterCascadeFrame.logs.size() == 5 && afterCascadeFrame.logs[0].entityId == "childA" &&
+              afterCascadeFrame.logs[1].entityId == "rootA" &&
+              afterCascadeFrame.logs[2].entityId == "grandB" &&
+              afterCascadeFrame.logs[3].entityId == "childB" &&
+              afterCascadeFrame.logs[4].entityId == "rootB",
+          "Nested cascade runs Phase 1 onDestroy in strict child-before-parent order per round");
 
       const SessionSnapshot postCascadeSnap = nested.snapshotTyped();
-      require(postCascadeSnap.states.size() == 1 &&
-                  postCascadeSnap.states.contains("keeper/b") &&
-                  postCascadeSnap.timers.size() == 1 &&
-                  postCascadeSnap.timers.contains("keeper/b") &&
-                  postCascadeSnap.started.size() == 1 &&
-                  postCascadeSnap.started.at("keeper/b") == true,
-              "SceneRegistry cascade leaves zero stale BehaviorRuntimeComponent entries and preserves survivors");
+      require(
+          postCascadeSnap.states.size() == 1 && postCascadeSnap.states.contains("keeper/b") &&
+              postCascadeSnap.timers.size() == 1 && postCascadeSnap.timers.contains("keeper/b") &&
+              postCascadeSnap.started.size() == 1 && postCascadeSnap.started.at("keeper/b") == true,
+          "SceneRegistry cascade leaves zero stale BehaviorRuntimeComponent entries and preserves "
+          "survivors");
 
       // Typed snapshot restore + replay produces identical NativeFrame3D.
       nested.restoreTyped(preCascadeSnap);
-      auto replayedCascade =
-          std::get<schema::NativeFrame3D>(nested.stepTyped());
+      auto replayedCascade = std::get<schema::NativeFrame3D>(nested.stepTyped());
       replayedCascade.generation = afterCascadeFrame.generation;
       require(replayedCascade == afterCascadeFrame,
               "Multi-round SceneRegistry cascade replays identically from typed snapshot");
@@ -957,16 +1015,16 @@ int main() {
       }
       auto capDoc = document(
           chainEnts,
-          Json::array({
-              {{"id", "capChain"},
-               {"source",
-                "({onStart(i){i.state.step=0;after(40,'ping');},"
-                "onUpdate(i){i.state.step=(i.state.step||0)+1;"
-                "if(i.tick===1&&i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
-                "onDestroy(i){"
-                "const n=Number(i.entityId.slice(1));"
-                "if(n<16)i.command({kind:'despawn',entityId:'c'+(n+1)});"
-                "},ping(){}})"}}}));
+          Json::array(
+              {{{"id", "capChain"},
+                {"source",
+                 "({onStart(i){i.state.step=0;after(40,'ping');},"
+                 "onUpdate(i){i.state.step=(i.state.step||0)+1;"
+                 "if(i.tick===1&&i.entityId==='c0')i.command({kind:'despawn',entityId:'c0'});},"
+                 "onDestroy(i){"
+                 "const n=Number(i.entityId.slice(1));"
+                 "if(n<16)i.command({kind:'despawn',entityId:'c'+(n+1)});"
+                 "},ping(){}})"}}}));
       Session capRollback(capDoc);
       capRollback.step(); // tick 0 -> 1: populate state & timers on all 17 entities
       const SessionSnapshot beforeCapTyped = capRollback.snapshotTyped();
@@ -979,9 +1037,9 @@ int main() {
       }
       require(capErrCode == "resource_limit",
               "17-round cascade with live BehaviorRuntimeComponent throws resource_limit");
-      require(capRollback.snapshot() == beforeCapJson &&
-                  capRollback.snapshotTyped() == beforeCapTyped,
-              "16-round cap rollback restores exact SceneRegistry and BehaviorRuntimeComponent state");
+      require(
+          capRollback.snapshot() == beforeCapJson && capRollback.snapshotTyped() == beforeCapTyped,
+          "16-round cap rollback restores exact SceneRegistry and BehaviorRuntimeComponent state");
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
@@ -998,33 +1056,39 @@ int main() {
       auto rig = entity("rig", {0, 0, 0});
       auto doc = document(
           Json::array({ball, follower, rig}),
-          Json::array({{{"id", "tracker"},
-                        {"source",
-                         "({"
-                         "  onUpdate(i) {"
-                         "    const b = i.world.get('ball');"
-                         "    i.state.preY = b.transform.position[1];"
-                         "  },"
-                         "  onLateUpdate(i) {"
-                         "    const b = i.world.get('ball');"
-                         "    const pos = b.transform.position;"
-                         "    i.state.postY = pos[1];"
-                         "    i.command({kind: 'setPosition', position: [pos[0], pos[1] + 1.0, pos[2]]});"
-                         "    i.command({kind: 'setVisual', entityId: 'rig', rotation: [0, 0, 0.7071067811865475, 0.7071067811865475]});"
-                         "    i.command({kind: 'score', amount: 2});"
-                         "  }"
-                         "})"}}}));
+          Json::array(
+              {{{"id", "tracker"},
+                {"source",
+                 "({"
+                 "  onUpdate(i) {"
+                 "    const b = i.world.get('ball');"
+                 "    i.state.preY = b.transform.position[1];"
+                 "  },"
+                 "  onLateUpdate(i) {"
+                 "    const b = i.world.get('ball');"
+                 "    const pos = b.transform.position;"
+                 "    i.state.postY = pos[1];"
+                 "    i.command({kind: 'setPosition', position: [pos[0], pos[1] + 1.0, pos[2]]});"
+                 "    i.command({kind: 'setVisual', entityId: 'rig', rotation: [0, 0, "
+                 "0.7071067811865475, 0.7071067811865475]});"
+                 "    i.command({kind: 'score', amount: 2});"
+                 "  }"
+                 "})"}}}));
       Session lateSession(doc);
       const auto initialSnap = lateSession.snapshot();
       const auto frame1 = lateSession.step();
       auto findEntity = [](const Json &f, const std::string &id) -> const Json & {
         for (const auto &e : f.at("entities")) {
-          if (e.at("id") == id) { return e; }
+          if (e.at("id") == id) {
+            return e;
+          }
         }
         throw std::runtime_error("Missing entity: " + id);
       };
-      const double ballY1 = findEntity(frame1, "ball").at("transform").at("position")[1].get<double>();
-      const double followerY1 = findEntity(frame1, "follower").at("transform").at("position")[1].get<double>();
+      const double ballY1 =
+          findEntity(frame1, "ball").at("transform").at("position")[1].get<double>();
+      const double followerY1 =
+          findEntity(frame1, "follower").at("transform").at("position")[1].get<double>();
       const auto &rig1 = findEntity(frame1, "rig");
       const auto trackerState = lateSession.snapshot().at("states").at("follower/track");
       require(ballY1 < 5.0, "Dynamic ball falls under gravity on tick 1");
@@ -1034,8 +1098,10 @@ int main() {
               "onLateUpdate observes post-physics ball position on the same tick");
       require(std::abs(followerY1 - (ballY1 + 1.0)) < 1e-5,
               "onLateUpdate setPosition commits before frame output with zero 1-frame lag");
-      require(std::abs(rig1.at("transform").at("rotation")[2].get<double>() - 0.7071067811865475) < 1e-6 &&
-                  std::abs(rig1.at("transform").at("rotation")[3].get<double>() - 0.7071067811865475) < 1e-6,
+      require(std::abs(rig1.at("transform").at("rotation")[2].get<double>() - 0.7071067811865475) <
+                      1e-6 &&
+                  std::abs(rig1.at("transform").at("rotation")[3].get<double>() -
+                           0.7071067811865475) < 1e-6,
               "onLateUpdate setVisual commits resolved rotation before frame output");
       require(frame1.at("score") == 2, "onLateUpdate score commits on same tick");
 
@@ -1076,7 +1142,8 @@ int main() {
           computedFrame.at("score") == 12,
           "M1: Computed onLateUpdate (+5) and onDestroy (+7) both execute via ValidatedProgram");
 
-      // M1: Luau script rejected cleanly at Session admission (never silently run as JS)
+      // M1/M3a: JS syntax tagged as Luau is routed to Luau and rejected cleanly (never silently run
+      // as JS)
       auto luauActor = entity("actor", {0, 0, 0});
       luauActor["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "luau_s"}}});
       auto luauDoc = document(
@@ -1089,7 +1156,52 @@ int main() {
         luauRejected = (err.code == "SCRIPT_ERROR" &&
                         std::string(err.what()).find("Luau") != std::string::npos);
       }
-      require(luauRejected, "M1: Session rejects Luau script with explicit SCRIPT_ERROR");
+      require(luauRejected, "M3a: Session rejects invalid JS syntax tagged as Luau");
+
+      // M3a: Build fingerprint includes Luau version provenance
+      require(Session::buildIdentity().find("luau0.748") != std::string_view::npos,
+              "M3a: Session::buildIdentity() must include luau0.748 provenance");
+
+      // M3a: End-to-end 3D Luau gameplay, snapshot/restore, onLateUpdate, and onDestroy
+      auto luauHero = entity("hero", {0, 1, 0});
+      luauHero["behaviors"] = Json::array({{{"id", "ctrl"}, {"scriptId", "hero_luau"}}});
+      auto luauPlayDoc = document(
+          Json::array({luauHero}),
+          Json::array(
+              {{{"id", "hero_luau"},
+                {"language", "luau"},
+                {"source", "return {\n"
+                           "  onStart = function(ctx)\n"
+                           "    ctx.state.steps = 0\n"
+                           "    ctx.state.emptyArr = ctx.array()\n"
+                           "    ctx.state.marker = ctx.null\n"
+                           "  end,\n"
+                           "  onFixedUpdate = function(ctx)\n"
+                           "    ctx.state.steps = (ctx.state.steps or 0) + 1\n"
+                           "    ctx.command({ kind = 'score', amount = 2 })\n"
+                           "    ctx.command({ kind = 'setVisual', rotation = {0, 0, 0, 1} })\n"
+                           "  end,\n"
+                           "  onLateUpdate = function(ctx)\n"
+                           "    ctx.command({ kind = 'score', amount = 3 })\n"
+                           "    if ctx.state.steps == 2 then\n"
+                           "      ctx.command({ kind = 'despawn' })\n"
+                           "    end\n"
+                           "  end,\n"
+                           "  onDestroy = function(ctx)\n"
+                           "    ctx.command({ kind = 'score', amount = 10 })\n"
+                           "  end,\n"
+                           "}"}}}));
+      Session luauPlay(luauPlayDoc, 77);
+      const auto f1 = luauPlay.step();
+      require(f1.at("score") == 5,
+              "M3a 3D Luau tick 1: onFixedUpdate (+2) + onLateUpdate (+3) = 5");
+      const auto snap1 = luauPlay.snapshot();
+      const auto f2 = luauPlay.step();
+      require(f2.at("score") == 20, "M3a 3D Luau tick 2: +2 +3 +10 (onDestroy) = 20");
+      luauPlay.restore(snap1);
+      const auto f2Replay = luauPlay.step();
+      require(f2Replay.at("score") == 20 && f2Replay.at("tick") == f2.at("tick"),
+              "M3a 3D Luau snapshot/restore replays identically");
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
@@ -1099,21 +1211,26 @@ int main() {
         ball["body"] = {{"type", "dynamic"}, {"velocity", {0, 0, 0}}};
         ball["collider"] = {{"shape", "sphere"}, {"radius", 0.5}};
         auto doc = document(Json::array({ball}));
-        if (docGravity.has_value()) { doc["gravity"] = *docGravity; }
-        if (sceneGravity.has_value()) { doc["scenes"][0]["gravity"] = *sceneGravity; }
+        if (docGravity.has_value()) {
+          doc["gravity"] = *docGravity;
+        }
+        if (sceneGravity.has_value()) {
+          doc["scenes"][0]["gravity"] = *sceneGravity;
+        }
         return doc;
       };
       auto ballYAndVy = [](const Json &frame) {
         const auto &b = frame.at("entities")[0];
-        return std::pair<double, double>{
-            b.at("transform").at("position")[1].get<double>(),
-            b.at("velocity")[1].get<double>()};
+        return std::pair<double, double>{b.at("transform").at("position")[1].get<double>(),
+                                         b.at("velocity")[1].get<double>()};
       };
 
       // 1. Default omitted gravity falls at -9.81 m/s^2
       {
         Session defaultGrav(makeDropDoc(std::nullopt, std::nullopt));
-        for (int i = 0; i < 15; ++i) { defaultGrav.step(); }
+        for (int i = 0; i < 15; ++i) {
+          defaultGrav.step();
+        }
         const auto [y, vy] = ballYAndVy(defaultGrav.frame());
         require(y < 4.8 && vy < -2.0, "Default omitted 3D gravity pulls dynamic body downward");
       }
@@ -1121,7 +1238,9 @@ int main() {
       // 2. Zero gravity keeps dynamic body stationary
       {
         Session zeroGrav(makeDropDoc(Json::array({0.0, 0.0, 0.0}), std::nullopt));
-        for (int i = 0; i < 20; ++i) { zeroGrav.step(); }
+        for (int i = 0; i < 20; ++i) {
+          zeroGrav.step();
+        }
         const auto [y, vy] = ballYAndVy(zeroGrav.frame());
         require(std::abs(y - 5.0) < 1e-6 && std::abs(vy) < 1e-6,
                 "3D document gravity [0, 0, 0] keeps dynamic body stationary");
@@ -1130,14 +1249,20 @@ int main() {
       // 3. Upward gravity lifts dynamic body and survives snapshot/restore
       {
         Session upGrav(makeDropDoc(Json::array({0.0, 9.81, 0.0}), std::nullopt));
-        for (int i = 0; i < 10; ++i) { upGrav.step(); }
+        for (int i = 0; i < 10; ++i) {
+          upGrav.step();
+        }
         const auto snap = upGrav.snapshot();
-        for (int i = 0; i < 10; ++i) { upGrav.step(); }
+        for (int i = 0; i < 10; ++i) {
+          upGrav.step();
+        }
         const auto [yCont, vyCont] = ballYAndVy(upGrav.frame());
         require(yCont > 5.3 && vyCont > 2.5,
                 "3D document gravity [0, 9.81, 0] accelerates dynamic body upward");
         upGrav.restore(snap);
-        for (int i = 0; i < 10; ++i) { upGrav.step(); }
+        for (int i = 0; i < 10; ++i) {
+          upGrav.step();
+        }
         const auto [yRestored, vyRestored] = ballYAndVy(upGrav.frame());
         require(std::abs(yRestored - yCont) < 1e-6 && std::abs(vyRestored - vyCont) < 1e-6,
                 "Custom 3D gravity persists across snapshot restore");
@@ -1145,18 +1270,18 @@ int main() {
 
       // 4. Scene-level gravity overrides document-level gravity
       {
-        Session sceneOverride(makeDropDoc(Json::array({0.0, -9.81, 0.0}),
-                                          Json::array({0.0, 9.81, 0.0})));
-        for (int i = 0; i < 15; ++i) { sceneOverride.step(); }
+        Session sceneOverride(
+            makeDropDoc(Json::array({0.0, -9.81, 0.0}), Json::array({0.0, 9.81, 0.0})));
+        for (int i = 0; i < 15; ++i) {
+          sceneOverride.step();
+        }
         const auto [y, vy] = ballYAndVy(sceneOverride.frame());
-        require(y > 5.2 && vy > 2.0,
-                "3D scene gravity overrides document gravity");
+        require(y > 5.2 && vy > 2.0, "3D scene gravity overrides document gravity");
       }
 
       // 5. Out-of-bounds gravity is rejected by schema validation
-      expectError([&] {
-        Session invalid(makeDropDoc(Json::array({0.0, 5000.0, 0.0}), std::nullopt));
-      });
+      expectError(
+          [&] { Session invalid(makeDropDoc(Json::array({0.0, 5000.0, 0.0}), std::nullopt)); });
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
@@ -1164,13 +1289,13 @@ int main() {
       // when pre-physics mutations exist, and marks irrecoverable (refusing snapshot/frame)
       // when an uncheckpointed physics step is interrupted mid-flight.
       {
-        auto doc = scripted(
-            "i=>({commands:[{kind:'score',amount:5},{kind:'health',amount:-10},"
-            "{kind:'ui',id:'hud',text:'mutated'}]})");
+        auto doc = scripted("i=>({commands:[{kind:'score',amount:5},{kind:'health',amount:-10},"
+                            "{kind:'ui',id:'hud',text:'mutated'}]})");
         doc["scenes"][0]["entities"].push_back(dynamic("ball", {0, 5, 0}));
         doc["scenes"][0]["entities"].push_back(ground());
         doc["presentation"] = {{"aspectRatio", 16. / 9.}, {"hudWidth", 1280}, {"hudHeight", 720}};
-        doc["ui"] = {{"nodes", Json::array({{{"kind", "text"}, {"id", "hud"}, {"text", "initial"}}})}};
+        doc["ui"] = {
+            {"nodes", Json::array({{{"kind", "text"}, {"id", "hud"}, {"text", "initial"}}})}};
         Session s(doc);
         const auto before = s.snapshot();
         int checks = 0;
@@ -1182,16 +1307,20 @@ int main() {
           }
         });
         std::string errCode;
-        try { s.step(); } catch (const Error &e) { errCode = e.code; }
+        try {
+          s.step();
+        } catch (const Error &e) {
+          errCode = e.code;
+        }
         setCancellationCheck({});
         require(errCode == "cancelled" && checks == 4,
                 "R1: Cancellation triggered inside physics step");
         require(!s.irrecoverable(),
                 "R1: Staged pre-physics mutations capture full checkpoint for atomic rollback");
-        require(s.snapshot() == before &&
-                    s.frame().at("score") == 0 &&
-                    s.frame().at("ui").at("nodes")[0].at("text") == "initial",
-                "R1: Cancellation during physics rolls back score, health, UI, and physics atomically");
+        require(
+            s.snapshot() == before && s.frame().at("score") == 0 &&
+                s.frame().at("ui").at("nodes")[0].at("text") == "initial",
+            "R1: Cancellation during physics rolls back score, health, UI, and physics atomically");
         s.restore(before);
         const auto resumed = s.step();
         require(resumed.at("tick") == 1 && resumed.at("score") == 5 &&
@@ -1200,7 +1329,8 @@ int main() {
       }
       {
         // Pure unscripted physics tick interrupted inside PhysicsWorld::stepTyped():
-        // no full checkpoint was taken, so session must become irrecoverable and refuse snapshot/frame.
+        // no full checkpoint was taken, so session must become irrecoverable and refuse
+        // snapshot/frame.
         auto hero = entity("hero", {0, 1, 0});
         hero["character"] = Json::object();
         hero["collider"] = {{"shape", "capsule"}};
@@ -1213,7 +1343,11 @@ int main() {
           }
         });
         std::string errCode;
-        try { s.step({{"move", {1, 0, 0}}}); } catch (const Error &e) { errCode = e.code; }
+        try {
+          s.step({{"move", {1, 0, 0}}});
+        } catch (const Error &e) {
+          errCode = e.code;
+        }
         setCancellationCheck({});
         require(errCode == "cancelled" && checks == 3,
                 "R1: Unscripted cancellation triggered inside physics step");
@@ -1221,13 +1355,20 @@ int main() {
                 "R1: Uncheckpointed physics interruption marks session irrecoverable");
         auto expectFaulted = [](const std::function<void()> &fn, const char *msg) {
           std::string code;
-          try { fn(); } catch (const Error &e) { code = e.code; }
+          try {
+            fn();
+          } catch (const Error &e) {
+            code = e.code;
+          }
           require(code == "session_faulted", msg);
         };
-        expectFaulted([&] { (void)s.snapshot(); }, "R1: snapshot() refuses on irrecoverable session");
-        expectFaulted([&] { (void)s.snapshotTyped(); }, "R1: snapshotTyped() refuses on irrecoverable session");
+        expectFaulted([&] { (void)s.snapshot(); },
+                      "R1: snapshot() refuses on irrecoverable session");
+        expectFaulted([&] { (void)s.snapshotTyped(); },
+                      "R1: snapshotTyped() refuses on irrecoverable session");
         expectFaulted([&] { (void)s.frame(); }, "R1: frame() refuses on irrecoverable session");
-        expectFaulted([&] { (void)s.frameTyped(); }, "R1: frameTyped() refuses on irrecoverable session");
+        expectFaulted([&] { (void)s.frameTyped(); },
+                      "R1: frameTyped() refuses on irrecoverable session");
       }
     }
     {
@@ -1251,18 +1392,19 @@ int main() {
         return c;
       };
       auto doc = document(
-          Json::array({ctrl, zEnt, aEnt, hero, makeCol("c1", 0.1), makeCol("c2", 0.2), makeCol("c3", 0.3)}),
+          Json::array(
+              {ctrl, zEnt, aEnt, hero, makeCol("c1", 0.1), makeCol("c2", 0.2), makeCol("c3", 0.3)}),
           Json::array({{{"id", "ctrl"},
-                        {"source",
-                         "({onUpdate(i){"
-                         "if(i.tick===0){"
-                         "  i.command({kind:'health',entityId:'z_target',amount:-15});"
-                         "  i.command({kind:'health',entityId:'a_target',amount:-5});"
-                         "}"
-                         "}})"}}}));
+                        {"source", "({onUpdate(i){"
+                                   "if(i.tick===0){"
+                                   "  i.command({kind:'health',entityId:'z_target',amount:-15});"
+                                   "  i.command({kind:'health',entityId:'a_target',amount:-5});"
+                                   "}"
+                                   "}})"}}}));
       Session live(doc);
       const auto initialSnap = live.snapshot();
-      const auto f1 = live.step(); // tick 0 -> 1: emplaces gameplay on z_target then a_target, then collects c1/c2/c3
+      const auto f1 = live.step(); // tick 0 -> 1: emplaces gameplay on z_target then a_target, then
+                                   // collects c1/c2/c3
       const auto snapAfter1 = live.snapshot();
       const auto f2 = live.step();
       live.restore(snapAfter1);
@@ -1270,7 +1412,8 @@ int main() {
       f2Restored["generation"] = f2.at("generation");
       const double expectedScore = ((0.0 + 0.1) + 0.2) + 0.3;
       require(f1.at("score").get<double>() == expectedScore,
-              "R14: Collectible score summation runs in canonical sorted pool order after applyHealthDelta");
+              "R14: Collectible score summation runs in canonical sorted pool order after "
+              "applyHealthDelta");
       require(f2Restored == f2,
               "R14: Post-applyHealthDelta tick matches restored snapshot identically");
       live.restore(initialSnap);
@@ -1280,62 +1423,71 @@ int main() {
     }
     {
       std::cerr << "Session case " << ++caseIndex << "\n";
-      // R15 regression: Failed tick restores previous tick's presentationEvents, hostRequests, and logs
-      // instead of wiping them (both for lightweight pre-commit rollback and full-checkpoint rollback).
+      // R15 regression: Failed tick restores previous tick's presentationEvents, hostRequests, and
+      // logs instead of wiping them (both for lightweight pre-commit rollback and full-checkpoint
+      // rollback).
       auto runR15Check = [](const std::string &failScript, const char *label) {
         auto doc = scripted(failScript);
-        doc["assets"] = Json::array({{{"id", "sfx1"}, {"kind", "audio"}, {"path", "sfx1.wav"}, {"size", 1}, {"digest", std::string(64, 'a')}},
-                                     {{"id", "sfx2"}, {"kind", "audio"}, {"path", "sfx2.wav"}, {"size", 1}, {"digest", std::string(64, 'b')}}});
+        doc["assets"] = Json::array({{{"id", "sfx1"},
+                                      {"kind", "audio"},
+                                      {"path", "sfx1.wav"},
+                                      {"size", 1},
+                                      {"digest", std::string(64, 'a')}},
+                                     {{"id", "sfx2"},
+                                      {"kind", "audio"},
+                                      {"path", "sfx2.wav"},
+                                      {"size", 1},
+                                      {"digest", std::string(64, 'b')}}});
         Session s(doc);
         const auto committed = s.step();
-        require(committed.at("tick") == 1 &&
-                    committed.at("logs").size() == 1 &&
+        require(committed.at("tick") == 1 && committed.at("logs").size() == 1 &&
                     committed.at("presentationEvents").size() == 1 &&
                     committed.at("hostRequests").size() == 1,
                 "R15: Tick 1 commits logs, presentationEvents, and hostRequests");
         expectError([&] { s.step(); });
         const auto afterFail = s.frame();
-        require(afterFail.at("tick") == 1 &&
-                    afterFail.at("logs") == committed.at("logs") &&
+        require(afterFail.at("tick") == 1 && afterFail.at("logs") == committed.at("logs") &&
                     afterFail.at("presentationEvents") == committed.at("presentationEvents") &&
                     afterFail.at("hostRequests") == committed.at("hostRequests"),
                 label);
       };
       // Lightweight rollback (failure during main script phase before commit).
-      runR15Check(
-          "({onUpdate(i){"
-          "if(i.tick===0){"
-          "  log('committed-tick-0');"
-          "  i.command({kind:'audio',assetId:'sfx1',volume:0.5});"
-          "  i.command({kind:'save',scope:'progress',slot:'slot1',data:{v:1}});"
-          "} else {"
-          "  log('transient-tick-1');"
-          "  throw Error('fail tick 1');"
-          "}"
-          "}})",
-          "R15: Lightweight rollback preserves previous tick logs, presentationEvents, and hostRequests");
+      runR15Check("({onUpdate(i){"
+                  "if(i.tick===0){"
+                  "  log('committed-tick-0');"
+                  "  i.command({kind:'audio',assetId:'sfx1',volume:0.5});"
+                  "  i.command({kind:'save',scope:'progress',slot:'slot1',data:{v:1}});"
+                  "} else {"
+                  "  log('transient-tick-1');"
+                  "  throw Error('fail tick 1');"
+                  "}"
+                  "}})",
+                  "R15: Lightweight rollback preserves previous tick logs, presentationEvents, and "
+                  "hostRequests");
       // Full-checkpoint rollback (failure during post-physics onLateUpdate).
-      runR15Check(
-          "({onUpdate(i){"
-          "if(i.tick===0){"
-          "  log('committed-tick-0');"
-          "  i.command({kind:'audio',assetId:'sfx1',volume:0.5});"
-          "  i.command({kind:'save',scope:'progress',slot:'slot1',data:{v:1}});"
-          "} else {"
-          "  log('transient-tick-1');"
-          "  i.command({kind:'audio',assetId:'sfx2',volume:0.5});"
-          "  i.command({kind:'save',scope:'progress',slot:'slot2',data:{v:2}});"
-          "}"
-          "},onLateUpdate(i){"
-          "if(i.tick===1){ throw Error('fail lateUpdate tick 1'); }"
-          "}})",
-          "R15: Full-checkpoint rollback preserves previous tick logs, presentationEvents, and hostRequests");
+      runR15Check("({onUpdate(i){"
+                  "if(i.tick===0){"
+                  "  log('committed-tick-0');"
+                  "  i.command({kind:'audio',assetId:'sfx1',volume:0.5});"
+                  "  i.command({kind:'save',scope:'progress',slot:'slot1',data:{v:1}});"
+                  "} else {"
+                  "  log('transient-tick-1');"
+                  "  i.command({kind:'audio',assetId:'sfx2',volume:0.5});"
+                  "  i.command({kind:'save',scope:'progress',slot:'slot2',data:{v:2}});"
+                  "}"
+                  "},onLateUpdate(i){"
+                  "if(i.tick===1){ throw Error('fail lateUpdate tick 1'); }"
+                  "}})",
+                  "R15: Full-checkpoint rollback preserves previous tick logs, presentationEvents, "
+                  "and hostRequests");
     }
     std::cout << "Native session simulation, scripting, Jolt, restoration and "
                  "failure cases passed\n";
     return 0;
-  } catch (const Error& error) {
-    std::cerr<<error.code<<" "<<error.path<<" "<<error.what()<<" "<<error.details.raw<<"\n";return 1;
+  } catch (const Error &error) {
+    std::cerr << error.code << " " << error.path << " " << error.what() << " " << error.details.raw
+              << "\n";
+    return 1;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';
     return 1;

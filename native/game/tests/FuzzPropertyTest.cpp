@@ -33,8 +33,7 @@ void require(bool condition, const std::string &message) {
   }
 }
 
-Json makeValid3dDoc(const std::string &id = "fuzz-3d",
-                    const std::string &title = "Fuzz 3D") {
+Json makeValid3dDoc(const std::string &id = "fuzz-3d", const std::string &title = "Fuzz 3D") {
   return Json{
       {"schemaVersion", 4},
       {"engine", "native-cpp-1"},
@@ -45,22 +44,20 @@ Json makeValid3dDoc(const std::string &id = "fuzz-3d",
       {"scenes",
        Json::array({{
            {"id", "main"},
-           {"entities",
-            Json::array({{
-                {"id", "actor"},
-                {"transform",
-                 {{"position", {0.0, 1.0, 0.0}},
-                  {"rotation", {0.0, 0.0, 0.0, 1.0}},
-                  {"scale", {1.0, 1.0, 1.0}}}},
-                {"body", {{"type", "dynamic"}, {"velocity", {0.0, 0.0, 0.0}}}},
-                {"collider", {{"shape", "sphere"}, {"radius", 0.5}}},
-            }})},
+           {"entities", Json::array({{
+                            {"id", "actor"},
+                            {"transform",
+                             {{"position", {0.0, 1.0, 0.0}},
+                              {"rotation", {0.0, 0.0, 0.0, 1.0}},
+                              {"scale", {1.0, 1.0, 1.0}}}},
+                            {"body", {{"type", "dynamic"}, {"velocity", {0.0, 0.0, 0.0}}}},
+                            {"collider", {{"shape", "sphere"}, {"radius", 0.5}}},
+                        }})},
        }})},
   };
 }
 
-Json makeValid2dDoc(const std::string &id = "fuzz-2d",
-                    const std::string &title = "Fuzz 2D") {
+Json makeValid2dDoc(const std::string &id = "fuzz-2d", const std::string &title = "Fuzz 2D") {
   return Json{
       {"schemaVersion", 5},
       {"engine", "native-cpp-1"},
@@ -76,9 +73,7 @@ Json makeValid2dDoc(const std::string &id = "fuzz-2d",
             Json::array({{
                 {"id", "runner"},
                 {"transform", {{"x", 0.0}, {"y", 2.0}}},
-                {"body2d",
-                 {{"type", "kinematic"},
-                  {"velocity", {{"x", 1.0}, {"y", 0.0}}}}},
+                {"body2d", {{"type", "kinematic"}, {"velocity", {{"x", 1.0}, {"y", 0.0}}}}},
                 {"collider2d", {{"width", 1.0}, {"height", 1.0}}},
             }})},
        }})},
@@ -133,8 +128,7 @@ Json makeRandomValue(std::mt19937_64 &rng, int maxDepth) {
     case 3:
       return std::string("val-") + std::to_string(rng() % 100);
     default:
-      return static_cast<double>(static_cast<std::int64_t>(rng() % 200) - 100) *
-             0.25;
+      return static_cast<double>(static_cast<std::int64_t>(rng() % 200) - 100) * 0.25;
     }
   }
   switch (rng() % 7) {
@@ -163,8 +157,7 @@ Json makeRandomValue(std::mt19937_64 &rng, int maxDepth) {
     return obj;
   }
   default:
-    return static_cast<double>(static_cast<std::int64_t>(rng() % 500) - 250) *
-           0.5;
+    return static_cast<double>(static_cast<std::int64_t>(rng() % 500) - 250) * 0.5;
   }
 }
 
@@ -199,21 +192,18 @@ std::size_t runSchemaFuzzSuite() {
               "Schema fuzz (" + label + "): empty error code on validateDocument");
       rawRejected = true;
     }
-    require(rawRejected,
-            "Schema fuzz (" + label + "): validateDocument unexpectedly accepted");
+    require(rawRejected, "Schema fuzz (" + label + "): validateDocument unexpectedly accepted");
 
     bool typedRejected = false;
     try {
       (void)validateDocumentTyped(doc);
     } catch (const Error &err) {
       require(!err.code.empty(),
-              "Schema fuzz (" + label +
-                  "): empty error code on validateDocumentTyped");
+              "Schema fuzz (" + label + "): empty error code on validateDocumentTyped");
       typedRejected = true;
     }
     require(typedRejected,
-            "Schema fuzz (" + label +
-                "): validateDocumentTyped unexpectedly accepted");
+            "Schema fuzz (" + label + "): validateDocumentTyped unexpectedly accepted");
     ++cases;
   };
 
@@ -221,29 +211,24 @@ std::size_t runSchemaFuzzSuite() {
   for (int depth : {130, 145, 160}) {
     {
       auto doc = makeValid3dDoc();
-      doc["scenes"][0]["entities"][0]["props"] = {
-          {"deep", buildNestedObject(depth)}};
+      doc["scenes"][0]["entities"][0]["props"] = {{"deep", buildNestedObject(depth)}};
       assertBothReject(doc, "deep-obj-3d-" + std::to_string(depth));
     }
     {
       auto doc = makeValid3dDoc();
-      doc["scenes"][0]["entities"][0]["props"] = {
-          {"deep", buildNestedArray(depth)}};
+      doc["scenes"][0]["entities"][0]["props"] = {{"deep", buildNestedArray(depth)}};
       assertBothReject(doc, "deep-arr-3d-" + std::to_string(depth));
     }
     {
       auto doc = makeValid2dDoc();
-      doc["scenes"][0]["entities"][0]["props"] = {
-          {"deep", buildAlternatingNesting(depth)}};
+      doc["scenes"][0]["entities"][0]["props"] = {{"deep", buildAlternatingNesting(depth)}};
       assertBothReject(doc, "deep-alt-2d-" + std::to_string(depth));
     }
   }
   {
     const Json recursiveSchema{
         {"$defs",
-         {{"node",
-           {{"type", "object"},
-            {"additionalProperties", {{"$ref", "#/$defs/node"}}}}}}},
+         {{"node", {{"type", "object"}, {"additionalProperties", {{"$ref", "#/$defs/node"}}}}}}},
         {"$ref", "#/$defs/node"}};
     bool rejected = false;
     try {
@@ -263,8 +248,7 @@ std::size_t runSchemaFuzzSuite() {
   const double ninf = -std::numeric_limits<double>::infinity();
   const double dmax = std::numeric_limits<double>::max();
   const double dlow = std::numeric_limits<double>::lowest();
-  const std::array<double, 7> badNumbers = {qnan, pinf, ninf, dmax,
-                                            dlow, 1e9,  -1e9};
+  const std::array<double, 7> badNumbers = {qnan, pinf, ninf, dmax, dlow, 1e9, -1e9};
   for (std::size_t i = 0; i < badNumbers.size(); ++i) {
     const double val = badNumbers[i];
     {
@@ -288,8 +272,7 @@ std::size_t runSchemaFuzzSuite() {
       assertBothReject(doc, "2d-gravity-badnum-" + std::to_string(i));
     }
   }
-  for (const Json &badRev : {Json(-1), Json(1.5), Json(qnan), Json(pinf),
-                             Json(1e20), Json("0")}) {
+  for (const Json &badRev : {Json(-1), Json(1.5), Json(qnan), Json(pinf), Json(1e20), Json("0")}) {
     auto doc = makeValid3dDoc();
     doc["revision"] = badRev;
     assertBothReject(doc, "bad-revision");
@@ -307,8 +290,7 @@ std::size_t runSchemaFuzzSuite() {
 
   // 1c. Missing required fields
   const std::array<const char *, 7> requiredTopKeys = {
-      "schemaVersion", "engine", "dimension", "id",
-      "title",         "initialSceneId", "scenes"};
+      "schemaVersion", "engine", "dimension", "id", "title", "initialSceneId", "scenes"};
   for (const char *key : requiredTopKeys) {
     auto d3 = makeValid3dDoc();
     d3.erase(key);
@@ -350,9 +332,8 @@ std::size_t runSchemaFuzzSuite() {
   }
 
   // 1d. Wrong types (root and nested)
-  for (const Json &root : {Json(nullptr), Json(true), Json(false), Json(42),
-                           Json(3.14), Json("doc"), Json::array(),
-                           Json::object()}) {
+  for (const Json &root : {Json(nullptr), Json(true), Json(false), Json(42), Json(3.14),
+                           Json("doc"), Json::array(), Json::object()}) {
     assertBothReject(root, "wrong-root-type");
   }
   {
@@ -454,11 +435,15 @@ std::size_t runSchemaFuzzSuite() {
   // 1f. Malformed UTF-8 & control characters
   const std::vector<std::string> badControlAndUtf8 = {
       std::string("a\0b", 3),
-      std::string("a\x01" "b"),
-      std::string("a\x07" "b"),
+      std::string("a\x01"
+                  "b"),
+      std::string("a\x07"
+                  "b"),
       std::string("a\x1b[31m"),
-      std::string("a\x1f" "z"),
-      std::string("a\x7f" "z"),
+      std::string("a\x1f"
+                  "z"),
+      std::string("a\x7f"
+                  "z"),
       std::string("\x80\x81\x82"),
       std::string("\xc0\xaf"),
       std::string("\xe0\x80\x80"),
@@ -501,8 +486,7 @@ std::size_t runSchemaFuzzSuite() {
 
   // 1g. Huge strings & 4 MiB normalized document budget
   {
-    for (std::size_t len : {std::size_t(257), std::size_t(1024),
-                            std::size_t(16384)}) {
+    for (std::size_t len : {std::size_t(257), std::size_t(1024), std::size_t(16384)}) {
       auto doc = makeValid3dDoc();
       doc["title"] = std::string(len, 'T');
       assertBothReject(doc, "huge-title-" + std::to_string(len));
@@ -519,8 +503,7 @@ std::size_t runSchemaFuzzSuite() {
     }
     {
       auto doc = makeValid3dDoc();
-      doc["scenes"][0]["entities"][0]["props"] = {
-          {std::string(140, 'k'), 1}};
+      doc["scenes"][0]["entities"][0]["props"] = {{std::string(140, 'k'), 1}};
       assertBothReject(doc, "huge-prop-key");
     }
     {
@@ -534,18 +517,12 @@ std::size_t runSchemaFuzzSuite() {
 
   // 1h. Invalid quaternions
   const std::vector<Json> badQuats = {
-      Json::array({0.0, 0.0, 0.0, 0.0}),
-      Json::array({1.0, 1.0, 1.0, 1.0}),
-      Json::array({0.0, 0.0, 0.0, 2.0}),
-      Json::array({0.0, 0.0, 0.0, 0.5}),
-      Json::array({0.0, 0.0, 0.0, 1.01}),
-      Json::array({0.0, 0.0, 0.0, 0.99}),
-      Json::array({0.0, 0.0, 1.0}),
-      Json::array({0.0, 0.0, 0.0, 1.0, 0.0}),
-      Json::array({qnan, 0.0, 0.0, 1.0}),
-      Json::array({0.0, pinf, 0.0, 0.0}),
-      Json::array({0.0, 0.0, ninf, 0.0}),
-      Json::array({"0", 0.0, 0.0, 1.0}),
+      Json::array({0.0, 0.0, 0.0, 0.0}),  Json::array({1.0, 1.0, 1.0, 1.0}),
+      Json::array({0.0, 0.0, 0.0, 2.0}),  Json::array({0.0, 0.0, 0.0, 0.5}),
+      Json::array({0.0, 0.0, 0.0, 1.01}), Json::array({0.0, 0.0, 0.0, 0.99}),
+      Json::array({0.0, 0.0, 1.0}),       Json::array({0.0, 0.0, 0.0, 1.0, 0.0}),
+      Json::array({qnan, 0.0, 0.0, 1.0}), Json::array({0.0, pinf, 0.0, 0.0}),
+      Json::array({0.0, 0.0, ninf, 0.0}), Json::array({"0", 0.0, 0.0, 1.0}),
   };
   for (std::size_t i = 0; i < badQuats.size(); ++i) {
     auto doc = makeValid3dDoc();
@@ -559,9 +536,8 @@ std::size_t runSchemaFuzzSuite() {
       auto doc = makeValid3dDoc();
       Json entities = Json::array();
       for (int i = 0; i < cycleLen; ++i) {
-        entities.push_back(
-            {{"id", "n" + std::to_string(i)},
-             {"parentId", "n" + std::to_string((i + 1) % cycleLen)}});
+        entities.push_back({{"id", "n" + std::to_string(i)},
+                            {"parentId", "n" + std::to_string((i + 1) % cycleLen)}});
       }
       doc["scenes"][0]["entities"] = std::move(entities);
       assertBothReject(doc, "parent-cycle-3d-" + std::to_string(cycleLen));
@@ -570,9 +546,8 @@ std::size_t runSchemaFuzzSuite() {
       auto doc = makeValid2dDoc();
       Json entities = Json::array();
       for (int i = 0; i < cycleLen; ++i) {
-        entities.push_back(
-            {{"id", "n" + std::to_string(i)},
-             {"parentId", "n" + std::to_string((i + 1) % cycleLen)}});
+        entities.push_back({{"id", "n" + std::to_string(i)},
+                            {"parentId", "n" + std::to_string((i + 1) % cycleLen)}});
       }
       doc["scenes"][0]["entities"] = std::move(entities);
       assertBothReject(doc, "parent-cycle-2d-" + std::to_string(cycleLen));
@@ -582,13 +557,11 @@ std::size_t runSchemaFuzzSuite() {
     auto doc = makeValid3dDoc();
     Json prefabs = Json::array();
     for (int i = 0; i < cycleLen; ++i) {
-      prefabs.push_back(
-          {{"id", "p" + std::to_string(i)},
-           {"entities",
-            Json::array({{
-                {"id", "c"},
-                {"prefabId", "p" + std::to_string((i + 1) % cycleLen)},
-            }})}});
+      prefabs.push_back({{"id", "p" + std::to_string(i)},
+                         {"entities", Json::array({{
+                                          {"id", "c"},
+                                          {"prefabId", "p" + std::to_string((i + 1) % cycleLen)},
+                                      }})}});
     }
     doc["prefabs"] = std::move(prefabs);
     assertBothReject(doc, "prefab-cycle-" + std::to_string(cycleLen));
@@ -657,37 +630,31 @@ std::size_t runSchemaFuzzSuite() {
       break;
     }
     case 1:
-      doc["unknownField_" + std::to_string(rng() % 999)] =
-          makeRandomValue(rng, 2);
+      doc["unknownField_" + std::to_string(rng() % 999)] = makeRandomValue(rng, 2);
       break;
     case 2:
-      doc["scenes"][0]["entities"][0]["id"] =
-          std::string("bad\x01id_") + std::to_string(iter);
+      doc["scenes"][0]["entities"][0]["id"] = std::string("bad\x01id_") + std::to_string(iter);
       break;
     case 3:
       if (is2D) {
-        doc["scenes"][0]["entities"][0]["transform"]["y"] =
-            (rng() % 2) == 0 ? qnan : pinf;
+        doc["scenes"][0]["entities"][0]["transform"]["y"] = (rng() % 2) == 0 ? qnan : pinf;
       } else {
         doc["scenes"][0]["entities"][0]["transform"]["rotation"] = {
             0.2 * static_cast<double>((rng() % 5) + 1), 0.5, 0.5, 1.5};
       }
       break;
     case 4:
-      doc["scenes"][0]["entities"][0]["parentId"] =
-          doc["scenes"][0]["entities"][0]["id"];
+      doc["scenes"][0]["entities"][0]["parentId"] = doc["scenes"][0]["entities"][0]["id"];
       break;
     case 5:
-      doc["assets"] = Json::array(
-          {{{"id", "badAsset"},
-            {"kind", is2D ? "image" : "model"},
-            {"digest", std::string(64, 'c')},
-            {"path", traversalPaths[rng() % traversalPaths.size()]},
-            {"size", 16}}});
+      doc["assets"] = Json::array({{{"id", "badAsset"},
+                                    {"kind", is2D ? "image" : "model"},
+                                    {"digest", std::string(64, 'c')},
+                                    {"path", traversalPaths[rng() % traversalPaths.size()]},
+                                    {"size", 16}}});
       break;
     case 6:
-      doc["title"] = std::string(260 + static_cast<std::size_t>(rng() % 500),
-                                 'Z');
+      doc["title"] = std::string(260 + static_cast<std::size_t>(rng() % 500), 'Z');
       break;
     case 7:
       doc["revision"] = -static_cast<std::int64_t>((rng() % 100) + 1);
@@ -713,9 +680,7 @@ std::size_t runSchemaFuzzSuite() {
     assertBothReject(doc, "rand-mutation-" + std::to_string(iter));
   }
 
-  require(cases >= 250,
-          "Schema fuzz: expected at least 250 cases, ran " +
-              std::to_string(cases));
+  require(cases >= 250, "Schema fuzz: expected at least 250 cases, ran " + std::to_string(cases));
   return cases;
 }
 
@@ -724,8 +689,7 @@ std::size_t runSchemaFuzzSuite() {
 // ============================================================================
 
 // Mirrors src/host/Worker.cpp framing + MsgPack decode + Dispatcher dispatch.
-Json dispatchWorkerFrame(Dispatcher &dispatcher,
-                         const std::vector<std::uint8_t> &bytes) {
+Json dispatchWorkerFrame(Dispatcher &dispatcher, const std::vector<std::uint8_t> &bytes) {
   std::string requestId;
   try {
     if (bytes.empty() || bytes.size() > MaxRequestBytes) {
@@ -736,8 +700,7 @@ Json dispatchWorkerFrame(Dispatcher &dispatcher,
       throw Error("protocol_error", "Request must be an object");
     }
     requestId = request.value("requestId", std::string{});
-    if (requestId.empty() || requestId.size() > 128 ||
-        request.value("protocolVersion", 0) != 1) {
+    if (requestId.empty() || requestId.size() > 128 || request.value("protocolVersion", 0) != 1) {
       throw Error("protocol_error", "Invalid protocol version or request id");
     }
     return dispatcher.dispatch(request);
@@ -779,57 +742,45 @@ std::size_t runWorkerDispatcherFuzzSuite() {
 
   // Open and start valid 3D & 2D sessions that MUST survive all fuzz traffic unmutated.
   {
-    const auto open3 = dispatcher.dispatch(makeReq(
-        "setup-open-3d", "open",
-        {{"sessionId", "live-3d"}, {"document", makeValid3dDoc("live-3d")}}));
+    const auto open3 = dispatcher.dispatch(
+        makeReq("setup-open-3d", "open",
+                {{"sessionId", "live-3d"}, {"document", makeValid3dDoc("live-3d")}}));
     require(open3.at("status") == "ok", "Dispatcher setup: open 3D failed");
-    const auto start3 = dispatcher.dispatch(makeReq(
-        "setup-start-3d", "start", {{"sessionId", "live-3d"}, {"seed", 42}}));
+    const auto start3 = dispatcher.dispatch(
+        makeReq("setup-start-3d", "start", {{"sessionId", "live-3d"}, {"seed", 42}}));
     require(start3.at("status") == "ok", "Dispatcher setup: start 3D failed");
-    const auto step3 = dispatcher.dispatch(
-        makeReq("setup-step-3d", "step", {{"sessionId", "live-3d"}}));
+    const auto step3 =
+        dispatcher.dispatch(makeReq("setup-step-3d", "step", {{"sessionId", "live-3d"}}));
     require(step3.at("status") == "ok", "Dispatcher setup: step 3D failed");
 
-    const auto open2 = dispatcher.dispatch(makeReq(
-        "setup-open-2d", "open",
-        {{"sessionId", "live-2d"}, {"document", makeValid2dDoc("live-2d")}}));
+    const auto open2 = dispatcher.dispatch(
+        makeReq("setup-open-2d", "open",
+                {{"sessionId", "live-2d"}, {"document", makeValid2dDoc("live-2d")}}));
     require(open2.at("status") == "ok", "Dispatcher setup: open 2D failed");
-    const auto start2 = dispatcher.dispatch(makeReq(
-        "setup-start-2d", "start", {{"sessionId", "live-2d"}, {"seed", 77}}));
+    const auto start2 = dispatcher.dispatch(
+        makeReq("setup-start-2d", "start", {{"sessionId", "live-2d"}, {"seed", 77}}));
     require(start2.at("status") == "ok", "Dispatcher setup: start 2D failed");
-    const auto step2 = dispatcher.dispatch(
-        makeReq("setup-step-2d", "step", {{"sessionId", "live-2d"}}));
+    const auto step2 =
+        dispatcher.dispatch(makeReq("setup-step-2d", "step", {{"sessionId", "live-2d"}}));
     require(step2.at("status") == "ok", "Dispatcher setup: step 2D failed");
   }
 
   const Json baselineInspect3d =
-      dispatcher
-          .dispatch(
-              makeReq("base-ins-3d", "inspect", {{"sessionId", "live-3d"}}))
+      dispatcher.dispatch(makeReq("base-ins-3d", "inspect", {{"sessionId", "live-3d"}}))
           .at("result");
   const Json baselineFrame3d =
-      dispatcher
-          .dispatch(makeReq("base-frm-3d", "frame", {{"sessionId", "live-3d"}}))
-          .at("result");
+      dispatcher.dispatch(makeReq("base-frm-3d", "frame", {{"sessionId", "live-3d"}})).at("result");
   const Json baselineSnap3d =
-      dispatcher
-          .dispatch(
-              makeReq("base-snp-3d", "snapshot", {{"sessionId", "live-3d"}}))
+      dispatcher.dispatch(makeReq("base-snp-3d", "snapshot", {{"sessionId", "live-3d"}}))
           .at("result");
 
   const Json baselineInspect2d =
-      dispatcher
-          .dispatch(
-              makeReq("base-ins-2d", "inspect", {{"sessionId", "live-2d"}}))
+      dispatcher.dispatch(makeReq("base-ins-2d", "inspect", {{"sessionId", "live-2d"}}))
           .at("result");
   const Json baselineFrame2d =
-      dispatcher
-          .dispatch(makeReq("base-frm-2d", "frame", {{"sessionId", "live-2d"}}))
-          .at("result");
+      dispatcher.dispatch(makeReq("base-frm-2d", "frame", {{"sessionId", "live-2d"}})).at("result");
   const Json baselineSnap2d =
-      dispatcher
-          .dispatch(
-              makeReq("base-snp-2d", "snapshot", {{"sessionId", "live-2d"}}))
+      dispatcher.dispatch(makeReq("base-snp-2d", "snapshot", {{"sessionId", "live-2d"}}))
           .at("result");
 
   auto fuzzJsonRequest = [&](const Json &req, const std::string &label) {
@@ -839,8 +790,7 @@ std::size_t runWorkerDispatcherFuzzSuite() {
     ++cases;
   };
 
-  auto fuzzRawMsgPack = [&](const std::vector<std::uint8_t> &raw,
-                            const std::string &label) {
+  auto fuzzRawMsgPack = [&](const std::vector<std::uint8_t> &raw, const std::string &label) {
     const Json res = dispatchWorkerFrame(dispatcher, raw);
     requireStructuredError(res, label);
     ++cases;
@@ -851,47 +801,38 @@ std::size_t runWorkerDispatcherFuzzSuite() {
   // in Dispatcher.cpp / Worker.cpp; use Json(false) here and report boolean coercion separately.
   fuzzJsonRequest(Json{{"requestId", "pv-missing"}, {"operation", "hello"}},
                   "missing-protocolVersion");
-  for (const Json &badPv : {Json(0), Json(-1), Json(2), Json(999), Json("1"),
-                            Json(nullptr), Json(false), Json::array(),
-                            Json::object()}) {
-    fuzzJsonRequest(Json{{"protocolVersion", badPv},
-                         {"requestId", "pv-bad"},
-                         {"operation", "hello"}},
-                    "wrong-protocolVersion");
+  for (const Json &badPv : {Json(0), Json(-1), Json(2), Json(999), Json("1"), Json(nullptr),
+                            Json(false), Json::array(), Json::object()}) {
+    fuzzJsonRequest(
+        Json{{"protocolVersion", badPv}, {"requestId", "pv-bad"}, {"operation", "hello"}},
+        "wrong-protocolVersion");
   }
 
   // 2b. Missing / empty / oversized / negative / non-string requestId
-  fuzzJsonRequest(Json{{"protocolVersion", 1}, {"operation", "hello"}},
-                  "missing-requestId");
-  for (const Json &badId : {Json(""), Json(std::string(129, 'r')),
-                            Json(std::string(512, 'r')), Json(-1), Json(-99999),
-                            Json(0), Json(42), Json(nullptr), Json(true),
-                            Json::array({"r"}), Json::object()}) {
-    fuzzJsonRequest(Json{{"protocolVersion", 1},
-                         {"requestId", badId},
-                         {"operation", "hello"}},
+  fuzzJsonRequest(Json{{"protocolVersion", 1}, {"operation", "hello"}}, "missing-requestId");
+  for (const Json &badId :
+       {Json(""), Json(std::string(129, 'r')), Json(std::string(512, 'r')), Json(-1), Json(-99999),
+        Json(0), Json(42), Json(nullptr), Json(true), Json::array({"r"}), Json::object()}) {
+    fuzzJsonRequest(Json{{"protocolVersion", 1}, {"requestId", badId}, {"operation", "hello"}},
                     "bad-requestId");
   }
 
   // 2c. Non-object top-level MsgPack values
-  for (const Json &nonObj : {Json(nullptr), Json(true), Json(false), Json(0),
-                             Json(-42), Json(3.14), Json("hello"),
-                             Json::array({1, 2, 3})}) {
+  for (const Json &nonObj : {Json(nullptr), Json(true), Json(false), Json(0), Json(-42), Json(3.14),
+                             Json("hello"), Json::array({1, 2, 3})}) {
     fuzzJsonRequest(nonObj, "non-object-request");
   }
 
   // 2d. Unknown / malformed operations (both without session and against live sessions)
   for (const std::string &badOp :
        {"", "unknownOp", "eval", "exec", "shutdown", "deleteAll", "HELLO"}) {
-    fuzzJsonRequest(makeReq("badop-3d-" + badOp, badOp,
-                            {{"sessionId", "live-3d"}}),
+    fuzzJsonRequest(makeReq("badop-3d-" + badOp, badOp, {{"sessionId", "live-3d"}}),
                     "unknown-op-3d-" + badOp);
-    fuzzJsonRequest(makeReq("badop-2d-" + badOp, badOp,
-                            {{"sessionId", "live-2d"}}),
+    fuzzJsonRequest(makeReq("badop-2d-" + badOp, badOp, {{"sessionId", "live-2d"}}),
                     "unknown-op-2d-" + badOp);
   }
-  for (const Json &badOpVal : {Json(nullptr), Json(42), Json(true),
-                               Json::array(), Json::object()}) {
+  for (const Json &badOpVal :
+       {Json(nullptr), Json(42), Json(true), Json::array(), Json::object()}) {
     fuzzJsonRequest(Json{{"protocolVersion", 1},
                          {"requestId", "non-str-op"},
                          {"operation", badOpVal},
@@ -900,97 +841,80 @@ std::size_t runWorkerDispatcherFuzzSuite() {
   }
 
   // 2e. Invalid sessionId / missing session / duplicate open
-  for (const Json &badSid : {Json(""), Json(std::string(130, 's')), Json(123),
-                             Json(nullptr), Json::array()}) {
-    fuzzJsonRequest(makeReq("bad-sid", "inspect", {{"sessionId", badSid}}),
-                    "bad-sessionId");
+  for (const Json &badSid :
+       {Json(""), Json(std::string(130, 's')), Json(123), Json(nullptr), Json::array()}) {
+    fuzzJsonRequest(makeReq("bad-sid", "inspect", {{"sessionId", badSid}}), "bad-sessionId");
   }
   fuzzJsonRequest(makeReq("dup-open-3d", "open",
-                          {{"sessionId", "live-3d"},
-                           {"document", makeValid3dDoc("live-3d")}}),
+                          {{"sessionId", "live-3d"}, {"document", makeValid3dDoc("live-3d")}}),
                   "duplicate-open");
-  fuzzJsonRequest(
-      makeReq("missing-sid-op", "inspect", {{"sessionId", "no-such-session"}}),
-      "missing-session");
+  fuzzJsonRequest(makeReq("missing-sid-op", "inspect", {{"sessionId", "no-such-session"}}),
+                  "missing-session");
 
   // 2f. Invalid transaction operations against live-3d and live-2d
   auto makeBadTxPayloads = [](const std::string &existingEntityId, bool is2D) {
     return std::vector<Json>{
         // Stale / wrong revision
         Json{{"expectedRevision", 99},
-             {"operations",
-              Json::array({{{"kind", "setTitle"}, {"title", "Nope"}}})}},
+             {"operations", Json::array({{{"kind", "setTitle"}, {"title", "Nope"}}})}},
         // Missing / wrong types
         Json{{"expectedRevision", -1},
-             {"operations",
-              Json::array({{{"kind", "setTitle"}, {"title", "Nope"}}})}},
+             {"operations", Json::array({{{"kind", "setTitle"}, {"title", "Nope"}}})}},
         Json{{"expectedRevision", "0"},
-             {"operations",
-              Json::array({{{"kind", "setTitle"}, {"title", "Nope"}}})}},
+             {"operations", Json::array({{{"kind", "setTitle"}, {"title", "Nope"}}})}},
         Json{{"expectedRevision", 0}, {"operations", "not-an-array"}},
         Json{{"expectedRevision", 0}, {"operations", Json::array()}},
-        Json{{"operations",
-              Json::array({{{"kind", "setTitle"}, {"title", "NoRev"}}})}},
+        Json{{"operations", Json::array({{{"kind", "setTitle"}, {"title", "NoRev"}}})}},
         Json{{"expectedRevision", 0}},
         // Unknown operation kind
-        Json{{"expectedRevision", 0},
-             {"operations", Json::array({{{"kind", "dropTable"}}})}},
+        Json{{"expectedRevision", 0}, {"operations", Json::array({{{"kind", "dropTable"}}})}},
         // Duplicate entity ID
         Json{{"expectedRevision", 0},
-             {"operations",
-              Json::array({{{"kind", "addEntity"},
-                            {"sceneId", "main"},
-                            {"entity", {{"id", existingEntityId}}}}})}},
+             {"operations", Json::array({{{"kind", "addEntity"},
+                                          {"sceneId", "main"},
+                                          {"entity", {{"id", existingEntityId}}}}})}},
         // Removing only scene
         Json{{"expectedRevision", 0},
-             {"operations",
-              Json::array({{{"kind", "removeScene"}, {"sceneId", "main"}}})}},
+             {"operations", Json::array({{{"kind", "removeScene"}, {"sceneId", "main"}}})}},
         // Replacing document with mismatched identity
         Json{{"expectedRevision", 0},
-             {"operations",
-              Json::array({{{"kind", "replaceDocument"},
-                            {"document",
-                             is2D ? makeValid2dDoc("different-id")
-                                  : makeValid3dDoc("different-id")}}})}},
+             {"operations", Json::array({{{"kind", "replaceDocument"},
+                                          {"document", is2D ? makeValid2dDoc("different-id")
+                                                            : makeValid3dDoc("different-id")}}})}},
         // Syntax-error script injection
         Json{{"expectedRevision", 0},
              {"operations",
               Json::array({{{"kind", "setScript"},
-                            {"script",
-                             {{"id", "badJs"}, {"source", "function( {"}}}}})}},
+                            {"script", {{"id", "badJs"}, {"source", "function( {"}}}}})}},
         // Path-traversal asset injection
         Json{{"expectedRevision", 0},
-             {"operations",
-              Json::array({{{"kind", "setAsset"},
-                            {"asset",
-                             {{"id", "badPath"},
-                              {"kind", is2D ? "image" : "model"},
-                              {"digest", std::string(64, 'a')},
-                              {"path", "../../etc/passwd"},
-                              {"size", 16}}}}})}},
+             {"operations", Json::array({{{"kind", "setAsset"},
+                                          {"asset",
+                                           {{"id", "badPath"},
+                                            {"kind", is2D ? "image" : "model"},
+                                            {"digest", std::string(64, 'a')},
+                                            {"path", "../../etc/passwd"},
+                                            {"size", 16}}}}})}},
         // Batch where first op is valid and second fails (must be atomic!)
         Json{{"expectedRevision", 0},
-             {"operations",
-              Json::array({{{"kind", "setTitle"}, {"title", "MustRollback"}},
-                           {{"kind", "removeEntity"},
-                            {"sceneId", "main"},
-                            {"entityId", "does-not-exist"}}})}},
+             {"operations", Json::array({{{"kind", "setTitle"}, {"title", "MustRollback"}},
+                                         {{"kind", "removeEntity"},
+                                          {"sceneId", "main"},
+                                          {"entityId", "does-not-exist"}}})}},
     };
   };
   const auto badTx3d = makeBadTxPayloads("actor", false);
   for (std::size_t i = 0; i < badTx3d.size(); ++i) {
     Json req3 = badTx3d[i];
     req3["sessionId"] = "live-3d";
-    fuzzJsonRequest(makeReq("bad-tx-3d-" + std::to_string(i), "transaction",
-                            std::move(req3)),
+    fuzzJsonRequest(makeReq("bad-tx-3d-" + std::to_string(i), "transaction", std::move(req3)),
                     "bad-tx-3d-" + std::to_string(i));
   }
   const auto badTx2d = makeBadTxPayloads("runner", true);
   for (std::size_t i = 0; i < badTx2d.size(); ++i) {
     Json req2 = badTx2d[i];
     req2["sessionId"] = "live-2d";
-    fuzzJsonRequest(makeReq("bad-tx-2d-" + std::to_string(i), "transaction",
-                            std::move(req2)),
+    fuzzJsonRequest(makeReq("bad-tx-2d-" + std::to_string(i), "transaction", std::move(req2)),
                     "bad-tx-2d-" + std::to_string(i));
   }
 
@@ -1003,25 +927,17 @@ std::size_t runWorkerDispatcherFuzzSuite() {
   Json forgedAuthSnap3d = baselineSnap3d;
   forgedAuthSnap3d["authentication"] = "0000000000000000";
 
-  Json deepSnap = Json{{"authentication", "deadbeef"},
-                       {"nested", buildNestedObject(70)}};
+  Json deepSnap = Json{{"authentication", "deadbeef"}, {"nested", buildNestedObject(70)}};
 
   const std::vector<Json> badSnapshots = {
-      Json(nullptr),
-      Json::object(),
-      Json::array(),
-      Json(42),
-      Json("not-a-snapshot"),
-      tamperedSnap3d,
-      tamperedSnap2d,
-      forgedAuthSnap3d,
+      Json(nullptr),  Json::object(), Json::array(),    Json(42), Json("not-a-snapshot"),
+      tamperedSnap3d, tamperedSnap2d, forgedAuthSnap3d,
       baselineSnap2d, // cross-session (2D fed to 3D)
       deepSnap,
   };
   for (std::size_t i = 0; i < badSnapshots.size(); ++i) {
     fuzzJsonRequest(makeReq("bad-restore-3d-" + std::to_string(i), "restore",
-                            {{"sessionId", "live-3d"},
-                             {"snapshot", badSnapshots[i]}}),
+                            {{"sessionId", "live-3d"}, {"snapshot", badSnapshots[i]}}),
                     "bad-restore-3d-" + std::to_string(i));
   }
   for (std::size_t i = 0; i < badSnapshots.size(); ++i) {
@@ -1031,26 +947,22 @@ std::size_t runWorkerDispatcherFuzzSuite() {
                     "bad-restore-2d-" + std::to_string(i));
   }
   // Missing snapshot field
-  fuzzJsonRequest(
-      makeReq("missing-snap-3d", "restore", {{"sessionId", "live-3d"}}),
-      "missing-snapshot-field");
+  fuzzJsonRequest(makeReq("missing-snap-3d", "restore", {{"sessionId", "live-3d"}}),
+                  "missing-snapshot-field");
 
   // 2h. Invalid step inputs & undo/redo on empty history
-  for (const Json &badInput : {Json(nullptr), Json("bad"), Json::array(),
-                               Json{{"move", {1.0, 2.0}}}, // wrong arity for 3D
-                               Json{{"move", {1e9, 0.0, 0.0}}},
-                               Json{{"jump", "yes"}},
-                               Json{{"look", {1.0, 2.0}}}}) {
-    fuzzJsonRequest(makeReq("bad-step-3d", "step",
-                            {{"sessionId", "live-3d"}, {"input", badInput}}),
+  for (const Json &badInput :
+       {Json(nullptr), Json("bad"), Json::array(), Json{{"move", {1.0, 2.0}}}, // wrong arity for 3D
+        Json{{"move", {1e9, 0.0, 0.0}}}, Json{{"jump", "yes"}}, Json{{"look", {1.0, 2.0}}}}) {
+    fuzzJsonRequest(makeReq("bad-step-3d", "step", {{"sessionId", "live-3d"}, {"input", badInput}}),
                     "bad-step-3d");
   }
-  fuzzJsonRequest(makeReq("bad-undo-3d", "undo",
-                          {{"sessionId", "live-3d"}, {"expectedRevision", 0}}),
-                  "empty-undo-3d");
-  fuzzJsonRequest(makeReq("bad-redo-3d", "redo",
-                          {{"sessionId", "live-3d"}, {"expectedRevision", 0}}),
-                  "empty-redo-3d");
+  fuzzJsonRequest(
+      makeReq("bad-undo-3d", "undo", {{"sessionId", "live-3d"}, {"expectedRevision", 0}}),
+      "empty-undo-3d");
+  fuzzJsonRequest(
+      makeReq("bad-redo-3d", "redo", {{"sessionId", "live-3d"}, {"expectedRevision", 0}}),
+      "empty-redo-3d");
   // RequestId reuse with different payload -> conflict
   fuzzJsonRequest(makeReq("setup-open-3d", "hello"), "requestId-conflict");
 
@@ -1063,12 +975,10 @@ std::size_t runWorkerDispatcherFuzzSuite() {
   fuzzRawMsgPack({0xd9, 0x03, 0xff, 0xfe, 0x80}, "msgpack-invalid-utf8-str");
 
   // Truncations of a valid encoded MsgPack request
-  const auto validEncoded =
-      Json::to_msgpack(makeReq("trunc-src", "hello"));
+  const auto validEncoded = Json::to_msgpack(makeReq("trunc-src", "hello"));
   for (std::size_t cut = 1; cut < validEncoded.size(); cut += 3) {
     std::vector<std::uint8_t> truncated(validEncoded.begin(),
-                                        validEncoded.begin() +
-                                            static_cast<std::ptrdiff_t>(cut));
+                                        validEncoded.begin() + static_cast<std::ptrdiff_t>(cut));
     fuzzRawMsgPack(truncated, "msgpack-trunc-" + std::to_string(cut));
   }
 
@@ -1098,45 +1008,31 @@ std::size_t runWorkerDispatcherFuzzSuite() {
 
   // Verify live-3d and live-2d were NOT mutated or corrupted by any fuzz payload!
   const Json afterInspect3d =
-      dispatcher
-          .dispatch(
-              makeReq("verify-ins-3d", "inspect", {{"sessionId", "live-3d"}}))
+      dispatcher.dispatch(makeReq("verify-ins-3d", "inspect", {{"sessionId", "live-3d"}}))
           .at("result");
   const Json afterFrame3d =
-      dispatcher
-          .dispatch(
-              makeReq("verify-frm-3d", "frame", {{"sessionId", "live-3d"}}))
+      dispatcher.dispatch(makeReq("verify-frm-3d", "frame", {{"sessionId", "live-3d"}}))
           .at("result");
-  require(afterInspect3d == baselineInspect3d,
-          "Worker fuzz mutated live-3d document/revision!");
-  require(afterFrame3d == baselineFrame3d,
-          "Worker fuzz mutated live-3d simulation frame!");
+  require(afterInspect3d == baselineInspect3d, "Worker fuzz mutated live-3d document/revision!");
+  require(afterFrame3d == baselineFrame3d, "Worker fuzz mutated live-3d simulation frame!");
 
   const Json afterInspect2d =
-      dispatcher
-          .dispatch(
-              makeReq("verify-ins-2d", "inspect", {{"sessionId", "live-2d"}}))
+      dispatcher.dispatch(makeReq("verify-ins-2d", "inspect", {{"sessionId", "live-2d"}}))
           .at("result");
   const Json afterFrame2d =
-      dispatcher
-          .dispatch(
-              makeReq("verify-frm-2d", "frame", {{"sessionId", "live-2d"}}))
+      dispatcher.dispatch(makeReq("verify-frm-2d", "frame", {{"sessionId", "live-2d"}}))
           .at("result");
-  require(afterInspect2d == baselineInspect2d,
-          "Worker fuzz mutated live-2d document/revision!");
-  require(afterFrame2d == baselineFrame2d,
-          "Worker fuzz mutated live-2d simulation frame!");
+  require(afterInspect2d == baselineInspect2d, "Worker fuzz mutated live-2d document/revision!");
+  require(afterFrame2d == baselineFrame2d, "Worker fuzz mutated live-2d simulation frame!");
 
   // Confirm both sessions still advance cleanly after the fuzz storm.
-  const Json nextStep3 = dispatcher.dispatch(
-      makeReq("verify-step-3d", "step", {{"sessionId", "live-3d"}}));
-  require(nextStep3.at("status") == "ok" &&
-              nextStep3.at("result").at("tick") == 2,
+  const Json nextStep3 =
+      dispatcher.dispatch(makeReq("verify-step-3d", "step", {{"sessionId", "live-3d"}}));
+  require(nextStep3.at("status") == "ok" && nextStep3.at("result").at("tick") == 2,
           "live-3d failed to step cleanly after fuzz storm");
-  const Json nextStep2 = dispatcher.dispatch(
-      makeReq("verify-step-2d", "step", {{"sessionId", "live-2d"}}));
-  require(nextStep2.at("status") == "ok" &&
-              nextStep2.at("result").at("tick") == 2,
+  const Json nextStep2 =
+      dispatcher.dispatch(makeReq("verify-step-2d", "step", {{"sessionId", "live-2d"}}));
+  require(nextStep2.at("status") == "ok" && nextStep2.at("result").at("tick") == 2,
           "live-2d failed to step cleanly after fuzz storm");
 
   return cases;
@@ -1146,8 +1042,7 @@ std::size_t runWorkerDispatcherFuzzSuite() {
 // 3. ScriptHost Sandbox Hardening & Fuzz Suite
 // ============================================================================
 
-ScriptCall makeScriptCall(const std::string &source,
-                          const std::string &dimension = "3d",
+ScriptCall makeScriptCall(const std::string &source, const std::string &dimension = "3d",
                           const std::string &scriptId = "fuzz_script") {
   ScriptCall call;
   call.dimension = dimension;
@@ -1182,40 +1077,33 @@ std::size_t runScriptHostFuzzSuite() {
       "commands: [{kind: 'score', amount: 3}]})";
 
   const ScriptResult sentinelBaseline =
-      host.invokeTyped(makeScriptCall(sentinelSource, "3d", "sentinel"),
-                       emptyWorld);
+      host.invokeTyped(makeScriptCall(sentinelSource, "3d", "sentinel"), emptyWorld);
   {
     const Json st = Json::parse(sentinelBaseline.state.raw);
-    require(st.at("ok") == true && st.at("objClean") == true &&
-                st.at("arrClean") == true && st.at("errClean") == true &&
-                st.at("globalClean") == true,
+    require(st.at("ok") == true && st.at("objClean") == true && st.at("arrClean") == true &&
+                st.at("errClean") == true && st.at("globalClean") == true,
             "ScriptHost sentinel baseline failed: " + sentinelBaseline.state.raw);
   }
 
   auto verifySentinel = [&](const std::string &afterLabel) {
     const ScriptResult res =
-        host.invokeTyped(makeScriptCall(sentinelSource, "3d", "sentinel"),
-                         emptyWorld);
-    require(res.state == sentinelBaseline.state &&
-                res.rngState == sentinelBaseline.rngState &&
+        host.invokeTyped(makeScriptCall(sentinelSource, "3d", "sentinel"), emptyWorld);
+    require(res.state == sentinelBaseline.state && res.rngState == sentinelBaseline.rngState &&
                 res.commands == sentinelBaseline.commands,
-            "ScriptHost invariant violated after " + afterLabel +
-                ": got " + res.state.raw);
+            "ScriptHost invariant violated after " + afterLabel + ": got " + res.state.raw);
   };
 
   auto assertRejects = [&](const ScriptCall &call, const std::string &label,
-                           const std::string &expectedCode = "",
-                           double exactMaxTickMs = -1.0) {
+                           const std::string &expectedCode = "", double exactMaxTickMs = -1.0) {
     bool threw = false;
     try {
       (void)host.invokeTyped(call, emptyWorld, exactMaxTickMs);
     } catch (const Error &err) {
-      require(!err.code.empty(),
-              "ScriptHost fuzz (" + label + "): empty error code");
+      require(!err.code.empty(), "ScriptHost fuzz (" + label + "): empty error code");
       if (!expectedCode.empty()) {
-        require(err.code == expectedCode,
-                "ScriptHost fuzz (" + label + "): expected " + expectedCode +
-                    ", got " + err.code + " (" + err.what() + ")");
+        require(err.code == expectedCode, "ScriptHost fuzz (" + label + "): expected " +
+                                              expectedCode + ", got " + err.code + " (" +
+                                              err.what() + ")");
       }
       threw = true;
     }
@@ -1254,10 +1142,8 @@ std::size_t runScriptHostFuzzSuite() {
       require(!err.code.empty(), "validateSource empty error code");
       validateRejected = true;
     }
-    require(validateRejected,
-            "validateSource accepted invalid snippet #" + std::to_string(i));
-    assertRejects(makeScriptCall(syntaxSnippets[i], "3d",
-                                 "syn_" + std::to_string(i)),
+    require(validateRejected, "validateSource accepted invalid snippet #" + std::to_string(i));
+    assertRejects(makeScriptCall(syntaxSnippets[i], "3d", "syn_" + std::to_string(i)),
                   "syntax-" + std::to_string(i));
   }
   verifySentinel("syntax-errors");
@@ -1269,8 +1155,7 @@ std::size_t runScriptHostFuzzSuite() {
              std::string(static_cast<std::size_t>(n), ')') + ")";
     };
     auto makeNestedArraysJs = [](int n) {
-      return "() => ({state: {a: " +
-             std::string(static_cast<std::size_t>(n), '[') + "1" +
+      return "() => ({state: {a: " + std::string(static_cast<std::size_t>(n), '[') + "1" +
              std::string(static_cast<std::size_t>(n), ']') + "}})";
     };
     auto makeNestedObjsJs = [](int n) {
@@ -1295,16 +1180,17 @@ std::size_t runScriptHostFuzzSuite() {
         makeNestedObjsJs(140),
         makeNestedObjsJs(260),
         "() => { const f = n => f(n + 1); return {state: {x: f(0)}}; }",
-        "() => { function a(){ return b(); } function b(){ return a(); } return {state: {x: a()}}; }",
+        "() => { function a(){ return b(); } function b(){ return a(); } return {state: {x: a()}}; "
+        "}",
         "() => { const o = { get x() { return this.x; } }; return {state: {v: o.x}}; }",
         "() => { let s = {}; for (let i = 0; i < 200; ++i) s = {next: s}; return {state: s}; }",
         "() => { let a = []; for (let i = 0; i < 200; ++i) a = [a]; return {state: {a}}; }",
-        "() => { const p = new Proxy({}, { get(t, k) { return p[k]; } }); return {state: {x: p.a}}; }",
+        "() => { const p = new Proxy({}, { get(t, k) { return p[k]; } }); return {state: {x: "
+        "p.a}}; }",
         "() => { const f = () => ({ toJSON() { return f(); } }); return {state: f()}; }",
     };
     for (std::size_t i = 0; i < deepSnippets.size(); ++i) {
-      assertRejects(makeScriptCall(deepSnippets[i], "3d",
-                                   "deep_" + std::to_string(i)),
+      assertRejects(makeScriptCall(deepSnippets[i], "3d", "deep_" + std::to_string(i)),
                     "deep-" + std::to_string(i));
     }
   }
@@ -1322,18 +1208,18 @@ std::size_t runScriptHostFuzzSuite() {
         "() => ({ get state() { while (true) {} } })",
         "() => ({ state: { toJSON() { while (true) {} } } })",
         "() => ({ get commands() { while (true) {} } })",
-        "() => { let x = 0; for (let i = 0; i < 1e9; ++i) { x = (x + i) | 0; } return {state: {x}}; }",
-        "() => { const a = [1]; for (let i = 0; i < a.length; ++i) { a.push(1); } return {state: {}}; }",
+        "() => { let x = 0; for (let i = 0; i < 1e9; ++i) { x = (x + i) | 0; } return {state: "
+        "{x}}; }",
+        "() => { const a = [1]; for (let i = 0; i < a.length; ++i) { a.push(1); } return {state: "
+        "{}}; }",
         "() => { try { while (true) {} } catch (e) { while (true) {} } }",
     };
     for (std::size_t i = 0; i < loopSnippets.size(); ++i) {
-      auto call = makeScriptCall(loopSnippets[i], "3d",
-                                 "loop_" + std::to_string(i));
+      auto call = makeScriptCall(loopSnippets[i], "3d", "loop_" + std::to_string(i));
       if (i == 5) {
         call.lifecycle.start = true;
       }
-      assertRejects(call, "infinite-loop-" + std::to_string(i), "SCRIPT_LIMIT",
-                    0.25);
+      assertRejects(call, "infinite-loop-" + std::to_string(i), "SCRIPT_LIMIT", 0.25);
     }
 
     // Verify deterministic op-count interrupt limit reproduces identically across two fresh hosts
@@ -1345,14 +1231,12 @@ std::size_t runScriptHostFuzzSuite() {
       bool r1 = false;
       bool r2 = false;
       try {
-        (void)h1.invokeTyped(makeScriptCall(tightLoop, "3d", "det_loop"),
-                             emptyWorld, 0.25);
+        (void)h1.invokeTyped(makeScriptCall(tightLoop, "3d", "det_loop"), emptyWorld, 0.25);
       } catch (const Error &e) {
         r1 = (e.code == "SCRIPT_LIMIT");
       }
       try {
-        (void)h2.invokeTyped(makeScriptCall(tightLoop, "3d", "det_loop"),
-                             emptyWorld, 0.25);
+        (void)h2.invokeTyped(makeScriptCall(tightLoop, "3d", "det_loop"), emptyWorld, 0.25);
       } catch (const Error &e) {
         r2 = (e.code == "SCRIPT_LIMIT");
       }
@@ -1372,11 +1256,10 @@ std::size_t runScriptHostFuzzSuite() {
       bool hitLimit = false;
       for (int k = 0; k < 20; ++k) {
         try {
-          (void)scopedHost.invokeTyped(
-              makeScriptCall(medLoop, "3d", "scoped_loop"), emptyWorld, 5.0);
+          (void)scopedHost.invokeTyped(makeScriptCall(medLoop, "3d", "scoped_loop"), emptyWorld,
+                                       5.0);
         } catch (const Error &e) {
-          require(e.code == "SCRIPT_LIMIT",
-                  "TickBudgetScope must throw SCRIPT_LIMIT");
+          require(e.code == "SCRIPT_LIMIT", "TickBudgetScope must throw SCRIPT_LIMIT");
           hitLimit = true;
           break;
         }
@@ -1387,11 +1270,13 @@ std::size_t runScriptHostFuzzSuite() {
   }
   verifySentinel("infinite-loops");
 
-  // 3d. Prototype mutation attempts (strict throws + sloppy no-op verified via sentinel) (18 snippets)
+  // 3d. Prototype mutation attempts (strict throws + sloppy no-op verified via sentinel) (18
+  // snippets)
   {
     const std::vector<std::string> strictProtoAttacks = {
         "() => { 'use strict'; Object.prototype.polluted = 1; return {state:{}}; }",
-        "() => { 'use strict'; Object.defineProperty(Object.prototype, 'polluted', {value: 1}); return {state:{}}; }",
+        "() => { 'use strict'; Object.defineProperty(Object.prototype, 'polluted', {value: 1}); "
+        "return {state:{}}; }",
         "() => { 'use strict'; Array.prototype.polluted = 1; return {state:{}}; }",
         "() => { 'use strict'; Array.prototype.push = () => 999; return {state:{}}; }",
         "() => { 'use strict'; Error.prototype.polluted = 1; return {state:{}}; }",
@@ -1403,30 +1288,34 @@ std::size_t runScriptHostFuzzSuite() {
         "() => { 'use strict'; delete Object.prototype.toString; return {state:{}}; }",
         "() => { 'use strict'; Math.random = () => 0; return {state:{}}; }",
         "() => { 'use strict'; globalThis.leaked = 1; return {state:{}}; }",
-        "() => { 'use strict'; Object.defineProperty(globalThis, 'leaked', {value: 1}); return {state:{}}; }",
+        "() => { 'use strict'; Object.defineProperty(globalThis, 'leaked', {value: 1}); return "
+        "{state:{}}; }",
     };
     for (std::size_t i = 0; i < strictProtoAttacks.size(); ++i) {
-      assertRejects(makeScriptCall(strictProtoAttacks[i], "3d",
-                                   "proto_strict_" + std::to_string(i)),
-                    "proto-strict-" + std::to_string(i), "SCRIPT_ERROR");
+      assertRejects(
+          makeScriptCall(strictProtoAttacks[i], "3d", "proto_strict_" + std::to_string(i)),
+          "proto-strict-" + std::to_string(i), "SCRIPT_ERROR");
     }
 
     const std::vector<std::string> sloppyProtoAttacks = {
-        "() => { Object.prototype.polluted = 1; return {state:{ok: Object.prototype.polluted === undefined}}; }",
-        "() => { Array.prototype.polluted = 1; Array.prototype.push = 0; return {state:{ok: Array.prototype.polluted === undefined && typeof [].push === 'function'}}; }",
-        "() => { Error.prototype.polluted = 1; Error.prototype.name = 'Bad'; return {state:{ok: Error.prototype.polluted === undefined && Error.prototype.name === 'Error'}}; }",
-        "() => { globalThis.leaked = 99; globalThis.command = null; globalThis.log = null; return {state:{ok: globalThis.leaked === undefined && typeof globalThis.command === 'function'}}; }",
+        "() => { Object.prototype.polluted = 1; return {state:{ok: Object.prototype.polluted === "
+        "undefined}}; }",
+        "() => { Array.prototype.polluted = 1; Array.prototype.push = 0; return {state:{ok: "
+        "Array.prototype.polluted === undefined && typeof [].push === 'function'}}; }",
+        "() => { Error.prototype.polluted = 1; Error.prototype.name = 'Bad'; return {state:{ok: "
+        "Error.prototype.polluted === undefined && Error.prototype.name === 'Error'}}; }",
+        "() => { globalThis.leaked = 99; globalThis.command = null; globalThis.log = null; return "
+        "{state:{ok: globalThis.leaked === undefined && typeof globalThis.command === "
+        "'function'}}; }",
     };
     for (std::size_t i = 0; i < sloppyProtoAttacks.size(); ++i) {
       try {
         const ScriptResult res = host.invokeTyped(
-            makeScriptCall(sloppyProtoAttacks[i], "3d",
-                           "proto_sloppy_" + std::to_string(i)),
+            makeScriptCall(sloppyProtoAttacks[i], "3d", "proto_sloppy_" + std::to_string(i)),
             emptyWorld);
         const Json st = Json::parse(res.state.raw);
         require(st.value("ok", false) == true,
-                "Sloppy prototype/global mutation took effect on #" +
-                    std::to_string(i));
+                "Sloppy prototype/global mutation took effect on #" + std::to_string(i));
       } catch (const Error &err) {
         require(!err.code.empty(), "Sloppy attack error code empty");
       }
@@ -1439,15 +1328,17 @@ std::size_t runScriptHostFuzzSuite() {
   {
     const std::vector<std::string> isolationSnippets = {
         "(() => { let n = 0; return () => ({state: {n: ++n}}); })()",
-        "(() => { const bag = []; return () => { bag.push(1); return {state: {n: bag.length}}; }; })()",
+        "(() => { const bag = []; return () => { bag.push(1); return {state: {n: bag.length}}; }; "
+        "})()",
         "(() => { globalThis.__nativeRun = () => '{}'; return () => ({state: {n: 1}}); })()",
-        "() => { Reflect.set(globalThis, 'leaked', 1); Reflect.set(Object.prototype, 'polluted', 1); return {state: {n: 1}}; }",
+        "() => { Reflect.set(globalThis, 'leaked', 1); Reflect.set(Object.prototype, 'polluted', "
+        "1); return {state: {n: 1}}; }",
         "() => { const x = {}; x.__proto__.polluted = 1; return {state: {n: 1}}; }",
-        "() => { try { Object.prototype.toString = () => 'x'; } catch (_) {} return {state: {n: 1}}; }",
+        "() => { try { Object.prototype.toString = () => 'x'; } catch (_) {} return {state: {n: "
+        "1}}; }",
     };
     for (std::size_t i = 0; i < isolationSnippets.size(); ++i) {
-      const auto call = makeScriptCall(isolationSnippets[i], "3d",
-                                       "iso_" + std::to_string(i));
+      const auto call = makeScriptCall(isolationSnippets[i], "3d", "iso_" + std::to_string(i));
       const ScriptResult a = host.invokeTyped(call, emptyWorld);
       const ScriptResult b = host.invokeTyped(call, emptyWorld);
       require(a.state == b.state && Json::parse(a.state.raw).at("n") == 1,
@@ -1470,18 +1361,22 @@ std::size_t runScriptHostFuzzSuite() {
         {"3d", "() => ({commands: [{kind: 'score', amount: NaN}]})"},
         {"3d", "() => ({commands: [{kind: 'score', amount: 1, extraKey: 2}]})"},
         {"3d", "() => ({commands: 'not-an-array'})"},
-        {"3d", "() => { for (let i = 0; i < 64; ++i) command({kind: 'score', amount: 1}); return {state:{}}; }"},
+        {"3d", "() => { for (let i = 0; i < 64; ++i) command({kind: 'score', amount: 1}); return "
+               "{state:{}}; }"},
         {"3d", "() => { try { command({kind: 'invalidCmd'}); } catch (_) {} return {state:{}}; }"},
-        {"3d", "() => ({commands: [{kind: 'save', scope: 'progress', slot: 's1', data: [1, 2, 3]}]})"},
-        {"3d", "() => ({commands: [{kind: 'save', scope: 'progress', slot: 's1', data: {prototype: 1}}]})"},
-        {"3d", "() => { let d = {v: 1}; for (let i = 0; i < 20; ++i) d = {c: d}; return {commands: [{kind: 'save', scope: 'progress', slot: 's1', data: d}]}; }"},
+        {"3d",
+         "() => ({commands: [{kind: 'save', scope: 'progress', slot: 's1', data: [1, 2, 3]}]})"},
+        {"3d", "() => ({commands: [{kind: 'save', scope: 'progress', slot: 's1', data: {prototype: "
+               "1}}]})"},
+        {"3d", "() => { let d = {v: 1}; for (let i = 0; i < 20; ++i) d = {c: d}; return {commands: "
+               "[{kind: 'save', scope: 'progress', slot: 's1', data: d}]}; }"},
         {"2d", "() => ({commands: [{kind: 'setPosition', position: [1, 2, 3]}]})"},
         {"2d", "() => ({commands: [{kind: 'setVelocity', velocity: {x: NaN, y: 0}}]})"},
-        {"2d", "() => { world.query({origin: {x: 0, y: 0}, direction: {x: 0, y: 0}, maxDistance: -5}); return {state:{}}; }"},
+        {"2d", "() => { world.query({origin: {x: 0, y: 0}, direction: {x: 0, y: 0}, maxDistance: "
+               "-5}); return {state:{}}; }"},
     };
     for (std::size_t i = 0; i < badCommandSnippets.size(); ++i) {
-      assertRejects(makeScriptCall(badCommandSnippets[i].second,
-                                   badCommandSnippets[i].first,
+      assertRejects(makeScriptCall(badCommandSnippets[i].second, badCommandSnippets[i].first,
                                    "cmd_" + std::to_string(i)),
                     "bad-command-" + std::to_string(i));
     }
@@ -1505,8 +1400,7 @@ std::size_t runScriptHostFuzzSuite() {
         "() => 42",
     };
     for (std::size_t i = 0; i < badStateSnippets.size(); ++i) {
-      assertRejects(makeScriptCall(badStateSnippets[i], "3d",
-                                   "state_" + std::to_string(i)),
+      assertRejects(makeScriptCall(badStateSnippets[i], "3d", "state_" + std::to_string(i)),
                     "bad-state-" + std::to_string(i));
     }
   }
@@ -1529,8 +1423,7 @@ std::size_t runScriptHostFuzzSuite() {
         "() => { const a = new Array(5000000).fill(1); return {state: {len: a.length}}; }",
     };
     for (std::size_t i = 0; i < budgetSnippets.size(); ++i) {
-      assertRejects(makeScriptCall(budgetSnippets[i], "3d",
-                                   "budget_" + std::to_string(i)),
+      assertRejects(makeScriptCall(budgetSnippets[i], "3d", "budget_" + std::to_string(i)),
                     "budget-" + std::to_string(i));
     }
   }
@@ -1555,8 +1448,7 @@ std::size_t runScriptHostFuzzSuite() {
         "() => ({state: std.loadFile('/etc/passwd')})",
     };
     for (std::size_t i = 0; i < probeSnippets.size(); ++i) {
-      assertRejects(makeScriptCall(probeSnippets[i], "3d",
-                                   "probe_" + std::to_string(i)),
+      assertRejects(makeScriptCall(probeSnippets[i], "3d", "probe_" + std::to_string(i)),
                     "probe-" + std::to_string(i));
     }
   }
@@ -1582,8 +1474,7 @@ std::size_t runScriptHostFuzzSuite() {
       case 1:
         // Oversized random state string
         src = "() => ({state: {p: '" +
-              std::string(4200 + static_cast<std::size_t>(rng() % 500), 'q') +
-              "'}})";
+              std::string(4200 + static_cast<std::size_t>(rng() % 500), 'q') + "'}})";
         break;
       case 2:
         // Invalid random command
@@ -1592,8 +1483,8 @@ std::size_t runScriptHostFuzzSuite() {
         break;
       case 3:
         // Strict prototype attack on randomized property name
-        src = "() => { 'use strict'; Object.prototype['p" +
-              std::to_string(rng() % 999) + "'] = 1; return {state:{}}; }";
+        src = "() => { 'use strict'; Object.prototype['p" + std::to_string(rng() % 999) +
+              "'] = 1; return {state:{}}; }";
         break;
       case 4:
         // Circular object with random key
@@ -1602,20 +1493,119 @@ std::size_t runScriptHostFuzzSuite() {
         break;
       default:
         // Non-finite numeric state
-        src = "() => ({state: {x: " +
-              std::string((rng() % 2 == 0) ? "0/0" : "1/0") + "}})";
+        src = "() => ({state: {x: " + std::string((rng() % 2 == 0) ? "0/0" : "1/0") + "}})";
         break;
       }
-      assertRejects(makeScriptCall(src, (i % 2 == 0) ? "3d" : "2d",
-                                   "rand_js_" + std::to_string(i)),
+      assertRejects(makeScriptCall(src, (i % 2 == 0) ? "3d" : "2d", "rand_js_" + std::to_string(i)),
                     "rand-js-" + std::to_string(i));
     }
   }
   verifySentinel("randomized-hostile-snippets");
 
-  require(cases >= 100,
-          "ScriptHost fuzz: expected at least 100 snippets, ran " +
-              std::to_string(cases));
+  // 3k. Luau sandbox hardening & deterministic randomized hostile snippet generator (M3a)
+  {
+    auto makeLuauFuzzCall = [&](const std::string &src, const std::string &dim,
+                                const std::string &sid) {
+      ScriptCall c = makeScriptCall(src, dim, sid);
+      c.language = "luau";
+      return c;
+    };
+    const std::string luauSentinelSrc =
+        "return function(ctx) return { state = { ok = true, r = math.random(), "
+        "clean = (io == nil and os == nil and debug == nil and require == nil and coroutine == "
+        "nil) }, "
+        "commands = { { kind = 'score', amount = 3 } } } end";
+    const ScriptResult luauBaseline =
+        host.invokeTyped(makeLuauFuzzCall(luauSentinelSrc, "3d", "luau_sentinel"), emptyWorld);
+    require(Json::parse(luauBaseline.state.raw).at("ok") == true &&
+                Json::parse(luauBaseline.state.raw).at("clean") == true,
+            "Luau sentinel baseline failed");
+
+    auto verifyLuauSentinel = [&](const std::string &label) {
+      const ScriptResult res =
+          host.invokeTyped(makeLuauFuzzCall(luauSentinelSrc, "3d", "luau_sentinel"), emptyWorld);
+      require(res.state == luauBaseline.state && res.rngState == luauBaseline.rngState &&
+                  res.commands == luauBaseline.commands,
+              "Luau sentinel invariant violated after " + label);
+    };
+
+    const std::vector<std::pair<std::string, std::string>> luauHostile = {
+        {"3d", ""},
+        {"3d", "function("},
+        {"3d", "return 42"},
+        {"3d", "return { onUpdate = 123 }"},
+        {"3d", "return function() leakedGlobal = 1 end"},
+        {"3d", "return function() math.sin = nil end"},
+        {"3d", "return function() while true do end end"},
+        {"3d", "return function() pcall(function() while true do end end) end"},
+        {"3d", "return function() local function f(n) return f(n+1)+1 end return f(0) end"},
+        {"3d", "return function() local t = {} t.self = t return { state = t } end"},
+        {"3d", "return function() return { state = { x = 0/0 } } end"},
+        {"3d", "return function() return { state = { [1] = 1, [3] = 3 } } end"},
+        {"3d", "return function() return { state = { [1] = 1, k = 2 } } end"},
+        {"3d", "return function() return { state = { s = string.rep('x', 5000) } } end"},
+        {"3d", "return function() pcall(function() command({ kind = 'save', slot = 's1', data = { "
+               "constructor = 1 } }) end) end"},
+        {"3d", "return function() return { commands = { { kind = 'setVisual', rotation = "
+               "vector.create(0, 0, 0) } } } end"},
+        {"2d", "return function() return { commands = { { kind = 'applyImpulse', impulse = {1, 0, "
+               "0} } } } end"},
+        {"2d", "return function() return { commands = { { kind = 'setPosition', position = {1, 2, "
+               "3} } } } end"},
+    };
+    for (std::size_t i = 0; i < luauHostile.size(); ++i) {
+      assertRejects(makeLuauFuzzCall(luauHostile[i].second, luauHostile[i].first,
+                                     "luau_hostile_" + std::to_string(i)),
+                    "luau-hostile-" + std::to_string(i), "", 0.25);
+    }
+
+    std::mt19937_64 luauRng(0x10A0F022ULL);
+    std::size_t luauGenerated = 0;
+    for (int i = 0; i < 36; ++i) {
+      std::string src;
+      switch (luauRng() % 6) {
+      case 0: {
+        const std::string alphabet = "(){}[]+-*/;=<>.,:\"'\\@#";
+        src = "return function() ";
+        for (int k = 0; k < 20; ++k) {
+          src.push_back(alphabet[luauRng() % alphabet.size()]);
+        }
+        src += " end";
+        break;
+      }
+      case 1:
+        src = "return function() return { state = { p = string.rep('q', " +
+              std::to_string(4200 + (luauRng() % 500)) + ") } } end";
+        break;
+      case 2:
+        src = "return function() return { commands = { { kind = 'bogus_" +
+              std::to_string(luauRng() % 999) + "', v = " + std::to_string(luauRng() % 100) +
+              " } } } end";
+        break;
+      case 3:
+        src = "return function() g_" + std::to_string(luauRng() % 999) + " = 1 end";
+        break;
+      case 4:
+        src = "return function() local o = {} o['k" + std::to_string(luauRng() % 999) +
+              "'] = o return { state = o } end";
+        break;
+      default:
+        src = "return function() return { state = { x = " +
+              std::string((luauRng() % 2 == 0) ? "0/0" : "1/0") + " } } end";
+        break;
+      }
+      assertRejects(
+          makeLuauFuzzCall(src, (i % 2 == 0) ? "3d" : "2d", "rand_luau_" + std::to_string(i)),
+          "rand-luau-" + std::to_string(i), "", 0.25);
+      ++luauGenerated;
+    }
+    require(luauGenerated == 36, "Expected nonzero randomized Luau fuzz snippets");
+    verifyLuauSentinel("luau-fuzz-suite");
+  }
+  verifySentinel("after-luau-fuzz-suite");
+
+  require(cases >= 150,
+          "ScriptHost fuzz: expected at least 150 snippets, ran " + std::to_string(cases));
   return cases;
 }
 
@@ -1639,8 +1629,7 @@ bool spatialStatesByteIdentical(const std::vector<SpatialEntityState> &a,
     const auto &ta = std::get<schema::NativeGame2dTransform>(a[i].transform);
     const auto &tb = std::get<schema::NativeGame2dTransform>(b[i].transform);
     if (!doubleBitsEqual(ta.x, tb.x) || !doubleBitsEqual(ta.y, tb.y) ||
-        !doubleBitsEqual(ta.rotation, tb.rotation) ||
-        !doubleBitsEqual(ta.scaleX, tb.scaleX) ||
+        !doubleBitsEqual(ta.rotation, tb.rotation) || !doubleBitsEqual(ta.scaleX, tb.scaleX) ||
         !doubleBitsEqual(ta.scaleY, tb.scaleY)) {
       return false;
     }
@@ -1658,8 +1647,7 @@ bool spatialStatesByteIdentical(const std::vector<SpatialEntityState> &a,
   return true;
 }
 
-bool contactsByteIdentical(const std::vector<ContactEvent> &a,
-                           const std::vector<ContactEvent> &b) {
+bool contactsByteIdentical(const std::vector<ContactEvent> &a, const std::vector<ContactEvent> &b) {
   if (a.size() != b.size()) {
     return false;
   }
@@ -1671,25 +1659,21 @@ bool contactsByteIdentical(const std::vector<ContactEvent> &a,
         a[i].normalY.has_value() != b[i].normalY.has_value()) {
       return false;
     }
-    if (a[i].normalX.has_value() &&
-        !doubleBitsEqual(*a[i].normalX, *b[i].normalX)) {
+    if (a[i].normalX.has_value() && !doubleBitsEqual(*a[i].normalX, *b[i].normalX)) {
       return false;
     }
-    if (a[i].normalY.has_value() &&
-        !doubleBitsEqual(*a[i].normalY, *b[i].normalY)) {
+    if (a[i].normalY.has_value() && !doubleBitsEqual(*a[i].normalY, *b[i].normalY)) {
       return false;
     }
   }
   return true;
 }
 
-bool queryResultsByteIdentical(const SpatialQueryResult &a,
-                               const SpatialQueryResult &b) {
+bool queryResultsByteIdentical(const SpatialQueryResult &a, const SpatialQueryResult &b) {
   if (!(a == b)) {
     return false;
   }
-  if (a.fraction.has_value() &&
-      !doubleBitsEqual(*a.fraction, *b.fraction)) {
+  if (a.fraction.has_value() && !doubleBitsEqual(*a.fraction, *b.fraction)) {
     return false;
   }
   if (a.position.has_value()) {
@@ -1706,14 +1690,12 @@ void assertWorld2DInvariants(const World2D &world, const std::string &ctx) {
   const auto states = world.entitiesTyped();
   for (const auto &st : states) {
     const auto &t = std::get<schema::NativeGame2dTransform>(st.transform);
-    require(std::isfinite(t.x) && std::isfinite(t.y),
-            ctx + ": non-finite position on " + st.id);
+    require(std::isfinite(t.x) && std::isfinite(t.y), ctx + ": non-finite position on " + st.id);
     require(std::abs(t.x) <= 1000000.0 && std::abs(t.y) <= 1000000.0,
             ctx + ": position out of bounds on " + st.id);
     if (st.velocity.has_value()) {
       const auto &v = std::get<schema::NativeGame2dVector>(*st.velocity);
-      require(std::isfinite(v.x) && std::isfinite(v.y),
-              ctx + ": non-finite velocity on " + st.id);
+      require(std::isfinite(v.x) && std::isfinite(v.y), ctx + ": non-finite velocity on " + st.id);
       require(std::abs(v.x) <= 1000000.0 && std::abs(v.y) <= 1000000.0,
               ctx + ": velocity out of bounds on " + st.id);
     }
@@ -1830,10 +1812,8 @@ World2DScenario generateWorld2DScenario(std::mt19937_64 &rng, int scenarioIdx,
 
     // Deliberately create overlapping spawns on some actors/platforms
     const bool overlapSpawn = (rng() % 4) == 0;
-    e.authored.transform.x =
-        overlapSpawn ? randDouble(-1.5, 1.5) : randDouble(-12.0, 12.0);
-    e.authored.transform.y =
-        overlapSpawn ? randDouble(-1.5, 1.5) : randDouble(-5.0, 10.0);
+    e.authored.transform.x = overlapSpawn ? randDouble(-1.5, 1.5) : randDouble(-12.0, 12.0);
+    e.authored.transform.y = overlapSpawn ? randDouble(-1.5, 1.5) : randDouble(-5.0, 10.0);
 
     if (groupParentId.has_value() && i == 0) {
       e.authored.parentId = *groupParentId;
@@ -1900,8 +1880,8 @@ World2DScenario generateWorld2DScenario(std::mt19937_64 &rng, int scenarioIdx,
       if ((rng() % 3) == 0) {
         MovementIntent intent;
         const double maxSpd = ((rng() % 4) == 0) ? 600.0 : 40.0;
-        intent.move = schema::NativeGame2dVector{randDouble(-maxSpd, maxSpd),
-                                                 randDouble(-maxSpd, maxSpd)};
+        intent.move =
+            schema::NativeGame2dVector{randDouble(-maxSpd, maxSpd), randDouble(-maxSpd, maxSpd)};
         plan.intents.emplace(kid, std::move(intent));
       }
     }
@@ -1909,8 +1889,7 @@ World2DScenario generateWorld2DScenario(std::mt19937_64 &rng, int scenarioIdx,
       schema::NativeGame2dScriptCommandSetPosition cmd;
       cmd.kind = "setPosition";
       cmd.entityId = movableIds[rng() % movableIds.size()];
-      cmd.position = schema::NativeGame2dVector{randDouble(-15.0, 15.0),
-                                                randDouble(-6.0, 12.0)};
+      cmd.position = schema::NativeGame2dVector{randDouble(-15.0, 15.0), randDouble(-6.0, 12.0)};
       plan.commands.push_back(std::move(cmd));
     }
     if (!bodyIds.empty() && (rng() % 2) == 0) {
@@ -1918,8 +1897,7 @@ World2DScenario generateWorld2DScenario(std::mt19937_64 &rng, int scenarioIdx,
       cmd.kind = "setVelocity";
       cmd.entityId = bodyIds[rng() % bodyIds.size()];
       const double vmax = ((rng() % 4) == 0) ? 500.0 : 45.0;
-      cmd.velocity = schema::NativeGame2dVector{randDouble(-vmax, vmax),
-                                                randDouble(-vmax, vmax)};
+      cmd.velocity = schema::NativeGame2dVector{randDouble(-vmax, vmax), randDouble(-vmax, vmax)};
       plan.commands.push_back(std::move(cmd));
     }
     // Two deterministic raycasts per tick
@@ -1927,11 +1905,9 @@ World2DScenario generateWorld2DScenario(std::mt19937_64 &rng, int scenarioIdx,
       SpatialQuery q;
       q.queryId = "ray_" + std::to_string(t) + "_" + std::to_string(r);
       q.ownerId = "probe";
-      q.origin = schema::NativeGame2dVector{randDouble(-14.0, 14.0),
-                                            randDouble(-6.0, 12.0)};
+      q.origin = schema::NativeGame2dVector{randDouble(-14.0, 14.0), randDouble(-6.0, 12.0)};
       const double angle = randDouble(0.0, 6.283185307179586);
-      q.direction =
-          schema::NativeGame2dVector{std::cos(angle), std::sin(angle)};
+      q.direction = schema::NativeGame2dVector{std::cos(angle), std::sin(angle)};
       q.maxDistance = randDouble(1.0, 40.0);
       plan.raycasts.push_back(std::move(q));
     }
@@ -1962,8 +1938,7 @@ std::size_t runWorld2DPropertySuite() {
     World2D worldB(scenario.entities, scenario.gravity, scenario.tickRate);
 
     const std::string tag = "world2d-scenario-" + std::to_string(s);
-    require(spatialStatesByteIdentical(worldA.entitiesTyped(),
-                                       worldB.entitiesTyped()),
+    require(spatialStatesByteIdentical(worldA.entitiesTyped(), worldB.entitiesTyped()),
             tag + ": initial states diverged");
 
     std::vector<SpatialQueryResult> raysA;
@@ -1977,25 +1952,21 @@ std::size_t runWorld2DPropertySuite() {
 
       const std::string tickTag = tag + "-t" + std::to_string(t);
       assertWorld2DInvariants(worldA, tickTag);
-      require(spatialStatesByteIdentical(worldA.entitiesTyped(),
-                                         worldB.entitiesTyped()),
+      require(spatialStatesByteIdentical(worldA.entitiesTyped(), worldB.entitiesTyped()),
               tickTag + ": SpatialEntityStates not byte-identical");
-      require(contactsByteIdentical(worldA.contactsTyped(),
-                                    worldB.contactsTyped()),
+      require(contactsByteIdentical(worldA.contactsTyped(), worldB.contactsTyped()),
               tickTag + ": ContactEvents not byte-identical");
       require(raysA.size() == raysB.size(), tickTag + ": ray count mismatch");
       for (std::size_t r = 0; r < raysA.size(); ++r) {
         require(queryResultsByteIdentical(raysA[r], raysB[r]),
                 tickTag + ": raycast result not byte-identical");
         if (raysA[r].hit) {
-          require(raysA[r].fraction.has_value() &&
-                      std::isfinite(*raysA[r].fraction) &&
+          require(raysA[r].fraction.has_value() && std::isfinite(*raysA[r].fraction) &&
                       *raysA[r].fraction >= 0.0 && *raysA[r].fraction <= 1.0,
                   tickTag + ": invalid ray hit fraction");
-          const auto &p =
-              std::get<schema::NativeGame2dVector>(*raysA[r].position);
-          require(std::isfinite(p.x) && std::isfinite(p.y) &&
-                      std::abs(p.x) <= 1000000.0 && std::abs(p.y) <= 1000000.0,
+          const auto &p = std::get<schema::NativeGame2dVector>(*raysA[r].position);
+          require(std::isfinite(p.x) && std::isfinite(p.y) && std::abs(p.x) <= 1000000.0 &&
+                      std::abs(p.y) <= 1000000.0,
                   tickTag + ": ray hit position out of bounds");
         }
       }
@@ -2014,11 +1985,9 @@ std::size_t runWorld2DPropertySuite() {
 
       const std::string tickTag = tag + "-t" + std::to_string(t);
       assertWorld2DInvariants(worldA, tickTag);
-      require(spatialStatesByteIdentical(worldA.entitiesTyped(),
-                                         worldB.entitiesTyped()),
+      require(spatialStatesByteIdentical(worldA.entitiesTyped(), worldB.entitiesTyped()),
               tickTag + ": tail SpatialEntityStates not byte-identical");
-      require(contactsByteIdentical(worldA.contactsTyped(),
-                                    worldB.contactsTyped()),
+      require(contactsByteIdentical(worldA.contactsTyped(), worldB.contactsTyped()),
               tickTag + ": tail ContactEvents not byte-identical");
     }
     const auto expectedFinalStates = worldA.entitiesTyped();
@@ -2036,42 +2005,33 @@ std::size_t runWorld2DPropertySuite() {
       const auto &plan = scenario.ticks[static_cast<std::size_t>(t)];
       executeTick(worldA, plan, raysA);
       const auto &expectedRays = tailRaysA[static_cast<std::size_t>(t - 6)];
-      require(raysA.size() == expectedRays.size(),
-              tag + ": replayed ray count mismatch");
+      require(raysA.size() == expectedRays.size(), tag + ": replayed ray count mismatch");
       for (std::size_t r = 0; r < raysA.size(); ++r) {
         require(queryResultsByteIdentical(raysA[r], expectedRays[r]),
                 tag + ": replayed raycast mismatch after restoreTyped");
       }
     }
-    require(
-        spatialStatesByteIdentical(worldA.entitiesTyped(), expectedFinalStates),
-        [&] {
-          std::ostringstream os;
-          os << tag << ": replayed final states mismatch after restoreTyped";
-          const auto got = worldA.entitiesTyped();
-          for (std::size_t i = 0;
-               i < std::min(got.size(), expectedFinalStates.size()); ++i) {
-            if (!spatialStatesByteIdentical({got[i]}, {expectedFinalStates[i]})) {
-              const auto &ta =
-                  std::get<schema::NativeGame2dTransform>(got[i].transform);
-              const auto &tb = std::get<schema::NativeGame2dTransform>(
-                  expectedFinalStates[i].transform);
-              const auto &va =
-                  std::get<schema::NativeGame2dVector>(*got[i].velocity);
-              const auto &vb = std::get<schema::NativeGame2dVector>(
-                  *expectedFinalStates[i].velocity);
-              os << " [" << got[i].id << " pos=(" << ta.x << "," << ta.y
-                 << ") vs (" << tb.x << "," << tb.y << ") vel=(" << va.x << ","
-                 << va.y << ") vs (" << vb.x << "," << vb.y << ") eq="
-                 << (got[i] == expectedFinalStates[i]) << "]";
-              break;
-            }
-          }
-          return os.str();
-        }());
-    require(
-        contactsByteIdentical(worldA.contactsTyped(), expectedFinalContacts),
-        tag + ": replayed final contacts mismatch after restoreTyped");
+    require(spatialStatesByteIdentical(worldA.entitiesTyped(), expectedFinalStates), [&] {
+      std::ostringstream os;
+      os << tag << ": replayed final states mismatch after restoreTyped";
+      const auto got = worldA.entitiesTyped();
+      for (std::size_t i = 0; i < std::min(got.size(), expectedFinalStates.size()); ++i) {
+        if (!spatialStatesByteIdentical({got[i]}, {expectedFinalStates[i]})) {
+          const auto &ta = std::get<schema::NativeGame2dTransform>(got[i].transform);
+          const auto &tb =
+              std::get<schema::NativeGame2dTransform>(expectedFinalStates[i].transform);
+          const auto &va = std::get<schema::NativeGame2dVector>(*got[i].velocity);
+          const auto &vb = std::get<schema::NativeGame2dVector>(*expectedFinalStates[i].velocity);
+          os << " [" << got[i].id << " pos=(" << ta.x << "," << ta.y << ") vs (" << tb.x << ","
+             << tb.y << ") vel=(" << va.x << "," << va.y << ") vs (" << vb.x << "," << vb.y
+             << ") eq=" << (got[i] == expectedFinalStates[i]) << "]";
+          break;
+        }
+      }
+      return os.str();
+    }());
+    require(contactsByteIdentical(worldA.contactsTyped(), expectedFinalContacts),
+            tag + ": replayed final contacts mismatch after restoreTyped");
     require(worldA.snapshotTyped() == expectedFinalSnap,
             tag + ": replayed final snapshot mismatch after restoreTyped");
   }
@@ -2093,11 +2053,9 @@ std::size_t runWorld2DPropertySuite() {
       executeTick(worldA, plan, raysA);
       executeTick(worldB, plan, raysB);
       assertWorld2DInvariants(worldA, tag);
-      require(spatialStatesByteIdentical(worldA.entitiesTyped(),
-                                         worldB.entitiesTyped()),
+      require(spatialStatesByteIdentical(worldA.entitiesTyped(), worldB.entitiesTyped()),
               tag + ": parented A/B states diverged");
-      require(contactsByteIdentical(worldA.contactsTyped(),
-                                    worldB.contactsTyped()),
+      require(contactsByteIdentical(worldA.contactsTyped(), worldB.contactsTyped()),
               tag + ": parented A/B contacts diverged");
     }
     const PhysicsSnapshot snap = worldA.snapshotTyped();
@@ -2181,16 +2139,9 @@ std::size_t runWorld2DPropertySuite() {
           (void)w.queryTyped(q);
         },
         "world2d-zero-dir-ray");
-    expectWorldError(
-        [&] {
-          w.restoreTyped(PhysicsSnapshot{});
-        },
-        "world2d-empty-snapshot");
-    expectWorldError(
-        [&] {
-          w.restoreTyped(PhysicsSnapshot{PhysicsSnapshot3D{}});
-        },
-        "world2d-wrong-dimension-snapshot");
+    expectWorldError([&] { w.restoreTyped(PhysicsSnapshot{}); }, "world2d-empty-snapshot");
+    expectWorldError([&] { w.restoreTyped(PhysicsSnapshot{PhysicsSnapshot3D{}}); },
+                     "world2d-wrong-dimension-snapshot");
 
     assertWorld2DInvariants(w, "world2d-after-negative-checks");
   }
@@ -2209,10 +2160,9 @@ int main() {
     const std::size_t scriptCases = runScriptHostFuzzSuite();
     const std::size_t world2dScenarios = runWorld2DPropertySuite();
 
-    const auto elapsedMs =
-        std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - start)
-            .count();
+    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now() - start)
+                               .count();
 
     std::cout << "FuzzPropertyTest passed in " << elapsedMs << " ms: "
               << "Schema=" << schemaCases << " cases, "
