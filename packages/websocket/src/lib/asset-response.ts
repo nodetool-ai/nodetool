@@ -16,7 +16,10 @@ import {
 } from "@nodetool-ai/storage";
 import type { AssetResponse } from "@nodetool-ai/protocol/api-schemas/assets.js";
 
-import { getAssetFileName } from "@nodetool-ai/asset-services/asset-paths";
+import {
+  getAssetFileName,
+  localAssetPath
+} from "@nodetool-ai/asset-services/asset-paths";
 import { assetHasRasterThumbnail, thumbnailKey } from "@nodetool-ai/asset-services/thumbnail";
 import {
   externalAssetMtime,
@@ -92,7 +95,19 @@ function responseParentId(asset: Asset): string | null {
   return asset.parent_id ?? null;
 }
 
-export async function toAssetResponse(asset: Asset): Promise<AssetResponse> {
+/** What a caller adds to the shared response shape. */
+export interface AssetResponseOptions {
+  /**
+   * Fill `local_path`. The caller has checked that this server keeps asset
+   * files on local disk and that the client asked for paths.
+   */
+  localPath?: boolean;
+}
+
+export async function toAssetResponse(
+  asset: Asset,
+  options: AssetResponseOptions = {}
+): Promise<AssetResponse> {
   const isFolder = asset.content_type === "folder";
   const fileName = isFolder
     ? null
@@ -158,6 +173,14 @@ export async function toAssetResponse(asset: Asset): Promise<AssetResponse> {
     response.linked = true;
   } else if (isProjectAssetOffline(asset)) {
     response.offline = true;
+  }
+  if (options.localPath && fileName) {
+    response.local_path = await localAssetPath(
+      getAssetAdapter(),
+      asset.user_id,
+      asset.id,
+      asset.content_type
+    ).catch(() => null);
   }
   // Video on a local server: whether the preview may play the proxy. The URL
   // carries the source version, so a remade proxy is never served from cache.

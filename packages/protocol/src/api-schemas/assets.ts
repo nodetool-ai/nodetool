@@ -69,9 +69,22 @@ export const assetResponse = z.object({
    * The preview proxy's URL while `proxy_status` is `ready`, else null. For
    * the timeline preview only: export and every other reader use `get_url`.
    */
-  proxy_url: z.string().nullable().optional()
+  proxy_url: z.string().nullable().optional(),
+  /**
+   * The absolute path of the file that holds the asset's bytes, for a native
+   * client on the same machine that reads it in place. Present only when the
+   * request sent {@link LOCAL_PATHS_HEADER} to a local server with file
+   * storage; null when no file holds the bytes, as for an offline asset.
+   */
+  local_path: z.string().nullable().optional()
 });
 export type AssetResponse = z.infer<typeof assetResponse>;
+
+/**
+ * The request header (value `1`) that asks `assets.get`, `assets.list` and
+ * `assets.recursive` for each asset's `local_path`. Other servers ignore it.
+ */
+export const LOCAL_PATHS_HEADER = "x-nodetool-local-paths";
 
 // ── list (GET /api/assets) ───────────────────────────────────────
 // All filter parameters are optional; legacy defaults to the user's
