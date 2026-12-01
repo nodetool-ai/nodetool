@@ -35,7 +35,17 @@ if(GAME_EDITOR_CHAT)
   endif()
 endif()
 
-add_library(game_editor_model src/editor/EditorController.cpp src/editor/EditorController.h)
+add_library(game_editor_model
+  src/editor/AddableComponentModel.cpp
+  src/editor/AddableComponentModel.h
+  src/editor/EditorController.cpp
+  src/editor/EditorController.h
+  src/editor/EntityTreeModel.cpp
+  src/editor/EntityTreeModel.h
+  src/editor/InspectorModel.cpp
+  src/editor/InspectorModel.h
+  src/editor/SceneListModel.cpp
+  src/editor/SceneListModel.h)
 target_include_directories(game_editor_model PUBLIC src)
 target_link_libraries(game_editor_model PUBLIC game_core game_render Qt6::Network)
 

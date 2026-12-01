@@ -9,37 +9,31 @@
 using namespace nodetool::game;
 namespace {
 Json fixture() {
-  return {
-      {"scripts", Json::array({{{"id", "valid"}, {"source", "input=>({})"}}})},
-      {"id", "game"},
-      {"engine", "native-cpp-1"},
-      {"schemaVersion", 4},
-      {"dimension", "3d"},
-      {"title", "Editor fixture"},
-      {"initialSceneId", "scene"},
-      {"scenes",
-       Json::array(
-           {{{"id", "scene"},
-             {"entities",
-              Json::array(
-                  {{{"behaviors", Json::array({{{"id", "behavior"},
-                                                {"scriptId", "valid"}}})},
-                    {"id", "cube"},
-                    {"name", "Cube"},
-                    {"visual",
-                     {{"kind", "primitive"}, {"shape", "box"}}}}})}}})}};
+  return {{"scripts", Json::array({{{"id", "valid"}, {"source", "input=>({})"}}})},
+          {"id", "game"},
+          {"engine", "native-cpp-1"},
+          {"schemaVersion", 4},
+          {"dimension", "3d"},
+          {"title", "Editor fixture"},
+          {"initialSceneId", "scene"},
+          {"scenes",
+           Json::array(
+               {{{"id", "scene"},
+                 {"entities",
+                  Json::array(
+                      {{{"behaviors", Json::array({{{"id", "behavior"}, {"scriptId", "valid"}}})},
+                        {"id", "cube"},
+                        {"name", "Cube"},
+                        {"visual", {{"kind", "primitive"}, {"shape", "box"}}}}})}}})}};
 }
-Json title(const char *value) {
-  return Json::array({{{"kind", "setTitle"}, {"title", value}}});
-}
+Json title(const char *value) { return Json::array({{{"kind", "setTitle"}, {"title", value}}}); }
 } // namespace
 class EditorTest final : public QObject {
   Q_OBJECT
 private slots:
   void concurrentJsonSaveReports() {
     auto doc = fixture();
-    doc["scripts"][0]["source"] =
-        "i=>({commands:[{kind:'load',scope:'progress',slot:'missing'}]})";
+    doc["scripts"][0]["source"] = "i=>({commands:[{kind:'load',scope:'progress',slot:'missing'}]})";
     Session session(doc);
     JsonSaveHost host;
     std::atomic<bool> finished = false;
@@ -72,8 +66,7 @@ private slots:
   }
   void inspectJsonSavesDuringPlayback() {
     auto doc = fixture();
-    doc["scripts"][0]["source"] =
-        "i=>({commands:[{kind:'load',scope:'progress',slot:'missing'}]})";
+    doc["scripts"][0]["source"] = "i=>({commands:[{kind:'load',scope:'progress',slot:'missing'}]})";
     EditorController editor;
     editor.openDocument(doc);
     QVERIFY(editor.start());
@@ -84,7 +77,9 @@ private slots:
     }
     editor.stop();
     QVERIFY(!editor.dispatch({{"operation", "inspect"}})
-                 .at("jsonSaveStorage").at("diagnostics").empty());
+                 .at("jsonSaveStorage")
+                 .at("diagnostics")
+                 .empty());
   }
   void committedJsonSaveStorage() {
     QTemporaryDir directory;
@@ -93,8 +88,14 @@ private slots:
       auto doc = fixture();
       doc["dimension"] = dimension;
       doc["schemaVersion"] = std::string(dimension) == "2d" ? 5 : 4;
-      if (std::string(dimension) == "2d") { doc["scenes"][0]["entities"][0].erase("visual"); }
-      const auto source = "i=>({commands:i.input.write?[{kind:'save',scope:'progress',slot:'slot',data:{version:1,value:7}},{kind:'save',scope:'settings',slot:'slot',data:{version:1,value:2}}]:i.input.load?[{kind:'load',scope:'progress',slot:'slot'},{kind:'load',scope:'settings',slot:'slot'}]:(i.input.loaded||[]).map(r=>({kind:'score',amount:r.data?r.data.value:0}))})";
+      if (std::string(dimension) == "2d") {
+        doc["scenes"][0]["entities"][0].erase("visual");
+      }
+      const auto source =
+          "i=>({commands:i.input.write?[{kind:'save',scope:'progress',slot:'slot',data:{version:1,"
+          "value:7}},{kind:'save',scope:'settings',slot:'slot',data:{version:1,value:2}}]:i.input."
+          "load?[{kind:'load',scope:'progress',slot:'slot'},{kind:'load',scope:'settings',slot:'"
+          "slot'}]:(i.input.loaded||[]).map(r=>({kind:'score',amount:r.data?r.data.value:0}))})";
       doc["scripts"][0]["source"] = source;
       Session first(doc);
       JsonSaveHost durable(std::string("game-") + dimension, true, false, directory.path());
@@ -119,7 +120,8 @@ private slots:
       QCOMPARE(memory.step(ephemeral, Json::object()).at("score"), Json(0));
       QCOMPARE(memory.report().at("persistence"), Json("memory"));
       QFile denied(directory.path() + "/file");
-      QVERIFY(denied.open(QIODevice::WriteOnly)); denied.close();
+      QVERIFY(denied.open(QIODevice::WriteOnly));
+      denied.close();
       JsonSaveHost inaccessible("denied", true, false, denied.fileName());
       Session failed(doc);
       inaccessible.step(failed, {{"write", true}});
@@ -145,8 +147,7 @@ private slots:
           "(i.input.loaded||[]).map(r=>({kind:'score',amount:r.data?r.data.value:0}))})";
       for (const bool durable : {false, true}) {
         Session session(doc);
-        JsonSaveHost host(std::string("generation-") + dimension, durable,
-                          false, directory.path());
+        JsonSaveHost host(std::string("generation-") + dimension, durable, false, directory.path());
         host.step(session, {{"write", true}});
         host.drain();
         const auto saved = session.snapshot();
@@ -194,8 +195,8 @@ private slots:
       Session recorded(doc), replayed(doc);
       JsonSaveHost writer;
       JsonSaveHost replay("recorded", true, true, denied.fileName());
-      const auto inputs = Json::array(
-          {Json{{"write", true}}, Json{{"load", true}}, Json::object()});
+      const auto inputs =
+          Json::array({Json{{"write", true}}, Json{{"load", true}}, Json::object()});
       for (const auto &input : inputs) {
         const auto expected = writer.step(recorded, input);
         QCOMPARE(replay.step(replayed, writer.lastInput()), expected);
@@ -209,9 +210,12 @@ private slots:
   }
   void keyboardMovementUses2DObjectInput() {
     auto doc = fixture();
-    doc["dimension"] = "2d"; doc["schemaVersion"] = 5; doc["gravity"] = {{"x", 0}, {"y", 0}};
+    doc["dimension"] = "2d";
+    doc["schemaVersion"] = 5;
+    doc["gravity"] = {{"x", 0}, {"y", 0}};
     auto &actor = doc["scenes"][0]["entities"][0];
-    actor.erase("visual"); actor["body2d"] = {{"type", "kinematic"}, {"gravityScale", 0}};
+    actor.erase("visual");
+    actor["body2d"] = {{"type", "kinematic"}, {"gravityScale", 0}};
     EditorController editor;
     editor.openDocument(doc);
     QVERIFY(editor.start());
@@ -237,42 +241,30 @@ private slots:
     QVERIFY(editor.is2D());
     QVERIFY(editor.beginDrag("translate"));
     editor.previewDrag(1.1, 2.1, 0, .25);
-    QCOMPARE(std::get<schema::NativeFrame2D>(*editor.mailbox()->latestTyped())
-                 .entities[0]
-                 .transform.x,
-             1.0);
+    QCOMPARE(
+        std::get<schema::NativeFrame2D>(*editor.mailbox()->latestTyped()).entities[0].transform.x,
+        1.0);
     QVERIFY(editor.endDrag());
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["transform"]["y"]
-                 .get<double>(),
-             2.0);
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["transform"]["y"].get<double>(), 2.0);
     QVERIFY(editor.beginDrag("rotate"));
     editor.previewDrag(.5, 0, 0, 0);
     QVERIFY(editor.endDrag());
-    QCOMPARE(
-        editor.document()["scenes"][0]["entities"][0]["transform"]["rotation"]
-            .get<double>(),
-        .5);
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["transform"]["rotation"].get<double>(),
+             .5);
     QVERIFY(editor.beginDrag("scale"));
     editor.previewDrag(.5, .75, 0, 0);
     QVERIFY(editor.endDrag());
-    QCOMPARE(
-        editor.document()["scenes"][0]["entities"][0]["transform"]["scaleY"]
-            .get<double>(),
-        1.75);
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["transform"]["scaleY"].get<double>(),
+             1.75);
     editor.navigateCamera(2, 3, 0);
-    QCOMPARE(std::get<schema::NativeFrame2D>(*editor.mailbox()->latestTyped())
-                 .camera.x,
-             2.0);
+    QCOMPARE(std::get<schema::NativeFrame2D>(*editor.mailbox()->latestTyped()).camera.x, 2.0);
     QVERIFY(editor.beginDrag("translate"));
     editor.previewDrag(5, 0, 0, 0);
-    editor.dispatch({{"operation", "transaction"},
-                     {"expectedRevision", 3},
-                     {"operations", title("Agent2D")}});
+    editor.dispatch(
+        {{"operation", "transaction"}, {"expectedRevision", 3}, {"operations", title("Agent2D")}});
     QVERIFY(!editor.endDrag());
     QCOMPARE(editor.revision(), 4ULL);
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["transform"]["x"]
-                 .get<double>(),
-             1.0);
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["transform"]["x"].get<double>(), 1.0);
   }
   void transactionsAndHistory() {
     EditorController editor;
@@ -283,8 +275,7 @@ private slots:
     QCOMPARE(editor.revision(), 1ULL);
     QVERIFY(editor.undo());
     QCOMPARE(editor.revision(), 2ULL);
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Editor fixture"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Editor fixture"));
     QVERIFY(editor.redo());
     QCOMPARE(editor.revision(), 3ULL);
   }
@@ -303,59 +294,49 @@ private slots:
     QVERIFY(editor.editComponentField("collider", "radius", 0.5));
     QVERIFY(editor.transact(QString::fromStdString(title("Step 5").dump()), 5));
     QCOMPARE(editor.revision(), 6ULL);
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Step 5"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Step 5"));
 
     // Enter play mode at the valid tip, undo once to populate future_, then
     // attempt to undo into the too-small sphere radius revision.
     QVERIFY(editor.start());
     QVERIFY(editor.undo());
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Step 1"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Step 1"));
     const auto revBeforeFailedUndo = editor.revision();
 
     QVERIFY(!editor.undo());
     QCOMPARE(editor.revision(), revBeforeFailedUndo);
     QVERIFY(!editor.diagnostic().isEmpty());
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Step 1"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Step 1"));
 
     // future_ must still be intact: redoing back to "Step 5" succeeds.
     QVERIFY(editor.redo());
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Step 5"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Step 5"));
 
     // Undo back to rev 5, exit play mode, and verify past_ is intact all the
     // way back to revision 0 ("Editor fixture").
     QVERIFY(editor.undo());
     editor.stop();
     QVERIFY(editor.undo());
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["radius"]
-                 .get<double>(),
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["radius"].get<double>(),
              1e-6);
     QVERIFY(editor.undo());
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"]
-                 .get<std::string>(),
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"].get<std::string>(),
              std::string("sphere"));
     QVERIFY(editor.undo());
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"]
-                 .get<std::string>(),
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"].get<std::string>(),
              std::string("box"));
     QVERIFY(editor.undo());
     QVERIFY(!editor.document()["scenes"][0]["entities"][0].contains("collider"));
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Step 1"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Step 1"));
     QVERIFY(editor.undo());
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Editor fixture"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Editor fixture"));
 
     // Now test failed redo: step forward to the valid sphere revision, enter
     // play mode, and attempt to redo into the invalid radius revision.
     QVERIFY(editor.redo());
     QVERIFY(editor.redo());
     QVERIFY(editor.redo());
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"]
-                 .get<std::string>(),
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"].get<std::string>(),
              std::string("sphere"));
     QVERIFY(editor.start());
     const auto revBeforeFailedRedo = editor.revision();
@@ -367,11 +348,9 @@ private slots:
     // past_ must still be intact while playing.
     QVERIFY(editor.undo());
     QVERIFY(editor.undo());
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Step 1"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Step 1"));
     QVERIFY(editor.undo());
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Editor fixture"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Editor fixture"));
 
     // Exit play mode and verify future_ is intact all the way to "Step 5".
     editor.stop();
@@ -381,8 +360,7 @@ private slots:
     QVERIFY(editor.redo());
     QVERIFY(editor.redo());
     QVERIFY(editor.redo());
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Step 5"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Step 5"));
   }
   void gestureCommitCancelAndConflict() {
     EditorController editor;
@@ -398,9 +376,7 @@ private slots:
     QVERIFY(editor.endDrag());
     QCOMPARE(editor.revision(), 1ULL);
     QCOMPARE(
-        editor
-            .document()["scenes"][0]["entities"][0]["transform"]["position"][0]
-            .get<double>(),
+        editor.document()["scenes"][0]["entities"][0]["transform"]["position"][0].get<double>(),
         1.0);
     QVERIFY(editor.beginDrag("translate"));
     editor.previewDrag(3, 0, 0, .25);
@@ -409,8 +385,7 @@ private slots:
                      {"operations", title("Agent edit")}});
     QVERIFY(!editor.endDrag());
     QCOMPARE(editor.revision(), 2ULL);
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Agent edit"));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Agent edit"));
     QVERIFY(editor.diagnostic().contains("revision", Qt::CaseInsensitive));
   }
   void saveRecoveryAndPlaySeparation() {
@@ -445,12 +420,10 @@ private slots:
     QVERIFY(!editor.editScript("broken", "({ not valid"));
     QCOMPARE(editor.revision(), 0ULL);
     QVERIFY(!editor.diagnostic().isEmpty());
-    QVERIFY(editor.editScript(
-        "valid", "({onUpdate(input){return {state:input.state};}})"));
+    QVERIFY(editor.editScript("valid", "({onUpdate(input){return {state:input.state};}})"));
     QCOMPARE(editor.revision(), 1ULL);
     QVERIFY(editor.start());
-    QVERIFY(editor.editScript(
-        "valid", "({onUpdate(input){throw Error('visible failure');}})"));
+    QVERIFY(editor.editScript("valid", "({onUpdate(input){throw Error('visible failure');}})"));
     QVERIFY(!editor.step());
     QVERIFY(editor.diagnostic().contains("visible failure"));
     QVERIFY(editor.dirty());
@@ -483,9 +456,8 @@ private slots:
     EditorController editor;
     editor.openDocument(fixture());
     QVERIFY(editor.transact(QString::fromStdString(title("Local").dump()), 0));
-    editor.dispatch({{"operation", "transaction"},
-                     {"expectedRevision", 1},
-                     {"operations", title("Agent")}});
+    editor.dispatch(
+        {{"operation", "transaction"}, {"expectedRevision", 1}, {"operations", title("Agent")}});
     QVERIFY(!editor.undo());
     QCOMPARE(editor.revision(), 2ULL);
     QVERIFY_THROWS_EXCEPTION(
@@ -494,8 +466,7 @@ private slots:
   void liveSocketSharesRevision() {
     EditorController editor;
     editor.openDocument(fixture());
-    const auto name = "nodetool-editor-test-" +
-                      QString::number(QCoreApplication::applicationPid());
+    const auto name = "nodetool-editor-test-" + QString::number(QCoreApplication::applicationPid());
     QVERIFY(editor.listen(name));
     QLocalSocket socket;
     socket.connectToServer(name);
@@ -510,10 +481,8 @@ private slots:
     const auto response = Json::parse(socket.readAll().toStdString());
     QCOMPARE(response.at("status").get<std::string>(), std::string("ok"));
     QCOMPARE(editor.revision(), 1ULL);
-    QVERIFY(
-        !editor.transact(QString::fromStdString(title("Stale UI").dump()), 0));
-    QCOMPARE(editor.document().at("title").get<std::string>(),
-             std::string("Socket edit"));
+    QVERIFY(!editor.transact(QString::fromStdString(title("Stale UI").dump()), 0));
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Socket edit"));
   }
   void schemaDrivenInspectorFieldsAndEdits() {
     auto doc = fixture();
@@ -528,8 +497,12 @@ private slots:
     QVariantMap transformPosField;
     for (const auto &item : fields) {
       const auto map = item.toMap();
-      if (map.value("path").toString() == "body.type") { bodyTypeField = map; }
-      if (map.value("path").toString() == "transform.position") { transformPosField = map; }
+      if (map.value("path").toString() == "body.type") {
+        bodyTypeField = map;
+      }
+      if (map.value("path").toString() == "transform.position") {
+        transformPosField = map;
+      }
     }
     QCOMPARE(bodyTypeField.value("kind").toString(), QString("enum"));
     QCOMPARE(bodyTypeField.value("enumValues").toStringList().size(), 3);
@@ -545,12 +518,19 @@ private slots:
     QCOMPARE(updated.at("transform").at("position")[0].get<double>(), 3.0);
     QCOMPARE(updated.at("gameplay").at("collectible").get<bool>(), true);
     QVERIFY(editor.undo());
-    QCOMPARE(editor.document().at("scenes")[0].at("entities")[0].at("gameplay").at("collectible").get<bool>(), false);
+    QCOMPARE(editor.document()
+                 .at("scenes")[0]
+                 .at("entities")[0]
+                 .at("gameplay")
+                 .at("collectible")
+                 .get<bool>(),
+             false);
   }
   void typedPreviewPlayAndApplySimulation() {
     auto doc3dJson = fixture();
     doc3dJson["scripts"][0]["source"] =
-        "({onUpdate(i){return {commands:[{kind:'setPosition',entityId:'parent',position:[5,0,0]}]};}})";
+        "({onUpdate(i){return "
+        "{commands:[{kind:'setPosition',entityId:'parent',position:[5,0,0]}]};}})";
     doc3dJson["scenes"][0]["entities"] = Json::array({
         {{"id", "parent"},
          {"name", "Parent"},
@@ -567,8 +547,7 @@ private slots:
     });
     EditorController editor;
     editor.openDocumentTyped(validateDocumentTyped(doc3dJson));
-    QVERIFY(std::holds_alternative<schema::NativeGame3dDocument>(
-        editor.typedDocument()));
+    QVERIFY(std::holds_alternative<schema::NativeGame3dDocument>(editor.typedDocument()));
     const auto initialFrame = editor.mailbox()->latestTyped();
     QVERIFY(initialFrame != nullptr);
     const auto *f3d = std::get_if<schema::NativeFrame3D>(initialFrame.get());
@@ -582,8 +561,7 @@ private slots:
     QVERIFY(camFrame != nullptr);
     const auto *camF3d = std::get_if<schema::NativeFrame3D>(camFrame.get());
     QVERIFY(camF3d != nullptr);
-    const auto *fixedCam =
-        std::get_if<schema::NativeGameFixedCamera>(&camF3d->camera);
+    const auto *fixedCam = std::get_if<schema::NativeGameFixedCamera>(&camF3d->camera);
     QVERIFY(fixedCam != nullptr);
     QCOMPARE(fixedCam->position[0], 1.0);
     QCOMPARE(fixedCam->position[1], 6.0);
@@ -598,8 +576,7 @@ private slots:
     QVERIFY(dragF3d != nullptr);
     QCOMPARE(dragF3d->worldTransforms.at("child").position[0], 3.0);
     QVERIFY(editor.endDrag());
-    const auto &committed3d =
-        std::get<schema::NativeGame3dDocument>(editor.typedDocument());
+    const auto &committed3d = std::get<schema::NativeGame3dDocument>(editor.typedDocument());
     QCOMPARE(committed3d.scenes[0].entities[1].transform.position[0], 2.0);
 
     editor.select("parent");
@@ -611,8 +588,7 @@ private slots:
     QVERIFY(playF3d != nullptr);
     QVERIFY(playF3d->tick >= 1);
     QVERIFY(editor.applySimulation());
-    const auto &applied3d =
-        std::get<schema::NativeGame3dDocument>(editor.typedDocument());
+    const auto &applied3d = std::get<schema::NativeGame3dDocument>(editor.typedDocument());
     QCOMPARE(applied3d.scenes[0].entities[0].transform.position[0], 5.0);
     editor.stop();
 
@@ -621,22 +597,19 @@ private slots:
     doc2dJson["schemaVersion"] = 5;
     doc2dJson["scenes"][0]["entities"][0].erase("visual");
     editor.openDocumentTyped(validateDocumentTyped(doc2dJson));
-    QVERIFY(std::holds_alternative<schema::NativeGame2dDocument>(
-        editor.typedDocument()));
+    QVERIFY(std::holds_alternative<schema::NativeGame2dDocument>(editor.typedDocument()));
     const auto edit2d = editor.mailbox()->latestTyped();
     QVERIFY(edit2d != nullptr);
     const auto *editF2d = std::get_if<schema::NativeFrame2D>(edit2d.get());
     QVERIFY(editF2d != nullptr);
-    QVERIFY(editF2d->omittedFields_.test(
-        schema::NativeFrame2D::kOmitted_worldTransforms));
+    QVERIFY(editF2d->omittedFields_.test(schema::NativeFrame2D::kOmitted_worldTransforms));
     QVERIFY(editor.start());
     QVERIFY(editor.step());
     const auto play2d = editor.mailbox()->latestTyped();
     QVERIFY(play2d != nullptr);
     const auto *playF2d = std::get_if<schema::NativeFrame2D>(play2d.get());
     QVERIFY(playF2d != nullptr);
-    QVERIFY(!playF2d->omittedFields_.test(
-        schema::NativeFrame2D::kOmitted_worldTransforms));
+    QVERIFY(!playF2d->omittedFields_.test(schema::NativeFrame2D::kOmitted_worldTransforms));
     editor.stop();
   }
   void selectedComponentsAndVariantReflection() {
@@ -646,10 +619,8 @@ private slots:
         {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
     auto &entity = doc["scenes"][0]["entities"][0];
     entity["collider"] = {{"shape", "box"}, {"halfExtents", {0.5, 0.5, 0.5}}};
-    entity["light3d"] = {{"kind", "point"},
-                         {"color", "#ffcc88"},
-                         {"intensity", 2.0},
-                         {"range", 12.0}};
+    entity["light3d"] = {
+        {"kind", "point"}, {"color", "#ffcc88"}, {"intensity", 2.0}, {"range", 12.0}};
     entity["body"] = {{"type", "dynamic"}, {"mass", 3.0}};
 
     EditorController editor;
@@ -669,12 +640,9 @@ private slots:
     };
     QCOMPARE(findFlat("visual.shape").value("value").toString(), QString("box"));
     QCOMPARE(findFlat("visual.kind").value("kind").toString(), QString("enum"));
-    QCOMPARE(findFlat("collider.halfExtents").value("kind").toString(),
-             QString("vec3"));
-    QCOMPARE(findFlat("light3d.color").value("kind").toString(),
-             QString("color"));
-    QCOMPARE(findFlat("light3d.color").value("value").toString(),
-             QString("#ffcc88"));
+    QCOMPARE(findFlat("collider.halfExtents").value("kind").toString(), QString("vec3"));
+    QCOMPARE(findFlat("light3d.color").value("kind").toString(), QString("color"));
+    QCOMPARE(findFlat("light3d.color").value("value").toString(), QString("#ffcc88"));
     QCOMPARE(findFlat("light3d.range").value("value").toDouble(), 12.0);
 
     // Verify selectedComponents() returns cards for StructMeta, VariantMeta, and CustomWidget.
@@ -690,11 +658,9 @@ private slots:
     };
 
     const auto transformCard = findComponent("transform");
-    QCOMPARE(transformCard.value("displayName").toString(),
-             QString("Transform 3D"));
+    QCOMPARE(transformCard.value("displayName").toString(), QString("Transform 3D"));
     QCOMPARE(transformCard.value("removable").toBool(), false);
-    QCOMPARE(transformCard.value("reflectionKind").toString(),
-             QString("struct"));
+    QCOMPARE(transformCard.value("reflectionKind").toString(), QString("struct"));
     QVERIFY(!transformCard.value("fields").toList().isEmpty());
 
     const auto visualCard = findComponent("visual");
@@ -706,8 +672,7 @@ private slots:
     QVERIFY(!visualCard.value("fields").toList().isEmpty());
 
     const auto colliderCard = findComponent("collider");
-    QCOMPARE(colliderCard.value("reflectionKind").toString(),
-             QString("variant"));
+    QCOMPARE(colliderCard.value("reflectionKind").toString(), QString("variant"));
     QCOMPARE(colliderCard.value("activeVariant").toString(), QString("box"));
     QCOMPARE(colliderCard.value("variantOptions").toStringList(),
              QStringList({"box", "sphere", "capsule", "mesh"}));
@@ -750,8 +715,7 @@ private slots:
       }
       return false;
     };
-    auto findEntry = [](const QVariantList &list,
-                        const QString &key) -> QVariantMap {
+    auto findEntry = [](const QVariantList &list, const QString &key) -> QVariantMap {
       for (const auto &item : list) {
         const auto m = item.toMap();
         if (m.value("key").toString() == key) {
@@ -761,7 +725,8 @@ private slots:
       return {};
     };
 
-    // 3D without scene.environment: environment-gated components hidden, 2D hidden, attached hidden.
+    // 3D without scene.environment: environment-gated components hidden, 2D hidden, attached
+    // hidden.
     {
       EditorController editor;
       editor.openDocument(fixture());
@@ -772,15 +737,15 @@ private slots:
       QVERIFY(hasKey(addable, "character"));
       QVERIFY(hasKey(addable, "camera3d"));
       QVERIFY(hasKey(addable, "gameplay"));
-      QVERIFY(!hasKey(addable, "visual"));      // already attached
-      QVERIFY(!hasKey(addable, "transform"));   // Required
-      QVERIFY(!hasKey(addable, "prefabId"));    // PrefabInstance
-      QVERIFY(!hasKey(addable, "body2d"));      // wrong dimension
-      QVERIFY(!hasKey(addable, "sprite"));      // wrong dimension
-      QVERIFY(!hasKey(addable, "light3d"));     // RequiresEnvironment
-      QVERIFY(!hasKey(addable, "particles"));   // RequiresEnvironment
-      QVERIFY(!hasKey(addable, "decal3d"));     // RequiresEnvironment
-      QVERIFY(!hasKey(addable, "animator3d"));  // RequiresEnvironment
+      QVERIFY(!hasKey(addable, "visual"));     // already attached
+      QVERIFY(!hasKey(addable, "transform"));  // Required
+      QVERIFY(!hasKey(addable, "prefabId"));   // PrefabInstance
+      QVERIFY(!hasKey(addable, "body2d"));     // wrong dimension
+      QVERIFY(!hasKey(addable, "sprite"));     // wrong dimension
+      QVERIFY(!hasKey(addable, "light3d"));    // RequiresEnvironment
+      QVERIFY(!hasKey(addable, "particles"));  // RequiresEnvironment
+      QVERIFY(!hasKey(addable, "decal3d"));    // RequiresEnvironment
+      QVERIFY(!hasKey(addable, "animator3d")); // RequiresEnvironment
 
       const auto colliderMeta = findEntry(addable, "collider");
       QCOMPARE(colliderMeta.value("defaultVariant").toString(), QString("box"));
@@ -792,24 +757,22 @@ private slots:
     {
       auto doc = fixture();
       doc["scenes"][0]["environment"] = {
-        {"background", "#202838"},
-        {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
+          {"background", "#202838"},
+          {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
       doc["scenes"][0]["entities"][0]["body"] = {{"type", "dynamic"}};
       EditorController editor;
       editor.openDocument(doc);
       editor.select("cube");
       const auto addable = editor.addableComponents();
-      QVERIFY(!hasKey(addable, "body"));       // already attached
-      QVERIFY(!hasKey(addable, "character"));  // mutually exclusive with body
+      QVERIFY(!hasKey(addable, "body"));      // already attached
+      QVERIFY(!hasKey(addable, "character")); // mutually exclusive with body
       QVERIFY(hasKey(addable, "light3d"));
       QVERIFY(hasKey(addable, "particles"));
       QVERIFY(hasKey(addable, "decal3d"));
       // cube has a primitive visual, so animator3d is gated until a model visual is attached.
       QVERIFY(!hasKey(addable, "animator3d"));
-      QCOMPARE(findEntry(addable, "decal3d").value("requiresEditorInput").toBool(),
-               true);
-      QCOMPARE(findEntry(addable, "light3d").value("defaultVariant").toString(),
-               QString("point"));
+      QCOMPARE(findEntry(addable, "decal3d").value("requiresEditorInput").toBool(), true);
+      QCOMPARE(findEntry(addable, "light3d").value("defaultVariant").toString(), QString("point"));
       QCOMPARE(findEntry(addable, "light3d").value("variantOptions").toStringList(),
                QStringList({"directional", "point"}));
 
@@ -822,16 +785,14 @@ private slots:
           {"path", "assets/hero.glb"},
           {"size", 1024},
       }});
-      docWithModel["scenes"][0]["entities"][0]["visual"] = {
-          {"kind", "model"}, {"assetId", "hero-mesh"}};
+      docWithModel["scenes"][0]["entities"][0]["visual"] = {{"kind", "model"},
+                                                            {"assetId", "hero-mesh"}};
       EditorController modelEditor;
       modelEditor.openDocument(docWithModel);
       modelEditor.select("cube");
       const auto addableWithModel = modelEditor.addableComponents();
       QVERIFY(hasKey(addableWithModel, "animator3d"));
-      QCOMPARE(findEntry(addableWithModel, "animator3d")
-                   .value("requiresEditorInput")
-                   .toBool(),
+      QCOMPARE(findEntry(addableWithModel, "animator3d").value("requiresEditorInput").toBool(),
                true);
 
       // Swap body -> character and verify body is now excluded.
@@ -864,10 +825,8 @@ private slots:
       QVERIFY(!hasKey(addable, "visual"));
       QVERIFY(!hasKey(addable, "light3d"));
       QVERIFY(!hasKey(addable, "transform"));
-      QCOMPARE(findEntry(addable, "sprite").value("requiresEditorInput").toBool(),
-               true);
-      QCOMPARE(findEntry(addable, "tilemap").value("requiresEditorInput").toBool(),
-               true);
+      QCOMPARE(findEntry(addable, "sprite").value("requiresEditorInput").toBool(), true);
+      QCOMPARE(findEntry(addable, "tilemap").value("requiresEditorInput").toBool(), true);
     }
   }
   void addRemoveEditComponentsAndHistory() {
@@ -876,9 +835,7 @@ private slots:
         {"background", "#202838"},
         {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
     doc["scenes"][0]["entities"].push_back(
-        {{"id", "parent"},
-         {"name", "Parent"},
-         {"transform", {{"position", {2.0, 0.0, 0.0}}}}});
+        {{"id", "parent"}, {"name", "Parent"}, {"transform", {{"position", {2.0, 0.0, 0.0}}}}});
     doc["scenes"][0]["entities"].push_back(
         {{"id", "child"}, {"name", "Child"}, {"parentId", "parent"}});
 
@@ -898,40 +855,32 @@ private slots:
 
     // Add collider (default box), gameplay, light3d (default point), camera3d, particles.
     QVERIFY(editor.addComponent("collider"));
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"]
-                 .get<std::string>(),
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"].get<std::string>(),
              std::string("box"));
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]
-                 ["halfExtents"][0]
-                     .get<double>(),
-             0.5);
+    QCOMPARE(
+        editor.document()["scenes"][0]["entities"][0]["collider"]["halfExtents"][0].get<double>(),
+        0.5);
 
     QVERIFY(editor.addComponent("gameplay"));
     QVERIFY(editor.addComponent("light3d"));
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["light3d"]["kind"]
-                 .get<std::string>(),
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["light3d"]["kind"].get<std::string>(),
              std::string("point"));
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["light3d"]["color"]
-                 .get<std::string>(),
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["light3d"]["color"].get<std::string>(),
              std::string("#ffffff"));
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["light3d"]["range"]
-                 .get<double>(),
-             10.0);
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["light3d"]["range"].get<double>(), 10.0);
     QVERIFY(editor.addComponent("camera3d"));
     QVERIFY(editor.addComponent("particles"));
 
     // Edit scalar, nested, and variant discriminator fields.
     QVERIFY(editor.editComponentField("collider", "shape", QString("sphere")));
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"]
-                 .get<std::string>(),
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["collider"]["shape"].get<std::string>(),
              std::string("sphere"));
 
     QVERIFY(editor.editComponentField("light3d", "color", QString("#ffaa00")));
     QVERIFY(editor.editComponentField("light3d", "intensity", 3.5));
     // Switch variant point -> directional: strips range/decay and preserves color/intensity.
     QVERIFY(editor.editComponentField("light3d", "kind", QString("directional")));
-    const auto dirLight =
-        editor.document()["scenes"][0]["entities"][0]["light3d"];
+    const auto dirLight = editor.document()["scenes"][0]["entities"][0]["light3d"];
     QCOMPARE(dirLight.at("kind").get<std::string>(), std::string("directional"));
     QCOMPARE(dirLight.at("color").get<std::string>(), std::string("#ffaa00"));
     QCOMPARE(dirLight.at("intensity").get<double>(), 3.5);
@@ -939,8 +888,7 @@ private slots:
 
     // Switch back directional -> point.
     QVERIFY(editor.editComponentField("light3d", "kind", QString("point")));
-    const auto ptLight =
-        editor.document()["scenes"][0]["entities"][0]["light3d"];
+    const auto ptLight = editor.document()["scenes"][0]["entities"][0]["light3d"];
     QCOMPARE(ptLight.at("kind").get<std::string>(), std::string("point"));
     QCOMPARE(ptLight.at("color").get<std::string>(), std::string("#ffaa00"));
     QCOMPARE(ptLight.at("intensity").get<double>(), 3.5);
@@ -948,9 +896,8 @@ private slots:
 
     // Edit nested struct field on camera3d.
     QVERIFY(editor.editComponentField("camera3d", "projection.fov", 75.0));
-    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["camera3d"]
-                 ["projection"]["fov"]
-                     .get<double>(),
+    QCOMPARE(editor.document()["scenes"][0]["entities"][0]["camera3d"]["projection"]["fov"]
+                 .get<double>(),
              75.0);
 
     // Remove component and verify undo/redo round-trip.
@@ -1018,11 +965,9 @@ private slots:
     QVERIFY(editor2d.addComponent("camera2d"));
     QVERIFY(editor2d.addComponent("light2d"));
     QVERIFY(editor2d.addComponent("animator"));
-    QVERIFY(
-        editor2d.addComponent("tilemap", {}, QVariantMap{{"assetId", "hero"}}));
+    QVERIFY(editor2d.addComponent("tilemap", {}, QVariantMap{{"assetId", "hero"}}));
     QVERIFY(editor2d.editComponentField("light2d", "radius", 8.0));
-    QCOMPARE(editor2d.document()["scenes"][0]["entities"][0]["light2d"]["radius"]
-                 .get<double>(),
+    QCOMPARE(editor2d.document()["scenes"][0]["entities"][0]["light2d"]["radius"].get<double>(),
              8.0);
     QVERIFY(editor2d.removeComponent("light2d"));
     QVERIFY(!editor2d.document()["scenes"][0]["entities"][0].contains("light2d"));
@@ -1417,6 +1362,93 @@ private slots:
                 .toUtf8()
                 .constData());
     }
+  }
+  void rowModelsSceneSwitchingClipboardAndPlayback() {
+    EditorController editor;
+    auto doc = fixture();
+    doc["scenes"].push_back(Json{
+        {"id", "scene2"},
+        {"entities",
+         Json::array(
+             {{{"id", "lamp"},
+               {"name", "Lamp"},
+               {"transform",
+                {{"position", {2, 3, 4}}, {"rotation", {0, 0, 0, 1}}, {"scale", {1, 1, 1}}}}}})}});
+    editor.openDocument(doc);
+
+    // SceneListModel & activeSceneId scoping
+    QCOMPARE(editor.activeSceneId(), QString("scene"));
+    QCOMPARE(editor.sceneModel()->rowCount(), 2);
+    QCOMPARE(editor.entityTreeModel()->rowCount(), 2); // Entities header + cube
+
+    editor.selectScene("scene2");
+    QCOMPARE(editor.activeSceneId(), QString("scene2"));
+    QCOMPARE(editor.entityTreeModel()->rowCount(), 2); // Entities header + lamp
+    QVERIFY(editor.entityTreeModel()->rowForEntity("lamp") >= 0);
+    QCOMPARE(editor.entityTreeModel()->rowForEntity("cube"), -1);
+
+    // Search filtering
+    editor.entityTreeModel()->setFilterText("lam");
+    QVERIFY(editor.entityTreeModel()->rowForEntity("lamp") >= 0);
+    editor.entityTreeModel()->setFilterText("nomatch");
+    QCOMPARE(editor.entityTreeModel()->rowForEntity("lamp"), -1);
+    editor.entityTreeModel()->setFilterText("");
+
+    // Entity presets, multi-select, copy/paste, duplicate, delete, undo
+    const QString boxId = editor.addEntityPreset("box");
+    QVERIFY(!boxId.isEmpty());
+    QCOMPARE(editor.selectedId(), boxId);
+    QVERIFY(editor.inspectorModel()->rowCount() > 0);
+    QVERIFY(editor.addableComponentModel()->rowCount() > 0);
+
+    // InspectorModel component collapse hides field rows and re-expanding restores them
+    const int beforeCollapse = editor.inspectorModel()->rowCount();
+    editor.inspectorModel()->toggleComponentExpanded("transform");
+    QVERIFY(editor.inspectorModel()->rowCount() < beforeCollapse);
+    editor.inspectorModel()->toggleComponentExpanded("transform");
+    QCOMPARE(editor.inspectorModel()->rowCount(), beforeCollapse);
+
+    // Multi-select + copy/paste + delete + selection repair
+    editor.selectAdditive("lamp");
+    QCOMPARE(editor.selectedCount(), 2);
+    QVERIFY(editor.copySelection());
+    QVERIFY(editor.pasteSelection());
+    QCOMPARE(editor.selectedCount(), 2);
+    const int afterPaste = editor.entityCount();
+    QVERIFY(afterPaste >= 4);
+    QVERIFY(editor.deleteSelection());
+    QVERIFY(editor.entityCount() < afterPaste);
+
+    // Reparent cycle guard
+    QVERIFY(!editor.reparentEntity("lamp", "lamp"));
+
+    // Align to ground & camera presets
+    editor.select("lamp");
+    editor.alignSelectionToGround();
+    QCOMPARE(
+        editor.document()["scenes"][1]["entities"][0]["transform"]["position"][1].get<double>(),
+        0.0);
+    editor.frameSelection();
+    editor.setCameraPreset("front");
+    editor.setCameraPreset("top");
+
+    // Pause / resume / restart / savePlayState / loadPlayState
+    editor.selectScene("scene");
+    QVERIFY(editor.start());
+    QVERIFY(editor.playing());
+    editor.pause();
+    QVERIFY(editor.playing());
+    QVERIFY(editor.paused());
+    QVERIFY(editor.step());
+    const auto tickAfterStep = editor.currentTick();
+    QVERIFY(editor.savePlayState());
+    QVERIFY(editor.step());
+    QVERIFY(editor.currentTick() > tickAfterStep);
+    QVERIFY(editor.loadPlayState());
+    QCOMPARE(editor.currentTick(), tickAfterStep);
+    QVERIFY(editor.restartPlay());
+    editor.stop();
+    QVERIFY(!editor.playing());
   }
 };
 QTEST_MAIN(EditorTest)

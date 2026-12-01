@@ -39,8 +39,7 @@ private:
   std::shared_ptr<const schema::NativeFrame> latestTyped_;
 };
 
-using RenderModels =
-    std::map<std::string, std::shared_ptr<const PreparedModel>>;
+using RenderModels = std::map<std::string, std::shared_ptr<const PreparedModel>>;
 
 // Thread affinity: Qt GUI thread only (pickBridge_ synchronizes pending GPU
 // pick requests and cross-thread result delivery with GameViewportRenderer on
@@ -77,9 +76,14 @@ public:
   // Queues an asynchronous GPU entity pick at item-local logical coordinates
   // (x, y). Emits entityPicked(entityId) on the GUI thread when complete.
   Q_INVOKABLE void requestPick(float x, float y);
+  // Queues a tagged asynchronous GPU entity pick at item-local logical
+  // coordinates (x, y). Emits entityPickedTagged(requestId, entityId) on the
+  // GUI thread when complete so callers can discard stale responses.
+  Q_INVOKABLE void requestPickTagged(float x, float y, quint64 requestId);
 
 signals:
   void entityPicked(const QString &entityId);
+  void entityPickedTagged(quint64 requestId, const QString &entityId);
 
 protected:
   QQuickRhiItemRenderer *createRenderer() override;
@@ -98,6 +102,8 @@ private:
     float y = 0.0F;
     float itemWidth = 0.0F;
     float itemHeight = 0.0F;
+    quint64 requestId = 0;
+    bool tagged = false;
   };
   // Thread-safe: mutex guards viewport and pendingPicks across GUI and Qt RHI
   // render threads. Shared via std::shared_ptr because Qt Quick owns
@@ -126,6 +132,6 @@ private:
   void captureLook();
   void releaseLook();
 };
-QImage paintHudTyped(const schema::NativeGameDocument &document,
-                     const schema::NativeFrame &frame, QSize size);
+QImage paintHudTyped(const schema::NativeGameDocument &document, const schema::NativeFrame &frame,
+                     QSize size);
 } // namespace nodetool::game

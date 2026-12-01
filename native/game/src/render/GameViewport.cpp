@@ -43,8 +43,7 @@ struct Geometry {
 };
 constexpr int MaxVertices = 1'000'000;
 QVector3D vector3(const std::array<double, 3> &value) {
-  return {static_cast<float>(value[0]), static_cast<float>(value[1]),
-          static_cast<float>(value[2])};
+  return {static_cast<float>(value[0]), static_cast<float>(value[1]), static_cast<float>(value[2])};
 }
 QShader shader(const QString &path) {
   QFile file(path);
@@ -60,8 +59,7 @@ QShader shader(const QString &path) {
 QMatrix4x4 transform(const schema::NativeGameTransform &value) {
   QMatrix4x4 m;
   m.translate(vector3(value.position));
-  m.rotate(QQuaternion(static_cast<float>(value.rotation[3]),
-                       static_cast<float>(value.rotation[0]),
+  m.rotate(QQuaternion(static_cast<float>(value.rotation[3]), static_cast<float>(value.rotation[0]),
                        static_cast<float>(value.rotation[1]),
                        static_cast<float>(value.rotation[2])));
   m.scale(vector3(value.scale));
@@ -69,29 +67,23 @@ QMatrix4x4 transform(const schema::NativeGameTransform &value) {
 }
 QVector3D transformNormal(const QMatrix4x4 &matrix, QVector3D normal) {
   const auto value = matrix.normalMatrix();
-  return {value(0, 0) * normal.x() + value(0, 1) * normal.y() +
-              value(0, 2) * normal.z(),
-          value(1, 0) * normal.x() + value(1, 1) * normal.y() +
-              value(1, 2) * normal.z(),
-          value(2, 0) * normal.x() + value(2, 1) * normal.y() +
-              value(2, 2) * normal.z()};
+  return {value(0, 0) * normal.x() + value(0, 1) * normal.y() + value(0, 2) * normal.z(),
+          value(1, 0) * normal.x() + value(1, 1) * normal.y() + value(1, 2) * normal.z(),
+          value(2, 0) * normal.x() + value(2, 1) * normal.y() + value(2, 2) * normal.z()};
 }
-void triangle(std::vector<Vertex> &out, const QMatrix4x4 &model, QVector3D a,
-              QVector3D b, QVector3D c, const std::array<float, 4> &color) {
+void triangle(std::vector<Vertex> &out, const QMatrix4x4 &model, QVector3D a, QVector3D b,
+              QVector3D c, const std::array<float, 4> &color) {
   if (out.size() + 3 > MaxVertices) {
     throw Error("resource_limit", "Render vertex budget exceeded");
   }
-  const auto normal = QVector3D::normal(model.map(b) - model.map(a),
-                                        model.map(c) - model.map(a));
+  const auto normal = QVector3D::normal(model.map(b) - model.map(a), model.map(c) - model.map(a));
   const float light =
-      0.35F +
-      0.65F *
-          std::max(0.0F, QVector3D::dotProduct(
-                             normal, QVector3D(0.4F, 0.8F, 0.5F).normalized()));
+      0.35F + 0.65F * std::max(0.0F, QVector3D::dotProduct(
+                                         normal, QVector3D(0.4F, 0.8F, 0.5F).normalized()));
   for (const auto &point : {a, b, c}) {
     const auto p = model.map(point);
-    out.push_back({p.x(), p.y(), p.z(), color[0] * light, color[1] * light,
-                   color[2] * light, color[3]});
+    out.push_back(
+        {p.x(), p.y(), p.z(), color[0] * light, color[1] * light, color[2] * light, color[3]});
   }
 }
 Geometry geometry(const schema::NativeFrame3D &frame,
@@ -103,9 +95,7 @@ Geometry geometry(const schema::NativeFrame3D &frame,
       continue;
     }
     const auto entityTransform = transform(entity.transform);
-    if (const auto *vis =
-            std::get_if<schema::NativeFrameEntity3DVisualModel>(
-                &*entity.visual)) {
+    if (const auto *vis = std::get_if<schema::NativeFrameEntity3DVisualModel>(&*entity.visual)) {
       if (!models) {
         throw Error("asset", "Prepared model cache unavailable");
       }
@@ -115,14 +105,12 @@ Geometry geometry(const schema::NativeFrame3D &frame,
         throw Error("asset", "Model not prepared: " + id);
       }
       const auto &asset = *found->second;
-      const auto animationIndex = static_cast<std::size_t>(
-          std::max<int64_t>(0, vis->animation.value_or(0)));
-      const auto pose = sampleModel(asset, animationIndex,
-                                    static_cast<double>(frame.tick) / 60.0,
-                                    true);
+      const auto animationIndex =
+          static_cast<std::size_t>(std::max<int64_t>(0, vis->animation.value_or(0)));
+      const auto pose =
+          sampleModel(asset, animationIndex, static_cast<double>(frame.tick) / 60.0, true);
       const auto selectedNodes = selectedModelNodes(asset);
-      for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size();
-           ++nodeIndex) {
+      for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex) {
         const auto &node = asset.nodes[nodeIndex];
         if (!selectedNodes[nodeIndex] || node.mesh < 0) {
           continue;
@@ -142,92 +130,70 @@ Geometry geometry(const schema::NativeFrame3D &frame,
               throw Error("resource_limit", "Render vertex budget exceeded");
             }
             const auto &vertex = primitive.vertices.at(index);
-            QVector3D p(vertex.position[0], vertex.position[1],
-                        vertex.position[2]);
-            QVector3D normal(vertex.normal[0], vertex.normal[1],
-                             vertex.normal[2]);
+            QVector3D p(vertex.position[0], vertex.position[1], vertex.position[2]);
+            QVector3D normal(vertex.normal[0], vertex.normal[1], vertex.normal[2]);
             if (node.skin >= 0) {
               QVector3D skinned, skinnedNormal;
               for (int joint = 0; joint < 4; ++joint) {
                 if (vertex.weights[joint] <= 0) {
                   continue;
                 }
-                const auto &skinMatrix =
-                    pose.joints.at(node.skin).at(vertex.joints[joint]);
+                const auto &skinMatrix = pose.joints.at(node.skin).at(vertex.joints[joint]);
                 QMatrix4x4 jointMatrix(skinMatrix.data());
                 jointMatrix = jointMatrix.transposed();
                 skinned += jointMatrix.map(p) * vertex.weights[joint];
-                skinnedNormal += transformNormal(jointMatrix, normal) *
-                                 vertex.weights[joint];
+                skinnedNormal += transformNormal(jointMatrix, normal) * vertex.weights[joint];
               }
               p = entityTransform.map(skinned);
-              normal =
-                  transformNormal(entityTransform, skinnedNormal).normalized();
+              normal = transformNormal(entityTransform, skinnedNormal).normalized();
             } else {
               p = model.map(p);
               normal = transformNormal(model, normal).normalized();
             }
             const float light =
-                .35F +
-                .65F *
-                    std::max(0.F, QVector3D::dotProduct(
-                                      normal,
-                                      QVector3D(.4F, .8F, .5F).normalized()));
-            out.push_back(
-                {p.x(), p.y(), p.z(), material.color[0] * vertex.color[0] * light,
-                 material.color[1] * vertex.color[1] * light,
-                 material.color[2] * vertex.color[2] * light,
-                 material.color[3] * vertex.color[3], vertex.uv[0],
-                 vertex.uv[1]});
+                .35F + .65F * std::max(0.F, QVector3D::dotProduct(
+                                                normal, QVector3D(.4F, .8F, .5F).normalized()));
+            out.push_back({p.x(), p.y(), p.z(), material.color[0] * vertex.color[0] * light,
+                           material.color[1] * vertex.color[1] * light,
+                           material.color[2] * vertex.color[2] * light,
+                           material.color[3] * vertex.color[3], vertex.uv[0], vertex.uv[1]});
           }
           result.draws.push_back(
               {first, int(out.size()) - first,
-               material.image >= 0 ? id + ":" + std::to_string(material.image)
-                                   : ""});
+               material.image >= 0 ? id + ":" + std::to_string(material.image) : ""});
         }
       }
       continue;
     }
-    const auto *prim =
-        std::get_if<schema::NativeGameVisualPrimitive>(&*entity.visual);
+    const auto *prim = std::get_if<schema::NativeGameVisualPrimitive>(&*entity.visual);
     if (!prim) {
       continue;
     }
     const int first = int(out.size());
     const std::array<float, 4> color =
-        prim->omittedFields_.test(2)
-            ? std::array<float, 4>{0.6F, 0.7F, 0.9F, 1.0F}
-            : std::array<float, 4>{static_cast<float>(prim->color[0]),
-                                   static_cast<float>(prim->color[1]),
-                                   static_cast<float>(prim->color[2]),
-                                   static_cast<float>(prim->color[3])};
+        prim->omittedFields_.test(2) ? std::array<float, 4>{0.6F, 0.7F, 0.9F, 1.0F}
+                                     : std::array<float, 4>{static_cast<float>(prim->color[0]),
+                                                            static_cast<float>(prim->color[1]),
+                                                            static_cast<float>(prim->color[2]),
+                                                            static_cast<float>(prim->color[3])};
     auto model = entityTransform;
     model.scale(vector3(prim->size));
     if (prim->shape == schema::NativeGameVisualPrimitiveShape::Box) {
-      const std::array<QVector3D, 8> p = {QVector3D(-.5F, -.5F, -.5F),
-                                          {.5F, -.5F, -.5F},
-                                          {.5F, .5F, -.5F},
-                                          {-.5F, .5F, -.5F},
-                                          {-.5F, -.5F, .5F},
-                                          {.5F, -.5F, .5F},
-                                          {.5F, .5F, .5F},
-                                          {-.5F, .5F, .5F}};
-      constexpr int index[] = {0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
-                               0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2,
-                               0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5};
+      const std::array<QVector3D, 8> p = {
+          QVector3D(-.5F, -.5F, -.5F), {.5F, -.5F, -.5F}, {.5F, .5F, -.5F}, {-.5F, .5F, -.5F},
+          {-.5F, -.5F, .5F},           {.5F, -.5F, .5F},  {.5F, .5F, .5F},  {-.5F, .5F, .5F}};
+      constexpr int index[] = {0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
+                               3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5};
       for (int i = 0; i < 36; i += 3) {
-        triangle(out, model, p[index[i]], p[index[i + 1]], p[index[i + 2]],
-                 color);
+        triangle(out, model, p[index[i]], p[index[i + 1]], p[index[i + 2]], color);
       }
     } else {
-      const bool capsule =
-          prim->shape == schema::NativeGameVisualPrimitiveShape::Capsule;
+      const bool capsule = prim->shape == schema::NativeGameVisualPrimitiveShape::Capsule;
       constexpr int rings = 16, segments = 24;
       const auto point = [&](int ring, int segment) {
-        const float latitude = -std::numbers::pi_v<float> / 2 +
-                               std::numbers::pi_v<float> * ring / rings;
-        const float longitude =
-            2 * std::numbers::pi_v<float> * segment / segments;
+        const float latitude =
+            -std::numbers::pi_v<float> / 2 + std::numbers::pi_v<float> * ring / rings;
+        const float longitude = 2 * std::numbers::pi_v<float> * segment / segments;
         float y = .5F * std::sin(latitude);
         if (capsule) {
           y += y >= 0 ? .25F : -.25F;
@@ -237,10 +203,8 @@ Geometry geometry(const schema::NativeFrame3D &frame,
       };
       for (int y = 0; y < rings; ++y) {
         for (int x = 0; x < segments; ++x) {
-          triangle(out, model, point(y, x), point(y + 1, x),
-                   point(y + 1, x + 1), color);
-          triangle(out, model, point(y, x), point(y + 1, x + 1),
-                   point(y, x + 1), color);
+          triangle(out, model, point(y, x), point(y + 1, x), point(y + 1, x + 1), color);
+          triangle(out, model, point(y, x), point(y + 1, x + 1), point(y, x + 1), color);
         }
       }
     }
@@ -248,25 +212,21 @@ Geometry geometry(const schema::NativeFrame3D &frame,
   }
   return result;
 }
-schema::NativeGameFixedCamera
-resolveCamera3D(const schema::NativeGame3dDocument &document,
-                const schema::NativeFrame3D &frame) {
+schema::NativeGameFixedCamera resolveCamera3D(const schema::NativeGame3dDocument &document,
+                                              const schema::NativeFrame3D &frame) {
   if (!frame.omittedFields_.test(17)) {
-    if (const auto *fc =
-            std::get_if<schema::NativeGameFixedCamera>(&frame.camera)) {
-      if (!fc->omittedFields_.all() || fc->up.has_value() ||
-          fc->near.has_value() || fc->far.has_value()) {
+    if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&frame.camera)) {
+      if (!fc->omittedFields_.all() || fc->up.has_value() || fc->near.has_value() ||
+          fc->far.has_value()) {
         return *fc;
       }
     }
   }
   if (document.camera.has_value()) {
-    if (const auto *fc =
-            std::get_if<schema::NativeGameFixedCamera>(&*document.camera)) {
+    if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&*document.camera)) {
       return *fc;
     }
-    if (const auto *fp =
-            std::get_if<schema::NativeGameFirstPersonCamera>(&*document.camera)) {
+    if (const auto *fp = std::get_if<schema::NativeGameFirstPersonCamera>(&*document.camera)) {
       schema::NativeGameFixedCamera fallback;
       fallback.fov = fp->fov;
       fallback.near = fp->near;
@@ -293,12 +253,10 @@ struct HudFrameValues {
 };
 HudFrameValues hudFrameValues(const schema::NativeFrame &frame) {
   if (const auto *f3 = std::get_if<schema::NativeFrame3D>(&frame)) {
-    return {static_cast<std::uint64_t>(std::max<int64_t>(0, f3->tick)),
-            f3->score, f3->health};
+    return {static_cast<std::uint64_t>(std::max<int64_t>(0, f3->tick)), f3->score, f3->health};
   }
   if (const auto *f2 = std::get_if<schema::NativeFrame2D>(&frame)) {
-    return {static_cast<std::uint64_t>(std::max<int64_t>(0, f2->tick)),
-            f2->score, f2->health};
+    return {static_cast<std::uint64_t>(std::max<int64_t>(0, f2->tick)), f2->score, f2->health};
   }
   return {};
 }
@@ -309,13 +267,12 @@ QString hudText(QString text, const HudFrameValues &values) {
   return text;
 }
 QRectF bounds(const std::array<double, 4> &b, QSizeF size) {
-  return {b[0] * size.width(), b[1] * size.height(), b[2] * size.width(),
-          b[3] * size.height()};
+  return {b[0] * size.width(), b[1] * size.height(), b[2] * size.width(), b[3] * size.height()};
 }
 } // namespace
 
-QImage paintHudTyped(const schema::NativeGameDocument &document,
-                     const schema::NativeFrame &frame, QSize size) {
+QImage paintHudTyped(const schema::NativeGameDocument &document, const schema::NativeFrame &frame,
+                     QSize size) {
   QImage image(size, QImage::Format_RGBA8888_Premultiplied);
   image.fill(Qt::transparent);
   const auto *widgets = hudWidgets(document);
@@ -327,22 +284,18 @@ QImage paintHudTyped(const schema::NativeGameDocument &document,
   painter.setRenderHint(QPainter::Antialiasing);
   painter.setFont(QFont("Sans Serif", 14));
   for (const auto &widget : *widgets) {
-    if (const auto *button =
-            std::get_if<schema::NativeGameHudWidgetButton>(&widget)) {
+    if (const auto *button = std::get_if<schema::NativeGameHudWidgetButton>(&widget)) {
       const auto rect = bounds(button->bounds, size);
       painter.setPen(QColor(155, 163, 178));
       painter.setBrush(QColor(40, 46, 58, 240));
       painter.drawRoundedRect(rect, 4, 4);
       painter.setPen(QColor(244, 246, 250));
-      painter.drawText(rect.adjusted(8, 0, -8, 0),
-                       Qt::AlignVCenter | Qt::AlignLeft,
+      painter.drawText(rect.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft,
                        hudText(QString::fromStdString(button->text), values));
-    } else if (const auto *text =
-                   std::get_if<schema::NativeGameHudWidgetText>(&widget)) {
+    } else if (const auto *text = std::get_if<schema::NativeGameHudWidgetText>(&widget)) {
       const auto rect = bounds(text->bounds, size);
       painter.setPen(QColor(244, 246, 250));
-      painter.drawText(rect.adjusted(8, 0, -8, 0),
-                       Qt::AlignVCenter | Qt::AlignLeft,
+      painter.drawText(rect.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft,
                        hudText(QString::fromStdString(text->text), values));
     }
   }
@@ -362,9 +315,7 @@ public:
   ViewportBatchGuard(const ViewportBatchGuard &) = delete;
   ViewportBatchGuard &operator=(const ViewportBatchGuard &) = delete;
 
-  [[nodiscard]] QRhiResourceUpdateBatch *take() noexcept {
-    return std::exchange(batch_, nullptr);
-  }
+  [[nodiscard]] QRhiResourceUpdateBatch *take() noexcept { return std::exchange(batch_, nullptr); }
   QRhiResourceUpdateBatch *operator->() const noexcept { return batch_; }
 
 private:
@@ -390,9 +341,9 @@ public:
                  stderr);
     }
   }
-  static void
-  deliverPickResult(const std::shared_ptr<GameViewport::PickBridge> &bridge,
-                    std::optional<std::string> picked) {
+  static void deliverPickResult(const std::shared_ptr<GameViewport::PickBridge> &bridge,
+                                std::optional<std::string> picked, quint64 requestId = 0,
+                                bool tagged = false) {
     if (!bridge) {
       return;
     }
@@ -407,9 +358,13 @@ public:
     const QString id = picked ? QString::fromStdString(*picked) : QString{};
     QMetaObject::invokeMethod(
         target,
-        [target, id]() {
+        [target, id, requestId, tagged]() {
           if (target) {
-            emit target->entityPicked(id);
+            if (tagged) {
+              emit target->entityPickedTagged(requestId, id);
+            } else {
+              emit target->entityPicked(id);
+            }
           }
         },
         Qt::QueuedConnection);
@@ -470,19 +425,16 @@ private:
       hudPipeline_.reset();
       hudBindings_.reset();
       meshBindings_.reset();
-      mesh_.reset(rhi()->newBuffer(QRhiBuffer::Dynamic,
-                                   QRhiBuffer::VertexBuffer,
+      mesh_.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
                                    MaxVertices * sizeof(Vertex)));
-      camera_.reset(rhi()->newBuffer(QRhiBuffer::Dynamic,
-                                     QRhiBuffer::UniformBuffer, 144));
-      quad_.reset(rhi()->newBuffer(
-          QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, 16 * sizeof(float)));
+      camera_.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 144));
+      quad_.reset(
+          rhi()->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, 16 * sizeof(float)));
       if (!mesh_->create() || !camera_->create() || !quad_->create()) {
         throw Error("render", "GPU buffer allocation failed");
       }
-      sampler_.reset(rhi()->newSampler(QRhiSampler::Linear, QRhiSampler::Linear,
-                                       QRhiSampler::None, QRhiSampler::Repeat,
-                                       QRhiSampler::Repeat));
+      sampler_.reset(rhi()->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
+                                       QRhiSampler::Repeat, QRhiSampler::Repeat));
       if (!sampler_->create()) {
         throw Error("render", "Surface sampler creation failed");
       }
@@ -492,14 +444,14 @@ private:
         throw Error("render", "Surface texture creation failed");
       }
       surfaces_[""] = std::move(white);
-      shadowTexture_.reset(rhi()->newTexture(QRhiTexture::D32F, {1024, 1024}, 1,
-                                             QRhiTexture::RenderTarget));
+      shadowTexture_.reset(
+          rhi()->newTexture(QRhiTexture::D32F, {1024, 1024}, 1, QRhiTexture::RenderTarget));
       if (!shadowTexture_->create()) {
         throw Error("render", "Shadow depth texture unavailable");
       }
-      shadowSampler_.reset(rhi()->newSampler(
-          QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
-          QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+      shadowSampler_.reset(rhi()->newSampler(QRhiSampler::Linear, QRhiSampler::Linear,
+                                             QRhiSampler::None, QRhiSampler::ClampToEdge,
+                                             QRhiSampler::ClampToEdge));
       shadowSampler_->setTextureCompareOp(QRhiSampler::LessOrEqual);
       if (!shadowSampler_->create()) {
         throw Error("render", "Shadow sampler unavailable");
@@ -524,8 +476,7 @@ private:
       shadowPipeline_->setDepthWrite(true);
       shadowPipeline_->setShaderStages(
           {{QRhiShaderStage::Vertex, shader(":/game/shaders/shadow.vert.qsb")},
-           {QRhiShaderStage::Fragment,
-            shader(":/game/shaders/shadow.frag.qsb")}});
+           {QRhiShaderStage::Fragment, shader(":/game/shaders/shadow.frag.qsb")}});
       QRhiVertexInputLayout shadowLayout;
       shadowLayout.setBindings({{sizeof(Vertex)}});
       shadowLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0}});
@@ -538,16 +489,13 @@ private:
       meshBindings_.reset(rhi()->newShaderResourceBindings());
       meshBindings_->setBindings(
           {QRhiShaderResourceBinding::uniformBuffer(
-               0,
-               QRhiShaderResourceBinding::VertexStage |
-                   QRhiShaderResourceBinding::FragmentStage,
+               0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
                camera_.get()),
-           QRhiShaderResourceBinding::sampledTexture(
-               1, QRhiShaderResourceBinding::FragmentStage,
-               surfaces_.at("").texture.get(), sampler_.get()),
-           QRhiShaderResourceBinding::sampledTexture(
-               2, QRhiShaderResourceBinding::FragmentStage,
-               shadowTexture_.get(), shadowSampler_.get())});
+           QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
+                                                     surfaces_.at("").texture.get(),
+                                                     sampler_.get()),
+           QRhiShaderResourceBinding::sampledTexture(2, QRhiShaderResourceBinding::FragmentStage,
+                                                     shadowTexture_.get(), shadowSampler_.get())});
       if (!meshBindings_->create()) {
         throw Error("render", "GPU binding creation failed");
       }
@@ -559,18 +507,15 @@ private:
       meshPipeline_->setSampleCount(renderTarget()->sampleCount());
       meshPipeline_->setShaderStages(
           {{QRhiShaderStage::Vertex, shader(":/game/shaders/mesh.vert.qsb")},
-           {QRhiShaderStage::Fragment,
-            shader(":/game/shaders/mesh.frag.qsb")}});
+           {QRhiShaderStage::Fragment, shader(":/game/shaders/mesh.frag.qsb")}});
       QRhiVertexInputLayout layout;
       layout.setBindings({{sizeof(Vertex)}});
-      layout.setAttributes(
-          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
-           {0, 1, QRhiVertexInputAttribute::Float4, 3 * sizeof(float)},
-           {0, 2, QRhiVertexInputAttribute::Float2, 7 * sizeof(float)}});
+      layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
+                            {0, 1, QRhiVertexInputAttribute::Float4, 3 * sizeof(float)},
+                            {0, 2, QRhiVertexInputAttribute::Float2, 7 * sizeof(float)}});
       meshPipeline_->setVertexInputLayout(layout);
       meshPipeline_->setShaderResourceBindings(meshBindings_.get());
-      meshPipeline_->setRenderPassDescriptor(
-          renderTarget()->renderPassDescriptor());
+      meshPipeline_->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
       if (!meshPipeline_->create()) {
         throw Error("render", "GPU mesh pipeline creation failed");
       }
@@ -588,10 +533,10 @@ private:
     if (pendingPicks_.empty()) {
       return;
     }
-    const auto count = pendingPicks_.size();
+    auto picks = std::move(pendingPicks_);
     pendingPicks_.clear();
-    for (std::size_t i = 0; i < count; ++i) {
-      deliverPickResult(pickBridge_, std::nullopt);
+    for (const auto &req : picks) {
+      deliverPickResult(pickBridge_, std::nullopt, req.requestId, req.tagged);
     }
   }
   void processPendingPicks3D(QRhiCommandBuffer *cb, QSize pixelSize,
@@ -607,54 +552,53 @@ private:
       int px = 0;
       int py = 0;
       if (req.itemWidth > 0.0F && req.itemHeight > 0.0F) {
-        const double sx =
-            static_cast<double>(pixelSize.width()) / req.itemWidth;
-        const double sy =
-            static_cast<double>(pixelSize.height()) / req.itemHeight;
+        const double sx = static_cast<double>(pixelSize.width()) / req.itemWidth;
+        const double sy = static_cast<double>(pixelSize.height()) / req.itemHeight;
         px = static_cast<int>(std::lround(static_cast<double>(req.x) * sx));
         py = static_cast<int>(std::lround(static_cast<double>(req.y) * sy));
       } else {
         px = static_cast<int>(std::lround(req.x));
         py = static_cast<int>(std::lround(req.y));
       }
+      const quint64 requestId = req.requestId;
+      const bool tagged = req.tagged;
       try {
         if (rhi()->isRecordingFrame()) {
           scene3d_.requestPickInFrame(
               rhi(), cb, pixelSize, doc3d, frame3d, models_, images_, px, py,
-              [bridge](std::optional<std::string> picked) {
-                deliverPickResult(bridge, std::move(picked));
+              [bridge, requestId, tagged](std::optional<std::string> picked) {
+                deliverPickResult(bridge, std::move(picked), requestId, tagged);
               });
         } else {
-          auto picked = scene3d_.pickEntity(rhi(), pixelSize, doc3d, frame3d,
-                                            models_, images_, px, py);
-          deliverPickResult(bridge, std::move(picked));
+          auto picked =
+              scene3d_.pickEntity(rhi(), pixelSize, doc3d, frame3d, models_, images_, px, py);
+          deliverPickResult(bridge, std::move(picked), requestId, tagged);
         }
       } catch (...) {
-        deliverPickResult(bridge, std::nullopt);
+        deliverPickResult(bridge, std::nullopt, requestId, tagged);
       }
     }
   }
   void synchronize(QQuickRhiItem *base) override {
     auto *item = static_cast<GameViewport *>(base);
     pickBridge_ = item->pickBridge_;
-    std::size_t dropped = 0;
+    std::vector<GameViewport::PickRequest> dropped;
     if (pickBridge_) {
       std::scoped_lock lock(pickBridge_->mutex);
       while (!pickBridge_->pendingPicks.empty()) {
         if (pendingPicks_.size() >= GameViewport::PickBridge::kMaxPendingPicks) {
+          dropped.push_back(pendingPicks_.front());
           pendingPicks_.pop_front();
-          ++dropped;
         }
         pendingPicks_.push_back(pickBridge_->pendingPicks.front());
         pickBridge_->pendingPicks.pop_front();
       }
     }
-    for (std::size_t i = 0; i < dropped; ++i) {
-      deliverPickResult(pickBridge_, std::nullopt);
+    for (const auto &req : dropped) {
+      deliverPickResult(pickBridge_, std::nullopt, req.requestId, req.tagged);
     }
-    if (documentRevision_ != item->documentRevision_ ||
-        images_ != item->images_ || models_ != item->models_ ||
-        fonts_ != item->fonts_) {
+    if (documentRevision_ != item->documentRevision_ || images_ != item->images_ ||
+        models_ != item->models_ || fonts_ != item->fonts_) {
       error_.clear();
     }
     if (documentRevision_ != item->documentRevision_) {
@@ -681,27 +625,21 @@ private:
     const bool gpuTimestampsSupported =
         rhi() != nullptr && rhi()->isFeatureSupported(QRhi::Timestamps);
     const double rawGpuSec =
-        (gpuTimestampsSupported && cb != nullptr) ? cb->lastCompletedGpuTime()
-                                                  : 0.0;
+        (gpuTimestampsSupported && cb != nullptr) ? cb->lastCompletedGpuTime() : 0.0;
     const double gpuFrameMs =
-        (std::isfinite(rawGpuSec) && rawGpuSec >= 0.0) ? (rawGpuSec * 1000.0)
-                                                       : 0.0;
+        (std::isfinite(rawGpuSec) && rawGpuSec >= 0.0) ? (rawGpuSec * 1000.0) : 0.0;
     const auto attachTimingExtras = [&](RenderReport &targetReport) {
       const auto renderEnd = std::chrono::steady_clock::now();
       const double renderCpuMs =
-          std::chrono::duration<double, std::milli>(renderEnd - renderStart)
-              .count();
+          std::chrono::duration<double, std::milli>(renderEnd - renderStart).count();
       targetReport.renderCpuMs =
-          (std::isfinite(renderCpuMs) && renderCpuMs >= 0.0) ? renderCpuMs
-                                                             : 0.0;
+          (std::isfinite(renderCpuMs) && renderCpuMs >= 0.0) ? renderCpuMs : 0.0;
       targetReport.gpuTimestampsSupported = gpuTimestampsSupported;
-      targetReport.gpuFrameMs =
-          (std::isfinite(gpuFrameMs) && gpuFrameMs >= 0.0) ? gpuFrameMs : 0.0;
+      targetReport.gpuFrameMs = (std::isfinite(gpuFrameMs) && gpuFrameMs >= 0.0) ? gpuFrameMs : 0.0;
     };
     try {
       const auto size = renderTarget()->pixelSize();
-      if (const auto *doc2d =
-              std::get_if<schema::NativeGame2dDocument>(&document_)) {
+      if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&document_)) {
         drainPendingPicksAsEmpty();
         if (!images_) {
           cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0});
@@ -713,14 +651,12 @@ private:
           return;
         }
         const schema::NativeFrame2D *f2d =
-            framePtr_ ? std::get_if<schema::NativeFrame2D>(framePtr_.get())
-                      : nullptr;
+            framePtr_ ? std::get_if<schema::NativeFrame2D>(framePtr_.get()) : nullptr;
         schema::NativeFrame2D fallback2d;
         if (!f2d) {
           fallback2d.omittedFields_.set();
           if (framePtr_) {
-            if (const auto *f3d =
-                    std::get_if<schema::NativeFrame3D>(framePtr_.get())) {
+            if (const auto *f3d = std::get_if<schema::NativeFrame3D>(framePtr_.get())) {
               fallback2d.tick = f3d->tick;
               fallback2d.score = f3d->score;
               fallback2d.health = f3d->health;
@@ -731,8 +667,7 @@ private:
           }
           f2d = &fallback2d;
         }
-        auto next = scene2d_.renderTyped(rhi(), cb, renderTarget(), *doc2d,
-                                         *f2d, images_);
+        auto next = scene2d_.renderTyped(rhi(), cb, renderTarget(), *doc2d, *f2d, images_);
         next.backend = backendName_;
         next.dimension = "2d";
         next.device = deviceName_;
@@ -744,26 +679,23 @@ private:
         return;
       }
       static const schema::NativeGame3dDocument emptyDoc3d{};
-      const auto &doc3d =
-          std::holds_alternative<schema::NativeGame3dDocument>(document_)
-              ? std::get<schema::NativeGame3dDocument>(document_)
-              : emptyDoc3d;
+      const auto &doc3d = std::holds_alternative<schema::NativeGame3dDocument>(document_)
+                              ? std::get<schema::NativeGame3dDocument>(document_)
+                              : emptyDoc3d;
       static const schema::NativeFrame3D emptyFrame3d = [] {
         schema::NativeFrame3D f;
         f.omittedFields_.set();
         return f;
       }();
       const auto *f3dPtr =
-          framePtr_ ? std::get_if<schema::NativeFrame3D>(framePtr_.get())
-                    : nullptr;
+          framePtr_ ? std::get_if<schema::NativeFrame3D>(framePtr_.get()) : nullptr;
       const auto &f3d = f3dPtr ? *f3dPtr : emptyFrame3d;
       const schema::NativeFrame3D *presentationPtr = &f3d;
       schema::NativeFrame3D frameWithSceneEnv;
       if (!f3d.environment.has_value()) {
-        const std::string &sceneId =
-            (!f3d.omittedFields_.test(2) && !f3d.sceneId.empty())
-                ? f3d.sceneId
-                : doc3d.initialSceneId;
+        const std::string &sceneId = (!f3d.omittedFields_.test(2) && !f3d.sceneId.empty())
+                                         ? f3d.sceneId
+                                         : doc3d.initialSceneId;
         for (const auto &scene : doc3d.scenes) {
           if (scene.id == sceneId && scene.environment.has_value()) {
             frameWithSceneEnv = f3d;
@@ -784,9 +716,8 @@ private:
           attachTimingExtras(report_);
           return;
         }
-        auto next =
-            scene3d_.renderTyped(rhi(), cb, renderTarget(), doc3d,
-                                 *presentationPtr, models_, images_, fonts_);
+        auto next = scene3d_.renderTyped(rhi(), cb, renderTarget(), doc3d, *presentationPtr,
+                                         models_, images_, fonts_);
         processPendingPicks3D(cb, size, doc3d, *presentationPtr);
         next.backend = backendName_;
         next.device = deviceName_;
@@ -808,8 +739,7 @@ private:
               continue;
             }
             const auto &bytes = model->images[i].bytes;
-            QByteArray encoded(reinterpret_cast<const char *>(bytes.data()),
-                               int(bytes.size()));
+            QByteArray encoded(reinterpret_cast<const char *>(bytes.data()), int(bytes.size()));
             QBuffer buffer(&encoded);
             buffer.open(QIODevice::ReadOnly);
             QImageReader reader(&buffer);
@@ -818,38 +748,31 @@ private:
                 qint64(dimensions.width()) * dimensions.height() > 16'777'216) {
               throw Error("asset", "Decoded image exceeds pixel budget");
             }
-            const auto pixels = std::size_t(dimensions.width()) *
-                                std::size_t(dimensions.height());
-            if (surfaces_.size() >= 256 ||
-                decodedPixels_ + pixels > 64 * 1024 * 1024) {
-              throw Error("resource_limit",
-                          "Model texture cache exceeds GPU budget");
+            const auto pixels = std::size_t(dimensions.width()) * std::size_t(dimensions.height());
+            if (surfaces_.size() >= 256 || decodedPixels_ + pixels > 64 * 1024 * 1024) {
+              throw Error("resource_limit", "Model texture cache exceeds GPU budget");
             }
-            const auto image =
-                reader.read().convertToFormat(QImage::Format_RGBA8888);
-            if (image.isNull() ||
-                qint64(image.width()) * image.height() > 16'777'216) {
+            const auto image = reader.read().convertToFormat(QImage::Format_RGBA8888);
+            if (image.isNull() || qint64(image.width()) * image.height() > 16'777'216) {
               throw Error("asset", "Invalid or over-budget decoded image");
             }
             Surface surface;
-            surface.texture.reset(
-                rhi()->newTexture(QRhiTexture::RGBA8, image.size()));
+            surface.texture.reset(rhi()->newTexture(QRhiTexture::RGBA8, image.size()));
             if (!surface.texture->create()) {
               throw Error("render", "Model texture creation failed");
             }
             surface.bindings.reset(rhi()->newShaderResourceBindings());
-            surface.bindings->setBindings(
-                {QRhiShaderResourceBinding::uniformBuffer(
-                     0,
-                     QRhiShaderResourceBinding::VertexStage |
-                         QRhiShaderResourceBinding::FragmentStage,
-                     camera_.get()),
-                 QRhiShaderResourceBinding::sampledTexture(
-                     1, QRhiShaderResourceBinding::FragmentStage,
-                     surface.texture.get(), sampler_.get()),
-                 QRhiShaderResourceBinding::sampledTexture(
-                     2, QRhiShaderResourceBinding::FragmentStage,
-                     shadowTexture_.get(), shadowSampler_.get())});
+            surface.bindings->setBindings({QRhiShaderResourceBinding::uniformBuffer(
+                                               0,
+                                               QRhiShaderResourceBinding::VertexStage |
+                                                   QRhiShaderResourceBinding::FragmentStage,
+                                               camera_.get()),
+                                           QRhiShaderResourceBinding::sampledTexture(
+                                               1, QRhiShaderResourceBinding::FragmentStage,
+                                               surface.texture.get(), sampler_.get()),
+                                           QRhiShaderResourceBinding::sampledTexture(
+                                               2, QRhiShaderResourceBinding::FragmentStage,
+                                               shadowTexture_.get(), shadowSampler_.get())});
             if (!surface.bindings->create()) {
               throw Error("render", "Model texture binding failed");
             }
@@ -861,8 +784,7 @@ private:
       }
       QMatrix4x4 view, projection;
       const auto camera = resolveCamera3D(doc3d, f3d);
-      const auto up =
-          camera.up.has_value() ? vector3(*camera.up) : QVector3D(0, 1, 0);
+      const auto up = camera.up.has_value() ? vector3(*camera.up) : QVector3D(0, 1, 0);
       view.lookAt(vector3(camera.position), vector3(camera.target), up);
       projection.perspective(static_cast<float>(camera.fov),
                              float(size.width()) / std::max(1, size.height()),
@@ -872,16 +794,14 @@ private:
       QMatrix4x4 lightView, lightProjection;
       lightView.lookAt({20, 40, 25}, {0, 0, 0}, {0, 1, 0});
       lightProjection.ortho(-40, 40, -40, 40, .1F, 150.F);
-      const auto light =
-          rhi()->clipSpaceCorrMatrix() * lightProjection * lightView;
+      const auto light = rhi()->clipSpaceCorrMatrix() * lightProjection * lightView;
       std::array<float, 36> uniforms{};
       std::copy_n(vp.constData(), 16, uniforms.data());
       std::copy_n(light.constData(), 16, uniforms.data() + 16);
       uniforms[32] = rhi()->isClipDepthZeroToOne() ? 1.F : 0.F;
       update->updateDynamicBuffer(camera_.get(), 0, 144, uniforms.data());
       if (!data.empty()) {
-        update->updateDynamicBuffer(
-            mesh_.get(), 0, int(data.size() * sizeof(Vertex)), data.data());
+        update->updateDynamicBuffer(mesh_.get(), 0, int(data.size() * sizeof(Vertex)), data.data());
       }
       if (hudSize_ != size) {
         hudPipeline_.reset();
@@ -893,8 +813,7 @@ private:
 
         hudBindings_.reset(rhi()->newShaderResourceBindings());
         hudBindings_->setBindings({QRhiShaderResourceBinding::sampledTexture(
-            1, QRhiShaderResourceBinding::FragmentStage, hud_.get(),
-            sampler_.get())});
+            1, QRhiShaderResourceBinding::FragmentStage, hud_.get(), sampler_.get())});
         if (!hudBindings_->create()) {
           throw Error("render", "HUD binding creation failed");
         }
@@ -903,17 +822,14 @@ private:
         hudPipeline_->setSampleCount(renderTarget()->sampleCount());
         hudPipeline_->setShaderStages(
             {{QRhiShaderStage::Vertex, shader(":/game/shaders/hud.vert.qsb")},
-             {QRhiShaderStage::Fragment,
-              shader(":/game/shaders/hud.frag.qsb")}});
+             {QRhiShaderStage::Fragment, shader(":/game/shaders/hud.frag.qsb")}});
         QRhiVertexInputLayout l;
         l.setBindings({{4 * sizeof(float)}});
-        l.setAttributes(
-            {{0, 0, QRhiVertexInputAttribute::Float2, 0},
-             {0, 1, QRhiVertexInputAttribute::Float2, 2 * sizeof(float)}});
+        l.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0},
+                         {0, 1, QRhiVertexInputAttribute::Float2, 2 * sizeof(float)}});
         hudPipeline_->setVertexInputLayout(l);
         hudPipeline_->setShaderResourceBindings(hudBindings_.get());
-        hudPipeline_->setRenderPassDescriptor(
-            renderTarget()->renderPassDescriptor());
+        hudPipeline_->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
         QRhiGraphicsPipeline::TargetBlend blend;
         blend.enable = true;
         blend.srcColor = QRhiGraphicsPipeline::One;
@@ -929,16 +845,12 @@ private:
       // Texture UV orientation is independent of the backend's clip-space Y.
       const bool flip = rhi()->isYUpInNDC();
       const float top = flip ? 1.F : -1.F, bottom = -top;
-      const float quad[] = {-1, top,    0, 0, 1, top,    1, 0,
-                            -1, bottom, 0, 1, 1, bottom, 1, 1};
+      const float quad[] = {-1, top, 0, 0, 1, top, 1, 0, -1, bottom, 0, 1, 1, bottom, 1, 1};
       update->uploadStaticBuffer(quad_.get(), quad);
       static const schema::NativeFrame emptyHudFrame{emptyFrame3d};
-      update->uploadTexture(
-          hud_.get(),
-          paintHudTyped(document_, framePtr_ ? *framePtr_ : emptyHudFrame,
-                        size));
-      cb->beginPass(shadowTarget_.get(), Qt::transparent, {1, 0},
-                    update.take());
+      update->uploadTexture(hud_.get(),
+                            paintHudTyped(document_, framePtr_ ? *framePtr_ : emptyHudFrame, size));
+      cb->beginPass(shadowTarget_.get(), Qt::transparent, {1, 0}, update.take());
       cb->setViewport({0, 0, 1024, 1024});
       if (!data.empty()) {
         cb->setGraphicsPipeline(shadowPipeline_.get());
@@ -958,10 +870,9 @@ private:
         const QRhiCommandBuffer::VertexInput input(mesh_.get(), 0);
         cb->setVertexInput(0, 1, &input);
         for (const auto &batch : draw.draws) {
-          cb->setShaderResources(
-              batch.texture.empty()
-                  ? meshBindings_.get()
-                  : surfaces_.at(batch.texture).bindings.get());
+          cb->setShaderResources(batch.texture.empty()
+                                     ? meshBindings_.get()
+                                     : surfaces_.at(batch.texture).bindings.get());
           cb->draw(batch.count, 1, batch.offset);
         }
       }
@@ -1019,31 +930,53 @@ void GameViewport::requestPick(float x, float y) {
     GameViewportRenderer::deliverPickResult(pickBridge_, std::nullopt);
     return;
   }
-  bool evicted = false;
+  std::optional<PickRequest> evicted;
   {
     std::scoped_lock lock(pickBridge_->mutex);
     if (pickBridge_->pendingPicks.size() >= PickBridge::kMaxPendingPicks) {
+      evicted = pickBridge_->pendingPicks.front();
       pickBridge_->pendingPicks.pop_front();
-      evicted = true;
     }
     pickBridge_->pendingPicks.push_back(
-        PickRequest{x, y, static_cast<float>(width()),
-                    static_cast<float>(height())});
+        PickRequest{x, y, static_cast<float>(width()), static_cast<float>(height()), 0, false});
   }
-  if (evicted) {
-    GameViewportRenderer::deliverPickResult(pickBridge_, std::nullopt);
+  if (evicted.has_value()) {
+    GameViewportRenderer::deliverPickResult(pickBridge_, std::nullopt, evicted->requestId,
+                                            evicted->tagged);
   }
   update();
 }
-bool GameViewport::acceptsCameraLookTyped(
-    const schema::NativeGameDocument &document) {
+void GameViewport::requestPickTagged(float x, float y, quint64 requestId) {
+  if (!pickBridge_) {
+    return;
+  }
+  if (!std::isfinite(x) || !std::isfinite(y)) {
+    GameViewportRenderer::deliverPickResult(pickBridge_, std::nullopt, requestId, true);
+    return;
+  }
+  std::optional<PickRequest> evicted;
+  {
+    std::scoped_lock lock(pickBridge_->mutex);
+    if (pickBridge_->pendingPicks.size() >= PickBridge::kMaxPendingPicks) {
+      evicted = pickBridge_->pendingPicks.front();
+      pickBridge_->pendingPicks.pop_front();
+    }
+    pickBridge_->pendingPicks.push_back(PickRequest{x, y, static_cast<float>(width()),
+                                                    static_cast<float>(height()), requestId, true});
+  }
+  if (evicted.has_value()) {
+    GameViewportRenderer::deliverPickResult(pickBridge_, std::nullopt, evicted->requestId,
+                                            evicted->tagged);
+  }
+  update();
+}
+bool GameViewport::acceptsCameraLookTyped(const schema::NativeGameDocument &document) {
   const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document);
   if (!doc3d) {
     return false;
   }
   if (doc3d->camera.has_value() &&
-      std::holds_alternative<schema::NativeGameFirstPersonCamera>(
-          *doc3d->camera)) {
+      std::holds_alternative<schema::NativeGameFirstPersonCamera>(*doc3d->camera)) {
     return true;
   }
   for (const auto &scene : doc3d->scenes) {
@@ -1121,17 +1054,14 @@ std::optional<schema::NativeFrame> GameViewport::frameTyped() const {
   }
   return *value;
 }
-QQuickRhiItemRenderer *GameViewport::createRenderer() {
-  return new GameViewportRenderer;
-}
+QQuickRhiItemRenderer *GameViewport::createRenderer() { return new GameViewportRenderer; }
 std::optional<std::string> GameViewport::actionAt(QPointF position) const {
   const auto *widgets = hudWidgets(typedDocument_);
   if (!widgets) {
     return std::nullopt;
   }
   for (const auto &widget : *widgets) {
-    if (const auto *button =
-            std::get_if<schema::NativeGameHudWidgetButton>(&widget)) {
+    if (const auto *button = std::get_if<schema::NativeGameHudWidgetButton>(&widget)) {
       if (bounds(button->bounds, size()).contains(position)) {
         return button->action;
       }
@@ -1205,8 +1135,7 @@ void GameViewport::keyPressEvent(QKeyEvent *event) {
   }
   if (inputTyped_) {
     TickInput input;
-    input.extras.emplace("key",
-                         schema::OpaqueJson{std::to_string(event->key())});
+    input.extras.emplace("key", schema::OpaqueJson{std::to_string(event->key())});
     input.extras.emplace("pressed", schema::OpaqueJson{"true"});
     inputTyped_(input);
   }
@@ -1219,8 +1148,7 @@ void GameViewport::keyReleaseEvent(QKeyEvent *event) {
   }
   if (inputTyped_) {
     TickInput input;
-    input.extras.emplace("key",
-                         schema::OpaqueJson{std::to_string(event->key())});
+    input.extras.emplace("key", schema::OpaqueJson{std::to_string(event->key())});
     input.extras.emplace("pressed", schema::OpaqueJson{"false"});
     inputTyped_(input);
   }
