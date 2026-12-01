@@ -546,15 +546,13 @@ PartialRunPlan PartialRunPlanner::plan(const QStringList &targets) {
   schema::Graph plannedGraph = graph;
   plannedGraph.nodes = std::move(plannedNodes);
   plannedGraph.edges = std::move(plannedEdges);
-  if (plannedGraph.extras.value(QLatin1String("links")).isArray()) {
-    QJsonArray links; // json-boundary: legacy graph.links passthrough filter
-    for (const auto &value : plannedGraph.extras.value(QLatin1String("links")).toArray()) {
-      const auto edge = value.toObject();
-      if (included.contains(edge[QLatin1String("source")].toString()) && included.contains(edge[QLatin1String("target")].toString())) {
-        links.append(edge);
-      }
+  if (plannedGraph.links.has_value()) {
+    schema::List<schema::GraphLink> links;
+    auto t = links.transient();
+    for (const auto &link : *plannedGraph.links) {
+      if (included.contains(link.source) && included.contains(link.target)) { t.push_back(link); }
     }
-    plannedGraph.extras.insert(QStringLiteral("links"), links);
+    plannedGraph.links = t.persistent();
   }
   result.typedSnapshot = snapshot_;
   result.typedSnapshot.graph = schema::Nullable<schema::Box<schema::Graph>>{schema::Box<schema::Graph>{std::move(plannedGraph)}};
