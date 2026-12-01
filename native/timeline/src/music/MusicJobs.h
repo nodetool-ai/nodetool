@@ -34,14 +34,14 @@
 // Results arrive as `rpc_response` or through `lookup_generations`, polled
 // every 3 seconds for every active request id in one call. `music_status`
 // in a running row tells queued from running. A row left `interrupted` by a
-// server restart is resent once under a new request id for the `acestep`
+// server restart is resent once under a new request id for a local
 // provider (JB-2); a second interruption fails the job. Cancel sends
 // `cancel_generation` and removes the placeholder in one undo step (JB-4).
 // Retry sends the stored request under a new request id (JB-5). A result
 // whose placeholder is gone stays in the record and `placeOrphan` places it.
 // `regenerate` replays a take's generation record into its own clip (TK-4):
 // the record's task, range, context, prompt and model, with the record's seed
-// and audio codes for the same seed.
+// and merged provider options and data for the same seed.
 // The run time per generated second, from the response `timing`, is kept as
 // a moving average per task and model in the timeline preferences, and gives
 // each job its expected duration.
@@ -176,16 +176,13 @@ public:
     Q_INVOKABLE void open();
     // Plans the operation for [startFrame, endFrame) on `trackId` and starts
     // it. `operation` is "text2music", "repaint", "lego", or empty for the
-    // inferred one. `seed` below 0 lets the backend pick. `options` may carry
-    // "provider" (default "acestep"), "steps", "lmModel" and "audioCodes"
-    // (the stored language model output, sent as `audio_codes`). Returns the
-    // job id, or an empty string with `error` set.
+    // inferred one. `seed` below 0 lets the backend pick. Returns the job id, or an empty string with `error` set.
     Q_INVOKABLE QString submit(const QString& trackId, double startFrame, double endFrame, const QString& operation,
-                               const QString& prompt, int candidates, double seed, const QString& model,
-                               const QVariantMap& options = {});
+                               const QString& prompt, int candidates, double seed, const QString& provider,
+                               const QString& model);
     // Replays take `takeId` of clip `clipId` from its `musicGeneration` record
     // into the same clip as one candidate (TK-4). With `sameSeed` it sends the
-    // record's seed and audio codes, otherwise the backend picks a seed. A
+    // record's seed and provider settings, otherwise the backend picks a seed. A
     // Generate take asks for its own segment only. Regenerate and Add
     // instrument reuse the record's context asset and window, and Regenerate
     // its splice parent, so nothing is bounced again. Returns the job id, or
@@ -200,9 +197,16 @@ public:
     Q_INVOKABLE bool dismiss(const QString& jobId);
     Q_INVOKABLE QVariantMap job(const QString& jobId) const;
     Q_INVOKABLE QVariantList jobs() const;
+    // The local and cloud providers of the music model catalog. A job on a
+    // local provider is resubmitted once after a server restart (JB-2).
+    Q_INVOKABLE void setCatalogProviders(const QStringList& local, const QStringList& cloud);
+    // The provider and model last chosen for a provider task
+    // ("text_to_music", "music_inpaint:replace", or "music_inpaint:layer"), kept in the timeline preferences.
+    Q_INVOKABLE QVariantMap musicSelection(const QString& task) const;
+    Q_INVOKABLE void storeMusicSelection(const QString& task, const QString& provider, const QString& model);
     // The expected run time of a window of `requestFrames` for this task and
     // model, from the stored average. 0: no job of that kind has finished.
-    Q_INVOKABLE double expectedMs(const QString& task, const QString& model, double requestFrames) const;
+    Q_INVOKABLE double expectedMs(const QString& task, const QString& provider, const QString& model, double requestFrames) const;
     // The assets clean-up must keep for the job list (TK-5): the context
     // bounce and, for Regenerate, the splice parent of every job that is
     // active, failed or cancelled (a retry sends them again) or that holds
@@ -232,6 +236,7 @@ private:
         QString state;
         QString operation;  // "text2music", "repaint", "lego"
         QString provider;
+        bool localProvider = false;
         QString model;
         QString prompt;
         QString trackId;
@@ -259,6 +264,7 @@ private:
         int missingLookups = 0;
         std::unique_ptr<MusicBounce> bounce;
 
+        int candidateCount() const { return request.value("music").toObject().value("candidates").toInt(1); }
         QJsonObject toJson() const;
         static Job fromJson(const QJsonObject& value);
     };
@@ -309,6 +315,7 @@ private:
     QTimer m_ticker;
     int m_reconnectAttempts = 0;
     QString m_error;
+    QHash<QString, bool> m_catalogLocal;
     std::vector<Job> m_jobs;
     MusicJobListModel* m_list;  // child of this
     // Shared because each download worker thread holds it while it runs:

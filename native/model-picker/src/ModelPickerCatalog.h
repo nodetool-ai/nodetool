@@ -67,7 +67,7 @@ public:
     void setIdentity(const QString& identity);
     // These apply on the next reload. Empty lists leave the catalog unfiltered.
     void setDefaultContext(const QString& context) { m_defaultContext = context; }
-    void setFilter(const QStringList& allowedProviders, const QStringList& tasks);
+    Q_INVOKABLE void setFilter(const QStringList& allowedProviders, const QStringList& tasks);
     // The hf.* or tjs.* type a repository catalog lists.
     void setRepositoryType(const QString& type) { m_repositoryType = type; }
     // With no stored or default selection, a load selects the first usable

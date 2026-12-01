@@ -52,6 +52,10 @@ MusicSetupModel::MusicSetupModel(QObject* parent)
 
 MusicSetupModel::~MusicSetupModel() { m_poll.stop(); }
 
+bool MusicSetupModel::modelPresent(const QString& file) const {
+    return m_status.value(u"models").toObject().value(u"present_files").toArray().contains(file);
+}
+
 bool MusicSetupModel::addInstrumentReady() const {
     if (m_state == u"remote") return true;
     return m_state == u"ready" && modelSet(m_status, "add_instrument").value(u"missing").toArray().isEmpty();

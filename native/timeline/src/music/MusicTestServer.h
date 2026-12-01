@@ -42,7 +42,7 @@ inline std::vector<float> noise(qint64 frames, unsigned seed) {
 }
 
 inline QJsonObject takeRecord(const QString& task, qint64 start, qint64 end, int candidate, int segment) {
-    return {{"task", task}, {"backend", "acestep.cpp@07abf07"}, {"steps", 8}, {"bpm", 120}, {"beatsPerBar", 4},
+    return {{"task", task}, {"backend", "acestep.cpp@07abf07"}, {"provider", "acestep"}, {"model", "turbo"}, {"bpm", 120}, {"beatsPerBar", 4},
             {"beatUnit", 4}, {"seed", 1000 + candidate}, {"candidateIndex", candidate}, {"segmentIndex", segment},
             {"targetStartFrame", start}, {"targetEndFrame", end}, {"requestFrames", 792000},
             {"key", QJsonObject{{"tonic", "A"}, {"mode", "minor"}}},
@@ -152,11 +152,14 @@ public:
                 addAsset(id, length);
                 ids.append(id);
                 auto record = takeRecord(task, target, target + length, candidate, index);
+                record.insert("provider", request.value("data").toObject().value("provider"));
+                record.insert("model", request.value("data").toObject().value("model"));
+                if (music.contains("provider_options")) record.insert("providerOptions", music.value("provider_options"));
                 record.insert("requestFrames", music.value("request_frames").toInteger());
                 takes.append(QJsonObject{{"asset_id", id}, {"candidate", candidate}, {"segment", segment}, {"record", record}});
             }
         }
-        return {{"asset_ids", ids}, {"music_takes", takes}, {"timing", QJsonObject{{"queue_ms", 10}, {"lm_ms", 4000}, {"synth_ms", 4250}}},
+        return {{"asset_ids", ids}, {"music_takes", takes}, {"timing", QJsonObject{{"queue_ms", 10}, {"run_ms", 8250}}},
                 {"generation_id", "generation"}};
     }
 

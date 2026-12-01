@@ -417,7 +417,7 @@ void Catalog::reload() {
                 if (failure.isEmpty()) {
                     QJsonArray matching;
                     for (const auto& model : result.toArray()) {
-                        if (detail::catalogModelMatchesTasks(model.toObject().value("supported_tasks").toArray(), guard->m_tasks, guard->m_mode)) matching.append(model);
+                        if (detail::catalogModelMatchesTasks(model.toObject(), guard->m_tasks, guard->m_mode)) matching.append(model);
                     }
                     accumulated->append(detail::catalogModels(matching, name, guard->m_mode));
                 } else {

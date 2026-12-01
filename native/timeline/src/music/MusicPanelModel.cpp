@@ -12,12 +12,6 @@
 namespace {
 QString text(std::string_view value) { return QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size())); }
 
-// packages/runtime/src/providers/acestep-models.ts: the turbo DiT runs Generate and
-// Regenerate, and only the base DiT runs Add instrument (BE-3).
-const QString kTurboDit = QStringLiteral("acestep-v15-turbo-Q8_0.gguf");
-const QString kBaseDit = QStringLiteral("acestep-v15-base-Q8_0.gguf");
-QVariantMap modelOption(const QString& value, const QString& label) { return {{"value", value}, {"label", label}}; }
-
 // "bars 9–12" inside a sentence.
 QString bars(const nt::music::FrameRange& range, const nt::music::MusicTempo& tempo) {
     auto label = nt::music::barRangeLabel(range, tempo);
@@ -198,13 +192,6 @@ void MusicPanelModel::refresh() {
                                         {"enabled", valid},
                                         {"reason", why}});
     }
-    m_modelOptions.clear();
-    if (plan.operation == nt::music::MusicTask::Lego) {
-        m_modelOptions.append(modelOption(kBaseDit, tr("ACE-Step 1.5 base")));
-    } else if (plan.operation) {
-        m_modelOptions.append(modelOption(kTurboDit, tr("ACE-Step 1.5 turbo")));
-        m_modelOptions.append(modelOption(kBaseDit, tr("ACE-Step 1.5 base")));
-    }
     refreshSummary(plan, raw);
     const auto previousTakes = m_takes;
     refreshTakes(raw);
@@ -333,7 +320,7 @@ void MusicPanelModel::refreshTakes(const QJsonObject& raw) {
     m_takeClipTitle.clear();
     m_takeClipPending = false;
     m_takes.clear();
-    m_canRegenerateById.clear();
+    m_takeSeeds.clear();
     m_activeTakeContext = {};
     if (clip.isEmpty() || !tempo) { return; }
     m_takeClipId = clip.value(u"id").toString();
@@ -357,14 +344,14 @@ void MusicPanelModel::refreshTakes(const QJsonObject& raw) {
         FrameRange heard{0, 0};
         if (!record.isEmpty()) {
             const double offsetMs = alignment.value(u"offsetFrames").toDouble() * 1000.0 / static_cast<double>(kSampleRate);
-            meta = QStringLiteral("seed %1").arg(record.value(u"seed").toInteger());
+            const auto seed = record.value(u"seed").toInteger(-1);
+            meta = seed >= 0 ? tr("seed %1").arg(seed) : tr("unknown seed");
             if (!alignment.isEmpty()) meta += QStringLiteral(" · ") + signedMs(offsetMs);
             const auto row = [&rows](const QString& name, const QString& value) {
                 if (!value.isEmpty()) rows.append(QVariantMap{{"name", name}, {"value", value}});
             };
-            const auto steps = record.value(u"steps").toInt();
             row(QStringLiteral("task"), record.value(u"task").toString());
-            row(QStringLiteral("model"), take.value(u"model").toString() + (steps > 0 ? QStringLiteral(", %1 steps").arg(steps) : QString()));
+            row(QStringLiteral("model"), record.value(u"model").toString());
             row(QStringLiteral("prompt"), take.value(u"prompt").toString());
             QString tempoText = QStringLiteral("%1 BPM, %2/%3").arg(record.value(u"bpm").toDouble())
                                     .arg(record.value(u"beatsPerBar").toInt()).arg(record.value(u"beatUnit").toInt());
@@ -373,7 +360,7 @@ void MusicPanelModel::refreshTakes(const QJsonObject& raw) {
                 tempoText += QStringLiteral(", %1 %2").arg(key.value(u"tonic").toString(), key.value(u"mode").toString());
             }
             row(QStringLiteral("tempo"), tempoText);
-            row(QStringLiteral("seed"), QString::number(record.value(u"seed").toInteger()));
+            row(QStringLiteral("seed"), seed >= 0 ? QString::number(seed) : tr("unknown"));
             const FrameRange targetRange{record.value(u"targetStartFrame").toInteger(), record.value(u"targetEndFrame").toInteger()};
             if (targetRange.endFrame > targetRange.startFrame) row(QStringLiteral("target"), bars(targetRange, *tempo));
             const FrameRange context{record.value(u"contextStartFrame").toInteger(), record.value(u"contextEndFrame").toInteger()};
@@ -420,7 +407,7 @@ void MusicPanelModel::refreshTakes(const QJsonObject& raw) {
             {"contextStartFrame", static_cast<double>(heard.startFrame)},
             {"contextEndFrame", static_cast<double>(heard.endFrame)},
             {"record", rows}});
-        m_canRegenerateById.insert(id, !record.isEmpty());
+        if (!record.isEmpty()) m_takeSeeds.insert(id, record.value(u"seed").toInteger(-1));
         if (isActive && !contextLabel.isEmpty()) {
             m_activeTakeContext = {id, contextLabel,
                 static_cast<double>(heard.startFrame), static_cast<double>(heard.endFrame)};

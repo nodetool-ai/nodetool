@@ -12,7 +12,7 @@
 // MM3 exit 6: a second job sent while the first runs is queued and runs after it.
 // MM3 exit 7: undo after a result restores the placeholder, redo the takes,
 //   and nothing asks the server to delete an asset.
-// MM6: recovery on reopen, one resubmit of an interrupted acestep job, cancel,
+// MM6: recovery on reopen, one resubmit of an interrupted local job, cancel,
 //   retry, placement of an orphaned result, expected duration.
 
 #include "../../tests/RequireValue.h"
@@ -53,7 +53,7 @@ QString schemaError(const TimelineModel& timeline) {
     const auto root = QFileInfo(QFileInfo(QString::fromUtf8(__FILE__)).canonicalFilePath()).dir().absoluteFilePath("../../../..");
     QProcess validator;
     validator.setWorkingDirectory(root);
-    validator.start("node", {QDir(root).filePath("node_modules/tsx/dist/cli.mjs"), QDir(root).filePath("native/timeline/src/ai/schema-check.ts")});
+    validator.start("node", {"--import", "tsx", "native/timeline/src/ai/schema-check.ts"});
     if (!validator.waitForStarted()) return validator.errorString();
     auto document = nt::server::documentForSave(timeline.documentObject());  // json-boundary: documentForSave takes JSON
     // `mediaPath` is the prototype's local file (TimelineTypes.h), which a
@@ -122,7 +122,8 @@ QJsonObject segmentedClip(const QString& trackId, qint64 start, qint64 length, q
         auto record = takeRecord("text2music", start, start + length, 0, segment);
         record.insert("requestFrames", requestFrames);
         record.insert("seed", 500 + segment);
-        record.insert("audioCodes", QStringLiteral("codes-%1").arg(segment));
+        record.insert("providerOptions", QJsonObject{{"steps", 12}, {"audio_codes", "old"}});
+        record.insert("providerData", QJsonObject{{"audio_codes", QStringLiteral("codes-%1").arg(segment)}});
         versions.append(QJsonObject{{"id", QStringLiteral("s%1").arg(segment)}, {"assetId", assetId(0x600 + segment)}, {"status", "success"},
                                     {"createdAt", "2026-11-12T00:00:00.000Z"}, {"workflowUpdatedAt", "2026-11-12T00:00:00.000Z"},
                                     {"jobId", "r0"}, {"dependencyHash", ""}, {"paramOverridesSnapshot", QJsonObject{}},
@@ -251,7 +252,7 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "turbo");
+        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "wangp", "turbo");
         QVERIFY2(!id.isEmpty(), qPrintable(jobs.error()));
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         const auto music = request(server).value("data").toObject().value("music").toObject();
@@ -349,7 +350,7 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("bass", 4 * kBar, 12 * kBar, {}, "warm upright bass", 2, 77, "acestep-v15-turbo");
+        const auto id = jobs.submit("bass", 4 * kBar, 12 * kBar, {}, "warm upright bass", 2, 77, "wangp", "acestep-v15-turbo");
         QVERIFY2(!id.isEmpty(), qPrintable(jobs.error()));
         // Same turn: no event has run since submit.
         const auto clipId = jobs.job(id).value("clipId").toString();
@@ -373,7 +374,7 @@ private slots:
         const auto data = sent.value("data").toObject();
         QCOMPARE(data, record.value("request").toObject());
         QCOMPARE(data.value("mode").toString(), QString("music"));
-        QCOMPARE(data.value("provider").toString(), QString("acestep"));
+        QCOMPARE(data.value("provider").toString(), QString("wangp"));
         QCOMPARE(data.value("timeline_context").toObject().value("target_clip_id").toString(), clipId);
         const auto music = data.value("music").toObject();
         QCOMPARE(music.value("task").toString(), QString("text2music"));
@@ -429,10 +430,11 @@ private slots:
         server.lookupReply({QJsonObject{{"request_id", id}, {"status", "completed"}, {"music_takes", server.takes(sent, 1).value("music_takes")}}});
         QTest::qWait(50);
         QCOMPARE(timeline->undoStack()->count(), 2);
-        // The expected duration comes from the timing: 8.25 s for 16.5 s.
-        QCOMPARE(jobs.expectedMs("text2music", "acestep-v15-turbo", 8 * kBar + 24000), 8250.0);
-        QCOMPARE(jobs.expectedMs("text2music", "other-model", 8 * kBar + 24000), 0.0);
-        QCOMPARE(jobs.expectedMs("repaint", "acestep-v15-turbo", 8 * kBar + 24000), 0.0);
+        // Two candidates took 8.25 seconds.
+        QCOMPARE(jobs.expectedMs("text2music", "wangp", "acestep-v15-turbo", 8 * kBar + 24000), 4125.0);
+        QCOMPARE(jobs.expectedMs("text2music", "wangp", "other-model", 8 * kBar + 24000), 0.0);
+        QCOMPARE(jobs.expectedMs("text2music", "other-provider", "acestep-v15-turbo", 8 * kBar + 24000), 0.0);
+        QCOMPARE(jobs.expectedMs("repaint", "wangp", "acestep-v15-turbo", 8 * kBar + 24000), 0.0);
     }
 
     // MM3 exit 5, second half (JB-1, AU-3).
@@ -483,7 +485,7 @@ private slots:
         // a take placed under the playhead counts underruns until its new
         // voice is filled (AudioEngine.cpp: "Filling a new voice cannot hold
         // up publication"), which is the engine's rule, not this module's.
-        const auto id = jobs.submit("music", 2 * kBar, 4 * kBar, "text2music", "arpeggio", 2, -1, "turbo");
+        const auto id = jobs.submit("music", 2 * kBar, 4 * kBar, "text2music", "arpeggio", 2, -1, "wangp", "turbo");
         QVERIFY2(!id.isEmpty(), qPrintable(jobs.error()));
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         const auto music = request(server).value("data").toObject().value("music").toObject();
@@ -512,11 +514,11 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto first = jobs.submit("drums", 0, 8 * kBar, "text2music", "breakbeat", 1, 1, "turbo");
+        const auto first = jobs.submit("drums", 0, 8 * kBar, "text2music", "breakbeat", 1, 1, "wangp", "turbo");
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         server.lookupReply({QJsonObject{{"request_id", first}, {"status", "running"}, {"music_status", "running"}}});
         QTRY_COMPARE(state(jobs, first), QString("running"));
-        const auto second = jobs.submit("keys", 0, 8 * kBar, "text2music", "rhodes", 1, 2, "turbo");
+        const auto second = jobs.submit("keys", 0, 8 * kBar, "text2music", "rhodes", 1, 2, "wangp", "turbo");
         QVERIFY(!second.isEmpty());
         QCOMPARE(jobs.activeCount(), 2);
         QTRY_COMPARE(server.all("generate_media").size(), 2);
@@ -549,10 +551,10 @@ private slots:
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
         for (int i = 0; i < MusicJobs::kMaxActiveJobs; ++i) {
-            QVERIFY2(!jobs.submit("drums", kBar * 8 * i, kBar * 8 * (i + 1), "text2music", "beat", 1, i, "turbo").isEmpty(),
+            QVERIFY2(!jobs.submit("drums", kBar * 8 * i, kBar * 8 * (i + 1), "text2music", "beat", 1, i, "wangp", "turbo").isEmpty(),
                      qPrintable(jobs.error()));
         }
-        QVERIFY(jobs.submit("bass", 0, 8 * kBar, "text2music", "bass", 1, 1, "turbo").isEmpty());
+        QVERIFY(jobs.submit("bass", 0, 8 * kBar, "text2music", "bass", 1, 1, "wangp", "turbo").isEmpty());
         QVERIFY(jobs.error().contains("Eight"));
         QCOMPARE(jobs.activeCount(), 8);
         QCOMPARE(jobs.jobList()->rowCount(), 8);
@@ -571,7 +573,7 @@ private slots:
             attach(jobs, *timeline, server, cache.path());
             connectSocket(jobs, server);
             QTRY_VERIFY(jobs.ready());
-            id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "turbo");
+            id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "wangp", "turbo");
             clipId = jobs.job(id).value("clipId").toString();
             QTRY_COMPARE(server.all("generate_media").size(), 1);
         }
@@ -611,7 +613,7 @@ private slots:
         auto timeline = model(sequence(generateDocumentTracks(), {}));
         MusicJobs jobs;
         attach(jobs, *timeline, server, cache.path());
-        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "turbo");
+        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "wangp", "turbo");
         QVERIFY(!id.isEmpty());
         // Written by hand: the app quit with the takes in the record.
         auto record = readRecord(jobs, id);
@@ -633,7 +635,7 @@ private slots:
         QCOMPARE(server.all("generate_media").size(), 0);
     }
 
-    // JB-2 second layer: one resubmit for acestep, then a failure with Retry.
+    // JB-2 second layer: one resubmit for a local provider, then a failure with Retry.
     void interruptedJobResubmitsOnce() {
         QTemporaryDir cache;
         Server server;
@@ -642,7 +644,7 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "turbo");
+        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "wangp", "turbo");
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         QTRY_VERIFY(!server.last("lookup_generations").isEmpty());
         server.lookupReply({QJsonObject{{"request_id", id}, {"status", "interrupted"}, {"error", "Server restarted"}}});
@@ -680,7 +682,7 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "turbo", {{"provider", "fal"}});
+        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "fal", "turbo");
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         QCOMPARE(request(server).value("data").toObject().value("provider").toString(), QString("fal"));
         QTRY_VERIFY(!server.last("lookup_generations").isEmpty());
@@ -698,7 +700,7 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "turbo");
+        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "wangp", "turbo");
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         server.error(id, "generate_media", "ace-server: synth model not found");
         QTRY_COMPARE(state(jobs, id), QString("failed"));
@@ -724,7 +726,7 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "turbo");
+        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "wangp", "turbo");
         const auto clipId = jobs.job(id).value("clipId").toString();
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         QVERIFY(jobs.job(id).value("canCancel").toBool());
@@ -754,7 +756,7 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 2, 5, "turbo");
+        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 2, 5, "wangp", "turbo");
         const auto clipId = jobs.job(id).value("clipId").toString();
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         timeline->undoStack()->undo();
@@ -796,7 +798,7 @@ private slots:
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
         // Bars 4 and 5, inside the clip.
-        const auto id = jobs.submit("keys", 3 * kBar, 5 * kBar, {}, "brighter chords", 1, 3, "turbo");
+        const auto id = jobs.submit("keys", 3 * kBar, 5 * kBar, {}, "brighter chords", 1, 3, "wangp", "turbo");
         QVERIFY2(!id.isEmpty(), qPrintable(jobs.error()));
         QCOMPARE(jobs.job(id).value("operation").toString(), QString("repaint"));
         QCOMPARE(state(jobs, id), QString("rendering"));
@@ -847,7 +849,7 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("keys", 2 * kBar, 4 * kBar, {}, "brighter", 1, 3, "turbo");
+        const auto id = jobs.submit("keys", 2 * kBar, 4 * kBar, {}, "brighter", 1, 3, "wangp", "turbo");
         QVERIFY2(!id.isEmpty(), qPrintable(jobs.error()));
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         deleteClip(*timeline, "loop");
@@ -888,7 +890,7 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("keys", 2 * kBar, 4 * kBar, {}, "brighter", 1, 3, "turbo");
+        const auto id = jobs.submit("keys", 2 * kBar, 4 * kBar, {}, "brighter", 1, 3, "wangp", "turbo");
         QVERIFY2(!id.isEmpty(), qPrintable(jobs.error()));
         // Rendering: no context yet, but the parent is held.
         QCOMPARE(jobs.heldAssetIds(), QStringList{assetId(9)});
@@ -925,7 +927,7 @@ private slots:
         requireValue(jobs.m_target).server = server.base();
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "turbo");
+        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "walking bass", 1, 5, "wangp", "turbo");
         QTRY_COMPARE(server.all("generate_media").size(), 1);
         // Five attempts have failed already.
         jobs.m_reconnectAttempts = 5;
@@ -951,6 +953,31 @@ private slots:
 
     // P2 (TK-4, segment replay): a Generate take replays its own window and
     // segment, by index, so the same seed cuts the same audio.
+    void replayStoresProviderOptionsBeforeSend() {
+        QTemporaryDir cache;
+        const auto clip = segmentedClip("keys", 0, 2 * kBar, 8 * kBar, {0});
+        auto timeline = model(sequence(generateDocumentTracks(), {clip}));
+        MusicJobs jobs;
+        jobs.setTimeline(timeline.get());
+        jobs.m_target = nt::server::SaveTarget{QUrl("http://127.0.0.1:1"), {}, "timeline", cache.path()};
+        jobs.setCatalogProviders({"acestep"}, {});
+        const auto id = jobs.regenerate("gen", "s0", true);
+        QVERIFY2(!id.isEmpty(), qPrintable(jobs.error()));
+        const auto row = readRecord(jobs, id);
+        const auto request = row.value("request").toObject();
+        QCOMPARE(request.value("provider").toString(), QStringLiteral("acestep"));
+        QCOMPARE(request.value("model").toString(), QStringLiteral("turbo"));
+        QVERIFY(row.value("localProvider").toBool());
+        const auto music = request.value("music").toObject();
+        QCOMPARE(music.value("seed").toInt(), 500);
+        QCOMPARE(music.value("provider_options").toObject(), (QJsonObject{{"steps", 12}, {"audio_codes", "codes-0"}}));
+        const auto fresh = jobs.regenerate("gen", "s0", false);
+        QVERIFY2(!fresh.isEmpty(), qPrintable(jobs.error()));
+        const auto freshMusic = readRecord(jobs, fresh).value("request").toObject().value("music").toObject();
+        QVERIFY(!freshMusic.contains("seed"));
+        QVERIFY(!freshMusic.contains("provider_options"));
+    }
+
     void regenerateSegmentReplaysTheWindow() {
         QTemporaryDir cache;
         Server server;
@@ -977,7 +1004,8 @@ private slots:
                      (QJsonArray{QJsonObject{{"start_frame", segment * length}, {"end_frame", (segment + 1) * length}, {"index", segment}}}));
             QCOMPARE(music.value("beat_phase_frames").toInteger(), *plan.beatPhaseFrames);
             QCOMPARE(music.value("seed").toInteger(), 500 + segment);
-            QCOMPARE(music.value("audio_codes").toString(), QStringLiteral("codes-%1").arg(segment));
+            QCOMPARE(music.value("provider_options").toObject().value("steps").toInt(), 12);
+            QCOMPARE(music.value("provider_options").toObject().value("audio_codes").toString(), QStringLiteral("codes-%1").arg(segment));
         };
         for (const int segment : {0, 2}) {
             const auto id = jobs.regenerate("gen", QStringLiteral("s%1").arg(segment), true);
@@ -999,7 +1027,7 @@ private slots:
         QCOMPARE(record.value("requestFrames").toInteger(), requestFrames);
         auto replayRecord = record;
         replayRecord.insert("seed", 502);
-        replayRecord.insert("audioCodes", "codes-2");
+        replayRecord.insert("providerData", QJsonObject{{"audio_codes", "codes-2"}});
         auto clip = clipById(*timeline, "gen");
         auto edited = clip.value("versions").toArray();
         auto take = edited.last().toObject();
@@ -1034,7 +1062,7 @@ private slots:
         attach(jobs, *timeline, server, cache.path());
         connectSocket(jobs, server);
         QTRY_VERIFY(jobs.ready());
-        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "fretless bass", 1, 3, "base");
+        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "fretless bass", 1, 3, "wangp", "base");
         QVERIFY2(!id.isEmpty(), qPrintable(jobs.error()));
         QCOMPARE(jobs.job(id).value("operation").toString(), QString("lego"));
         QCOMPARE(state(jobs, id), QString("rendering"));
@@ -1068,7 +1096,7 @@ private slots:
         auto timeline = model(sequence(generateDocumentTracks(), {drums}));
         MusicJobs jobs;
         attach(jobs, *timeline, server, cache.path());
-        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "fretless bass", 1, 3, "base");
+        const auto id = jobs.submit("bass", 0, 8 * kBar, {}, "fretless bass", 1, 3, "wangp", "base");
         QVERIFY(jobs.cancel(id));
         QCOMPARE(state(jobs, id), QString("cancelled"));
         QTest::qWait(100);

@@ -30,6 +30,9 @@
 namespace nt::music {
 namespace {
 
+// Mirrors LOCAL_PROVIDERS in packages/protocol/src/local-providers.ts when no catalog is available.
+const QSet<QString> kLocalProviders{"stable_diffusion_cpp", "acestep", "wangp", "node_llama_cpp", "transformers_js", "mlx"};
+
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 
 QString isoNow() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs); }
@@ -50,10 +53,10 @@ QJsonObject range(std::int64_t start, std::int64_t end) {
 
 const QString kClipDeleted = QStringLiteral("The clip was deleted, so these takes cannot be placed.");
 
-QString settingsKey(const QString& task, const QString& model) {
+QString settingsKey(const QString& task, const QString& provider, const QString& model) {
     auto name = model;
     name.replace(QLatin1Char('/'), QLatin1Char('_'));
-    return QStringLiteral("music/expectedRunRatio/") + task + QLatin1Char('/') + name;
+    return QStringLiteral("music/expectedRunRatio/") + task + QLatin1Char('/') + provider + QLatin1Char('/') + name;
 }
 
 QString recordPrefix(const nt::server::SaveTarget& target) {
@@ -157,6 +160,7 @@ QJsonObject MusicJobs::Job::toJson() const {
             {"state", state},
             {"operation", operation},
             {"provider", provider},
+            {"localProvider", localProvider},
             {"model", model},
             {"prompt", prompt},
             {"trackId", trackId},
@@ -188,6 +192,7 @@ MusicJobs::Job MusicJobs::Job::fromJson(const QJsonObject& value) {
     job.state = value.value("state").toString();
     job.operation = value.value("operation").toString();
     job.provider = value.value("provider").toString();
+    job.localProvider = value.value("localProvider").toBool(kLocalProviders.contains(job.provider));
     job.model = value.value("model").toString();
     job.prompt = value.value("prompt").toString();
     job.trackId = value.value("trackId").toString();
@@ -445,7 +450,7 @@ QVariantMap MusicJobs::row(const Job& job) const {
             {"submittedAtMs", job.submittedAtMs},
             {"finishedAtMs", job.finishedAtMs},
             {"elapsedMs", static_cast<double>((job.finishedAtMs > 0 ? job.finishedAtMs : nowMs()) - job.submittedAtMs)},
-            {"expectedMs", expectedMs(job.operation, job.model, static_cast<double>(job.requestFrames))},
+            {"expectedMs", expectedMs(job.operation, job.provider, job.model, static_cast<double>(job.requestFrames)) * job.candidateCount()},
             {"error", job.error},
             {"clipId", job.clipId},
             {"trackId", job.trackId},
@@ -486,22 +491,39 @@ QVariantList MusicJobs::jobs() const {
     return out;
 }
 
-double MusicJobs::expectedMs(const QString& task, const QString& model, double requestFrames) const {
+void MusicJobs::setCatalogProviders(const QStringList& local, const QStringList& cloud) {
+    m_catalogLocal.clear();
+    for (const auto& provider : local) m_catalogLocal.insert(provider, true);
+    for (const auto& provider : cloud) m_catalogLocal.insert(provider, false);
+}
+
+QVariantMap MusicJobs::musicSelection(const QString& task) const {
+    return nt::app::openTimelinePreferences()->value("music/selection/" + task).toMap();
+}
+
+void MusicJobs::storeMusicSelection(const QString& task, const QString& provider, const QString& model) {
+    auto settings = nt::app::openTimelinePreferences();
+    const auto key = "music/selection/" + task;
+    const QVariantMap selection{{"provider", provider}, {"model", model}};
+    if (settings->value(key).toMap() != selection) settings->setValue(key, selection);
+}
+
+double MusicJobs::expectedMs(const QString& task, const QString& provider, const QString& model, double requestFrames) const {
     if (task.isEmpty() || !std::isfinite(requestFrames) || requestFrames <= 0) return 0;
     const auto settings = nt::app::openTimelinePreferences();
-    const auto key = settingsKey(task, model);
+    const auto key = settingsKey(task, provider, model);
     if (settings->value(key + QStringLiteral("/count")).toInt() <= 0) return 0;
     const double ratio = settings->value(key + QStringLiteral("/ratio")).toDouble();
     return std::isfinite(ratio) && ratio > 0 ? ratio * requestFrames / static_cast<double>(kSampleRate) * 1000.0 : 0;
 }
 
 void MusicJobs::recordTiming(const Job& job) {
-    const double runMs = job.timing.value("lm_ms").toDouble() + job.timing.value("synth_ms").toDouble();
+    const double runMs = job.timing.value("run_ms").toDouble();
     const double generatedSeconds = static_cast<double>(job.requestFrames) / static_cast<double>(kSampleRate);
     if (!std::isfinite(runMs) || runMs <= 0 || generatedSeconds <= 0) return;
-    const double ratio = runMs / 1000.0 / generatedSeconds;
+    const double ratio = runMs / 1000.0 / generatedSeconds / job.candidateCount();
     auto settings = nt::app::openTimelinePreferences();
-    const auto key = settingsKey(job.operation, job.model);
+    const auto key = settingsKey(job.operation, job.provider, job.model);
     const int count = settings->value(key + QStringLiteral("/count")).toInt();
     const double previous = settings->value(key + QStringLiteral("/ratio")).toDouble();
     // A moving average over the last ten jobs of this kind.
@@ -626,8 +648,8 @@ bool MusicJobs::canStart() {
 }
 
 QString MusicJobs::submit(const QString& trackId, double startFrame, double endFrame, const QString& operation,
-                          const QString& prompt, int candidates, double seed, const QString& model,
-                          const QVariantMap& options) {
+                          const QString& prompt, int candidates, double seed, const QString& provider,
+                          const QString& model) {
     if (!canStart() || !m_target) return {};
     if (prompt.trimmed().isEmpty() || model.trimmed().isEmpty()) {
         setError(QStringLiteral("Enter a prompt and choose a model before generating."));
@@ -665,7 +687,10 @@ QString MusicJobs::submit(const QString& trackId, double startFrame, double endF
         return {};
     }
     const auto task = *plan.operation;
-    const auto provider = options.value("provider", QStringLiteral("acestep")).toString();
+    if (provider.trimmed().isEmpty()) {
+        setError(tr("Choose a music provider."));
+        return {};
+    }
     const auto jobId = newId();
 
     Job job;
@@ -673,6 +698,7 @@ QString MusicJobs::submit(const QString& trackId, double startFrame, double endF
     job.requestId = jobId;
     job.operation = text(taskName(task));
     job.provider = provider;
+    job.localProvider = m_catalogLocal.value(provider, kLocalProviders.contains(provider));
     job.model = model.trimmed();
     job.prompt = prompt.trimmed();
     job.trackId = trackId;
@@ -696,9 +722,6 @@ QString MusicJobs::submit(const QString& trackId, double startFrame, double endF
                                         {"mode", QString::fromStdString(plan.key->mode)}});
     }
     if (std::isfinite(seed) && seed >= 0) music.insert("seed", static_cast<qint64>(std::floor(seed)));
-    if (options.contains("steps")) music.insert("steps", options.value("steps").toInt());
-    if (!options.value("lmModel").toString().isEmpty()) music.insert("lm_model", options.value("lmModel").toString());
-    if (!options.value("audioCodes").toString().isEmpty()) music.insert("audio_codes", options.value("audioCodes").toString());
     if (task == MusicTask::Text2Music) {
         QJsonArray segments;
         for (const auto& segment : plan.segments.value_or(std::vector<FrameRange>{})) {
@@ -782,9 +805,9 @@ QString MusicJobs::regenerate(const QString& clipId, const QString& takeId, bool
     const QJsonObject clip = found ? m_timeline->clipObject(*found) : QJsonObject{};  // json-boundary: the job record stores the clip as JSON
     const auto record = musicGeneration(versionNode.toJson());  // json-boundary: the generation record helpers read JSON
     const auto task = parseTask(record.value("task").toString().toStdString());
-    const auto model = versionNode.modelOr(clipNode.modelOr());
+    const auto model = record.value("model").toString();
     const auto prompt = versionNode.promptOr(clipNode.promptOr());
-    if (!found || !task || model.isEmpty() || prompt.trimmed().isEmpty()) {
+    if (!found || !task || record.value("provider").toString().isEmpty() || model.isEmpty() || prompt.trimmed().isEmpty()) {
         setError(QStringLiteral("This take has no generation record to regenerate from."));
         return {};
     }
@@ -801,15 +824,16 @@ QString MusicJobs::regenerate(const QString& clipId, const QString& takeId, bool
                       {"beat_unit", record.value("beatUnit").toInt()},
                       {"candidates", 1}};
     if (record.value("key").isObject()) music.insert("key", record.value("key"));
-    if (record.value("steps").toInt() > 0) music.insert("steps", record.value("steps").toInt());
-    if (!record.value("lmModel").toString().isEmpty()) music.insert("lm_model", record.value("lmModel"));
     if (sameSeed) {
-        if (!record.value("seed").isDouble()) {
+        if (record.value("seed").toInteger(-1) < 0) {
             setError(QStringLiteral("The take's record has no seed."));
             return {};
         }
         music.insert("seed", record.value("seed").toInteger());
-        if (!record.value("audioCodes").toString().isEmpty()) music.insert("audio_codes", record.value("audioCodes"));
+        auto options = record.value("providerOptions").toObject();
+        const auto data = record.value("providerData").toObject();
+        for (auto it = data.begin(); it != data.end(); ++it) options.insert(it.key(), it.value());
+        music.insert("provider_options", options);
     }
 
     const auto jobId = newId();
@@ -817,7 +841,8 @@ QString MusicJobs::regenerate(const QString& clipId, const QString& takeId, bool
     job.id = jobId;
     job.requestId = jobId;
     job.operation = text(taskName(*task));
-    job.provider = versionNode.providerOr(QStringLiteral("acestep"));
+    job.provider = record.value("provider").toString();
+    job.localProvider = m_catalogLocal.value(job.provider, kLocalProviders.contains(job.provider));
     job.model = model;
     job.prompt = prompt.trimmed();
     job.trackId = clipNode.trackIdOr();
@@ -1087,9 +1112,8 @@ void MusicJobs::fail(Job& job, const QString& error) {
 }
 
 void MusicJobs::interrupted(Job& job, const QString& error) {
-    // JB-2 second layer: an ace-server job does not outlive the server, and a
-    // repeat costs time, not money. Paid providers never resubmit.
-    if (job.provider == u"acestep" && job.resubmitCount < kMaxResubmits) {
+    // A server restart can interrupt a local job. Submit it once more.
+    if (job.localProvider && job.resubmitCount < kMaxResubmits) {
         ++job.resubmitCount;
         resend(job);
         return;
