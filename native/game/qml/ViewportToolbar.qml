@@ -10,6 +10,10 @@ RowLayout {
 
     required property EditorController editor
 
+    function toggleOverlayBit(bit: int): void {
+        root.editor.overlaysMask = root.editor.overlaysMask ^ bit
+    }
+
     spacing: Ui.Metrics.xs
 
     Ui.Chip {
@@ -120,6 +124,109 @@ RowLayout {
                     } else {
                         root.editor.setCameraPreset(presetId)
                     }
+                }
+            }
+        }
+    }
+
+    Ui.EditorButton {
+        id: overlaysMenuButton
+        objectName: "overlaysMenuButton"
+        density: Ui.EditorButton.Compact
+        variant: root.editor.overlaysMask !== 0 ? Ui.EditorButton.Outlined : Ui.EditorButton.Flat
+        iconName: "layers"
+        text: qsTr("Overlays")
+        accessibleName: qsTr("Viewport overlays")
+        onClicked: overlaysPopover.openAt(overlaysMenuButton)
+    }
+
+    Ui.Popover {
+        id: overlaysPopover
+        objectName: "overlaysPopover"
+        width: Ui.Metrics.xxxl * 6 + Ui.Metrics.lg
+
+        contentItem: ColumnLayout {
+            spacing: Ui.Metrics.xs
+
+            Ui.Text {
+                text: qsTr("Viewport Overlays")
+                role: Ui.Typography.SansLabel
+                weight: Font.DemiBold
+                tight: true
+            }
+
+            Ui.Toggle {
+                objectName: "overlayGridToggle"
+                text: qsTr("Grid")
+                checked: (root.editor.overlaysMask & 1) !== 0
+                accessibleName: qsTr("Toggle grid overlay")
+                onCheckedChangedByUser: root.toggleOverlayBit(1)
+            }
+
+            Ui.Toggle {
+                objectName: "overlayCollidersToggle"
+                text: qsTr("Colliders")
+                checked: (root.editor.overlaysMask & 2) !== 0
+                accessibleName: qsTr("Toggle colliders overlay")
+                onCheckedChangedByUser: root.toggleOverlayBit(2)
+            }
+
+            Ui.Toggle {
+                objectName: "overlayLightsToggle"
+                text: qsTr("Lights")
+                checked: (root.editor.overlaysMask & 4) !== 0
+                accessibleName: qsTr("Toggle lights overlay")
+                onCheckedChangedByUser: root.toggleOverlayBit(4)
+            }
+
+            Ui.Toggle {
+                objectName: "overlayCamerasToggle"
+                text: qsTr("Cameras")
+                checked: (root.editor.overlaysMask & 8) !== 0
+                accessibleName: qsTr("Toggle cameras overlay")
+                onCheckedChangedByUser: root.toggleOverlayBit(8)
+            }
+
+            Ui.Toggle {
+                objectName: "overlaySelectionToggle"
+                text: qsTr("Selection")
+                checked: (root.editor.overlaysMask & 16) !== 0
+                accessibleName: qsTr("Toggle selection overlay")
+                onCheckedChangedByUser: root.toggleOverlayBit(16)
+            }
+
+            Ui.Toggle {
+                objectName: "overlayGizmoToggle"
+                text: qsTr("Gizmo")
+                checked: (root.editor.overlaysMask & 32) !== 0
+                accessibleName: qsTr("Toggle transform gizmo overlay")
+                onCheckedChangedByUser: root.toggleOverlayBit(32)
+            }
+
+            Ui.Separator {
+                Layout.fillWidth: true
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Ui.Metrics.xs
+
+                Ui.EditorButton {
+                    objectName: "overlaysAllOnButton"
+                    Layout.fillWidth: true
+                    density: Ui.EditorButton.Compact
+                    variant: Ui.EditorButton.Outlined
+                    text: qsTr("All On")
+                    onClicked: root.editor.overlaysMask = 63
+                }
+
+                Ui.EditorButton {
+                    objectName: "overlaysAllOffButton"
+                    Layout.fillWidth: true
+                    density: Ui.EditorButton.Compact
+                    variant: Ui.EditorButton.Flat
+                    text: qsTr("All Off")
+                    onClicked: root.editor.overlaysMask = 0
                 }
             }
         }

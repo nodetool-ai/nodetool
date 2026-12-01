@@ -1,11 +1,13 @@
 #include "EditorBootstrap.h"
 #include "AddableComponentModel.h"
+#include "AnimationGraphModel.h"
 #include "AssetBrowserModel.h"
 #include "ConsoleLogModel.h"
 #include "EntityTreeModel.h"
 #include "GameAssetThumbnailProvider.h"
 #include "GameCommandRegistry.h"
 #include "InspectorModel.h"
+#include "ParticleEmitterModel.h"
 #include "ProfilerSampleModel.h"
 #include "SceneListModel.h"
 #include "ScriptListModel.h"
@@ -59,6 +61,10 @@ void registerGameEditorTypes() {
     qmlRegisterUncreatableType<ConsoleLogModel>("NodeTool.Game", 1, 0, "ConsoleLogModel",
                                                 "Provided by EditorController");
     qmlRegisterUncreatableType<ProfilerSampleModel>("NodeTool.Game", 1, 0, "ProfilerSampleModel",
+                                                    "Provided by EditorController");
+    qmlRegisterUncreatableType<ParticleEmitterModel>("NodeTool.Game", 1, 0, "ParticleEmitterModel",
+                                                     "Provided by EditorController");
+    qmlRegisterUncreatableType<AnimationGraphModel>("NodeTool.Game", 1, 0, "AnimationGraphModel",
                                                     "Provided by EditorController");
     qmlRegisterUncreatableType<GameCommandRegistry>("NodeTool.Game", 1, 0, "GameCommandRegistry",
                                                     "Provided by EditorController");

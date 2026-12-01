@@ -17,6 +17,7 @@ Rectangle {
     property bool assetsVisible: false
     property bool consoleVisible: false
     property bool profilerVisible: false
+    property bool animationGraphVisible: false
     property bool assistantVisible: false
 
     signal openRequested()
@@ -29,6 +30,7 @@ Rectangle {
     signal toggleAssetsRequested()
     signal toggleConsoleRequested()
     signal toggleProfilerRequested()
+    signal toggleAnimationGraphRequested()
     signal toggleAssistantRequested()
     signal commandPaletteRequested()
     signal shortcutsRequested()
@@ -247,6 +249,15 @@ Rectangle {
                 accessibleName: qsTr("Toggle profiler panel")
                 active: root.profilerVisible
                 onClicked: root.toggleProfilerRequested()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "toggleAnimationGraphButton"
+                visible: !root.editor.is2D
+                iconName: "hub"
+                accessibleName: qsTr("Toggle animation graph panel")
+                active: root.animationGraphVisible
+                onClicked: root.toggleAnimationGraphRequested()
             }
 
             Ui.ToolbarIconButton {

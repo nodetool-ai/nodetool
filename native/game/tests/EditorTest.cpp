@@ -1723,6 +1723,238 @@ private slots:
     QCOMPARE(editor.activeSceneId(), QString("scene2"));
     QCOMPARE(editor.selectedId(), QString("target_ent"));
   }
+  void a5OverlaysParticlesAnimationGraphAndPerf() {
+    auto doc = fixture();
+    doc["assets"] = Json::array({{{"id", "hero_model"},
+                                  {"kind", "model"},
+                                  {"path", "hero.glb"},
+                                  {"digest", std::string(64, 'b')},
+                                  {"size", 64}}});
+    doc["scenes"][0]["environment"] = {
+        {"background", "#202838"},
+        {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
+    doc["scenes"][0]["entities"].push_back(
+        {{"id", "hero"},
+         {"name", "Hero"},
+         {"visual", {{"kind", "model"}, {"assetId", "hero_model"}}}});
+
+    EditorController editor;
+    QCOMPARE(editor.overlaysMask(), 0);
+    GameViewport viewport;
+    editor.attachViewport(&viewport);
+    QCOMPARE(viewport.editorOverlay().mask, static_cast<std::uint32_t>(OverlayNone));
+
+    editor.openDocument(doc);
+    editor.select("cube");
+
+    // 1. Overlays sync, play-mode suppression, cameraChanged signal, and axis-constrained drag.
+    const int customMask = static_cast<int>(OverlayGrid | OverlaySelection | OverlayGizmo);
+    editor.setOverlaysMask(customMask);
+    QCOMPARE(editor.overlaysMask(), customMask);
+    QCOMPARE(viewport.editorOverlay().mask, static_cast<std::uint32_t>(customMask));
+    QCOMPARE(viewport.editorOverlay().selectedEntityId, std::string("cube"));
+    editor.setHoveredGizmoAxis(2);
+    QCOMPARE(viewport.editorOverlay().hoveredAxis, 2);
+    editor.setTransformTool("rotate");
+    QCOMPARE(viewport.editorOverlay().transformTool, std::string("rotate"));
+    editor.setTransformTool("translate");
+
+    QVERIFY(editor.start());
+    QCOMPARE(viewport.editorOverlay().mask, static_cast<std::uint32_t>(OverlayNone));
+    editor.pause();
+    QCOMPARE(viewport.editorOverlay().mask, static_cast<std::uint32_t>(customMask));
+    editor.stop();
+    QCOMPARE(viewport.editorOverlay().mask, static_cast<std::uint32_t>(customMask));
+
+    QSignalSpy cameraSpy(&editor, &EditorController::cameraChanged);
+    editor.navigateCamera(1.0, 0.0, 0.0);
+    editor.setCameraPreset("top");
+    editor.frameSelection();
+    editor.setOrthographic(true);
+    QVERIFY(cameraSpy.count() >= 4);
+
+    // Axis-constrained drag: X (1), Y (2), Z (3).
+    editor.setActiveDragAxis(1);
+    QVERIFY(editor.beginDrag("translate"));
+    editor.previewDrag(2.0, 5.0, 7.0, 0.0);
+    QVERIFY(editor.endDrag());
+    auto pos = editor.document()["scenes"][0]["entities"][0]["transform"]["position"];
+    QCOMPARE(pos[0].get<double>(), 2.0);
+    QCOMPARE(pos[1].get<double>(), 0.0);
+    QCOMPARE(pos[2].get<double>(), 0.0);
+
+    editor.setActiveDragAxis(2);
+    QVERIFY(editor.beginDrag("translate"));
+    editor.previewDrag(9.0, 3.5, 7.0, 0.0);
+    QVERIFY(editor.endDrag());
+    pos = editor.document()["scenes"][0]["entities"][0]["transform"]["position"];
+    QCOMPARE(pos[0].get<double>(), 2.0);
+    QCOMPARE(pos[1].get<double>(), 3.5);
+    QCOMPARE(pos[2].get<double>(), 0.0);
+
+    editor.setActiveDragAxis(3);
+    QVERIFY(editor.beginDrag("translate"));
+    editor.previewDrag(9.0, 8.0, -4.0, 0.0);
+    QVERIFY(editor.endDrag());
+    pos = editor.document()["scenes"][0]["entities"][0]["transform"]["position"];
+    QCOMPARE(pos[0].get<double>(), 2.0);
+    QCOMPARE(pos[1].get<double>(), 3.5);
+    QCOMPARE(pos[2].get<double>(), -4.0);
+    editor.setActiveDragAxis(0);
+
+    // 2. ParticleEmitterModel: add, edit, preset, round-trip, remove, undo/redo.
+    auto *particles = editor.particleEmitterModel();
+    QSignalSpy particleResetSpy(particles, &QAbstractItemModel::modelReset);
+    QVERIFY(!particles->hasParticlesComponent());
+    QCOMPARE(particles->rowCount(), 0);
+    QVERIFY(editor.addParticleEmitter("fire"));
+    QVERIFY(particles->hasParticlesComponent());
+    QCOMPARE(particles->rowCount(), 1);
+    const QModelIndex pIdx = particles->index(0, 0);
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::EmitterIdRole).toString(),
+             QString("fire-1"));
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::ShapeKindRole).toString(),
+             QString("cone"));
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::BlendRole).toString(),
+             QString("additive"));
+
+    QVERIFY(editor.editParticleEmitterField("fire-1", "rate", 72.5));
+    QVERIFY(editor.editParticleEmitterField("fire-1", "shapeKind", QString("sphere")));
+    QVERIFY(editor.editParticleEmitterField("fire-1", "space", QString("local")));
+    QVERIFY(editor.editParticleEmitterField("fire-1", "lifetimeMin", 0.5));
+    QVERIFY(editor.editParticleEmitterField("fire-1", "lifetimeMax", 1.25));
+    QVERIFY(editor.editParticleEmitterField("fire-1", "gravityY", -4.0));
+    QVERIFY(editor.editParticleEmitterField("fire-1", "blend", QString("alpha")));
+    QVERIFY(editor.editParticleEmitterField("fire-1", "unlit", false));
+    QVERIFY(editor.editParticleEmitterField("fire-1", "color", QString("#12ab34")));
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::RateRole).toDouble(), 72.5);
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::ShapeKindRole).toString(),
+             QString("sphere"));
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::SpaceRole).toString(), QString("local"));
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::LifetimeMinRole).toDouble(), 0.5);
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::LifetimeMaxRole).toDouble(), 1.25);
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::GravityYRole).toDouble(), -4.0);
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::BlendRole).toString(), QString("alpha"));
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::UnlitRole).toBool(), false);
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::ColorRole).toString(), QString("#12ab34"));
+
+    QVERIFY(editor.applyParticlePreset("fire-1", "magic"));
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::ColorRole).toString(), QString("#c084fc"));
+    QCOMPARE(particles->data(pIdx, ParticleEmitterModel::BlendRole).toString(),
+             QString("additive"));
+    QCOMPARE(particleResetSpy.count(), 0);
+
+    {
+      const Json roundTripJson = editor.document();
+      EditorController reopened;
+      reopened.openDocument(roundTripJson);
+      reopened.select("cube");
+      QVERIFY(reopened.particleEmitterModel()->hasParticlesComponent());
+      QCOMPARE(reopened.particleEmitterModel()->rowCount(), 1);
+      QCOMPARE(
+          reopened.particleEmitterModel()
+              ->data(reopened.particleEmitterModel()->index(0, 0), ParticleEmitterModel::ColorRole)
+              .toString(),
+          QString("#c084fc"));
+    }
+
+    QVERIFY(editor.removeParticleEmitter("fire-1"));
+    QVERIFY(!particles->hasParticlesComponent());
+    QCOMPARE(particles->rowCount(), 0);
+    QVERIFY(editor.undo());
+    QVERIFY(particles->hasParticlesComponent());
+    QCOMPARE(particles->rowCount(), 1);
+    QVERIFY(editor.redo());
+    QVERIFY(!particles->hasParticlesComponent());
+    QCOMPARE(particles->rowCount(), 0);
+
+    // 3. AnimationGraphModel: ensure, add, update, initial, playbackRate, loop, round-trip, remove,
+    // undo/redo.
+    auto *anim = editor.animationGraphModel();
+    QSignalSpy animResetSpy(anim, &QAbstractItemModel::modelReset);
+    editor.select("hero");
+    QVERIFY(!anim->hasAnimator3D());
+    QCOMPARE(anim->rowCount(), 0);
+
+    QVERIFY(editor.ensureAnimator3D("hero"));
+    QVERIFY(anim->hasAnimator3D());
+    QCOMPARE(anim->rowCount(), 1);
+    QCOMPARE(anim->initialClip(), QString("idle"));
+    QCOMPARE(anim->animatedEntityIds(), QStringList{QStringLiteral("hero")});
+
+    QVERIFY(editor.addAnimationState("run", "clip:1"));
+    QCOMPARE(anim->rowCount(), 2);
+    QVERIFY(anim->rowForState("run") >= 0);
+
+    QVERIFY(editor.updateAnimationState("run", "sprint", "clip:2"));
+    QCOMPARE(anim->rowForState("run"), -1);
+    const int sprintRow = anim->rowForState("sprint");
+    QVERIFY(sprintRow >= 0);
+    QCOMPARE(anim->data(anim->index(sprintRow, 0), AnimationGraphModel::ClipNameRole).toString(),
+             QString("clip:2"));
+
+    QVERIFY(editor.setAnimatorInitialClip("sprint"));
+    QCOMPARE(anim->initialClip(), QString("sprint"));
+    QCOMPARE(anim->data(anim->index(sprintRow, 0), AnimationGraphModel::IsInitialRole).toBool(),
+             true);
+    QVERIFY(editor.setAnimatorPlaybackRate(1.75));
+    QCOMPARE(anim->playbackRate(), 1.75);
+    QVERIFY(editor.setAnimatorLoop(false));
+    QCOMPARE(anim->loop(), false);
+    QCOMPARE(animResetSpy.count(), 0);
+
+    {
+      const Json roundTripJson = editor.document();
+      EditorController reopened;
+      reopened.openDocument(roundTripJson);
+      reopened.select("hero");
+      QVERIFY(reopened.animationGraphModel()->hasAnimator3D());
+      QCOMPARE(reopened.animationGraphModel()->rowCount(), 2);
+      QCOMPARE(reopened.animationGraphModel()->initialClip(), QString("sprint"));
+      QCOMPARE(reopened.animationGraphModel()->playbackRate(), 1.75);
+      QCOMPARE(reopened.animationGraphModel()->loop(), false);
+    }
+
+    QVERIFY(editor.removeAnimationState("idle"));
+    QCOMPARE(anim->rowCount(), 1);
+    QCOMPARE(anim->initialClip(), QString("sprint"));
+    QVERIFY(editor.undo());
+    QCOMPARE(anim->rowCount(), 2);
+    QVERIFY(anim->rowForState("idle") >= 0);
+    QVERIFY(editor.redo());
+    QCOMPARE(anim->rowCount(), 1);
+
+    // 4. 500-entity scroll/drag zero-reset check.
+    auto largeDoc = fixture();
+    largeDoc["scenes"][0]["entities"] = Json::array();
+    for (int i = 0; i < 500; ++i) {
+      largeDoc["scenes"][0]["entities"].push_back(
+          {{"id", "entity_" + std::to_string(i)},
+           {"name", "Entity " + std::to_string(i)},
+           {"transform",
+            {{"position", {static_cast<double>(i % 25), 0.0, static_cast<double>(i / 25)}}}},
+           {"visual", {{"kind", "primitive"}, {"shape", "box"}}}});
+    }
+    EditorController perfEditor;
+    perfEditor.openDocument(largeDoc);
+    QCOMPARE(perfEditor.entityCount(), 500);
+    QCOMPARE(perfEditor.entityTreeModel()->rowCount(), 501);
+
+    QSignalSpy treeResetSpy(perfEditor.entityTreeModel(), &QAbstractItemModel::modelReset);
+    QSignalSpy inspResetSpy(perfEditor.inspectorModel(), &QAbstractItemModel::modelReset);
+
+    perfEditor.select("entity_250");
+    QVERIFY(perfEditor.beginDrag("translate"));
+    for (int step = 1; step <= 20; ++step) {
+      perfEditor.previewDrag(static_cast<double>(step) * 0.25, 0.0, 0.0, 0.0);
+    }
+    QVERIFY(perfEditor.endDrag());
+    QCOMPARE(treeResetSpy.count(), 0);
+    QCOMPARE(inspResetSpy.count(), 0);
+    QCOMPARE(perfEditor.document()["scenes"][0]["entities"][250]["transform"]["position"][0]
+                 .get<double>(),
+             5.0);
+  }
 };
 QTEST_MAIN(EditorTest)
 #include "EditorTest.moc"

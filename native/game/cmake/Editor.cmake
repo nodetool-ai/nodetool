@@ -50,6 +50,8 @@ endif()
 add_library(game_editor_model
   src/editor/AddableComponentModel.cpp
   src/editor/AddableComponentModel.h
+  src/editor/AnimationGraphModel.cpp
+  src/editor/AnimationGraphModel.h
   src/editor/AssetBrowserModel.cpp
   src/editor/AssetBrowserModel.h
   src/editor/ConsoleLogModel.cpp
@@ -64,6 +66,8 @@ add_library(game_editor_model
   src/editor/GameCommandRegistry.h
   src/editor/InspectorModel.cpp
   src/editor/InspectorModel.h
+  src/editor/ParticleEmitterModel.cpp
+  src/editor/ParticleEmitterModel.h
   src/editor/ProfilerSampleModel.cpp
   src/editor/ProfilerSampleModel.h
   src/editor/SceneListModel.cpp
@@ -89,12 +93,15 @@ set(GAME_EDITOR_QML_NAMES
   HierarchyPanel
   ViewportPanel
   ViewportToolbar
+  OrientationGizmo3D
   InspectorPanel
   ComponentFieldRow
+  ParticleEditor
   ScriptsPanel
   AssetsPanel
   ConsolePanel
   ProfilerPanel
+  AnimationGraphPanel
   SceneSettingsSection
   CollisionMatrixEditor
   GameSettingsTab

@@ -735,7 +735,7 @@ std::vector<InspectorModel::Row> InspectorModel::buildRows(const AuthoredEntity 
     if (e3d->particles.has_value()) {
       if (addComponentHeader(AuthoredComponentId::Particles3D)) {
         addCustomNotice(AuthoredComponentId::Particles3D,
-                        QStringLiteral("%1 emitter(s) — edit emitters in JSON view")
+                        QStringLiteral("%1 emitter(s) — configure in Particle Editor below")
                             .arg(static_cast<int>(e3d->particles->emitters.size())));
       }
     }

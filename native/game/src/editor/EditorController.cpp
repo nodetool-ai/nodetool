@@ -983,6 +983,8 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
     if (viewport_ || session_) {
       recordProfilerTick();
     }
+    animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr,
+                                       playing());
     const qulonglong tick = currentTick();
     const double score = currentScore();
     const double cpuMs = renderCpuMs();
@@ -1574,6 +1576,9 @@ void EditorController::syncModels() {
   inspectorModel_.sync(doc, resolvedScene, selected_,
                        drag_.has_value() ? &drag_->preview : nullptr);
   addableComponentModel_.sync(doc, resolvedScene, selected_);
+  particleEmitterModel_.sync(doc, resolvedScene, selected_);
+  animationGraphModel_.sync(doc, resolvedScene, selected_,
+                            mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
   scriptListModel_.sync(doc);
   const QString docDir = path_.isEmpty() ? QString{} : QFileInfo(path_).absolutePath();
   assetBrowserModel_.sync(doc, docDir);
@@ -1585,6 +1590,7 @@ void EditorController::syncModels() {
   commandRegistry_.setPlaying(playing());
   profilerSampleModel_.setTickRate(documentTickRate_);
   syncValidationDiagnostics();
+  syncViewportOverlay();
 }
 
 void EditorController::syncSelectionModels() {
@@ -1594,6 +1600,25 @@ void EditorController::syncSelectionModels() {
       doc ? QString::fromStdString(resolveActiveSceneId(*doc)) : QString{};
   inspectorModel_.sync(doc, resolvedScene, selected_);
   addableComponentModel_.sync(doc, resolvedScene, selected_);
+  particleEmitterModel_.sync(doc, resolvedScene, selected_);
+  animationGraphModel_.sync(doc, resolvedScene, selected_,
+                            mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
+  syncViewportOverlay();
+}
+
+void EditorController::syncViewportOverlay() {
+  if (!viewport_) {
+    return;
+  }
+  EditorOverlayState state;
+  const bool livePlaying = playing() && !paused();
+  state.mask = livePlaying ? OverlayNone : static_cast<std::uint32_t>(std::max(0, overlaysMask_));
+  state.activeSceneId = activeSceneId_.toStdString();
+  state.selectedEntityId = selected_.toStdString();
+  state.transformTool = transformTool_.toStdString();
+  state.coordinateSpace = coordinateSpace_.toStdString();
+  state.hoveredAxis = hoveredGizmoAxis_;
+  viewport_->setEditorOverlay(state);
 }
 
 QString EditorController::selectedName() const {
@@ -1742,6 +1767,7 @@ void EditorController::setTransformTool(const QString &tool) {
     return;
   }
   transformTool_ = tool;
+  syncViewportOverlay();
   emit viewportSettingsChanged();
   emit changed();
 }
@@ -1754,6 +1780,7 @@ void EditorController::setCoordinateSpace(const QString &space) {
     return;
   }
   coordinateSpace_ = space;
+  syncViewportOverlay();
   emit viewportSettingsChanged();
   emit changed();
 }
@@ -1822,6 +1849,7 @@ void EditorController::setOrthographic(bool enabled) {
   }
   orthographic_ = enabled;
   emit viewportSettingsChanged();
+  emit cameraChanged();
   emit changed();
 }
 
@@ -1830,8 +1858,28 @@ void EditorController::setOverlaysMask(int mask) {
     return;
   }
   overlaysMask_ = mask;
+  syncViewportOverlay();
   emit viewportSettingsChanged();
   emit changed();
+}
+
+void EditorController::setHoveredGizmoAxis(int axis) {
+  const int clamped = (axis >= 0 && axis <= 3) ? axis : 0;
+  if (hoveredGizmoAxis_ == clamped) {
+    return;
+  }
+  hoveredGizmoAxis_ = clamped;
+  syncViewportOverlay();
+  emit viewportSettingsChanged();
+}
+
+void EditorController::setActiveDragAxis(int axis) {
+  const int clamped = (axis >= 0 && axis <= 3) ? axis : 0;
+  if (activeDragAxis_ == clamped) {
+    return;
+  }
+  activeDragAxis_ = clamped;
+  emit viewportSettingsChanged();
 }
 
 QVariantMap EditorController::selection() const {
@@ -1880,12 +1928,15 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   scene2dBackgroundColors_.clear();
   syncCollisionMatrixFromDocument(true);
   drag_.reset();
+  hoveredGizmoAxis_ = 0;
+  activeDragAxis_ = 0;
   camera_.reset();
   syncModels();
   publish();
   emit activeSceneChanged();
   emit selectionChanged();
   emit documentChanged();
+  emit cameraChanged();
   emit saveStateChanged();
   emit playbackChanged();
   emit diagnosticChanged();
@@ -2032,6 +2083,7 @@ void EditorController::selectScene(const QString &sceneId) {
   publish();
   emit activeSceneChanged();
   emit documentChanged();
+  emit cameraChanged();
   if (hadSelection) {
     emit selectionChanged();
   }
@@ -3728,6 +3780,16 @@ void EditorController::previewDrag(double x, double y, double z, double snap) {
   auto &d = *drag_;
   d.preview = d.entity;
   double values[] = {x, y, z};
+  if (activeDragAxis_ == 1) {
+    values[1] = 0.0;
+    values[2] = 0.0;
+  } else if (activeDragAxis_ == 2) {
+    values[0] = 0.0;
+    values[2] = 0.0;
+  } else if (activeDragAxis_ == 3) {
+    values[0] = 0.0;
+    values[1] = 0.0;
+  }
   for (auto &v : values) {
     if (snap > 0) {
       v = std::round(v / snap) * snap;
@@ -3832,6 +3894,9 @@ bool EditorController::start() {
     commandRegistry_.setPlaying(true);
     publish();
     resume();
+    syncViewportOverlay();
+    animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr,
+                                       playing());
     emit playbackChanged();
     return true;
   } catch (const std::exception &e) {
@@ -3849,6 +3914,8 @@ void EditorController::stop() {
   }
   commandRegistry_.setPlaying(false);
   publish();
+  syncViewportOverlay();
+  animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
   emit playbackChanged();
 }
 
@@ -3875,6 +3942,9 @@ bool EditorController::step() {
     captureRuntimeFrameLogs(frame);
     drainRuntimeLogsToConsole();
     publish();
+    syncViewportOverlay();
+    animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr,
+                                       playing());
     recordProfilerTick();
     emit playbackChanged();
     return true;
@@ -3905,6 +3975,8 @@ void EditorController::pause() {
   halt();
   commandRegistry_.setPlaying(playing());
   publish();
+  syncViewportOverlay();
+  animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
   emit playbackChanged();
   emit changed();
 }
@@ -3919,6 +3991,8 @@ bool EditorController::resumePlay() {
   resume();
   commandRegistry_.setPlaying(playing());
   publish();
+  syncViewportOverlay();
+  animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
   emit playbackChanged();
   emit changed();
   return true;
@@ -4059,6 +4133,7 @@ void EditorController::navigateCamera(double x, double y, double z) {
     cam.y += y;
     cam.zoom = std::clamp(cam.zoom * std::exp(z), 0.01, 100.0);
     publish();
+    emit cameraChanged();
     return;
   }
   const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document_->typed());
@@ -4091,6 +4166,7 @@ void EditorController::navigateCamera(double x, double y, double z) {
   cam.target[1] += y;
   cam.target[2] += z;
   publish();
+  emit cameraChanged();
 }
 
 void EditorController::frameSelection() {
@@ -4131,6 +4207,7 @@ void EditorController::frameSelection() {
     camera_ = cam;
     publish();
     emit viewportSettingsChanged();
+    emit cameraChanged();
     return;
   }
   const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc);
@@ -4166,6 +4243,7 @@ void EditorController::frameSelection() {
   camera_ = cam;
   publish();
   emit viewportSettingsChanged();
+  emit cameraChanged();
 }
 
 void EditorController::alignSelectionToGround() {
@@ -4243,6 +4321,7 @@ void EditorController::setCameraPreset(const QString &preset) {
   camera_ = cam;
   publish();
   emit viewportSettingsChanged();
+  emit cameraChanged();
 }
 
 void EditorController::setAction(const QString &action, bool active) {
@@ -4264,6 +4343,7 @@ void EditorController::attachViewport(GameViewport *viewport) {
   viewport_->setImages(images_);
   viewport_->setFonts(fonts_);
   publish();
+  syncViewportOverlay();
 }
 
 void EditorController::prepareAssets() {
@@ -6064,6 +6144,597 @@ void EditorController::cancelScriptDiagnostic() {
     }
     emit scriptDiagnosticChanged();
     emit changed();
+  }
+}
+
+namespace {
+
+template <typename RangeVariant, typename RangeStruct>
+void updateParticleRangeBound(RangeVariant &target, bool isMin, double value, double minClamp) {
+  double lo = minClamp;
+  double hi = minClamp;
+  if (const auto *scalar = std::get_if<double>(&target)) {
+    lo = *scalar;
+    hi = *scalar;
+  } else if (const auto *range = std::get_if<RangeStruct>(&target)) {
+    lo = range->min;
+    hi = range->max;
+  }
+  const double clamped = std::max(minClamp, value);
+  if (isMin) {
+    lo = clamped;
+    if (hi < lo) {
+      hi = lo;
+    }
+  } else {
+    hi = clamped;
+    if (lo > hi) {
+      lo = hi;
+    }
+  }
+  RangeStruct next;
+  next.min = lo;
+  next.max = hi;
+  next.omittedFields_.reset();
+  target = next;
+}
+
+} // namespace
+
+bool EditorController::addParticleEmitter(const QString &preset) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Particle emitters are supported in 3D scenes only");
+    }
+    const auto &doc = typedDocument();
+    const auto authored = findActiveAuthoredEntity(doc, selected_);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (!entity.particles.has_value()) {
+      entity.particles = schema::NativeGameParticles{};
+    }
+    if (entity.particles->emitters.size() >= 8) {
+      throw Error("validation_error", "Entity already has the maximum of 8 particle emitters");
+    }
+    const QString base =
+        preset.trimmed().isEmpty() ? QStringLiteral("sparks") : preset.trimmed().toLower();
+    std::unordered_set<std::string> usedIds;
+    for (const auto &em : entity.particles->emitters) {
+      usedIds.insert(em.id);
+    }
+    QString emitterId;
+    for (int suffix = 1; suffix <= 64; ++suffix) {
+      const QString candidate = QStringLiteral("%1-%2").arg(base).arg(suffix);
+      if (!usedIds.contains(candidate.toStdString())) {
+        emitterId = candidate;
+        break;
+      }
+    }
+    if (emitterId.isEmpty()) {
+      throw Error("validation_error", "Could not allocate a unique particle emitter ID");
+    }
+    entity.particles->emitters.push_back(ParticleEmitterModel::makePresetEmitter(emitterId, base));
+    entity.particles->omittedFields_.reset();
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, selected_);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::removeParticleEmitter(const QString &emitterId) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Particle emitters are supported in 3D scenes only");
+    }
+    const auto &doc = typedDocument();
+    const auto authored = findActiveAuthoredEntity(doc, selected_);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (!entity.particles.has_value()) {
+      throw Error("validation_error", "Selected entity has no particles component");
+    }
+    const std::string targetId = emitterId.toStdString();
+    auto &emitters = entity.particles->emitters;
+    const auto it = std::find_if(emitters.begin(), emitters.end(),
+                                 [&](const auto &em) { return em.id == targetId; });
+    if (it == emitters.end()) {
+      throw Error("validation_error", "Particle emitter not found: " + targetId);
+    }
+    emitters.erase(it);
+    if (emitters.empty()) {
+      entity.particles.reset();
+    } else {
+      entity.particles->omittedFields_.reset();
+    }
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, selected_);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::applyParticlePreset(const QString &emitterId, const QString &preset) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Particle emitters are supported in 3D scenes only");
+    }
+    const auto &doc = typedDocument();
+    const auto authored = findActiveAuthoredEntity(doc, selected_);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (!entity.particles.has_value()) {
+      throw Error("validation_error", "Selected entity has no particles component");
+    }
+    const std::string targetId = emitterId.toStdString();
+    auto &emitters = entity.particles->emitters;
+    const auto it = std::find_if(emitters.begin(), emitters.end(),
+                                 [&](const auto &em) { return em.id == targetId; });
+    if (it == emitters.end()) {
+      throw Error("validation_error", "Particle emitter not found: " + targetId);
+    }
+    *it = ParticleEmitterModel::makePresetEmitter(emitterId, preset);
+    entity.particles->omittedFields_.reset();
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, selected_);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::editParticleEmitterField(const QString &emitterId, const QString &field,
+                                                const QVariant &value) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Particle emitters are supported in 3D scenes only");
+    }
+    const auto &doc = typedDocument();
+    const auto authored = findActiveAuthoredEntity(doc, selected_);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (!entity.particles.has_value()) {
+      throw Error("validation_error", "Selected entity has no particles component");
+    }
+    const std::string targetId = emitterId.toStdString();
+    auto &emitters = entity.particles->emitters;
+    const auto it = std::find_if(emitters.begin(), emitters.end(),
+                                 [&](const auto &em) { return em.id == targetId; });
+    if (it == emitters.end()) {
+      throw Error("validation_error", "Particle emitter not found: " + targetId);
+    }
+
+    auto &em = *it;
+    auto requireDouble = [&](const QVariant &v) -> double {
+      bool ok = false;
+      const double num = v.toDouble(&ok);
+      if (!ok || !std::isfinite(num)) {
+        throw Error("validation_error", "Expected finite number for particle field");
+      }
+      return num;
+    };
+
+    if (field == QLatin1StringView("playOnStart")) {
+      em.playOnStart = value.toBool();
+    } else if (field == QLatin1StringView("duration")) {
+      em.duration = requireDouble(value);
+    } else if (field == QLatin1StringView("loop")) {
+      em.loop = value.toBool();
+    } else if (field == QLatin1StringView("rate")) {
+      em.rate = requireDouble(value);
+    } else if (field == QLatin1StringView("maxParticles")) {
+      bool ok = false;
+      const int count = value.toInt(&ok);
+      if (!ok || count < 1) {
+        throw Error("validation_error", "Expected positive integer for maxParticles");
+      }
+      em.maxParticles = count;
+    } else if (field == QLatin1StringView("shapeKind")) {
+      const QString kind = value.toString().trimmed().toLower();
+      if (kind == QLatin1StringView("point")) {
+        schema::NativeGameParticleEmitterShapePoint shape;
+        shape.kind = "point";
+        shape.omittedFields_.reset();
+        em.shape = shape;
+      } else if (kind == QLatin1StringView("sphere")) {
+        schema::NativeGameParticleEmitterShapeSphere shape;
+        shape.kind = "sphere";
+        shape.radius = 0.5;
+        shape.fromSurface = false;
+        shape.omittedFields_.reset();
+        em.shape = shape;
+      } else if (kind == QLatin1StringView("cone")) {
+        schema::NativeGameParticleEmitterShapeCone shape;
+        shape.kind = "cone";
+        shape.angle = 25.0;
+        shape.radius = 0.25;
+        shape.omittedFields_.reset();
+        em.shape = shape;
+      } else if (kind == QLatin1StringView("box")) {
+        schema::NativeGameParticleEmitterShapeBox shape;
+        shape.kind = "box";
+        shape.size = schema::NativeGameParticleEmitterShapeBoxSize{1.0, 1.0, 1.0};
+        shape.omittedFields_.reset();
+        em.shape = shape;
+      } else {
+        throw Error("validation_error", "Unknown particle shape kind: " + kind.toStdString());
+      }
+    } else if (field == QLatin1StringView("space")) {
+      const QString spaceStr = value.toString().trimmed().toLower();
+      if (spaceStr == QLatin1StringView("local")) {
+        em.space = schema::NativeGameParticleEmitterSpace::Local;
+      } else if (spaceStr == QLatin1StringView("world")) {
+        em.space = schema::NativeGameParticleEmitterSpace::World;
+      } else {
+        throw Error("validation_error", "Unknown particle space: " + spaceStr.toStdString());
+      }
+    } else if (field == QLatin1StringView("lifetimeMin")) {
+      updateParticleRangeBound<schema::NativeGameParticleEmitterLifetime,
+                               schema::NativeGameParticleEmitterLifetimeOption1>(
+          em.lifetime, true, requireDouble(value), 0.01);
+    } else if (field == QLatin1StringView("lifetimeMax")) {
+      updateParticleRangeBound<schema::NativeGameParticleEmitterLifetime,
+                               schema::NativeGameParticleEmitterLifetimeOption1>(
+          em.lifetime, false, requireDouble(value), 0.01);
+    } else if (field == QLatin1StringView("speedMin")) {
+      updateParticleRangeBound<schema::NativeGameParticleEmitterSpeed,
+                               schema::NativeGameParticleEmitterSpeedOption1>(
+          em.speed, true, requireDouble(value), 0.0);
+    } else if (field == QLatin1StringView("speedMax")) {
+      updateParticleRangeBound<schema::NativeGameParticleEmitterSpeed,
+                               schema::NativeGameParticleEmitterSpeedOption1>(
+          em.speed, false, requireDouble(value), 0.0);
+    } else if (field == QLatin1StringView("sizeMin")) {
+      updateParticleRangeBound<schema::NativeGameParticleEmitterSize,
+                               schema::NativeGameParticleEmitterSizeOption1>(
+          em.size, true, requireDouble(value), 0.0);
+    } else if (field == QLatin1StringView("sizeMax")) {
+      updateParticleRangeBound<schema::NativeGameParticleEmitterSize,
+                               schema::NativeGameParticleEmitterSizeOption1>(
+          em.size, false, requireDouble(value), 0.0);
+    } else if (field == QLatin1StringView("color")) {
+      em.color = value.toString().trimmed().toStdString();
+    } else if (field == QLatin1StringView("opacity")) {
+      em.opacity = requireDouble(value);
+    } else if (field == QLatin1StringView("gravityX")) {
+      em.gravity.x = requireDouble(value);
+      em.gravity.omittedFields_.reset();
+    } else if (field == QLatin1StringView("gravityY")) {
+      em.gravity.y = requireDouble(value);
+      em.gravity.omittedFields_.reset();
+    } else if (field == QLatin1StringView("gravityZ")) {
+      em.gravity.z = requireDouble(value);
+      em.gravity.omittedFields_.reset();
+    } else if (field == QLatin1StringView("drag")) {
+      em.drag = requireDouble(value);
+    } else if (field == QLatin1StringView("blend")) {
+      const QString blendStr = value.toString().trimmed().toLower();
+      if (blendStr == QLatin1StringView("additive")) {
+        em.blend = schema::NativeGameParticleEmitterBlend::Additive;
+      } else if (blendStr == QLatin1StringView("alpha") ||
+                 blendStr == QLatin1StringView("normal")) {
+        em.blend = schema::NativeGameParticleEmitterBlend::Normal;
+      } else {
+        throw Error("validation_error", "Unknown particle blend mode: " + blendStr.toStdString());
+      }
+    } else if (field == QLatin1StringView("unlit")) {
+      em.unlit = value.toBool();
+    } else {
+      throw Error("validation_error", "Unknown particle emitter field: " + field.toStdString());
+    }
+    em.omittedFields_.reset();
+    entity.particles->omittedFields_.reset();
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, selected_);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::ensureAnimator3D(const QString &entityId) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Animator3D is supported in 3D scenes only");
+    }
+    const auto &doc = typedDocument();
+    const QString targetId =
+        entityId.trimmed().isEmpty()
+            ? (selected_.isEmpty() ? animationGraphModel_.targetEntityId() : selected_)
+            : entityId.trimmed();
+    if (targetId.isEmpty()) {
+      throw Error("validation_error", "Select a 3D entity first");
+    }
+    const auto authored = findActiveAuthoredEntity(doc, targetId);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (entity.animator3d.has_value()) {
+      return true;
+    }
+    schema::NativeGameAnimator3D anim;
+    anim.clips.emplace("idle", "clip:0");
+    anim.initialClip = "idle";
+    anim.playbackRate = 1.0;
+    anim.loop = true;
+    anim.omittedFields_.reset();
+    entity.animator3d = std::move(anim);
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, targetId);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::addAnimationState(const QString &stateName, const QString &gltfClipName) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Animator3D is supported in 3D scenes only");
+    }
+    const auto &doc = typedDocument();
+    const QString targetId = animationGraphModel_.targetEntityId().isEmpty()
+                                 ? selected_
+                                 : animationGraphModel_.targetEntityId();
+    if (targetId.isEmpty()) {
+      throw Error("validation_error", "No animated entity selected");
+    }
+    const auto authored = findActiveAuthoredEntity(doc, targetId);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (!entity.animator3d.has_value()) {
+      throw Error("validation_error", "Target entity has no animator3d component");
+    }
+    const std::string stateStd = stateName.trimmed().toStdString();
+    if (stateStd.empty()) {
+      throw Error("validation_error", "Animation state name is required");
+    }
+    auto &anim = *entity.animator3d;
+    if (anim.clips.contains(stateStd)) {
+      throw Error("validation_error", "Animation state already exists: " + stateStd);
+    }
+    const QString trimmedClip = gltfClipName.trimmed();
+    const std::string clipStd =
+        trimmedClip.isEmpty() ? std::string("clip:0") : trimmedClip.toStdString();
+    anim.clips.emplace(stateStd, clipStd);
+    if (anim.initialClip.empty()) {
+      anim.initialClip = stateStd;
+    }
+    anim.omittedFields_.reset();
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, targetId);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::updateAnimationState(const QString &oldStateName,
+                                            const QString &newStateName,
+                                            const QString &gltfClipName) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Animator3D is supported in 3D scenes only");
+    }
+    const auto &doc = typedDocument();
+    const QString targetId = animationGraphModel_.targetEntityId().isEmpty()
+                                 ? selected_
+                                 : animationGraphModel_.targetEntityId();
+    if (targetId.isEmpty()) {
+      throw Error("validation_error", "No animated entity selected");
+    }
+    const auto authored = findActiveAuthoredEntity(doc, targetId);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (!entity.animator3d.has_value()) {
+      throw Error("validation_error", "Target entity has no animator3d component");
+    }
+    auto &anim = *entity.animator3d;
+    const std::string oldStd = oldStateName.trimmed().toStdString();
+    const auto it = anim.clips.find(oldStd);
+    if (it == anim.clips.end()) {
+      throw Error("validation_error", "Animation state not found: " + oldStd);
+    }
+    const std::string newStd =
+        newStateName.trimmed().isEmpty() ? oldStd : newStateName.trimmed().toStdString();
+    const std::string clipStd =
+        gltfClipName.trimmed().isEmpty() ? it->second : gltfClipName.trimmed().toStdString();
+    if (newStd != oldStd) {
+      if (anim.clips.contains(newStd)) {
+        throw Error("validation_error", "Animation state already exists: " + newStd);
+      }
+      anim.clips.erase(it);
+      anim.clips.emplace(newStd, clipStd);
+      if (anim.initialClip == oldStd) {
+        anim.initialClip = newStd;
+      }
+    } else {
+      it->second = clipStd;
+    }
+    anim.omittedFields_.reset();
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, targetId);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::removeAnimationState(const QString &stateName) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Animator3D is supported in 3D scenes only");
+    }
+    const auto &doc = typedDocument();
+    const QString targetId = animationGraphModel_.targetEntityId().isEmpty()
+                                 ? selected_
+                                 : animationGraphModel_.targetEntityId();
+    if (targetId.isEmpty()) {
+      throw Error("validation_error", "No animated entity selected");
+    }
+    const auto authored = findActiveAuthoredEntity(doc, targetId);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (!entity.animator3d.has_value()) {
+      throw Error("validation_error", "Target entity has no animator3d component");
+    }
+    auto &anim = *entity.animator3d;
+    const std::string stateStd = stateName.trimmed().toStdString();
+    const auto it = anim.clips.find(stateStd);
+    if (it == anim.clips.end()) {
+      throw Error("validation_error", "Animation state not found: " + stateStd);
+    }
+    anim.clips.erase(it);
+    if (anim.clips.empty()) {
+      entity.animator3d.reset();
+    } else {
+      if (anim.initialClip == stateStd) {
+        anim.initialClip = anim.clips.begin()->first;
+      }
+      anim.omittedFields_.reset();
+    }
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, targetId);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::setAnimatorInitialClip(const QString &stateName) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Animator3D is supported in 3D scenes only");
+    }
+    const auto &doc = typedDocument();
+    const QString targetId = animationGraphModel_.targetEntityId().isEmpty()
+                                 ? selected_
+                                 : animationGraphModel_.targetEntityId();
+    if (targetId.isEmpty()) {
+      throw Error("validation_error", "No animated entity selected");
+    }
+    const auto authored = findActiveAuthoredEntity(doc, targetId);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (!entity.animator3d.has_value()) {
+      throw Error("validation_error", "Target entity has no animator3d component");
+    }
+    auto &anim = *entity.animator3d;
+    const std::string stateStd = stateName.trimmed().toStdString();
+    if (!anim.clips.contains(stateStd)) {
+      throw Error("validation_error", "Initial clip must exist in animator3d clips: " + stateStd);
+    }
+    anim.initialClip = stateStd;
+    anim.omittedFields_.reset();
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, targetId);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::setAnimatorPlaybackRate(double rate) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Animator3D is supported in 3D scenes only");
+    }
+    if (!std::isfinite(rate)) {
+      throw Error("validation_error", "Playback rate must be finite");
+    }
+    const auto &doc = typedDocument();
+    const QString targetId = animationGraphModel_.targetEntityId().isEmpty()
+                                 ? selected_
+                                 : animationGraphModel_.targetEntityId();
+    if (targetId.isEmpty()) {
+      throw Error("validation_error", "No animated entity selected");
+    }
+    const auto authored = findActiveAuthoredEntity(doc, targetId);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (!entity.animator3d.has_value()) {
+      throw Error("validation_error", "Target entity has no animator3d component");
+    }
+    entity.animator3d->playbackRate = rate;
+    entity.animator3d->omittedFields_.reset();
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, targetId);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
+  }
+}
+
+bool EditorController::setAnimatorLoop(bool loop) {
+  try {
+    if (is2D()) {
+      throw Error("validation_error", "Animator3D is supported in 3D scenes only");
+    }
+    const auto &doc = typedDocument();
+    const QString targetId = animationGraphModel_.targetEntityId().isEmpty()
+                                 ? selected_
+                                 : animationGraphModel_.targetEntityId();
+    if (targetId.isEmpty()) {
+      throw Error("validation_error", "No animated entity selected");
+    }
+    const auto authored = findActiveAuthoredEntity(doc, targetId);
+    auto entity = std::get<schema::NativeGameEntity>(authored);
+    if (!entity.animator3d.has_value()) {
+      throw Error("validation_error", "Target entity has no animator3d component");
+    }
+    entity.animator3d->loop = loop;
+    entity.animator3d->omittedFields_.reset();
+
+    schema::NativeGameOperationUpdateEntity op;
+    op.kind = "updateEntity";
+    op.sceneId = sceneForActiveEntity(doc, targetId);
+    op.entity = std::move(entity);
+    op.omittedFields_.reset();
+    commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+    return true;
+  } catch (const std::exception &e) {
+    return fail(e);
   }
 }
 

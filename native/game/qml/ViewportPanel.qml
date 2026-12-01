@@ -14,6 +14,7 @@ Item {
 
     function cancelActiveDrag(): void {
         root.editor.cancelDrag()
+        root.editor.activeDragAxis = 0
         editGesture.editing = false
         editGesture.dragged = false
     }
@@ -113,6 +114,7 @@ Item {
                 objectName: "viewportEditGesture"
                 anchors.fill: parent
                 enabled: !root.playInputActive
+                hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 property real startX: 0
                 property real startY: 0
@@ -121,22 +123,42 @@ Item {
                 readonly property real dragPixelsPerUnit: 50
                 readonly property real cameraPixelsPerUnit: 100
 
+                onExited: {
+                    if (root.editor.hoveredGizmoAxis !== 0) {
+                        root.editor.hoveredGizmoAxis = 0
+                    }
+                }
+
                 onPressed: mouse => {
                     startX = mouse.x
                     startY = mouse.y
                     dragged = false
                     if (mouse.button === Qt.LeftButton && root.editor.hasSelection) {
+                        if ((root.editor.overlaysMask & 32) !== 0) {
+                            root.editor.activeDragAxis = viewport.hitTestGizmoAxis(mouse.x, mouse.y)
+                        } else {
+                            root.editor.activeDragAxis = 0
+                        }
                         editing = root.editor.beginDrag(root.editor.transformTool)
                     }
                 }
 
                 onPositionChanged: mouse => {
+                    if (!pressed) {
+                        if ((root.editor.overlaysMask & 32) !== 0 && root.editor.hasSelection) {
+                            root.editor.hoveredGizmoAxis = viewport.hitTestGizmoAxis(mouse.x, mouse.y)
+                        } else if (root.editor.hoveredGizmoAxis !== 0) {
+                            root.editor.hoveredGizmoAxis = 0
+                        }
+                        return
+                    }
                     if (!dragged && Math.hypot(mouse.x - startX, mouse.y - startY) >= 4) {
                         dragged = true
                     }
                     if (editing) {
                         const dx = (mouse.x - startX) / dragPixelsPerUnit
                         const dy = (startY - mouse.y) / dragPixelsPerUnit
+                        const dz = root.editor.activeDragAxis === 3 ? dx : 0
                         const activeSnap = root.editor.snapEnabled
                             ? (root.editor.transformTool === "rotate"
                                 ? root.editor.snapRotate
@@ -144,7 +166,7 @@ Item {
                                     ? root.editor.snapScale
                                     : root.editor.snapMove)
                             : 0
-                        root.editor.previewDrag(dx, dy, 0, activeSnap)
+                        root.editor.previewDrag(dx, dy, dz, activeSnap)
                     } else if (pressedButtons & Qt.RightButton) {
                         root.editor.navigateCamera(
                             (startX - mouse.x) / cameraPixelsPerUnit,
@@ -171,10 +193,23 @@ Item {
                     } else if (!dragged && mouse.button === Qt.LeftButton && dist < 4) {
                         root.editor.pickViewport(mouse.x, mouse.y, additive)
                     }
+                    root.editor.activeDragAxis = 0
                     dragged = false
                 }
 
                 onCanceled: root.cancelActiveDrag()
+            }
+
+            OrientationGizmo3D {
+                id: orientationGizmo
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.topMargin: Ui.Metrics.sm
+                anchors.rightMargin: Ui.Metrics.sm
+                z: Ui.Metrics.layerOverlay
+                visible: !root.editor.is2D
+                editor: root.editor
+                viewport: viewport
             }
 
             Item {

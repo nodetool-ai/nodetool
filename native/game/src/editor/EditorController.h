@@ -1,11 +1,13 @@
 #pragma once
 #include "AddableComponentModel.h"
+#include "AnimationGraphModel.h"
 #include "AssetBrowserModel.h"
 #include "ConsoleLogModel.h"
 #include "EntityTreeModel.h"
 #include "GameAssetThumbnailProvider.h"
 #include "GameCommandRegistry.h"
 #include "InspectorModel.h"
+#include "ParticleEmitterModel.h"
 #include "ProfilerSampleModel.h"
 #include "SceneListModel.h"
 #include "ScriptListModel.h"
@@ -53,6 +55,10 @@ class EditorController final : public QObject {
   Q_PROPERTY(nodetool::game::ConsoleLogModel *consoleLogModel READ consoleLogModel CONSTANT)
   Q_PROPERTY(
       nodetool::game::ProfilerSampleModel *profilerSampleModel READ profilerSampleModel CONSTANT)
+  Q_PROPERTY(
+      nodetool::game::ParticleEmitterModel *particleEmitterModel READ particleEmitterModel CONSTANT)
+  Q_PROPERTY(
+      nodetool::game::AnimationGraphModel *animationGraphModel READ animationGraphModel CONSTANT)
   Q_PROPERTY(nodetool::game::GameCommandRegistry *commandRegistry READ commandRegistry CONSTANT)
 
   // Active scene and selection state
@@ -143,6 +149,10 @@ class EditorController final : public QObject {
       bool orthographic READ orthographic WRITE setOrthographic NOTIFY viewportSettingsChanged)
   Q_PROPERTY(
       int overlaysMask READ overlaysMask WRITE setOverlaysMask NOTIFY viewportSettingsChanged)
+  Q_PROPERTY(int hoveredGizmoAxis READ hoveredGizmoAxis WRITE setHoveredGizmoAxis NOTIFY
+                 viewportSettingsChanged)
+  Q_PROPERTY(
+      int activeDragAxis READ activeDragAxis WRITE setActiveDragAxis NOTIFY viewportSettingsChanged)
 
 public:
   explicit EditorController(QObject *parent = nullptr);
@@ -161,6 +171,8 @@ public:
   AssetBrowserModel *assetBrowserModel() noexcept { return &assetBrowserModel_; }
   ConsoleLogModel *consoleLogModel() noexcept { return &consoleLogModel_; }
   ProfilerSampleModel *profilerSampleModel() noexcept { return &profilerSampleModel_; }
+  ParticleEmitterModel *particleEmitterModel() noexcept { return &particleEmitterModel_; }
+  AnimationGraphModel *animationGraphModel() noexcept { return &animationGraphModel_; }
   GameCommandRegistry *commandRegistry() noexcept { return &commandRegistry_; }
   std::unique_ptr<GameAssetThumbnailProvider> createThumbnailProvider() const;
 
@@ -277,6 +289,10 @@ public:
   void setOrthographic(bool enabled);
   int overlaysMask() const { return overlaysMask_; }
   void setOverlaysMask(int mask);
+  int hoveredGizmoAxis() const noexcept { return hoveredGizmoAxis_; }
+  void setHoveredGizmoAxis(int axis);
+  int activeDragAxis() const noexcept { return activeDragAxis_; }
+  void setActiveDragAxis(int axis);
 
   std::shared_ptr<FrameMailbox> mailbox() const { return mailbox_; }
   Q_INVOKABLE void attachViewport(GameViewport *viewport);
@@ -316,6 +332,19 @@ public:
   Q_INVOKABLE bool removeComponent(const QString &componentKey);
   Q_INVOKABLE bool editComponentField(const QString &componentKey, const QString &fieldPath,
                                       const QVariant &value);
+  Q_INVOKABLE bool addParticleEmitter(const QString &preset = QStringLiteral("sparks"));
+  Q_INVOKABLE bool removeParticleEmitter(const QString &emitterId);
+  Q_INVOKABLE bool applyParticlePreset(const QString &emitterId, const QString &preset);
+  Q_INVOKABLE bool editParticleEmitterField(const QString &emitterId, const QString &field,
+                                            const QVariant &value);
+  Q_INVOKABLE bool ensureAnimator3D(const QString &entityId = {});
+  Q_INVOKABLE bool addAnimationState(const QString &stateName, const QString &gltfClipName);
+  Q_INVOKABLE bool updateAnimationState(const QString &oldStateName, const QString &newStateName,
+                                        const QString &gltfClipName);
+  Q_INVOKABLE bool removeAnimationState(const QString &stateName);
+  Q_INVOKABLE bool setAnimatorInitialClip(const QString &stateName);
+  Q_INVOKABLE bool setAnimatorPlaybackRate(double rate);
+  Q_INVOKABLE bool setAnimatorLoop(bool loop);
   Q_INVOKABLE QVector3D quaternionToEulerDegrees(double x, double y, double z, double w) const;
   Q_INVOKABLE QQuaternion eulerDegreesToQuaternion(double pitch, double yaw, double roll) const;
   Q_INVOKABLE bool setEntityRotationEuler(double pitch, double yaw, double roll);
@@ -377,6 +406,7 @@ signals:
   void saveStateChanged();
   void diagnosticChanged();
   void viewportSettingsChanged();
+  void cameraChanged();
   void scriptDiagnosticChanged();
   void assistantSessionChanged();
   void serverConfigChanged();
@@ -414,6 +444,8 @@ private:
   AssetBrowserModel assetBrowserModel_;
   ConsoleLogModel consoleLogModel_;
   ProfilerSampleModel profilerSampleModel_;
+  ParticleEmitterModel particleEmitterModel_;
+  AnimationGraphModel animationGraphModel_;
   GameCommandRegistry commandRegistry_;
   // Shared with QQmlEngine-owned GameAssetThumbnailProvider instances.
   std::shared_ptr<AssetPathStore> thumbnailPathStore_ = std::make_shared<AssetPathStore>();
@@ -441,7 +473,9 @@ private:
   QString pivotMode_ = QStringLiteral("center");
   bool flyCamera_ = false;
   bool orthographic_ = false;
-  int overlaysMask_ = 0xFF;
+  int overlaysMask_ = 0;
+  int hoveredGizmoAxis_ = 0;
+  int activeDragAxis_ = 0;
 
   // Tagged async 3D pick tracking (bounded)
   quint64 pickRequestSeq_ = 0;
@@ -527,6 +561,7 @@ private:
   bool repairSelectionAndScene();
   void syncModels();
   void syncSelectionModels();
+  void syncViewportOverlay();
   void syncValidationDiagnostics();
   void syncCollisionMatrixFromDocument(bool resetDefaults);
   void captureRuntimeFrameLogs(const schema::NativeFrame &frame);

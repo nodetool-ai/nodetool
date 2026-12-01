@@ -449,6 +449,18 @@ Item {
 
                 Ui.Separator {
                     Layout.fillWidth: true
+                    visible: root.editor.particleEmitterModel.hasParticlesComponent
+                }
+
+                ParticleEditor {
+                    Layout.fillWidth: true
+                    Layout.margins: Ui.Metrics.sm
+                    visible: root.editor.particleEmitterModel.hasParticlesComponent
+                    editor: root.editor
+                }
+
+                Ui.Separator {
+                    Layout.fillWidth: true
                 }
 
                 ColumnLayout {

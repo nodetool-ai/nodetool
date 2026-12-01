@@ -297,6 +297,8 @@ void GameCommandRegistry::registerDefaultCommands() {
   add("panel.scripts", "Toggle scripts panel", "Panels", "shell", "", true, true, false);
   add("panel.console", "Toggle console panel", "Panels", "shell", "", true, true, true);
   add("panel.profiler", "Toggle profiler panel", "Panels", "shell", "", true, true, true);
+  add("panel.animationGraph", "Toggle animation graph panel", "Panels", "shell", "", false, true,
+      true);
   add("panel.assistant", "Toggle assistant panel", "Panels", "shell", "", true, true, true);
   add("dock.maximize", "Maximize or restore active panel", "Panels", "shell", "", true, true, true);
 }

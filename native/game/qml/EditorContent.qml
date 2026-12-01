@@ -29,6 +29,7 @@ Item {
     readonly property bool assetsShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("assets")
     readonly property bool consoleShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("console")
     readonly property bool profilerShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("profiler")
+    readonly property bool animationGraphShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("animation-graph")
     readonly property bool assistantShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("assistant")
 
     function openCloseDialog(): void {
@@ -154,6 +155,8 @@ Item {
             root.togglePanel("console")
         } else if (commandId === "panel.profiler") {
             root.togglePanel("profiler")
+        } else if (commandId === "panel.animationGraph") {
+            root.togglePanel("animation-graph")
         } else if (commandId === "panel.assistant") {
             root.togglePanel("assistant")
         } else if (commandId === "dock.maximize") {
@@ -184,6 +187,7 @@ Item {
             dockStore.registerPanel("assets", qsTr("Assets"), "collectionsOutlined", "bottom")
             dockStore.registerPanel("console", qsTr("Console"), "article", "bottom")
             dockStore.registerPanel("profiler", qsTr("Profiler"), "showChart", "bottom")
+            dockStore.registerPanel("animation-graph", qsTr("Animation"), "hub", "bottom")
             dockStore.registerPanel("assistant", qsTr("Assistant"), "autoAwesome", "right")
             dockStore.setAvailableIds([
                 "hierarchy",
@@ -193,6 +197,7 @@ Item {
                 "assets",
                 "console",
                 "profiler",
+                "animation-graph",
                 "assistant"
             ])
         }
@@ -321,6 +326,7 @@ Item {
             assetsVisible: root.assetsShown
             consoleVisible: root.consoleShown
             profilerVisible: root.profilerShown
+            animationGraphVisible: root.animationGraphShown
             assistantVisible: root.assistantShown
             onOpenRequested: openFileDialog.open()
             onSaveRequested: root.saveWithFeedback()
@@ -340,6 +346,7 @@ Item {
             onToggleAssetsRequested: root.togglePanel("assets")
             onToggleConsoleRequested: root.togglePanel("console")
             onToggleProfilerRequested: root.togglePanel("profiler")
+            onToggleAnimationGraphRequested: root.togglePanel("animation-graph")
             onToggleAssistantRequested: root.togglePanel("assistant")
             onCommandPaletteRequested: commandPaletteDialog.open()
             onShortcutsRequested: shortcutsDialog.open()
@@ -436,6 +443,16 @@ Item {
                         root.lastExportedProfileJson = jsonText
                         toast.show(qsTr("Exported profile JSON (%1 bytes)").arg(jsonText.length))
                     }
+                }
+            }
+
+            Dock.StablePanelHost {
+                id: animationGraphHost
+                objectName: "host_animation_graph"
+                dock: dockCanvas
+                panelId: "animation-graph"
+                sourceComponent: AnimationGraphPanel {
+                    editor: root.editor
                 }
             }
 

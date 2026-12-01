@@ -5590,3 +5590,33 @@ test_host = "game-editor-gesture-tests"
 test_scope = "build/import"
 qml_callers = ["native/game/qml/Editor.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.EmptyState with conditional Loader for AssistantChatEmbed"
+
+[[file]]
+path = "native/game/qml/OrientationGizmo3D.qml"
+category = "domain"
+controls = ["Rectangle", "Shape", "Ui.Text", "Ui.EditorButton", "MouseArea"]
+signals = []
+test_host = "game-editor-gesture-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/ViewportPanel.qml"]
+replacement = "NodeTool.UiPrimitives + QtQuick.Shapes: 3D orientation gizmo using Ui.Theme colors, Ui.Metrics geometry, and Ui.EditorButton"
+
+[[file]]
+path = "native/game/qml/ParticleEditor.qml"
+category = "chrome"
+controls = ["Ui.Icon", "Ui.Text", "Ui.MenuButton", "Ui.ContextMenu", "Ui.Select", "Ui.ToolbarIconButton", "Ui.ScrollArea", "Ui.Toggle", "Ui.NumberField", "Ui.ColorField"]
+signals = []
+test_host = "game-editor-gesture-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/InspectorPanel.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.MenuButton, Ui.Select, Ui.Toggle, Ui.NumberField, Ui.ColorField, Ui.ScrollArea"
+
+[[file]]
+path = "native/game/qml/AnimationGraphPanel.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.EmptyState", "Ui.Icon", "Ui.Select", "Ui.EditorButton", "Ui.Text", "Ui.NumberField", "Ui.Toggle", "Ui.Chip", "Ui.Separator", "Flickable", "Shape", "Repeater", "MouseArea", "Ui.ScrollArea", "Ui.TextField"]
+signals = []
+test_host = "game-editor-gesture-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/EditorContent.qml"]
+replacement = "NodeTool.UiPrimitives + QtQuick.Shapes: Ui.Select, Ui.NumberField, Ui.Toggle, Ui.Chip, Ui.TextField, Ui.EditorButton, Shape"
