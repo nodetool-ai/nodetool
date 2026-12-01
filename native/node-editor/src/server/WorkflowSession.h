@@ -1,15 +1,18 @@
 #pragma once
+#include "../document/WorkflowMerge.h"
 #include "../run/PartialRunPlanner.h"
 #include "WorkflowAutosave.h"
 #include "AccountJobs.h"
 #include "ReconnectPolicy.h"
 #include "../run/GenerationHistory.h"
-#include <QJsonObject>
-#include <QJsonArray>
+#include <QJsonObject> // json-boundary: REST/tRPC/MsgPack/Q_PROPERTY wire types
+#include <QJsonArray> // json-boundary: legacy JSON overloads and tRPC wire types
 #include <QStringList>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QTimer>
+#include <QVariant>
+#include <QVector>
 #include <QWebSocket>
 #include <QSet>
 #include <chrono>
@@ -22,15 +25,15 @@ namespace nodetool::node_editor {
 // format.
 class WorkflowSession final : public QObject {
   Q_OBJECT
-  Q_PROPERTY(QJsonObject workflow READ workflow NOTIFY workflowChanged)
-  Q_PROPERTY(QJsonObject catalog READ catalog NOTIFY catalogChanged)
+  Q_PROPERTY(QJsonObject workflow READ workflow NOTIFY workflowChanged) // json-boundary: QML workflow snapshot property
+  Q_PROPERTY(QJsonObject catalog READ catalog NOTIFY catalogChanged) // json-boundary: QML catalog payload property
   Q_PROPERTY(bool dirty READ dirty NOTIFY stateChanged)
   Q_PROPERTY(bool saving READ saving NOTIFY stateChanged)
   Q_PROPERTY(bool remoteLoading READ remoteLoading NOTIFY stateChanged)
   Q_PROPERTY(bool autosaveEnabled READ autosaveEnabled WRITE setAutosaveEnabled NOTIFY stateChanged)
   Q_PROPERTY(QString autosaveState READ autosaveState NOTIFY stateChanged)
   Q_PROPERTY(bool conflictPending READ conflictPending NOTIFY stateChanged)
-  Q_PROPERTY(QJsonObject conflictWorkflow READ conflictWorkflow NOTIFY stateChanged)
+  Q_PROPERTY(QJsonObject conflictWorkflow READ conflictWorkflow NOTIFY stateChanged) // json-boundary: QML remote conflict workflow property
   Q_PROPERTY(QVariantList mergeConflicts READ mergeConflicts NOTIFY stateChanged)
   Q_PROPERTY(bool serverBound READ serverBound NOTIFY stateChanged)
   Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
@@ -61,7 +64,8 @@ public:
   // Whether the in-process runner supports this node's type and the open
   // workflow may run in process. The runner writes into Personal's folder, so
   // a workflow of another project runs on the server.
-  bool runsLocally(const QJsonObject &node) const;
+  bool runsLocallyTyped(const schema::GraphNode &node) const;
+  bool runsLocally(const QJsonObject &node) const; // json-boundary: legacy JSON overload
   // The tab's project: empty for Personal. Every socket open sends it as
   // set_open_project, and a change sends it again while the socket is open, so
   // the server watches that project's folder for this connection.
@@ -69,16 +73,17 @@ public:
   QString openProject() const { return m_openProject; }
   // The project a run of `snapshot` belongs to: its project_id, otherwise the
   // tab's project. Empty, "default" and "personal:<user>" name Personal.
-  QString runProject(const QJsonObject &snapshot) const;
+  QString runProjectTyped(const schema::WorkflowResponse &snapshot) const;
+  QString runProject(const QJsonObject &snapshot) const; // json-boundary: legacy JSON overload
   static bool isPersonalProject(const QString &projectId);
   bool runsInProcess(const QString &jobId) const { return m_inProcessRuns.contains(jobId); }
-  QJsonObject workflow() const;
+  QJsonObject workflow() const; // json-boundary: persisted workflow wire snapshot
   // The host invalidates synchronously. Only a snapshot reader serializes.
-  void setSnapshotProvider(std::function<QJsonObject()> provider);
+  void setSnapshotProvider(std::function<QJsonObject()> provider); // json-boundary: persisted workflow wire snapshot
   void documentChanged();
   // Emits a pending documentChanged() notification now instead of in its queued turn.
   void flushDocumentNotification();
-  QJsonObject catalog() const { return m_catalog; }
+  QJsonObject catalog() const { return m_catalog; } // json-boundary: REST catalog wire payload
   bool dirty() const { return m_dirty; }
   bool saving() const { return m_saving; }
   bool remoteLoading() const { return m_remoteLoading; }
@@ -87,17 +92,17 @@ public:
   void setAutosaveDelay(int milliseconds) { m_autosave.setDelay(milliseconds); }
   QString autosaveState() const { return m_autosaveState; }
   bool conflictPending() const { return m_conflictPending; }
-  QJsonObject conflictWorkflow() const { return m_remoteWorkflow; }
+  QJsonObject conflictWorkflow() const { return m_remoteWorkflow; } // json-boundary: REST remote workflow wire payload
   // Units the local draft kept after an operation-level merge: kind, id, label,
   // reason and remoteDeleted.
   QVariantList mergeConflicts() const { return m_mergeConflicts; }
   // Applies a merged graph to the host document as one undoable edit. Returns
   // false when the document refuses it. Without an applier the session
   // replaces its own snapshot.
-  void setGraphApplier(std::function<bool(const QJsonObject &)> applier) { m_graphApplier = std::move(applier); }
+  void setGraphApplier(std::function<bool(const QJsonObject &)> applier) { m_graphApplier = std::move(applier); } // json-boundary: document replaceGraph command boundary
   bool serverBound() const { return !m_id.isEmpty() && !m_revision.isEmpty(); }
   void setVersionRestoreBusy(bool busy) { m_saving = busy; emit stateChanged(); if (!busy) { refreshRemoteWorkflow(); } }
-  void acknowledgeRestoredVersion(const QJsonObject &response);
+  void acknowledgeRestoredVersion(const QJsonObject &response); // json-boundary: tRPC restore wire response
   Q_INVOKABLE void flushAutosave();
   // Saves a "Before execution" checkpoint version, then calls done(true). Calls done(false) when
   // the document changed meanwhile, so the caller must not run it. Runs that need no checkpoint
@@ -116,21 +121,29 @@ public:
   Q_INVOKABLE void disconnectFromServer();
   Q_INVOKABLE void loadCatalog();
   Q_INVOKABLE void openWorkflow(const QString &id);
-  Q_INVOKABLE void setSnapshot(const QJsonObject &snapshot);
+  Q_INVOKABLE void setSnapshot(const QJsonObject &snapshot); // json-boundary: persisted workflow wire snapshot
   Q_INVOKABLE void save();
   // Returns the client-generated job ID. Never automatically resubmits a run.
-  Q_INVOKABLE QString run(const QJsonObject &snapshot,
-                          const QJsonObject &params = {});
+  QString runTyped(const schema::WorkflowResponse &snapshot,
+                   const QJsonObject &params = {}); // json-boundary: dynamic run params map
+  Q_INVOKABLE QString run(const QJsonObject &snapshot, // json-boundary: legacy JSON overload
+                          const QJsonObject &params = {}); // json-boundary: dynamic run params map
   // Plans targets through the web-compatible generation resolver.
-  QString runSelected(const QJsonObject &snapshot, const QStringList &nodeIds,
-                      const QJsonArray &metadata, const QJsonObject &params = {});
+  QString runSelectedTyped(const schema::WorkflowResponse &snapshot, const QStringList &nodeIds,
+                           const QHash<QString, schema::NodeMetadata> &metadata,
+                           const QJsonObject &params = {}); // json-boundary: dynamic run params map
+  QString runSelected(const QJsonObject &snapshot, const QStringList &nodeIds, // json-boundary: legacy JSON overload
+                      const QJsonArray &metadata, const QJsonObject &params = {}); // json-boundary: legacy JSON overload
   // Plans an edit preview: computed upstream nodes outside nodeIds reuse their
   // current generation (PartialRunPlanner::setPreview). A localOnly preview
   // runs only in process and fails without an error message, as the web's
   // browser preview does.
-  QString runPreview(const QJsonObject &snapshot, const QStringList &nodeIds,
-                     const QJsonArray &metadata, bool localOnly = false);
-  void setNodeMetadata(const QJsonArray &metadata) { m_runMetadata = metadata; }
+  QString runPreviewTyped(const schema::WorkflowResponse &snapshot, const QStringList &nodeIds,
+                          const QHash<QString, schema::NodeMetadata> &metadata, bool localOnly = false);
+  QString runPreview(const QJsonObject &snapshot, const QStringList &nodeIds, // json-boundary: legacy JSON overload
+                     const QJsonArray &metadata, bool localOnly = false); // json-boundary: legacy JSON overload
+  void setTypedNodeMetadata(const QVector<schema::NodeMetadata> &metadata);
+  void setNodeMetadata(const QJsonArray &metadata); // json-boundary: legacy JSON overload
   void clearGenerations() { m_history.setWorkflow(schema::WorkflowResponse{}); m_generations.clear(); }
   GenerationHistory *generationHistory() { return &m_history; }
   PartialRunPlan lastPartialPlan() const { return m_lastPlan; }
@@ -139,7 +152,7 @@ public:
   // web's update_node_properties command does: a node that reads its
   // properties while it runs uses the values from its next block. Returns
   // false when the run is unknown or finished, or the change was not sent.
-  bool updateNodeProperties(const QString &jobId, const QString &nodeId, const QJsonObject &properties);
+  bool updateNodeProperties(const QString &jobId, const QString &nodeId, const QJsonObject &properties); // json-boundary: dynamic node property patch
   Q_INVOKABLE void cancelJob(const QString &jobId);
   Q_INVOKABLE void reconnectRuns();
   // Retries the socket now, like the web's retryNow: a pending wait is cancelled, the attempt count
@@ -159,15 +172,15 @@ public:
   void setReconnectPolicy(const ReconnectPolicy &policy) { m_reconnectPolicy = policy; }
   // Static preflight of the stored workflow (POST /api/sdk/v1/preflight). done gets
   // the summary's cost object, or an error. Needs a server-bound workflow.
-  void preflightCost(std::function<void(QJsonObject, QString)> done);
+  void preflightCost(std::function<void(QJsonObject, QString)> done); // json-boundary: REST preflight wire response
   // The account's generations.list page, newest first.
-  void listGenerations(std::function<void(QJsonArray, QString)> done);
+  void listGenerations(std::function<void(QJsonArray, QString)> done); // json-boundary: tRPC generations.list wire response
   // The account balance from GET /api/<provider>/credits, provider fal or kie.
   // done gets the response, or an error when the server sent none (no key, 204).
-  void providerCredits(const QString &provider, std::function<void(QJsonObject, QString)> done);
+  void providerCredits(const QString &provider, std::function<void(QJsonObject, QString)> done); // json-boundary: REST provider credits wire response
   // A FAL endpoint's historical per-run cost (POST /api/fal/pricing/estimate).
   // done gets the response, or an error when the server has no estimate.
-  void falPricingEstimate(const QString &endpointId, std::function<void(QJsonObject, QString)> done);
+  void falPricingEstimate(const QString &endpointId, std::function<void(QJsonObject, QString)> done); // json-boundary: REST fal pricing wire response
 signals:
   void workflowChanged();
   void generationsChanged();
@@ -178,11 +191,11 @@ signals:
   void errorOccurred(QString message);
   void saveConflict(QString workflowId);
   void saved(QString workflowId);
-  void runEvent(QString jobId, QJsonObject event);
+  void runEvent(QString jobId, QJsonObject event); // json-boundary: MsgPack/local run event wire signal
   void runSubmitted(QString jobId);
   void systemStatsChanged();
   // A `prediction` message: a provider call of any run on this socket.
-  void predictionReceived(QJsonObject message);
+  void predictionReceived(QJsonObject message); // json-boundary: MsgPack prediction wire signal
   // An automatic reconnect was queued as attempt number `attempt`, to start after `delayMs`.
   void reconnectScheduled(int attempt, int delayMs);
   // A `workspacefile` resource change: files in the workspace with this id
@@ -191,31 +204,53 @@ signals:
   // A `documentfile` resource change: the file of a workflow or timeline
   // became invalid, went missing or is fine again. `resource` carries id,
   // type, project_id, file_path and file_error.
-  void documentFileChanged(QJsonObject resource);
+  void documentFileChanged(QJsonObject resource); // json-boundary: MsgPack documentfile wire signal
 
 private:
+  struct TrackedRun {
+    QString workflowId;
+    QString name;
+    QString status;
+    QVariant error;
+    QVariant startedAt;
+    QVariant queuePosition;
+    double lastSeq = 0.0;
+    quint64 edit = 0;
+    quint64 order = 0;
+    bool terminal = false;
+    bool uncertain = false;
+    bool hasQueuePosition = false;
+    bool hasError = false;
+    bool hasUncertain = false;
+  };
   QSharedPointer<AccountJobs> m_accountJobs;
-  QString planAndSubmit(const QJsonObject &snapshot, const QStringList &nodeIds,
-                        const QJsonArray &metadata, const QJsonObject &params, bool preview, bool localOnly);
-  QString submitRun(const QJsonObject &snapshot, const QJsonObject &params,
-                    const QJsonObject &fullSnapshot, const QJsonArray &metadata,
-                    const QStringList &executed, bool localOnly = false);
+  QString planAndSubmitTyped(const schema::WorkflowResponse &snapshot, const QStringList &nodeIds,
+                             const QHash<QString, schema::NodeMetadata> &metadata,
+                             const QJsonObject &params, bool preview, bool localOnly); // json-boundary: dynamic run params map
+  QString submitRunTyped(const schema::WorkflowResponse &snapshot, const QJsonObject &params, // json-boundary: dynamic run params map
+                         const schema::WorkflowResponse &fullSnapshot,
+                         const QHash<QString, schema::NodeMetadata> &metadata,
+                         const QStringList &executed, bool localOnly = false);
+  QString submitRunJson(const QJsonObject &snapshot, const QJsonObject &params, // json-boundary: MsgPack/GraphRunner run submission payload
+                        const schema::WorkflowResponse &fullSnapshot,
+                        const QHash<QString, schema::NodeMetadata> &metadata,
+                        const QStringList &executed, bool localOnly = false);
   void openSocket();
   void socketClosed();
   void scheduleReconnect();
   void clearConflict();
   void submitAutosave(bool checkpoint, std::function<void(bool)> done);
-  void externalWorkflowChange(const QJsonObject &event);
-  bool mergeRemoteWorkflow(const QJsonObject &remote, const QJsonArray &ops);
+  void externalWorkflowChange(const QJsonObject &event); // json-boundary: MsgPack resource_change wire event
+  bool mergeRemoteWorkflow(const QJsonObject &remote, const QList<MergeOpTouch> &ops); // json-boundary: REST remote workflow wire object
   WorkflowAutosave m_autosave;
-  std::function<bool(const QJsonObject &)> m_graphApplier;
+  std::function<bool(const QJsonObject &)> m_graphApplier; // json-boundary: document replaceGraph command boundary
   QVariantList m_mergeConflicts;
   // Ops from workflow notices since the last comparison. A notice without ops
   // replaces the whole document and so rules out an operation-level merge.
-  QJsonArray m_pendingOps;
+  QList<MergeOpTouch> m_pendingOps;
   bool m_pendingWithoutOps = false;
   QString m_autosaveState = "saved";
-  QJsonObject m_remoteWorkflow;
+  QJsonObject m_remoteWorkflow; // json-boundary: REST remote workflow wire snapshot
   bool m_conflictPending = false, m_remoteLoading = false, m_remoteAgain = false, m_flushAgain = false;
   // The compared server revision a deferred Keep local applies to.
   QString m_keepLocalRevision;
@@ -223,17 +258,17 @@ private:
   quint64 m_remoteEpoch = 0;
   ExecutionGenerationStore m_generations;
   GenerationHistory m_history;
-  QJsonArray m_runMetadata;
+  QHash<QString, schema::NodeMetadata> m_runMetadata;
   PartialRunPlan m_lastPlan;
-  using Callback = std::function<void(QJsonObject, int, QString)>;
+  using Callback = std::function<void(QJsonObject, int, QString)>; // json-boundary: REST/tRPC HTTP wire callback
   void request(const QByteArray &method, const QString &path,
-               const QJsonObject &body, Callback callback);
-  bool send(const QString &command, const QJsonObject &data);
+               const QJsonObject &body, Callback callback); // json-boundary: REST/tRPC HTTP wire boundary
+  bool send(const QString &command, const QJsonObject &data); // json-boundary: WebSocket MsgPack wire boundary
   void sendOpenProject();
   QString m_openProject;
   void receive(const QByteArray &bytes);
   // Run events from the server and from the in-process runner.
-  void ingestRunEvent(QJsonObject event);
+  void ingestRunEvent(QJsonObject event); // json-boundary: MsgPack/local run event wire decode
   void receiveLocal(const QString &jobId, const QString &workflowId, const QByteArray &json);
   struct LocalRunRelay;
   std::shared_ptr<gr::GraphRunner> m_localRunner;
@@ -243,12 +278,12 @@ private:
   QWebSocket m_socket;
   QUrl m_base;
   QString m_token, m_userId, m_id, m_revision;
-    std::function<QJsonObject()> m_snapshotProvider;
-    mutable QJsonObject m_workflow;
-    mutable quint64 m_snapshotEdit = 0;
-    bool m_documentNotificationPending = false;
-    QJsonObject m_catalog, m_persistedWorkflow;
-  QHash<QString, QJsonObject> m_runs;
+  std::function<QJsonObject()> m_snapshotProvider; // json-boundary: persisted workflow wire snapshot
+  mutable QJsonObject m_workflow; // json-boundary: persisted workflow wire snapshot
+  mutable quint64 m_snapshotEdit = 0;
+  bool m_documentNotificationPending = false;
+  QJsonObject m_catalog, m_persistedWorkflow; // json-boundary: REST catalog & persisted workflow wire snapshots
+  QHash<QString, TrackedRun> m_runs;
   quint64 m_queueOrder = 0;
   QVariantMap m_systemStats;
   quint64 m_epoch = 0, m_documentEpoch = 0, m_loadEpoch = 0, m_edit = 0;

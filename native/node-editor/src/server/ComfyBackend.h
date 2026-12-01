@@ -1,15 +1,62 @@
 #pragma once
-#include <QJsonArray>
-#include <QJsonObject>
+#include "../model/generated/NodeEditorSchema.h"
+#include <QJsonArray> // json-boundary: legacy JSON overloads and Comfy API wire types
+#include <QJsonObject> // json-boundary: legacy JSON overloads and Comfy API wire types
 #include <QNetworkAccessManager>
 #include <QObject>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
+#include <QVector>
 #include <functional>
 #include <optional>
 
 namespace nodetool::node_editor {
+
+struct ComfyServerStatus {
+    QString version;
+    QString device;
+    QStringList checkpoints;
+    QStringList diffusionModels;
+    QStringList loras;
+    bool hasCheckpoints = false;
+    bool hasDiffusionModels = false;
+    bool hasLoras = false;
+    QJsonObject raw; // json-boundary: legacy status() facade
+
+    static ComfyServerStatus fromJson(const QJsonObject &status); // json-boundary: Comfy server-status HTTP wire decode
+};
+
+struct ComfyPreset {
+    QString id;
+    QString label;
+    QString profileName;
+    double minHourlyUsd = 0.0;
+    double maxHourlyUsd = 0.0;
+    int maxLifetimeMinutes = 0;
+    QStringList gpus;
+
+    static ComfyPreset fromJson(const QJsonObject &preset); // json-boundary: worker.comfyPresets tRPC wire decode
+};
+
+struct ComfyWorkerInstance {
+    QString id;
+    QString profileName;
+    QString status;
+    QString wsUrl;
+    QString token;
+    std::optional<double> estimatedCostUsd;
+
+    static ComfyWorkerInstance fromJson(const QJsonObject &worker); // json-boundary: worker.instances.list tRPC wire decode
+};
+
+struct ComfySavedTarget {
+    QString target;
+    QString serverUrl;
+    bool isEmpty() const { return target.isEmpty() && serverUrl.isEmpty(); }
+    QJsonObject toSettingsJson() const; // json-boundary: settings.update tRPC wire encode
+};
 
 // Pure parts of the web Comfy backend, so tests can check them without a server.
 // web/src/components/panels/ComfyTargetSelector.tsx comfyTargetLabel.
@@ -17,31 +64,41 @@ QString comfyTargetLabel(const QString &target, const QString &serverUrl, const 
 // "cloud", "server" or "worker". An unset target follows the legacy server-first rule.
 QString comfyTargetKind(const QString &target, const QString &serverUrl);
 // web/src/lib/comfy/comfyServerStatus.ts describeComfyServer and describeComfyModels.
-QString describeComfyServer(const QJsonObject &status);
-QString describeComfyModels(const QJsonObject &status);
+QString describeComfyServerTyped(const ComfyServerStatus &status);
+QString describeComfyModelsTyped(const ComfyServerStatus &status);
+QString describeComfyServer(const QJsonObject &status); // json-boundary: legacy JSON overload
+QString describeComfyModels(const QJsonObject &status); // json-boundary: legacy JSON overload
 // web/src/lib/comfy/comfyStarterGraph.ts pickStarterCheckpoint.
 QString pickStarterCheckpoint(const QStringList &checkpoints);
 // comfyStarterGraph's API-format prompt, on `checkpoint` when it is not empty.
-QJsonObject comfyStarterPrompt(const QString &checkpoint, int seed);
+QJsonObject comfyStarterPrompt(const QString &checkpoint, int seed); // json-boundary: external ComfyUI API prompt payload
 // mergeComfyCatalog in web/src/serverState/useComfyNodeMetadata.ts: the new
 // target's records, plus the previous target's comfy records it lacks, hidden,
 // because a card on the canvas still needs its metadata.
-QJsonArray nextComfyRecords(const QJsonArray &previous, const QJsonArray &incoming);
+QVector<schema::NodeMetadata> nextComfyRecordsTyped(const QVector<schema::NodeMetadata> &previous,
+                                                    const QVector<schema::NodeMetadata> &incoming);
+QJsonArray nextComfyRecords(const QJsonArray &previous, const QJsonArray &incoming); // json-boundary: legacy JSON overload
 // The base catalog with the Comfy records merged in by node type.
-QJsonArray mergeComfyCatalog(const QJsonArray &base, const QJsonArray &records);
+QVector<schema::NodeMetadata> mergeComfyCatalogTyped(const QVector<schema::NodeMetadata> &base,
+                                                     const QVector<schema::NodeMetadata> &records);
+QJsonArray mergeComfyCatalog(const QJsonArray &base, const QJsonArray &records); // json-boundary: legacy JSON overload
 // NodeMenu.tsx: a Comfy workflow offers only ComfyUI node classes and no other
 // workflow offers them. Entries of the other kind come back hidden.
-QJsonArray comfyMenuMetadata(const QJsonArray &metadata, bool comfyWorkflow);
-bool comfyWorkflow(const QJsonObject &workflow);
+QVector<schema::NodeMetadata> comfyMenuMetadataTyped(const QVector<schema::NodeMetadata> &metadata, bool comfyWorkflow);
+QJsonArray comfyMenuMetadata(const QJsonArray &metadata, bool comfyWorkflow); // json-boundary: legacy JSON overload
+bool comfyWorkflowTyped(const schema::WorkflowResponse &workflow);
+bool comfyWorkflow(const QJsonObject &workflow); // json-boundary: legacy JSON overload
 // comfyEndpointFromWsUrl in packages/compute/src/comfy-server.ts: a ComfyUI
 // pod's stored WebSocket URL as the HTTP endpoint the target points at.
 QString comfyEndpointFromWsUrl(const QString &wsUrl);
 // A Comfy preset's listed price (worker.comfyPresets hourlyUsd), such as
 // "$0.72–$1.19/hr", or one figure when the range is a single price.
-QString comfyPresetPrice(const QJsonObject &preset);
+QString comfyPresetPriceTyped(const ComfyPreset &preset);
+QString comfyPresetPrice(const QJsonObject &preset); // json-boundary: legacy JSON overload
 // The confirm text before renting a preset: GPU, price, who bills, and the
 // automatic shutdown.
-QString comfyRentConfirmText(const QJsonObject &preset);
+QString comfyRentConfirmTextTyped(const ComfyPreset &preset);
+QString comfyRentConfirmText(const QJsonObject &preset); // json-boundary: legacy JSON overload
 // The toolbar label while a rented worker starts, such as
 // "Starting MiniMax H3 worker… 3 min".
 QString comfyRentLabel(const QString &presetLabel, qint64 elapsedMs);
@@ -87,7 +144,8 @@ public:
     QString statusState() const { return statusState_; }
     QString statusText() const { return statusText_; }
     QString modelsText() const { return modelsText_; }
-    QJsonObject status() const { return status_; }
+    const ComfyServerStatus &typedStatus() const { return status_; }
+    QJsonObject status() const { return status_.raw; } // json-boundary: legacy status() facade
     // Running or attached workers: {id, name, host, wsUrl, token}.
     QVariantList workers() const;
     // The presets a worker can be rented with: {id, label, price, confirm}.
@@ -122,14 +180,15 @@ public:
     Q_INVOKABLE void selectServer(const QString &url);
     // A Comfy preset pod has no worker bridge, so it becomes a server with its URL.
     Q_INVOKABLE void selectWorker(const QString &id);
-    // GET /api/comfy/nodes. `done` gets the records or the error.
-    void loadCatalog(std::function<void(QJsonArray, QString)> done);
+    // GET /api/comfy/nodes. `done` gets the typed records or the error.
+    void loadCatalogTyped(std::function<void(QVector<schema::NodeMetadata>, QString)> done);
+    void loadCatalog(std::function<void(QJsonArray, QString)> done); // json-boundary: legacy JSON callback
     // useStartComfyWorkflow: the starter graph on one of the saved server's
     // checkpoints, saved as a new Comfy workflow. Emits workflowCreated.
     Q_INVOKABLE void createWorkflow(const QString &projectId = {});
     // The starter graph as a NodeTool graph of comfy.* nodes, from POST
     // /api/comfy/import-graph. `done` gets the graph or the error.
-    void starterGraph(std::function<void(QJsonObject, QString)> done);
+    void starterGraph(std::function<void(QJsonObject, QString)> done); // json-boundary: REST import-graph wire payload
 signals:
     void changed();
     // The target changed, so a loaded Comfy catalog is stale.
@@ -139,36 +198,36 @@ signals:
     // A rented worker is ready and the target points at it, or it was released.
     void noticeOccurred(const QString &message);
 private:
-    using Done = std::function<void(QJsonValue, QString)>;
-    void rest(const QByteArray &method, const QString &path, const QJsonObject &body, Done done);
-    void trpc(const QString &route, const QJsonObject &body, bool mutation, Done done);
-    void send(const QUrl &url, const QByteArray &method, const QJsonObject &body, bool trpcReply, Done done);
-    void apply(const QJsonObject &settings, const QJsonObject &secrets = {});
+    using Done = std::function<void(QJsonValue, QString)>; // json-boundary: REST/tRPC HTTP wire callback
+    void rest(const QByteArray &method, const QString &path, const QJsonObject &body, Done done); // json-boundary: REST HTTP wire boundary
+    void trpc(const QString &route, const QJsonObject &body, bool mutation, Done done); // json-boundary: tRPC HTTP wire boundary
+    void send(const QUrl &url, const QByteArray &method, const QJsonObject &body, bool trpcReply, Done done); // json-boundary: HTTP wire codec
+    void apply(const QJsonObject &settings, const QJsonObject &secrets = {}); // json-boundary: settings.update tRPC wire boundary
     void readSettings(std::function<void()> then = {});
     void loadWorkers();
     void pollRent();
     void endRent();
-    QJsonObject preset(const QString &id) const;
+    std::optional<ComfyPreset> preset(const QString &id) const;
     QNetworkAccessManager network_;
     QUrl origin_;
     QString token_, user_;
     QString target_, serverUrl_, workerUrl_;
     QString statusState_ = QStringLiteral("idle"), statusText_, modelsText_;
-    QJsonObject status_;
-    QJsonArray workers_;
+    ComfyServerStatus status_;
+    QVector<ComfyWorkerInstance> workers_;
     QString statusUrl_;
     quint64 epoch_ = 0;
     quint64 statusEpoch_ = 0;
     bool creating_ = false;
     bool settingsRead_ = false;
-    QJsonArray presets_;
+    QVector<ComfyPreset> presets_;
     bool runpodKey_ = false, keyStatusRead_ = false;
     // The rent in progress: its preset, its instance once the server made one,
     // when it started, and the target to return to when its worker goes.
     QString rentPreset_, rentInstance_;
     qint64 rentStarted_ = 0;
     bool rentCancelled_ = false, rentProbing_ = false;
-    QJsonObject targetBeforeRent_;
+    ComfySavedTarget targetBeforeRent_;
     QTimer rentTimer_;
     qint64 rentTimeoutMs_ = 30 * 60 * 1000;
 };

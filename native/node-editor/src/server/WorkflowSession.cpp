@@ -5,13 +5,13 @@
 #include "nodetool/host_lanes.h"
 #include <QCoreApplication>
 #include "../document/WorkflowMerge.h"
-#include <QJsonArray>
+#include <QJsonArray> // json-boundary: wire JSON array handling
 #include <QDateTime>
 #include <QBuffer>
 #include <QDir>
 #include <QImage>
 #include <QFileInfo>
-#include <QJsonDocument>
+#include <QJsonDocument> // json-boundary: HTTP/GraphRunner JSON wire codec
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include <QPointer>
@@ -27,9 +27,9 @@
 namespace nodetool::node_editor {
 namespace {
 // UI thread only. Store encoded clip bytes before bounded output previews see them.
-QJsonValue storeLocalClips(const QJsonValue &value, const QString &run) {
+QJsonValue storeLocalClips(const QJsonValue &value, const QString &run) { // json-boundary: dynamic runner output payload
   if (value.isArray()) {
-    QJsonArray items;
+    QJsonArray items; // json-boundary: dynamic runner output payload
     for (const auto &item : value.toArray()) { items.append(storeLocalClips(item, run)); }
     return items;
   }
@@ -48,7 +48,7 @@ QJsonValue storeLocalClips(const QJsonValue &value, const QString &run) {
   return object;
 }
 // A local-media:// entry the store no longer holds because its run was dropped.
-bool holdsReleasedLocalMedia(const QJsonValue &value) {
+bool holdsReleasedLocalMedia(const QJsonValue &value) { // json-boundary: dynamic generation output payload
   if (value.isArray()) {
     for (const auto &item : value.toArray()) { if (holdsReleasedLocalMedia(item)) { return true; } }
     return false;
@@ -62,9 +62,9 @@ bool holdsReleasedLocalMedia(const QJsonValue &value) {
 }
 // The runner reads inline bytes rather than process-local locators. Images
 // encode as PNG. Clips keep their original encoded bytes.
-QJsonValue inlineLocalMedia(const QJsonValue &value) {
+QJsonValue inlineLocalMedia(const QJsonValue &value) { // json-boundary: runner wire media inlining
   if (value.isArray()) {
-    QJsonArray items;
+    QJsonArray items; // json-boundary: runner wire media inlining
     for (const auto &item : value.toArray()) { items.append(inlineLocalMedia(item)); }
     return items;
   }
@@ -96,6 +96,20 @@ QJsonValue inlineLocalMedia(const QJsonValue &value) {
   }
   for (auto it = object.begin(); it != object.end(); ++it) { it.value() = inlineLocalMedia(it.value()); }
   return object;
+}
+
+QHash<QString, schema::NodeMetadata> indexMetadataJson(const QJsonArray &metadata) { // json-boundary: legacy metadata JSON decode
+  QHash<QString, schema::NodeMetadata> indexed;
+  for (const auto &entry : metadata) {
+    auto meta = schema::NodeMetadata::fromJson(entry.toObject());
+    if (!meta.node_type.isEmpty()) { indexed.insert(meta.node_type, std::move(meta)); }
+  }
+  return indexed;
+}
+
+bool isNodeBypassed(const schema::GraphNode &node) {
+  return node.ui_properties.has_value() && node.ui_properties->value.has_value() &&
+         node.ui_properties->value->get().bypassedOr(false);
 }
 QString &guestBundleOption() {
   // native-rules #14: function-static mutable guest bundle path
@@ -195,14 +209,21 @@ bool WorkflowSession::localRunnerReady() const { return m_localRunner && m_local
 bool WorkflowSession::isPersonalProject(const QString &projectId) {
   return projectId.isEmpty() || projectId == QLatin1String("default") || projectId.startsWith(QLatin1String("personal:"));
 }
-QString WorkflowSession::runProject(const QJsonObject &snapshot) const {
+QString WorkflowSession::runProjectTyped(const schema::WorkflowResponse &snapshot) const {
+  const auto id = snapshot.project_id().value_or(QString{});
+  return id.isEmpty() ? m_openProject : id;
+}
+QString WorkflowSession::runProject(const QJsonObject &snapshot) const { // json-boundary: legacy JSON overload
   const auto id = snapshot.value("project_id").toString();
   return id.isEmpty() ? m_openProject : id;
 }
-bool WorkflowSession::runsLocally(const QJsonObject &node) const {
+bool WorkflowSession::runsLocallyTyped(const schema::GraphNode &node) const {
+  return runsLocally(node.toJson());
+}
+bool WorkflowSession::runsLocally(const QJsonObject &node) const { // json-boundary: GraphRunner JSON wire check
   if (!localRunnerReady() || !isPersonalProject(runProject(workflow()))) { return false; }
-  const QJsonObject graph{{"nodes", QJsonArray{node}}, {"edges", QJsonArray{}}};
-  return m_localRunner->canRun(QJsonDocument(graph).toJson(QJsonDocument::Compact).toStdString());
+  const QJsonObject graph{{"nodes", QJsonArray{node}}, {"edges", QJsonArray{}}}; // json-boundary: GraphRunner JSON wire check
+  return m_localRunner->canRun(QJsonDocument(graph).toJson(QJsonDocument::Compact).toStdString()); // json-boundary: GraphRunner JSON wire codec
 }
 WorkflowSession::WorkflowSession(QObject *parent)
     : QObject(parent), m_autosave(this, [this] { flushAutosave(); }), m_history(&m_generations, this), m_network(this),
@@ -251,8 +272,9 @@ WorkflowSession::WorkflowSession(QObject *parent)
       emit systemStatsChanged();
     }
     for (auto i = m_runs.begin(); i != m_runs.end(); ++i) {
-      if (!i.value()["terminal"].toBool() && !m_inProcessRuns.contains(i.key())) {
-        i.value().insert("uncertain", true);
+      if (!i.value().terminal && !m_inProcessRuns.contains(i.key())) {
+        i.value().uncertain = true;
+        i.value().hasUncertain = true;
       }
     }
     emit stateChanged();
@@ -284,7 +306,7 @@ WorkflowSession::~WorkflowSession() {
     m_localRelay->session = nullptr;
   }
   for (const auto &id : m_inProcessRuns) {
-    if (!m_runs.value(id)["terminal"].toBool()) { m_localRunner->cancel(id.toStdString()); }
+    if (!m_runs.value(id).terminal) { m_localRunner->cancel(id.toStdString()); }
     LocalMediaStore::instance().releaseRun(id);
   }
 }
@@ -343,10 +365,10 @@ void WorkflowSession::openSocket() {
   m_socket.open(request);
   emit stateChanged();
 }
-void WorkflowSession::setSnapshotProvider(std::function<QJsonObject()> provider) {
+void WorkflowSession::setSnapshotProvider(std::function<QJsonObject()> provider) { // json-boundary: persisted workflow wire snapshot
     m_snapshotProvider = std::move(provider);
 }
-QJsonObject WorkflowSession::workflow() const {
+QJsonObject WorkflowSession::workflow() const { // json-boundary: persisted workflow wire snapshot
     if (m_snapshotProvider && m_snapshotEdit != m_edit) {
         m_workflow = m_snapshotProvider();
         m_snapshotEdit = m_edit;
@@ -381,44 +403,71 @@ QString WorkflowSession::jobsError() const {
 QVariantList WorkflowSession::queue() const {
     QVariantList result;
     QSet<QString> seen;
-    auto append = [&](const QString &id, QJsonObject row) {
-        row["jobId"] = id;
-        row["editedSinceError"] = row.contains("edit") && row["edit"].toDouble() != static_cast<double>(m_edit);
-        row["terminal"] = QStringList{"cancelled", "completed", "failed", "timed_out"}.contains(row["status"].toString());
-        row["stopping"] = m_accountJobs && m_accountJobs->stopping(id);
-        if (m_accountJobs && row["status"] == "completed") {
-            row["outputAssets"] = m_accountJobs->outputs(id);
+    auto append = [&](const QString &id, QVariantMap row) {
+        row.insert(QStringLiteral("jobId"), id);
+        row.insert(QStringLiteral("editedSinceError"),
+                   row.contains(QStringLiteral("edit")) &&
+                       row.value(QStringLiteral("edit")).toDouble() != static_cast<double>(m_edit));
+        const auto status = row.value(QStringLiteral("status")).toString();
+        row.insert(QStringLiteral("terminal"),
+                   QStringList{"cancelled", "completed", "failed", "timed_out"}.contains(status));
+        row.insert(QStringLiteral("stopping"), m_accountJobs && m_accountJobs->stopping(id));
+        if (m_accountJobs && status == QLatin1String("completed")) {
+            QVariantList assets;
+            for (const auto &asset : m_accountJobs->typedOutputs(id)) {
+                assets.append(asset.toVariantMap());
+            }
+            row.insert(QStringLiteral("outputAssets"), assets);
         }
-        row["local"] = m_runs.contains(id);
-        if (row["name"].toString().isEmpty()) {
+        row.insert(QStringLiteral("local"), m_runs.contains(id));
+        if (row.value(QStringLiteral("name")).toString().isEmpty()) {
             const auto current = workflow();
-            row["name"] = row["workflow_id"] == current["id"] ? current["name"].toString("Untitled") : "Untitled";
+            row.insert(QStringLiteral("name"),
+                       row.value(QStringLiteral("workflow_id")).toString() == current["id"].toString()
+                           ? current["name"].toString(QStringLiteral("Untitled"))
+                           : QStringLiteral("Untitled"));
         }
-        result.append(row.toVariantMap());
+        result.append(std::move(row));
         seen.insert(id);
     };
     if (m_accountJobs) {
-        for (const auto &value : m_accountJobs->rows()) {
-            auto row = value.toObject();
-            const auto id = row["id"].toString();
+        for (const auto &accountRow : m_accountJobs->typedRows()) {
+            auto row = accountRow.fields;
+            const auto &id = accountRow.id;
             if (m_runs.contains(id)) {
-                const auto live = m_runs.value(id);
-                for (const auto &key : {"status", "queue_position", "error", "uncertain", "order", "edit", "started_at"}) {
-                    if (live.contains(key) && (QString::fromLatin1(key) != "started_at" || row["started_at"].isNull())) {
-                        row[key] = live[key];
-                    }
+                const auto &live = m_runs.value(id);
+                row.insert(QStringLiteral("status"), live.status);
+                if (live.hasQueuePosition) { row.insert(QStringLiteral("queue_position"), live.queuePosition); }
+                if (live.hasError) { row.insert(QStringLiteral("error"), live.error); }
+                if (live.hasUncertain) { row.insert(QStringLiteral("uncertain"), live.uncertain); }
+                row.insert(QStringLiteral("order"), static_cast<double>(live.order));
+                row.insert(QStringLiteral("edit"), static_cast<double>(live.edit));
+                if (!row.contains(QStringLiteral("started_at")) || row.value(QStringLiteral("started_at")).isNull()) {
+                    row.insert(QStringLiteral("started_at"), live.startedAt);
                 }
             }
-            append(id, row);
+            append(id, std::move(row));
         }
     }
     QStringList local = m_runs.keys();
     std::sort(local.begin(), local.end(), [this](const QString &a, const QString &b) {
-        return m_runs[a]["order"].toDouble() > m_runs[b]["order"].toDouble();
+        return m_runs.value(a).order > m_runs.value(b).order;
     });
     for (const auto &id : local) {
         if (!seen.contains(id)) {
-            append(id, m_runs.value(id));
+            const auto &run = m_runs.value(id);
+            QVariantMap row;
+            row.insert(QStringLiteral("workflow_id"), run.workflowId);
+            row.insert(QStringLiteral("last_seq"), run.lastSeq);
+            row.insert(QStringLiteral("status"), run.status);
+            row.insert(QStringLiteral("name"), run.name);
+            row.insert(QStringLiteral("edit"), static_cast<double>(run.edit));
+            row.insert(QStringLiteral("started_at"), run.startedAt);
+            row.insert(QStringLiteral("order"), static_cast<double>(run.order));
+            if (run.hasQueuePosition) { row.insert(QStringLiteral("queue_position"), run.queuePosition); }
+            if (run.hasError) { row.insert(QStringLiteral("error"), run.error); }
+            if (run.hasUncertain) { row.insert(QStringLiteral("uncertain"), run.uncertain); }
+            append(id, std::move(row));
         }
     }
     return result;
@@ -509,12 +558,10 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
         if (accountEpoch != m_epoch) {
             return;
         }
-        for (const auto &value : m_accountJobs->rows()) {
-            const auto row = value.toObject();
-            const auto id = row["id"].toString();
-            if (m_runs.contains(id) && row["status"] == "cancelled") {
-                m_runs[id]["status"] = "cancelled";
-                m_runs[id]["terminal"] = true;
+        for (const auto &row : m_accountJobs->typedRows()) {
+            if (m_runs.contains(row.id) && row.status == QLatin1String("cancelled")) {
+                m_runs[row.id].status = QStringLiteral("cancelled");
+                m_runs[row.id].terminal = true;
             }
         }
         emit stateChanged();
@@ -524,8 +571,8 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
             return;
         }
         if (m_runs.contains(id)) {
-            m_runs[id]["status"] = status;
-            m_runs[id]["terminal"] = QStringList{"cancelled", "failed", "completed"}.contains(status);
+            m_runs[id].status = status;
+            m_runs[id].terminal = QStringList{"cancelled", "failed", "completed"}.contains(status);
             emit stateChanged();
         }
     });
@@ -538,7 +585,7 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
   loadCatalog();
 }
 void WorkflowSession::request(const QByteArray &method, const QString &path,
-                              const QJsonObject &body, Callback cb) {
+                              const QJsonObject &body, Callback cb) { // json-boundary: REST/tRPC HTTP wire boundary
   if (m_base.isEmpty()) {
     cb({}, 0, "Connect to a server first");
     return;
@@ -552,7 +599,7 @@ void WorkflowSession::request(const QByteArray &method, const QString &path,
   auto *reply = m_network.sendCustomRequest(
       req, method,
       method == "GET" ? QByteArray{}
-                      : QJsonDocument(body).toJson(QJsonDocument::Compact));
+                      : QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: REST/tRPC HTTP wire codec
   const auto epoch = m_epoch;
   connect(reply, &QNetworkReply::readyRead, this, [reply] {
     if (reply->bytesAvailable() > 32 * 1024 * 1024) {
@@ -570,66 +617,66 @@ void WorkflowSession::request(const QByteArray &method, const QString &path,
         if (epoch != m_epoch) {
           return;
         }
-        QJsonParseError parse;
-        auto doc = QJsonDocument::fromJson(bytes, &parse);
+        QJsonParseError parse; // json-boundary: REST/tRPC HTTP wire codec
+        auto doc = QJsonDocument::fromJson(bytes, &parse); // json-boundary: REST/tRPC HTTP wire codec
         if (networkError != QNetworkReply::NoError || status < 200 ||
             status >= 300) {
           cb({}, status, QString("Request failed (HTTP %1)").arg(status));
           return;
         }
         if (bytes.size() > 32 * 1024 * 1024 ||
-            parse.error != QJsonParseError::NoError ||
+            parse.error != QJsonParseError::NoError || // json-boundary: REST/tRPC HTTP wire codec
             (!doc.isObject() && !doc.isArray())) {
           cb({}, status, "Invalid or oversized JSON response");
           return;
         }
-        cb(doc.isArray() ? QJsonObject{{"nodes", doc.array()}} : doc.object(),
+        cb(doc.isArray() ? QJsonObject{{"nodes", doc.array()}} : doc.object(), // json-boundary: REST/tRPC HTTP wire decode
            status, {});
       });
 }
-void WorkflowSession::listGenerations(std::function<void(QJsonArray, QString)> done) {
+void WorkflowSession::listGenerations(std::function<void(QJsonArray, QString)> done) { // json-boundary: tRPC generations.list wire response
   if (m_base.isEmpty()) {
     done({}, QStringLiteral("Connect to a server to load generations."));
     return;
   }
   // GENERATION_HISTORY_LIMIT finished generations plus room for running ones.
   QUrlQuery query;
-  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"limit", 100}}).toJson(QJsonDocument::Compact)));
+  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"limit", 100}}).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
   request("GET", "/trpc/generations.list?" + query.toString(QUrl::FullyEncoded), {},
-          [done = std::move(done)](QJsonObject response, int, QString error) {
+          [done = std::move(done)](QJsonObject response, int, QString error) { // json-boundary: tRPC HTTP wire decode
             auto data = response["result"].toObject()["data"].toObject();
             if (data["json"].isObject()) { data = data["json"].toObject(); }
             if (error.isEmpty() && !data["generations"].isArray()) { error = QStringLiteral("Invalid generations response"); }
             done(data["generations"].toArray(), error);
           });
 }
-void WorkflowSession::preflightCost(std::function<void(QJsonObject, QString)> done) {
+void WorkflowSession::preflightCost(std::function<void(QJsonObject, QString)> done) { // json-boundary: REST preflight wire response
   if (!serverBound()) {
     done({}, QStringLiteral("Save the workflow to the server first"));
     return;
   }
-  const QJsonObject body{{"workflow_id", m_id}, {"workspace_id", QJsonValue::Null},
-                         {"workflow_etag", QJsonValue::Null}, {"interface_version", 1},
-                         {"level", "static"}, {"inputs", QJsonObject{}}};
+  const QJsonObject body{{"workflow_id", m_id}, {"workspace_id", QJsonValue::Null}, // json-boundary: REST preflight wire request
+                         {"workflow_etag", QJsonValue::Null}, {"interface_version", 1}, // json-boundary: REST preflight wire request
+                         {"level", "static"}, {"inputs", QJsonObject{}}}; // json-boundary: REST preflight wire request
   request("POST", "/api/sdk/v1/preflight", body,
-          [done = std::move(done)](QJsonObject summary, int, QString error) {
+          [done = std::move(done)](QJsonObject summary, int, QString error) { // json-boundary: REST preflight wire response
             done(summary["cost"].toObject(), error);
           });
 }
-void WorkflowSession::providerCredits(const QString &provider, std::function<void(QJsonObject, QString)> done) {
-  request("GET", "/api/" + provider + "/credits", {}, [done = std::move(done)](QJsonObject response, int status, QString error) {
+void WorkflowSession::providerCredits(const QString &provider, std::function<void(QJsonObject, QString)> done) { // json-boundary: REST provider credits wire response
+  request("GET", "/api/" + provider + "/credits", {}, [done = std::move(done)](QJsonObject response, int status, QString error) { // json-boundary: REST provider credits wire response
     done(response, status == 204 ? QStringLiteral("No API key") : error);
   });
 }
-void WorkflowSession::falPricingEstimate(const QString &endpointId, std::function<void(QJsonObject, QString)> done) {
-  const QJsonObject body{{"endpoint_id", endpointId}, {"estimate_type", "historical_api_price"}, {"call_quantity", 1}};
-  request("POST", "/api/fal/pricing/estimate", body, [done = std::move(done)](QJsonObject response, int status, QString error) {
+void WorkflowSession::falPricingEstimate(const QString &endpointId, std::function<void(QJsonObject, QString)> done) { // json-boundary: REST fal pricing wire response
+  const QJsonObject body{{"endpoint_id", endpointId}, {"estimate_type", "historical_api_price"}, {"call_quantity", 1}}; // json-boundary: REST fal pricing wire request
+  request("POST", "/api/fal/pricing/estimate", body, [done = std::move(done)](QJsonObject response, int status, QString error) { // json-boundary: REST fal pricing wire response
     done(response, status == 204 ? QStringLiteral("No estimate") : error);
   });
 }
 void WorkflowSession::loadCatalog() {
   request("GET", "/api/nodes/metadata?fields=full", {},
-          [this](QJsonObject o, int, QString error) {
+          [this](QJsonObject o, int, QString error) { // json-boundary: REST catalog wire response
             if (!error.isEmpty()) {
               emit errorOccurred(error);
               return;
@@ -645,7 +692,7 @@ void WorkflowSession::openWorkflow(const QString &id) {
   request(
       "GET",
       "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id)), {},
-      [this, epoch, loadEpoch, edit, id](QJsonObject o, int, QString error) {
+      [this, epoch, loadEpoch, edit, id](QJsonObject o, int, QString error) { // json-boundary: REST workflow wire response
         if (epoch != m_documentEpoch || loadEpoch != m_loadEpoch ||
             edit != m_edit) {
           return;
@@ -677,14 +724,14 @@ void WorkflowSession::openWorkflow(const QString &id) {
         m_dirty = false;
         ++m_edit;
         m_snapshotEdit = m_edit;
-        m_history.setWorkflow(o);
+        m_history.setWorkflow(schema::WorkflowResponse::fromJson(o));
         m_history.refresh();
         emit workflowOpened();
         emit workflowChanged();
         emit stateChanged();
       });
 }
-void WorkflowSession::acknowledgeRestoredVersion(const QJsonObject &response) {
+void WorkflowSession::acknowledgeRestoredVersion(const QJsonObject &response) { // json-boundary: tRPC restore wire response
     if (response["id"].toString() != m_id || response["updated_at"].toString().isEmpty()) {
         return;
     }
@@ -696,7 +743,7 @@ void WorkflowSession::acknowledgeRestoredVersion(const QJsonObject &response) {
     emit workflowChanged();
     emit stateChanged();
 }
-void WorkflowSession::setSnapshot(const QJsonObject &snapshot) {
+void WorkflowSession::setSnapshot(const QJsonObject &snapshot) { // json-boundary: persisted workflow wire snapshot
     if (snapshot == m_workflow && m_snapshotEdit == m_edit) {
         return;
     }
@@ -762,7 +809,7 @@ void WorkflowSession::save() {
                : "/api/workflows/" +
                      QString::fromLatin1(QUrl::toPercentEncoding(m_id)),
       body,
-      [this, edit, epoch, creating](QJsonObject o, int status, QString error) {
+      [this, edit, epoch, creating](QJsonObject o, int status, QString error) { // json-boundary: REST workflow save wire response
         if (epoch != m_documentEpoch) {
           return;
         }
@@ -863,7 +910,7 @@ void WorkflowSession::submitAutosave(bool checkpoint, std::function<void(bool)> 
   }
   const auto epoch = m_documentEpoch, edit = m_edit;
   const auto id = m_id;
-  auto body = QJsonObject{{"id", id}, {"save_type", checkpoint ? "checkpoint" : "autosave"},
+  auto body = QJsonObject{{"id", id}, {"save_type", checkpoint ? "checkpoint" : "autosave"}, // json-boundary: tRPC autosave wire request
     {"force", checkpoint}, {"client_id", "system"}, {"max_versions", 50},
     {"graph", m_workflow["graph"]}, {"expected_updated_at", m_revision}};
   if (checkpoint) body.insert("description", "Before execution");
@@ -872,7 +919,7 @@ void WorkflowSession::submitAutosave(bool checkpoint, std::function<void(bool)> 
   m_autosaveState = "saving";
   emit stateChanged();
   request("POST", "/trpc/workflows.autosave", body,
-    [this, epoch, edit, id, sent, checkpoint, done](QJsonObject response, int status, QString error) {
+    [this, epoch, edit, id, sent, checkpoint, done](QJsonObject response, int status, QString error) { // json-boundary: tRPC autosave wire response
       if (epoch != m_documentEpoch || id != m_id) {
         if (done) done(false);
         return;
@@ -913,7 +960,7 @@ void WorkflowSession::submitAutosave(bool checkpoint, std::function<void(bool)> 
         if (result.contains("etag")) m_workflow.insert("etag", result["etag"]);
         // Autosave only persists these supported fields. Metadata edited by
         // another surface still requires an explicit full save.
-        auto unsupported = [](QJsonObject value) {
+        auto unsupported = [](QJsonObject value) { // json-boundary: wire workflow diff excluding autosave-persisted keys
           for (const auto &key : {"graph", "updated_at", "etag"}) value.remove(key);
           return value;
         };
@@ -989,13 +1036,13 @@ void WorkflowSession::refreshRemoteWorkflow() {
   const auto epoch = m_documentEpoch, remoteEpoch = ++m_remoteEpoch;
   const auto id = m_id;
   // This comparison consumes the notices received so far. Later notices queue another one.
-  const auto ops = std::exchange(m_pendingOps, QJsonArray{});
+  const auto ops = std::exchange(m_pendingOps, QList<MergeOpTouch>{});
   const bool withoutOps = std::exchange(m_pendingWithoutOps, false);
   m_remoteLoading = true;
   m_autosave.cancel();
   emit stateChanged();
   request("GET", "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id)), {},
-    [this, epoch, remoteEpoch, id, ops, withoutOps](QJsonObject remote, int status, QString error) {
+    [this, epoch, remoteEpoch, id, ops, withoutOps](QJsonObject remote, int status, QString error) { // json-boundary: REST remote workflow wire response
       if (epoch != m_documentEpoch || remoteEpoch != m_remoteEpoch || id != m_id) return;
       m_remoteLoading = false;
       if (!error.isEmpty()) {
@@ -1045,7 +1092,7 @@ void WorkflowSession::reloadRemoteWorkflow() {
   m_autosave.cancel();
   clearConflict();
   m_autosaveState = "reloaded";
-  m_history.setWorkflow(m_workflow);
+  m_history.setWorkflow(schema::WorkflowResponse::fromJson(m_workflow));
   m_history.refresh();
   emit workflowOpened();
   emit workflowChanged();
@@ -1076,7 +1123,7 @@ void WorkflowSession::resumeKeepLocal() {
     keepLocalWorkflow();
   }
 }
-void WorkflowSession::externalWorkflowChange(const QJsonObject &event) {
+void WorkflowSession::externalWorkflowChange(const QJsonObject &event) { // json-boundary: MsgPack resource_change wire event
   if (event["resource_type"] != "workflow" || !serverBound()) return;
   const auto resource = event["resource"].toObject();
   if (resource["id"].toString() != m_id) return;
@@ -1097,17 +1144,35 @@ void WorkflowSession::externalWorkflowChange(const QJsonObject &event) {
   if (ops.isEmpty()) {
     m_pendingWithoutOps = true;
   } else {
-    for (const auto &op : ops) m_pendingOps.append(op);
+    const auto text = [](const QJsonObject &input, const char *key) { // json-boundary: decode wire merge op input
+      const auto value = input.value(QLatin1String(key));
+      return value.isString() ? value.toString() : QString{};
+    };
+    for (const auto &entry : ops) {
+      const auto op = entry.toObject();
+      const auto tool = op.value(QLatin1String("tool")).toString();
+      const auto input = op.value(QLatin1String("input")).toObject();
+      QString nodeId;
+      for (const auto *key : {"id", "node_id", "source_node_id"}) {
+        if (nodeId.isEmpty()) { nodeId = text(input, key); }
+      }
+      auto edgeId = text(input, "edge_id");
+      if (edgeId.isEmpty()) { edgeId = text(input, "id"); }
+      m_pendingOps.append(MergeOpTouch{tool, nodeId, edgeId});
+    }
   }
   // Notices carry row metadata, never an authoritative editable snapshot.
   refreshRemoteWorkflow();
 }
-bool WorkflowSession::mergeRemoteWorkflow(const QJsonObject &remote, const QJsonArray &ops) {
+bool WorkflowSession::mergeRemoteWorkflow(const QJsonObject &remote, const QList<MergeOpTouch> &ops) { // json-boundary: REST remote workflow wire object
   // Mirrors mergeExternalGraph in web/src/stores/WorkflowManagerStore.ts: merge
   // against the last server copy, then roll the base and revision to the remote.
   const auto local = workflow();
-  const auto result = mergeWorkflowSnapshots(m_persistedWorkflow, local, remote, ops);
-  const auto graph = result.graph["graph"].toObject();
+  const auto result = mergeWorkflowSnapshotsTyped(schema::WorkflowResponse::fromJson(m_persistedWorkflow),
+                                                  schema::WorkflowResponse::fromJson(local),
+                                                  schema::WorkflowResponse::fromJson(remote), ops);
+  const auto mergedSnapshot = result.snapshot.toJson();
+  const auto graph = mergedSnapshot["graph"].toObject();
   QVariantList conflicts;
   for (const auto &conflict : result.conflicts) {
     conflicts.append(QVariantMap{{"kind", conflict.kind}, {"id", conflict.id}, {"label", conflict.label},
@@ -1132,7 +1197,7 @@ bool WorkflowSession::mergeRemoteWorkflow(const QJsonObject &remote, const QJson
     return false;
   }
   // The applied edit already holds the graph. Root members and the revision live here.
-  auto merged = result.graph;
+  auto merged = mergedSnapshot;
   if (m_graphApplier) merged["graph"] = workflow()["graph"];
   m_workflow = merged;
   ++m_edit;
@@ -1160,33 +1225,55 @@ void WorkflowSession::sendOpenProject() {
   const QString id = isPersonalProject(m_openProject) ? QStringLiteral("default") : m_openProject;
   send("set_open_project", {{"project_id", id}});
 }
-bool WorkflowSession::send(const QString &cmd, const QJsonObject &data) {
+bool WorkflowSession::send(const QString &cmd, const QJsonObject &data) { // json-boundary: WebSocket MsgPack wire boundary
   if (!m_connected) {
     emit errorOccurred("Connect before sending a run command");
     return false;
   }
-  return m_socket.sendBinaryMessage(encodeMsgPack(QJsonObject{
+  return m_socket.sendBinaryMessage(encodeMsgPack(QJsonObject{ // json-boundary: WebSocket MsgPack wire encode
              {"type", cmd}, {"command", cmd}, {"data", data}})) >= 0;
 }
-QString WorkflowSession::runSelected(const QJsonObject &snapshot,
+void WorkflowSession::setTypedNodeMetadata(const QVector<schema::NodeMetadata> &metadata) {
+  m_runMetadata.clear();
+  for (const auto &meta : metadata) {
+    if (!meta.node_type.isEmpty()) { m_runMetadata.insert(meta.node_type, meta); }
+  }
+}
+void WorkflowSession::setNodeMetadata(const QJsonArray &metadata) { // json-boundary: legacy JSON overload
+  m_runMetadata = indexMetadataJson(metadata);
+}
+QString WorkflowSession::runSelectedTyped(const schema::WorkflowResponse &snapshot,
+                                          const QStringList &nodeIds,
+                                          const QHash<QString, schema::NodeMetadata> &metadata,
+                                          const QJsonObject &params) { // json-boundary: dynamic run params map
+  return planAndSubmitTyped(snapshot, nodeIds, metadata, params, false, false);
+}
+QString WorkflowSession::runSelected(const QJsonObject &snapshot, // json-boundary: legacy JSON overload
                                      const QStringList &nodeIds,
-                                     const QJsonArray &metadata,
-                                     const QJsonObject &params) {
-  return planAndSubmit(snapshot, nodeIds, metadata, params, false, false);
+                                     const QJsonArray &metadata, // json-boundary: legacy JSON overload
+                                     const QJsonObject &params) { // json-boundary: dynamic run params map
+  return planAndSubmitTyped(schema::WorkflowResponse::fromJson(snapshot), nodeIds,
+                            indexMetadataJson(metadata), params, false, false);
 }
-QString WorkflowSession::runPreview(const QJsonObject &snapshot, const QStringList &nodeIds,
-                                    const QJsonArray &metadata, bool localOnly) {
-  return planAndSubmit(snapshot, nodeIds, metadata, {}, true, localOnly);
+QString WorkflowSession::runPreviewTyped(const schema::WorkflowResponse &snapshot, const QStringList &nodeIds,
+                                         const QHash<QString, schema::NodeMetadata> &metadata, bool localOnly) {
+  return planAndSubmitTyped(snapshot, nodeIds, metadata, {}, true, localOnly);
 }
-QString WorkflowSession::planAndSubmit(const QJsonObject &snapshot, const QStringList &nodeIds,
-                                       const QJsonArray &metadata, const QJsonObject &params, bool preview, bool localOnly) {
+QString WorkflowSession::runPreview(const QJsonObject &snapshot, const QStringList &nodeIds, // json-boundary: legacy JSON overload
+                                    const QJsonArray &metadata, bool localOnly) { // json-boundary: legacy JSON overload
+  return planAndSubmitTyped(schema::WorkflowResponse::fromJson(snapshot), nodeIds,
+                            indexMetadataJson(metadata), {}, true, localOnly);
+}
+QString WorkflowSession::planAndSubmitTyped(const schema::WorkflowResponse &snapshot, const QStringList &nodeIds,
+                                            const QHash<QString, schema::NodeMetadata> &metadata,
+                                            const QJsonObject &params, bool preview, bool localOnly) { // json-boundary: dynamic run params map
   if (localOnly && !localRunnerReady()) { return {}; }
   m_history.setWorkflow(snapshot);
   if (m_history.loading()) {
     if (!localOnly) { emit errorOccurred("Generation history is loading. Run the selection when loading finishes."); }
     return {};
   }
-  auto generations = m_generations.generations(snapshot["id"].toString());
+  auto generations = m_generations.generations(snapshot.id);
   for (auto &history : generations) {
     history.removeIf([](const ExecutionGeneration &entry) { return holdsReleasedLocalMedia(entry.outputs); });
   }
@@ -1198,24 +1285,51 @@ QString WorkflowSession::planAndSubmit(const QJsonObject &snapshot, const QStrin
     return {};
   }
   plan.snapshot = inlineLocalMedia(plan.snapshot).toObject();
-  const auto id = submitRun(plan.snapshot, params, snapshot, metadata, plan.executed, localOnly);
+  const auto id = submitRunJson(plan.snapshot, params, snapshot, metadata, plan.executed, localOnly);
   if (!id.isEmpty() || !localOnly) { m_lastPlan = std::move(plan); }
   return id;
 }
-QString WorkflowSession::run(const QJsonObject &snapshot, const QJsonObject &params) {
+QString WorkflowSession::runTyped(const schema::WorkflowResponse &snapshot, const QJsonObject &params) { // json-boundary: dynamic run params map
   m_lastPlan = {};
-  QStringList executed;
-  for (const auto &value : snapshot["graph"].toObject()["nodes"].toArray()) {
-    const auto node = value.toObject();
-    if (!node["ui_properties"].toObject()["bypassed"].toBool()) { executed.append(node["id"].toString()); }
+  if (!snapshot.graph.has_value() || !snapshot.graph->value.has_value()) {
+    emit errorOccurred("Workflow requires a graph with nodes and edges");
+    return {};
   }
-  return submitRun(snapshot, params, snapshot, m_runMetadata, executed);
+  QStringList executed;
+  for (const auto &nodeBox : snapshot.graph->value->get().nodes) {
+    const auto &node = nodeBox.get();
+    if (!isNodeBypassed(node)) { executed.append(node.id); }
+  }
+  return submitRunTyped(snapshot, params, snapshot, m_runMetadata, executed);
 }
-QString WorkflowSession::submitRun(const QJsonObject &snapshot, const QJsonObject &params,
-                                   const QJsonObject &fullSnapshot, const QJsonArray &metadata,
-                                   const QStringList &executed, bool localOnly) {
+QString WorkflowSession::run(const QJsonObject &snapshot, const QJsonObject &params) { // json-boundary: legacy JSON overload
+  m_lastPlan = {};
+  const auto graph = snapshot["graph"].toObject();
+  if (!graph["nodes"].isArray() || !graph["edges"].isArray()) {
+    emit errorOccurred("Workflow requires a graph with nodes and edges");
+    return {};
+  }
+  const auto typed = schema::WorkflowResponse::fromJson(snapshot);
+  QStringList executed;
+  if (typed.graph.has_value() && typed.graph->value.has_value()) {
+    for (const auto &nodeBox : typed.graph->value->get().nodes) {
+      if (!isNodeBypassed(nodeBox.get())) { executed.append(nodeBox.get().id); }
+    }
+  }
+  return submitRunJson(snapshot, params, typed, m_runMetadata, executed);
+}
+QString WorkflowSession::submitRunTyped(const schema::WorkflowResponse &snapshot, const QJsonObject &params, // json-boundary: dynamic run params map
+                                        const schema::WorkflowResponse &fullSnapshot,
+                                        const QHash<QString, schema::NodeMetadata> &metadata,
+                                        const QStringList &executed, bool localOnly) {
+  return submitRunJson(snapshot.toJson(), params, fullSnapshot, metadata, executed, localOnly);
+}
+QString WorkflowSession::submitRunJson(const QJsonObject &snapshot, const QJsonObject &params, // json-boundary: MsgPack/GraphRunner run submission payload
+                                       const schema::WorkflowResponse &fullSnapshot,
+                                       const QHash<QString, schema::NodeMetadata> &metadata,
+                                       const QStringList &executed, bool localOnly) {
   for (const auto &run : m_runs) {
-    if (run["uncertain"].toBool()) {
+    if (run.uncertain) {
       if (!localOnly) { emit errorOccurred("Reconcile disconnected runs before submitting another run"); }
       return {};
     }
@@ -1226,7 +1340,7 @@ QString WorkflowSession::submitRun(const QJsonObject &snapshot, const QJsonObjec
     return {};
   }
   QSet<QString> excluded;
-  QJsonArray nodes, edges;
+  QJsonArray nodes, edges; // json-boundary: GraphRunner/MsgPack filtered graph wire payload
   for (const auto &v : graph["nodes"].toArray()) {
     auto n = v.toObject();
     if (n["ui_properties"].toObject()["bypassed"].toBool()) {
@@ -1242,11 +1356,11 @@ QString WorkflowSession::submitRun(const QJsonObject &snapshot, const QJsonObjec
       edges.append(e);
     }
   }
-  const QJsonObject runGraph{{"nodes", nodes}, {"edges", edges}};
-  const auto graphJson = QJsonDocument(runGraph).toJson(QJsonDocument::Compact).toStdString();
+  const QJsonObject runGraph{{"nodes", nodes}, {"edges", edges}}; // json-boundary: GraphRunner/MsgPack filtered graph wire payload
+  const auto graphJson = QJsonDocument(runGraph).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: GraphRunner JSON wire codec
   // The runner writes into Personal's folder. A workflow of another project
   // runs on the server, whose project resolver gives the run that project's folder.
-  const auto project = runProject(fullSnapshot);
+  const auto project = runProjectTyped(fullSnapshot);
   const bool personal = isPersonalProject(project);
   const bool runnable = localRunnerReady() && m_localRunner->canRun(graphJson);
   const bool inProcess = personal && runnable;
@@ -1271,7 +1385,9 @@ QString WorkflowSession::submitRun(const QJsonObject &snapshot, const QJsonObjec
     }
   }
   const auto id = QUuid::createUuid().toString(QUuid::Id128);
-  QJsonObject data{{"type", "run_job_request"},
+  const auto workflowId = snapshot["id"].toString();
+  const auto workflowName = snapshot["name"].toString();
+  QJsonObject data{{"type", "run_job_request"}, // json-boundary: MsgPack run_job wire request
                    {"job_id", id},
                    {"workflow_id", snapshot["id"]},
                    {"job_name", snapshot["name"]},
@@ -1288,13 +1404,18 @@ QString WorkflowSession::submitRun(const QJsonObject &snapshot, const QJsonObjec
   // A request with a graph names its project itself, because the server
   // reads the workflow row only for a request without one.
   if (!personal) { data.insert("project_id", project); }
-  m_runs.insert(id, {{"workflow_id", snapshot["id"]}, {"last_seq", 0}, {"status", "starting"}, {"name", snapshot["name"]}, {"edit", static_cast<double>(m_edit)}, {"started_at", QJsonValue::Null}, {"order", static_cast<double>(++m_queueOrder)}});
+  TrackedRun tracked;
+  tracked.workflowId = workflowId;
+  tracked.name = workflowName;
+  tracked.status = QStringLiteral("starting");
+  tracked.edit = m_edit;
+  tracked.order = ++m_queueOrder;
+  m_runs.insert(id, std::move(tracked));
   m_generations.submitted(id, fullSnapshot, metadata, executed);
   if (inProcess) {
     m_inProcessRuns.insert(id);
-    const auto workflowId = snapshot["id"].toString();
     m_localRunner->submit(id.toStdString(), workflowId.toStdString(), graphJson,
-                          QJsonDocument(params).toJson(QJsonDocument::Compact).toStdString(),
+                          QJsonDocument(params).toJson(QJsonDocument::Compact).toStdString(), // json-boundary: GraphRunner JSON wire codec
                           [relay = m_localRelay, id, workflowId](const std::string &message, bool) {
                             std::lock_guard lock(relay->mutex);
                             if (!relay->session) { return; }
@@ -1304,7 +1425,8 @@ QString WorkflowSession::submitRun(const QJsonObject &snapshot, const QJsonObjec
                             }, Qt::QueuedConnection);
                           });
   } else if (!send("run_job", data)) {
-    m_runs[id].insert("uncertain", true);
+    m_runs[id].uncertain = true;
+    m_runs[id].hasUncertain = true;
     emit errorOccurred(
         "Run submission uncertain. Reconnect using its job ID before retrying");
   }
@@ -1324,19 +1446,19 @@ void WorkflowSession::stop(const QString &id) {
         m_localRunner->cancel(id.toStdString());
         return;
     }
-    send("cancel_job", {{"job_id", id}, {"workflow_id", m_runs[id]["workflow_id"]}});
+    send("cancel_job", {{"job_id", id}, {"workflow_id", m_runs.value(id).workflowId}});
 }
-bool WorkflowSession::updateNodeProperties(const QString &id, const QString &nodeId, const QJsonObject &properties) {
-    if (nodeId.isEmpty() || properties.isEmpty() || !m_runs.contains(id) || m_runs[id]["terminal"].toBool()) {
+bool WorkflowSession::updateNodeProperties(const QString &id, const QString &nodeId, const QJsonObject &properties) { // json-boundary: dynamic node property patch
+    if (nodeId.isEmpty() || properties.isEmpty() || !m_runs.contains(id) || m_runs.value(id).terminal) {
         return false;
     }
     if (m_inProcessRuns.contains(id)) {
         return m_localRunner->updateNodeProperties(id.toStdString(), nodeId.toStdString(),
-                                                   QJsonDocument(properties).toJson(QJsonDocument::Compact).toStdString());
+                                                   QJsonDocument(properties).toJson(QJsonDocument::Compact).toStdString()); // json-boundary: GraphRunner JSON wire codec
     }
     // A change that cannot reach the server stays in the document for the next run.
     if (!m_connected) { return false; }
-    return send("update_node_properties", {{"job_id", id}, {"workflow_id", m_runs[id]["workflow_id"]},
+    return send("update_node_properties", {{"job_id", id}, {"workflow_id", m_runs.value(id).workflowId},
                                            {"node_id", nodeId}, {"properties", properties}});
 }
 void WorkflowSession::cancelJob(const QString &id) {
@@ -1367,11 +1489,11 @@ void WorkflowSession::reconnectRuns() {
   for (auto i = m_runs.begin(); i != m_runs.end(); ++i) {
     // In-process runs have no server job. Like resumeInFlightJobs on the web,
     // only runs still in flight resume.
-    if (m_inProcessRuns.contains(i.key()) || i.value().value("terminal").toBool()) {
+    if (m_inProcessRuns.contains(i.key()) || i.value().terminal) {
       continue;
     }
-    QJsonObject d{{"workflow_id", i.value()["workflow_id"]},
-                  {"last_seq", i.value()["last_seq"]},
+    QJsonObject d{{"workflow_id", i.value().workflowId}, // json-boundary: MsgPack reconnect_job wire request
+                  {"last_seq", i.value().lastSeq},
                   {"job_id", i.key()}};
     send("reconnect_job", d);
   }
@@ -1384,7 +1506,7 @@ void WorkflowSession::receive(const QByteArray &bytes) {
   }
   auto event = decoded->toObject();
   if (event["type"] == "ping") {
-    m_socket.sendBinaryMessage(encodeMsgPack(QJsonObject{{"type", "pong"}}));
+    m_socket.sendBinaryMessage(encodeMsgPack(QJsonObject{{"type", "pong"}})); // json-boundary: WebSocket MsgPack wire pong
     return;
   }
   if (event["type"] == "prediction") {
@@ -1416,14 +1538,14 @@ void WorkflowSession::receive(const QByteArray &bytes) {
   ingestRunEvent(event);
 }
 void WorkflowSession::receiveLocal(const QString &jobId, const QString &workflowId, const QByteArray &json) {
-  auto event = QJsonDocument::fromJson(json).object();
+  auto event = QJsonDocument::fromJson(json).object(); // json-boundary: GraphRunner JSON wire decode
   // The server relay stamps these on every message of a job; the kernel
   // stream carries them only on job and edge updates.
   if (!event.contains("job_id")) { event["job_id"] = jobId; }
   if (!event.contains("workflow_id")) { event["workflow_id"] = workflowId; }
   ingestRunEvent(storeLocalClips(event, jobId).toObject());
 }
-void WorkflowSession::ingestRunEvent(QJsonObject event) {
+void WorkflowSession::ingestRunEvent(QJsonObject event) { // json-boundary: MsgPack/local run event wire decode
   if (event.value("type") == "error" && event.value("node_id").toString().isEmpty() && !event.value("job_id").toString().isEmpty()) {
     event["type"] = "job_update";
     event["status"] = "failed";
@@ -1431,7 +1553,7 @@ void WorkflowSession::ingestRunEvent(QJsonObject event) {
   }
   // Read through a const object: QJsonObject::operator[] inserts missing keys,
   // and an inserted null job_seq reads as an invalid sequence downstream.
-  const QJsonObject message = std::move(event);
+  const QJsonObject message = std::move(event); // json-boundary: MsgPack/local run event wire decode
   const auto id = message["job_id"].toString();
   if (!m_runs.contains(id)) {
     if (m_accountJobs && (message["type"] == "job_update" || message["type"] == "job_resumed")) {
@@ -1443,24 +1565,26 @@ void WorkflowSession::ingestRunEvent(QJsonObject event) {
   const auto type = message["type"].toString();
   // value() keeps a missing sequence missing in the message the runtime receives.
   const auto seq = message.value("job_seq").toDouble();
-  if (seq > 0 && seq <= run["last_seq"].toDouble()) {
+  if (seq > 0 && seq <= run.lastSeq) {
     return;
   }
   const bool lifecycle = type == "job_update" || type == "job_resumed";
   const auto reported = message.value("status").toString();
   const bool settles = QStringList{"completed", "failed", "cancelled", "finished", "error", "timed_out"}.contains(reported);
   // A late lifecycle frame never reopens a finished run.
-  if (lifecycle && run.value("terminal").toBool() && !settles) {
+  if (lifecycle && run.terminal && !settles) {
     return;
   }
   if (type == "job_resumed" && reported == "unknown") {
     // The server lost the run. Like settleLostRun in web/src/stores/workflowUpdates.ts,
     // settle it as failed so it neither runs forever nor blocks the next run.
     const auto lost = tr("Lost track of this run after reconnecting. Check the job queue for its result.");
-    run.insert("uncertain", false);
-    run.insert("terminal", true);
-    run.insert("status", "failed");
-    run.insert("error", lost);
+    run.uncertain = false;
+    run.hasUncertain = true;
+    run.terminal = true;
+    run.status = QStringLiteral("failed");
+    run.error = lost;
+    run.hasError = true;
     if (m_accountJobs) {
         m_accountJobs->refresh();
     }
@@ -1470,15 +1594,16 @@ void WorkflowSession::ingestRunEvent(QJsonObject event) {
     return;
   }
   if (seq > 0 || lifecycle) {
-    run.insert("uncertain", false);
+    run.uncertain = false;
+    run.hasUncertain = true;
   }
   // A "finished" reply with frames to replay leaves the outcome to the replayed job_update.
   const bool awaitingReplay = type == "job_resumed" && reported == "finished" && message.value("replay_count").toDouble() > 0;
   if (lifecycle && settles && !awaitingReplay) {
-    run.insert("terminal", true);
+    run.terminal = true;
   }
   if (seq > 0) {
-    run.insert("last_seq", seq);
+    run.lastSeq = seq;
   }
   if (awaitingReplay) {
     emit stateChanged();
@@ -1487,15 +1612,17 @@ void WorkflowSession::ingestRunEvent(QJsonObject event) {
     if (status == "finished") status = "completed";
     if (status == "error" || status == "timed_out") status = "failed";
     if (message["started_at"].isString()) {
-        run.insert("started_at", message["started_at"]);
+        run.startedAt = message["started_at"].toString();
     }
-    run.insert("status", status);
-    run.insert("queue_position", message["queue_position"]);
+    run.status = status;
+    run.queuePosition = message["queue_position"].toVariant();
+    run.hasQueuePosition = true;
     if (m_accountJobs && !m_inProcessRuns.contains(id)) {
         m_accountJobs->refresh();
     }
-    run.insert("error", message["error"]);
-    if (status == "failed") run.insert("terminal", true);
+    run.error = message["error"].toVariant();
+    run.hasError = true;
+    if (status == "failed") run.terminal = true;
     emit stateChanged();
   }
   m_generations.ingest(id, message, QDateTime::currentMSecsSinceEpoch());
