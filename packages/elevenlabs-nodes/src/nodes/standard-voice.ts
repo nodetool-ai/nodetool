@@ -1,6 +1,6 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { NodeClass } from "@nodetool-ai/node-sdk";
-import { resolveVoiceId, VOICE_NAMES } from "../elevenlabs-base.js";
+import { DEFAULT_VOICE, resolveVoiceId, VOICE_NAMES } from "../elevenlabs-base.js";
 
 /** Output handles StandardVoiceNode.process() emits. */
 type StandardVoiceNodeOutputs = {
@@ -24,7 +24,7 @@ export class StandardVoiceNode extends BaseNode {
 
   @prop({
     type: "enum",
-    default: "Aria",
+    default: DEFAULT_VOICE,
     title: "Voice",
     description: "Standard ElevenLabs voice to use.",
     values: VOICE_NAMES
@@ -32,7 +32,7 @@ export class StandardVoiceNode extends BaseNode {
   declare voice: any;
 
   async process(): Promise<StandardVoiceNodeOutputs> {
-    const voice = String(this.voice ?? "Aria");
+    const voice = String(this.voice ?? DEFAULT_VOICE);
     const voiceId = resolveVoiceId(voice);
     if (!voiceId) throw new Error(`Unknown voice: ${voice}`);
 

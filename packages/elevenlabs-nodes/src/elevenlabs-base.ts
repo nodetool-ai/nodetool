@@ -1,4 +1,11 @@
 import type { EndpointCallResult, ProcessingContext } from "@nodetool-ai/runtime";
+import {
+  ELEVENLABS_DEFAULT_VOICE,
+  ELEVENLABS_VOICE_ID_MAP,
+  ELEVENLABS_VOICE_NAMES,
+  isElevenLabsVoiceName,
+  resolveElevenLabsVoiceId
+} from "@nodetool-ai/runtime";
 
 /** The PROVIDER_IDS value of the runtime ElevenLabs provider. */
 export const ELEVENLABS_PROVIDER_ID = "elevenlabs";
@@ -23,33 +30,21 @@ export async function callElevenLabs(
   return context.callProviderEndpoint(request);
 }
 
-export const VOICE_ID_MAP = {
-  Aria: "9BWtsMINqrJLrRacOk9x",
-  Roger: "CwhRBWXzGAHq8TQ4Fs17",
-  Sarah: "EXAVITQu4vr4xnSDxMaL",
-  Laura: "FGY2WhTYpPnrIDTdsKH5",
-  Charlie: "IKne3meq5aSn9XLyUdCD",
-  George: "JBFqnCBsd6RMkjVDRZzb",
-  Callum: "N2lVS1w4EtoT3dr4eOWO",
-  River: "SAz9YHcvj6GT2YYXdXww",
-  Liam: "TX3LPaxmHKxFdv7VOQHJ",
-  Charlotte: "XB0fDUnXU5powFXDhCwa",
-  Alice: "Xb7hH8MSUJpSbSDYk0k2",
-  Will: "bIHbv24MWmeRgasZH58o",
-  Jessica: "cgSgspJ2msm6clMCkdW9",
-  Eric: "cjVigY5qzO86Huf0OWal",
-  Chris: "iP95p4xoKVk53GoZ742B",
-  Brian: "nPczCjzI2devNBz1zQrb",
-  Daniel: "onwK4e9ZLuTAKqWW03F9",
-  Lily: "pFZP5JQG7iQjIQuC4Bku",
-  Bill: "pqHfZKP75CvOlQylNhV4"
-};
+/** Standard voice name → voice id. */
+export const VOICE_ID_MAP = ELEVENLABS_VOICE_ID_MAP;
 
-export const VOICE_NAMES = Object.keys(VOICE_ID_MAP);
+export const VOICE_NAMES = [...ELEVENLABS_VOICE_NAMES];
 
-const VOICE_IDS_BY_NAME = new Map(Object.entries(VOICE_ID_MAP));
+/** The standard voice used when none is chosen. */
+export const DEFAULT_VOICE = ELEVENLABS_DEFAULT_VOICE;
 
-/** The voice id for a standard voice name, or undefined when unknown. */
+/** The id of the standard voice used when none is chosen. */
+export const DEFAULT_VOICE_ID = resolveElevenLabsVoiceId(DEFAULT_VOICE);
+
+/**
+ * The voice id for a standard voice name, or undefined when unknown. A retired
+ * ElevenLabs Default voice name ("Aria") resolves to its replacement.
+ */
 export function resolveVoiceId(name: string): string | undefined {
-  return VOICE_IDS_BY_NAME.get(name);
+  return isElevenLabsVoiceName(name) ? resolveElevenLabsVoiceId(name) : undefined;
 }

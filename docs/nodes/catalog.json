@@ -381,7 +381,7 @@
           "type": "enum",
           "description": "Standard ElevenLabs voice to use.",
           "required": false,
-          "default": "Aria"
+          "default": "Elara"
         }
       ],
       "outputs": [

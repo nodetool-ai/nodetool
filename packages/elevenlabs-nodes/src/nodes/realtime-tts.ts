@@ -11,8 +11,8 @@ import type {
   StreamingOutputs
 } from "@nodetool-ai/node-sdk";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { readCredentialEnv } from "@nodetool-ai/runtime";
-import { VOICE_ID_MAP } from "../elevenlabs-base.js";
+import { readCredentialEnv, resolveElevenLabsVoiceId } from "@nodetool-ai/runtime";
+import { DEFAULT_VOICE_ID } from "../elevenlabs-base.js";
 
 export class RealtimeTextToSpeechNode extends BaseNode {
   static readonly nodeType = "elevenlabs.RealtimeTextToSpeech";
@@ -35,7 +35,7 @@ export class RealtimeTextToSpeechNode extends BaseNode {
 
   @prop({
     type: "str",
-    default: VOICE_ID_MAP.Aria,
+    default: DEFAULT_VOICE_ID,
     title: "Voice ID",
     description:
       "ElevenLabs voice ID to use for generation. Connect a Standard Voice node or provide a custom voice ID."
@@ -207,8 +207,10 @@ export class RealtimeTextToSpeechNode extends BaseNode {
     if (!apiKey) apiKey = readCredentialEnv("ELEVENLABS_API_KEY") || "";
     if (!apiKey) throw new Error("ELEVENLABS_API_KEY is not configured");
 
-    const voiceId = String(this.voice_id ?? VOICE_ID_MAP.Aria);
-    if (!voiceId) throw new Error("voice_id is required");
+    const rawVoiceId = String(this.voice_id ?? DEFAULT_VOICE_ID);
+    if (!rawVoiceId) throw new Error("voice_id is required");
+    // Saved graphs still hold retired Default voice ids.
+    const voiceId = resolveElevenLabsVoiceId(rawVoiceId);
 
     const modelId = String(this.model_id ?? "eleven_turbo_v2_5");
     const languageCode = String(this.language_code ?? "none");
