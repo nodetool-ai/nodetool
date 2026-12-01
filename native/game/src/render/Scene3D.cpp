@@ -670,8 +670,10 @@ struct Scene3D::State {
       throw Error("resource_limit", "Scene GPU image byte budget exceeded");
     }
     SceneTextureEntry3D target;
-    const auto flags =
-        QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips;
+    const bool hasMips = image.width() > 1 || image.height() > 1;
+    const QRhiTexture::Flags flags =
+        hasMips ? (QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips)
+                : QRhiTexture::Flags{};
     target.value.reset(
         rhi->newTexture(srgb ? QRhiTexture::RGBA16F : QRhiTexture::RGBA8,
                         source.size(), 1, flags));
@@ -706,7 +708,9 @@ struct Scene3D::State {
     } else {
       update->uploadTexture(target.value.get(), image);
     }
-    update->generateMips(target.value.get());
+    if (hasMips) {
+      update->generateMips(target.value.get());
+    }
     textureBytes += bytes;
     texturePixels += pixels;
     textures.emplace(id, std::move(target));

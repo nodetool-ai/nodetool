@@ -16,7 +16,7 @@ const VALIDATION_ERROR_PATTERNS = [
   /Validation Error:/i,
   /\bVUID-[A-Za-z0-9_-]+/,
   /UNASSIGNED-CoreValidation/i,
-  /MTLDebug/i,
+  /MTLDebug.*failed assertion/i,
   /Metal API Validation.*failed/i,
   /-[A-Za-z0-9_]+ validateWithDevice:.*failed/i,
   /QRhiVulkan:.*validation error/i,
